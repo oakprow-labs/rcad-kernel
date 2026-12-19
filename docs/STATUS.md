@@ -79,7 +79,7 @@ stands is in [usage.md](usage.md).
   to a tolerance that refuse a surface that would fold. Topology: the genus
   operator, a hole through a solid (P4-20). No extruded, revolved, lofted or swept body is built yet. Task by task
   in [Progress](#progress); how to use each is in [usage.md](usage.md)
-- [ ] Phase 5, boolean operations: 10 of 44 tasks done for the first version.
+- [ ] Phase 5, boolean operations: 12 of 44 tasks done for the first version.
   Done: the choice to sew the result body (P5-1), the contract of a boolean in
   `kernel` and the empty `intersect` crate (P5-2), the part of a curve over a
   smaller range (P5-3), nearest point on lines, circles, ellipses, planes and
@@ -87,9 +87,15 @@ stands is in [usage.md](usage.md).
   (P5-5), two bodies in one (P5-6), sewing two free edges and cutting an edge in
   two (P5-7), an independent measure of a body in test support (P5-9), the cell
   and membership oracles and seeded placements in test support (P5-10), and the
-  result types of intersecting two surfaces with a checker (P5-11, stage 1). In
-  progress: parents of an entity by stable ID (P5-6a), and where a line, a
-  circle or an ellipse meets a plane, and a line a cylinder (P5-16)
+  result types of intersecting two surfaces with a checker (P5-11, stage 1), the
+  preconditions of a boolean checked on both operands (P5-19), and a corpus of
+  hard cases of a boolean that records what is answered now (P5-20). Nearest
+  point is also known for cones, spheres, tori, spline curves and spline
+  surfaces (the rest of P5-4's shapes). In progress: parents of an entity by
+  stable ID (P5-6a), where a line, a circle or an ellipse meets a plane, and a
+  line a cylinder (P5-16), and whether a point is in a face, for faces on every
+  surface and edges on every curve (P5-18; its box stays open until the task's
+  text is done)
 - [ ] Later phases (features, feature tree, tessellation): designed in
   design.md, not yet broken into tasks in plan.md. They have draft briefs in
   docs/drafts/
@@ -172,10 +178,10 @@ stands is in [usage.md](usage.md).
 
 ## Latest numbers
 
-- 4463 tests pass with `cargo test --all-features --workspace`: CI's
-  cargo-nextest run (4381 tests) plus the doctests (82), on e036979,
-  the head of this PR (the development branch after #329, plus docs and the
-  version number).
+- TESTCOUNT tests pass with `cargo test --all-features --workspace`: CI's
+  cargo-nextest run plus the doctests, from CI run TESTRUN on the head of this
+  PR (the development branch after #341, plus docs and the version number).
+- Freeze stress test for release 6: no freeze stress test was run.
 - Freeze stress test for release 5: not run. GP approved opening the PR into `main` right after the removal in #328 (2026-12-19).
 - Release 4's freeze stress test on fa21360 (the freeze commit 7469308 adds the
   fixes #271 and #272): about 6.7 million cases in 14 shards, each with a verify
@@ -250,10 +256,23 @@ stands is in [usage.md](usage.md).
 
 See the [open pull requests](https://github.com/oakprow-labs/rcad-kernel/pulls).
 Tasks with a part landed and a part still open: B7, S8 (marker paths of
-other types), G6, M1, P5-6a and P5-16.
+other types), G6, M1, P5-6a, P5-16 and P5-18.
 
 ## Changes to the API
 
+- `kernel`: `check_operands` is new (P5-19): it checks the preconditions of a
+  boolean and hands both bodies back inside the error on a refusal. `locate_in_face`,
+  `PointInFace` and `LocateError` (non-exhaustive) are new (P5-18): whether a point
+  is inside a face, outside it, or on one of its edges or vertices, for faces on a
+  plane, cylinder, cone, sphere, torus or spline surface. `kernel` now depends on
+  `geometry` and `nurbs`. Provisional until GP approves.
+- `numeric`: `within_or_at` is new (P5-19), beside `coincident`, and `Tolerance`
+  gains the constants `DYNAMIC_RANGE` and `GUARD_BAND` and the
+  methods `max_extent` and `guard_band`.
+- `geometry`: `nearest_point` on `Cone`, `Sphere` and `Torus` is new (P5-4, second
+  half), and `CurveNearest::new` and `SurfaceNearest::new` are new, so that other
+  crates can build the non-exhaustive results. `nurbs`: `NurbsCurve::nearest_point`
+  and `NurbsSurface::nearest_point` are new. Provisional until GP approves.
 - `intersect`: `intersect_curve_surface` is new (P5-16), with
   `CurveSurfaceIntersection`, `CurveSurfacePoint` and `IntersectError`: where a
   line meets a plane or a cylinder, and where a circle or an ellipse meets a

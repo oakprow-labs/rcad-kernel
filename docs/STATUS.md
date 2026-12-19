@@ -178,9 +178,10 @@ stands is in [usage.md](usage.md).
 
 ## Latest numbers
 
-- TESTCOUNT tests pass with `cargo test --all-features --workspace`: CI's
-  cargo-nextest run plus the doctests, from CI run TESTRUN on the head of this
-  PR (the development branch after #341, plus docs and the version number).
+- 4681 tests pass with `cargo test --all-features --workspace`: CI's
+  cargo-nextest run (4599 tests) plus the doctests (82), from CI run 50551982575
+  on f17870e, the head of this PR before this line was filled in (the
+  development branch after #341, plus docs and the version number).
 - Freeze stress test for release 6: no freeze stress test was run.
 - Freeze stress test for release 5: not run. GP approved opening the PR into `main` right after the removal in #328 (2026-12-19).
 - Release 4's freeze stress test on fa21360 (the freeze commit 7469308 adds the

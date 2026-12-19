@@ -8,14 +8,16 @@ autotests = false
 
 [dependencies]
 topology = { path = "../topology", version = "0.5.0" }
+geometry.workspace = true
 numeric.workspace = true
+nurbs.workspace = true
 
 [dev-dependencies]
 # The tests load the box fixture of `topology` as a real body.
 topology = { path = "../topology", version = "0.5.0", features = ["serde"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# To make and remove entities with the Euler operators in the tests.
-geometry.workspace = true
+# The bodies that the point-in-face tests ask about, with their closed forms.
+test-bodies = { path = "../test-bodies", version = "0.5.0" }
 
 [[test]]
 name = "kernel_tests"

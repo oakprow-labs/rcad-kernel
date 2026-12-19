@@ -809,3 +809,11 @@ The README's text map from #319 is replaced by SVG pictures, so two tests in `cr
 ## The `step` crate's tests are removed with the crate (#328) — 2026-12-19
 
 Every test and golden file of the `step` crate was removed together with the crate. No test of another crate changed; `crates/topology/tests/progress_map.rs` is unchanged, and the pictures and README table it checks were regenerated because `docs/PROGRESS.md` lost its STEP rows. GP approved the removal of the tests for this PR only (2026-12-19).
+
+## The vertex-only face asks about a spline surface (P5-18, cone, sphere and torus) — 2026-12-19
+
+In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_that_vertex_and_nothing_inside` ended by asking about a face on a `Sphere` and expecting `UnsupportedSurface`. A sphere is now supported, so the same check asks about a face on a `NurbsSurface` (a flat bilinear patch), which is still unsupported, with the same expected error. The sphere's own vertex-only case is in `a_cone_sphere_or_torus_face_with_only_a_vertex_has_that_vertex_and_nothing_inside` in `locate_curved.rs`. The `FRAC_PI_2` import, now unused there, is dropped. Nothing else in the file changed.
+
+## The vertex-only face asks about a foreign surface (P5-18, spline surfaces) — 2026-12-19
+
+In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_that_vertex_and_nothing_inside` ended by asking about a face on a `NurbsSurface` (a flat bilinear patch) and expecting `UnsupportedSurface`. A spline surface is now supported, and no surface in the workspace is left unsupported, so the same check asks about a face on a surface of a kind that `locate_in_face` does not know: a test-local type that wraps a `Plane` and is not itself one. The expected value, `Err(LocateError::UnsupportedSurface)`, and the point asked about are unchanged. Faces on spline surfaces are tested in `locate_spline.rs`. Nothing else in the file changed.

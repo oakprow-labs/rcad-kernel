@@ -3105,3 +3105,137 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 2 changes two lines in `crates/intersect/src/curve_surface/plane.rs`, and needs a test at a radius of 1e6 mm with a parameter compared to 1e-12.
 
 **Source.** P5-16 (PR #324, `crates/intersect/src/curve_surface/plane.rs`).
+
+## A spline edge that is a circle gives no foot at its centre, and a spline face's flattening bound is coarse
+
+**What.** `locate_in_face` places a point on faces on a `NurbsSurface` and with edges on a `NurbsCurve` (PR #340), with the nearest points of PR #338 and #339. Three limits remain.
+1. Where a spline edge's nearest point is ambiguous (two feet more than the tolerance apart, whose distances differ by the tolerance or less), the edge is halved up to six times and the nearer foot of the pieces is used, which settles a point on the axis of symmetry of an arc. A tie that survives is returned as `LocateError::Geometry(AmbiguousNearest)`: the centre of a spline circle, where every point is as near. The centre of an analytic `Circle` is not an error (its start is used). A piece of a rational spline can also give `Geometry(Overflow)` from `NurbsCurve::nearest_point`, as for a point on the axis of a spline cylinder, whose edges are spline circles.
+2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
+3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. A loop that follows a collapsed side (a pole) has no marker, as before (the entry below).
+
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) when P4-18 lands. P5-18 stays unticked until the marker loops are judged.
+
+**Options**
+1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
+2. **Take a tied circle's centre as a foot**, by testing whether the spline is a circle (all pieces equidistant from one point) and using its start, as for `Circle`. Cheap, but a new special case in `locate_spline.rs`.
+3. **Return the tied feet from `nearest_point`**, so that any foot can serve: a new result shape in `nurbs` (public, so GP's call).
+4. **Bound the speed by the surface's own derivatives per Bezier piece** instead of the whole net, for a tighter flattening.
+
+**Cost.** Option 2: one function and a test at a spline circle's centre. Option 3: a public type in `geometry` and `nurbs`. Option 4: a per-piece loop in `speed`, in `crates/kernel/src/locate_spline.rs`.
+
+**Source.** P5-18 (PR #340, `crates/kernel/src/locate.rs`, `crates/kernel/src/locate_spline.rs`); PR #338 and #339 for the nearest points.
+
+## Nearest point on a spline surface can miss a narrow minimum and costs a grid per cell
+
+**What.** `NurbsSurface::nearest_point` samples the distance on `3 * (degree + 1)` steps per parameter in every knot-span cell and descends from each sampled local minimum. There is no pruning by the control-point hull, so the cost grows with the number of cells and with the degree, whether or not the point is near them. A minimum narrower than one sample step, such as the tip of a sharp dent that a far point faces, is not seeded and is missed. A direction is taken as closed if its two edges agree within the linear tolerance at the knots and the middles of the spans of the other parameter; a surface that touches itself there by chance only at those samples is taken as closed. At a corner of two closed directions the foot is checked across each seam separately, not across the diagonal.
+
+**When it matters.** For surfaces with many spans or high degree (the cost), for a point near a feature narrower than a sample step (a missed foot, hence a wrong nearest), and for a point whose nearest foot is a pole or a collapsed side, which answers `UndefinedNormal` although the foot is well defined.
+
+**Options**
+1. **Leave it** until a body shows one of these. Recommended: the kernel's spline faces are few, and a miss needs a feature narrower than a third of a span for a cubic.
+2. **Prune cells by their control-point hull**: skip a cell whose hull is farther from `p` than the best foot so far, and order cells by that distance. Cuts the cost to the cells near `p`.
+3. **Seed from the Bezier hull's minima** and refine, or raise the samples per cell near high curvature, for the missed minima.
+4. **Return a pole or collapsed-side foot** as a foot, by the limit of the normal, instead of `UndefinedNormal`.
+
+**Cost.** Option 2: one distance bound per cell and a sort, in `nearest_point_surface.rs`. Option 3: a sample count that follows the curvature, same file. Option 4: a new result shape or error (public, so GP-only).
+
+**Source.** PR #339, `crates/nurbs/src/nearest_point_surface.rs`.
+
+## Nearest point on a spline curve can miss a minimum closer to another than one sample step
+
+**What.** `NurbsCurve::nearest_point` samples the sign of the derivative of the squared distance at `8 * (degree + 1)` equal steps of each knot span and polishes each sign change. Two local minima of the distance inside one step leave no sign change between them, so the pair is missed. The answer is then a farther foot, by an amount that grows with how far apart the two were. Where every point of a spline arc is as near, as at the centre of a spline circle, the result is `AmbiguousNearest` only if the scan finds two minima. A curve is taken as closed when its ends are within the linear tolerance, and then its seam counts as one place; the end's foot can then be up to the tolerance farther than the true one.
+
+**When it matters.** For a point near the centre of curvature of a tightly curved span (the pair of feet that meet at an evolute cusp, as for the ellipse in the entry on P5-4), or on a span whose control polygon oscillates many times.
+
+**Options**
+1. **Leave it** until a caller meets it. Recommended: the step density was chosen with an oracle on degrees 1 to 7, and a miss costs a distance that is already near-equal.
+2. **Subdivide each span into Bezier pieces and bound the roots of `g` on each by its control polygon** (a Bezier clipping or Descartes sign count), which certifies the count of minima. A contained change in `crates/nurbs/src/nearest_point.rs`.
+3. **Raise the sample count** with the span's control-polygon length over its chord. Cheap, but still not certified.
+
+**Cost.** Option 2 adds a root bound with its own tests at the bound; option 3 is one constant and a test.
+
+**Source.** PR #338 (`crates/nurbs/src/nearest_point.rs`).
+
+## A curved p-curve is flattened by sampling, with no certified bound
+
+**What.** For a curved p-curve, `locate_in_face` keeps halving a piece until its quarter, middle and three-quarter points are within half the tolerance (in space, scaled to `(u, v)`) of the chord, or 24 halvings. A bump between samples is missed, and a piece that needs more than 2^24 steps is cut short. Straight p-curves are exact and are not sampled.
+
+**When it matters.** For a spline p-curve with a feature narrower than a quarter of a piece, within the tolerance of a point the caller asks about. A circle or an ellipse is smooth enough that its sag is the sampled one.
+
+**Options**
+1. **Leave it.** Recommended until splines have a nearest point (see the entry above): such a face cannot be asked about yet.
+2. **Bound the sag from the curve's second derivative** (a Bézier piece's control polygon, a circle's closed form), as S8b bounds its quadrature, and refine until the bound is met.
+
+**Cost.** Option 2 adds a bound per curve type in `geometry` and `nurbs`, and tests at the bound.
+
+**Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
+
+## Asking about many points on one face walks its boundary each time
+
+**What.** `locate_in_face` measures every vertex and edge of the face, and flattens its p-curves, on every call.
+
+**When it matters.** When a boolean classifies thousands of points against one face (P5-19, P5-24).
+
+**Options**
+1. **A prepared face**: a value made once from `(body, face, tolerance)` that holds the flattened segments and the edge list, with the same `locate` method. Recommended once a caller shows the cost.
+2. **A bounding box test first**, which skips the far edges only.
+
+**Cost.** Option 1 adds a public type; the free function stays as the one-point case.
+
+**Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
+
+## A loop that follows a collapsed side is not judged
+
+**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which has not landed. Without it such a loop does not close in `(u, v)`, so the crossing count would be wrong for it. Today those bodies cannot be built, so nothing reaches it.
+
+**When it matters.** The day P4-18 and P4-19 land.
+
+**Options**
+1. **Add the marker's path as one more piece of its loop in `segments_of`.** Recommended; it is the rule S8 states.
+2. **Refuse a face whose loop has a marker** until P5-18 is revisited.
+
+**Cost.** Option 1 is a few lines in `crates/kernel/src/locate.rs` and an oracle on a hand-built cone and sphere.
+
+**Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
+
+## The boolean's size check measures vertices, and its guard band looks at vertices of one operand
+
+**What.** `check_operands` takes the model's size from the box around every vertex of both operands, and the longest side of it. A curved face or edge can reach past its vertices (a cylinder bulges beyond the box of its end vertices), and such a body can be larger than the check says. The guard band is checked between the vertices within each operand, as Q3 asks, and not between an edge and a vertex, two edges, a face and a vertex, or the two operands: those are met where the operation finds them close, in P5-22 to P5-43. A cavity is not looked for: `VoidOperand` is P5-48's.
+
+**When it matters.** A body whose faces extend past its vertices by a large share of 1e11 tolerances, or an operand whose vertex is within 100 tolerances of the other operand's face, passes here and fails or goes wrong later.
+
+**Options**
+1. **Leave it until the stages that meet two features.** Recommended: the size limit is a guard against rounding in coordinates, which are the vertices, and the later stages name the exact pair they find too close.
+2. **Take the extent from a bound on every edge and face** (the curve's and surface's own box), and add the pairs of features that the grid in `validate` could find. It costs a bounding box on `Curve` and `Surface` that tolerates the face's domain, and a search over edges and faces.
+
+**Cost.** Option 2 adds `bounds` to the two geometry traits (a breaking change to a released trait) and changes `check_size` and `check_guard_band` in `crates/kernel/src/operands.rs`.
+
+**Source.** PR #333 (`crates/kernel/src/operands.rs`).
+
+## Nearest point on a cone does not search past the apex
+
+**What.** `Cone::nearest_point` takes the angle nearest to `p` and then the nearest height on that generator. A `Cone` may start its `v` domain past the apex by up to the linear tolerance, where the radius is slightly negative and the surface there is the other side of the apex. That sliver is on the opposite generator, at the angle a half turn away, and is not searched.
+
+**When it matters.** For a point within about the tolerance of the apex of a cone whose domain starts past it. The distance returned is then at most the tolerance more than the nearest.
+
+**Options**
+1. **Leave it.** Recommended: the error is inside the tolerance, and the sliver exists to let an apex found by division be accepted.
+2. **Also try the angle a half turn away when the domain starts past the apex**, and keep the nearer of the two.
+
+**Cost.** Option 2 is a second candidate in `Cone::nearest_point` in `nearest_point.rs`, with a test whose cone starts a fraction of the tolerance past its apex.
+
+**Source.** PR #336 (`crates/geometry/src/nearest_point.rs`, `Cone::nearest_point`).
+
+## Two hard cases of P5-20 are not in the corpus: a cylinder fitting a box, and a vertex on an edge
+
+**What.** The plan's text for P5-20 does not settle the answer for two cases, so the corpus leaves them out. A cylinder that fits a box exactly (a void touching the walls) has a curved face tangent to planar faces along lines, and the plan does not say whether the result is a fault or a body. A true vertex-on-edge case cannot be made from axis-aligned boxes, which meet only corner to corner or edge to edge; it needs a vertex of one operand on an edge of the other, as a rotated or wedge-shaped operand gives.
+
+**When it matters.** When P5-22, P5-38 or P5-43 decide how tangent and incident features are found: a boolean that is wrong for these two meets would pass the corpus.
+
+**Options**
+1. **Ask for the answer, then add both.** Recommended: the owner states the expected result of each (fault or body, and the volume), and the cases go into `crates/kernel/tests/hard_cases.rs` with the same three operations as the others. The vertex-on-edge case needs a wedge or a rotated box, built with `test-bodies`.
+2. **Take the closed form as the answer** (volume of the box less the cylinder; a non-manifold union at the vertex) and add them now. This fixes an answer the plan has not given.
+
+**Cost.** Option 1 is two cases and their expected outcomes; no library code changes.
+
+**Source.** PR #334 (`crates/kernel/tests/hard_cases.rs`).

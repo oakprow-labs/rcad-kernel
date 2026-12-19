@@ -1812,7 +1812,7 @@ holds.
 
 Coincident, tangent and singular cases return their errors here.
 
-- [ ] **P5-19. Preconditions.** Both bodies are solids; pass `validate()` and the
+- [x] **P5-19. Preconditions.** Both bodies are solids; pass `validate()` and the
   geometric check at the operation's tolerance; no tolerance over the growth limit;
   no shared IDs; the model's size; and the guard band between each operand's
   vertices. `numeric` gains "within, or exactly at" beside the strict
@@ -1822,7 +1822,7 @@ Coincident, tangent and singular cases return their errors here.
   exactly 1e11 tolerances is accepted (`<=`), one ulp over is refused.
   _Depends on: P5-2, P5-6, T1, T2, B4, S3 (validity check)._
 
-- [ ] **P5-20. The hard-case corpus, before the algorithm.** Like task 14b: cases
+- [x] **P5-20. The hard-case corpus, before the algorithm.** Like task 14b: cases
   with their expected answer and, until the pipeline exists, their current one.
   Faces coincident and at 0.5, 1, 2, 10, 100 and 101 tolerances apart; tangent
   cylinders; a corner on an edge; slivers; operands at 1 km; a rotated copy of each.

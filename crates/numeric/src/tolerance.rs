@@ -82,6 +82,15 @@ impl Tolerance {
     /// [`max_entity_linear`](Self::max_entity_linear).
     pub const GROWTH_LIMIT: f64 = 10.0;
 
+    /// The largest model extent, as a multiple of the linear tolerance: the
+    /// dynamic range of docs/design.md.
+    pub const DYNAMIC_RANGE: f64 = 1e11;
+
+    /// How many times the linear tolerance apart geometry that is not meant
+    /// to coincide must be kept, and more than that: exactly at it is too
+    /// close.
+    pub const GUARD_BAND: f64 = 100.0;
+
     /// Constructs a `Tolerance`, rejecting non-positive or non-finite
     /// values (negative, zero, NaN, or infinite) for either field.
     pub fn new(linear: f64, angular: f64) -> Result<Self, ToleranceError> {
@@ -128,6 +137,30 @@ impl Tolerance {
     /// result is `+inf`, and then every finite value passes.
     pub fn max_entity_linear(&self) -> f64 {
         Self::GROWTH_LIMIT * self.linear
+    }
+
+    /// The largest extent a model may have under this tolerance:
+    /// [`DYNAMIC_RANGE`](Self::DYNAMIC_RANGE) times
+    /// [`linear`](Self::linear), rounded to nearest in `f64`. An extent passes
+    /// when it is `<=` this, so one exactly equal to it does.
+    ///
+    /// With the default `1e-5` the product is `1000000.0000000001`. The angular
+    /// value does not matter. Where the product overflows the result is
+    /// `+inf`.
+    pub fn max_extent(&self) -> f64 {
+        Self::DYNAMIC_RANGE * self.linear
+    }
+
+    /// The distance that geometry not meant to coincide must exceed:
+    /// [`GUARD_BAND`](Self::GUARD_BAND) times [`linear`](Self::linear),
+    /// rounded to nearest in `f64`. A distance passes when it is `>` this, so
+    /// one exactly equal to it does not; compare with
+    /// [`within_or_at`](crate::within_or_at).
+    ///
+    /// The angular value does not matter. Where the product overflows the
+    /// result is `+inf`.
+    pub fn guard_band(&self) -> f64 {
+        Self::GUARD_BAND * self.linear
     }
 
     /// The linear precision, in millimetres.

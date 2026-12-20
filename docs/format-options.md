@@ -100,7 +100,7 @@ of these, because adding them later to a finished format is where compatibility 
 | Concept | Proposed shape | Why |
 |---|---|---|
 | Part definition | A named body (or group of bodies) with a content hash | Lets an instance refer to a definition once. |
-| Instance | Definition reference plus a rigid transform (rotation and translation, optional uniform scale); transform stored as a 3x4 `f64` | `geometry::rigid` already exists as the rigid-motion type; a reflection (mirrored instance) needs an explicit flag, since it flips face sense. |
+| Instance | Definition reference plus a rigid transform (rotation and translation, optional uniform scale); transform stored as a 3x4 `f64` | `geometry::RigidTransform` is the existing rigid-motion type, but it is rotation plus translation only (never a mirror or a scaling), so scale and a mirror flag would be new fields; a reflection flips face sense. |
 | Assembly tree | Ordered list of instance nodes, each with a parent index | A flat table with parent indices streams and diffs better than nested blocks. |
 | Attributes | Key (registry id or reverse-DNS string) to typed value, attached to any `StableId` | Keyed by stable ID, so attributes survive edits to unrelated entities. |
 | Colour and appearance | A small attribute set on faces, edges, bodies or instances: sRGB `u8` x4 plus optional named material | Keep the core to a flat colour; richer materials go in an extension. |
@@ -509,7 +509,7 @@ and must be confirmed before anyone relies on it.
 | FlatBuffers | https://github.com/google/flatbuffers/blob/master/LICENSE | Licence of the project | Apache-2.0 | Fetched (licence only) |
 | Cap'n Proto | https://github.com/capnproto/capnproto/blob/master/LICENSE | Licence of the project | MIT | Fetched (licence only) |
 | Zstandard | https://github.com/facebook/zstd/blob/dev/LICENSE | Codec licence | The LICENSE file shown is BSD; README (fetched 2026-12-20): "dual-licensed under BSD OR GPLv2"; we take BSD | Fetched |
-| LZ4 | https://github.com/lz4/lz4/blob/dev/lib/LICENSE | Codec licence | BSD 2-clause for the library in `lib/` (the command-line tools are under a different licence) | Fetched (as stated by the page; tools licence point not confirmed) |
+| LZ4 | https://github.com/lz4/lz4/blob/dev/lib/LICENSE | Codec licence | BSD 2-clause for the library in `lib/` (the command-line tools in `programs/` are GPL-2.0-or-later: never use them in a build or a conformance tool) | Fetched (lib licence and the programs/COPYING header, 2026-12-20) |
 | CC BY 4.0 legal code | https://creativecommons.org/licenses/by/4.0/legalcode | Section 2(b)(2): patent and trademark rights are not licensed | Creative Commons legal text; short quote only | Fetched (that sentence; royalty-waiver wording not read) |
 | zlib licence | https://zlib.net/zlib_license.html | DEFLATE/zlib terms | zlib licence: free use including commercial, no misrepresenting origin, altered versions marked | Fetched |
 | Zstandard README | https://raw.githubusercontent.com/facebook/zstd/dev/README.md | Dual-licence statement | as above | Fetched |

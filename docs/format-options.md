@@ -450,7 +450,6 @@ Not legal advice. Section 9.6 lists what needs a lawyer.
 - **Foundation with a royalty-free IP policy** (Khronos is one example): strong, at the cost of control.
 - **Trademark**: stops forks passing as the format and allows a compatibility mark for
   implementations that pass the suite; it restricts naming, not implementing, and says nothing about patents.
-
 The usual combination for a small open project is: Apache-2.0 on code, an open spec licence, a non-assert
 pledge, a dated defensive publication of each technique, and a trademark on the name with a free, open use
 policy.

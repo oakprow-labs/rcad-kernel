@@ -2,7 +2,7 @@
 
 # rcad
 
-**An exact B-rep CAD kernel, written from scratch in Rust.**
+**An exact B-rep CAD kernel for agent-driven modeling, written from scratch in Rust.**
 
 [![CI](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
@@ -305,3 +305,7 @@ release, and [docs/PROGRESS.md](docs/PROGRESS.md) for what each feature does
 and how it is checked. A pull request that claims something works shows the
 proof, as CONTRIBUTING.md asks. Agents working here read STATUS.md before
 starting, and update it in every pull request into `main`.
+
+---
+
+Oakprow™ is the software arm of [Tiphys Labs™](https://github.com/tiphyslabs). See [TRADEMARKS.md](TRADEMARKS.md).

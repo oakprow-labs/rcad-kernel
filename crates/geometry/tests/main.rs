@@ -24,6 +24,8 @@ mod moved_surface_boundaries;
 mod moved_surfaces;
 mod nearest_point;
 mod nearest_point_boundaries;
+mod nearest_point_round;
+mod nearest_point_round_boundaries;
 mod normal_curvatures;
 mod range_ends;
 mod rigid;

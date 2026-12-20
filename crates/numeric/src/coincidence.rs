@@ -1,7 +1,8 @@
 //! Exact vertex coincidence: whether two points are strictly closer than the
-//! linear tolerance, decided from their coordinates without rounding.
+//! linear tolerance ([`coincident`]), or within it or exactly at it
+//! ([`within_or_at`]), decided from their coordinates without rounding.
 //!
-//! The test is `|a - b|^2 < tolerance^2`, which avoids the square root.
+//! The test is `|a - b|^2 < tolerance^2` (`<=` for `within_or_at`), which avoids the square root.
 //! Two stages, as for the orientation predicates:
 //!
 //! 1. **Filter.** The squared distance in `f64`. Every step rounds by at most
@@ -15,8 +16,8 @@
 //! Coincidence is not transitive, so callers that chain it still check
 //! transitivity.
 
-use crate::Tolerance;
 use crate::exact::{self, Int};
+use crate::{Sign, Tolerance};
 
 /// 2^-53.
 const EPSILON: f64 = f64::EPSILON / 2.0;
@@ -33,8 +34,26 @@ fn moderate(values: &[f64]) -> bool {
 /// Whether `a` and `b` are strictly closer than `tolerance.linear()`, exactly.
 ///
 /// Exactly at the tolerance counts as apart. `None` if a coordinate is NaN or
-/// infinite.
+/// infinite. [`within_or_at`] is the partner that counts it as within.
 pub fn coincident(a: [f64; 3], b: [f64; 3], tolerance: Tolerance) -> Option<bool> {
+    compare(a, b, tolerance).map(|side| side == Sign::Positive)
+}
+
+/// Whether `a` and `b` are within `tolerance.linear()` of each other, or
+/// exactly at it, decided from the coordinates without rounding.
+///
+/// The same test as [`coincident`] with `<=` for `<`. Design.md asks for
+/// geometry kept *more than* 100 tolerances apart, so "exactly 100" has to be
+/// told from "just over": this is the question "is it 100 or less". `None` if
+/// a coordinate is NaN or infinite.
+pub fn within_or_at(a: [f64; 3], b: [f64; 3], tolerance: Tolerance) -> Option<bool> {
+    compare(a, b, tolerance).map(|side| side != Sign::Negative)
+}
+
+/// The sign of `tolerance^2 - |a - b|^2`: positive if the points are closer than
+/// the tolerance, zero if exactly at it. `None` for a coordinate that is not
+/// finite.
+fn compare(a: [f64; 3], b: [f64; 3], tolerance: Tolerance) -> Option<Sign> {
     if a.iter().chain(&b).any(|x| !x.is_finite()) {
         return None;
     }
@@ -45,10 +64,10 @@ pub fn coincident(a: [f64; 3], b: [f64; 3], tolerance: Tolerance) -> Option<bool
         let limit = t * t;
         let margin = 16.0 * EPSILON;
         if squared * (1.0 + margin) < limit * (1.0 - margin) {
-            return Some(true);
+            return Some(Sign::Positive);
         }
         if squared * (1.0 - margin) > limit * (1.0 + margin) {
-            return Some(false);
+            return Some(Sign::Negative);
         }
     }
     let values = [a[0], a[1], a[2], b[0], b[1], b[2], t];
@@ -60,5 +79,5 @@ pub fn coincident(a: [f64; 3], b: [f64; 3], tolerance: Tolerance) -> Option<bool
         squared = squared.add(&gap.mul(&gap));
     }
     let t = int(t);
-    Some(t.mul(&t).sub(&squared).sign() == crate::Sign::Positive)
+    Some(t.mul(&t).sub(&squared).sign())
 }

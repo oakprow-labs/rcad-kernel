@@ -11,6 +11,11 @@ Earlier history is in `docs/decisions/` and the git log.
 
 ## Unreleased
 
+## Release 6 — 2026-12-20
+
+- #341 — nightly 2026-12-19, the night's one integration PR into `gpullela/dev`, carrying #333 to #340. P5-19 (#333): `kernel::check_operands(first, second, options)` checks the preconditions of a boolean (solids, validity and geometric validity at the tolerance, the growth limit, shared IDs, the model's size, the guard band) and hands both bodies back in the `BooleanError`; `numeric::within_or_at`, and `Tolerance::DYNAMIC_RANGE`, `GUARD_BAND`, `max_extent` and `guard_band`. P5-20 (#334): the hard-case corpus of a boolean (`crates/kernel/tests/hard_cases.rs`), tests only. P5-4, second half (#336, #338, #339): `nearest_point` on `Cone`, `Sphere`, `Torus`, `NurbsCurve` and `NurbsSurface`, with `CurveNearest::new` and `SurfaceNearest::new` so that `nurbs` can build the non-exhaustive results. P5-18 (#335, #337, #340): `kernel::locate_in_face`, `PointInFace` (`Inside`, `Outside`, `OnEdge`, `OnVertex`) and `LocateError` (non-exhaustive, with `UnsupportedSurface` and `UnsupportedCurve` whose Display text names the spline), for faces on a plane, cylinder, cone, sphere, torus or spline surface; `kernel` now depends on `geometry` and `nurbs`; its box in plan.md stays open. Provisional until GP approves: every new public name above. Two tests in `crates/kernel/tests/locate.rs` changed their setup, not their expected value (docs/test-changes.md).
+- #332 — sync of `main` (Release 5, #331) back into `gpullela/dev`; no code change.
+
 ## Release 5 — 2026-12-19
 
 - #329 — comments only: the remaining mentions of the removed file format are dropped from comments; no code change.

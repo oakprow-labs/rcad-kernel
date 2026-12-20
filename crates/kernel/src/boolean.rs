@@ -291,8 +291,6 @@ pub struct BooleanError {
 }
 
 impl BooleanError {
-    // Nothing returns this yet; the first boolean does.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn new(fault: BooleanFault, first: Body, second: Body) -> Self {
         Self {
             fault,

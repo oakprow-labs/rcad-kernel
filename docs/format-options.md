@@ -2,7 +2,7 @@
 
 Status: planning only. Nothing here is built, prototyped or promised. This document lays out the options for a
 new, open, fast and reliable CAD exchange file format, recommends one direction, and lists what the owner (GP)
-must decide. Names below (such as `rcx`) are placeholders and are not proposals.
+must decide. No format name is proposed here.
 
 ## 1. Clean-room rule, goals and non-goals
 
@@ -104,7 +104,7 @@ of these, because adding them later to a finished format is where compatibility 
 | Assembly tree | Ordered list of instance nodes, each with a parent index | A flat table with parent indices streams and diffs better than nested blocks. |
 | Attributes | Key (registry id or reverse-DNS string) to typed value, attached to any `StableId` | Keyed by stable ID, so attributes survive edits to unrelated entities. |
 | Colour and appearance | A small attribute set on faces, edges, bodies or instances: sRGB `u8` x4 plus optional named material | Keep the core to a flat colour; richer materials go in an extension. |
-| Provenance | Producing program, version, time, source-file hash, and the `ParentsRecord` table | Provenance must not enter the geometry hash, see 5.3. |
+| Provenance | Producing program, version, time, source-file hash, and the `ParentsRecord` table | Provenance must not enter the geometry hash, see 6.2. |
 
 ### 2.4 Optional tessellation cache
 
@@ -146,7 +146,7 @@ Scores are relative: strong, fair, weak. They describe the family done well, not
 | Risk from a hostile file | medium: offset graph needs verification | low | low: bounds are length-based | medium: parser depth, number parsing | low to medium |
 | Dependency on someone else's project | yes (the schema language and its generator) | none | the layout rules only if we write our own | none | none |
 
-### 3.5 Numbers and layout
+### 3.3 Numbers and layout
 
 - Integers are little-endian and fixed width in columns (`u32` indices, `u64` stable IDs). `f64` is stored as
   exact IEEE 754 bit patterns, `-0.0` kept; NaN and infinity are invalid in geometry fields and rejected at
@@ -290,7 +290,7 @@ build path, so the rules stay in one place.
   someone else) must agree on every file.
 - **Round-trip property tests**: for generated bodies, write then read equals the original; write then read
   then write gives identical bytes.
-- The suite itself is licensed like the spec (section 8) so that others can ship it.
+- The suite itself is licensed like the spec (section 9) so that others can ship it.
 
 ## 7. Speed design
 
@@ -303,6 +303,12 @@ build path, so the rules stay in one place.
   chunk and row, so a loader can fetch one face and its dependencies without scanning.
 - Because every link is an ID (2.2), a partial load needs only the index and the chunks that the wanted
   entities live in.
+
+### 7.2 Lazy load
+
+Geometry chunks (control-point arrays) are separate from topology chunks, so a viewer or bounding-box query reads topology
+and the optional tessellation cache and never touches NURBS arrays. A summary chunk (bounding box and counts per face)
+supports "open at once, load detail on demand". Instances name a definition by hash, which is loaded once.
 
 ### 7.3 In-place reading
 
@@ -322,13 +328,13 @@ are allowed in the spec, so that an implementer is never pulled into a copyleft 
 |---|---|---|
 | none | Default for in-place reading | n/a |
 | LZ4 block | Fast, light compression | library is BSD 2-clause |
-| Zstandard | Better ratio, fast decode | offered under BSD (and, separately, GPL-2.0: take the BSD option) |
+| Zstandard | Better ratio, fast decode | offered under BSD (dual-licensed BSD or GPL-2.0 per its README: take the BSD option) |
 | DEFLATE (zlib) | Widest availability | zlib licence |
 
 Compressed chunks cannot be mapped in place, so a writer chooses per chunk: compress cold data (attributes,
 meshes), leave hot columns raw. A byte-shuffle or delta transform before the codec often helps float arrays;
 it is an option to test, not a commitment. The patent position of each codec must be checked when chosen
-(9.7). The list stays small and grows by minor version.
+(9.6). The list stays small and grows by minor version.
 
 ## 8. How it would sit in rcad
 
@@ -386,19 +392,19 @@ buffers; zero-copy views are a later addition. Any `unsafe` needs a safety comme
 
 ## 9. Licensing route for "anyone can use it"
 
-Not legal advice. Section 9.7 lists what needs a lawyer.
+Not legal advice. Section 9.6 lists what needs a lawyer.
 
-### 9.2 Specification licence options
+### 9.1 Specification licence options
 
 | Option | Copyright | Patents | Attribution | Fit for "no restriction" | Notes |
 |---|---|---|---|---|---|
 | CC0 1.0 | Waived to the extent allowed, with a fallback licence if a waiver is invalid in a jurisdiction | Expressly not licensed (clause 4(a): "No trademark or patent rights held by Affirmer are waived, abandoned, surrendered, licensed or otherwise affected") | None needed | Best for copyright. Silent on patents, which is the weak point. | Usable by anyone, including inside other specifications, with no credit. Meets the repo's licence minimum. |
-| CC BY 4.0 | Free use with credit | Does not license the licensor's patents either (CC BY 4.0 says patent and trademark rights are not licensed, except the licensor waives or will not assert for the limited purpose of exercising the licensed rights; check the legal code with a lawyer) | Required | Very open; credit rule is small. Khronos's glTF text uses CC BY 4.0 according to its source header. | Meets the repo's licence minimum (attribution allowed, no share-alike). |
+| CC BY 4.0 | Free use with credit | Does not license patents (section 2(b)(2): "Patent and trademark rights are not licensed under this Public License"); the licence separately waives collecting royalties for use of the licensed rights (from memory, confirm with the legal code) | Required | Very open; credit rule is small. Khronos's glTF text uses CC BY 4.0 according to its source header. | Meets the repo's licence minimum (attribution allowed, no share-alike). |
 | Apache-2.0 for the spec | Free use with notices | Contributor patent grant for the contribution (section 3 of the licence), ended for a user who sues over the work | Notices kept | Gives an express patent grant, which neither CC option gives. The licence is written for software, so applying it to a document is unusual but done. | The grant covers claims the contribution infringes "alone or in combination with the Work"; a spec's patents are typically on implementing it, which is the point. Whether that wording reaches a spec's implementers needs a lawyer. |
 | MIT / BSD for the spec | Free use with notice | Silent (no express grant; an implied licence is arguable and jurisdiction-dependent) | Notice kept | Open, simple, and the 3MF core spec repository uses BSD 2-clause | Weaker than Apache-2.0 on patents. |
 | Custom or a standards body's terms | Varies | Varies | Varies | Avoid for "anyone can use it": custom terms are hard for others to trust or combine | Only if a foundation takes the format over. |
 
-### 9.3 Reference code licence
+### 9.2 Reference code licence
 
 - **Apache-2.0** is the recommendation for the reference implementation and test tooling. It is already the
   licence of this workspace (`license = "Apache-2.0"` in the root `Cargo.toml`), so no change is needed. It
@@ -410,7 +416,7 @@ Not legal advice. Section 9.7 lists what needs a lawyer.
 - The conformance suite's test files are data. Licence them like the spec (CC0 or CC BY) so they can be
   bundled anywhere, and say so in the repo.
 
-### 9.4 What CC0 does and does not do about patents
+### 9.3 What CC0 does and does not do about patents
 
 - The CC0 text says that no patent rights of the person applying it are waived, abandoned, surrendered,
   licensed or affected. So marking a spec CC0 releases the copyright in the document and does not by itself
@@ -421,7 +427,7 @@ Not legal advice. Section 9.7 lists what needs a lawyer.
 - Whether the CC0 fallback licence (clause 3, a broad royalty-free licence if the waiver fails) touches
   patents is a question for a lawyer; the plain reading of clause 4 is that patents stay outside both.
 - Therefore, for a spec meant to be free of patent risk from us, CC0 alone is insufficient. It must be paired
-  with one of: an Apache-2.0 patent grant from contributors, or an explicit non-assert pledge (9.5), or a
+  with one of: an Apache-2.0 patent grant from contributors, or an explicit non-assert pledge (9.4), or a
   statement in the spec itself.
 - If nobody involved holds or intends to file relevant patents, the risk from our side is small, and a pledge
   simply makes that visible and binding.
@@ -431,27 +437,25 @@ Not legal advice. Section 9.7 lists what needs a lawyer.
   avoid novel methods in the spec, prefer codecs with a long public history) and we can record the prior art,
   but we cannot give a guarantee. Nobody can.
 
-### 9.5 Defensive patent options
+### 9.4 Defensive patent options
 
 - **Non-assert pledge**: a public, irrevocable promise by the owner and contributors not to assert their
   patents against implementations of the spec, often ending for a party that sues over it. Cheap and readable,
   works with CC0; wording needs a lawyer and it binds only those who give it.
 - **Apache-2.0 contributor grants**: automatic through the licence, with its suit-termination clause; covers
-  each contribution only (see 9.2).
+  each contribution only (see 9.1).
 - **Defensive (prior-art) publication**: publish each technique in dated, searchable form so later patents on
   it are harder to obtain. Also helps against third parties, which a licence cannot; it does not stop a patent
   on a variant, and the record must be findable by examiners.
-- **State that no patents are held or filed**: a statement of fact, not a grant, until made a pledge.
-- **Foundation with a royalty-free IP policy** (Khronos is one example): strong and staffed, at the cost of
-  control and process.
-- **Trademark on the name**: stops forks passing as the format and allows a compatibility mark for
+- **Foundation with a royalty-free IP policy** (Khronos is one example): strong, at the cost of control.
+- **Trademark**: stops forks passing as the format and allows a compatibility mark for
   implementations that pass the suite; it restricts naming, not implementing, and says nothing about patents.
 
 The usual combination for a small open project is: Apache-2.0 on code, an open spec licence, a non-assert
 pledge, a dated defensive publication of each technique, and a trademark on the name with a free, open use
 policy.
 
-### 9.6 Contributor terms: DCO or CLA
+### 9.5 Contributor terms: DCO or CLA
 
 - **DCO**: a short certification, `Signed-off-by` on each commit, that the contributor may submit under the
   project licence. Low friction, no relicensing power for anyone, patent grant comes through Apache-2.0. The
@@ -466,7 +470,7 @@ project cannot be quietly re-licensed. The repo's present CLA exists for rcad, a
 choose differently; the difference needs an explicit decision (question 4). Whatever is chosen, contributors
 to the spec text must grant the same licence the spec carries, and the contribution terms must say so.
 
-### 9.7 What needs a lawyer
+### 9.6 What needs a lawyer
 
 This list is deliberately explicit. None of it is answered by this document.
 
@@ -505,8 +509,11 @@ and must be confirmed before anyone relies on it.
 | Apache Arrow columnar format | https://arrow.apache.org/docs/format/Columnar.html | Columns, offsets and validity bitmaps, 64-byte alignment advice, stream vs file with footer | Documentation of an Apache-2.0 project; no explicit licence statement on the page | Fetched |
 | FlatBuffers | https://github.com/google/flatbuffers/blob/master/LICENSE | Licence of the project | Apache-2.0 | Fetched (licence only) |
 | Cap'n Proto | https://github.com/capnproto/capnproto/blob/master/LICENSE | Licence of the project | MIT | Fetched (licence only) |
-| Zstandard | https://github.com/facebook/zstd/blob/dev/LICENSE | Codec licence | The LICENSE file shown is BSD; the project is also offered under GPL-2.0, to be confirmed | Fetched; dual-licence point not confirmed |
+| Zstandard | https://github.com/facebook/zstd/blob/dev/LICENSE | Codec licence | The LICENSE file shown is BSD; README (fetched 2026-12-20): "dual-licensed under BSD OR GPLv2"; we take BSD | Fetched |
 | LZ4 | https://github.com/lz4/lz4/blob/dev/lib/LICENSE | Codec licence | BSD 2-clause for the library in `lib/` (the command-line tools are under a different licence) | Fetched (as stated by the page; tools licence point not confirmed) |
+| CC BY 4.0 legal code | https://creativecommons.org/licenses/by/4.0/legalcode | Section 2(b)(2): patent and trademark rights are not licensed | Creative Commons legal text; short quote only | Fetched (that sentence; royalty-waiver wording not read) |
+| zlib licence | https://zlib.net/zlib_license.html | DEFLATE/zlib terms | zlib licence: free use including commercial, no misrepresenting origin, altered versions marked | Fetched |
+| Zstandard README | https://raw.githubusercontent.com/facebook/zstd/dev/README.md | Dual-licence statement | as above | Fetched |
 | OpenUSD licence | https://github.com/PixarAnimationStudios/OpenUSD/blob/release/LICENSE.txt | Example of an open scene-description project's licence | Tomorrow Open Source Technology License 1.0, based on Apache 2.0, with a different trademark section | Fetched (licence only; format design not studied) |
 | 3MF core specification repository | https://github.com/3MFConsortium/spec_core/blob/master/LICENSE | Example of a consortium spec under BSD | BSD 2-clause | Fetched (licence only; format design not studied) |
 | This repository's crates | `/data/rcad/repos/rcad-kernel` (`records`, `topology`, `geometry`, `nurbs`, `numeric`, `docs/design.md`, `CLA.md`) | Section 2 and 8 mappings | Apache-2.0 (workspace licence) | Read |
@@ -543,16 +550,13 @@ No source consulted described a format of the ISO 10303 family. None was dropped
 | FlatBuffers or Cap'n Proto as the format itself | Strong in-place reading, but every implementer takes a dependency on that schema language and generator, and offset graphs need extra hostile-input care. May still be a fair choice for the manifest if the project accepts that dependency (question 2). |
 | Own TLV only | Cheapest to write and stream; no random access or in-place columns without adding what the hybrid already has. |
 | Text (JSON or own) as the primary encoding | Slow and large for float arrays; text float round-trip needs care. Kept as a view, not as the base. |
-| Parquet-style row groups with heavy encodings | Complex encodings raise the cost of independent implementations and of canonical output. |
 | CC BY 4.0 as the spec licence | A fine and widely used choice; rejected only because GP's goal is "no restriction", and credit is a restriction, if a small one. Reasonable fallback. |
-| MIT/BSD for the spec | No express patent grant. |
 | CLA for the format repository | Gives the owner a power to relicense that works against the "anyone can rely on it" message. Reasonable if GP wants control. |
-| Joining a foundation now | Slows a first version; revisit when there are implementers other than us. |
 
 ### 11.3 Roadmap (planning steps, nothing built)
 
 1. Decide the open questions below (a decisions entry each).
-2. Lawyer review of 9.7 items 1 to 4: spec licence, pledge wording, contributor terms.
+2. Lawyer review of 9.6 items 1 to 4: spec licence, pledge wording, contributor terms.
 3. Fetch and log the sources marked "not fetched"; every claim in section 3 gets a logged source or goes.
 4. Byte-level specification outline: chunk kinds and field lists, no code, checked against section 2.
 5. Conformance plan: valid, invalid and boundary files with expected results, one per rule in sections 5 and
@@ -573,7 +577,7 @@ anything is published.
 2. **Own container or an existing schema language for the manifest?**
    Default: own simple tagged manifest and columnar chunks, no third-party schema runtime (section 11.1).
 3. **Spec licence.** CC0 1.0 plus a non-assert pledge, CC BY 4.0, or Apache-2.0 on the spec too?
-   Default: CC0 1.0 plus a pledge, subject to lawyer advice (section 9.2).
+   Default: CC0 1.0 plus a pledge, subject to lawyer advice (section 9.1).
 4. **Contributor terms for the format repository.** DCO, or the repo's CLA?
    Default: DCO for the format repository; the CLA stays for rcad.
 5. **Where does it live?** A new repository under the same organisation, or a directory in rcad-kernel?
@@ -591,7 +595,7 @@ anything is published.
 10. **Patent search budget.** Is a lawyer-run search for the techniques in the format wanted, or is defensive
     publication enough for version 1?
    Default: defensive publication only, no paid search, and no paid service without GP's approval.
-11. **Lawyer.** Who, and when? Nothing in section 9.7 can be closed without one.
-   Default: no publication of the format, the spec or the pledge until section 9.7 items 1 to 4 have advice.
+11. **Lawyer.** Who, and when? Nothing in section 9.6 can be closed without one.
+   Default: no publication of the format, the spec or the pledge until section 9.6 items 1 to 4 have advice.
 12. **Foundation route.** Approach a foundation with a royalty-free IP policy now or later?
    Default: later, when there are implementers beyond us.

@@ -290,7 +290,7 @@ build path, so the rules stay in one place.
   someone else) must agree on every file.
 - **Round-trip property tests**: for generated bodies, write then read equals the original; write then read
   then write gives identical bytes.
-- The suite itself is licensed like the spec (section 9) so that others can ship it.
+- The suite itself is licensed like the spec, Apache-2.0 (section 9) so that others can ship it.
 
 ## 7. Speed design
 
@@ -334,7 +334,7 @@ are allowed in the spec, so that an implementer is never pulled into a copyleft 
 Compressed chunks cannot be mapped in place, so a writer chooses per chunk: compress cold data (attributes,
 meshes), leave hot columns raw. A byte-shuffle or delta transform before the codec often helps float arrays;
 it is an option to test, not a commitment. The patent position of each codec must be checked when chosen
-(9.6). The list stays small and grows by minor version.
+(9.7). The list stays small and grows by minor version.
 
 ## 8. How it would sit in rcad
 
@@ -392,106 +392,177 @@ buffers; zero-copy views are a later addition. Any `unsafe` needs a safety comme
 
 ## 9. Licensing route for "anyone can use it"
 
-Not legal advice. Section 9.6 lists what needs a lawyer.
+Not legal advice. Every statement about law in this section is to be confirmed by counsel; section 9.7 lists
+what needs a lawyer.
+
+### 9.0 Owner direction (GP, 2026-12-20): the chosen route
+
+1. **No patents.** The project asserts none and says so, in the spec, the repository and the NOTICE file. This
+   is a statement of the project's own position; it binds only the project (and, through the contributor
+   terms, what contributors grant), and wording is for counsel (9.4, 9.7).
+2. **Apache License 2.0 for both the spec text and the reference code.** GP / Oakprow keeps the copyright. A
+   `NOTICE` file names the owner, so that anyone who redistributes the work or a derivative must carry the
+   notice, and use traces back to GP / Oakprow. Apache-2.0 meets the repo's licence minimum: free commercial
+   use, attribution allowed, no royalty, no share-alike.
+3. **The name is protected by trademark, not by copyright or licence** (section 9.6): anyone may implement the
+   format; only implementations that pass the conformance suite may claim compatibility.
+
+What Apache-2.0 does and does not do about patents (to be confirmed by counsel):
+
+- It contains an express patent licence from each contributor, covering patent claims that the contributor's
+  own contribution infringes, alone or in combination with the work (section 3 of the licence).
+- It contains a patent-litigation termination clause: a user who sues alleging that the work infringes a patent
+  loses the patent licences granted to them (section 3).
+- It does not stop third parties' patents. A licence governs only what the licensor owns; a stranger's patent
+  on a compression technique or a geometry method is unaffected (9.3).
+- It grants no trademark rights (section 6 of the licence), which is why the name policy in 9.6 is separate.
+- The `NOTICE` mechanism (section 4(d)) requires that a readable copy of the attribution notices in the NOTICE
+  file is kept in distributed derivative works, in the notice file, in the documentation, or in a display the
+  derivative produces. It gives an attribution trail for copies and derivatives. It does not by itself prove
+  who used the format; whether it gives the traceability GP wants is a counsel question (9.7).
+- It is written for software. Applying it to a specification document is done in practice, but whether its
+  patent language works as intended for a spec, and what counts as a "contribution" to a document, is for
+  counsel.
 
 ### 9.1 Specification licence options
 
-| Option | Copyright | Patents | Attribution | Fit for "no restriction" | Notes |
+| Option | Copyright | Patents | Attribution | Fit | Notes |
 |---|---|---|---|---|---|
-| CC0 1.0 | Waived to the extent allowed, with a fallback licence if a waiver is invalid in a jurisdiction | Expressly not licensed (clause 4(a): "No trademark or patent rights held by Affirmer are waived, abandoned, surrendered, licensed or otherwise affected") | None needed | Best for copyright. Silent on patents, which is the weak point. | Usable by anyone, including inside other specifications, with no credit. Meets the repo's licence minimum. |
-| CC BY 4.0 | Free use with credit | Does not license patents (section 2(b)(2): "Patent and trademark rights are not licensed under this Public License"); the licence separately waives collecting royalties for use of the licensed rights (from memory, confirm with the legal code) | Required | Very open; credit rule is small. Khronos's glTF text uses CC BY 4.0 according to its source header. | Meets the repo's licence minimum (attribution allowed, no share-alike). |
-| Apache-2.0 for the spec | Free use with notices | Contributor patent grant for the contribution (section 3 of the licence), ended for a user who sues over the work | Notices kept | Gives an express patent grant, which neither CC option gives. The licence is written for software, so applying it to a document is unusual but done. | The grant covers claims the contribution infringes "alone or in combination with the Work"; a spec's patents are typically on implementing it, which is the point. Whether that wording reaches a spec's implementers needs a lawyer. |
-| MIT / BSD for the spec | Free use with notice | Silent (no express grant; an implied licence is arguable and jurisdiction-dependent) | Notice kept | Open, simple, and the 3MF core spec repository uses BSD 2-clause | Weaker than Apache-2.0 on patents. |
-| Custom or a standards body's terms | Varies | Varies | Varies | Avoid for "anyone can use it": custom terms are hard for others to trust or combine | Only if a foundation takes the format over. |
+| **Apache-2.0 (chosen)** | Free use with notices; owner keeps copyright | Contributor patent grant for the contribution (section 3), ended for a user who sues over the work | Notices kept; `NOTICE` file carries owner credit | Gives an express patent grant and an attribution trail, which neither CC option gives. Same licence as the code, so one set of terms. | Written for software; use on a document is unusual but done. Whether the grant reaches a spec's implementers needs a lawyer. |
+| CC0 1.0 (noted alternative) | Waived to the extent allowed, with a fallback licence if a waiver is invalid in a jurisdiction | Expressly not licensed (clause 4(a): "No trademark or patent rights held by Affirmer are waived, abandoned, surrendered, licensed or otherwise affected") | None needed, so no attribution trail | Best for copyright-free reuse, including inside other specifications. Silent on patents. | Trade-offs: no credit to GP / Oakprow survives copying; no patent grant or termination clause; would need a separate pledge. Meets the repo's licence minimum. |
+| CC BY 4.0 | Free use with credit | Does not license patents (section 2(b)(2): "Patent and trademark rights are not licensed under this Public License") | Required | Very open. Khronos's glTF text uses CC BY 4.0 according to its source header. | Meets the repo's licence minimum (attribution allowed, no share-alike). No patent grant. |
+| MIT / BSD for the spec | Free use with notice | Silent (an implied licence is arguable and jurisdiction-dependent) | Notice kept | Open and simple; the 3MF core spec repository uses BSD 2-clause | Weaker than Apache-2.0 on patents. |
+| Custom or a standards body's terms | Varies | Varies | Varies | Avoid: custom terms are hard for others to trust or combine | Only if a foundation takes the format over. |
 
 ### 9.2 Reference code licence
 
-- **Apache-2.0** is the recommendation for the reference implementation and test tooling. It is already the
-  licence of this workspace (`license = "Apache-2.0"` in the root `Cargo.toml`), so no change is needed. It
-  carries an express patent licence from every contributor, terminated against anyone who sues alleging the
-  work infringes a patent. That termination clause is a defensive tool: it discourages patent attacks on users
-  of the code.
-- **MIT or BSD** are simpler and shorter, with no express patent grant. They are fine for small helper code;
-  for the main implementation, the patent grant is worth the extra text.
-- The conformance suite's test files are data. Licence them like the spec (CC0 or CC BY) so they can be
-  bundled anywhere, and say so in the repo.
+- **Apache-2.0**, already the licence of this workspace (`license = "Apache-2.0"` in the root `Cargo.toml`), so
+  no change is needed. It carries an express patent licence from every contributor, terminated against anyone
+  who sues alleging the work infringes a patent: a defensive tool that discourages patent attacks on users of
+  the code.
+- The format repository gets a `LICENSE` (Apache-2.0 text, unmodified) and a `NOTICE` naming GP / Oakprow as the
+  copyright holder, covering the spec text, the code and the test files.
+- **MIT or BSD** would be simpler, with no express patent grant. Not chosen for the main implementation.
+- The conformance suite's test files are data. They carry the same Apache-2.0 and NOTICE so that one licence
+  covers the repository; the mark rules (9.6) are what stop a failing implementation from claiming
+  compatibility.
 
-### 9.3 What CC0 does and does not do about patents
+### 9.3 What Apache-2.0 and CC0 each do about patents
 
+- Under Apache-2.0 (chosen) every contributor, including GP / Oakprow for what they contribute, grants a patent
+  licence for their contribution, and loses patent licences granted to them if they sue over the work. With no
+  patents asserted (9.0), the practical position is "copyright licensed, patents not asserted, contributors'
+  grants in the licence".
 - The CC0 text says that no patent rights of the person applying it are waived, abandoned, surrendered,
-  licensed or affected. So marking a spec CC0 releases the copyright in the document and does not by itself
-  promise anything about the dedicator's patents.
-- Practical consequence: if GP or a contributor holds a patent that an implementation of the format would
-  infringe, CC0 on the spec does not stop them suing an implementer. The honest position of a CC0 spec is
-  "copyright free; patents unaddressed".
-- Whether the CC0 fallback licence (clause 3, a broad royalty-free licence if the waiver fails) touches
-  patents is a question for a lawyer; the plain reading of clause 4 is that patents stay outside both.
-- Therefore, for a spec meant to be free of patent risk from us, CC0 alone is insufficient. It must be paired
-  with one of: an Apache-2.0 patent grant from contributors, or an explicit non-assert pledge (9.4), or a
-  statement in the spec itself.
-- If nobody involved holds or intends to file relevant patents, the risk from our side is small, and a pledge
-  simply makes that visible and binding.
+  licensed or affected. So a CC0 spec would release the copyright in the document and not by itself promise
+  anything about the dedicator's patents; it would need a separate pledge. Whether the CC0 fallback licence
+  (clause 3) touches patents is for counsel; the plain reading of clause 4 is that patents stay outside both.
 - The risk from **third parties** is separate and cannot be removed by any licence we choose: a licence only
-  governs what the licensor owns. A stranger's patent on, say, a compression technique or a geometry method is
-  unaffected by what we publish. We can reduce the chance (use techniques that are old and well published,
-  avoid novel methods in the spec, prefer codecs with a long public history) and we can record the prior art,
-  but we cannot give a guarantee. Nobody can.
+  governs what the licensor owns. We can reduce the chance (use techniques that are old and well published,
+  avoid novel methods in the spec, prefer codecs with a long public history) and record the prior art, but we
+  cannot give a guarantee. Nobody can.
 
-### 9.4 Defensive patent options
+### 9.4 No-patent statement and defensive options
 
-- **Non-assert pledge**: a public, irrevocable promise by the owner and contributors not to assert their
-  patents against implementations of the spec, often ending for a party that sues over it. Cheap and readable,
-  works with CC0; wording needs a lawyer and it binds only those who give it.
+- **No-patent statement (chosen)**: the project asserts no patents on the format and says so in the spec, the
+  repository README and NOTICE. A public statement is not the same as a legally binding pledge; whether to add
+  an irrevocable non-assert pledge, with or without a defensive-suspension clause, is for counsel (9.7).
 - **Apache-2.0 contributor grants**: automatic through the licence, with its suit-termination clause; covers
-  each contribution only (see 9.1).
+  each contribution only.
 - **Defensive (prior-art) publication**: publish each technique in dated, searchable form so later patents on
   it are harder to obtain. Also helps against third parties, which a licence cannot; it does not stop a patent
   on a variant, and the record must be findable by examiners.
 - **Foundation with a royalty-free IP policy** (Khronos is one example): strong, at the cost of control.
-- **Trademark**: stops forks passing as the format and allows a compatibility mark for
-  implementations that pass the suite; it restricts naming, not implementing, and says nothing about patents.
-The usual combination for a small open project is: Apache-2.0 on code, an open spec licence, a non-assert
-pledge, a dated defensive publication of each technique, and a trademark on the name with a free, open use
-policy.
+- **Trademark**: stops forks passing as the format and allows a compatibility mark for implementations that pass
+  the suite; it restricts naming, not implementing, and says nothing about patents (9.6).
 
 ### 9.5 Contributor terms: DCO or CLA
 
 - **DCO**: a short certification, `Signed-off-by` on each commit, that the contributor may submit under the
-  project licence. Low friction, no relicensing power for anyone, patent grant comes through Apache-2.0. The
-  DCO text itself may be copied only verbatim.
+  project licence. Low friction. With Apache-2.0 the contributor's patent grant comes through the licence's
+  section 3 (inbound equals outbound), though whether a bare DCO suffices for the patent grant and for GP's
+  copyright-ownership wish is a counsel question. The DCO text itself may be copied only verbatim.
 - **CLA** (the repo's `CLA.md`, adapted from the Apache Software Foundation agreement): explicit copyright and
   patent grants to the owner and a power to relicense, with a signature step before a first merge; some
   adopters distrust that power.
 
-For the format and its spec, which are meant to be trusted by third parties, a DCO plus Apache-2.0 (or the
-chosen spec licence) is the lower-friction and more credible route: contributors keep their rights and the
-project cannot be quietly re-licensed. The repo's present CLA exists for rcad, and the format repository can
-choose differently; the difference needs an explicit decision (question 4). Whatever is chosen, contributors
-to the spec text must grant the same licence the spec carries, and the contribution terms must say so.
+GP's direction that GP / Oakprow keeps the copyright over the spec and code points towards a CLA or a
+copyright-assignment-style term for the format repository (so the owner can keep the copyright and the NOTICE
+accurate), while a DCO leaves copyright with each contributor under a licence. This tension is open question 4
+and a counsel item (9.7). Provisional default: the repo's CLA for the format repository too, until counsel and
+GP decide. Whatever is chosen, contributions to the spec text must carry the licence the spec carries, and the
+contribution terms must say so.
 
-### 9.6 What needs a lawyer
+### 9.6 Name and trademark policy
+
+Principle (to be confirmed by counsel): a name cannot be copyrighted; copyright covers the spec text and the
+code, trademark protects the name. The name of the format (not yet chosen; none is proposed here) would be
+protected by trademark, and Apache-2.0 expressly grants no trademark rights.
+
+Policy sketch:
+
+1. **Anyone may implement the format** under the spec's licence, with no permission, fee or registration.
+2. **Nominative use is allowed.** Anyone may say that their software "reads" or "writes" the format, using the
+   name factually, without implying endorsement or that it is the official implementation.
+3. **Only implementations that pass the official conformance suite may claim compatibility or use the
+   compatibility mark.** Claims such as "X-compatible", "X-certified" or the mark's logo need a pass; failing or
+   untested implementations may still say they "read" or "write" the format in a factual way (point 2) but not
+   claim compatibility.
+4. **Modified or forked formats must not use the name** (or a confusingly similar one) as their own format name.
+5. **The mark is granted free of charge** under a short, published licence, on a pass of the then-current
+   suite, with no royalty and no exclusivity. It can be withdrawn if the implementation stops passing or
+   misuses the mark; withdrawal rules are published.
+
+Conformance suite sketch (planning only, no build): valid, invalid and boundary files with expected results,
+one per rule in sections 5 and 6 (this is the section 6.5 and roadmap step 5 suite); a runner, reference code
+under Apache-2.0, that reads a candidate's output or reports and produces a signed result file naming the
+suite version, the implementation and its version; versioned, so a pass applies to a named suite version.
+Reader and writer conformance are separate passes (a reader that accepts every valid file and rejects every
+invalid one; a writer whose output validates and, where canonical form is required, matches it).
+
+Who grants the mark: GP / Oakprow, as owner of the mark, at first (provisional), with a published way to
+request it and a published list of passing implementations. If a foundation later takes the format over, the
+mark and the grant role would move to it by a deliberate step.
+
+Registration steps to put to counsel (none is taken here):
+
+1. Choose the name (open question 9) and run a clearance search for conflicting marks in the target
+   jurisdictions and the relevant goods and services classes (software, file formats, specifications).
+2. Decide the target jurisdictions (for example where GP / Oakprow and the main users are) and the filing route,
+   including whether national filings or an international route suit.
+3. File the word mark first; decide whether a logo mark for the compatibility mark is worth a second filing.
+4. Draft the trademark and compatibility-mark policy (points 1 to 5 above) and a short licence for the mark.
+5. Set up monitoring and a process for misuse, and record who holds the registration (GP personally or Oakprow).
+6. Keep the use policy consistent with the licence: Apache-2.0 grants no trademark rights, and the policy must
+   not read as a restriction on implementing the format.
+
+### 9.7 What needs a lawyer
 
 This list is deliberately explicit. None of it is answered by this document.
 
-1. Whether CC0 on a specification, plus a non-assert pledge, achieves the intended "no patent restriction" in
-   the jurisdictions that matter, and the wording of the pledge, including any defensive-suspension clause.
-2. Whether Apache-2.0 patent language works as intended when applied to a specification document rather than
-   software, and whether to dual-licence the spec.
-3. Whether a CC0 fallback licence touches patents at all.
-4. Whether the existing CLA in this repo, signed by contributors to rcad, covers a new format repository, or a
-   separate agreement or DCO is needed, and what happens to contributions already received.
-5. Any patent clearance search for the techniques in the format (hash choices, codecs, byte-shuffle
-   transforms, any geometry encoding), and whether a search is worth its cost at all for a format built from
-   public, old techniques.
-6. Patent status of each permitted compression codec at the time of choice.
-7. Trademark: availability and registration of the name in the intended jurisdictions, and a use policy that
-   allows free implementation and a compatibility mark.
-8. Whether an employer, university or other party has a claim on anything GP or a contributor writes, which
+1. **Trademark clearance and registration** of the name in the target jurisdictions, the classes to file in, who
+   holds the registration, and a use policy that allows free implementation, nominative use and a compatibility
+   mark (9.6).
+2. **Whether Apache-2.0 plus a NOTICE file gives the traceability GP wants**: that use of the spec or code
+   traces back to GP / Oakprow, what a derivative or a mere implementation must preserve, and what cannot be
+   enforced (an implementation written from the spec that copies none of the text may not carry any notice).
+3. **Whether Apache-2.0 patent language works as intended when applied to a specification document** rather
+   than software, and what a "contribution" and a "work" are for a spec.
+4. **Contributor terms**: DCO or the existing CLA (or an assignment) for the format repository, so that GP /
+   Oakprow keeps the copyright and the patent grants are in place; whether the existing CLA signed by
+   contributors to rcad covers a new repository; and what happens to contributions already received.
+5. **Patent-pledge wording**: whether to add an irrevocable non-assert pledge beyond the "no patents asserted"
+   statement, its wording, any defensive-suspension clause, and who it binds (the owner, and contributors).
+6. **Third-party patent risk**: whether any patent clearance search for the techniques in the format (hash
+   choices, codecs, byte-shuffle transforms, any geometry encoding) is worth its cost for a format built from
+   public, old techniques, and the patent status of each permitted compression codec at the time of choice.
+7. Whether an employer, university or other party has a claim on anything GP or a contributor writes, which
    could undercut the grants above.
-9. How to handle a contribution from someone who later says they did not have the right to give it.
-10. Anything involving a foundation or standards body, if one is ever approached.
-11. Export-control and similar rules that may apply to publishing the format or the code (unlikely, but not
-    for us to judge).
+8. How to handle a contribution from someone who later says they did not have the right to give it.
+9. Anything involving a foundation or standards body, if one is ever approached.
+10. **Export-control and similar rules**, if any, that may apply to publishing the format or the code (unlikely
+    for a file format, but not for us to judge).
+11. If CC0 were ever chosen instead (the noted alternative), the fallback-licence and pledge questions in 9.3.
 
 ## 10. Sources and terms
 
@@ -502,7 +573,7 @@ and must be confirmed before anyone relies on it.
 | Source | URL | Used for | Terms | Status |
 |---|---|---|---|---|
 | CC0 1.0 legal code | https://creativecommons.org/publicdomain/zero/1.0/legalcode | Clause 3 (fallback licence) and clause 4(a) (patents not licensed) | Creative Commons legal text; reading and quoting short parts only | Fetched |
-| Apache License 2.0 | https://www.apache.org/licenses/LICENSE-2.0.txt | Section 3 patent grant and its end on litigation | Apache-2.0 | Fetched |
+| Apache License 2.0 | https://www.apache.org/licenses/LICENSE-2.0.txt | Section 3 patent grant and its end on litigation; section 4(d) NOTICE; section 6 (no trademark grant) | Apache-2.0 | Fetched |
 | Developer Certificate of Origin | https://developercertificate.org/ | What a DCO sign-off certifies | Verbatim copying permitted, changing not allowed (copyright Linux Foundation and contributors) | Fetched |
 | glTF 2.0 specification (source in the Khronos GitHub repository) | https://raw.githubusercontent.com/KhronosGroup/glTF/main/specification/2.0/Specification.adoc | JSON-plus-binary hybrid idea; used/required extension lists; spec licence | Header says CC-BY-4.0; the foreword excludes patent, trademark and other IP rights from its licence | Fetched (first part only) |
 | Apache Arrow columnar format | https://arrow.apache.org/docs/format/Columnar.html | Columns, offsets and validity bitmaps, 64-byte alignment advice, stream vs file with footer | Documentation of an Apache-2.0 project; no explicit licence statement on the page | Fetched |
@@ -520,6 +591,7 @@ and must be confirmed before anyone relies on it.
 | FlatBuffers/Cap'n Proto design docs, Protocol Buffers, CBOR (RFC 8949), MessagePack, HDF5, Parquet; NURBS and B-rep literature | various | Background for section 3 | Mixed open licences | Not fetched: described from general knowledge, nothing copied. Fetch and log before any claim is relied on in a spec. |
 
 No source consulted described a format of the ISO 10303 family. None was dropped for that reason.
+The 2026-12-20 licensing direction added no new source: it restates GP's instructions and the Apache-2.0 text above. Trademark and conformance-mark statements are general principles, not taken from any fetched source, and are to be confirmed by counsel.
 
 ## 11. Recommended direction
 
@@ -536,10 +608,13 @@ No source consulted described a format of the ISO 10303 family. None was dropped
    work, and so the format agrees with `BodyRecord`.
 3. **Validation by the existing build path.** The format reader checks framing and hashes and produces
    records; `Body::from_record` stays the one place for structural and value rules.
-4. **Licensing:** spec under **CC0 1.0 together with a written non-assert pledge** (or Apache-2.0 on the spec
-   if the lawyer prefers the grant to be in the licence), reference code and tools under **Apache-2.0**
-   (already the workspace licence), test files under CC0, **DCO** for contributions to the format repository,
-   **defensive publication** of each technique, and a **trademark** on the name with an open use policy.
+4. **Licensing (owner direction, GP, 2026-12-20):** no patents asserted, and the project says so; spec text
+   and reference code both under **Apache-2.0**, GP / Oakprow keeping the copyright, with a **NOTICE** file for
+   traceability (section 9.0); test files under the same licence; **defensive publication** of each technique;
+   a **trademark** on the name with an open use policy and a free compatibility mark for implementations that
+   pass the conformance suite (section 9.6); contributor terms per question 4 (provisional: the repo's CLA).
+   CC0 1.0 stays a noted alternative (9.1), with the trade-off that it gives no attribution trail and no patent
+   grant.
 5. **Separate crate and separate spec repository.** No change to any current public API.
 
 ### 11.2 Rejected, and why
@@ -549,19 +624,22 @@ No source consulted described a format of the ISO 10303 family. None was dropped
 | FlatBuffers or Cap'n Proto as the format itself | Strong in-place reading, but every implementer takes a dependency on that schema language and generator, and offset graphs need extra hostile-input care. May still be a fair choice for the manifest if the project accepts that dependency (question 2). |
 | Own TLV only | Cheapest to write and stream; no random access or in-place columns without adding what the hybrid already has. |
 | Text (JSON or own) as the primary encoding | Slow and large for float arrays; text float round-trip needs care. Kept as a view, not as the base. |
-| CC BY 4.0 as the spec licence | A fine and widely used choice; rejected only because GP's goal is "no restriction", and credit is a restriction, if a small one. Reasonable fallback. |
-| CLA for the format repository | Gives the owner a power to relicense that works against the "anyone can rely on it" message. Reasonable if GP wants control. |
+| CC0 1.0 for the spec | Best for copyright-free reuse, but gives no attribution trail to GP / Oakprow and no patent grant. Not chosen after GP's direction of 2026-12-20; kept as a noted alternative. |
+| CC BY 4.0 as the spec licence | A fine and widely used choice with credit; gives no patent grant. Not chosen; Apache-2.0 gives credit and a patent grant under one licence. |
+| DCO only for the format repository | Leaves copyright with each contributor, which sits badly with GP / Oakprow keeping the copyright; open for counsel (question 4). |
 
 ### 11.3 Roadmap (planning steps, nothing built)
 
 1. Decide the open questions below (a decisions entry each).
-2. Lawyer review of 9.6 items 1 to 4: spec licence, pledge wording, contributor terms.
+2. Lawyer review of 9.7 items 1 to 5: trademark, Apache-2.0 plus NOTICE traceability, spec licence wording,
+   contributor terms, pledge wording.
 3. Fetch and log the sources marked "not fetched"; every claim in section 3 gets a logged source or goes.
 4. Byte-level specification outline: chunk kinds and field lists, no code, checked against section 2.
 5. Conformance plan: valid, invalid and boundary files with expected results, one per rule in sections 5 and
    6.
 6. Prototype scope proposal (for example vertices, edges and a plane-and-cylinder body); needs GP's go-ahead.
-7. Defensive publication plan, then name and trademark search.
+7. Defensive publication plan, then name choice, trademark clearance and registration (9.6), and the
+   conformance suite and mark rules in draft.
 
 Steps 1 to 5 are documents. Building could begin at step 6, and only with GP's go-ahead.
 
@@ -575,10 +653,12 @@ anything is published.
    Default: B-rep and geometry, with reserved places for the rest (section 2.3).
 2. **Own container or an existing schema language for the manifest?**
    Default: own simple tagged manifest and columnar chunks, no third-party schema runtime (section 11.1).
-3. **Spec licence.** CC0 1.0 plus a non-assert pledge, CC BY 4.0, or Apache-2.0 on the spec too?
-   Default: CC0 1.0 plus a pledge, subject to lawyer advice (section 9.1).
-4. **Contributor terms for the format repository.** DCO, or the repo's CLA?
-   Default: DCO for the format repository; the CLA stays for rcad.
+3. **Spec licence.** Decided by GP, 2026-12-20: Apache-2.0 on spec and code, GP / Oakprow copyright, NOTICE
+   file, no patents asserted. Confirm only that CC0 stays merely an alternative.
+   Default: as decided, subject to counsel (sections 9.0 and 9.7).
+4. **Contributor terms for the format repository.** The repo's CLA (keeps the copyright with GP / Oakprow, as
+   directed), or DCO?
+   Default: the repo's CLA, provisional until counsel advises (section 9.5).
 5. **Where does it live?** A new repository under the same organisation, or a directory in rcad-kernel?
    Default: a separate repository, so other projects can adopt it without the kernel (section 8.1).
 6. **`#[non_exhaustive]` on `CurveRecord`, `SurfaceRecord` and `Curve2Record`.** They are not marked today.
@@ -590,11 +670,13 @@ anything is published.
 8. **Compression codecs in the spec.** None, LZ4, Zstandard, DEFLATE?
    Default: none and one fast codec (LZ4 block) in version 1; others as registered extensions.
 9. **Name.** A working name is needed for the spec, the extension, the trademark search and the crate.
-   Default: keep the placeholder until GP picks one; no name is proposed here.
+   Default: keep the placeholder until GP picks one; no name is proposed here. Trademark clearance follows
+    the choice (section 9.6).
 10. **Patent search budget.** Is a lawyer-run search for the techniques in the format wanted, or is defensive
     publication enough for version 1?
    Default: defensive publication only, no paid search, and no paid service without GP's approval.
-11. **Lawyer.** Who, and when? Nothing in section 9.6 can be closed without one.
-   Default: no publication of the format, the spec or the pledge until section 9.6 items 1 to 4 have advice.
+11. **Lawyer.** Who, and when? Nothing in section 9.7 can be closed without one.
+   Default: no publication of the format, the spec, the NOTICE or the no-patent statement until section 9.7
+    items 1 to 5 have advice.
 12. **Foundation route.** Approach a foundation with a royalty-free IP policy now or later?
    Default: later, when there are implementers beyond us.

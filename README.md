@@ -308,4 +308,4 @@ starting, and update it in every pull request into `main`.
 
 ---
 
-Oakprow™ is the open-source and software arm of [Tiphys Labs™](https://github.com/tiphyslabs). See [TRADEMARKS.md](TRADEMARKS.md).
+Oakprow™ is the software arm of [Tiphys Labs™](https://github.com/tiphyslabs). See [TRADEMARKS.md](TRADEMARKS.md).

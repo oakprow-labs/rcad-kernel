@@ -249,8 +249,11 @@ impl fmt::Debug for LayeredBody {
 /// IDs from `ids`.
 ///
 /// It guarantees the structure and not the geometry, as the operators do. That
-/// the curves, p-curves and surfaces meet, and that the rings run the right
-/// way, is for the caller to check with [`Body::validate_geometry`].
+/// the curves, p-curves and surfaces meet, and that the rings agree with the
+/// face senses, is for the caller to check with [`Body::validate_geometry`].
+/// Neither it nor [`Body::validate`] finds a solid that is inside out as a
+/// whole, with rings and senses both turned: check that [`Body::volume`] is
+/// positive.
 ///
 /// Fails with [`LayeredError::TooFewSegments`] for a ring of fewer than 3
 /// points, [`LayeredError::WrongCount`] if a list does not match the start

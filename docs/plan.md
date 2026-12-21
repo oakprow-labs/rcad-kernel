@@ -180,11 +180,7 @@ parallel:
 | 6 | Phase 3: 33 | 27, 32 |
 
 Phase 3's waves can run alongside phase 2's only if the owner allows phase 3
-to start early. The owner allowed it, and the STEP track, on 2026-12-12.
-
-The STEP track (34–37) needs only phase 1, so it can run alongside both once
-the owner allows it: 34, then 35 and 36 in parallel, then 37. A breaker pass
-follows 36 and 37, aimed at the parser with malformed files.
+to start early. The owner allowed it on 2026-12-12.
 
 ---
 
@@ -497,64 +493,17 @@ allowed phase 3 to start before phase 2 finishes (2026-12-12).
 
 ---
 
-## STEP track — AP242 export and import of analytic bodies
+## STEP track
 
-Runs alongside phases 2 and 3; see design.md's STEP section. Covers bodies
-made of lines, circles, planes and cylinders. Splines come after phase 3.
-
-- [x] **34. `step` crate and Part 21 writer.** _Decisions._
-  A Part 21 writer: header, data section, instance numbers, and the encoding
-  of strings, reals, enumerations, lists and unset values. Writes the AP242
-  header and the product, unit and uncertainty context, with no body yet.
-  Tests: escaping, reals that read back bit-for-bit, the header for a known
-  input.
-  - **Decision:** the exact AP242 Edition 4 schema name, taken from the
-    standard. Record where it came from.
-  - **Decision:** which uncertainty to write when a body's entities carry
-    different tolerances. Record the rejected one.
-  _Depends on: phase 1._
-- [x] **35. Export analytic bodies.** _Decision._
-  Write a body using design.md's mapping. Golden `.stp` files for the sheet,
-  box and cylinder in the corpus, and an `examples/to_step`. Tests: each
-  halfedge's orientation and each face's sense; an open shell; a lone-vertex
-  loop; a body with a hole.
-  - **Decision:** whether stable IDs travel in entity names. Record the
-    rejected one.
-  - Face sense follows task 20's rule. If this lands first it relies on the
-    box and cylinder builders making normals point out, and task 20 updates
-    it if it picks a flag.
-  _Depends on: 34._
-- [x] **36. Part 21 reader.**
-  Parse a Part 21 file into untyped instances: header, instance numbers,
-  references, every value kind, comments. No AP242 meaning yet. Errors give a
-  line and column, never panic. Tests: a malformed-input corpus (truncated,
-  unbalanced, bad escapes, dangling and duplicate references, huge numbers);
-  reading 35's golden files back.
-  _Depends on: 34._
-- [x] **37. Import analytic bodies.** _Decision._
-  Build a body from the entities 35 writes, computing p-curves in closed form
-  on planes and cylinders. Check with `validate()` at the import tolerance.
-  Unsupported entities fail by name and instance number. Tests: round-trip of
-  every golden file to an equal body; each unsupported entity; gaps exactly
-  at, under and over the import tolerance.
-  - **Decision:** the import tolerance's value and how it is stored on
-    imported entities. Record the rejected one.
-  _Depends on: 35, 36._
-
-After phase 3, not yet tasks: B-spline curves and surfaces on export and
-import, with fitted p-curves (pulled forward from phase 5); spheres, cones
-and tori once those surfaces exist; a corpus of real files from other
-systems, licence checked before any file enters the repository. Checking our
-files with an outside STEP tool in CI would change the workflows, so it needs
-the owner's approval first.
+STEP support has been removed and is not on the current roadmap.
 
 ---
 
 ## Shared tracks — before and alongside phase 4
 
 Work that phase 4, and later phase 5, build on. design.md has the rules:
-Tolerance model, Topology representation, Topology construction, Geometry layer
-and STEP. These tasks run beside phase 3's. Each has to finish before the first
+Tolerance model, Topology representation, Topology construction
+and Geometry layer. These tasks run beside phase 3's. Each has to finish before the first
 task that names it, not before phase 4 as a whole.
 
 - **Labels.** These tasks keep the labels of their drafts (B1, T1, S3), instead of
@@ -565,14 +514,14 @@ task that names it, not before phase 4 as a whole.
 - **Order.** 23a is done, so B1 is next in `topology`: B1 to B4, then T1, T2 and S3
   run one after the other, because they change the same files. S0, S2, G3, G5 and
   X2 can start at any time, and P6-1 follows S0. S7 follows task 32.
-- **Left in the drafts for now:** several shells and voids (V1, V3), more STEP
-  formats, import repair, the rest of mass properties (M2), and queries.
+- **Left in the drafts for now:** several shells and voids (V1, V3), import
+  repair, the rest of mass properties (M2), and queries.
 
 ### B. Free halfedges and body kind
 
 Today every edge has two halfedges and each belongs to a face, so a surface with a
 boundary edge can't be stored. Open surfaces are built as two-sided sheets, and
-STEP export guesses (`is_sheet` in `crates/step/src/shapes.rs`) that a shell is
+the old export rule guessed (`is_sheet`) that a shell is
 open when all its faces lie on one plane or one cylinder. design.md has the count
 with boundaries, where `B` is the number of boundary cycles.
 
@@ -587,7 +536,7 @@ with boundaries, where `B` is the number of boundary cycles.
     - a loop with no face round the hole, which makes `Loop::face` optional
       and creates and destroys a loop ID whenever a boundary splits or joins.
   - **Oracle:** every existing test passes with only accessor calls changed,
-    and the JSON and `.stp` fixtures are byte for byte the same. Log the test
+    and the JSON fixtures are byte for byte the same. Log the test
     changes in test-changes.md.
   - Breaking change to `topology`'s public API; flag it.
   _Depends on: 23a (to avoid a conflict, not for anything in it)._
@@ -659,45 +608,18 @@ with boundaries, where `B` is the number of boundary cycles.
     of B2. One free edge is the boundary case: a solid fails with exactly one.
   _Depends on: B3._
 
-- [x] **B5. STEP: read open shells with boundary edges.** _Decision._
-  - An edge used once in an `OPEN_SHELL` gets a free twin. `pair_twins` in
-    `crates/step/src/import/model.rs` refuses it today (`EdgeNotPaired`).
-  - An edge used once in a `CLOSED_SHELL` is still refused, naming it.
-  - Used twice: a pair, as now. Used three times: refused, as now.
-  - The model gives the kind: `SHELL_BASED_SURFACE_MODEL` is a sheet. So a
-    two-sided sheet that we wrote earlier still reads as before, with both
-    faces, as a sheet with no free edge. Rejected: merging
-    the two faces, which is a repair nobody asked for.
-  - **Decision:** the file has no entity for a free halfedge, so no name to
-    carry its stable ID. It gets a new ID above every restored one. Rejected:
-    packing a second ID into the `EDGE_CURVE` name.
-  - **Oracle:** hand-written files for the square, the annulus and the tube;
-    counts by hand.
-  _Depends on: B2, B4._
-
-- [x] **B6. STEP: write by kind and boundary.**
-  - Kind picks the model: a solid is a `MANIFOLD_SOLID_BREP`, a sheet a
-    `SHELL_BASED_SURFACE_MODEL`.
-  - Free edges pick the shell: `CLOSED_SHELL` without any, `OPEN_SHELL` with.
-  - A two-sided sheet stored as a solid keeps today's `is_sheet` answer until
-    B7, so no golden file changes here.
-  - **Oracle:** new golden files for a one-sided square and for an open box,
-    the case `is_sheet` gets wrong; each reads back to an equal body, except
-    for the IDs B5 describes.
-  _Depends on: B5._
-
-- [ ] **B7. One-sided sheet fixtures; drop `is_sheet`.** _Changes expected values._
-  - The `square_sheet` example, its JSON fixtures, `usage.md` and the STEP
-    golden become one-sided sheets with one face. Keep the old JSON and the old
-    `.stp` as tests that earlier files still load.
+- [ ] **B7. One-sided sheet fixtures.** _Changes expected values._
+  - The `square_sheet` example, its JSON fixtures, and `usage.md`
+    become one-sided sheets with one face. Keep the old JSON as a test that
+    earlier files still load.
   - A two-sided sheet stays legal in `topology`: it is what the Euler
     operators pass through. It is no longer how a finished sheet is stored.
   - `is_sheet` and `can_enclose_alone` stop choosing the shell type. A solid
-    whose faces all lie on one plane has no volume, so export refuses it and
+    whose faces all lie on one plane has no volume, so saving refuses it and
     says to set its kind.
   - Changes expected values in existing tests: log in test-changes.md, flag.
   - **Oracle:** counts of the new sheet by hand; the old JSON still loads.
-  _Depends on: B6._
+  _Depends on: nothing._
 
 ### T. Tolerance on vertices and edges
 
@@ -857,48 +779,7 @@ The code has one `Tolerance` passed in by the caller, and
     powers of two so the distances are exact.
   _Depends on: T2. S3b after S3a._
 
-- [x] **S4. STEP: write splines.**
-  - `B_SPLINE_CURVE_WITH_KNOTS` and `B_SPLINE_SURFACE_WITH_KNOTS`. With
-    weights not all equal, the combined instance that adds
-    `RATIONAL_B_SPLINE_CURVE` or `_SURFACE`.
-  - Knots are written distinct with multiplicities; ours are a flat list.
-  - Phase 4's bodies can't leave the kernel without this.
-  - **Oracle:** golden files checked by hand for a quarter cylinder patch; a
-    small de Boor evaluation in the test, from the numbers in the file, gives
-    the kernel's points.
-  _Depends on: 28, B6._
-
-- [ ] **S5. STEP: read spline curves.** _Decision._
-  - The entities of S4 as edges. This needs combined instances, which the
-    importer refuses by name today.
-  - On a plane, the p-curve is exact: the plane's map applied to the control
-    points, weights and knots kept. The function is public in `nurbs`, because
-    phase 4's caps need the same one.
-  - Curve ends need not be at the vertices: the edge uses part of the curve,
-    so find the parameters and restrict (task 26).
-  - **Decision:** unclamped curves become clamped on reading (task 24's rule).
-    A closed or periodic one is split at its seam vertex.
-  - **Oracle:** evaluation in the test from the file's numbers; unsupported
-    forms fail by name.
-  - **Boundaries:** degree 25 and 26; a vertex off the curve by the tolerance.
-  _Depends on: 26, 28, S4._
-
-- [ ] **S6. STEP: read spline surfaces.**
-  - Patches bounded by edges along constant `u` or `v`, which is what phase 4
-    makes. An edge with the surface's own parameter gets an exact `Line2`.
-  - An edge with another parameter, such as a `Circle` shared with a cylinder
-    (P4-26a), has a p-curve that is straight but not evenly run. It is fitted
-    (S7), with `(u, v)` from a search along that one line, and the fit error
-    joins the edge's tolerance.
-  - Other trimmed patches are refused by name. They need a search over the whole
-    surface, which comes with phase 5.
-  - A collapsed side needs the marker (P4-19, P4-31); until then refused by name.
-  - **Oracle:** S4's golden files read back equal; a spline side next
-    to a cylinder reads back with its circle and passes S3.
-  _Depends on: S3, S5, S7, 27._
-
-- [ ] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4, STEP
-  import and phase 5._
+- [ ] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
   - Given a curve, a surface (both as traits) and a tolerance: a `NurbsCurve2`
     `p` with `S(p(t))` near `C(t)` at the same `t`.
   - **It returns a bound on the 3D error, not the largest sampled error.**
@@ -914,11 +795,11 @@ The code has one `Tolerance` passed in by the caller, and
   - The error meets the request with `<=`, as a fit does. S3 is strict, so a
     caller that stores the bound as the edge's tolerance stores the next `f64`
     above it. State this in both places.
-  - **Where it sits.** In `fit`, right after task 32, and before P4-26a, S6, G9
+  - **Where it sits.** In `fit`, right after task 32, and before P4-26a
     and P5-12. It doesn't need T or a body: it returns the error, and the
     caller stores it.
   - **Decision:** in `fit`. Rejected: in `topology`, which would then depend
-    on the solver; and in `step`, which booleans and phase 4 don't use.
+    on the solver.
   - **Decision:** a bound. Rejected: the largest sampled error, which is an
     underestimate exactly when the fit is bad.
   - **Oracle:** an oblique ellipse on a cylinder, whose exact path is
@@ -931,8 +812,8 @@ The code has one `Tolerance` passed in by the caller, and
 ### G. Ellipse, cone, sphere and torus
 
 Rules for every shape in this track:
-- Parameters follow ISO 10303-42, so import and export never convert them
-  (exact formulas: source to confirm).
+- Parameters follow the usual parametrisation of each shape, so nothing converts
+  them (exact formulas: source to confirm).
 - Each adds its variant to the `records` crate, with a JSON round trip.
 - Each passes `shape-checks`, and has an oracle in its implicit equation,
   which shares nothing with the parametric form.
@@ -961,10 +842,9 @@ Rules for every shape in this track:
 
 - [x] **G4. Closed-form p-curves in `geometry`.** _Decision._
   - One public function: given a curve and a surface, the exact p-curve at the
-    edge's parameter, or "no closed form". Moved from
-    `crates/step/src/import/pcurves.rs`, where it is private, with its rule
+    edge's parameter, or "no closed form". With a rule
     for making seam ends agree.
-  - Used by STEP import, phase 4's caps, phase 5's intersections and S2.
+  - Used by phase 4's caps, phase 5's intersections and S2.
   - Table of exact cases:
 
     | Curve on surface | P-curve |
@@ -976,7 +856,7 @@ Rules for every shape in this track:
     | ellipse cut obliquely from a cylinder or cone | none: a sinusoid. Fitted (S7) |
     | any other circle on a sphere or torus | none. Fitted (S7) |
 
-  - **Decision:** in `geometry`. Rejected: leaving it in `step` and writing it
+  - **Decision:** in `geometry`. Rejected: writing it
     again for booleans.
   - **Oracle:** the surface at the p-curve equals the curve at many
     parameters, by each side's own evaluation.
@@ -1034,118 +914,22 @@ Rules for every shape in this track:
 
 - [x] **G8. Seam placement shared by all periodic surfaces.**
   - The code that shifts a face's loops by whole turns until they lie in one
-    `u` range, now in `cylinder_domain` and `fit_turn` in STEP import, handles
+    `u` range, handles
     any surface periodic in `u`, and the torus's second direction.
-  - On a cylinder, `crates/step/tests/import_holes.rs` tests that a hole is moved
+  - On a cylinder, a test checks that a hole is moved
     by a whole turn (PR #100). This task tests the same for the other surfaces.
   - **Oracle:** a patch across the seam, rotated by hand so that it isn't
     across the seam, gives the same model-space points.
   - **Boundaries:** a face of exactly a full turn, just under and just over.
   _Depends on: G4._
 
-- [ ] **G9. STEP: cone and ellipse.**
-  - `CONICAL_SURFACE` and `ELLIPSE`, both ways. The half-angle is a plane
-    angle, so it needs the file's angle unit (X2); no entity we read today
-    has an angle in it.
-  - A cone whose face reaches the apex needs the marker (P4-19). Until then both
-    directions refuse it by name. G11 lifts it.
-  - [`CONICAL_SURFACE`](https://steptools.com/docs/cislib/html/t_conical_surface.html)
-    allows radius 0 at its origin; import handles it.
-  - **Oracle:** golden files for a frustum and an obliquely cut cylinder; a
-    hand-written file in degrees equals the same one in radians.
-  _Depends on: G3, G5, G8, X2. The cut cylinder also needs S7 for its p-curve._
-
-- [ ] **G10. STEP: torus.**
-  - `TOROIDAL_SURFACE` both ways, with two seams.
-  - A minor radius above the major, on the outer part, is a
-    [`DEGENERATE_TOROIDAL_SURFACE`](https://steptools.com/docs/cislib/html/t_degenerate_toroidal_surface.html)
-    with `select_outer`, both ways. When the two are equal it is a
-    `TOROIDAL_SURFACE`. The inner part, and any face that G7 refuses, is refused by
-    name.
-  - **Oracle:** golden files for a whole torus, for a quarter-round fillet patch, and
-    for an outer patch with a minor radius equal to and above the major; counts by hand.
-  - A torus has no pole, so this doesn't wait for the marker. Nor does it wait
-    for the genus operator: import links entities directly. Only a torus built
-    by operators, as a test body, needs P4-20.
-  _Depends on: G7, G8._
-
-- [ ] **G11. STEP: sphere, and cones to their apex.** _Decision._
-  - `SPHERICAL_SURFACE` both ways, and a cone's face that reaches its apex.
-  - Nothing is written for the marker. Import adds it where the loop's path in
-    `(u, v)` jumps along a side that is all strictly within the tolerance of one
-    vertex. P4-31 uses the same rule for splines.
-  - **Decision:** how a whole sphere is read. Files may give it as a seam with
-    two poles, as a `VERTEX_LOOP`, or as two halves. Recommended: the seam and
-    marker form is what we store and write, and a `VERTEX_LOOP` is converted
-    to it and reported. Rejected: storing the lone-vertex form as well, which
-    gives every later algorithm two spheres to handle.
-  - **Oracle:** hand-written files in each of the three forms, all with the
-    same points and area.
-  - **Boundaries:** a side just under, at and just over the tolerance.
-  _Depends on: G6, G8, G9, P4-19._
-
 ### X. STEP files
 
-- [x] **X2. Units.**
-  - Length: every SI prefix, and units defined by a conversion, such as the
-    inch. Angle: radians and degrees. Today only the millimetre is accepted,
-    and the angle unit isn't read.
-  - Lengths are scaled once as they are read. The import tolerance is in mm
-    whatever the file's unit, as OpenCascade's `read.precision.val` is
-    ([its STEP guide](https://occt3d.com/dev/doc/overview/html/occt_user_guides__step.html)).
-  - A missing length unit, or two in one context, is an error.
-  - **Oracle:** one part written by hand in mm, inches and metres gives the
-    same body. `1 in = 25.4 mm` exactly, but `25.4` is not an exact `f64`:
-    coordinates are compared with the value rounded once.
-  - **Boundary:** a gap at the tolerance in a file in inches.
-  _Depends on: nothing._
+STEP support has been removed and is not on the current roadmap.
 
 ### For phase 5
 
 Phase 4 doesn't wait for these. Phase 5 does.
-
-- [ ] **T3. STEP import and export carry tolerance.** _Decisions._
-  - **The problem.** The default import tolerance is `1e-4` mm and the
-    kernel's is `1e-5` mm, so an imported entity sits *exactly* at 10x
-    (`10.0 * 1e-5 == 1e-4` in `f64`). It is valid, but nothing may loosen it.
-  - **The rule:** the limit is 10x the tolerance of the model being
-    worked on, and an imported body is worked on at its import tolerance. It
-    then has room up to `1e-3` mm, and the guard band moves to `1e-2` mm.
-    `ImportedBody::tolerance` stays and says so.
-  - Import stores what it measured, not one value
-    for everything. An entity whose gaps are under the kernel's tolerance
-    stores none; another stores the next `f64` above its largest gap. A clean
-    body, such as one we wrote, then comes back as tight as it left and can be
-    worked on at `1e-5`. Import already measures these gaps
-    (`crates/step/src/import/gaps.rs`).
-  - **The boundary on the way back in.** Confirmed in the code: import accepts
-    a gap strictly under its tolerance (`Tolerance::is_zero`, `coincident`), so
-    a gap of exactly `1e-4` mm is refused at the default.
-    - An edge whose *tolerance* is exactly `1e-4` is not itself refused: S3 is
-      strict, so its gap is under that.
-    - But it has no margin. The p-curve is worked out or fitted again on
-      import, and can land on the other side.
-    - So the caller may ask import to use the file's own uncertainty when it is
-      larger than the option's, and then the next `f64` above it. Off by
-      default, since a file can state any number; the result says which was
-      used. Round-trip tests turn it on.
-    - A refitted p-curve aims at a tenth of the tolerance, so it doesn't spend
-      the margin.
-  - **Decision:** measured values. Rejected: the import tolerance on every
-    entity. Every imported edge would then look as
-    loose as the worst one could be.
-  - Export writes the largest tolerance in the body as the file's uncertainty,
-    using the existing `context_uncertainty`. A caller may raise it, never
-    lower it.
-  - Loss, documented on `export_body`: the file has one uncertainty, not one
-    per entity.
-  - **Oracle:** files with one vertex moved by a known distance: only the
-    entities at that vertex come back with a tolerance, and it is that
-    distance to within rounding.
-  - **Boundaries:** a gap just under, exactly at and just over `1e-5` and
-    `1e-4`; an edge at exactly 10x written and read back, with and without the
-    file's uncertainty.
-  _Depends on: T2._
 
 - [x] **G1. Rigid transforms of shapes.** _Decision._
   - `RigidTransform` in `geometry`: rotation and translation, stored as a
@@ -1291,18 +1075,6 @@ Phase 4 doesn't wait for these. Phase 5 does.
     below, the error.
   _Depends on: M1, S1, S3._
 
-- [x] **V2. STEP: several pieces, both ways.**
-  - Several outer shells are several `MANIFOLD_SOLID_BREP`s in one
-    representation. Import reads them as one body with several shells.
-  - Several `SHELL_BASED_SURFACE_MODEL` shells the same way, as a sheet.
-  - A solid beside a sheet stays `MultipleBodies`: X5 reads them apart.
-  - Before V1 this needs no role: every shell is outer. So it can be ready for
-    phase 5's first version.
-  - The representation's rules allow
-    [several items](https://www.steptools.com/stds/stp_aim/html/t_advanced_brep_shape_representation.html).
-  - **Oracle:** golden file for two boxes; it reads back equal, IDs too.
-  _Depends on: B6._
-
 ---
 
 ## Phase 4 — construction operations, first version
@@ -1321,8 +1093,8 @@ holds.
   on code that doesn't exist yet, and may be split.
 - **Breaker passes** follow P4-18 to P4-20, the first extruded and revolved bodies,
   the lofts, and the sweeps.
-- **The phase is done** when P4-32 is: every operation's result goes out to AP242
-  and comes back.
+- **The phase is done** when P4-32 is: every operation's result is saved
+  and loaded back.
 
 ### `nurbs`
 
@@ -1614,7 +1386,7 @@ holds.
   - Inverting a body moves each marker to the halfedge that now starts at its
     corner, and flips the flag.
   - **Decisions:** data on a halfedge, not an entity, so no stable ID and no
-    change to the counts. Rejected: an entity, which STEP could not carry;
+    change to the counts. Rejected: an entity;
     and the two flagged edges that design.md rejects. Also: refusing at a marked corner.
     Rejected: choosing a side to keep it on, which needs geometry.
   - **Oracles:** the counts by hand: a cone has `V=2, E=2, F=2` and a sphere
@@ -1801,36 +1573,18 @@ holds.
 
 ### End of the phase
 
-- [ ] **P4-31. Markers in STEP.** _Decision._
-  - Nothing is written for the marker. The reader adds it at a loop corner where
-    one p-curve ends and the next starts at different `(u, v)` points, on one side
-    of the surface, and that side is within the import tolerance of the vertex.
-  - **Decision:** rebuild it on reading. Rejected: a `DEGENERATE_PCURVE`, since no
-    other p-curve is written, and the terms of the source for its rules are
-    unchecked.
-  - **Oracles:** a cone, sphere and pyramid each come back with the same markers
-    at the same corners; a hand-written file with the same content.
-  - **Boundaries:** a side just under, at and just over the import tolerance from
-    the vertex (`<`); a gap in `(u, v)` on a side that is not collapsed is an
-    error.
-  _Depends on: S4, S5, S6 (splines in STEP, written and read), P4-19._
-
-- [ ] **P4-32. Acceptance: every operation through AP242.** _Phase 4 is not done
+- [ ] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
   without this._
-  - Write, read and compare a body from each of: extrude (box, cylinder, spline
+  - Save, load and compare a body from each of: extrude (box, cylinder, spline
     profile, with a hole), revolve (part turn, washer, sphere, cone, domed
     cylinder), ruled, loft (smooth, sharp, point end) and sweep; and a sheet from
     one of them.
   - "The same body" is PR #89's rule, with these added: spline knots, weights and
     control points are bit for bit the same; fitted p-curves are compared as
     paths on the surface, within the import tolerance; markers are the same.
-  - Tests and golden files only. A fault found here is its own fix, in the STEP
-    track or the operation.
+  - Tests and golden files only. A fault found here is its own fix, in the operation.
   - The round-trip comparison is a test helper that phase 5 will use too.
-  - What AP242 does not carry is listed in usage.md: p-curves, and the sections a
-    loft came from.
-  _Depends on: S4, S5, S6 (splines in STEP), B5, B6 (sheets in STEP), G9, G10,
-  G11 (cone, ellipse, torus and sphere in STEP), P4-22 to P4-31._
+    _Depends on: P4-22 to P4-30._
 
 - [ ] **P4-33. Hard inputs, and the validation case.**
   - design.md's case: a loft through spline sections, meeting a neighbour with
@@ -1993,11 +1747,10 @@ holds.
 
 - [ ] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
   one exists: a line or circle on a plane or cylinder, an ellipse on its plane.
-  The closed forms are G4's: it moves them out of `step`'s `import/pcurves.rs`
-  into `geometry`, and this task uses them. Otherwise the shared fit, S7, at the
+  The closed forms are G4's, in `geometry`, and this task uses them. Otherwise the shared fit, S7, at the
   curve's parameter, with its error. Rejected: a second copy of the closed forms
   (G4's decision). Also rejected: an exact cosine p-curve type. design.md
-  chose fitting, and a type for one pair of surfaces costs a record and a STEP rule.
+  chose fitting, and a type for one pair of surfaces costs a record.
   **Oracle:** `v0 + A cos t` for the ellipse. Boundary: an error at, under and
   over the tolerance asked for.
   _Depends on: P5-11, T1, S7, G3, G4._
@@ -2059,7 +1812,7 @@ holds.
 
 Coincident, tangent and singular cases return their errors here.
 
-- [ ] **P5-19. Preconditions.** Both bodies are solids; pass `validate()` and the
+- [x] **P5-19. Preconditions.** Both bodies are solids; pass `validate()` and the
   geometric check at the operation's tolerance; no tolerance over the growth limit;
   no shared IDs; the model's size; and the guard band between each operand's
   vertices. `numeric` gains "within, or exactly at" beside the strict
@@ -2069,7 +1822,7 @@ Coincident, tangent and singular cases return their errors here.
   exactly 1e11 tolerances is accepted (`<=`), one ulp over is refused.
   _Depends on: P5-2, P5-6, T1, T2, B4, S3 (validity check)._
 
-- [ ] **P5-20. The hard-case corpus, before the algorithm.** Like task 14b: cases
+- [x] **P5-20. The hard-case corpus, before the algorithm.** Like task 14b: cases
   with their expected answer and, until the pipeline exists, their current one.
   Faces coincident and at 0.5, 1, 2, 10, 100 and 101 tolerances apart; tangent
   cylinders; a corner on an edge; slivers; operands at 1 km; a rotated copy of each.
@@ -2163,10 +1916,10 @@ Coincident, tangent and singular cases return their errors here.
   cavity.
   _Depends on: P5-27, P5-29, S3 (validity check), S8, S9._
 
-- [ ] **P5-31. The AP242 round trip, as a test helper.** The draft's section 8, used by
+- [ ] **P5-31. The save and load round trip, as a test helper.** The draft's section 8, used by
   every end-to-end task from here on.
   **Oracle:** P5-9 on both sides, and counts.
-  _Depends on: P5-9, STEP 37, T3, V2 (for results in several pieces)._
+  _Depends on: P5-9._
 
 - [ ] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
   or vertices touch, with all three operations; then rotated boxes.
@@ -2175,13 +1928,11 @@ Coincident, tangent and singular cases return their errors here.
 
 - [ ] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
   an angle. The first fitted p-curves in a body.
-  **Oracle:** closed-form volumes; genus. Round trip for square cuts at once; for
-  angled cuts when STEP writes ellipses.
+  **Oracle:** closed-form volumes; genus. Round trip for square cuts at once.
   _Depends on: P5-32._
 
 - [ ] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
-  **Oracle:** lens; the one-variable integral; identities. Round trip when STEP
-  writes splines.
+  **Oracle:** lens; the one-variable integral; identities. Round trip for splines.
   _Depends on: P5-33._
 
 - [ ] **P5-35. Random pairs, and chains.** Seeded placements; chains of ten booleans,

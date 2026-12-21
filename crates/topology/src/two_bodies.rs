@@ -156,11 +156,20 @@ fn ready<T, U>(
 
 fn put<T>(
     target: &mut Entities<T>,
+    source: &Entities<T>,
     entities: Ready<T>,
     id: &impl Fn(StableId) -> Result<StableId, TopologyError>,
 ) -> Result<(), TopologyError> {
     for (value, old) in entities {
-        target.insert_with_id(value, id(old)?)?;
+        let new = id(old)?;
+        let handle = target.insert_with_id(value, new)?;
+        let parents: Vec<StableId> = source
+            .handle(old)
+            .and_then(|h| source.parents(h))?
+            .iter()
+            .filter_map(|&parent| id(parent).ok())
+            .collect();
+        target.set_parents(handle, &parents)?;
     }
     Ok(())
 }
@@ -224,12 +233,12 @@ impl Body {
         let faces = ready(&source.faces, |f| moves.face(f))?;
         let shells = ready(&source.shells, |s| moves.shell(s))?;
         before_insert()?;
-        put(&mut self.vertices, vertices, &id)?;
-        put(&mut self.halfedges, halfedges, &id)?;
-        put(&mut self.edges, edges, &id)?;
-        put(&mut self.loops, loops, &id)?;
-        put(&mut self.faces, faces, &id)?;
-        put(&mut self.shells, shells, &id)
+        put(&mut self.vertices, &source.vertices, vertices, &id)?;
+        put(&mut self.halfedges, &source.halfedges, halfedges, &id)?;
+        put(&mut self.edges, &source.edges, edges, &id)?;
+        put(&mut self.loops, &source.loops, loops, &id)?;
+        put(&mut self.faces, &source.faces, faces, &id)?;
+        put(&mut self.shells, &source.shells, shells, &id)
     }
 
     /// Adds every entity of `source` to this body, each keeping its ID. The

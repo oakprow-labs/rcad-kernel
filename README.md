@@ -2,10 +2,10 @@
 
 # rcad
 
-**An exact B-rep CAD kernel, written from scratch in Rust.**
+**An exact B-rep CAD kernel for agent-driven modeling, written from scratch in Rust.**
 
 [![CI](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml)
-[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
+[![Licence: Apache-2.0 with Anti-Hypocrite Exclusion](https://img.shields.io/badge/licence-Apache--2.0%20with%20Anti--Hypocrite%20Exclusion-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
@@ -47,8 +47,7 @@ parametric feature history, then speed.
 | ✅ | `validate()`, saving and loading records, JSON | Phase 1 |
 | ✅ | Exact orientation, vertex coincidence and loop winding | Phase 2 |
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
-| ✅ | STEP AP242 export and import | STEP track |
-| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, splines in STEP, area and volume. Done so far: free halfedges in the types, records and structure check, open shells in STEP both ways, a tolerance on vertices and edges, STEP export of splines, units and several pieces in STEP, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus (saved, but not yet in STEP), operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, spline edge curves in STEP import, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
+| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
 | 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, and the operator that makes a hole through a solid. No extruded, revolved, lofted or swept body is built yet | Phase 4 |
 | 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
@@ -67,10 +66,8 @@ rcad is experimental. What works today, checked against independent
 references: bodies built and checked through Euler operators, exact
 orientation and coincidence, analytic and NURBS geometry, fitting splines to
 points, and surfaces from curves. Coded but checked only against rcad itself:
-saving and loading, and STEP AP242 exchange of bodies made of planes,
-cylinders, lines and circles. No outside STEP reader has opened rcad's files
-and none has been checked against ISO 10303-242, so STEP export, of splines
-(#259) above all, is experimental. Not yet: booleans, bodies built from
+saving and loading. STEP support has been removed and is not on the current
+roadmap. Not yet: booleans, bodies built from
 profiles, a feature tree and tessellation.
 
 Current focus: phase 5, booleans, starting with the `intersect` crate and the
@@ -99,14 +96,12 @@ below that, Missing at 0.
 | Area | State | Notes |
 |---|---|---|
 | Geometry | Mostly works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body, and one seam rule for every periodic surface, are still to come |
-| B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided, and the tolerance per entity does not reach STEP yet |
+| B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided |
 | Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only, and nothing yet checks that a solid's faces point outward |
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
 | Construction | Partial | Extruded, revolved, lofted and swept surfaces, profiles and path frames. No body is built from them yet |
-| STEP read | Mostly works | Analytic bodies, open shells, units, several pieces, and spline edges on planes. No spline surfaces, cones, spheres or tori |
-| STEP write | Partial | Analytic bodies, open shells, units, several pieces, and splines. All checked only against rcad itself; tori are refused |
 | Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report. Nothing intersects or combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
@@ -210,7 +205,6 @@ flowchart LR
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
-    step["<b>step</b><br/>Part 21 reader, writer<br/>AP242 export, import"]
     kernel["<b>kernel</b> 🚧<br/>change report"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]
@@ -219,18 +213,14 @@ flowchart LR
     nurbs --> records
     geometry --> fit
     nurbs --> construct
-    records --> step
-    topology --> step
     topology --> kernel
     geometry --> checks
     checks -.->|tests only| nurbs
     checks -.->|tests only| geometry
     nurbs -.->|tests only| topology
     fit -.->|tests only| topology
-    nurbs -.->|tests only| step
     topology --> bodies
     bodies -.->|tests only| topology
-    bodies -.->|tests only| step
 ```
 
 An arrow from a crate means the other uses it. Where a chain of arrows already
@@ -239,7 +229,7 @@ joins two crates, a direct one is left out.
 | Crate | Holds |
 |---|---|
 | [`numeric`](crates/numeric) | Tolerances and orientation predicates |
-| [`geometry`](crates/geometry) | Points, vectors, curves, surfaces and p-curves, with a `Torus` that is saved but not yet written to STEP. Curvature at a point, and the gap, normal angle and curvature mismatch along a shared boundary |
+| [`geometry`](crates/geometry) | Points, vectors, curves, surfaces and p-curves. Curvature at a point, and the gap, normal angle and curvature mismatch along a shared boundary |
 | [`records`](crates/records) | The saved form of each curve, surface and p-curve, spline curves included |
 | [`nurbs`](crates/nurbs) 🚧 | Knot vectors, and NURBS curves, surfaces and p-curves with de Boor evaluation, derivatives and knot insertion. Splitting, reversing, joining and restarting of curves, knot removal within a bound, and finding and cutting curves and surfaces at their creases. Splitting a surface at a `u` or `v`. The curves of a surface at constant `u` or `v`. Lines and circles as splines, with the map to the circle's angle |
 | [`fit`](crates/fit) 🚧 | Fitting splines to points: curves through every point, and least-squares curves on given knots, with the parameters, solver and checks they use. Curves fitted to a tolerance, with knots added where they are needed. A bound on a curve's distance from the chords between its data points. Several curves on one knot vector, for lofts. Surfaces from a grid of points, on given knots or to a tolerance |
@@ -247,7 +237,6 @@ joins two crates, a direct one is left out.
 | [`shape-checks`](crates/shape-checks) | Test support: checks that a curve or surface keeps its contract. Used by other crates' tests |
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
-| [`step`](crates/step) | Part 21 files, and AP242 export and import of bodies |
 | [`kernel`](crates/kernel) 🚧 | Operations that build bodies. None is written yet. It has the change report that each will return, with its checker and a join of two steps |
 
 Every crate sets `publish = false`; none is released. Planned crates: `intersect`, `blend`, `history`, `tessellate` and `mesh-files`.
@@ -260,7 +249,6 @@ flowchart LR
     p1 --> p3["Phase 3<br/>NURBS and fitting ✅"]
     p1 --> shared["Shared tracks<br/>tolerance, topology, geometry 🚧"]
     shared --> p4
-    p1 --> step["STEP track<br/>AP242 export, import ✅"]
     p2 --> p5["Phase 5<br/>Booleans 🚧"]
     p3 --> p4["Phase 4<br/>lofts, sweeps 🚧"]
     p4 --> p5
@@ -268,7 +256,7 @@ flowchart LR
     p6 --> p7["Phase 7<br/>tessellation"]
 ```
 
-Phases 1, 2 and 3 and the STEP track are done (✅). Phase 4 and the shared
+Phases 1, 2 and 3 are done (✅). Phase 4 and the shared
 tracks are in progress (🚧): phase 4 has all its tasks planned, with its
 surfaces from curves (including lofts and sweeps), planar profiles, path
 frames and the operator that makes a hole through a solid done, and no
@@ -310,10 +298,14 @@ licences, bans and sources.
 ## Contributing and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md). rcad is licensed
-under [Apache-2.0](LICENSE).
+under the [Apache License 2.0 with Anti-Hypocrite Exclusion](LICENSE): plain Apache-2.0 for everyone except the Excluded Providers the LICENSE names.
 
 [docs/STATUS.md](docs/STATUS.md) is the source of truth for progress by
 release, and [docs/PROGRESS.md](docs/PROGRESS.md) for what each feature does
 and how it is checked. A pull request that claims something works shows the
 proof, as CONTRIBUTING.md asks. Agents working here read STATUS.md before
 starting, and update it in every pull request into `main`.
+
+---
+
+Oakprow™ is the software arm of [Tiphys Labs™](https://github.com/tiphyslabs). See [TRADEMARKS.md](TRADEMARKS.md).

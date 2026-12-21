@@ -4,8 +4,8 @@
 //! `v`), the angle about an axis, known only to a whole number of turns.
 //! [`place_loops`] picks the turns, so that each loop is continuous, its holes
 //! lie beside its outer loop, and a face that goes right round gets exactly
-//! one turn, and returns the range of `u` and `v` the face covers. STEP import,
-//! once it calls this, and the booleans share it.
+//! one turn, and returns the range of `u` and `v` the face covers. Phase 4's caps
+//! and the booleans share it.
 
 use crate::pcurve::{ANGLE_GRID, on_angle_grid};
 use crate::{

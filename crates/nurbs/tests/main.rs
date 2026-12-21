@@ -32,6 +32,8 @@ mod moved_curve;
 mod moved_curve_boundaries;
 mod moved_surface;
 mod moved_surface_boundaries;
+mod nearest_point;
+mod nearest_point_surface;
 mod pcurve_on_plane;
 #[path = "remove_knot/main.rs"]
 mod remove_knot;

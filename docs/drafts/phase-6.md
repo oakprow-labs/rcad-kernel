@@ -44,7 +44,7 @@ there. **A wrong binding is worse than an error**, because nobody notices it.
 | Part | Covers |
 |---|---|
 | Parameters | Named lengths, angles, plain numbers and counts; simple arithmetic between them |
-| Features | Extrude, revolve, boolean, chamfer, fillet, offset, draft, shell, move, copy, import |
+| Features | Extrude, revolve, boolean, chamfer, fillet, offset, draft, shell, move, copy |
 | Replay | Full, and partial: only what an edit can have affected |
 | Naming | References to faces and edges that survive trimming, splitting, merging and inserted features, or fail by name |
 | Failure | One feature fails, what depends on it waits, the rest goes on |
@@ -53,7 +53,7 @@ there. **A wrong binding is worse than an error**, because nobody notices it.
 | Change report | Which faces and edges changed between two evaluations, for phase 7 and the GPU layer |
 
 **Later** (`P6-L*`): loft and sweep as features, patterns, more ways to tell
-entities apart, references to vertices, replacing an imported file.
+entities apart, references to vertices.
 
 **Left out on purpose**
 
@@ -80,8 +80,6 @@ entities apart, references to vertices, replacing an imported file.
   debug format with no promise across versions.
 - **Every Euler operator gives new entities new IDs.** `make_edge_face` leaves the
   old ID on one of two pieces, so C10 is for the operations above it.
-- **`step::import_body`** says whether IDs were restored or are fresh
-  (`IdOrigin`), but not which entity came from which instance in the file.
 - No `kernel` crate, no operations, no transform.
 
 ## 3. The tree
@@ -116,9 +114,8 @@ Lengths and angles don't mix. A parameter may use only those before it. Parsing
 text and other units are the host's job. A result that isn't finite, or a count
 that isn't whole, is an error that names the parameter.
 
-**Decision: its own crate, `history`,** over `kernel` and `step`. design.md puts
-the tree in `kernel`. But an import feature needs `step`, and `kernel` shouldn't
-depend on a file format. Callers who only want operations don't need it either.
+**Decision: its own crate, `history`,** over `kernel`. design.md puts
+the tree in `kernel`. But callers who only want operations don't need it.
 See P6-Q2.
 
 ## 4. Persistent naming
@@ -128,7 +125,7 @@ See P6-Q2.
 | | Is | Used for |
 |---|---|---|
 | **Origin** | What made the entity, in terms of the document: "extrude 1, side of curve `b`" | Finding an entity again after a replay |
-| **`StableId`** | A number | Holding an entity between replays, STEP, meshes, picking |
+| **`StableId`** | A number | Holding an entity between replays, meshes, picking |
 
 References are stored as origins, never as numbers. The numbers are then kept
 steady across replays as a service to callers.
@@ -439,7 +436,6 @@ removed.
 | F20 to F24, offset and draft | Moved; faces added because they are tangent name the entry | The same |
 | F25 to F29, shell | Each inside entity names its outside one; a blend removed on the way is removed | Yes |
 | G2, P5-6, F-P1 | Moved; for copies, which original and which copy | Yes |
-| STEP import | The instance number in the file for each entity | Missing |
 
 P5-29 and F1 describe the same list in different words ("kept, split, merged, generated,
 deleted" against "kept, moved, trimmed, made, removed"). This table should replace both.
@@ -459,17 +455,11 @@ the format. Loading evaluates.
   promise: every later version reads it.** This is the first format that makes one. It
   stores no curves or surfaces in debug form. Only profile curves appear, as the document's
   own small types.
-- Rejected: the debug JSON, which design.md keeps free of such promises. Rejected: STEP,
-  which carries the resulting shape. tracks.md lists "how a body was built" as a loss.
-  Whether some part of AP242 can carry features is unchecked (source to confirm).
-- **An import feature** keeps the file's text and its import options, so that nothing is
-  lost a second time. Keeping only a path breaks as soon as the file moves.
+- Rejected: the debug JSON, which design.md keeps free of such promises.
 - **Kernel versions.** A newer kernel may compute a slightly different body. Names survive
   that, and numbers almost always do. The file also keeps each feature's counts of faces,
   edges and vertices, and loading reports any that differ.
 - Undo history and kept bodies aren't saved. A cache of bodies for faster loading is P6-L9.
-- **AP242 stays the way out.** Every output body exports like any other. The tree adds no
-  shapes, so it adds no STEP work.
 
 ## 9. Tasks
 
@@ -560,17 +550,12 @@ goes into decisions.md with its rejected alternative. Dependencies name the last
 - [ ] **P6-16. More features.** One PR for each row: revolve; move and copy; offset and draft;
   shell. Each adds its roles and at least two edits to the corpus: one that follows and one that
   gives up. _Depends on: P6-13, and P4-27, G2, F24, F29 in turn._
-- [ ] **P6-17. Import as a feature.** _Decision._ Entities are named by instance number, so the same
-  text gives the same names. The body must fit the document's tolerance (Q1). Decision: keep the
-  file's text. `step` gains the map from instances to entities.
-  **Oracle:** import, fillet, change the radius, reload: equal. Tests: a file that restores IDs which
-  the document has given out. _Depends on: P6-13, X1._
 - [ ] **P6-18. Saved form.** _Decision._ Section 8. **Oracle:** save, load, evaluate: equal records
   with equal IDs, apart from siblings without a key. A fixture for each version stays in the
   repository and always loads. Tests: a newer version refused by name; a reference to a label that
   isn't there; an input that points forward. _Depends on: P6-5, P6-14._
 - [ ] **P6-19. Acceptance.** A part with ten or more features, about 30 parameter changes in seeded
-  order, each compared with a fresh evaluation, and written to AP242 and read back (P5-31). Every
+  order, each compared with a fresh evaluation. Every
   binding judged by hand once and then recorded. Then a breaker pass, whose one aim is **a silent
   wrong binding**. _Depends on: P6-15 to P6-18._
 
@@ -586,12 +571,10 @@ that needs a blend.
 | **P6-L3** | Loft and sweep as features, after P4-28 to 30 | Not offered |
 | **P6-L4** | Patterns and mirror: names with the copy's number; "in every copy" (F-P1, TR-3) | Not offered |
 | **P6-L5** | Neighbours of neighbours as marks. It must be shown not to bind wrongly on the corpus | Part of `Ambiguous` |
-| **P6-L6** | Replace an imported file: by restored IDs if the files share them, otherwise every reference is `Lost` and can be picked again | Re-import |
 | **P6-L7** | Stop early: if a feature ran again and gave an equal body, what follows is reused | Speed |
 | **P6-L8, L9** | Drop some kept bodies; save bodies as a cache | Memory, loading |
 | **P6-L10** | Independent branches in parallel | Speed |
 | **P6-L11** | Measured values as parameters; functions such as `sin` in expressions | Wishes |
-| **P6-L12** | Attach PMI, names and colours to references (Q16) | AP242 beyond shape |
 
 ## 10. Compared with other systems
 
@@ -647,8 +630,8 @@ answered as recommended; whether P5-6's copy is cheap enough; stage 3's order.
   above and set the parameters, as long as it keeps the labels. Alternatives: a solver crate of our own
   beside `history`, later, which changes a non-goal and is a phase in itself; or profiles entirely outside,
   which loses the names of sides, and those carry most references.
-- **P6-Q2. A crate of its own?** **Recommended: yes, `history`,** over `kernel` and `step`. Alternative:
-  in `kernel`, as design.md has it, with imported bodies handed in by the host.
+- **P6-Q2. A crate of its own?** **Recommended: yes, `history`,** over `kernel`. Alternative:
+  in `kernel`, as design.md has it.
 - **P6-Q3. After a failed feature: stop or skip?** **Recommended:** what depends on it is blocked, and the
   user may suppress it. Alternative: go on without it by default. More of the model stays visible, and
   later features may be bound to something never designed.
@@ -657,8 +640,7 @@ answered as recommended; whether P5-6's copy is cheap enough; stage 3's order.
 - **P6-Q5. Keep numbers steady across replays?** **Recommended: yes,** with the table. It needs a way to set
   an entity's ID (P6-2), which design.md's "never renumbered" seems to forbid. Section 13 words it. Without
   it, every replay gives new numbers, and phase 7 can reuse meshes only before the first changed feature.
-- **P6-Q6. A saved format with a promise?** **Recommended: yes,** for the tree only (section 8). It settles
-  Q16's last point. Alternative: no promise until a first release, then this.
+- **P6-Q6. A saved format with a promise?** **Recommended: yes,** for the tree only (section 8). Alternative: no promise until a first release, then this.
 - **P6-Q7. May P6-1 go into phase 4's plan now?** **Answered by the owner (2026-12-12): yes.** Recommended: before P4-21. It is small, and adding
   it later is not. Stages 0 and 1 otherwise wait.
 - **P6-Q8. A patent search?** **Recommended:** before a release that includes naming, by someone qualified.
@@ -672,14 +654,14 @@ For approval; nothing has been applied. `text` blocks are today's words, `markdo
 
 ```text
   persistent ID assigned at creation, never reused and never renumbered.
-  These survive rebuilds and are what the feature tree and any STEP export
-  reference. Arena handles are for traversal; stable IDs are for
+  These survive rebuilds and are what the feature tree
+  references. Arena handles are for traversal; stable IDs are for
   persistence.
 ```
 
 ```markdown
   persistent ID assigned at creation, never reused and never renumbered.
-  STEP export, meshes and selections refer to them. Arena handles are for
+  Meshes and selections refer to them. Arena handles are for
   traversal; stable IDs are for persistence. An operation run again makes new
   entities with new IDs, so surviving a *replay* takes the feature tree: it
   recognises what it made before, by name, and gives it back its ID before
@@ -726,7 +708,7 @@ never meant to carry.":
 ```markdown
 **A document of the feature tree has its own format,** with a version, and later versions
 always read it. It holds the steps, not the bodies, so it doesn't depend on the debug
-format. STEP carries the resulting shapes and not how they were made.
+format.
 ```
 
 ### 13.4 design.md, Crate layout and Open questions
@@ -736,7 +718,7 @@ format. STEP carries the resulting shapes and not how they were made.
 
   ```markdown
   - (phase 6) `history` — parameters, the feature tree, replay and persistent naming;
-    over `kernel` and `step`
+    over `kernel`
   ```
 
 - Remove from Open questions: "Persistent naming scheme for the feature tree (see Feature tree)".
@@ -761,7 +743,6 @@ P6-1 goes before P4-21, after S0 (P6-Q7, answered yes).
 **Contradictions and gaps**
 - **design.md says that stable IDs survive rebuilds.** In the code they don't survive a replay, and PR #12
   doesn't try (section 2; 13.1).
-- **"Real persistence is STEP"** can't hold for a tree (Q16; section 8).
 - **design.md says that the tree "can likely start in parallel"** with booleans. phase-features.md puts it after
   the features phase. Both hold in part: stages 0 and 1 can overlap, and the rest can't.
 - **phase-5.md's "every loop over entities goes by stable ID"** makes results depend on the numbers, and so on

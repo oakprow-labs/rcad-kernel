@@ -38,7 +38,7 @@ pub use handle::Handle;
 pub use measure::{Measure, MeasureError, MeasureOptions};
 pub use record::{
     BodyRecord, BoundaryRecord, EdgeRecord, FaceRecord, HalfEdgeRecord, LoadError, LoopRecord,
-    ShellRecord, VertexRecord,
+    ParentsRecord, ShellRecord, VertexRecord,
 };
 pub use stable_id::{IdSource, StableId};
 pub use store::Entities;

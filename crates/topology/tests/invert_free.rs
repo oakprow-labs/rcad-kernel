@@ -194,6 +194,7 @@ impl Table {
                     faces: faces.iter().map(|&k| f(k)).collect(),
                 })
                 .collect(),
+            parents: Vec::new(),
         };
         record.faces.sort_by_key(|face| face.id);
         // Shell IDs are the highest.

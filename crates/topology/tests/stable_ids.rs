@@ -133,7 +133,7 @@ fn len_iter_and_next_handle_follow_insertions_and_removals() {
     assert_eq!(entities.iter().collect::<Vec<_>>(), [(b, &"b")]);
 }
 
-// STEP export writes IDs into entity names, so the number must be readable.
+// Writers put IDs into entity names, so the number must be readable.
 #[test]
 fn an_id_gives_its_number_and_numbers_count_up_from_one() {
     let mut entities = Entities::new(IdSource::new());
@@ -144,7 +144,7 @@ fn an_id_gives_its_number_and_numbers_count_up_from_one() {
     assert!(id_a < id_b);
 }
 
-// STEP import reads IDs back out of entity names.
+// Readers take IDs back out of entity names.
 #[test]
 fn an_id_is_made_from_its_number_and_zero_is_none() {
     assert_eq!(StableId::new(0), None);
@@ -156,7 +156,7 @@ fn an_id_is_made_from_its_number_and_zero_is_none() {
     assert_eq!(StableId::new(1), Some(entities.id(a).unwrap()));
 }
 
-// STEP import gives fresh IDs to a file without names, and asks whether a
+// A reader gives fresh IDs to a file without names, and asks whether a
 // source has already given out the IDs a file names.
 #[test]
 fn a_source_says_what_it_last_gave_out_and_gives_the_next() {

@@ -1,5 +1,5 @@
-//! Task S5: the plane's map applied to any spline curve, public so that STEP
-//! import and phase 4's caps use the same one.
+//! Task S5: the plane's map applied to any spline curve, public so that
+//! phase 4's caps and the booleans use the same one.
 //!
 //! The p-curve keeps the curve's knots and weights, and its control points are
 //! the curve's in the plane's x and y axes. The map is affine, so the two

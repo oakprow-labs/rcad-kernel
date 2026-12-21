@@ -1,7 +1,7 @@
 //! `closed_form_pcurve` pinned bit for bit, on a table of lines and circles
-//! on planes and cylinders, to the p-curves STEP import worked out with its
-//! own copy of the arithmetic before it called this function. Import's
-//! golden files rest on these bits, so a change here is a change to them.
+//! on planes and cylinders, to the p-curves an earlier copy of the arithmetic worked out before it moved
+//! into this function. Other code rests on these bits, so a change here is a
+//! change to them.
 
 use geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane, Point3,

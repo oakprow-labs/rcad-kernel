@@ -213,7 +213,7 @@ jobs:
       matrix:
         include:
           - { os: macos-latest, name: geometry-side, crates: "-p nurbs -p shape-checks -p test-bodies -p construct -p geometry -p kernel -p intersect" }
-          - { os: macos-latest, name: topology-side, crates: "-p topology -p fit -p step -p records -p numeric" }
+          - { os: macos-latest, name: topology-side, crates: "-p topology -p fit -p records -p numeric" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -242,7 +242,7 @@ jobs:
           - { os: windows-latest, name: construct, crates: "-p construct -p geometry -p kernel -p intersect" }
           - { os: windows-latest, name: topology, crates: "-p topology" }
           - { os: windows-latest, name: fit, crates: "-p fit" }
-          - { os: windows-latest, name: step, crates: "-p step -p records -p numeric" }
+          - { os: windows-latest, name: records, crates: "-p records -p numeric" }
     runs-on: ${{ matrix.os }}
     steps:
       # The runner is thrown away after the job, so stopping Defender from
@@ -273,7 +273,7 @@ jobs:
       matrix:
         include:
           - { name: geometry-side, crates: "-p nurbs -p shape-checks -p test-bodies -p construct -p geometry -p kernel -p intersect" }
-          - { name: topology-side, crates: "-p topology -p fit -p step -p records -p numeric" }
+          - { name: topology-side, crates: "-p topology -p fit -p records -p numeric" }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -20,11 +20,6 @@ measure in `test-bodies`, is not a row of its own.
 | broken | red | A test or corpus records wrong answers on purpose, or [enhancements.md](enhancements.md) says it gives wrong results. |
 | missing | grey | No code yet. |
 
-No STEP file written by rcad has been opened by a STEP reader from outside
-rcad, and no check against ISO 10303-242 has been run. So every STEP export
-feature is unchecked, splines (#259) included, even where a test checks the
-written numbers against its own evaluator.
-
 ## Score
 
 Weights: verified 1, unchecked ½, partial ¼, broken and missing 0. An area's
@@ -96,18 +91,6 @@ Overall score: 53%.
 | Construction | Revolved bodies and rings | P4-24 to P4-27 (open) | missing | P4-24 open |
 | Construction | Lofted and ruled bodies | P4-28, P4-29 (open) | missing | P4-28 open |
 | Construction | Swept bodies | P4-30 (open) | missing | P4-30 open |
-| STEP read | Part 21 reading (header, data section, values, comments, positions, limits) | 36 | unchecked | `crates/step/tests/reader.rs:87` |
-| STEP read | Import of analytic bodies (planes, cylinders, lines, circles; solids with a hole; seams; tolerances) | 37; T3 (open) | unchecked | `crates/step/tests/import.rs:333` |
-| STEP read | Open shells (sheets) with boundary edges | B5 | verified | `crates/step/tests/import_open.rs:842` |
-| STEP read | Units (length SI prefixes, converted units such as the inch, plane angle) | X2 | verified | `crates/step/tests/import_units.rs:221` |
-| STEP read | Several pieces in one file (several solids or sheets read as one body with several shells) | V2 | unchecked | `crates/step/tests/several_pieces.rs:83` |
-| STEP read | Spline edge curves in import (B-spline and rational B-spline, on planes) | S5, S6, S7 (open) | partial | `crates/step/tests/import_spline_curves.rs:323` |
-| STEP write | Export of analytic bodies (planes, cylinders, lines, circles; solids and sheets) | 34, 35 | unchecked | `crates/step/tests/export.rs:422` |
-| STEP write | Open shells by kind and free edges (OPEN_SHELL under SHELL_BASED_SURFACE_MODEL, closed shells, solids with free edges) | B6 | unchecked | `crates/step/tests/export_by_kind.rs:149` |
-| STEP write | Spline export (B_SPLINE_CURVE/SURFACE_WITH_KNOTS, rational forms, PR #259) | S4 | unchecked | `crates/step/tests/export_splines.rs:387` |
-| STEP write | Units on export (length unit and uncertainty in the file context) | 34 | unchecked | `crates/step/tests/context.rs:37` |
-| STEP write | Several pieces (several MANIFOLD_SOLID_BREPs or surface models, bodies with several shells) | V2 | unchecked | `crates/step/tests/several_pieces.rs:131` |
-| STEP write | Torus export (refused by name for now) | G10 (open) | missing | G10 open; the refusal is tested at `crates/step/tests/export_unsupported_torus.rs:43` |
 | Booleans | Boolean contract types: Operation, BooleanOptions, BooleanError, BooleanResult (kernel) | P5-2 | unchecked | `crates/kernel/tests/boolean_contract.rs:7` |
 | Booleans | Union, intersection and subtraction of two solids | P5-19 to P5-43, P5-72 (open) | missing | P5-19 to P5-43 open; no operation in `crates/kernel/src/lib.rs` |
 | Booleans | Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges | P5-3, P5-5 to P5-7; P5-6a (open) | unchecked | `crates/topology/tests/split_edge.rs:537` |
@@ -128,10 +111,6 @@ The largest gaps, by area. Smaller limits, each with its options, are in
   lofted or swept body is built (P4-21 to P4-33), and a cone's apex or a
   sphere's pole cannot be part of a body until the collapsed-side marker
   lands (P4-18, P4-19).
-- **STEP.** No outside reader has opened rcad's files ("Checking against a
-  real reader" in enhancements.md). Cones, ellipses, spheres and tori are not
-  read or written (G9, G10, G11); spline surfaces are not read (S6); voids and
-  a tolerance per entity are not carried (V1, T3).
 - **Validation.** Nothing checks that a solid's faces point outward, so a box
   with every face reversed passes `validate()` (S9). Self-crossing loops are
   not detected, and the geometric check samples rather than proves.

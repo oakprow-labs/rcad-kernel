@@ -14,6 +14,9 @@ pub struct Entities<T> {
     ids: Vec<StableId>,
     /// Live entities only.
     handles: HashMap<StableId, Handle<T>>,
+    /// The IDs each live entity came from, by its own ID. An entity with none
+    /// has no entry, and removing an entity removes its entry.
+    parents: HashMap<StableId, Vec<StableId>>,
 }
 
 impl<T> Entities<T> {
@@ -24,6 +27,7 @@ impl<T> Entities<T> {
             source,
             ids: Vec::new(),
             handles: HashMap::new(),
+            parents: HashMap::new(),
         }
     }
 
@@ -109,6 +113,7 @@ impl<T> Entities<T> {
         let id = self.id(handle)?;
         let value = self.arena.remove(handle)?;
         self.handles.remove(&id);
+        self.parents.remove(&id);
         Ok(value)
     }
 
@@ -125,6 +130,9 @@ impl<T> Entities<T> {
         self.ids[handle.index as usize] = new;
         self.handles.remove(&old);
         self.handles.insert(new, handle);
+        if let Some(parents) = self.parents.remove(&old) {
+            self.parents.insert(new, parents);
+        }
         Ok(new)
     }
 
@@ -138,7 +146,54 @@ impl<T> Entities<T> {
             source: self.source.clone(),
             ids: self.ids.clone(),
             handles: self.handles.clone(),
+            parents: self.parents.clone(),
         }
+    }
+
+    /// The IDs the entity came from, in the order they were set; empty if it
+    /// has none. They may name entities that are gone, and are read by
+    /// nothing but [`Body::validate`](crate::Body::validate), which refuses an
+    /// entity that names itself.
+    ///
+    /// Fails with [`TopologyError::StaleHandle`] if the entity is gone.
+    pub fn parents(&self, handle: Handle<T>) -> Result<&[StableId], TopologyError> {
+        let id = self.id(handle)?;
+        Ok(self.parents.get(&id).map_or(&[], Vec::as_slice))
+    }
+
+    /// Replaces the entity's parents; an empty list clears them. Nothing is
+    /// checked, so the list may name the entity itself.
+    pub(crate) fn set_parents(
+        &mut self,
+        handle: Handle<T>,
+        parents: &[StableId],
+    ) -> Result<(), TopologyError> {
+        let id = self.id(handle)?;
+        if parents.is_empty() {
+            self.parents.remove(&id);
+        } else {
+            self.parents.insert(id, parents.to_vec());
+        }
+        Ok(())
+    }
+
+    /// Every entity that has parents, with its ID and them, in order of ID.
+    pub(crate) fn parent_lists(&self) -> Vec<(StableId, &[StableId])> {
+        let mut lists: Vec<_> = self
+            .parents
+            .iter()
+            .map(|(&id, parents)| (id, parents.as_slice()))
+            .collect();
+        lists.sort_unstable_by_key(|&(id, _)| id);
+        lists
+    }
+
+    /// The first live entity, in storage order, whose parents include itself.
+    pub(crate) fn self_parented(&self) -> Option<Handle<T>> {
+        self.iter().map(|(handle, _)| handle).find(|&handle| {
+            self.id(handle)
+                .is_ok_and(|id| self.parents.get(&id).is_some_and(|p| p.contains(&id)))
+        })
     }
 
     /// Where new IDs come from.

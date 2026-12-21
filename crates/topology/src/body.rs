@@ -1,4 +1,7 @@
-use crate::{Edge, Entities, Face, HalfEdge, Handle, IdSource, Loop, Shell, TopologyError, Vertex};
+use crate::{
+    Edge, Entities, Entity, Face, HalfEdge, Handle, IdSource, Loop, Shell, StableId, TopologyError,
+    Vertex,
+};
 
 /// Whether a body is meant to enclose a volume. It is stated when the body is
 /// built, and the body's free halfedges are the fact it is checked against: see
@@ -119,6 +122,52 @@ impl Body {
         check_tolerance(tolerance)?;
         edge.tolerance = tolerance;
         Ok(())
+    }
+
+    /// The IDs `entity` came from, in the order they were set; empty if none
+    /// were. They may name entities that no longer exist, and nothing follows
+    /// them: [`validate`](Self::validate) reads them only to refuse an entity
+    /// that names itself, with [`Fault::SelfParent`](crate::Fault::SelfParent).
+    /// They are saved with the body by [`record`](Self::record).
+    ///
+    /// Fails with [`TopologyError::StaleHandle`] if the entity is not in this
+    /// body.
+    pub fn parents(&self, entity: Entity) -> Result<&[StableId], TopologyError> {
+        match entity {
+            Entity::Vertex(h) => self.vertices.parents(h),
+            Entity::HalfEdge(h) => self.halfedges.parents(h),
+            Entity::Edge(h) => self.edges.parents(h),
+            Entity::Loop(h) => self.loops.parents(h),
+            Entity::Face(h) => self.faces.parents(h),
+            Entity::Shell(h) => self.shells.parents(h),
+        }
+    }
+
+    /// Replaces the IDs `entity` came from; an empty list clears them. The
+    /// list is kept as given and nothing is checked, so it may name the entity
+    /// itself, which [`validate`](Self::validate) then refuses. No operator
+    /// sets parents: the caller that knows where an entity came from does. The
+    /// list goes when the entity is removed, stays with it through
+    /// [`renew_id`](Self::renew_id), and is copied with it by
+    /// [`copy_from`](Self::copy_from) and
+    /// [`copy_from_with_new_ids`](Self::copy_from_with_new_ids), which renames
+    /// the parents that were in the copied body and drops the others, whose IDs the new IDs could now equal.
+    ///
+    /// Fails, changing nothing, with [`TopologyError::StaleHandle`] if the
+    /// entity is not in this body.
+    pub fn set_parents(
+        &mut self,
+        entity: Entity,
+        parents: &[StableId],
+    ) -> Result<(), TopologyError> {
+        match entity {
+            Entity::Vertex(h) => self.vertices.set_parents(h, parents),
+            Entity::HalfEdge(h) => self.halfedges.set_parents(h, parents),
+            Entity::Edge(h) => self.edges.set_parents(h, parents),
+            Entity::Loop(h) => self.loops.set_parents(h, parents),
+            Entity::Face(h) => self.faces.set_parents(h, parents),
+            Entity::Shell(h) => self.shells.set_parents(h, parents),
+        }
     }
 
     pub fn vertices(&self) -> &Entities<Vertex> {

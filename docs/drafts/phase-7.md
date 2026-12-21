@@ -435,7 +435,7 @@ Each is first shown to fail on a mesh spoiled by hand.
     its own equations, against the nearest triangle by brute force. Halving the chord
     tolerance never gives fewer triangles, and the volume error falls about as the
     tolerance does.
-  - **Boundaries:** at 1 km from the origin; a body imported from STEP at `1e-4`.
+  - **Boundaries:** at 1 km from the origin.
   _Depends on: P7-9, P7-7 (its files are read back too)._
 
 - [ ] **P7-11. Loops that cross once arcs are chords.** _Decision._
@@ -463,8 +463,8 @@ Each is first shown to fail on a mesh spoiled by hand.
     docs/usage.md, tested as the rest is; what is left out, in docs/enhancements.md.
   - A seeded stress run over every body the tests can build, at random tolerances
     and placements, with every promise of section 2 checked.
-  - The files opened in two slicers or viewers by hand, with their versions recorded,
-    as S10 does for STEP. They are tools we run, never dependencies.
+  - The files opened in two slicers or viewers by hand, with their versions recorded.
+    They are tools we run, never dependencies.
   _Depends on: P7-10, P7-11._
 
 **Order.** P7-1 to P7-5 and P7-7 are in new crates and conflict with nothing.
@@ -493,8 +493,7 @@ boundaries written out before it is approved. "First version" is P7-13 to P7-28.
 ### Files
 
 - [ ] **P7-13. A ZIP file with stored parts.** _Decision._ In `mesh-files`: local
-  headers, CRC-32, central directory, no compression. Our own code, for the reason
-  that `step` has its own writer. Rejected: a ZIP crate. A fixed date, so equal input
+  headers, CRC-32, central directory, no compression. Our own code. Rejected: a ZIP crate. A fixed date, so equal input
   gives equal bytes. 4 GiB and 65 535 parts are errors: no ZIP64.
   **Oracle:** published CRC-32 check values; an archive by hand; unpacked by
   a standard tool, by hand.
@@ -586,7 +585,7 @@ boundaries written out before it is approved. "First version" is P7-13 to P7-28.
 - [ ] **P7-27. Several pieces and voids.** A part per shell; a void's triangles face into
   the cavity. Most of it works already: this is the tests, and one 3MF object per piece.
   _Depends on: V1, P7-14._
-- [ ] **P7-28. Close.** Real STEP files (X11) at three tolerances, all promises checked;
+- [ ] **P7-28. Close.** Real files at three tolerances, all promises checked;
   timings recorded; usage guide. _Depends on: the rest._
 
 ### Later
@@ -693,7 +692,7 @@ An equal ID is never taken to mean unchanged: P7-26's decision.
 
 ## 11. Contradictions found
 
-1. **design.md forbids STL today** ("File formats other than STEP AP242 and the debug
+1. **design.md forbids STL today** ("File formats other than the debug
    JSON"). The owner has agreed to STL and 3MF, but the text isn't changed yet. P7-7 must
    wait for design-changes.md 5.1.
 2. **plan.md's phase 7 says "then rendering"; design.md's non-goals exclude rendering.**

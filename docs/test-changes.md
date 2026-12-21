@@ -175,15 +175,6 @@ expects the point and derivatives of the same line. Its `derivatives` call
 returned `Overflow` only because the point failed first. No other assertion
 changed.
 
-## The kernel's own default reference direction — 2026-12-12
-
-`a_downward_axis_with_no_reference_direction_takes_x` in
-`crates/step/tests/import_placement.rs` is renamed `..._takes_minus_x` and
-expects -x, not +x, since the default is now the kernel's own rule (PR #94). The
-plane is the same; only its parameters turn. The other cases keep their
-expected frames, and only their comments change. A new test covers the point
-where the choice changes.
-
 ## Derivatives for weights of any spread — 2026-12-12
 
 `derivatives_are_right_or_refused_when_the_weights_at_u_are_negligible` in
@@ -213,9 +204,7 @@ New tests in the same file: `a_surface_or_p_curve_without_a_record_has_none`, `a
 
 **E. Imports and calls.** `topology/tests/cylinder.rs` (`CurveRecord::of(edge.curve())` for `edge.curve().record()`), `topology/tests/records.rs` (`SurfaceRecord` imported from `records`) and `topology/examples/shared/split.rs` (`SurfaceRecord::of`). Same checks.
 
-**F. Test shapes in `nurbs`, `shape-checks` and `step`.** `Spline` and `Extrusion` in `shape-checks/tests/splines.rs`, and `Anonymous` and `AnonymousPlane` in `step/tests/export.rs`, add the same `as_any` as in B. `Wrong` and `WrongSurface` in `shape-checks/tests/splines.rs`, and `Flat` and `Unbroken` in `nurbs/tests/contract.rs`, borrow the shape they wrap, so they cannot return `self` and return `&()`, which `records` does not know. None of these tests reads a record from them. No test body changed.
-
-**G. Imports in `step`'s tests.** `import.rs`, `import_holes.rs`, `import_placement.rs` and `import_seam.rs` import the record types from `records`. Same checks.
+**F. Test shapes in `nurbs` and `shape-checks`.** `Spline` and `Extrusion` in `shape-checks/tests/splines.rs` add the same `as_any` as in B. `Wrong` and `WrongSurface` in `shape-checks/tests/splines.rs`, and `Flat` and `Unbroken` in `nurbs/tests/contract.rs`, borrow the shape they wrap, so they cannot return `self` and return `&()`, which `records` does not know. None of these tests reads a record from them. No test body changed.
 
 ## One-sided partials at a domain start — 2026-12-13
 
@@ -239,9 +228,7 @@ case, expected value or assertion was removed or weakened.
 `None` would fail the test. `topology/tests/box.rs` (`pcurve()`),
 `topology/tests/cylinder.rs` (`pcurve()` five times, `parent_loop()` once),
 `topology/tests/winding.rs` (`parent_loop()`), `topology/tests/euler.rs` (two
-`pcurve()`, one `parent_loop()`), `step/tests/export.rs` (`parent_loop()`),
-`step/tests/import.rs`, `import_holes.rs` and `import_seam.rs` (`parent_loop()`
-and `pcurve()`), `test-bodies/tests/measure/mod.rs` (`parent_loop()` once,
+`pcurve()`, one `parent_loop()`), `test-bodies/tests/measure/mod.rs` (`parent_loop()` once,
 `pcurve()` four times), and the inline tests in `topology/src/body.rs` (three reads),
 `euler.rs` (one read) and `validate.rs` (three reads). rustfmt reflowed
 some of the lines.
@@ -283,11 +270,6 @@ each expected `GeometryError` is wrapped in `RecordError::Geometry(..)`, and
 `geometry_its_constructor_refuses_is_refused` expects
 `LoadError::Geometry(RecordError::Geometry(..))`. No expected value changed.
 
-`CurveRecord` and `Curve2Record` have a new variant. In
-`crates/step/tests/import_seam.rs` two helper matches on `Curve2Record` get an
-arm for `NurbsCurve2` that panics, so that they stay exhaustive. No assertion
-changed.
-
 ## Rows at equal parameters in a least-squares fit — 2026-12-13
 
 `rows_at_an_equal_parameter_are_averaged` in `crates/fit/tests/least_squares.rs`
@@ -298,15 +280,7 @@ answer. It is kept unchanged, and a second case is added where they differ.
 
 ## Task 28, the surface record — 2026-12-13
 
-`SurfaceRecord` has a new variant. In `crates/step/tests/import_seam.rs`, the
-helper `frame` in `moved_cylinders_import_and_round_trip` matches every surface
-record, so it gets an arm for `NurbsSurface` that panics: the test has only
-cylinders. No assertion or expected value changed.
-
-In `crates/step/tests/nurbs.rs`, `an_unsupported_surface_is_said_to_be_of_a_face`
-(PR #126) built its error by hand, since no surface with a record was refused
-yet. A `NurbsSurface` is now, so `a_nurbs_surface_face_is_unsupported_and_named`
-replaces it and checks the same text on the error that export returns.
+`SurfaceRecord` has a new variant, `NurbsSurface`. No assertion or expected value changed.
 
 ## The timing test of the coincidence check — 2026-12-13
 
@@ -339,7 +313,7 @@ result, for `Ellipse`, so its expected arrays grow from three to four entries.
 The lists of shapes in `crates/geometry/tests/breaks.rs` and
 `crates/geometry/tests/tangent.rs`, the overflow cases in
 `crates/geometry/tests/shapes/overflow.rs` gain `Ellipse`, as do the imports of
-`crates/records/tests/records.rs` and `crates/step/tests/export.rs`. No assertion
+`crates/records/tests/records.rs`. No assertion
 was removed or weakened.
 
 ## Ellipse2 in the shared tests — 2026-12-13
@@ -350,29 +324,16 @@ result, for `Ellipse2`, so its expected arrays grow from four to five entries.
 `pub(crate)`, for the new `ellipse2.rs`. `Curve2Record::build` takes a tolerance,
 so the calls to it in `crates/records/tests/records.rs` and
 `crates/records/tests/nurbs.rs` pass one (in `nurbs.rs` its test helper's
-`_tolerance` argument is now used). Two matches on `Curve2Record` in
-`crates/step/tests/import_seam.rs` gain an `Ellipse2` arm. The lists of shapes in
+`_tolerance` argument is now used). The lists of shapes in
 `crates/geometry/tests/breaks.rs` and the overflow cases gain `Ellipse2`.
 No assertion was removed or weakened.
-
-## Task G5, the cone record — 2026-12-13
-
-`SurfaceRecord` has a new variant, `Cone`. In `crates/step/tests/import_seam.rs`,
-the helper `frame` in `moved_cylinders_import_and_round_trip` matches every
-surface record, so its arm for planes and cylinders also takes `Cone`: the test
-has only cylinders. No assertion or expected value changed.
 
 ## Free halfedges in records (B2) — 2026-12-13
 
 `HalfEdgeRecord`'s `parent_loop` and `pcurve` are now `Option`.
 
 - **Unwrapped or compared as `Option`.** Every halfedge in these bodies is on
-  a face, so `None` would fail the test: `crates/step/tests/import.rs` (the
-  `cycle` filter compares with `Some(loop_id)`, and `assert_same_body` and
-  `a_circle_on_a_turned_plane_has_its_radius_along_both_axes` unwrap the
-  p-curve), `crates/step/tests/import_seam.rs` (`pcurve_ends` unwraps, and
-  `assert_full_turn` compares with `Some(l.id)`), and
-  `crates/topology/tests/nurbs_records.rs` (two unwraps in
+  a face, so `None` would fail the test: `crates/topology/tests/nurbs_records.rs` (two unwraps in
   `a_body_with_spline_geometry_saves_and_loads`, one in
   `a_bad_weight_in_a_p_curve_is_refused`).
 - **Expectation changed**, in the inline tests of `crates/topology/src/record.rs`.
@@ -474,7 +435,6 @@ assertion or expected value changed. The types:
 - `Stall` in `crates/nurbs/tests/creases.rs`
 - `Unrecorded` in `crates/records/tests/records.rs`
 - `Spline` and `Wrong` in `crates/shape-checks/tests/splines.rs`
-- `Anonymous` in `crates/step/tests/export.rs`
 
 Bringing the branch up to date with `gpullela/dev` added nine more test types that implement `Curve`
 in construct's tests, which landed on dev while `moved` was in review. Each gains the same
@@ -491,13 +451,6 @@ assertion or expected value changed:
 
 - `Helix` in `crates/construct/tests/sweep.rs`
 - `Unknown` in `crates/geometry/tests/closed_form_pcurve.rs`
-
-## Task G7, the torus record — 2026-12-13
-
-`SurfaceRecord` has a new variant, `Torus`. In `crates/step/tests/import_seam.rs`,
-the helper `frame` in `moved_cylinders_import_and_round_trip` matches every
-surface record, so its arm for planes, cylinders and cones also takes `Torus`:
-the test has only cylinders. No assertion or expected value changed.
 
 ## Operators at a boundary (B3) — 2026-12-13
 
@@ -640,23 +593,6 @@ setter and JSON-only assertion is as it was.
 No assertion was removed. Those that expected a load of a value above 1e-4 to
 succeed are the ones now expecting `ToleranceTooLoose`.
 
-## Open shells in STEP (B5) — 2026-12-13
-
-Both changes are in `crates/step/tests/import.rs`.
-
-- **`every_imported_body_is_a_solid`** is renamed `the_model_gives_the_kind`.
-  It said that until B5 every import is a solid, the sheet and a closed shell
-  in a surface model included. The kind now comes from the model: the box and
-  the cylinder (`MANIFOLD_SOLID_BREP`) are solids, and the square sheet and the
-  box in a `SHELL_BASED_SURFACE_MODEL` are sheets. The solids' assertion is
-  unchanged; the other two expected `Solid` and now expect `Sheet`.
-- **`an_edge_not_used_once_each_way_fails`**, second case: one face on an
-  `OPEN_SHELL` now imports, as a one-sided sheet with four free halfedges, so
-  it is no longer an error. The same edit on a `CLOSED_SHELL` still gives
-  `EdgeNotPaired { instance: 23 }`, and the test now asserts that, and that the
-  `OPEN_SHELL` form imports as a sheet with four free halfedges. The first
-  case (both faces on one loop) is unchanged.
-
 ## P4-11, lining up sections — 2026-12-14
 
 `line_up_counts::square_closing_at`, the fixture of the closing-distance
@@ -748,24 +684,12 @@ literal. The `collapsed` helpers in `crates/construct/tests/loft_point.rs` and
 build the same value as before; no assertion or expected value changed. New
 tests: `crates/construct/tests/collapsed_sides.rs`.
 
-## X2 units — 2026-12-14
-
-`a_file_in_metres_is_unsupported_by_its_unit` in
-`crates/step/tests/import_gaps.rs` pinned the one-unit rule that X2 removes: a
-metre is now read. It is renamed `a_length_unit_the_importer_does_not_know_is_unsupported_by_its_unit`
-and keeps its assertion exactly: the file is refused with `Unsupported` whose
-keyword is `LENGTH_UNIT NAMED_UNIT SI_UNIT`, at instance 10. Only the input
-changed, from `SI_UNIT($,.METRE.)` to `SI_UNIT(.FOO.,.METRE.)`, a unit that is
-still not known. The metre file is now covered by `a_metre_is_a_thousand_millimetres_exactly`
-in `crates/step/tests/import_units.rs`. No other test changed.
-
 ## B7: the sheet has one side
 
 `square_sheet` is now a one-sided sheet (one face, four free halfedges, kind
 `Sheet`). The two-sided body keeps its builder as `two_sided_square`, and its
-JSON fixtures and STEP file are kept under that name, unchanged byte for byte
-(`two_sided_square.json`, `two_sided_square_split.json`,
-`golden/two_sided_square.stp`), so that earlier files are still tested as
+JSON fixtures are kept under that name, unchanged byte for byte
+(`two_sided_square.json`, `two_sided_square_split.json`), so that earlier files are still tested as
 loading. `is_sheet` and `can_enclose_alone` are gone: the model follows the
 body's kind, and the shell follows the free halfedges. No assertion was
 weakened; each change is a body repointed, or an expected value that the
@@ -784,49 +708,6 @@ design changes.
 - `crates/topology/tests/entity_tolerance.rs`: the fixture count is 6, and
   `a_fixture_with_values_added_writes_them_last_in_each_object` reads
   `two_sided_square`, whose ids it names.
-- `crates/step/tests/import*.rs`: `SHEET` and `corpus("square_sheet")` are the
-  two-sided file and `corpus("two_sided_square")`. The assertions are the same.
-- `crates/step/tests/export.rs`: `the_sheet_has_four_corners_four_edges_and_two_faces`
-  and `the_sheet_has_one_face_each_way` now export the two-sided square with
-  its kind set to `Sheet` (the two-sided square is a closed shell now, so the
-  shell counts are `CLOSED_SHELL` 1 and `OPEN_SHELL` 0; every other count and
-  assertion is the same). New:
-  `the_one_sided_sheet_has_four_corners_four_edges_and_one_face` and
-  `the_sheet_has_one_face_and_it_faces_up`. In
-  `an_open_shell_is_a_shell_based_surface_model_...` the shell holds one face
-  and not two. `corpus_bodies()` leaves out the one-sided sheet (its free
-  halfedges are not written, so the "each edge used twice" tests do not apply)
-  and adds the two-sided square as a sheet, so what those tests covered before
-  is still covered. `the_sheet_matches_its_golden_file` reads the regenerated
-  one-sided `golden/square_sheet.stp`.
-- `crates/step/tests/export.rs`, `a_loop_of_one_vertex_is_a_vertex_loop` and
-  `a_hole_is_a_face_bound_after_the_outer_bound`: their bodies are flat solids
-  with no free halfedge, which `is_sheet` wrote as an `OPEN_SHELL`. They are set
-  to kind `Sheet`, and expect `CLOSED_SHELL` 1 and `OPEN_SHELL` 0, which is what
-  no free halfedge gives.
-- `crates/step/tests/export_by_kind.rs`:
-  `a_two_sided_sheet_stays_a_surface_model_on_an_open_shell` (it held "until
-  B7", and compared with the old golden for kinds Solid and Sheet) becomes
-  `a_two_sided_sheet_is_a_surface_model_on_a_closed_shell`, for kind `Sheet`
-  only. The same two-sided body as a `Solid` is a solid brep, and is refused
-  by the next step.
-- `docs/usage.md` and the `step` crate doc point at `two_sided_square.stp`.
-
-New golden: `crates/step/tests/golden/square_sheet.stp` is the one-sided
-square.
-
-## B7: a solid with no volume is refused
-
-`ExportError::SolidWithoutVolume` is returned for a solid whose faces all lie
-on one plane. The check runs after the faces are written, so a body with a
-curve export cannot write still gets that error first. These tests built flat
-solids and now set the kind to `Sheet`; no assertion changed:
-
-- `crates/step/tests/export.rs`, `slot_reuse_does_not_change_the_output_order`.
-- `crates/step/tests/nurbs.rs`,
-  `spline_p_curves_are_not_written_and_change_nothing`.
-
-New tests: `crates/step/tests/export_flat_solid.rs`.
 
 ## Loops of arcs and lines are judged (S8a)
 
@@ -842,17 +723,6 @@ arena that has the wrong one. The same four sense combinations and both turns
 are checked. The assertion is stricter, not weaker: of each four sense
 combinations, three used to pass and now fail.
 
-## A body of several shells is written (V2)
-
-In `crates/step/tests/export.rs`, `a_body_with_two_shells_is_refused` asserted
-`ExportError::MultipleShells { count: 2 }`. Plan task V2 makes export write
-a body of several shells as several items of one representation, so that
-error is no longer returned for it. The body the test builds, two shells of
-one lone-vertex face each on the plane z = 0, is still refused, but as a solid
-with no volume: `ExportError::SolidWithoutVolume`. The test keeps its name and now asserts
-that. The body is unchanged. Writing several shells is tested in
-`crates/step/tests/several_pieces.rs`.
-
 ## A spline spur is judged too thin (S8b)
 
 In `crates/topology/tests/nurbs_records.rs`,
@@ -867,22 +737,6 @@ and `f64::MAX`. It passed only because loops with a spline were skipped. S8b
 judges them, and a loop whose area cannot be computed (weights too far apart,
 or overflow) counts as too thin. GP approved this on 2026-12-15. A straight
 spur in the same place is already refused as `DegenerateLoop`.
-
-## Splines are written (S4)
-
-In `crates/step/tests/nurbs.rs`, three tests asserted that export refuses a
-spline with `ExportError::Unsupported`: `a_nurbs_curve_edge_is_unsupported_and_named`,
-`a_nurbs_surface_face_is_unsupported_and_named` and
-`a_body_with_a_spline_edge_and_surface_names_the_face`. S4 is the task that
-removes that refusal, so they now check that the same bodies are written, with
-one `B_SPLINE_CURVE_WITH_KNOTS` or `B_SPLINE_SURFACE_WITH_KNOTS` each, under
-the edge's or face's name. They keep their names until the owner approves
-renaming them `a_nurbs_curve_edge_is_written`,
-`a_nurbs_surface_face_is_written` and
-`a_body_with_a_spline_edge_and_surface_is_written`. The curve's body is set to
-`Sheet`, since a solid of one flat face is refused as having no volume. The
-refusal by name is still tested for the ellipse, cone and torus. What is
-written is tested exactly in `crates/step/tests/export_splines.rs`.
 
 ## Profiles of the sweep ordering tests are scaled down (P4-17 part 2)
 
@@ -907,7 +761,6 @@ The types:
 - `Fold` in `crates/nurbs/tests/surface_creases.rs`
 - `UnrecordedSurface` in `crates/records/tests/records.rs`
 - `Extrusion`, `WrongSurface` and `Torn` in `crates/shape-checks/tests/splines.rs`
-- `AnonymousPlane` in `crates/step/tests/export.rs`
 - `Unrecorded` in `crates/topology/tests/records.rs`
 
 Bringing the branch up to date with `gpullela/dev` (2026-12-15) added three more test types that
@@ -920,7 +773,7 @@ implement `Surface`, which landed on dev while `moved` was in review. Each gains
 
 ## The check of the surface at a p-curve allows for rounding (S3 follow-up)
 
-`Body::validate_geometry` now compares the surface at a p-curve with the curve at the edge's tolerance plus `64 * f64::EPSILON` times the curve point's largest coordinate (at least 1), still strictly. Six tests that put a distance exactly at the tolerance, or one ulp past it, at coordinates near 1 move their threshold by that allowance, `2^-46` there. In `crates/topology/tests/geometric_edges_boundaries.rs`: `pcurve_shift_of_the_session_tolerance_fails_just_under_passes_just_over_fails`, `pcurve_shift_below_the_curve_is_measured_the_same`, `pcurve_edge_storing_4s_moves_the_threshold_to_4s`, `along_an_edge_a_sample_just_under_is_skipped_for_a_later_one_at_the_tolerance` and `along_an_edge_the_end_sample_is_checked` now use `S + A` (or `4S + A`) where they used `S` (or `4S`), with the same neighbours one ulp under and over. In `crates/topology/tests/geometric_edges.rs`, `the_first_failing_sample_is_the_one_reported` drifts at `4 (2^-6 + 5 * 2^-48)` instead of `1/16`, so that its third sample still lands exactly on the limit (`2^-6` plus the allowance at a coordinate of 1.25) and is the first fault. Each test keeps its intent: exactly at the limit is a fault, one ulp under passes, one over fails. No case was removed. The vertex checks are unchanged, as the vertex check has no allowance. `crates/step/tests/import_tolerance_fit.rs` keeps its own allowance and assertions; only its header comment changed, to point at the kernel's check instead of docs/enhancements.md.
+`Body::validate_geometry` now compares the surface at a p-curve with the curve at the edge's tolerance plus `64 * f64::EPSILON` times the curve point's largest coordinate (at least 1), still strictly. Six tests that put a distance exactly at the tolerance, or one ulp past it, at coordinates near 1 move their threshold by that allowance, `2^-46` there. In `crates/topology/tests/geometric_edges_boundaries.rs`: `pcurve_shift_of_the_session_tolerance_fails_just_under_passes_just_over_fails`, `pcurve_shift_below_the_curve_is_measured_the_same`, `pcurve_edge_storing_4s_moves_the_threshold_to_4s`, `along_an_edge_a_sample_just_under_is_skipped_for_a_later_one_at_the_tolerance` and `along_an_edge_the_end_sample_is_checked` now use `S + A` (or `4S + A`) where they used `S` (or `4S`), with the same neighbours one ulp under and over. In `crates/topology/tests/geometric_edges.rs`, `the_first_failing_sample_is_the_one_reported` drifts at `4 (2^-6 + 5 * 2^-48)` instead of `1/16`, so that its third sample still lands exactly on the limit (`2^-6` plus the allowance at a coordinate of 1.25) and is the first fault. Each test keeps its intent: exactly at the limit is a fault, one ulp under passes, one over fails. No case was removed. The vertex checks are unchanged, as the vertex check has no allowance.
 
 ## The bodies spoiled for the rounding allowance keep their corners closed (S3 follow-up after S3b)
 
@@ -938,7 +791,7 @@ The trial `sew` in `crates/topology/src/sew_or_count/mod.rs`, which joined two f
 
 `Curve::restricted` and `Curve2::restricted` are required methods, as `Curve::moved` is, so every test type that implements either trait gains a body, `unimplemented!("not restricted in this test")`. None of these tests restricts a curve. Additions only: no assertion, expected value or case changed. `crates/shape-checks` gains `numeric` as a dev-dependency (a crate of this workspace), since the `Curve` method names `numeric::Tolerance`.
 
-- `Curve`, 25 types: `Helix` in `crates/construct/tests/frames_pointwise.rs`, `path_frames.rs`, `sweep.rs` and `path_frames_boundaries.rs`; `Cusp` and `Parabola` in `frames_pointwise_boundaries.rs`; `Fake` in `frames_pointwise_thresholds.rs`; `Cracked`, `Cut` and `Fragile` in `path_frames_boundaries.rs`; `Kinked` in `crates/geometry/tests/breaks.rs`; `Unknown` in `closed_form_pcurve.rs`; `Flat` in `shapes/curve2.rs`; `Helix` in `shapes/fixtures.rs`; `Corner` and `Poly` in `tangent.rs`; `Flat` and `Unbroken` in `crates/nurbs/tests/contract.rs`; `Stall` in `creases.rs`; `Unrecorded` in `crates/records/tests/records.rs`; `Spline` and `Wrong` in `crates/shape-checks/tests/splines.rs`; `Anonymous` in `crates/step/tests/export.rs`; `Spy3` in `crates/topology/tests/geometric_samples.rs`; `StuckLine` in `transform.rs`.
+- `Curve`, 25 types: `Helix` in `crates/construct/tests/frames_pointwise.rs`, `path_frames.rs`, `sweep.rs` and `path_frames_boundaries.rs`; `Cusp` and `Parabola` in `frames_pointwise_boundaries.rs`; `Fake` in `frames_pointwise_thresholds.rs`; `Cracked`, `Cut` and `Fragile` in `path_frames_boundaries.rs`; `Kinked` in `crates/geometry/tests/breaks.rs`; `Unknown` in `closed_form_pcurve.rs`; `Flat` in `shapes/curve2.rs`; `Helix` in `shapes/fixtures.rs`; `Corner` and `Poly` in `tangent.rs`; `Flat` and `Unbroken` in `crates/nurbs/tests/contract.rs`; `Stall` in `creases.rs`; `Unrecorded` in `crates/records/tests/records.rs`; `Spline` and `Wrong` in `crates/shape-checks/tests/splines.rs`; `Spy3` in `crates/topology/tests/geometric_samples.rs`; `StuckLine` in `transform.rs`.
 - `Curve2`, 13 types: `AnglePath` in `crates/construct/tests/ends_common/mod.rs`; `Path` in `crates/geometry/tests/curvature_boundary.rs` and `tangent_mismatch.rs`; `Poly2` in `tangent.rs`; `Angle` in `crates/nurbs/tests/curvature_boundary.rs` and `tangent_mismatch.rs`; `UnrecordedCurve2` in `crates/records/tests/records.rs`; `Bumped` in `crates/topology/tests/geometric_edges_boundaries.rs` and `geometric_loops_boundaries.rs`; `Spy2` in `geometric_samples.rs`; `UnrecordedPCurve` in `records.rs`; `Segment2` in `winding.rs`; `Unrecorded` in `winding_splines.rs`.
 
 Two tests restored from b32f1bc (the earlier start of this task, never on `gpullela/dev`) changed before landing: the just-under case for an ellipse with equal radii in `crates/geometry/tests/curve_part.rs` compares with what `Ellipse::new` reports, since its inscribed polygon is a few ulps under the parameter length; and the straight spline in `crates/nurbs/tests/curve_part.rs` runs from 0 to 1 over [0, 1] instead of 0 to 10 over [0, 10], so its inserted control point is exactly the parameter. The accepted and refused cases are unchanged.
@@ -948,6 +801,22 @@ Edit (2026-12-16): the implementation commit (662b80c) also changed `an_arc_leng
 ## The progress map test checks pictures instead of a text map — 2026-12-16
 
 The README's text map from #319 is replaced by SVG pictures, so two tests in `crates/topology/tests/progress_map.rs` change what they check. `readme_map_matches_the_progress_table` compared the README's text map with one worked out from docs/PROGRESS.md; it now checks that the README shows the score badge and both treemaps, and three new tests (`dark_treemap_matches_the_progress_table`, `light_treemap_matches_the_progress_table`, `badge_matches_the_progress_table`) compare the pictures with ones worked out from the table, byte for byte. `map_groups_features_by_area_in_table_order` compared a two-area text map; it now compares the grouping itself (same rows, same areas, same order). The score, area-word and parser tests are unchanged. No state in PROGRESS.md changed.
+
+## `BodyRecord` literals gain `parents` (P5-6a) — 2026-12-17
+
+`BodyRecord` has a new field, `parents`, so every test that builds one with a struct literal gains `parents: Vec::new()`. Additions only: no assertion, expected value or case changed. The literals are in `crates/topology/tests/body_kind.rs` (two), `body_kind_boundaries.rs`, `free_halfedges.rs`, `invert_free.rs` and `two_bodies.rs`.
+
+## The `step` crate's tests are removed with the crate (#328) — 2026-12-19
+
+Every test and golden file of the `step` crate was removed together with the crate. No test of another crate changed; `crates/topology/tests/progress_map.rs` is unchanged, and the pictures and README table it checks were regenerated because `docs/PROGRESS.md` lost its STEP rows. GP approved the removal of the tests for this PR only (2026-12-19).
+
+## The vertex-only face asks about a spline surface (P5-18, cone, sphere and torus) — 2026-12-19
+
+In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_that_vertex_and_nothing_inside` ended by asking about a face on a `Sphere` and expecting `UnsupportedSurface`. A sphere is now supported, so the same check asks about a face on a `NurbsSurface` (a flat bilinear patch), which is still unsupported, with the same expected error. The sphere's own vertex-only case is in `a_cone_sphere_or_torus_face_with_only_a_vertex_has_that_vertex_and_nothing_inside` in `locate_curved.rs`. The `FRAC_PI_2` import, now unused there, is dropped. Nothing else in the file changed.
+
+## The vertex-only face asks about a foreign surface (P5-18, spline surfaces) — 2026-12-19
+
+In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_that_vertex_and_nothing_inside` ended by asking about a face on a `NurbsSurface` (a flat bilinear patch) and expecting `UnsupportedSurface`. A spline surface is now supported, and no surface in the workspace is left unsupported, so the same check asks about a face on a surface of a kind that `locate_in_face` does not know: a test-local type that wraps a `Plane` and is not itself one. The expected value, `Err(LocateError::UnsupportedSurface)`, and the point asked about are unchanged. Faces on spline surfaces are tested in `locate_spline.rs`. Nothing else in the file changed.
 
 ## A circle with a cylinder is solved, so its "not solved yet" test goes (P5-16, part 2) — 2026-12-17
 

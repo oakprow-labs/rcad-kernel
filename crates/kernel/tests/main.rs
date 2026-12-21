@@ -5,6 +5,11 @@
 //! does not run: CI checks that every file is.
 
 mod boolean_contract;
+mod hard_cases;
+mod locate;
+mod locate_curved;
+mod locate_spline;
+mod operands;
 mod report_bodies;
 mod report_check;
 mod report_join;

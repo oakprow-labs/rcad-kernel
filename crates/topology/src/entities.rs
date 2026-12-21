@@ -213,8 +213,7 @@ impl Face {
 
     /// Whether the surface's normal, `S_u × S_v`, points out of the solid
     /// (`true`) or into it (`false`); for a sheet, toward its front (`true`)
-    /// or away from it. The same as STEP's `same_sense` on
-    /// `ADVANCED_FACE`. It decides which way the face's loops must wind in
+    /// or away from it. It decides which way the face's loops must wind in
     /// (u, v): see [`Body::validate`](crate::Body::validate).
     pub fn same_sense(&self) -> bool {
         self.same_sense

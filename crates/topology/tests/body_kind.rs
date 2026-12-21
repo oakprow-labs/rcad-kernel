@@ -233,6 +233,7 @@ impl Table {
                     faces: faces.iter().map(|&k| f(k)).collect(),
                 })
                 .collect(),
+            parents: Vec::new(),
         };
         record.faces.sort_by_key(|face| face.id);
         // Shell IDs are the highest.
@@ -360,6 +361,7 @@ fn disc() -> BodyRecord {
             id: s(0),
             faces: vec![f(0)],
         }],
+        parents: Vec::new(),
     }
 }
 

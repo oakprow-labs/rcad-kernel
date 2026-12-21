@@ -247,6 +247,7 @@ impl Table {
                     faces: faces.iter().map(|&k| f(k)).collect(),
                 })
                 .collect(),
+            parents: Vec::new(),
         };
         record.faces.sort_by_key(|face| face.id);
         record.last_id = Some(s(self.shells.len() - 1));

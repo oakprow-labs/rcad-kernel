@@ -117,7 +117,7 @@ jobs:
           - { name: topology, crates: "-p topology" }
           - { name: geometry, crates: "-p geometry -p numeric -p records -p shape-checks" }
           - { name: nurbs-fit, crates: "-p nurbs -p fit" }
-          - { name: kernel, crates: "-p kernel -p intersect -p step -p test-bodies" }
+          - { name: kernel, crates: "-p kernel -p intersect -p test-bodies" }
     env:
       RCAD_SWEEP_SEED: ${{ needs.prepare.outputs.seed }}
       RCAD_SWEEP_SCALE: ${{ needs.prepare.outputs.scale }}
@@ -146,29 +146,6 @@ jobs:
         run: |
           echo "NIGHTLY seed=$RCAD_SWEEP_SEED scale=$RCAD_SWEEP_SCALE suite=${{ matrix.name }}"
           cargo nextest run --release --all-features --config-file "$RUNNER_TEMP/nextest.toml" ${{ matrix.crates }}
-
-  # The STEP golden files and the export-read round trips, on their own so a
-  # failure names them.
-  step-golden:
-    needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
-        with:
-          tool: cargo-nextest
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: nightly-step
-      # nextest fails when the filter matches no test, so a rename that drops
-      # every golden test fails here instead of passing silently.
-      - name: Golden files and round trips
-        run: cargo nextest run --release --all-features --profile ci -p step -E 'test(/golden|round_trip/)'
 
   # cargo-mutants (MIT, version 27.1.0, MSRV 1.88) on the library code changed
   # since the last completed mutation run (the newest nightly-mutants-scanned-* tag),
@@ -241,7 +218,7 @@ jobs:
   # instead of adding a comment each night, and reopens the issue if closed.
   # On a fully green night it posts "green at <SHA>" and closes the issue.
   report:
-    needs: [prepare, sweeps, step-golden, mutants, tag, mark-scanned]
+    needs: [prepare, sweeps, mutants, tag, mark-scanned]
     if: ${{ !cancelled() && needs.prepare.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -402,8 +379,8 @@ jobs:
   # second one on the same day gets -HHMM, and one already on the same commit
   # is left. main's gate needs a tag of this kind on the PR head commit.
   tag:
-    needs: [prepare, sweeps, step-golden, mutants]
-    if: ${{ needs.prepare.outputs.skip != 'true' && github.event_name == 'schedule' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.sweeps.result == 'success' && needs.step-golden.result == 'success' && needs.mutants.result == 'success' }}
+    needs: [prepare, sweeps, mutants]
+    if: ${{ needs.prepare.outputs.skip != 'true' && github.event_name == 'schedule' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.sweeps.result == 'success' && needs.mutants.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

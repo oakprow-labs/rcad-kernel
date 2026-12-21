@@ -11,6 +11,62 @@ Earlier history is in `docs/decisions/` and the git log.
 
 ## Unreleased
 
+## Release 6 — 2026-12-20
+
+- #341 — nightly 2026-12-19, the night's one integration PR into `gpullela/dev`, carrying #333 to #340. P5-19 (#333): `kernel::check_operands(first, second, options)` checks the preconditions of a boolean (solids, validity and geometric validity at the tolerance, the growth limit, shared IDs, the model's size, the guard band) and hands both bodies back in the `BooleanError`; `numeric::within_or_at`, and `Tolerance::DYNAMIC_RANGE`, `GUARD_BAND`, `max_extent` and `guard_band`. P5-20 (#334): the hard-case corpus of a boolean (`crates/kernel/tests/hard_cases.rs`), tests only. P5-4, second half (#336, #338, #339): `nearest_point` on `Cone`, `Sphere`, `Torus`, `NurbsCurve` and `NurbsSurface`, with `CurveNearest::new` and `SurfaceNearest::new` so that `nurbs` can build the non-exhaustive results. P5-18 (#335, #337, #340): `kernel::locate_in_face`, `PointInFace` (`Inside`, `Outside`, `OnEdge`, `OnVertex`) and `LocateError` (non-exhaustive, with `UnsupportedSurface` and `UnsupportedCurve` whose Display text names the spline), for faces on a plane, cylinder, cone, sphere, torus or spline surface; `kernel` now depends on `geometry` and `nurbs`; its box in plan.md stays open. Provisional until GP approves: every new public name above. Two tests in `crates/kernel/tests/locate.rs` changed their setup, not their expected value (docs/test-changes.md).
+- #332 — sync of `main` (Release 5, #331) back into `gpullela/dev`; no code change.
+
+## Release 5 — 2026-12-19
+
+- #329 — comments only: the remaining mentions of the removed file format are dropped from comments; no code change.
+- #328 — STEP support has been removed and is not on the current roadmap: the `step` crate, its tests and its workflow jobs are gone (**Breaking**: the crate and its public API no longer exist).
+- #327 — nightly 2026-12-17, the night's one integration PR into `gpullela/dev`, carrying #326: `Body::parents(Entity)` and `Body::set_parents(Entity, &[StableId])` give each entity a list of the stable IDs it came from, saved as `BodyRecord::parents` (a record format change, left out of JSON when empty); new `Fault::SelfParent` from `validate_structure` for an entity that names itself (P5-6a). Provisional until GP approves.
+- #325 — G8 part 2: a cylinder face's loops are placed with `geometry::place_loops` and the old copy of the walk is deleted (the code was removed in #328); no public name changes.
+- #324 — P5-16 part 1b: `intersect_curve_surface` now also finds where a circle or an ellipse meets a plane; no new public name. A circle or an ellipse with a cylinder stays `IntersectError::UnsupportedCurve`.
+- #323 — G8 part 1b: `place_loops` also places a sphere's `u` and a torus's `u` and `v`; no new public name.
+- #322 — P5-16 part 1a: `intersect::intersect_curve_surface` for a line with a plane or a cylinder, with `CurveSurfaceIntersection` (`Empty`, `Points`, `LiesIn`), `CurveSurfacePoint` and `IntersectError` (`UnsupportedCurve`, `UnsupportedSurface`, `Geometry`), all `#[non_exhaustive]`; `intersect` now depends on `numeric`. Provisional until GP approves.
+- #321 — G8 part 1a: `geometry::place_loops` places the `u` of a face's loops round a cylinder or a cone, with `LoopPcurve`, `SeamError`, `FaceExtent` and the module `seam`. Provisional names.
+- #320 — the README progress map is drawn as a squarified treemap with a score badge; no code change.
+- #319 — a README status section, `docs/PROGRESS.md` and a generated, checked progress map; no code change.
+- #318 — CI: the `dev gate` and `main gate` required checks, and a nightly run whose `nightly-good-*` tag gates PRs into `main`; no code change.
+- #315 — P5-11 part 1: the result types of intersecting two surfaces in `intersect`: `SurfaceIntersection` (`Empty`, `Coincident { facing, deviation }`, `Found { curves, points }`), `IntersectionCurve`, `IntersectionPoint`, `PointKind`, `Contact` and `Facing`. Provisional until GP approves.
+- #312 — P5-2: the boolean contract in `kernel`: `Operation` (`Union`, `Intersection`, `Subtraction`), `Operand`, `BooleanOptions` (`Default`, `tolerance`, `with_tolerance`), `BooleanResult` (`body`, `into_body`), `BooleanError { fault, operands }`, `BooleanFault` and `InvalidOperandCause`, all `#[non_exhaustive]`; the empty `intersect` crate joins the workspace and `kernel` depends on `numeric`. Provisional until GP approves.
+- #313 — P5-6: `Body::copy_from`, `Body::copy_from_with_new_ids` (returning the opaque `IdMap`), `Body::duplicate` and `Body::renew_id`. Provisional until GP approves.
+- #311 — P5-3: `Curve::restricted` and `Curve2::restricted`, the part of a curve over a smaller `ParameterRange`, on lines, circles, ellipses and NURBS curves. Provisional until GP approves.
+- #310 — P5-7 part 3: seeded random sequences of `sew_edges` and `cut_edge` (`crates/topology/tests/sew_cut_seeded.rs`); tests only; P5-7 ticked.
+- #309 — P5-7 part 2b: tests only: round trips of sewing and cutting, and sewing whole shapes.
+- #308 — P5-7 part 2: `Body::cut_edge(keep)` cuts an edge in two along its length and is the inverse of `sew_edges`.
+- #307 — P5-7 part 1: `Body::sew_edges(keep, gone, survivors, pcurve)` sews two free halfedges into one edge.
+- #306 — P5-10 part 2b: `test_bodies::placements`, seeded placement generators with a SplitMix64 `Rng`; test-support only, not kernel API; P5-10 ticked.
+- #305 — P5-10 part 2a: `test_bodies::membership`, a membership oracle that classifies points against a block or a cylinder; test-support only.
+- #304 — P5-10 part 1: `test_bodies::cells`, a cell oracle for booleans of boxes on a grid; test-support only.
+- #303 — P5-1 decision: the result body is sewn, not counted (the trial's second half, with the through hole); tests and decisions only.
+- #302 — P5-1 trial, first half: the three flat cases written out by hand, both by sewing and by counting; tests only.
+- #301 — P5-5: `Body::split_edge_make_vertex` and `Body::join_edges_kill_vertex`; both halves of a split are new edges with new IDs. Provisional until GP approves.
+- #300 — G2: `Body::transform` moves a whole body by a rigid transform; a coordinate at `1e11` times the linear tolerance is refused.
+- #299 — G4 part 4b: the torus rows of `closed_form_pcurve`; no new public name.
+- #298 — G4 part 4a: the sphere rows of `closed_form_pcurve` (circles of latitude and meridians); no new public name.
+- #297 — an enhancement entry only: the loop check's corner test has no room for rounding; no code change.
+- #293 — the check of the surface at a p-curve in `Body::validate_geometry` allows for rounding.
+- #296 — G4 part 3: the cone rows of `closed_form_pcurve`; no new public name.
+- #292 — G1 part 3: `Surface::moved`, a required trait method that moves a surface by a rigid transform.
+- #294 — G4 part 2: line and circle p-curves on planes and cylinders come from `geometry::closed_form_pcurve` (the caller was removed in #328); no public name changes.
+- #295 — S3 part b: `Body::validate_geometry` checks that the p-curves of each loop meet at the corners.
+- #290 — T3 part 1: a measured gap is stored per vertex and edge, and `None` when it is within the kernel's `1e-5` (the code was removed in #328).
+- #291 — S3 part a: `Body::validate_geometry` checks that edges, p-curves and vertices agree geometrically, by sampling.
+- #289 — docs only: source links added to the decisions entries of PRs 148 to 281.
+- #288 — docs only: the sources of 41 decisions entries corrected, appended as `Edit` paragraphs.
+- #287 — docs only: source links added to the decisions entries of PRs 3 to 147.
+- #286 — tests only: the inverted body's whole-target rule is tested at its own summed error by a float-neighbour search.
+- #270 — T2: checking with mixed tolerances: a stored tolerance may be at most `Tolerance::GROWTH_LIMIT` times the linear tolerance, and coincidence is judged at the larger tolerance.
+- #269 — G1 part 2: `Curve::moved`, a required trait method, on lines, circles, ellipses and NURBS curves.
+- #285 — M1b: a shell or body measures to its target when the faces' summed error is `<=` the whole target; the `ErrorNotReached` payload is then always above the target.
+- #284 — CI: a reduced run on pushes to bot branches; no code change.
+- #283 — M1a: the test bodies' straight edges take their nominal length as domain so loops close in (u, v) far from the origin; test-support only.
+- #282 — the workspace is numbered `0.4.0`, matching Release 4; release N is `0.N.0`.
+- #281 — `SECURITY.md` points non-security bugs to public issues; docs only.
+- #278 — `main` merged back into `gpullela/dev` after Release 4; no change in content.
+
 ## Release 4 — 2026-12-15
 
 - #274 — tests only: an over-long knot multiplicity in a STEP spline is refused by its own check (`import_spline_curves.rs`); two sweep checks at an exact tie are recorded in `docs/enhancements.md`.

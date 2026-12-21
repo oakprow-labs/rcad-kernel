@@ -9,7 +9,7 @@ reporting:
 request or discussion for a security problem.
 
 Include what you found, the input or call sequence that triggers it, and the
-commit you tested. A minimal reproducing STEP file or test is the most useful
+commit you tested. A minimal reproducing input or test is the most useful
 thing you can send.
 
 ## Supported versions
@@ -21,8 +21,8 @@ supported. There are no release numbers to patch.
 
 rcad is a CAD kernel meant to be consumed over FFI, so we care most about:
 
-- Malformed or hostile STEP (Part 21) input that causes a panic, a hang or
-  unbounded memory use in the reader.
+- Malformed or hostile input to the loaders that causes a panic, a hang or
+  unbounded memory use.
 - Memory safety at the FFI boundary: invalid pointers, lengths or handles that
   can corrupt memory instead of returning an error.
 - Any `unsafe` code that is unsound.

@@ -13,9 +13,9 @@ only S0 is built. So this plans on top of text, not code.
 > once the one before it is done. Section 11 says what to recheck then.
 
 **Labels.**
-- `F1` to `F31` are the first version, `F-L*` are later, and `F-P*` are the
+- `F1` to `F30` are the first version, `F-L*` are later, and `F-P*` are the
   proposals of section 9. They are provisional, not plan numbers.
-- `B*`, `T*`, `G*`, `S*`, `V*`, `X*` (file formats), `R*`, `M*` (mass
+- `B*`, `T*`, `G*`, `S*`, `V*`, `R*`, `M*` (mass
   properties) and `N*` (queries) are [tracks.md](tracks.md)'s. `P4-*` is
   [phase-4.md](phase-4.md), `P5-*` is [phase-5.md](phase-5.md).
 - Where two drafts could claim a task, the owner is the one in tracks.md's
@@ -224,10 +224,7 @@ rounded by `r`.
 - But the rounded rim uses only the outer quarter, which is perfectly good. A 3
   mm round on a 10 mm pin is an everyday shape.
 - So this phase needs a torus that allows it when its `v` domain stays on the
-  outer part (F19). STEP has an entity for it:
-  [`degenerate_toroidal_surface`](https://steptools.com/docs/cislib/html/t_degenerate_toroidal_surface.html),
-  for a ring radius strictly less than the tube's. An equal pair is an ordinary
-  `toroidal_surface`.
+  outer part (F19).
 - A boss on a plate (`R + r`) and the rim of a hole (`R + r`) never reach it.
   The bottom of a blind hole (`R − r`) does.
 
@@ -382,7 +379,7 @@ won't change.
 | `NoNeutralLine` | A face to draft never crosses the neutral plane at a usable angle | Stays |
 | `SelfIntersection` | The final check finds faces that cross | Partly F-L1; otherwise stays |
 | `CrossingUnchecked` | P5-54 can't yet compare two of the surface types | P5-56 to P5-59 |
-| `VoidResult` | A shell with no opening | F28, after V3 |
+| `VoidResult` | A shell with no opening | F28 |
 | `ToleranceExceeded` | A new edge would pass the growth limit (T2) | Stays |
 | `BudgetExceeded` | A step count ran out | Stays |
 
@@ -401,7 +398,6 @@ won't change.
 | P5-24 to P5-26, P5-29, split and assemble | Shell only (F25) |
 | P5-7, sew, or what P5-1 chooses instead | Shell only |
 | P5-9, measuring a body in test support | Every volume oracle |
-| P5-31, the AP242 round-trip helper | Every end-to-end task |
 | P5-36, curve against curve on a surface | "Does it fit" |
 | **P5-54, faces and loops that cross** | **Every operation. phase-5.md has it as later work, in stage 4. This phase can't finish without it** |
 | P5-56 to P5-59, cones, spheres and tori | Ends and corners on results of this phase; P5-54 on those surfaces |
@@ -419,7 +415,7 @@ wants that.
 
 | Task | Used for |
 |---|---|
-| P4-18, P4-19, the collapsed-side marker; P4-31 in STEP | A fillet's `Sphere` corner, whose patch has a pole at one corner; cones at an apex |
+| P4-18, P4-19, the collapsed-side marker | A fillet's `Sphere` corner, whose patch has a pole at one corner; cones at an apex |
 | P4-5, the crease angle | What counts as a smooth edge |
 | P4-6, tangent match across a boundary | The oracle that a fillet is tangent |
 | P4-10, ruled surfaces | F-L7's chamfers; F-P5's side walls |
@@ -434,11 +430,10 @@ wants that.
 | T1 to T3, tolerances | Fitted p-curves where blends are cut at an angle |
 | G1, G2, moving shapes and bodies | The pattern for F2's change of all geometry at once; tests in general position |
 | G3 to G7, ellipse, closed-form p-curves, cone, sphere, torus | The new faces |
-| G9 to G11 | The same in AP242 |
 | S7, the p-curve fit | Blends cut at an angle; two fillets meeting |
 | S1, S2, S3, S9 | Inverting the cavity; test bodies; curves against surfaces; each shell the right way out |
 | S8, winding of every loop | Every fillet leaves a loop of lines and arcs on its end faces |
-| V1, V3 | Closed hollow bodies. P5-47 checks that the void is inside |
+| V1 | Closed hollow bodies. P5-47 checks that the void is inside |
 
 ## 6. Stable IDs
 
@@ -518,8 +513,7 @@ Others:
 ## 8. Tasks and waves
 
 Each is one change with a 20-30 minute review, tests first. Each **decision**
-goes into decisions.md with the rejected alternative. "Round trip" means P5-31's
-helper, which writes AP242, reads it and compares. Dependencies name the last
+goes into decisions.md with the rejected alternative. Dependencies name the last
 task needed, not everything in section 5.
 
 ### Stage 0: shared
@@ -561,7 +555,7 @@ task needed, not everything in section 5.
   same `(u, v)`. Decision: the frame is moved so that `(u, v)` is kept.
   Rejected: keeping the frame, which would shift every p-curve on a cone.
   Rejected too: a surface type that holds another surface and a distance; it
-  would bring its own singular points, records and STEP rules into every later
+  would bring its own singular points and records into every later
   algorithm.
   **Oracle:** `S'(u,v) = S(u,v) + d·n(u,v)` with the test's own arithmetic; then
   each implicit equation. Boundaries: a radius left at just under, at and just
@@ -600,7 +594,7 @@ task needed, not everything in section 5.
   neighbours, ends on any plane, convex and concave.
   **Oracle:** section 7's volumes for `θ` of 60°, 90° and 120°, and for a
   slanted end. Boundaries: `d` so that `m` is just under, at and just over `G`;
-  and at `w`. Tests: a chamfer that would reach a hole. Round trip. _Depends on:
+  and at `w`. Tests: a chamfer that would reach a hole. _Depends on:
   F7, F8, F9, P5-54._
 - [ ] **F11. Chamfers that meet at a corner.** _Decision._ Two or three of the
   edges at a corner of three planes. Unequal distances are allowed, since planes
@@ -608,13 +602,12 @@ task needed, not everything in section 5.
   default: cutting the corner off.
   **Oracle:** the 12-edge box, its volume and `V = 32, E = 48, F = 18`; a
   tetrahedron. Boundaries: all 12 edges of a box at `d = w/2`, where faces
-  shrink to points, and `m` at `G` either side. Round trip. _Depends on: F10._
+  shrink to points, and `m` at `G` either side. _Depends on: F10._
 - [ ] **F12. Chamfer a rim.** Closed circular edges, where a seam ends on the
   edge. The operator sequence is its own: one vertex, one seam on one side, none
   on the other.
   **Oracle:** `V = 3, E = 5, F = 4`; the volume; a hole's rim; a boss.
-  Boundaries: `d` against `R` on the cap and against `h` on the side. Round trip
-  through G9. _Depends on: F10, G9._
+  Boundaries: `d` against `R` on the cap and against `h` on the side. _Depends on: F10._
 
 ### Stage 2: fillets
 
@@ -631,7 +624,7 @@ task needed, not everything in section 5.
   **Oracle:** section 7's volumes, convex and concave; tangency by P4-6.
   Boundaries: `r` just under, at and just over the largest that fits: `w − r >
   G` fits, `w − r = G` is refused; then `r = w` (`FaceConsumed`) and beyond
-  (`SizeTooLarge`); two opposite edges with `r₁ + r₂`. Round trip. _Depends on:
+  (`SizeTooLarge`); two opposite edges with `r₁ + r₂`. _Depends on:
   F9, F13, F7, P5-54, S7, S8._
 - [ ] **F15. Corners of three equal fillets.** _Decision._ The `Sphere` patch,
   for three planes at any angles, all convex or all concave. Decision: the
@@ -641,31 +634,27 @@ task needed, not everything in section 5.
   three fitted p-curves.
   **Oracle:** the 12-edge box, its volume, area and `V = 24, E = 48, F = 26`; a
   tetrahedron. Boundaries: radii that differ by less than `tol` count as equal
-  (`<`), at it `UnsupportedCorner`. Round trip through G11 and P4-31. _Depends
-  on: F14, P4-19, P4-31, G11._
+  (`<`), at it `UnsupportedCorner`. _Depends
+  on: F14, P4-19._
 - [ ] **F16. Corners of two equal fillets.** The two cylinders meet along part
   of an ellipse, and the third edge stays sharp.
   **Oracle:** the volume with `r³(5/3 − π/2)`; the ellipse lies in the plane
   that halves the corner. Boundary: the third edge just longer than `r` by `G`,
-  and either side. Round trip. _Depends on: F14, P5-14._
+  and either side. _Depends on: F14, P5-14._
 - [ ] **F17. Fillet a rim.** A `Torus`, with both its seams' positions stated.
   Convex and concave: shaft end, hole, boss. Other faces are compared with the
   new one by their range of radius and height about its axis. If the ranges
   overlap and P5-54 can't decide, it is `CrossingUnchecked`.
   **Oracle:** section 7's volumes; counts. Boundaries: `r` against `h`; `r` just
   under, at and just over the torus limit: until F19, `R − 2r ≤ tol` is refused,
-  as G7 has it. Round trip through
-  G10. _Depends on: F12, F13, G10._
+  as G7 has it. _Depends on: F12, F13._
 - [ ] **F18. Fillets along a chain.** Lines and arcs that meet smoothly, open
   and closed: cylinders and tori that share the arc where they join.
   **Oracle:** a slot's rim: straight parts as an edge, ends as half a hole's
-  rim; tangency at each join. Round trip. _Depends on: F4, F14, F17._
+  rim; tangency at each join. _Depends on: F4, F14, F17._
 - [ ] **F19. Rounds larger than half the shaft.** _Decision._ A `Torus` whose
   tube is as large as its ring, or larger, when `v` stays on the outer part and
-  off the axis by more than the tolerance. Then AP242 both ways:
-  `DEGENERATE_TOROIDAL_SURFACE` with `select_outer`, or `TOROIDAL_SURFACE` at
-  equality. It changes G7's rule and takes over the same part of X10. Two PRs:
-  shape, then STEP. Decision: limit the domain. Rejected: a spline, which loses
+  off the axis by more than the tolerance. It changes G7's rule. Decision: limit the domain. Rejected: a spline, which loses
   an exact surface; and refusing, which refuses ordinary pins.
   **Oracle:** the implicit equation; the rim volume for `R/2 < r < R`.
   Boundaries: ring and tube equal, and one step either side; a domain that just
@@ -702,7 +691,7 @@ task needed, not everything in section 5.
   here. A moved face tangent to one that stays is `TangentNeighbour`.
   **Oracle:** a filleted box grown by `d` is the same box with radius `r + d`
   outside, by volume and counts; p-curves of smooth edges are unchanged, bit for
-  bit. Boundary: inward by `r − G`, and either side. Round trip. _Depends on:
+  bit. Boundary: inward by `r − G`, and either side. _Depends on:
   F22, F15._
 - [ ] **F24. Draft.** _Decision._ Planes, then cylinders and cones along the
   pull direction, as two PRs. Decision: the angle is the result's. Rejected:
@@ -710,8 +699,8 @@ task needed, not everything in section 5.
   **Oracle:** section 7's three volumes; the normal's angle; a drafted hole;
   draft to 0 gives the first body. Boundaries: `w − 2h·tan α` at `G`, and either
   side; an angle just under and at the angular tolerance; a face parallel to the
-  neutral plane (`NoNeutralLine`); a negative angle. Round trip. _Depends on:
-  F21, F1. The second PR: G9, F23 for tangent neighbours._
+  neutral plane (`NoNeutralLine`); a negative angle. _Depends on:
+  F21, F1. The second PR: F23 for tangent neighbours._
 
 ### Stage 4: shell
 
@@ -730,17 +719,17 @@ task needed, not everything in section 5.
   **Oracle:** box and cylinder volumes; `F = 11`; a tube from two openings,
   genus 1; a box with its upright edges rounded and `t < r`; an opened face with a
   rounded rim is `TangentNeighbour`. Boundaries: `w − 2t` at `G`, and either
-  side; `h − t` the same; `t` itself at `G` (refused) and over. Round trip.
+  side; `h − t` the same; `t` itself at `G` (refused) and over.
   _Depends on: F25, F23._
 - [ ] **F27. Shell outward, and a thickness for each face.** Outward swaps the
   roles. Per-face thickness passes straight to the offset. Faces that are
   tangent must have equal thickness: otherwise `TangentNeighbour`.
   **Oracle:** the outward volume; a box with five different walls by arithmetic.
-  Round trip. _Depends on: F26._
+  _Depends on: F26._
 - [ ] **F28. Closed hollow bodies.** No opening: the inverted cavity becomes a
   void of the same solid. Lifts `VoidResult`.
   **Oracle:** the difference of two volumes; V1's links, S9's signs and P5-47's
-  containment. Round trip through V3. _Depends on: F26, V3, P5-47._
+  containment. _Depends on: F26, P5-47._
 - [ ] **F29. Fillets that vanish inside.** _Decision._ When an offset takes away
   all of a blend's radius, remove the blend face first: its neighbours extend
   until they meet in a sharp edge, and corner spheres become vertices. Then
@@ -763,21 +752,6 @@ task needed, not everything in section 5.
   on each result. An audit of comparisons, as P5-72 does.
   **Oracle:** section 7's, or a closed form beside the case. _Depends on: F19,
   F24, F29, P5-59._
-- [ ] **F31. Acceptance: every result through AP242.** _The phase isn't done
-  without this._ Write, read and compare one body of each row in section 7, plus
-  one chain of all five operations. "Equal" is P5-31's rule: the same entities
-  and stable IDs, curves and surfaces equal to rounding, volume and area,
-  `validate()`, S3 and S9. Surface types must survive: a torus that comes back
-  as a spline fails.
-  - Listed as lost, in usage.md: p-curves; each entity's own tolerance; parent
-    records; that a face was made as a fillet, and its radius as a parameter.
-    AP242 may have a way to carry features (source to confirm); it belongs with
-    phase 6.
-  - AP214 and AP203 use the same shapes (X6 to X8). If a schema lacks
-    `DEGENERATE_TOROIDAL_SURFACE`, export to it is a typed error (source to
-    confirm per schema; if that needs buying a standard, ask the owner first).
-  - A breaker pass follows, as plan.md's "Broken on purpose" says.
-  _Depends on: F30, F28._
 
 ### Waves, first version
 
@@ -790,9 +764,9 @@ limit of three open PRs still applies.
 | 2 | F7, F8, F9 | F20 | P5-36; P5-14 |
 | 3 | F10, then 11 and 12 | F21, then 22 | P5-54 |
 | 4 | F13, 14, then 15, 16, 17 | F24; F25 | S7; S8; P5-29; breaker pass on chamfers |
-| 5 | F18, F19 | F23, then 26 | F15 for 23; P4-31 |
-| 6 | | F27, 28, 29 | V3 |
-| 7 | F30, then 31 | | P5-59 |
+| 5 | F18, F19 | F23, then 26 | F15 for 23 |
+| 6 | | F27, 28, 29 | |
+| 7 | F30 | | P5-59 |
 
 ### Later tasks
 
@@ -840,9 +814,7 @@ Less certain, and sized only roughly.
   on: F22, F15._
 - **F-L10. Offsets of spline surfaces.** Fitted to the caller's tolerance, with
   the same `(u, v)`. Refused where the distance reaches the radius of curvature
-  on that side. Then reading STEP's
-  [`offset_surface`](https://steptools.com/docs/cislib/html/t_offset_surface.html),
-  which X10 leaves out. **Oracle:** spline spheres and cylinders against exact
+  on that side. **Oracle:** spline spheres and cylinders against exact
   ones; the distance at samples. Boundary: `|d|·κ` just under 1, at 1 (refused)
   and over. _Depends on: 27, 33, F5._
 - **F-L11. Extending spline surfaces.** Straight on, or with curvature. How far
@@ -860,7 +832,7 @@ Less certain, and sized only roughly.
   between two faces that share no edge; blends on sheets. **Oracle:** task 29's
   curvature measure, and P4-6. _Depends on: F-L7, B4._
 - **F-L15. Speed.** Times against edge and face count. No target until there are
-  numbers. _Depends on: F31._
+  numbers. _Depends on: F30._
 
 ## 9. Proposals beyond the five
 
@@ -879,7 +851,7 @@ named by its labels.
 | F-P5 | Thicken a sheet | Agree. It follows shelling |
 | | Basic tessellation earlier than phase 7 | **Agree.** tracks.md's TR-7, not a task here |
 | | Ribs | Later, after P4-L14 ("up to a face"). Worth doing, small by then |
-| | Modelled threads | No operation. A helical sweep (P4-30) and a boolean with spline faces (P5-68) make one. A screw thread is usually better as a note on the model, which is PMI (Q16) |
+| | Modelled threads | No operation. A helical sweep (P4-30) and a boolean with spline faces (P5-68) make one. A screw thread is usually better as a note on the model |
 | | Wrap and emboss | Not now. Wrapping is a map from one surface to another, and deserves its own design |
 | | Removing or moving faces on imported bodies | Stays a non-goal as a goal in itself. **But F22 does move faces of an imported body:** F-QD |
 
@@ -887,29 +859,29 @@ named by its labels.
   places, then one union or subtraction (P5-52). Each copy has new IDs with the
   original as parent, and the result says which copy each face came from.
   **Oracle:** a plate with `n` holes: volume and genus `n`; a full circle of `n`
-  has no doubled copy. Boundaries: copies that just touch; `n` of 1. Round trip.
+  has no doubled copy. Boundaries: copies that just touch; `n` of 1.
   _Depends on: G2, P5-52._
 - [ ] **F-P2. Simple holes.** A place, a direction and a diameter; blind with a
   flat or pointed end, through everything, or up to the next face. A cylinder
   made long enough, and a boolean. The result names the wall and the bottom.
   **Oracle:** `πr²h`; genus; a hole through two walls. Boundaries: a depth that
   leaves a floor of `G`, and either side; a hole that breaks out of a side.
-  Round trip. _Depends on: P5-42; a pointed end: P5-59; up to a face: P4-L14._
+  _Depends on: P5-42; a pointed end: P5-59; up to a face: P4-L14._
 - [ ] **F-P3. Counterbores and countersinks.** A tool made by revolving one
   profile (P4-24, P4-27).
   **Oracle:** sums of cylinders and frusta. Boundary: a head diameter equal to
-  the hole's is refused, greater by more than `G` accepted. Round trip. _Depends
+  the hole's is refused, greater by more than `G` accepted. _Depends
   on: F-P2, P5-59._
 - [ ] **F-P4. Split by a plane.** A sheet large enough to cross the body, then
   P5-50. Both pieces, or the one on a chosen side.
   **Oracle:** volumes add up; a section's area in closed form. Boundary: a plane
-  at the tolerance from a face. Round trip of each piece. _Depends on: P5-50._
+  at the tolerance from a face. _Depends on: P5-50._
 - [ ] **F-P5. Thicken a sheet.** One side, the other, or both. The sheet, its
   offset copy, and side walls along each boundary edge: a plane or cylinder
   where exact, else ruled (P4-10).
   **Oracle:** a flat sheet: area times thickness; a piece of cylinder, in closed
   form. Boundary: inward on a cylinder to a radius of `G`, and either side.
-  Round trip. _Depends on: F23, P5-7, B4._
+  _Depends on: F23, P5-7, B4._
 
 **What a mirror needs,** for whoever writes the task that TR-3 recommends. I
 don't define it here, since moving shapes belongs to the G track.
@@ -976,7 +948,6 @@ Sources for **OpenCascade** ("OCC"):
 | Shell thicker than the outside fillet | Not documented | **Yes, sharp inside corners** | The same | F29 |
 | Draft | Planes, cylinders, cones; tangent faces are taken along; not if the topology would change | The same, cylinders along the pull direction only | Any face, parting lines | F24; F-L1, L8 |
 | History | Yes: generated, modified, deleted | Yes, by stable ID, with parents kept in the body | The same | F1, section 6 |
-| STEP | Reads and writes these surfaces | Every result compared after a round trip | The same | F31 |
 | _Proposals:_ holes | Cylindrical: through, blind, to the next face, between limits. CadQuery adds counterbore and countersink | No | Yes | F-P2, P3 |
 | Mirror, patterns | Transforms. CadQuery has both | No | Yes | TR-3, F-P1 |
 | Split | By a tool, in the boolean module | P5-50 | Yes | F-P4 |
@@ -1004,7 +975,7 @@ exact surfaces stay exact; a refusal says what size would fit.
   touch at a shared edge. Tangent neighbours must pass.
 - **P5-5 and P5-6:** whether IDs can be assigned as section 6 needs.
 - **G7 and Q11:** if the torus can be larger than its ring from the start, F19
-  shrinks to STEP.
+  shrinks.
 - **G2:** whether it already replaces all geometry at once (F2).
 - **Q3's answer** sets `G` and its `<=`. Section 4 copies it.
 - **Poles:** whether P4-19's marker works on a patch where only one corner is a
@@ -1019,7 +990,7 @@ Maekawa's book, which phase 5 also wants, is said to cover offsets.
 **Risks**
 1. **Real edges are often not exact.** Imported parts have fillets as splines
    and planes that are a hair off square. The first version then answers
-   `NoExactBlend`. How often is unknown until X11.
+   `NoExactBlend`. How often is not yet known.
 2. **The angular tolerance is very tight:** 1e-11 rad. An import whose faces are
    tangent only to 1e-5 has sharp edges everywhere. Intersecting nearly tangent
    surfaces is badly conditioned, so F20 must refuse when the angle makes the
@@ -1049,8 +1020,7 @@ Maekawa's book, which phase 5 also wants, is said to cover offsets.
   is what C10 set out to avoid.
 - **F-QC. A torus whose tube is as large as its ring.** Q11 recommends refusing
   it. Then no shaft can have its end rounded by half its radius or more.
-  **Recommended:** allow it in G7 from the start, for the outer part only, with
-  its STEP form. If not, F19 does it here.
+  **Recommended:** allow it in G7 from the start, for the outer part only. If not, F19 does it here.
 - **F-QD. Moving faces of an imported body.** design.md lists
   "Direct/synchronous modeling (push-pull on imported bodies)" as a non-goal.
   Offsetting one face of an imported body is exactly a push-pull. The operation
@@ -1101,8 +1071,7 @@ Reported here and not edited, since the other files have their own owners.
 
 - **design.md's non-goal on push-pull** against the agreed offset of faces
   (F-QD).
-- **Q11's torus limit and G7** against ordinary fillets on shafts (F-QC). X10
-  takes up the outer part only for import, and only if a file needs it.
+- **Q11's torus limit and G7** against ordinary fillets on shafts (F-QC).
 - **P5-54 is later work,** after phase 5's first version, but every operation
   here needs it (F-QJ). It depends on P5-23 and P5-36 only, so it can come
   earlier.
@@ -1253,8 +1222,8 @@ Insert between the phase 5 and phase 6 bullets:
 ```markdown
 - **Features phase (after phase 5, before phase 6).** Chamfers, fillets, offsets,
   shelling and draft on existing bodies. Depends on phase 5's first version, its
-  check for crossing faces, and cones, spheres and tori in the geometry and STEP
-  tracks. Not complete until every result round-trips through AP242. Draft tasks
+  check for crossing faces, and cones, spheres and tori in the geometry
+  track. Draft tasks
   are in [drafts/phase-features.md](drafts/phase-features.md), to be rechecked when
   phase 5 is done. [[F-QG: Also patterns, holes, splitting by a plane, and
   thickening a sheet.]]

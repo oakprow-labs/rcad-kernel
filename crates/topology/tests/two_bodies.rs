@@ -440,6 +440,7 @@ fn new_ids_run_out_exactly_at_the_end_of_the_range() {
         loops: Vec::new(),
         faces: Vec::new(),
         shells: Vec::new(),
+        parents: Vec::new(),
     };
 
     let ids = IdSource::new();

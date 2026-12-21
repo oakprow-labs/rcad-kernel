@@ -10,7 +10,7 @@
 
 Revised on 2026-12-12 against the code at `c8c4d0b`, the owner's answers of the
 same day, and a review of the earlier version. At that commit phases 1 and 2
-and the STEP track are done, and phase 3 has tasks 21, 22, 23, 24, 25 and 30.
+are done, and phase 3 has tasks 21, 22, 23, 24, 25 and 30.
 There are no NURBS surfaces, knot insertion or fitted curves yet.
 
 plan.md says to decompose a phase only once the one before it is done. The
@@ -43,8 +43,7 @@ through spline sections, with G2 continuity, a high-curvature region and a side
 that collapses to a point.
 
 **Done means** that the bodies from all five operations pass `validate()` and
-the geometric validity check, and come back from AP242 as the same bodies. AP242
-is the destination; AP214 and AP203 are the STEP track's concern.
+the geometric validity check.
 
 **In the first version**
 - The curve operations phase 3 deferred: exact conics to splines, reversal,
@@ -175,26 +174,6 @@ spline p-curve. Every body task here therefore runs the geometric validity
 check (S3), and tests the winding of its caps by an area computed in the
 test.
 
-### STEP has no collapsed edge
-
-A STEP edge always has some length, so a collapsed side cannot be written as
-an `EDGE_CURVE`. The format's answer to a case such as a cone's apex is
-`DEGENERATE_PCURVE`, which is a point and not an edge. (From ISO 10303-42's
-published schema pages. The terms for using them have not been checked, so no
-code may rely on them until they are.)
-A marker is not an edge either, so this suits the chosen representation:
-
-- **Writing.** Nothing is written for the marker. The `EDGE_LOOP` goes from the
-  edge before it to the edge after it, through the shared vertex.
-- **Reading.** At a loop corner where one p-curve ends and the next starts at
-  different `(u, v)` points, on one side of the surface, and that side lies
-  within the import tolerance of the vertex, the reader adds the marker.
-
-OpenCascade's reader also adds degenerate edges itself where a loop has a gap
-in `(u, v)` at a degenerate point
-([STEP guide](https://occt3d.com/dev/doc/overview/html/occt_user_guides__step.html)).
-P4-31 does this; P4-Q2 confirms it.
-
 ## 4. What the first version does, beside other kernels
 
 The goal is to be at least comparable to other open kernels. The table has one
@@ -240,7 +219,6 @@ which is built on OCCT.
 | Fill a non-planar outline | OCCT: `MakeFilling`, any number of sides, G0 to G2, errors reported | Planar ends only | Three and four sides, then any number | P4-L12, P4-L15 |
 | Know which face came from what | OCCT: `Generated`, `FirstShape`, `LastShape` | **Yes, returned with the body** | Same | P4-21 |
 | Sheets as results | OCCT and truck: shells | Yes | Same | B1 to B4, P4-21 |
-| Round trip through AP242 | OCCT: STEP read and write | Yes, tested for every operation | Same | P4-31, 32 |
 
 Fornjot is shut down and
 [says it never reached its goals](https://github.com/hannobraun/fornjot).
@@ -298,12 +276,11 @@ crosses itself. A simple profile is the caller's responsibility until P5-54
 the operators that know them) before any topology task, and B4 (body kind)
 before body tasks; T1 and T2 (tolerance) before bodies; S1 (invert a body), S2
 (test builders) and S3 (geometric validity check) before body tests; G5, G6 and
-G7 (cone, sphere, torus) for P4-27, and G3 (ellipse) for part of P4-1; S4 to S6
-(splines in STEP) before P4-31; and S7, the p-curve fitted at its edge's
+G7 (cone, sphere, torus) for P4-27, and G3 (ellipse) for part of P4-1; and S7, the p-curve fitted at its edge's
 parameter (answer C11), which only P4-26a needs.
 
 P4-18 and P4-19 are needed outside phase 4 as well: no sphere or cone *body* can
-exist without them, in test builders or in STEP import. They depend on nothing
+exist without them, in test builders. They depend on nothing
 else here, so they can run before the rest of the phase.
 
 **Two early requests of S1 and S3.** Body inversion (S1) must also turn markers
@@ -424,8 +401,7 @@ on code that does not exist; expect to split it.
   - For a curve in a plane through the axis, up to a full turn. A line parallel
     to the axis gives a `Cylinder`, a perpendicular one a `Plane`, anything else
     an exact rational surface. Spline parameters round the axis are P4-1's.
-  - The `Plane` is widened past the swept area by the linear tolerance, as
-    import does, so that p-curves on its rim stay in its domain.
+  - The `Plane` is widened past the swept area by the linear tolerance, so that p-curves on its rim stay in its domain.
   - The result says which sides collapse onto the axis.
   - **Decision:** the parameter round the axis. Rejected: the angle, as
     section 3 explains.
@@ -606,8 +582,7 @@ on code that does not exist; expect to split it.
   - Inverting a body moves each marker to the halfedge that now starts at its
     corner, and flips the flag.
   - **Decisions:** data on a halfedge, not an entity, so no stable ID and no
-    change to the counts. Rejected: an entity, which STEP could not carry
-    (section 3); and the options in section 2. Also: refusing at a marked corner.
+    change to the counts. Rejected: an entity; and the options in section 2. Also: refusing at a marked corner.
     Rejected: choosing a side to keep it on, which needs geometry.
   - **Oracles:** the counts by hand: a cone has `V=2, E=2, F=2` and a sphere
     `V=2, E=1, F=1`, and both give 0; each operator at a marked corner leaves the
@@ -631,8 +606,7 @@ on code that does not exist; expect to split it.
     side, which hides real edges.
   - **Oracles:** hand-built cone and sphere pass; the sphere without its markers
     is `DegenerateLoop`; each is `WrongLoopWinding` when its sense is flipped
-    alone; the fan and Euler checks pass on both with no change to their code; a
-    round trip gives the same body.
+    alone; the fan and Euler checks pass on both with no change to their code.
   - **Boundaries:** a surface point just under, at and just over the tolerance
     from the vertex (`<`); a path end one step away from its neighbour's.
   _Depends on: S3 (geometric validity check), T1, T2 (vertex tolerance and
@@ -789,35 +763,6 @@ on code that does not exist; expect to split it.
 
 ### End of the phase
 
-- [ ] **P4-31. Markers in STEP.** _Decision._
-  - Writing and reading as in section 3: nothing is written, and the reader adds
-    the marker.
-  - **Decision:** P4-Q2's, with the rejected alternative.
-  - **Oracles:** a cone, sphere and pyramid each come back with the same markers
-    at the same corners; a hand-written file with the same content.
-  - **Boundaries:** a side just under, at and just over the import tolerance from
-    the vertex (`<`); a gap in `(u, v)` on a side that is not collapsed is an
-    error.
-  _Depends on: S4, S5, S6 (splines in STEP, written and read), P4-19._
-
-- [ ] **P4-32. Acceptance: every operation through AP242.** _Phase 4 is not done
-  without this._
-  - Write, read and compare a body from each of: extrude (box, cylinder, spline
-    profile, with a hole), revolve (part turn, washer, sphere, cone, domed
-    cylinder), ruled, loft (smooth, sharp, point end) and sweep; and a sheet from
-    one of them.
-  - "The same body" is PR #89's rule, with these added: spline knots, weights and
-    control points are bit for bit the same; fitted p-curves are compared as
-    paths on the surface, within the import tolerance; markers are the same.
-  - Tests and golden files only. A fault found here is its own fix, in the STEP
-    track or the operation.
-  - P5-31 plans a round-trip comparison as a test helper. Whichever phase comes
-    first writes it, and the other uses it.
-  - What AP242 does not carry is listed in usage.md: p-curves, and the sections a
-    loft came from.
-  _Depends on: S4, S5, S6 (splines in STEP), B5, B6 (sheets in STEP), G9, G10,
-  G11 (cone, ellipse, torus and sphere in STEP), P4-22 to P4-31._
-
 - [ ] **P4-33. Hard inputs, and the validation case.**
   - design.md's case: a loft through spline sections, meeting a neighbour with
     G2, with a region of high curvature and an end that collapses. At least one
@@ -837,8 +782,8 @@ on code that does not exist; expect to split it.
 | 3 | P4-8, 9, 10, 16 | 1, 7; 1, 2, 5, 7; 4, 7; 5, 7 |
 | 4 | P4-11, 13, 22, 24 | 2, 9, 10; 10 and phase 3's 31; 7, 9, 21; 8, 9, 21 |
 | 5 | P4-12, 14, 15, 17, 23, 25, 26, 28 | 11; 13; 6, 13; 13, 16; 20, 22; 20, 24; 19, 24; 11, 13, 21 |
-| 6 | P4-26a, 27, 29, 30, 31 | 26, S7 and Q4; 25, 26 and G5-G7; 14, 19, 28; 17, 23; 19 and S4-S6 |
-| 7 | P4-32, 33 | 22-31; 12, 15, 29, 30 |
+| 6 | P4-26a, 27, 29, 30 | 26, S7 and Q4; 25, 26 and G5-G7; 14, 19, 28; 17, 23 |
+| 7 | P4-33 | 12, 15, 29, 30 |
 
 - Three lines are independent until wave 4: curve and surface work, the
   topology work (P4-18 to 20), and the body builder (P4-21). One person or
@@ -851,8 +796,7 @@ on code that does not exist; expect to split it.
 
 ## 9. Later tasks
 
-Not needed for phase 4 to finish. Each is closed by a round trip through AP242
-too, in its own task. They are sketches: size them when they are next.
+Not needed for phase 4 to finish. They are sketches: size them when they are next.
 
 - **P4-L1. Automatic matching of sections.** Proposes P4-12's list of points for
   sections with unequal counts, by pairing corners in order round each section
@@ -1005,11 +949,6 @@ numbers. The options are there; this is what each means for phase 4.
   along it, so that inverting a body needs no new curve. Alternative: only a
   flag, since the path runs straight between its neighbours' ends on every
   surface we plan. It is smaller, but every reader must rebuild the path.
-- **P4-Q2. A marker in STEP.** **Recommended:** write nothing and rebuild it on
-  reading (section 3). Alternative: write the vertex's point as a
-  `degenerate_pcurve`. That keeps the path, but we write no other p-curves, and
-  whether AP242's rules for a B-rep and common readers allow it there is
-  unchecked.
 - **P4-Q3. A crease angle above the default.** The faces may then hold creases
   below that angle, so "every face is smooth" is true only at the default.
   **Recommended:** allow it, do not store the angle in the body, and have later
@@ -1040,8 +979,6 @@ items approved:
   for inverting;
 - 2.7: the geometric validity check;
 - 2.10: the marker;
-- 2.12 and 5.2: splines and markers in STEP, and the round-trip rule. 2.12 does
-  not say how a marker is written: add it once P4-Q2 is answered;
 - 2.14: the crates;
 - 3.2: the helpers for matching sections.
 
@@ -1066,7 +1003,6 @@ decisions, which are now made.
 | Neighbouring faces along a shared edge | Fixed: P4-13, and end weights added |
 | Genus for closed lofts | Fixed: P4-L4; holes and rings added too |
 | Extruding in the profile's plane called valid | Fixed: an error |
-| STEP for spline bodies | S4 to S6, then P4-31 and P4-32 |
 | Knot range in compatibility | Fixed: P4-10 |
 | Dense point input | Fixed: P4-33 |
 | G2 bounds not stated | Open: P4-Q7, after measuring |

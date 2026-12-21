@@ -1,20 +1,19 @@
 # Proposed changes to design.md
 
 > **Groups 1 to 3 are in design.md since PR #104,** except 1.11, and where the
-> wording differs design.md holds. Groups 4 and 5 are still drafts.
+> wording differs design.md holds. Group 5 is still a draft.
 >
-> **Draft, not approved.** Nothing in groups 4 and 5 is in force. design.md is protected:
+> **Draft, not approved.** Nothing in group 5 is in force. design.md is protected:
 > the owner approves the text first, then a PR applies it. Checked against the
 > code at c8c4d0b.
 
 **How to read it**
 
-- There are five groups, and each can be approved on its own:
+- There are four groups, and each can be approved on its own:
   1. stale fixes: design.md no longer matches the merged code;
   2. the decisions for the tracks and phases 4 and 5;
   3. the functionality goal;
-  4. import repair;
-  5. file formats, with AP242 as the roadmap's destination.
+  5. file formats.
 - Inside a group, the items follow design.md's order.
 - `text` blocks are design.md's current words, exactly. `markdown` blocks are
   the proposed words. An "Insert" names the paragraph it goes after.
@@ -68,8 +67,7 @@ No new decisions. Each item records what the code already does.
 ```
 
 **Why.** The current line calls every shell a solid boundary, but the kernel
-builds, exports and imports two-sided sheets (PR #81; `is_sheet` in
-`step/src/shapes.rs`). `same_sense` came with task 20. If 2.5 is approved, its
+builds two-sided sheets (PR #81). `same_sense` came with task 20. If 2.5 is approved, its
 text for the shell replaces this one.
 
 ### 1.3 Topology representation: p-curve storage and parameter
@@ -119,7 +117,7 @@ mechanism. It has two levels:
 ```
 
 **Why.** "All construction goes through Euler operators" hasn't been true since
-PR #34, and STEP import uses the same door (PR #89). The two levels are from
+PR #34. The two levels are from
 PR #73, and the skipped loops from PRs #72 and #73. If 2.6 and 2.7 are also
 approved, their text follows this.
 
@@ -222,68 +220,6 @@ saved data.
 **Why.** `normal_is_undefined` and `NormalScale` (PR #64) use a length
 characteristic of the face, such as a sphere's radius, not the model's size.
 
-### 1.10 STEP: choices already made by the writer and the importer
-
-Four replacements. The schema name:
-
-```text
-  ISO 10303-42 B-rep entities. Not AP203 or AP214. The exact schema name in
-  the file header is taken from the standard when the writer is built, not
-  from memory or another kernel's output.
-```
-
-```markdown
-  ISO 10303-42 B-rep entities. Not AP203 or AP214. The file header carries the
-  schema's long-form name with its Edition 4 identifier.
-```
-
-When a shell counts as closed:
-
-```text
-**Mapping.** One body is one `MANIFOLD_SOLID_BREP` when its shell is closed,
-otherwise a `SHELL_BASED_SURFACE_MODEL` holding an `OPEN_SHELL`.
-```
-
-```markdown
-**Mapping.** One body is one `MANIFOLD_SOLID_BREP` when its shell encloses a
-volume, otherwise a `SHELL_BASED_SURFACE_MODEL` holding an `OPEN_SHELL`. A
-shell is taken as open when all its faces lie on one plane or one cylinder,
-which can't enclose a volume alone. A body must have exactly one shell.
-```
-
-Stable IDs:
-
-```text
-  are renumbered freely. Whether stable IDs also travel in the file, in each
-  entity's name, is decided when export is built.
-```
-
-```markdown
-  are renumbered freely. Stable IDs travel in entity names, as `rcad:<n>`.
-  Import restores them when every entity of the body has one, none repeats,
-  and the model hasn't given any of them out; otherwise every entity gets a
-  fresh ID, and the caller is told which happened.
-```
-
-Import tolerance:
-
-```text
-  tolerance (Tolerance model), not kernel precision. Imported entities keep
-  that looser value as their own per-entity tolerance (Tier 2), so a valid
-  import is not rejected for gaps its source kernel accepted.
-```
-
-```markdown
-  tolerance (Tolerance model), not kernel precision, so a valid import is not
-  rejected for gaps its source kernel accepted. The default is 1e-4 mm, and a
-  gap must be strictly under it. Entities don't carry a tolerance yet, so the
-  value is returned once for the whole body (`ImportedBody::tolerance`), and
-  the caller passes it on. Tier 2 moves it onto the entities.
-```
-
-**Why.** PRs #66, #81 and #89. The last one is a deviation PR #89 recorded. If
-2.2 is approved, 2.12 replaces the second and fourth.
-
 ### 1.11 Rendering boundary: which phase
 
 ```text
@@ -299,7 +235,7 @@ includes this.
 
 ### 1.12 Crate layout: what exists, and who depends on whom
 
-Two replacements, one deletion and one insertion. The first three entries:
+Two replacements and one insertion. The first three entries:
 
 ```text
 - `numeric` — `Tolerance` (per-entity, see Tolerance model), orientation
@@ -328,17 +264,8 @@ Two replacements, one deletion and one insertion. The first three entries:
 ```markdown
 - `fit` (phase 3) — point-set interpolation and least-squares approximation;
   over `geometry` and `nurbs`
-- `step` — AP242 Part 21 export and import, over `numeric`, `geometry` and
-  `topology`
 - `shape-checks` — unpublished test support: the checks every curve and
   surface must pass; over `geometry`
-```
-
-The stray `step` line after the `fit` paragraph, now in the list above, is
-deleted:
-
-```text
-- `step` — AP242 Part 21 export and import, over `geometry` and `topology`
 ```
 
 And where `records` stands. Insert after the paragraph that ends "the JSON
@@ -473,7 +400,7 @@ Two replacements:
 - **Before phase 4 — prerequisite tracks.** Per-entity tolerance; free
   halfedges and a body kind; the remaining analytic surfaces, with the ellipse
   and rigid moves; and shared groundwork: inverting a body, the geometric
-  validity check, test bodies, and STEP for NURBS bodies.
+  validity check and test bodies.
 - **Phase 4 — construction operations.** Surfaces and bodies built from
   curves: ruled, extruded, revolved, lofted and swept. Needs phase 3 and the
   tracks.
@@ -668,8 +595,7 @@ PR #72's "reversing a face is a flag flip" needs an `Edit:` in decisions.md.
 
 **Depends on a check.** C4 was agreed with a condition: first compare sewing
 with building each result shell from known counts with Euler operators. If
-that wins, drop the sewing bullet here and the matching words in 2.13. Import
-repair (4.2) needs sewing either way.
+that wins, drop the sewing bullet here and the matching words in 2.13.
 
 ### 2.7 Topology construction: the geometric validity check
 
@@ -690,8 +616,7 @@ doesn't find loops or faces that cross themselves or each other: that needs
 intersection, and comes after phase 5 builds it.
 ```
 
-**Why.** A2 item 4; item 5 (self-intersection) waits. Today only STEP import
-checks such gaps (`step/src/import/gaps.rs`), and PR #14 left open where this
+**Why.** A2 item 4; item 5 (self-intersection) waits. Today nothing checks such gaps, and PR #14 left open where this
 check lives. The shared parameter means no closest-point search is needed. Q10
 lists what it and `validate()` still miss that booleans will produce.
 
@@ -863,94 +788,6 @@ an elliptical cylinder.
 **Beyond the answers.** The weight error, and taking edges and caps from the
 stored surface; both are from the phase 4 draft and its review.
 
-### 2.12 STEP: sheets, tolerances, splines and the new surfaces
-
-Six replacements. The mapping (wins over 1.10):
-
-```text
-**Mapping.** One body is one `MANIFOLD_SOLID_BREP` when its shell is closed,
-otherwise a `SHELL_BASED_SURFACE_MODEL` holding an `OPEN_SHELL`.
-```
-
-```markdown
-**Mapping.** A solid is one `MANIFOLD_SOLID_BREP`. A sheet is a
-`SHELL_BASED_SURFACE_MODEL`, on an `OPEN_SHELL` when it has free halfedges and
-a `CLOSED_SHELL` when it has none. A body must have exactly one shell, until
-voids and separate pieces have a mapping.
-```
-
-Two rows of the table:
-
-```text
-| Edge and its 3D curve | `EDGE_CURVE` on a `LINE` or `CIRCLE` |
-```
-
-```markdown
-| Edge and its 3D curve | `EDGE_CURVE` on a `LINE`, `CIRCLE`, `ELLIPSE` or B-spline curve |
-```
-
-```text
-| Face | `ADVANCED_FACE` on a `PLANE` or `CYLINDRICAL_SURFACE` |
-```
-
-```markdown
-| Face | `ADVANCED_FACE` on a plane, a cylindrical, spherical, conical or toroidal surface, or a B-spline surface |
-```
-
-P-curves on import:
-
-```text
-  a plane or a cylinder they follow from the 3D curve in closed form. On a
-  spline surface they must be fitted, which phase 5 plans for intersection
-  curves anyway, and is why spline import waits for it.
-```
-
-```markdown
-  a plane or a cylinder, lines and circles give them in closed form. Elsewhere
-  they may have to be fitted at the edge's parameter. One shared operation in
-  `fit` does that, for import and for intersection curves alike, so spline
-  import waits for that operation and not for booleans.
-```
-
-Import tolerance (wins over 1.10):
-
-```text
-  tolerance (Tolerance model), not kernel precision. Imported entities keep
-  that looser value as their own per-entity tolerance (Tier 2), so a valid
-  import is not rejected for gaps its source kernel accepted.
-```
-
-```markdown
-  tolerance (Tolerance model), not kernel precision. Imported vertices and
-  edges keep that looser value as their own tolerance (Tier 2), so a valid
-  import is not rejected for gaps its source kernel accepted. The default is
-  1e-4 mm, and a gap must be strictly under it. On export, the file's
-  uncertainty is the largest tolerance in the body.
-```
-
-The supported set:
-
-```text
-  geometry layer has: lines, circles, planes and cylinders now; B-spline
-  curves and surfaces after phase 3, with fitted p-curves. Spheres, cones and
-  tori wait until those surfaces exist, which needs the collapsed-boundary
-  decision.
-```
-
-```markdown
-  geometry layer has: lines, circles, planes and cylinders now; B-spline
-  curves and surfaces after phase 3, with fitted p-curves; ellipses and tori
-  once those shapes exist; spheres and cones once a loop can also mark a
-  collapsed side. Export of B-spline bodies comes first, so that what phase 4
-  builds can leave the kernel.
-```
-
-**Why.** A2 item 3, C11, C13, and the body kind. The current text says tori
-need the collapsed-boundary decision, but a torus has no pole. C11 allowed
-`fit` or `topology`; `fit` is proposed because `topology` would otherwise
-depend on the solver. Both faces of a two-sided sheet are written today
-(PR #81): see Q6.
-
 ### 2.13 Boolean operations
 
 Three changes. First, how pieces are classified:
@@ -1021,7 +858,7 @@ refusal and not a wrong result.
 
 1. Planes and cylinders, with coincident and tangent contacts between them.
 2. Spheres, cones and tori.
-3. NURBS faces, from lofts, sweeps and imports: first where the surfaces cross
+3. NURBS faces, from lofts and sweeps: first where the surfaces cross
    cleanly, then tangent and coincident ones.
 
 The first version also refuses results with a void, until nested shells are
@@ -1033,8 +870,7 @@ share only an edge, is an error for as long as the kernel is manifold only.]]
 ```
 
 **Why.** C3 to C6, C8 to C10, C12. `validate()` already accepts a body with no
-shells, since every check is over what exists; STEP export refuses one
-(`NoShell`). On the sheet stage: C6 refuses sheets "until the body kind
+shells, since every check is over what exists. On the sheet stage: C6 refuses sheets "until the body kind
 exists", but that only makes them recognisable. What a boolean on a sheet means
 still has to be designed.
 
@@ -1066,8 +902,7 @@ Insert after the list:
 `nurbs`, then `records` and `fit`, then `topology` (over `records`),
 `construct` and `intersect` (over `fit`), then `kernel`. `construct` and
 `intersect` know nothing of bodies or of each other, so both can be tested on
-bare curves and surfaces. `step` is beside `kernel`, not under it: it needs
-`topology`, `records` and, for fitted p-curves, `fit`.
+bare curves and surfaces.
 
 Operations on one spline, such as degree elevation, knot removal and reversal,
 belong in `nurbs`. Fitting a p-curve at its edge's parameter belongs in `fit`.
@@ -1167,7 +1002,7 @@ sections that other kernels accept.
 Insert after 2.15, or at the end of the section.
 
 ```markdown
-- **Real models.** STEP files from other systems join the corpus once import
+- **Real models.** Models from other systems join the corpus once the kernel
   covers enough surfaces. Each file's licence is checked before it enters the
   repository.
 ```
@@ -1192,128 +1027,24 @@ is manifold only, which is a structural choice: see Q14.
 
 ---
 
-## Group 4: import repair
+## Group 5: file formats
 
-Agreed in principle; the wording is not. It needs per-entity tolerance (2.2),
-free halfedges and sewing (2.5, 2.6) and the geometric validity check (2.7).
-
-### 4.1 Non-goals
-
-```text
-- Mesh repair, healing, or import of dirty geometry
-```
-
-```markdown
-- Mesh repair
-- Open-ended healing of imported geometry. Import is strict, and a separate
-  repair step does a short, fixed list of things when the caller asks for it
-  (see STEP). It never fills in missing faces or guesses what was meant
-```
-
-**Why.** The owner agreed to limited import repair. Mesh repair stays a
-non-goal.
-
-### 4.2 STEP: rejection, then repair on request
-
-```text
-- **Rejection, not repair.** An entity the kernel can't represent, or a body
-  that fails `validate()` at the import tolerance, is an error naming the
-  entity and its instance number. Nothing is skipped silently and nothing is
-  healed. Healing stays a non-goal.
-```
-
-```markdown
-- **Import rejects.** An entity the kernel can't represent, or a body that
-  fails `validate()` at the import tolerance, is an error naming the entity
-  and its instance number. Nothing is skipped silently and nothing is changed
-  to make it fit.
-- **Repair is a separate step that the caller asks for.**
-  - It may:
-    - join faces whose edges nearly meet, up to a limit the caller sets;
-    - correct flipped faces and loops;
-    - remove edges and slivers smaller than the tolerance;
-    - split faces at creases.
-  - It may not:
-    - fill in missing faces;
-    - guess intent;
-    - repair meshes;
-    - change anything silently.
-  - It returns the body with a list of every change and how far anything
-    moved. The result must pass `validate()` [[Q13: and the geometric validity
-    check]], or the repair is an error.
-  - A gap that is closed without moving geometry becomes the tolerance of the
-    edge, so the growth limit on entity tolerances applies to repair too.
-```
-
-**Why.** As agreed. "Rejection, not repair" stays true of import itself. The
-last bullet is beyond the answers: it follows from 2.2, and Q13 explains where
-the two limits meet.
-
-### 4.3 STEP: "valid geometry only"
-
-```text
-  kernel, so it can start once phase 1 is done. Import needs more: valid
-  geometry only, as the Non-goals say.
-```
-
-```markdown
-  kernel, so it can start once phase 1 is done. Import needs more, and accepts
-  valid geometry only; anything else goes through repair, below.
-```
-
-**Why.** It cites the non-goal that 4.1 rewrites.
-
-### 4.4 Phasing
-
-Append to the "prerequisite tracks" bullet of 2.1, or add as a bullet after
-phase 3:
-
-```markdown
-  Import repair follows the tolerance track and the geometric validity check,
-  and comes before real STEP files become a major part of the boolean tests.
-```
-
-**Why.** The agreed order.
-
----
-
-## Group 5: file formats, with AP242 as the destination
-
-Decided by the owner: AP203, AP214 and AP242 are read and written, with AP242
-the default and the roadmap's destination; STL and 3MF are written. The wording
-is not yet approved.
+Decided by the owner: STL and 3MF are written. The wording is not yet approved.
 
 ### 5.1 Non-goals
 
 ```text
-- File formats other than STEP AP242 and the debug JSON, both below. No
-  IGES, AP203 or AP214, and no mesh formats on import
+- File formats other than the debug JSON. No IGES, and no mesh formats on
+  import
 ```
 
 ```markdown
-- File formats beyond these: STEP, read and written as AP242, AP214 or AP203;
-  STL and 3MF, written only, from tessellation; and the debug JSON. No IGES,
-  and no mesh formats on import
+- File formats beyond these: STL and 3MF, written only, from tessellation; and
+  the debug JSON. No IGES, and no mesh formats on import
 ```
 
 **Why.** The owner's decisions. IGES and mesh import stay non-goals, as they
 are today.
-
-### 5.2 Phasing: where the roadmap leads
-
-Insert after the list of phases.
-
-```markdown
-**The roadmap leads to STEP AP242.** Whatever the kernel can model, it can
-write to AP242 and read back as an equal body. A new shape, body kind or
-operation isn't complete until its results make that round trip, in its own
-task or in a named follow-up that its phase waits for. What AP242 can't carry,
-or we choose not to write, is listed in the STEP section.
-```
-
-**Why.** The owner's direction. It makes exchange part of each feature's
-definition of done, not a track that falls behind. It goes in Phasing and not in
-Scope because it is a rule about when work is complete.
 
 ### 5.3 Phasing: phase 7
 
@@ -1326,89 +1057,6 @@ Replaces the phase 7 bullet of 2.1. If 2.1 is not approved, 5.6 alone is enough.
 
 The second sentence waits for P7-Q1. Drawing the mesh is 5.6's render layer, not
 part of a phase.
-
-### 5.4 STEP: title, opening and target
-
-Three replacements:
-
-```text
-## STEP (ISO 10303 AP242)
-```
-
-```markdown
-## STEP (ISO 10303: AP242, AP214, AP203)
-```
-
-```text
-- **Target.** AP242 Edition 4, written as a Part 21 text file, using the
-  ISO 10303-42 B-rep entities. Not AP203 or AP214. The exact schema name in
-  the file header is taken from the standard when the writer is built, not
-  from memory or another kernel's output.
-```
-
-```markdown
-- **AP242 is the default and the destination.** Edition 4, as a Part 21 text
-  file, using the ISO 10303-42 B-rep entities. The file header carries the
-  schema's long-form name with its Edition 4 identifier.
-- **AP214 and AP203 are read and written too**, because many files and tools
-  still use them. The caller chooses the schema on export. The shape entities
-  are ISO 10303-42's in all three, so one mapping and one set of import rules
-  serve them all. The header, and the product and context data around the body,
-  belong to each schema. Names and required data come from each standard, not
-  from memory or another kernel's output.
-- **The same body whichever schema.** A body written as any of the three reads
-  back as an equal body, apart from the listed losses.
-- **Nothing is lost silently.** What a chosen schema can't carry is a typed
-  error when the shape depends on it. Otherwise it is a loss on the list below,
-  and the export reports it.
-```
-
-In References:
-
-```text
-- **ISO 10303-242 (STEP AP242)** — latest published edition is Edition 4
-  (2025); target this, not AP203/AP214/IGES
-```
-
-```markdown
-- **ISO 10303-242 (STEP AP242)** — latest published edition is Edition 4
-  (2025); the default on export, and the roadmap's destination
-- **ISO 10303-214 and ISO 10303-203 (STEP AP214, AP203)** — older protocols,
-  read and written as well
-```
-
-**Why.** The owner's decisions; the latest one replaces "STEP export stays AP242
-only". Wins over 1.10's schema text. In `crates/step`, only the header schema
-(`writer.rs`) and the application context and protocol lines (`context.rs`) name
-AP242. That one mapping serves all three is (source to confirm): the first task
-for each schema must check every entity we write against it. Q17 asks which
-edition of AP203. Today's importer doesn't look at the schema name in the header
-at all.
-
-**Beyond the answers.** Where the line falls between an error and a listed
-loss.
-
-### 5.5 STEP: what the files don't carry
-
-Insert after the bullet "**P-curves on import.**"
-
-```markdown
-- **What a file doesn't carry.** Known losses, for every schema:
-  - p-curves, which import works out again;
-  - the extent of each surface's domain, which import rebuilds from the face;
-  - each entity's own tolerance: the file has one uncertainty, the largest, and
-    import gives every entity the import tolerance;
-  - the record of which entity a piece was split from.
-
-  An "equal body" is equal apart from these: the same entities and links, the
-  same vertex positions, and curves and surfaces that agree within rounding.
-```
-
-**Why.** The round-trip rule in 5.2 needs a list of exceptions to be honest. The
-first two are so today (PRs #55 and #89, whose round-trip test already uses this
-meaning of equal). The last two arrive with 2.2 and 2.4: leave them out until
-those are approved. They also qualify design.md's statement in Serialization that
-"Real persistence is STEP": see Q16.
 
 ### 5.6 Rendering boundary
 
@@ -1438,10 +1086,9 @@ a mesh made on the CPU, and can't feed file export. It may return as a display-o
 refinement if CPU tessellation proves too slow.
 
 **Mesh files.** The same meshes can be written as STL and 3MF, for printing and
-for tools that read nothing else. They are one-way outputs, not a substitute for
-STEP: a mesh is never read back as a body. Density follows the tessellation
+for tools that read nothing else. They are one-way outputs: a mesh is never read back as a body. Density follows the tessellation
 tolerance (Tier 3), never the modeling tolerance. The writers are our own code,
-and sit above `tessellate` as `step` sits above `topology`, so tessellation knows
+and sit above `tessellate`, so tessellation knows
 nothing of file formats.
 
 **The render layer.** `render` draws those meshes with `wgpu`. It is optional,
@@ -1462,17 +1109,8 @@ and each can be left out alone:
 - **The render layer:** W-Q1 and W-Q2. It also needs wgpu.md's change to Non-goals.
 
 Wins over 1.11. Where the writers live, and writing them ourselves, are beyond the
-owner's answers: they follow the `step` precedent (PR #55). A 3MF file is a zip
+owner's answers. A 3MF file is a zip
 package (source to confirm), so its writer is the larger of the two.
-
-### 5.7 Crate layout
-
-If approved with 1.12, the `step` entry there reads:
-
-```markdown
-- `step` — Part 21 export and import of AP242, AP214 and AP203, over `numeric`,
-  `geometry` and `topology`
-```
 
 ---
 
@@ -1518,12 +1156,10 @@ strictly within the linear tolerance of one vertex. A side between 1x and 100x
 is refused by construction as too short to be meant. Alternative: accept it as
 a short real edge, which later operations will struggle with.
 
-**Q6. What happens to today's two-sided sheets?** Examples, golden files, and
-STEP export and import use them. **Recommended:** open surfaces become sheet
-bodies with free halfedges. The fixtures are rebuilt, and export writes one face
-instead of two. A two-sided sheet stays a legal intermediate state of the Euler
-operators, but isn't how a finished sheet is stored. Files we wrote earlier,
-with both faces, would still need a rule on import: refuse, or read as before.
+**Q6. What happens to today's two-sided sheets?** Examples and golden files
+use them. **Recommended:** open surfaces become sheet
+bodies with free halfedges. The fixtures are rebuilt. A two-sided sheet stays a legal intermediate state of the Euler
+operators, but isn't how a finished sheet is stored.
 
 **Q7. Do operands survive a boolean?** If whole faces keep their IDs in the
 result and the operand still exists, two live entities have one ID, which PR #12
@@ -1544,8 +1180,7 @@ of the faces on either side of it, so refinement needs no stored copy of them.
 
 **Q9. Separate pieces and non-manifold results.** **Recommended:** separate
 pieces are several shells of one body, and non-manifold results are an error
-(phase 5 draft, Q9). Two costs: STEP export refuses several shells today, and
-with voids still to come, a body must be able to say whether a second shell is
+(phase 5 draft, Q9). One cost: with voids still to come, a body must be able to say whether a second shell is
 a separate piece or a cavity.
 
 **Q10. What must validity cover before booleans rely on it?** Two gaps fall
@@ -1564,32 +1199,18 @@ tie in intersection construction. **Recommended:** keep it only for ties in
 exact predicates on planar data, or drop it until something needs it. C3 rejects
 perturbing geometry but doesn't name this method.
 
-**Q13. Details of import repair.**
-- **Which check must the result pass?** The note says `validate()`.
-  **Recommended:** the geometric validity check as well, since `validate()`
-  never looks at whether geometry meets.
-- **The caller's joining limit against the growth limit.** A limit above 10x
-  can't be stored as an edge tolerance. **Recommended:** refuse it, and have
-  the caller work at a looser model tolerance (Q1), so there is one limit.
-- **Where it lives.** A body that fails strict import is never built, so repair
-  needs the importer to hand over faces that aren't joined. **Recommended:** the
-  importer can return them as separate sheets, and the repair step in `kernel`
-  works on those, so that it isn't tied to STEP.
-
 **Q14. Non-goals and choices that conflict with the functionality goal.** None
 is changed above, apart from healing and formats, which you have answered.
 
 | design.md today | What OpenCascade documents | Recommendation |
 |---|---|---|
-| No assemblies | Assembly structure, names and colours, read and written through STEP ([XDE guide][xde]) | Stay a non-goal. Reading a STEP file with several placed parts as separate bodies is worth a later task, since many real files are like that |
 | No direct modeling | Removing features from a shape ([Modeling Algorithms][algos] links to it; source to confirm) | Keep for now, and revisit after phase 5: it is mostly built from boolean parts |
-| No IGES | Reads and writes it ([XDE guide][xde] names the IGES translator) | Keep. It is an old format, and STEP covers the need |
+| No IGES | Reads and writes it | Keep. It is an old format |
 | No mesh import or mesh modeling, no mesh repair | STL reading (source to confirm) | Keep. This is an exact kernel |
 | No sketcher or constraint solver | None found in the guides read (source to confirm) | Keep. It belongs above the kernel |
 | No UI or app shell | Ships visualization (source to confirm) | Keep |
 | Manifold only (a structural choice, not in the list) | Booleans take compounds, shells, faces, wires and edges as well as solids ([Boolean specification][bool]), and sewing has a non-manifold mode ([Modeling Algorithms][algos]) | Keep for phase 5. Sheet operands are a stage. Non-manifold bodies need radial-edge, so decide after phase 5 whether to list them as a non-goal |
 
-[xde]: https://occt3d.com/dev/doc/overview/html/occt_user_guides__xde.html
 [algos]: https://occt3d.com/dev/doc/overview/html/occt_user_guides__modeling_algos.html
 [bool]: https://occt3d.com/dev/doc/overview/html/specification__boolean_operations.html
 
@@ -1600,29 +1221,6 @@ OpenCascade documents all five ([Modeling Algorithms][algos]). design.md and pla
 them, neither as a phase nor as a non-goal. **Recommended:** name a phase for
 them after booleans, which they depend on, and leave its design until then.
 Without it, the goal in 3.1 is not met for ordinary mechanical parts.
-
-**Q16. How much of AP242 beyond shape?** AP242 can also carry PMI (dimensions
-and tolerances attached to the model), assemblies, and properties such as names
-and colours.
-- **PMI. Recommended:** not now, and not a non-goal either. Name it as a
-  candidate for after the feature tree. It has to be attached to faces that
-  survive an edit, which is what stable IDs and persistent naming are for.
-  Until then, import says that a file held PMI it didn't read.
-- **Assemblies. Recommended:** stay a non-goal, with the several-bodies task in
-  Q14 as the most we take on.
-- **Names and colours. Recommended:** later, as a small task, if users ask.
-  Entity names already carry stable IDs.
-- **Persistence.** design.md says real persistence is STEP. But STEP files
-  won't hold per-entity tolerances, split history or the feature tree.
-  **Recommended:** keep STEP as the exchange format, and decide in phase 6 how
-  a model with its history is saved.
-
-**Q17. Which AP203, and in which order?** From memory, to be confirmed against
-the standards: AP203's first edition requires configuration-control data
-(people, approvals, security classification), and its second edition is closer
-to AP242. **Recommended:** AP214 first. Then write AP203's second edition, so
-that we don't invent approvals to satisfy a schema, and read both editions. The
-task records the edition it rejects for writing.
 
 ---
 
@@ -1640,16 +1238,10 @@ In the answers and questions:
 
 In design.md, apart from the stale text in group 1:
 - It calls all analytic intersections closed-form (2.9).
-- It says tori wait for the collapsed-boundary decision (2.12).
 
 In other documents, which aren't this draft's to change:
-- plan.md defers fitting a p-curve at its edge's parameter to phase 5, but its
-  STEP notes pull it forward, and Q4 would need it in phase 4.
-- plan.md's STEP notes group tori with spheres and cones. Only the last two
-  wait for markers.
 - enhancements.md says that phase 3 brings segment intersection. No phase 3
   task does; it comes with phase 5.
-- plan.md's STEP track is titled and scoped for AP242 alone; 5.4 goes beyond it.
 - decisions.md, PR #72: "reversing a face is a flag flip" (2.6).
 - The overlap draft repeated that flag-flip claim. It is corrected in
   [phases-4-5-overlap.md](phases-4-5-overlap.md).

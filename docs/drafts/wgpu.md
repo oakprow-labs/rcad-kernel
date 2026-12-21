@@ -304,7 +304,7 @@ In plan.md's format. Each is meant to be a 20-30 minute review.
   _Depends on: W-7._
 
 - [ ] **W-9. An example, and the guide.**
-  `examples/render_to_image`: a STEP file in, an image out, with no window. It
+  `examples/render_to_image`: a body in, an image out, with no window. It
   writes PPM, which needs no crate. A section on hosting the crate: device,
   handlers, resizing, lost devices.
 

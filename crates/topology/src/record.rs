@@ -10,8 +10,8 @@
 use crate::body::check_tolerance;
 use crate::entities::HalfEdgeSide;
 use crate::{
-    Body, BodyKind, Edge, Entities, Face, HalfEdge, Handle, IdSource, Loop, LoopBoundary, Shell,
-    StableId, TopologyError, ValidationError, Vertex,
+    Body, BodyKind, Edge, Entities, Entity, Face, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
+    Shell, StableId, TopologyError, ValidationError, Vertex,
 };
 use geometry::Point3;
 use numeric::Tolerance;
@@ -36,6 +36,23 @@ pub struct BodyRecord {
     pub loops: Vec<LoopRecord>,
     pub faces: Vec<FaceRecord>,
     pub shells: Vec<ShellRecord>,
+    /// The parents of each entity that has any, in order of its ID. Left out of
+    /// JSON when empty, and empty when left out.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub parents: Vec<ParentsRecord>,
+}
+
+/// The IDs of the entities one entity came from. They may name entities that
+/// are not in the record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ParentsRecord {
+    /// The entity, of any kind, that the parents belong to.
+    pub id: StableId,
+    pub parents: Vec<StableId>,
 }
 
 /// A saved [`Vertex`].
@@ -243,6 +260,21 @@ fn find<T>(entities: &Entities<T>, id: StableId) -> Result<Handle<T>, LoadError>
 }
 
 impl Body {
+    /// Sets the parents of the live entity with `id`, whatever its kind.
+    fn set_parents_of(&mut self, id: StableId, parents: &[StableId]) -> Result<(), LoadError> {
+        let entity = self
+            .vertices
+            .handle(id)
+            .map(Entity::Vertex)
+            .or_else(|_| self.halfedges.handle(id).map(Entity::HalfEdge))
+            .or_else(|_| self.edges.handle(id).map(Entity::Edge))
+            .or_else(|_| self.loops.handle(id).map(Entity::Loop))
+            .or_else(|_| self.faces.handle(id).map(Entity::Face))
+            .or_else(|_| self.shells.handle(id).map(Entity::Shell))
+            .map_err(|_| LoadError::UnknownId(id))?;
+        Ok(self.set_parents(entity, parents)?)
+    }
+
     /// The body as plain data, from which [`from_record`](Self::from_record)
     /// rebuilds it.
     ///
@@ -326,6 +358,22 @@ impl Body {
                         .collect::<Result<_, _>>()?,
                 })
             })?,
+            parents: {
+                let mut lists = self.vertices.parent_lists();
+                lists.extend(self.halfedges.parent_lists());
+                lists.extend(self.edges.parent_lists());
+                lists.extend(self.loops.parent_lists());
+                lists.extend(self.faces.parent_lists());
+                lists.extend(self.shells.parent_lists());
+                lists.sort_unstable_by_key(|&(id, _)| id);
+                lists
+                    .into_iter()
+                    .map(|(id, parents)| ParentsRecord {
+                        id,
+                        parents: parents.to_vec(),
+                    })
+                    .collect()
+            },
         })
     }
 
@@ -344,6 +392,13 @@ impl Body {
     /// by the validation, as [`LoadError::Invalid`] with
     /// [`Fault::ToleranceTooLoose`](crate::Fault::ToleranceTooLoose), after the
     /// link checks and before coincidence.
+    ///
+    /// A record's parents are loaded as they are, and may name IDs that are
+    /// not in the record. An entry for an ID that no entity has is refused with
+    /// [`LoadError::UnknownId`], and two entries for one ID with
+    /// [`LoadError::DuplicateId`]. An entity that names itself is refused by
+    /// the validation, as [`LoadError::Invalid`] with
+    /// [`Fault::SelfParent`](crate::Fault::SelfParent).
     ///
     /// `ids` is advanced past every ID in the record, so it never gives one
     /// of them out again. It should be a new source, or one whose IDs cannot
@@ -504,6 +559,17 @@ impl Body {
                 .collect::<Result<_, _>>()?;
             let handle = find(&body.shells, r.id)?;
             body.shells.get_mut(handle)?.faces = faces;
+        }
+
+        let mut listed = HashSet::new();
+        for r in &record.parents {
+            if !listed.insert(r.id) {
+                return Err(LoadError::DuplicateId(r.id));
+            }
+            if !seen.contains(&r.id) {
+                return Err(LoadError::UnknownId(r.id));
+            }
+            body.set_parents_of(r.id, &r.parents)?;
         }
 
         body.validate_structure(tolerance)

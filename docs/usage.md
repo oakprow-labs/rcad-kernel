@@ -5,9 +5,8 @@ its API will change. [STATUS.md](STATUS.md) says how far it
 has got, and [design.md](design.md) says where it is going.
 
 The Rust code below runs as a doctest of the `topology` crate, so `cargo test`
-fails if this guide stops matching the API. The examples for reading STEP and
-for change reports are marked `text` here, and run as doctests of `step` and
-`kernel` instead.
+fails if this guide stops matching the API. The examples for change reports are
+marked `text` here, and run as doctests of `kernel` instead.
 
 ## The crates
 
@@ -20,7 +19,6 @@ for change reports are marked `text` here, and run as doctests of `step` and
 | `fit` | Fitting splines to points: `interpolate_curve` through every point and `least_squares_curve` near them on given knots, `approximate_curve` within a tolerance of them, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `step` | STEP Part 21 files: `Part21Writer`, the AP242 header and context, and `export_body`, which writes a body of planes, cylinders, lines and circles; `read`, which reads any Part 21 file into untyped instances, and `import_body`, which builds a body from one. See [Writing STEP](#writing-step) and [Reading STEP](#reading-step). |
 | `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`. See [Change reports](#change-reports). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
@@ -823,8 +821,7 @@ refused with a `NurbsError`.
 Both can be held by a `Body`, as `Arc<dyn Curve>` or `Arc<dyn Curve2>`.
 `validate()` skips the winding of a loop with a NURBS p-curve (see
 [Checking a body](#checking-a-body)). Both have records, so a body that holds
-one can be saved (see [Saving and loading](#saving-and-loading)). `export_body`
-cannot write an edge on a `NurbsCurve` yet (see [Writing STEP](#writing-step)).
+one can be saved (see [Saving and loading](#saving-and-loading)).
 
 ### Inserting knots
 
@@ -3823,188 +3820,6 @@ assert_eq!(rebuilt, &surface);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-## Writing STEP
-
-The `step` crate writes ISO 10303-21 (Part 21) files. `Part21Writer` takes a
-`Header` and adds instances one at a time with `add(keyword, &[Value])`, which
-returns the instance's `InstanceId` to use as a `Value::Reference` later. Every
-value is checked as it goes in, so building a file can fail and
-`Part21Writer::finish()` cannot. References may only point to instances already
-added.
-
-`write_ap242_header_and_context` starts an AP242 file: the header, a product
-described by a `ProductSpec`, and millimetre, radian and steradian units with
-a 3D representation context whose uncertainty is the length you pass in
-(`context_uncertainty` takes the largest of a set of tolerances). It returns
-the writer and the `ContextIds` that shapes will refer to; the doctest in the
-crate's `//!` docs shows a complete call.
-
-`export_body(&body, &options)` writes a whole body as an AP242 file. The body
-must have a shell, and every edge and face must be a line, circle,
-spline, plane, cylinder or spline surface. `ExportOptions` carries the product,
-the time stamp and the uncertainty, so the same body always gives the same
-file. Writing and reading splines (`B_SPLINE_CURVE_WITH_KNOTS`,
-`B_SPLINE_SURFACE_WITH_KNOTS` and their rational instances) is experimental: the
-entity and attribute order was checked against a copy of the AP242 schema, not
-yet against the published ISO 10303-242 text. Use it at your own risk; checking
-against the purchased standard is planned (docs/decisions/PR-259.md). The body's
-kind picks the model: a solid is a `MANIFOLD_SOLID_BREP` on a
-`CLOSED_SHELL`, a sheet a `SHELL_BASED_SURFACE_MODEL`, on an `OPEN_SHELL` if the
-body has a free halfedge and on a `CLOSED_SHELL` if it has none. The faces do
-not choose the model. A solid whose faces all lie on one plane, within the
-file's length uncertainty, has no volume: `export_body` returns
-`ExportError::SolidWithoutVolume`, whose message says to set the body's kind to
-`Sheet`. The same two-sided square of kind `Sheet` is written as a surface
-model on a closed shell. `ExportError` is `#[non_exhaustive]`. A solid with a free
-halfedge is not valid (`validate` says so) and has no mapping onto an open
-shell, so it is written as a closed solid, which `import_body` refuses. Each
-entity made from a kernel entity is named `rcad:<n>` after its stable ID.
-
-A face with holes is written with one `FACE_OUTER_BOUND` and a `FACE_BOUND`
-for each hole, on a plane or a cylinder alike. `export_body` does not validate
-the body, so call `validate()` first. A body with no shell, or
-a shape export cannot write, such as an ellipse, a cone or a torus, fails with an `ExportError`
-before any text is returned: `Unsupported` names the type and the edge or face.
-A NURBS p-curve is not written, so it does not stop the export.
-
-A `NurbsCurve` edge is a `B_SPLINE_CURVE_WITH_KNOTS` and a `NurbsSurface` face a
-`B_SPLINE_SURFACE_WITH_KNOTS`, with the control points in rows along `u`. Knots
-are written distinct with multiplicities, where the kernel keeps a flat list.
-When the weights are not all equal the spline is the combined instance with
-`RATIONAL_B_SPLINE_CURVE` or `RATIONAL_B_SPLINE_SURFACE`; equal weights, of any
-value, are left out. `crates/step/tests/golden/quarter_cylinder.stp` is a quarter
-cylinder patch written this way. `import_body` reads the curve forms as edge
-curves on planes; see [Reading STEP](#reading-step).
-
-## Reading STEP
-
-`step::read(&bytes)` reads any Part 21 file into a `Part21File` of untyped
-instances. `import_body(&file, &options, ids)` builds the body in it, from the
-entities `export_body` writes, and fails with an `ImportError` naming the
-keyword and instance number of the first entity it cannot use.
-
-What it accepts, today:
-
-- one `MANIFOLD_SOLID_BREP` on a `CLOSED_SHELL`, or one
-  `SHELL_BASED_SURFACE_MODEL` on one `OPEN_SHELL` or `CLOSED_SHELL`;
-- `ADVANCED_FACE`s on a `PLANE` or a `CYLINDRICAL_SURFACE`, with a
-  `FACE_OUTER_BOUND` and any number of `FACE_BOUND`s, each an `EDGE_LOOP` or
-  `VERTEX_LOOP`. A face with one bound may give it as a `FACE_BOUND`;
-- `EDGE_CURVE`s on a `LINE`, a `CIRCLE` or, on a plane, a spline curve (below),
-  each used once in each direction. In
-  an `OPEN_SHELL` an edge may also be used once: it is a boundary edge, and its
-  other side is a free halfedge with no loop and no p-curve. In a
-  `CLOSED_SHELL` it is refused. A vertex where two boundary cycles meet is
-  refused as a pinched boundary (`Invalid` with `Fault::PinchedBoundary`);
-- lengths in any SI metre from exa to atto, or in a unit converted from one,
-  such as the inch (`CONVERSION_BASED_UNIT`; its factor is the one the file
-  gives, its name is not read). Every length is scaled to millimetres once, as
-  it is read, and the import tolerance is in millimetres whatever the file's
-  unit. A file in millimetres reads bit for bit as before. The context must
-  list one length unit and at most one plane angle unit (radians or degrees);
-  the angle unit is checked, and no entity read today holds an angle.
-
-The model gives the body's kind: a `SHELL_BASED_SURFACE_MODEL` is a sheet, with
-or without free edges, and a `MANIFOLD_SOLID_BREP` is a solid. So a two-sided
-sheet written earlier reads as before, with both faces and no free edge, as a
-sheet.
-
-Anything else that the body uses, such as B-spline surfaces, cones or
-spheres or tori, fails with an `ImportError`. So does a file with several bodies or with
-another kind of body, such as a `BREP_WITH_VOIDS`. Entities that the body doesn't
-refer to, such as colours, are ignored. Nothing is repaired.
-
-A spline curve is a `B_SPLINE_CURVE_WITH_KNOTS`, or with weights the combined
-instance that adds `RATIONAL_B_SPLINE_CURVE`, as `export_body` writes it, of
-degree 25 or less. It is read as the curve of an edge on a plane: the edge takes
-the part from where its first vertex is on the curve to where its last is, with
-the curve's own parameters, and the p-curve is the plane's map applied to the
-control points (`NurbsCurve::pcurve_on_plane`), with the same knots and weights,
-so the two agree at every parameter. Knots that are not clamped are clamped,
-keeping the shape and the parameter. A closed edge on one vertex takes the whole
-curve if the vertex is at an end of its domain; an unclamped closed curve with the
-vertex inside is restarted there over one period; a clamped one is `Unsupported`
-by name. Degree 26 or more, the forms without their own knots (`BEZIER_CURVE`,
-`QUASI_UNIFORM_CURVE`, `UNIFORM_CURVE`) and a spline on a cylinder are
-`Unsupported`; a spline the `nurbs` crate would refuse (knots that decrease,
-multiplicities that do not add up, a weight that is not above zero) is
-`Malformed`, with its reason in the detail. A spline more than the tolerance off
-its plane is `CurveOffSurface`.
-
-A cylinder's side can have holes. On a full-turn face the outer loop covers one
-turn of `u`, and a hole's p-curves are moved by whole turns until the hole is
-inside it, so a window cut in a cylinder's side comes through as an inner
-loop, and the piece cut out as a face of its own. The tests cover windows
-anywhere but across the seam, at any angle and from any starting edge of
-either loop, and a round trip through `export_body`; see
-[`crates/step/tests/import_holes.rs`](../crates/step/tests/import_holes.rs).
-
-The body is built and checked at `options.tolerance`, by default
-`IMPORT_LINEAR_TOLERANCE_MM` (1e-4 mm), ten times looser than the kernel's.
-A vertex or a curve off its curve or surface by strictly less is accepted as
-it is; at the tolerance or more it is an error. The result carries the
-tolerance, to pass to `validate()` later: the tolerance the body was imported
-at and must be worked on at. The growth limit is ten times it, so a body
-imported at the default has room for a stored value up to 1e-3 mm. P-curves
-and surface domains are worked out, since the file has none. Stable IDs are
-read back from the `rcad:<n>` names when every entity in the file has one and
-`ids` has given none of them out, and are fresh from `ids` otherwise;
-`ImportedBody::ids` says which. Free halfedges have no entity, so no name: they
-get the numbers just above the highest name, in the order their edges are
-first met (or, with fresh IDs, the next from `ids` after every entity of the
-file). If no number is left above the highest name, the IDs are fresh.
-
-Each vertex and edge stores what the import measured on it, not the tolerance
-of the whole body. A vertex stores the smallest `f64` at which it coincides,
-exactly, with the point where each of its edges' curves is trimmed for it, and
-an edge stores the next `f64` above the farthest its curve is from the surface
-of a face it bounds, plus the arc its p-curve was moved round a cylinder to
-meet its neighbours. A value of 1e-5 mm, the kernel's tolerance, or less is
-not stored: the vertex or edge has `None`, so a body we wrote comes back as
-tight as it left. A vertex's gaps are on the vertex alone, not on its edges.
-Read them with `Vertex::tolerance` and `Edge::tolerance`.
-
-The `topology` crate this guide is tested from does not depend on `step`, so
-the examples of this section are marked as text here and run as doctests of
-the `step` crate, in its `//!` docs. `crates/step/tests/usage.rs` checks that
-each matches its copy there.
-
-```text
-use step::{IdOrigin, ImportOptions, import_body, read};
-use topology::IdSource;
-
-let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/box.stp");
-let file = read(&std::fs::read(path)?)?;
-let imported = import_body(&file, &ImportOptions::default(), IdSource::new())?;
-assert_eq!(imported.body.faces().len(), 6);
-assert_eq!(imported.ids, IdOrigin::Restored);
-assert_eq!(imported.tolerance.linear(), 1e-4);
-assert!(imported.body.validate(imported.tolerance).is_ok());
-// A file we wrote comes back with nothing stored on its vertices.
-assert!(imported.body.vertices().iter().all(|(_, v)| v.tolerance().is_none()));
-```
-
-A face with its other side left out gives a sheet with a boundary. This keeps
-one of the two faces of the two-sided square, so its four edges are used once
-and each gets a free halfedge:
-
-```text
-use step::{ImportOptions, import_body, read};
-use topology::{BodyKind, IdSource};
-
-let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/two_sided_square.stp");
-// Keep one of the two faces: its four edges are now used once.
-let text = std::fs::read_to_string(path)?.replace("(#54,#66)", "(#54)");
-let file = read(text.as_bytes())?;
-let imported = import_body(&file, &ImportOptions::default(), IdSource::new())?;
-let body = &imported.body;
-assert_eq!(body.kind(), BodyKind::Sheet);
-assert_eq!(body.faces().len(), 1);
-let free = body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none());
-assert_eq!(free.count(), 4);
-assert!(body.validate(imported.tolerance).is_ok());
-```
-
 ## Change reports
 
 An operation returns its body with a `Report<R>`, where `R` is the operation's
@@ -4076,13 +3891,6 @@ writes the result:
 
 ```bash
 cargo run -p topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
-```
-
-`to_step`, in [`crates/step/examples/`](../crates/step/examples), writes the same
-three bodies as STEP files. It needs no feature:
-
-```bash
-cargo run -p step --example to_step -- out
 ```
 
 The JSON output is checked in under

@@ -91,6 +91,8 @@ pub enum Fault {
     LoopTooThin,
     /// The body is a [`BodyKind::Solid`] and this edge has a free side.
     FreeEdgeOnSolid,
+    /// The entity's parents include its own ID.
+    SelfParent,
 }
 
 impl fmt::Display for ValidationError {
@@ -115,6 +117,7 @@ impl fmt::Display for ValidationError {
             Fault::DegenerateLoop => "encloses no area, so has no winding",
             Fault::LoopTooThin => "encloses too little area to judge its winding",
             Fault::FreeEdgeOnSolid => "has a side with no face, but the body is a solid",
+            Fault::SelfParent => "names itself as a parent",
             Fault::CoincidenceNotTransitive => {
                 "is coincident with two vertices that are not coincident"
             }
@@ -207,9 +210,14 @@ impl Body {
     /// the Euler operators keep a body sound in this sense at every step, but
     /// a body part-built with them has no winding to check yet. For a finished
     /// body, use [`validate`](Self::validate).
+    ///
+    /// Reads the parents only to refuse an entity that names itself, with
+    /// [`Fault::SelfParent`]; that is checked after the links are followed and
+    /// before anything else.
     pub fn validate_structure(&self, tolerance: Tolerance) -> Result<(), ValidationError> {
         // In this order because each check relies on those before it.
         self.check_handles()?;
+        self.check_parents()?;
         self.check_owners()?;
         self.check_loops()?;
         self.check_edges()?;
@@ -220,6 +228,26 @@ impl Body {
         self.check_finite()?;
         let effective = self.check_tolerances(tolerance)?;
         self.check_coincidence(&effective)
+    }
+
+    /// The only thing read from the parents: that none is its own entity's ID.
+    fn check_parents(&self) -> Result<(), ValidationError> {
+        let found = self
+            .vertices
+            .self_parented()
+            .map(Entity::Vertex)
+            .or_else(|| self.halfedges.self_parented().map(Entity::HalfEdge))
+            .or_else(|| self.edges.self_parented().map(Entity::Edge))
+            .or_else(|| self.loops.self_parented().map(Entity::Loop))
+            .or_else(|| self.faces.self_parented().map(Entity::Face))
+            .or_else(|| self.shells.self_parented().map(Entity::Shell));
+        match found {
+            Some(entity) => Err(ValidationError {
+                fault: Fault::SelfParent,
+                entity,
+            }),
+            None => Ok(()),
+        }
     }
 
     fn check_handles(&self) -> Result<(), ValidationError> {

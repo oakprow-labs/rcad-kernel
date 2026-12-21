@@ -6,88 +6,74 @@
 <rect x="212.0" y="9" width="12" height="12" rx="2" fill="#e3892b"/><text x="229.0" y="19.5" font-size="12" fill="#e6edf3">partial</text>
 <rect x="303.0" y="9" width="12" height="12" rx="2" fill="#cf3a35"/><text x="320.0" y="19.5" font-size="12" fill="#e6edf3">broken</text>
 <rect x="386.0" y="9" width="12" height="12" rx="2" fill="#565d66"/><text x="403.0" y="19.5" font-size="12" fill="#e6edf3">missing</text>
-<text x="5.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Geometry</text><text x="220.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">78%</text>
-<rect x="3.0" y="48.0" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Lines and planes (evaluate, derivatives, normals, boxes, moves): verified</title></rect>
-<rect x="3.0" y="97.7" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Circles, arcs and cylinders: verified</title></rect>
-<rect x="3.0" y="147.3" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Ellipses (3D and 2D): verified</title></rect>
-<rect x="76.0" y="48.0" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Cone: verified</title></rect>
-<rect x="149.0" y="48.0" width="73.0" height="49.7" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Sphere: partial</title></rect>
-<rect x="76.0" y="97.7" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Torus: verified</title></rect>
-<rect x="76.0" y="147.3" width="73.0" height="49.7" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Closed-form p-curves (plane, cylinder, cone, sphere, torus): unchecked</title></rect>
-<rect x="149.0" y="97.7" width="73.0" height="49.7" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Seam placement shared by all periodic surfaces: partial</title></rect>
-<rect x="149.0" y="147.3" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Nearest point on analytic shapes (Line, Circle, Ellipse, Plane, Cylinder): verified</title></rect>
-<text x="5.0" y="213.0" font-size="11.5" font-weight="600" fill="#e6edf3">B-rep</text><text x="220.0" y="213.0" font-size="11.5" text-anchor="end" fill="#e6edf3">75%</text>
-<rect x="3.0" y="218.0" width="73.0" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Halfedge structure and Euler operators (MEV/MEF etc., genus operators): verified</title></rect>
-<rect x="3.0" y="292.5" width="73.0" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>validate() and validate_structure(), including vertex coincidence: verified</title></rect>
-<rect x="76.0" y="218.0" width="73.0" height="74.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Free halfedges and body kind: partial</title></rect>
-<rect x="149.0" y="218.0" width="73.0" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Remove faces, cap boundary: verified</title></rect>
-<rect x="76.0" y="292.5" width="73.0" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Invert a body: verified</title></rect>
-<rect x="149.0" y="292.5" width="73.0" height="74.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Tolerance per vertex and edge (storage, growth limit, mixed-tolerance checking): partial</title></rect>
-<text x="5.0" y="383.0" font-size="11.5" font-weight="600" fill="#e6edf3">Exact tests, area, volume</text><text x="220.0" y="383.0" font-size="11.5" text-anchor="end" fill="#e6edf3">75%</text>
-<rect x="3.0" y="388.0" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Exact orientation (orient2d, orient3d): verified</title></rect>
-<rect x="3.0" y="462.5" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Exact vertex coincidence (numeric predicate, validate() and Line::between): verified</title></rect>
-<rect x="65.6" y="388.0" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Loop winding check in validate(): straight-sided loops (orient2d at lowest corner) and face sense: verified</title></rect>
-<rect x="65.6" y="462.5" width="62.6" height="74.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Loop winding for arcs, ellipses and splines (signed area with a rounding bound, LoopTooThin): partial</title></rect>
-<rect x="128.1" y="388.0" width="93.9" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Area of faces, shells and bodies (face_area, shell_area, area): verified</title></rect>
-<rect x="128.1" y="437.7" width="93.9" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Volume of shells and bodies (shell_volume, volume), sign for inverted bodies, typed error for open shells and sheets: verified</title></rect>
-<rect x="128.1" y="487.3" width="93.9" height="49.7" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Solid faces outward (each outer shell has positive volume, in validate_geometry) and a function for each shell's signed volume: missing</title></rect>
-<text x="230.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Saving and loading</text><text x="445.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">44%</text>
-<rect x="228.0" y="48.0" width="109.5" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Geometry records for curves and surfaces (every analytic shape but the sphere, and p-curves): save constructor inputs, rebuild through constructors, JSON: unchecked</title></rect>
-<rect x="228.0" y="122.5" width="109.5" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Spline records (NurbsCurve, NurbsCurve2, NurbsSurface): bit-for-bit rebuild and JSON round trip: unchecked</title></rect>
-<rect x="337.5" y="48.0" width="109.5" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Body records: save and load a body by stable ID (box, cylinder, sheets), kind and free halfedges, JSON fixtures: unchecked</title></rect>
-<rect x="337.5" y="122.5" width="109.5" height="74.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Strict load: checking a loaded body in full (winding) when loading: partial</title></rect>
-<text x="230.0" y="213.0" font-size="11.5" font-weight="600" fill="#e6edf3">NURBS</text><text x="445.0" y="213.0" font-size="11.5" text-anchor="end" fill="#e6edf3">94%</text>
-<rect x="228.0" y="218.0" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>NURBS curve construction and evaluation (de Boor, knot vectors, basis): verified</title></rect>
-<rect x="228.0" y="267.7" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Curve derivatives (NurbsCurve, impl Curve) and p-curves (NurbsCurve2): verified</title></rect>
-<rect x="228.0" y="317.3" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Knot insertion, splitting and restriction of curves: verified</title></rect>
-<rect x="301.0" y="218.0" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Knot removal within a bound: verified</title></rect>
-<rect x="374.0" y="218.0" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Joining curves end to start: verified</title></rect>
-<rect x="301.0" y="267.7" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>NURBS surfaces: construction, evaluation, partial derivatives, normal: verified</title></rect>
-<rect x="301.0" y="317.3" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surface knot insertion and constant-u/v curves: verified</title></rect>
-<rect x="374.0" y="267.7" width="73.0" height="49.7" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Surface splitting at a parameter and at creases: unchecked</title></rect>
-<rect x="374.0" y="317.3" width="73.0" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Measuring G2/G1 mismatch across a surface boundary: verified</title></rect>
-<text x="230.0" y="383.0" font-size="11.5" font-weight="600" fill="#e6edf3">Fitting</text><text x="445.0" y="383.0" font-size="11.5" text-anchor="end" fill="#e6edf3">79%</text>
-<rect x="228.0" y="388.0" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Interpolation through points: verified</title></rect>
-<rect x="228.0" y="462.5" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Least-squares curves, solver, rank and Schoenberg-Whitney checks: verified</title></rect>
-<rect x="290.6" y="388.0" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Curve approximation to a tolerance: verified</title></rect>
-<rect x="290.6" y="462.5" width="62.6" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Bound on a fitted curve between its data points: verified</title></rect>
-<rect x="353.1" y="388.0" width="93.9" height="49.7" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Several curves on shared knots, for lofts: unchecked</title></rect>
-<rect x="353.1" y="437.7" width="93.9" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surface least squares and approximation to a tolerance: verified</title></rect>
-<rect x="353.1" y="487.3" width="93.9" height="49.7" rx="2" fill="#cf3a35" stroke="#0d1117" stroke-width="2"><title>Hard-input corpus: uneven spacing, near-duplicates, near-cusps: broken</title></rect>
-<text x="455.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Construction</text><text x="670.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">48%</text>
-<rect x="453.0" y="48.0" width="59.7" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surfaces from curves: extrude (line→plane, circle→cylinder, spline→spline): verified</title></rect>
-<rect x="453.0" y="97.7" width="59.7" height="49.7" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Surfaces of revolution (line → cylinder/plane/cone, circle → torus/sphere spline, spline profile): partial</title></rect>
-<rect x="453.0" y="147.3" width="59.7" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Planar profiles (plane finding, creases, holes, orientation, area): verified</title></rect>
-<rect x="512.7" y="48.0" width="59.7" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Lofts: compatible sections, ruled surfaces, lining up and splitting sections, lofted surfaces, sharp sections and point ends, end tangent/curvature: verified</title></rect>
-<rect x="512.7" y="97.7" width="59.7" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Path frames and swept surfaces to a tolerance: verified</title></rect>
-<rect x="512.7" y="147.3" width="59.7" height="49.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle): verified</title></rect>
-<rect x="572.5" y="48.0" width="49.8" height="59.6" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Collapsed-side marker (apex and pole sides) and its use in checks and records: missing</title></rect>
-<rect x="622.2" y="48.0" width="49.8" height="59.6" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Extruded bodies, with holes: missing</title></rect>
-<rect x="572.5" y="107.6" width="66.4" height="44.7" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Revolved bodies and rings: missing</title></rect>
-<rect x="572.5" y="152.3" width="66.4" height="44.7" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Lofted and ruled bodies: missing</title></rect>
-<rect x="638.8" y="107.6" width="33.2" height="89.4" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Swept bodies: missing</title></rect>
-<text x="680.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">STEP read</text><text x="895.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">63%</text>
-<rect x="678.0" y="48.0" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Part 21 reading (header, data section, values, comments, positions, limits): unchecked</title></rect>
-<rect x="678.0" y="122.5" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Import of analytic bodies (planes, cylinders, lines, circles; solids with a hole; seams; tolerances): unchecked</title></rect>
-<rect x="751.0" y="48.0" width="73.0" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Open shells (sheets) with boundary edges: verified</title></rect>
-<rect x="824.0" y="48.0" width="73.0" height="74.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Units (length SI prefixes, converted units such as the inch, plane angle): verified</title></rect>
-<rect x="751.0" y="122.5" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Several pieces in one file (several solids or sheets read as one body with several shells): unchecked</title></rect>
-<rect x="824.0" y="122.5" width="73.0" height="74.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Spline edge curves in import (B-spline and rational B-spline, on planes): partial</title></rect>
-<text x="455.0" y="213.0" font-size="11.5" font-weight="600" fill="#e6edf3">STEP write</text><text x="670.0" y="213.0" font-size="11.5" text-anchor="end" fill="#e6edf3">42%</text>
-<rect x="453.0" y="218.0" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Export of analytic bodies (planes, cylinders, lines, circles; solids and sheets): unchecked</title></rect>
-<rect x="453.0" y="292.5" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Open shells by kind and free edges (OPEN_SHELL under SHELL_BASED_SURFACE_MODEL, closed shells, solids with free edges): unchecked</title></rect>
-<rect x="526.0" y="218.0" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Spline export (B_SPLINE_CURVE/SURFACE_WITH_KNOTS, rational forms, PR #259): unchecked</title></rect>
-<rect x="599.0" y="218.0" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Units on export (length unit and uncertainty in the file context): unchecked</title></rect>
-<rect x="526.0" y="292.5" width="73.0" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Several pieces (several MANIFOLD_SOLID_BREPs or surface models, bodies with several shells): unchecked</title></rect>
-<rect x="599.0" y="292.5" width="73.0" height="74.5" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Torus export (refused by name for now): missing</title></rect>
-<text x="455.0" y="383.0" font-size="11.5" font-weight="600" fill="#e6edf3">Booleans</text><text x="670.0" y="383.0" font-size="11.5" text-anchor="end" fill="#e6edf3">35%</text>
-<rect x="453.0" y="388.0" width="87.6" height="74.5" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Boolean contract types: Operation, BooleanOptions, BooleanError, BooleanResult (kernel): unchecked</title></rect>
-<rect x="453.0" y="462.5" width="87.6" height="74.5" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Union, intersection and subtraction of two solids: missing</title></rect>
-<rect x="540.6" y="388.0" width="65.7" height="99.3" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges: unchecked</title></rect>
-<rect x="606.3" y="388.0" width="65.7" height="99.3" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>intersect crate: surface-surface intersection result types and result checker: partial</title></rect>
-<rect x="540.6" y="487.3" width="131.4" height="49.7" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Change report (kernel crate): record of what an operation did, checker, and join of two steps: unchecked</title></rect>
-<text x="680.0" y="213.0" font-size="11.5" font-weight="600" fill="#e6edf3">Feature tree</text><text x="895.0" y="213.0" font-size="11.5" text-anchor="end" fill="#e6edf3">0%</text>
-<rect x="678.0" y="218.0" width="219.0" height="149.0" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Feature tree and history: missing</title></rect>
-<text x="680.0" y="383.0" font-size="11.5" font-weight="600" fill="#e6edf3">Tessellation</text><text x="895.0" y="383.0" font-size="11.5" text-anchor="end" fill="#e6edf3">0%</text>
-<rect x="678.0" y="388.0" width="219.0" height="149.0" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Meshes from bodies: missing</title></rect>
+<text x="5.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Geometry</text><text x="175.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">78%</text>
+<rect x="3.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Lines and planes (evaluate, derivatives, normals, boxes, moves): verified</title></rect>
+<rect x="61.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Circles, arcs and cylinders: verified</title></rect>
+<rect x="119.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Ellipses (3D and 2D): verified</title></rect>
+<rect x="3.0" y="126.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Cone: verified</title></rect>
+<rect x="3.0" y="204.0" width="58.0" height="78.0" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Sphere: partial</title></rect>
+<rect x="61.0" y="126.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Torus: verified</title></rect>
+<rect x="119.0" y="126.0" width="58.0" height="78.0" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Closed-form p-curves (plane, cylinder, cone, sphere, torus): unchecked</title></rect>
+<rect x="61.0" y="204.0" width="58.0" height="78.0" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Seam placement shared by all periodic surfaces: partial</title></rect>
+<rect x="119.0" y="204.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Nearest point on analytic shapes (Line, Circle, Ellipse, Plane, Cylinder): verified</title></rect>
+<text x="5.0" y="298.0" font-size="11.5" font-weight="600" fill="#e6edf3">B-rep</text><text x="175.0" y="298.0" font-size="11.5" text-anchor="end" fill="#e6edf3">75%</text>
+<rect x="3.0" y="303.0" width="87.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Halfedge structure and Euler operators (MEV/MEF etc., genus operators): verified</title></rect>
+<rect x="90.0" y="303.0" width="87.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>validate() and validate_structure(), including vertex coincidence: verified</title></rect>
+<rect x="3.0" y="381.0" width="87.0" height="78.0" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Free halfedges and body kind: partial</title></rect>
+<rect x="3.0" y="459.0" width="87.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Remove faces, cap boundary: verified</title></rect>
+<rect x="90.0" y="381.0" width="87.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Invert a body: verified</title></rect>
+<rect x="90.0" y="459.0" width="87.0" height="78.0" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Tolerance per vertex and edge (storage, growth limit, mixed-tolerance checking): partial</title></rect>
+<text x="185.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Exact tests, area, volume</text><text x="355.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">75%</text>
+<rect x="183.0" y="48.0" width="87.0" height="66.9" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Exact orientation (orient2d, orient3d): verified</title></rect>
+<rect x="270.0" y="48.0" width="87.0" height="66.9" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Exact vertex coincidence (numeric predicate, validate() and Line::between): verified</title></rect>
+<rect x="183.0" y="114.9" width="69.6" height="83.6" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Loop winding check in validate(): straight-sided loops (orient2d at lowest corner) and face sense: verified</title></rect>
+<rect x="183.0" y="198.4" width="69.6" height="83.6" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Loop winding for arcs, ellipses and splines (signed area with a rounding bound, LoopTooThin): partial</title></rect>
+<rect x="252.6" y="114.9" width="104.4" height="55.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Area of faces, shells and bodies (face_area, shell_area, area): verified</title></rect>
+<rect x="252.6" y="170.6" width="104.4" height="55.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Volume of shells and bodies (shell_volume, volume), sign for inverted bodies, typed error for open shells and sheets: verified</title></rect>
+<rect x="252.6" y="226.3" width="104.4" height="55.7" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Solid faces outward (each outer shell has positive volume, in validate_geometry) and a function for each shell's signed volume: missing</title></rect>
+<text x="185.0" y="298.0" font-size="11.5" font-weight="600" fill="#e6edf3">Saving and loading</text><text x="355.0" y="298.0" font-size="11.5" text-anchor="end" fill="#e6edf3">44%</text>
+<rect x="183.0" y="303.0" width="87.0" height="117.0" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Geometry records for curves and surfaces (every analytic shape but the sphere, and p-curves): save constructor inputs, rebuild through constructors, JSON: unchecked</title></rect>
+<rect x="270.0" y="303.0" width="87.0" height="117.0" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Spline records (NurbsCurve, NurbsCurve2, NurbsSurface): bit-for-bit rebuild and JSON round trip: unchecked</title></rect>
+<rect x="183.0" y="420.0" width="87.0" height="117.0" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Body records: save and load a body by stable ID (box, cylinder, sheets), kind and free halfedges, JSON fixtures: unchecked</title></rect>
+<rect x="270.0" y="420.0" width="87.0" height="117.0" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Strict load: checking a loaded body in full (winding) when loading: partial</title></rect>
+<text x="365.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">NURBS</text><text x="535.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">94%</text>
+<rect x="363.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>NURBS curve construction and evaluation (de Boor, knot vectors, basis): verified</title></rect>
+<rect x="421.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Curve derivatives (NurbsCurve, impl Curve) and p-curves (NurbsCurve2): verified</title></rect>
+<rect x="479.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Knot insertion, splitting and restriction of curves: verified</title></rect>
+<rect x="363.0" y="126.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Knot removal within a bound: verified</title></rect>
+<rect x="363.0" y="204.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Joining curves end to start: verified</title></rect>
+<rect x="421.0" y="126.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>NURBS surfaces: construction, evaluation, partial derivatives, normal: verified</title></rect>
+<rect x="479.0" y="126.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surface knot insertion and constant-u/v curves: verified</title></rect>
+<rect x="421.0" y="204.0" width="58.0" height="78.0" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Surface splitting at a parameter and at creases: unchecked</title></rect>
+<rect x="479.0" y="204.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Measuring G2/G1 mismatch across a surface boundary: verified</title></rect>
+<text x="365.0" y="298.0" font-size="11.5" font-weight="600" fill="#e6edf3">Fitting</text><text x="535.0" y="298.0" font-size="11.5" text-anchor="end" fill="#e6edf3">79%</text>
+<rect x="363.0" y="303.0" width="87.0" height="66.9" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Interpolation through points: verified</title></rect>
+<rect x="450.0" y="303.0" width="87.0" height="66.9" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Least-squares curves, solver, rank and Schoenberg-Whitney checks: verified</title></rect>
+<rect x="363.0" y="369.9" width="69.6" height="83.6" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Curve approximation to a tolerance: verified</title></rect>
+<rect x="363.0" y="453.4" width="69.6" height="83.6" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Bound on a fitted curve between its data points: verified</title></rect>
+<rect x="432.6" y="369.9" width="104.4" height="55.7" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Several curves on shared knots, for lofts: unchecked</title></rect>
+<rect x="432.6" y="425.6" width="104.4" height="55.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surface least squares and approximation to a tolerance: verified</title></rect>
+<rect x="432.6" y="481.3" width="104.4" height="55.7" rx="2" fill="#cf3a35" stroke="#0d1117" stroke-width="2"><title>Hard-input corpus: uneven spacing, near-duplicates, near-cusps: broken</title></rect>
+<text x="545.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Construction</text><text x="715.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">48%</text>
+<rect x="543.0" y="48.0" width="58.0" height="63.8" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surfaces from curves: extrude (line→plane, circle→cylinder, spline→spline): verified</title></rect>
+<rect x="601.0" y="48.0" width="58.0" height="63.8" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Surfaces of revolution (line → cylinder/plane/cone, circle → torus/sphere spline, spline profile): partial</title></rect>
+<rect x="659.0" y="48.0" width="58.0" height="63.8" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Planar profiles (plane finding, creases, holes, orientation, area): verified</title></rect>
+<rect x="543.0" y="111.8" width="65.2" height="56.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Lofts: compatible sections, ruled surfaces, lining up and splitting sections, lofted surfaces, sharp sections and point ends, end tangent/curvature: verified</title></rect>
+<rect x="543.0" y="168.5" width="65.2" height="56.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Path frames and swept surfaces to a tolerance: verified</title></rect>
+<rect x="543.0" y="225.3" width="65.2" height="56.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle): verified</title></rect>
+<rect x="608.2" y="111.8" width="54.4" height="68.1" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Collapsed-side marker (apex and pole sides) and its use in checks and records: missing</title></rect>
+<rect x="662.6" y="111.8" width="54.4" height="68.1" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Extruded bodies, with holes: missing</title></rect>
+<rect x="608.2" y="179.9" width="72.5" height="51.1" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Revolved bodies and rings: missing</title></rect>
+<rect x="608.2" y="230.9" width="72.5" height="51.1" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Lofted and ruled bodies: missing</title></rect>
+<rect x="680.8" y="179.9" width="36.2" height="102.1" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Swept bodies: missing</title></rect>
+<text x="725.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Booleans</text><text x="895.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">35%</text>
+<rect x="723.0" y="48.0" width="87.0" height="93.6" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Boolean contract types: Operation, BooleanOptions, BooleanError, BooleanResult (kernel): unchecked</title></rect>
+<rect x="810.0" y="48.0" width="87.0" height="93.6" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Union, intersection and subtraction of two solids: missing</title></rect>
+<rect x="723.0" y="141.6" width="116.0" height="70.2" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges: unchecked</title></rect>
+<rect x="723.0" y="211.8" width="116.0" height="70.2" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>intersect crate: surface-surface intersection result types and result checker: partial</title></rect>
+<rect x="839.0" y="141.6" width="58.0" height="140.4" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Change report (kernel crate): record of what an operation did, checker, and join of two steps: unchecked</title></rect>
+<text x="545.0" y="298.0" font-size="11.5" font-weight="600" fill="#e6edf3">Feature tree</text><text x="715.0" y="298.0" font-size="11.5" text-anchor="end" fill="#e6edf3">0%</text>
+<rect x="543.0" y="303.0" width="174.0" height="234.0" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Feature tree and history: missing</title></rect>
+<text x="725.0" y="298.0" font-size="11.5" font-weight="600" fill="#e6edf3">Tessellation</text><text x="895.0" y="298.0" font-size="11.5" text-anchor="end" fill="#e6edf3">0%</text>
+<rect x="723.0" y="303.0" width="174.0" height="234.0" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Meshes from bodies: missing</title></rect>
 </svg>

@@ -9,7 +9,7 @@
 > questions are treated as settled (section 2). Anything they don't settle is in
 > section 11.
 
-Written against `gpullela/dev` at `c8c4d0b`. Phases 1 and 2 and STEP tasks 34-37
+Written against `gpullela/dev` at `c8c4d0b`. Phases 1 and 2
 are done. In phase 3, tasks 21-25 and 30 are done; 23 is decided, and 23a (the
 move to `records`), 26-29 and 31-33 are open.
 
@@ -28,12 +28,9 @@ to other kernels, open ones first. So a refusal is a stage. Every typed error
 for a case we don't handle names the task that lifts it (section 4), or is
 listed as a deliberate non-goal.
 
-**Every result reaches AP242.** A stage is not complete until its results
-round-trip through AP242 (section 8).
-
 **First version** (stages 0-3): solids of planes and cylinders, at any angle,
 including shared, coincident and tangent faces. **Later** (stages 4-7): voids,
-sheets, several tools, the other analytic surfaces, NURBS, real models.
+sheets, several tools, the other analytic surfaces, NURBS.
 
 **Non-goals**, with reasons:
 - **Non-manifold results**, such as two boxes joined along one edge. The
@@ -58,7 +55,7 @@ sheets, several tools, the other analytic surfaces, NURBS, real models.
 | C7, A2 | Hand-built cases and our own generators. A geometric validity check on every result | `proptest`. Comparing with other kernels |
 | C8 | The 100x guard band is a precondition, tested at its boundary. Q3 asks what it measures | Trying anyway |
 | C10 | Whole faces and edges keep their IDs. Pieces get new IDs and record their parent | One piece keeping the parent's ID |
-| C11 | Fitting a p-curve at its edge's parameter is one shared task (S7), used by STEP and here | Two implementations |
+| C11 | Fitting a p-curve at its edge's parameter is one shared task (S7) | Two implementations |
 | C12 | Operands are always validated; a bad one is `InvalidOperand` | Trusting the caller, over FFI |
 | C13 | Tolerance is stored on vertices and edges. Two vertices are compared at the larger of their tolerances. Growth is limited by a named constant, about 10x, provisional | A limit at the guard band, which leaves no margin |
 
@@ -234,24 +231,19 @@ Labels are those of [tracks.md](tracks.md) (B, T, G, S, V, X, R), of
 | Free halfedges, with their rules in checks and records | B1, B2 | P5-1, 5, 6 |
 | An operator that removes a face and leaves its halfedges free; the Euler-Poincaré formula for open shells | B3, B2 | P5-1 |
 | Body kind (solid or sheet) | B4 | P5-19, 49 |
-| Open shells in STEP, read and written | B5, B6 | P5-49, 50 |
 | Tolerance on vertices and edges, in `validate()` and in records | T1 | P5-6, 12 |
 | Its transitivity rule, checking with mixed tolerances | T2 | P5-19, 22 |
-| STEP carries the tolerance | T3 | P5-31 |
 | `Ellipse`, `Ellipse2` | G3 | P5-3, 4, 12 |
 | A rigid transform of a body | G2 | P5-10 |
-| Closed-form p-curves, moved out of `step` | G4 | P5-12 |
-| Cone, sphere, torus; their STEP forms | G5 to G7; G9 to G11 | P5-56; P5-59 |
+| Closed-form p-curves | G4 | P5-12 |
+| Cone, sphere, torus | G5 to G7 | P5-56 |
 | Invert a body | S1 | P5-29 |
 | Test builders for box, cylinder and sheet | S2 | P5-1, 6, 9, 10 |
 | The geometric validity check | S3 | P5-19, 30 |
 | A p-curve fitted at its edge's parameter (C11), for a curve and surface given as traits, returning a bound on the 3D error | S7 | P5-12 |
 | Winding of every loop (replaces the former P5-8) | S8 | P5-18, 30 |
 | A solid is the right way out, shell by shell | S9 | P5-30 |
-| Splines in STEP, written and read | S4 to S6 | P5-68 |
-| Which shell is outer; several pieces and voids in STEP | V1; V2, V3 | P5-47; P5-31, 48 |
-| Import repair | R1 to R4 | P5-71 |
-| A corpus of real files, and AP203 and AP214 import | X11, X4 | P5-71 |
+| Which shell is outer | V1 | P5-47 |
 | Restricting NURBS curves (26), NURBS surfaces and their records (27, 28), fitting to a tolerance (31, 32) | Phase 3 | P5-3, 12, 15 |
 | The `kernel` crate | S0 | P5-2 |
 | Exact conics to NURBS | P4-1 | P5-60 |
@@ -378,11 +370,10 @@ Labels are those of [tracks.md](tracks.md) (B, T, G, S, V, X, R), of
   _Depends on: P5-2, P5-4._
 - [ ] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
   one exists: a line or circle on a plane or cylinder, an ellipse on its plane.
-  The closed forms are G4's: it moves them out of `step`'s `import/pcurves.rs`
-  into `geometry`, and this task uses them. Otherwise the shared fit, S7, at the
+  The closed forms are G4's, and this task uses them. Otherwise the shared fit, S7, at the
   curve's parameter, with its error. Rejected: a second copy of the closed forms
   (G4's decision). Also rejected: an exact cosine p-curve type. C1 chose
-  fitting, and a type for one pair of surfaces costs a record and a STEP rule.
+  fitting, and a type for one pair of surfaces costs a record.
   **Oracle:** `v0 + A cos t` for the ellipse. Boundary: an error at, under and
   over the tolerance asked for.
   _Depends on: P5-11, T1, S7, G3, G4._
@@ -528,22 +519,16 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** bodies damaged by hand, one per rule; the one box pair in 2197 with a
   cavity.
   _Depends on: P5-27, P5-29, S3 (validity check), S8, S9._
-- [ ] **P5-31. The AP242 round trip, as a test helper.** Section 8's check, used by
-  every end-to-end task from here on.
-  **Oracle:** P5-9 on both sides, and counts.
-  _Depends on: P5-9, STEP 37, T3, V2 (for results in several pieces)._
 - [ ] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
   or vertices touch, with all three operations; then rotated boxes.
-  **Oracle:** cells; identities of volume, area and χ; membership. Round trip.
-  _Depends on: P5-10, P5-20, P5-30, P5-31._
+  **Oracle:** cells; identities of volume, area and χ; membership.
+  _Depends on: P5-10, P5-20, P5-30._
 - [ ] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
   an angle. The first fitted p-curves in a body.
-  **Oracle:** closed-form volumes; genus. Round trip for square cuts at once; for
-  angled cuts when STEP writes ellipses.
+  **Oracle:** closed-form volumes; genus.
   _Depends on: P5-32._
 - [ ] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
-  **Oracle:** lens; the one-variable integral; identities. Round trip when STEP
-  writes splines.
+  **Oracle:** lens; the one-variable integral; identities.
   _Depends on: P5-33._
 - [ ] **P5-35. Random pairs, and chains.** Seeded placements; chains of ten booleans,
   in which tolerances stay under the limit or the call fails cleanly;
@@ -609,10 +594,10 @@ Labels P5-44 to 46 are left free, for splits found on the way.
   **Oracle:** hand-built nested boxes, right and wrong. _Depends on: V1, P5-27._
 - [ ] **P5-48. Booleans with cavities.** Lifts `VoidOperand` and `VoidResult`. A shell with
   no arcs is placed by one point. **Oracle:** cells, with two and three nested boxes.
-  Round trip when STEP carries voids. _Depends on: P5-40, P5-47, V3._
+  _Depends on: P5-40, P5-47._
 - [ ] **P5-49. Trim a sheet by a solid.** The part of a sheet inside, or outside, a solid.
   Lifts part of `SheetOperand`. **Oracle:** areas in closed form.
-  _Depends on: P5-40, B1 to B6 (sheets: free halfedges, body kind, STEP)._
+  _Depends on: P5-40, B1 to B4 (sheets: free halfedges, body kind)._
 - [ ] **P5-50. Split a solid by a sheet.** The pieces, as separate bodies. A sheet that
   doesn't cut all the way through is an error. Sheet with sheet stays refused: their
   union is generally non-manifold. **Oracle:** volumes add up. _Depends on: P5-49._
@@ -647,8 +632,8 @@ Labels P5-44 to 46 are left free, for splits found on the way.
   4 marks it. **Oracle:** cone and sphere cut through the apex and pole.
   _Depends on: P5-56, P4-18, P4-19 (collapsed side)._
 - [ ] **P5-59. End to end, with tangent and coincident cases.** One PR per surface.
-  **Oracle:** caps, frusta, lenses and the napkin ring in closed form; identities. Round
-  trip when STEP carries the surface. _Depends on: P5-57, P5-58, P5-42, G9 to G11._
+  **Oracle:** caps, frusta, lenses and the napkin ring in closed form; identities.
+  _Depends on: P5-57, P5-58, P5-42._
 
 ### Stage 6: NURBS faces (later)
 
@@ -675,8 +660,8 @@ Labels P5-44 to 46 are left free, for splits found on the way.
 - [ ] **P5-67. Fit the traced curve.** The curve, then its p-curves; their error becomes the
   edge's tolerance. **Oracle:** the checker. _Depends on: P5-66, P5-12._
 - [ ] **P5-68. Booleans with NURBS faces.** Box with loft; plane with free-form patch; sweeps.
-  One PR per family. **Oracle:** the analytic twin; identities. Round trip through STEP's
-  splines. _Depends on: P5-67, P5-42, P4-28, P4-30 (lofted and swept bodies), S4 to S6._
+  One PR per family. **Oracle:** the analytic twin; identities.
+  _Depends on: P5-67, P5-42, P4-28, P4-30 (lofted and swept bodies)._
 - [ ] **P5-69. NURBS faces that touch.** Isolated touching points, curves of contact, branches
   that cross. What can't be decided within tolerance stays an error, with a measured list.
   **Oracle:** analytic twins of P5-41 and P5-42. _Depends on: P5-68._
@@ -684,17 +669,8 @@ Labels P5-44 to 46 are left free, for splits found on the way.
   knots; then surfaces equal only within tolerance. **Oracle:** one surface with knots inserted
   or its degree raised. _Depends on: P5-68, P5-36._
 
-### Stage 7: real models, and closing (later)
+### Stage 7: closing (later)
 
-- [ ] **P5-71. Real STEP models.** Pairs of real parts, and parts cut by boxes and planes. The
-  licence is checked and recorded before a file enters the repository. First candidate: the
-  [NIST models](https://www.nist.gov/el/systems-integration-division-73400/mbe-pmi-validation-and-conformance-testing/download-free-cad),
-  in AP203 and AP242. NIST says that they can be used without restriction and asks to be
-  acknowledged. Start with the parts whose surfaces we support; record each refusal.
-  Re-judge the 10x growth limit (C13) here.
-  **Oracle:** identities; cutting a part in two and adding the volumes; the validity check.
-  _Depends on: P5-59, or P5-68 for spline parts; X11 (the corpus) and X4 (AP203 and
-  AP214 import), which cover their surfaces and schema; R1 to R4 (import repair)._
 - [ ] **P5-72. Audit of comparisons.** As task 19 did: every comparison in `intersect` and
   `kernel`, exact or tolerant, with its reason. Run it for the first version too, after P5-42.
   _Depends on: P5-42; again after P5-70._
@@ -720,57 +696,14 @@ limit of three open PRs still applies. No bundles: these tasks are dense.
 | 9 | P5-47, 49, 51, 52, 53, 54, 73; then 48, 50, 55 | |
 | 10 | P5-56; P5-60, then 61 and 62, 63, 64, 65, 66, 67 | G5-G7 (surfaces), phase 4 |
 | 11 | P5-57, 58, then 59; P5-68, then 69 and 70 | |
-| 12 | P5-71, 72 | X11, R1-R4 (import repair) |
+| 12 | P5-72 | |
 
 Wave 6 is the long one: it is serial because each step edits the body the last
 one left. P5-20 runs against the pipeline piece by piece as it appears.
 
-## 8. Results through AP242
+## 8. File formats
 
-tracks.md owns the STEP work. Here, the round trip is a check on every result in
-the corpus: export; read; import; `validate()` and the geometric check; then
-compare the number of each entity, the stable IDs, the volume and the area, and
-sampled points of each edge and face. It doesn't compare bits, because p-curves
-aren't in the file.
-
-| Stage | Results contain | Round trip can start when STEP carries |
-|---|---|---|
-| 2, boxes | Planes and lines | Now |
-| 2, square cuts | Circles and cylinders | Now |
-| 2, angled cuts | Ellipses; fitted p-curves, refitted on import | Ellipses (G9); the p-curve fit (S7) |
-| 2, two cylinders | Spline edges on cylinders | Spline curves (S4, S5) |
-| 2, split bodies | Several shells in one body | Several solids in one representation (V2) |
-| 4 | Cavities; trimmed sheets | Voids (V3); open shells by body kind (B5, B6) |
-| 5, 6 | Spheres, cones, tori; spline faces | Those surfaces (G9 to G11; S4 to S6) |
-
-Until a row's STEP task lands, the test asserts the typed export error. The
-stage isn't complete until its rows pass.
-
-**What a file doesn't carry.** Each item needs a decision by the STEP track, or
-stays a listed loss:
-
-- **P-curves.** Export leaves them out by design. A fitted one is fitted again
-  on import, so it differs within tolerance, and the error with it.
-- **Each edge's and vertex's tolerance.** The file holds one uncertainty, the
-  largest. Import then gives its own tolerance to everything. Recommended:
-  import measures each gap and stores that. The round trip must also import at
-  more than the file's uncertainty. The default import tolerance, 1e-4 mm, is
-  exactly ten times the default kernel tolerance, and gaps are accepted only
-  strictly under it. So an edge at C13's 10x limit would be refused by default.
-- **Parent records and the rest of the history.** Stable IDs travel in entity
-  names, so new pieces are recognised, but not whose pieces they are. The
-  kernel's own JSON keeps the parents. Recommended: leave them out of STEP, and
-  have the feature tree keep history. A property of our own would mean nothing
-  to other readers.
-- **That an edge is an intersection** (Q8). ISO 10303-42 has an
-  `intersection_curve`, a kind of
-  [`surface_curve`](https://steptools.com/docs/cislib/html/t_surface_curve.html).
-  So this one could be carried. Its exact rules: (source to confirm).
-- **An empty result.** There is no shell to write, so export stays an error.
-- **Surface domains.** The file has none; import derives them from the face.
-
-AP214 and AP203 use the same geometry. If the caller chooses one, what it can't
-carry is the STEP track's list.
+STEP support has been removed and is not on the current roadmap.
 
 ## 9. Recheck when phase 4 is done
 
@@ -812,8 +745,7 @@ Already in design.md: Mäntylä for the operators, Shewchuk for the predicates.
    known. For NURBS (P5-64) this is the largest unknown of the phase.
 2. **Geometry and topology disagree within tolerance.** A result can pass every
    check and still fail the next boolean. P5-35's chains look for this.
-3. **Vertices that chain.** How often real models hit `AmbiguousVertices` is unknown
-   until P5-71.
+3. **Vertices that chain.** How often real models hit `AmbiguousVertices` is unknown.
 4. **Coincident faces are normal in CAD.** So the first version isn't useful before
    stage 3, and stage 2 alone shouldn't be presented as one.
 5. **The final check doesn't see everything.** It doesn't find two faces of a result
@@ -835,7 +767,7 @@ from the tolerance of the model worked on, which for an import is the import's.
   when an operand was imported. The limit and the guard band are then 10x and 100x that.
 - Rejected: taking the largest tolerance found in the operands. In a chain, each result could
   then raise the limit of the next.
-- P5-19, 22 and 71 depend on it, and so does the STEP round trip (section 8).
+- P5-19 and 22 depend on it.
 
 **Q3. What C8's precondition measures.** Recommended there: two checks, two errors.
 - **Size:** the extent of both operands together is at most 1e11 tolerances. Otherwise
@@ -865,7 +797,7 @@ the edge lies between faces on both of them, and its stored curve picks the bran
 starts the refinement.
 - **One addition: a mark on the edge,** saying "this edge is where its two faces' surfaces
   meet". The parents are history, and may no longer exist. The mark is about the body as it
-  is, and tells a later refinement, or a reader of a STEP `intersection_curve`, that the
+  is, and tells a later refinement that the
   curve wasn't designed separately.
 - **Cost of the mark:** one field on `Edge` and in its record, absent in old files. Every
   operation that changes the edge's curve, or the surface of either face, must keep or clear
@@ -881,7 +813,7 @@ starts the refinement.
 
 **Q9. Separate pieces and non-manifold results.** Recommended there: several shells of one
 body, and an error. This draft needs both answers for P5-29: cutting a slab in two is an
-ordinary operation. The STEP track then needs a task for several solids in one file (V2). Until
+ordinary operation. Until
 V1 and P5-47, every shell of a result is a separate piece, since cavities are refused.
 
 **Q10. What validity must cover first.** Recommended there: the winding of mixed and spline
@@ -920,6 +852,6 @@ merge is a separate operation (P5-53). OpenCascade also makes it an option.
   design.md keeps it for intersection curves.
 - "Not implemented until phase 3+". Phase 5 needs the tracks and phase 3 for its first version,
   and phase 4 for NURBS faces.
-- The testing strategy gains oracles that share no code, and the AP242 round trip.
+- The testing strategy gains oracles that share no code.
 - Tolerance is "exposed later as a parameter". It is there from P5-2, and P5-43 gives it its
   full meaning.

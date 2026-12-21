@@ -1,4 +1,4 @@
-> Note (2026-12-12): phase 1 and phase 2 are done, phase 3 has tasks 21 to 26, 23a and 30 done, and the STEP track is done. The phase 4 tasks and the shared tracks are in plan.md since PR #105 and PR #107; where they differ from this file, plan.md holds. Task 20 chose a per-face `same_sense` flag (`Face::same_sense`, `Body::set_face_sense`). See docs/STATUS.md.
+> Note (2026-12-12): phase 1 and phase 2 are done, phase 3 has tasks 21 to 26, 23a and 30 done. The phase 4 tasks and the shared tracks are in plan.md since PR #105 and PR #107; where they differ from this file, plan.md holds. Task 20 chose a per-face `same_sense` flag (`Face::same_sense`, `Body::set_face_sense`). See docs/STATUS.md.
 >
 > **Draft, not approved.** Revised after the phase 4 and 5 drafts were reconciled with [tracks.md](tracks.md). Labels are the drafts' provisional ones, not plan numbers.
 
@@ -18,15 +18,13 @@ recommendation: TR-8 in tracks.md asks the owner to approve it.
   inverts a body with S1 (tracks.md): every face's sense is flipped and every
   loop reversed, in one step. P5-29 depends on S1. One face is not reversed on
   its own. Phase 4 has no surface reversal task.
-- **Sphere, cone, torus.** The geometry track has them: G5, G6, G7, with their
-  STEP forms in G9 to G11. P4-27 uses G5 to G7 and P5-56 to P5-59 use them.
+- **Sphere, cone, torus.** The geometry track has them: G5, G6, G7. P4-27 uses G5 to G7 and P5-56 to P5-59 use them.
 - **Exact conics to NURBS.** P4-1 converts `Line` and `Circle`, and `Ellipse`
   once G3 adds it. P5-60 uses P4-1 for its tests.
 - **Per-entity tolerance.** T1 to T3 (tracks.md) come before any body. P4-21
   depends on T1 and T2, so phase 4's bodies are built with it. P5-12 depends on
   T1, and P5-19 on T1 and T2.
-- **Body transform.** G2 (tracks.md). P5-10 uses it, and so do tests and the
-  STEP track.
+- **Body transform.** G2 (tracks.md). P5-10 uses it, and so do tests.
 - **Face sense.** Task 20 is done: a per-face `same_sense` flag. The old claim
   here, that reversing a face is only a flag flip, was wrong. Flipping the flag
   alone makes `validate()` report `WrongLoopWinding`, because the loops still
@@ -41,13 +39,11 @@ recommendation: TR-8 in tracks.md asks the owner to approve it.
   | Split an edge | P5-5 |
   | Sew two free edges | P5-7 if P5-1 chooses sewing; otherwise R2 writes it |
   | Fitting a p-curve at its edge's parameter | S7 |
-  | Closed-form p-curves, moved out of `step` | G4. P5-12 uses them |
+  | Closed-form p-curves | G4. P5-12 uses them |
   | Winding of every loop | S8. P5-8 is dropped |
   | A solid is the right way out | S9. P5-30 uses it |
   | Which shell is a cavity | V1 stores it. P5-47 keeps only containment |
   | Finding creases | P4-5. R5 uses it |
-  | Markers in STEP | G11 or P4-31, whichever comes first writes the rule |
-  | The AP242 round-trip helper | P5-31 or P4-32, whichever comes first writes it, and the other uses it |
   | Volume and area, for callers | M1. P5-9 stays in test support, as an oracle must not use the code it judges |
 
 ## Still open

@@ -25,9 +25,9 @@ Explicitly out of scope, so work doesn't drift into them:
   drafting or filleting a chosen face or edge works on any valid body, imported
   or not
 - Any UI, app shell, or rendering beyond producing tessellation output
-- File formats other than STEP AP242, the feature tree's own document, STL and
-  3MF for meshes (written only), and the debug JSON, all below. No IGES, AP203
-  or AP214, and no mesh formats on import
+- File formats other than the feature tree's own document, STL and
+  3MF for meshes (written only), and the debug JSON, all below. No mesh
+  formats on import
 
 Free-form surfacing (NURBS, lofts, G2 continuity) *is* in scope — later
 phase, not out of scope. See NURBS and free-form surfaces below.
@@ -51,7 +51,7 @@ phase, not out of scope. See NURBS and free-form surfaces below.
   the first task that needs it. Per-entity tolerance; free
   halfedges and a body kind; the remaining analytic surfaces, with the ellipse
   and rigid moves; and shared groundwork: inverting a body, the geometric
-  validity check, test bodies, and STEP for NURBS bodies.
+  validity check, test bodies.
 - **Phase 4 — construction operations.** Surfaces and bodies built from
   curves: ruled, extruded, revolved, lofted and swept. Needs phase 3 and the
   tracks.
@@ -78,8 +78,8 @@ are reviewed as separate efforts, rather than one task trying to be both.
 Fixed early because they're expensive to change and cheap to state.
 
 - **Units.** Model space is millimetres. `1.0` means 1 mm. Millimetres
-  rather than Parasolid's native metres because STEP files and mechanical
-  CAD are mm-native; the unit choice matters far less than the
+  rather than Parasolid's native metres because mechanical
+  CAD is mm-native; the unit choice matters far less than the
   tolerance-to-size ratio below.
 - **Orientation.** Face normals point *outward* from solid material. A
   face's outward normal is its surface's normal, reversed when the face's
@@ -138,7 +138,7 @@ caller gives both. There is no default yet, since one is easy to add and hard to
 change.
 
 **Import tolerance** is looser still — incoming files are dirtier than the
-kernel that wrote them. OpenCascade's STEP reader defaults to `1e-4` mm for
+kernel that wrote them. OpenCascade's readers default to `1e-4` mm for
 exactly this reason, a thousand times looser than its internal confusion
 value. Strict internally, forgiving at the door.
 
@@ -185,7 +185,7 @@ Two different identity concerns, easy to conflate and important not to:
   operation that rebuilds topology.
 - **Stable IDs for feature history.** Separately, every entity carries a
   persistent ID assigned at creation, never reused and never renumbered.
-  STEP export, meshes and selections refer to them. Arena handles are for
+  saved bodies, meshes and selections refer to them. Arena handles are for
   traversal; stable IDs are for persistence. An operation run again makes new
   entities with new IDs, so surviving a *replay* takes the feature tree: it
   recognises what it made before, by name, and gives it back its ID before
@@ -596,9 +596,8 @@ or app shell. Curve and surface records live in the `records` crate (Crate
 layout).
 
 This is a **debug and test format, not a persistence format** — no
-stability guarantee across versions, no migration path. Real persistence is
-STEP for a body and the feature tree's document for a model with its history,
-both below. Keeping that explicit prevents the JSON
+stability guarantee across versions, no migration path. Real persistence for a model with its history is
+the feature tree's document, below. Keeping that explicit prevents the JSON
 from accreting compatibility obligations it was never meant to carry.
 
 **A document of the feature tree has its own format,** with a version, and later
@@ -606,85 +605,11 @@ versions always read it. It holds the steps, not the bodies, so it doesn't depen
 on the debug format: loading it runs the steps again. It also holds the labels
 and IDs already given out, so that they stay the same. An imported body is a step
 too, and the document keeps the file's text, since a path breaks when the file
-moves. Rejected: the debug JSON, which makes no such promise; and STEP, as we
-write it, which carries the resulting shapes and not how they were made.
+moves. Rejected: the debug JSON, which makes no such promise.
 
-## STEP (ISO 10303 AP242)
+## STEP
 
-STEP is how bodies leave and enter the kernel. It lives in its own `step`
-crate, over `geometry` and `topology`, so the core never depends on a file
-format.
-
-- **Target.** AP242 Edition 4, written as a Part 21 text file, using the
-  ISO 10303-42 B-rep entities. Not AP203 or AP214. The file header carries the
-  schema's long-form name with its Edition 4 identifier.
-- **Our own reader and writer.** Part 21 is a small grammar, and the kernel
-  stays near-dependency-free. A STEP crate would also bring its whole
-  generated schema, far more than the entities used here.
-- **Export first.** Export reads finished bodies and changes nothing in the
-  kernel, so it can start once phase 1 is done. Import needs more: valid
-  geometry only, as the Non-goals say.
-
-**Mapping.** A solid is one `MANIFOLD_SOLID_BREP`. A sheet is a
-`SHELL_BASED_SURFACE_MODEL`, on an `OPEN_SHELL` when it has free halfedges and
-a `CLOSED_SHELL` when it has none. A body must have exactly one shell, until
-voids and separate pieces have a mapping.
-
-| Kernel | STEP |
-|---|---|
-| Vertex | `VERTEX_POINT` on a `CARTESIAN_POINT` |
-| Edge and its 3D curve | `EDGE_CURVE` on a `LINE`, `CIRCLE`, `ELLIPSE` or B-spline curve |
-| HalfEdge | `ORIENTED_EDGE`, its orientation relative to the edge's curve |
-| Loop of halfedges | `EDGE_LOOP` |
-| Lone-vertex loop | `VERTEX_LOOP` |
-| Outer and inner loops | `FACE_OUTER_BOUND` and `FACE_BOUND` |
-| Face | `ADVANCED_FACE` on a plane, a cylindrical, spherical, conical or toroidal surface, or a B-spline surface |
-| Shell | `CLOSED_SHELL` or `OPEN_SHELL` |
-
-Around the body sit the product and context entities a reader needs to find
-it: product, shape representation, millimetre and radian units, and an
-uncertainty for lengths.
-
-- **Face sense.** `ADVANCED_FACE`'s `same_sense` says whether the surface's
-  normal points out of the solid. It maps one to one to the face's own
-  `same_sense` flag, chosen in task 20 over requiring every surface normal to
-  point out.
-- **Large tubes.** A torus whose tube radius is greater than its ring radius is a
-  `DEGENERATE_TOROIDAL_SURFACE`, with its outer part selected. When the two are
-  equal it is an ordinary `TOROIDAL_SURFACE`.
-- **P-curves on export.** Left out. AP242 allows a B-rep without them, and
-  most readers compute their own. Writing them, as `PCURVE` on a
-  `SURFACE_CURVE`, is a later option if a reader needs them.
-- **P-curves on import.** Every halfedge must have a p-curve (Topology
-  representation). Files often lack them, so the importer computes them. On
-  a plane or a cylinder, lines and circles give them in closed form. Elsewhere
-  they may have to be fitted at the edge's parameter. One shared operation in
-  `fit` does that, for import and for intersection curves alike, so spline
-  import waits for that operation and not for booleans.
-- **Stable IDs.** Part 21 instance numbers (`#12`) are local to one file and
-  are renumbered freely. Stable IDs travel in entity names, as `rcad:<n>`.
-  Import restores them when every entity of the body has one, none repeats,
-  and the model hasn't given any of them out; otherwise every entity gets a
-  fresh ID, and the caller is told which happened.
-- **Import tolerance.** Imported geometry is checked against the import
-  tolerance (Tolerance model), not kernel precision, so a valid import is not
-  rejected for gaps its source kernel accepted. An imported vertex or edge
-  stores the gap import measured as its own tolerance (Tier 2), and none when
-  that gap is under the kernel's tolerance. The default is
-  1e-4 mm, and a gap must be strictly under it. On export, the file's
-  uncertainty is the largest tolerance in the body.
-- **Rejection, not repair.** An entity the kernel can't represent, or a body
-  that fails `validate()` at the import tolerance, is an error naming the
-  entity and its instance number. Nothing is skipped silently and nothing is
-  healed. Healing stays a non-goal.
-- **Supported set grows with the geometry.** Import accepts what the
-  geometry layer has: lines, circles, planes and cylinders now; B-spline
-  curves and surfaces after phase 3, with fitted p-curves; ellipses and tori
-  once those shapes exist; spheres and cones once a loop can also mark a
-  collapsed side. Export of B-spline bodies comes first, so that what phase 4
-  builds can leave the kernel.
-  The mark itself is not written. Import adds it where a loop's path in (u, v)
-  jumps along a side that is strictly within the tolerance of one vertex.
+STEP support has been removed and is not on the current roadmap.
 
 ## Feature tree
 
@@ -902,7 +827,7 @@ display-only refinement if the CPU proves too slow.
 
 **Mesh files.** The same meshes can be written as STL and 3MF, for printing and
 for tools that read nothing else. They are one-way outputs, not a substitute for
-STEP: a mesh is never read back as a body. The writers are our own code.
+saving and loading: a mesh is never read back as a body. The writers are our own code.
 
 - **STL** holds `f32` coordinates, which lose precision far from the origin. If a
   point would move by more than a limit, it is an error. The limit is the chord
@@ -926,8 +851,6 @@ STEP: a mesh is never read back as a body. The writers are our own code.
   `validate()`; saves bodies through `records`
 - `fit` (phase 3) — point-set interpolation and least-squares approximation;
   over `geometry` and `nurbs`
-- `step` — AP242 Part 21 export and import, over `numeric`, `geometry`,
-  `records` and `topology`
 - `shape-checks` — unpublished test support: the checks every curve and
   surface must pass; over `geometry`
 - (phase 4) `construct` — surfaces from curves: ruled, extruded, revolved,
@@ -939,7 +862,7 @@ STEP: a mesh is never read back as a body. The writers are our own code.
 - (phase 4) `kernel` — operations that build or change bodies: construction,
   booleans and features; over `construct`, `intersect`, `blend` and `topology`
 - (phase 6) `history` — parameters, the feature tree, replay and persistent
-  naming; over `kernel` and `step`
+  naming; over `kernel`
 - (beside phase 4) `tessellate` — B-rep → triangle mesh, with stable IDs; over
   `numeric`, `geometry`, `records` and `topology`, and later `nurbs` for spline faces
 - (beside phase 4) `mesh-files` — STL and 3MF, written only; over `tessellate`
@@ -949,8 +872,7 @@ STEP: a mesh is never read back as a body. The writers are our own code.
 `construct` and `intersect` (over `fit`), then `blend`, then `kernel`, then
 `history`. `construct` and `intersect` know nothing of bodies or of each other,
 and `blend` knows nothing of bodies, so all three can be tested on bare curves and
-surfaces. `step` is beside `kernel`, not under it: it needs `topology`, `records`
-and, for fitted p-curves, `fit`. `tessellate` is beside `kernel` too, with
+surfaces. `tessellate` is beside `kernel` too, with
 `mesh-files` over it, so meshing a body needs neither the operations nor a file
 format.
 
@@ -1032,9 +954,6 @@ without one, the licence is effectively frozen by the contributor set.
 - **Meshes.** Every mesh in a test is checked for closedness, Euler
   characteristic, distance to the shapes' own equations and, where there is one, a
   closed-form volume for its number of sides.
-- **Real models.** STEP files from other systems join the corpus once import
-  covers enough surfaces. Each file's licence is checked before it enters the
-  repository.
 
 ## Open questions (deferred)
 
@@ -1058,12 +977,6 @@ in your own words, with attribution. Do not copy code, and do not paste
 comments verbatim (a comment is authored prose, same as the code around it).
 The ideas are free; the text is not.
 
-- **ISO 10303-42** — STEP geometric and topological representation schema;
-  the B-rep entity definitions AP242 files serialize
-- **ISO 10303-242 (STEP AP242)** — latest published edition is Edition 4
-  (2025); target this, not AP203/AP214/IGES
-- **ISO 10303-21** — STEP physical file encoding (Part 21), relevant at
-  export time
 - **ASME Y14.5** / **ISO 1101** — GD&T semantics; relevant once semantic
   PMI matters
 - **IEEE 754** — floating-point semantics underlying all `f64` use

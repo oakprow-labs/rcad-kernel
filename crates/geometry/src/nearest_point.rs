@@ -1,12 +1,13 @@
-//! The nearest point on a line, circle, ellipse, plane or cylinder to a point.
+//! The nearest point on a line, circle, ellipse, plane, cylinder, cone, sphere
+//! or torus to a point.
 //!
 //! Each shape gets an inherent `nearest_point` rather than a method of
 //! [`Curve`] or [`Surface`], whose implementors outside this crate would
 //! otherwise stop compiling.
 
 use crate::{
-    Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point3,
-    Surface,
+    Circle, Cone, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane,
+    Point3, Sphere, Surface, Torus,
 };
 use numeric::Tolerance;
 use std::f64::consts::TAU;
@@ -19,6 +20,16 @@ pub struct CurveNearest {
     pub parameter: f64,
     /// The distance from the given point to the nearest point, in millimetres.
     pub distance: f64,
+}
+
+impl CurveNearest {
+    /// A result for a curve defined outside this crate, such as a spline.
+    pub const fn new(parameter: f64, distance: f64) -> Self {
+        Self {
+            parameter,
+            distance,
+        }
+    }
 }
 
 /// The point of a surface nearest to a given point.
@@ -171,6 +182,21 @@ impl Circle {
     }
 }
 
+/// The distance from the point at `(x, y, z)` to the point at angle `u` of the
+/// circle of `radius` about the axis, at height `height`.
+fn distance_to_ring(
+    radius: f64,
+    u: f64,
+    height: f64,
+    (x, y, z): (f64, f64, f64),
+) -> Result<f64, GeometryError> {
+    finite(
+        (radius * u.cos() - x)
+            .hypot(radius * u.sin() - y)
+            .hypot(z - height),
+    )
+}
+
 impl Cylinder {
     /// The point of the cylinder nearest to `p`: the angle as for
     /// [`Circle::nearest_point`], the height of `p` along the axis clamped to
@@ -189,8 +215,7 @@ impl Cylinder {
         let (x, y, z) = local(self.frame(), p)?;
         let v = clamp(z, self.v_domain());
         let (u, _) = nearest_on_circle(self.radius(), self.u_domain(), (x, y, 0.0), tolerance, p)?;
-        let (r, ring) = (self.radius(), (u.cos(), u.sin()));
-        let distance = finite((r * ring.0 - x).hypot(r * ring.1 - y).hypot(z - v))?;
+        let distance = distance_to_ring(self.radius(), u, v, (x, y, z))?;
         Ok(SurfaceNearest { u, v, distance })
     }
 }
@@ -309,5 +334,131 @@ impl Ellipse {
             parameter,
             distance,
         })
+    }
+}
+
+/// The angle in `domain` nearest to `(x, y)`, and the distance of `(x, y)`
+/// from the axis along that angle's direction; the same angle is nearest on
+/// every circle about the axis, whatever its radius, if the radius is positive.
+fn nearest_angle(
+    domain: ParameterRange,
+    (x, y): (f64, f64),
+    tolerance: Tolerance,
+    p: Point3,
+) -> Result<(f64, f64), GeometryError> {
+    let (u, _) = nearest_on_circle(1.0, domain, (x, y, 0.0), tolerance, p)?;
+    Ok((u, x * u.cos() + y * u.sin()))
+}
+
+impl Cone {
+    /// The point of the cone nearest to `p`: the angle as for
+    /// [`Circle::nearest_point`], which is the same on every section, and
+    /// then the height at which the generator at that angle is nearest to
+    /// `p`, clamped to the `v` domain.
+    ///
+    /// Fails with
+    /// - [`GeometryError::NonFinitePoint`] if `p` is not finite;
+    /// - [`GeometryError::AmbiguousNearest`] if `p` is within the linear
+    ///   tolerance of the axis, distance exactly the tolerance included;
+    /// - [`GeometryError::Overflow`] if a result is too large for an `f64`.
+    ///
+    /// Where the domain starts just past the apex, at a radius below zero,
+    /// the sliver of the other side of the apex is not searched: a point
+    /// within the tolerance of the apex may get a point that is as far as the
+    /// tolerance from the nearest.
+    pub fn nearest_point(
+        &self,
+        p: Point3,
+        tolerance: Tolerance,
+    ) -> Result<SurfaceNearest, GeometryError> {
+        let (x, y, z) = local(self.frame(), p)?;
+        let (u, along) = nearest_angle(self.u_domain(), (x, y), tolerance, p)?;
+        let slope = self.half_angle().tan();
+        let foot = (z + slope * (along - self.radius())) / (1.0 + slope * slope);
+        let v = clamp(foot, self.v_domain());
+        let distance = distance_to_ring(self.radius_at(v)?, u, v, (x, y, z))?;
+        Ok(SurfaceNearest { u, v, distance })
+    }
+}
+
+impl Sphere {
+    /// The point of the sphere nearest to `p`: the longitude as for
+    /// [`Circle::nearest_point`], then the latitude as the nearest point of
+    /// the meridian circle at that longitude, the angles shifted into their
+    /// domains by whole turns.
+    ///
+    /// On the axis, within the linear tolerance, the longitude is the start
+    /// of the domain, and the foot is the pole if the domain reaches a circle
+    /// of latitude of a radius at most the tolerance, the sphere's own rule
+    /// for an undefined normal.
+    ///
+    /// Fails with
+    /// - [`GeometryError::NonFinitePoint`] if `p` is not finite;
+    /// - [`GeometryError::AmbiguousNearest`] if `p` is within the linear
+    ///   tolerance of the centre, distance exactly the tolerance included;
+    ///   or on the axis, with the domain stopping short of the pole, so that a
+    ///   whole circle of latitude is as near; or, on a strip, if `p` is
+    ///   within the tolerance of the line through the centre at a right angle
+    ///   to the plane of the strip's nearest edge meridian, where every
+    ///   latitude of that meridian is as near;
+    /// - [`GeometryError::Overflow`] if a result is too large for an `f64`.
+    pub fn nearest_point(
+        &self,
+        p: Point3,
+        tolerance: Tolerance,
+    ) -> Result<SurfaceNearest, GeometryError> {
+        let (x, y, z) = local(self.frame(), p)?;
+        let linear = tolerance.linear();
+        let on_axis = x.hypot(y) <= linear;
+        let (u, along) = if on_axis {
+            (self.u_domain().start(), 0.0)
+        } else {
+            nearest_angle(self.u_domain(), (x, y), tolerance, p)?
+        };
+        let radius = self.radius();
+        let (v, _) = nearest_on_circle(radius, self.v_domain(), (along, z, 0.0), tolerance, p)?;
+        if on_axis && radius * v.cos() > linear {
+            return Err(GeometryError::AmbiguousNearest { point: p });
+        }
+        let distance = distance_to_ring(radius * v.cos(), u, radius * v.sin(), (x, y, z))?;
+        Ok(SurfaceNearest { u, v, distance })
+    }
+}
+
+impl Torus {
+    /// The point of the torus nearest to `p`: the angle round the ring as for
+    /// [`Circle::nearest_point`], which is the same for every section of the
+    /// tube since the torus keeps off its axis, then the angle round the tube
+    /// as the nearest point of the circle that the tube's section makes at
+    /// that angle, each shifted into its domain by whole turns.
+    ///
+    /// Fails with
+    /// - [`GeometryError::NonFinitePoint`] if `p` is not finite;
+    /// - [`GeometryError::AmbiguousNearest`] if `p` is within the linear
+    ///   tolerance of the axis, or of the circle that the centre of the tube
+    ///   follows, where every angle round the tube is as near; distance
+    ///   exactly the tolerance included in both;
+    /// - [`GeometryError::Overflow`] if a result is too large for an `f64`.
+    pub fn nearest_point(
+        &self,
+        p: Point3,
+        tolerance: Tolerance,
+    ) -> Result<SurfaceNearest, GeometryError> {
+        let (x, y, z) = local(self.frame(), p)?;
+        let (u, along) = nearest_angle(self.u_domain(), (x, y), tolerance, p)?;
+        let (major, minor) = (self.major_radius(), self.minor_radius());
+        let section = (along - major, z, 0.0);
+        let (v, _) = nearest_on_circle(minor, self.v_domain(), section, tolerance, p)?;
+        let distance = distance_to_ring(major + minor * v.cos(), u, minor * v.sin(), (x, y, z))?;
+        Ok(SurfaceNearest { u, v, distance })
+    }
+}
+
+impl SurfaceNearest {
+    /// A result with the given parameters and distance. For code outside this
+    /// crate that finds a nearest point itself, since the struct is
+    /// `#[non_exhaustive]`.
+    pub fn new(u: f64, v: f64, distance: f64) -> Self {
+        Self { u, v, distance }
     }
 }

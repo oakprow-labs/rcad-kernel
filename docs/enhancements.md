@@ -3266,7 +3266,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Option 2 is a loop of about ten lines in `crates/intersect/src/curve_surface/trig.rs`, and a test with a flat top compared to 1e-9.
 
-**Source.** P5-16 (PR #PRNUM, `crates/intersect/src/curve_surface/trig.rs`, `cylinder.rs`).
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface/trig.rs`, `cylinder.rs`).
 
 ## Two stationary points of a conic's distance from an axis closer than the rounding allows are found as one or as none
 
@@ -3280,4 +3280,4 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Option 2 is about forty lines in `crates/intersect/src/curve_surface/trig.rs` and a conic built to have a near-double zero.
 
-**Source.** P5-16 (PR #PRNUM, `crates/intersect/src/curve_surface/trig.rs`).
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface/trig.rs`).

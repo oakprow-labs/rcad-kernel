@@ -3239,3 +3239,16 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is two cases and their expected outcomes; no library code changes.
 
 **Source.** PR #334 (`crates/kernel/tests/hard_cases.rs`).
+
+## The search for faces that can meet sweeps along x only
+
+**What.** `kernel`'s `faces_that_can_meet` sorts the face boxes by their low x and compares each with those that start before it ends. Bodies whose faces mostly overlap in x (a long plate along x, a stack along z) are compared nearly pair by pair.
+
+**When it matters.** For operands with thousands of faces each. No timing has been taken.
+
+**Options**
+1. **Sweep along the axis on which the boxes are most spread out.** Recommended: a few lines, and the result is the same.
+2. **A tree of boxes.** Better for large bodies in any arrangement, but much more code.
+3. **Leave it.**
+
+**Source.** PR #PRNUM (task P5-21).

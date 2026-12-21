@@ -14,6 +14,10 @@ impl Body {
     /// becomes its twin, which is the one that still runs along the curve, and
     /// each vertex's outgoing halfedge becomes the twin of the one it had.
     ///
+    /// A [collapsed-side marker](crate::CollapsedSideMarker) stays at its
+    /// corner: it moves to the halfedge that now starts there, which is the one
+    /// that was before it, and its direction is flipped.
+    ///
     /// Curves, surfaces and p-curves are not touched, and every entity keeps
     /// its handle and ID. Inverting twice gives the body back, bit for bit in
     /// its [record](Self::record).
@@ -34,9 +38,11 @@ impl Body {
     /// Fails with [`TopologyError::StaleHandle`], changing nothing, if a link
     /// it follows is not in the body. It reads every link before it writes
     /// any, in this order: each halfedge's twin, each vertex's outgoing
-    /// halfedge, each edge's own halfedge. Faces are taken from the body's own
+    /// halfedge, each edge's own halfedge, each marked halfedge's `prev`. Faces are taken from the body's own
     /// list, so no face link is followed and none can fail; a loop whose face
-    /// is missing is one of the "broken in some other way" bodies above.
+    /// is missing is one of the "broken in some other way" bodies above. Also
+    /// fails, changing nothing, with [`TopologyError::FreeHalfEdge`] if the
+    /// halfedge before a marked one is free, which no operator leaves behind.
     pub fn invert(&mut self) -> Result<(), TopologyError> {
         // Read phase: every link followed is read before anything is written,
         // so a stale handle leaves the body as it was.
@@ -55,6 +61,13 @@ impl Body {
         for (handle, edge) in self.edges.iter() {
             own.push((handle, self.halfedges.get(edge.halfedge)?.twin));
         }
+        let mut markers = Vec::new();
+        for (handle, halfedge) in self.halfedges.iter() {
+            if let Some(marker) = halfedge.collapsed_side() {
+                self.halfedges.get(halfedge.prev)?.require_loop()?;
+                markers.push((handle, halfedge.prev, marker.flipped()));
+            }
+        }
         let faces: Vec<_> = self.faces.iter().map(|(handle, _)| handle).collect();
 
         // Write phase: the handles were just read from live stores.
@@ -68,6 +81,12 @@ impl Body {
         }
         for (handle, halfedge) in own {
             self.edges.get_mut(handle)?.halfedge = halfedge;
+        }
+        for &(handle, ..) in &markers {
+            self.remove_collapsed_side(handle)?;
+        }
+        for (_, prev, marker) in markers {
+            self.set_collapsed_side(prev, marker)?;
         }
         for handle in faces {
             let face = self.faces.get_mut(handle)?;

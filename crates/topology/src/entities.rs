@@ -79,6 +79,11 @@ impl CollapsedSideMarker {
     pub fn is_reversed(&self) -> bool {
         self.reversed
     }
+
+    /// The same path, run the other way.
+    pub(crate) fn flipped(&self) -> Self {
+        Self::new(self.pcurve.clone(), !self.reversed)
+    }
 }
 
 impl std::fmt::Debug for CollapsedSideMarker {

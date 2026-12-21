@@ -83,9 +83,11 @@ impl Moves {
             HalfEdgeSide::OnFace {
                 parent_loop,
                 pcurve,
+                collapsed,
             } => HalfEdgeSide::OnFace {
                 parent_loop: to(&self.loops, *parent_loop)?,
                 pcurve: pcurve.clone(),
+                collapsed: collapsed.clone(),
             },
             HalfEdgeSide::Free => HalfEdgeSide::Free,
         };

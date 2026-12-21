@@ -30,7 +30,7 @@ mod validate;
 
 pub use arena::Arena;
 pub use body::{Body, BodyKind};
-pub use entities::{Edge, Face, HalfEdge, Loop, LoopBoundary, Shell, Vertex};
+pub use entities::{CollapsedSideMarker, Edge, Face, HalfEdge, Loop, LoopBoundary, Shell, Vertex};
 pub use error::TopologyError;
 pub use euler::{Corner, EdgeGeometry, FaceGeometry};
 pub use geometric::{GeometricError, Misfit, MisfitKind};

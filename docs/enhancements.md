@@ -3253,3 +3253,16 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
 
 **Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
+
+## Operators and records do not yet look after collapsed-side markers
+
+**Limit.** `Body::set_collapsed_side` (P4-18, first slice) stores a marker on a halfedge, and no Euler operator or `invert` looks at it. An operator that gives the halfedge another p-curve, frees it or removes it drops the marker without saying so; one that attaches an edge at the corner can leave it in the wrong place; `invert` leaves it on the same halfedge, where it no longer starts at its corner. `record` refuses a marked body with `NoGeometryRecord`, and `validate` ignores markers.
+
+**When it matters.** When a caller first puts markers on a body and then edits, inverts or saves it. Nothing in the kernel sets a marker yet.
+
+**Options**
+
+1. **The rest of P4-18 and P4-19, as plan.md has them.** Recommended: operators refuse a marked corner with a typed error, `invert` moves the marker and flips its direction, and records gain a field.
+2. **Refuse `invert` on a marked body until it moves markers.** A guard that the next slice would take out again.
+
+**Source.** PR #351, the first slice of P4-18 (`crates/topology/src/body.rs`).

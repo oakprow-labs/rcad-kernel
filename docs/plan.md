@@ -1916,7 +1916,7 @@ Coincident, tangent and singular cases return their errors here.
   cavity.
   _Depends on: P5-27, P5-29, S3 (validity check), S8, S9._
 
-- [ ] **P5-31. The save and load round trip, as a test helper.** The draft's section 8, used by
+- [x] **P5-31. The save and load round trip, as a test helper.** The draft's section 8, used by
   every end-to-end task from here on.
   **Oracle:** P5-9 on both sides, and counts.
   _Depends on: P5-9._

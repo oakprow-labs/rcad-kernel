@@ -52,3 +52,5 @@ into `main` is numbered `0.N.0`, where N is the release number (Release 4 is
 0.4.0), and `main` is tagged `v0.N.0`; fixes between releases are `0.N.1` and
 so on. Versions stay below 1.0 until the public API is settled. Nothing is
 published to a registry.
+
+Outside contributions are not open yet: pull requests from anyone who is not a member of the organisation are closed automatically.

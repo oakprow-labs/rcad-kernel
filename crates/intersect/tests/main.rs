@@ -11,6 +11,8 @@ pub mod support;
 mod accepted;
 mod boundaries;
 mod curve_conic;
+mod curve_conic_cylinder;
+mod curve_conic_cylinder_flat;
 mod curve_cylinder;
 mod curve_plane;
 mod curve_surface_types;

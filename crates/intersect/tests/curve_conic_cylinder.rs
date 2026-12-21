@@ -21,7 +21,7 @@ const DOMAINS: [(f64, f64); 5] = [
 ];
 
 /// The distance of `p` from the axis of `frame`.
-fn from_axis(frame: &Frame, p: Point3) -> f64 {
+pub fn from_axis(frame: &Frame, p: Point3) -> f64 {
     let v = p - frame.origin();
     (v - frame.z_axis() * v.dot(frame.z_axis())).length()
 }
@@ -237,7 +237,7 @@ fn offset_circle(c: f64, rho: f64, at: [f64; 3], d: ParameterRange, tol: Toleran
     Circle::new(f, rho, d, tol).unwrap()
 }
 
-fn axis_cylinder(at: [f64; 3], radius: f64) -> Cylinder {
+pub fn axis_cylinder(at: [f64; 3], radius: f64) -> Cylinder {
     let f = frame(at, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     cylinder(f, radius, ParameterRange::FULL_TURN, (-10.0, 10.0))
 }
@@ -405,7 +405,7 @@ fn a_stationary_point_of_higher_order_is_still_a_peak_or_a_touch() {
     assert!((only.parameter - PI).abs() < 1e-4, "{}", only.parameter);
 }
 
-fn cylinder_of(radius: f64) -> Cylinder {
+pub fn cylinder_of(radius: f64) -> Cylinder {
     axis_cylinder([0.0; 3], radius)
 }
 
@@ -560,17 +560,17 @@ fn a_distance_too_large_to_measure_is_a_geometry_error() {
 }
 
 /// A reproducible stream of numbers in `[-1, 1)`.
-struct Stream(u64);
+pub struct Stream(pub u64);
 
 impl Stream {
-    fn next(&mut self) -> f64 {
+    pub fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 11) as f64 / (1u64 << 52) as f64 - 1.0
     }
 
-    fn vector(&mut self) -> Vector3 {
+    pub fn vector(&mut self) -> Vector3 {
         Vector3::new(self.next(), self.next(), self.next())
     }
 }

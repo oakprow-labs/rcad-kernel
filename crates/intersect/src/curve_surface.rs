@@ -114,7 +114,11 @@ impl CurveSurfaceIntersection {
 ///   approach to the carrier is less than the tolerance, at the parameter of
 ///   that approach, whether the curve just reaches the carrier, just misses
 ///   it, or crosses it twice within the tolerance. Two roots further apart
-///   than that are two crossings;
+///   than that are two crossings. A stretch that stays less than the tolerance
+///   from the carrier is judged as one: if the curve leaves it on the other
+///   side from where it came, it is one `Transversal` point at a root, however
+///   often the curve turns back on the way, and otherwise one `Tangent` point,
+///   where the curve is furthest towards the carrier or past it;
 /// - each end of the curve that is less than the tolerance from the carrier,
 ///   at that end's parameter, though the root itself may be past the end. It
 ///   replaces the roots that lie on the stretch of the curve from that end

@@ -3284,7 +3284,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A curve and a surface beyond the dynamic range lose points without an error
 
-**What.** `intersect_curve_surface` does not check sizes. A root is dropped if its point, evaluated on the curve, is not under the tolerance from the patch, and at a size of about 1e15 times the tolerance or more the rounding of the point alone exceeds that. An ellipse with radii 3e9 and 1e9 mm and a cylinder of radius 2e9 mm, at a tolerance of 1e-6 mm, give two of their four crossings, and radii from 1e100 mm give `Empty`. The error `Geometry(Overflow)` comes only when a distance does not fit an `f64`.
+**What.** `intersect_curve_surface` does not check sizes. A root is dropped if its point, evaluated on the curve, is not under the tolerance from the patch, and at a size of about 1e15 times the tolerance or more the rounding of the point alone exceeds that. An ellipse with radii 3e9 and 1e9 mm and a cylinder of radius 2e9 mm, at a tolerance of 1e-6 mm, give three of their four crossings, and radii ten times those give `Empty`; at a tenth of the size all four are found. The error `Geometry(Overflow)` comes only when a distance does not fit an `f64`.
 
 **When it matters.** Only for a caller of `intersect` that passes sizes over the dynamic range, 1e11 times the tolerance (design.md); design.md has a boolean refuse such an operand.
 

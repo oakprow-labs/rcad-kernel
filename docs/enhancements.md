@@ -3286,7 +3286,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** `intersect_curve_surface` does not check sizes. A root is dropped if its point, evaluated on the curve, is not under the tolerance from the patch, and at a size of about 1e15 times the tolerance or more the rounding of the point alone exceeds that. An ellipse with radii 3e9 and 1e9 mm and a cylinder of radius 2e9 mm, at a tolerance of 1e-6 mm, give two of their four crossings, and radii from 1e100 mm give `Empty`. The error `Geometry(Overflow)` comes only when a distance does not fit an `f64`.
 
-**When it matters.** Only for a caller of `intersect` that passes sizes over the dynamic range, 1e11 times the tolerance (design.md); a boolean refuses such an operand before it intersects anything.
+**When it matters.** Only for a caller of `intersect` that passes sizes over the dynamic range, 1e11 times the tolerance (design.md); design.md has a boolean refuse such an operand.
 
 **Options**
 1. **Leave it to the caller's check of the extent.** Recommended: design.md puts the limit on the operands.
@@ -3298,7 +3298,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A distance within rounding of the tolerance can be judged differently by two parts of the curve and surface solver
 
-**What.** The solvers measure how far the curve is from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. An end of the curve whose distance is that close to the tolerance can count as an end, replace the root beside it, and then be dropped as off the patch, so that the root is lost. This was seen with an ellipse that hugs a tilted cylinder and starts where it is one tolerance away. In the same way, a flat peak at exactly the tolerance can be split into two touches a few tolerances apart, one on each side of a point that rounding puts outside.
+**What.** The solvers measure how far the curve is from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. An end of the curve whose distance is that close to the tolerance can count as an end, replace the root beside it, and then be dropped as off the patch, so that the root is lost. This was seen with an ellipse that hugs a tilted cylinder and starts where it is one tolerance away. By the same reasoning, though it was not seen, a flat peak at exactly the tolerance could give two touches about 1e-5 rad apart, one on each side of a point that rounding puts outside.
 
 **When it matters.** When a curve starts or peaks at the tolerance from a surface to about 1e-15 of its size. Input that is not built for it is not that close, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 

@@ -1829,7 +1829,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** P5-10, or a closed form stated beside the case.
   _Depends on: P5-9, P5-10, P5-19._
 
-- [ ] **P5-21. Which faces can meet.** Face boxes, grown by the tolerances, and the
+- [x] **P5-21. Which faces can meet.** Face boxes, grown by the tolerances, and the
   pairs that overlap. A face's box comes from its edges and surface, not from the
   surface's whole domain.
   **Oracle:** all pairs, by brute force. Boundary: boxes exactly the tolerance

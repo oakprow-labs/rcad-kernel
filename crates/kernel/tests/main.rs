@@ -6,6 +6,7 @@
 
 mod boolean_contract;
 mod hard_cases;
+mod layered;
 mod locate;
 mod locate_curved;
 mod locate_spline;

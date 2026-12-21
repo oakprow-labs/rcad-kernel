@@ -3239,3 +3239,17 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is two cases and their expected outcomes; no library code changes.
 
 **Source.** PR #334 (`crates/kernel/tests/hard_cases.rs`).
+
+## The round trip cannot measure a tilted box far from the origin
+
+**What.** `round_trip` compares volume and area by `test_bodies::measure` on both sides. For a 10 by 20 by 30 mm box, tilted, with its origin at (7e5, -3e4, 12.5) mm, the oracle runs out of its time budget, so the helper fails on a body that loads correctly. The same box at (1e3, -30, 12.5) mm takes under a second.
+
+**When it matters.** An end-to-end task of phase 5 that calls the helper on rotated operands hundreds of metres out.
+
+**Options**
+1. **Measure about a point of the body in the oracle's far cases.** Recommended: find where the integrator stalls and make it converge; the helper then needs no change.
+2. **Move both bodies to the origin before measuring.** A change in the helper only, but a rigid motion adds rounding of its own.
+
+**Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
+
+**Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).

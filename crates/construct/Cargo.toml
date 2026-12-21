@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Surfaces built from curves for the rcad CAD kernel: extrusions of lines, circles and splines"
+keywords = ["cad", "geometry", "surfaces", "extrude", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]

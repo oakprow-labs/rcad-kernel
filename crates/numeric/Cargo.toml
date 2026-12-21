@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Numeric primitives for the rcad CAD kernel: robust orientation predicates and tolerance-aware vertex coincidence"
+keywords = ["cad", "geometry", "numerics", "predicates", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [[test]]

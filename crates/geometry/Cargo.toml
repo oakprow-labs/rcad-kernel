@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Geometry layer of the rcad CAD kernel: curves and surfaces, independent of how topology connects them"
+keywords = ["cad", "geometry", "curves", "surfaces", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]

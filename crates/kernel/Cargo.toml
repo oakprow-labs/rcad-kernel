@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Operations that build and change whole bodies in the rcad CAD kernel: extrude, revolve, loft, sweep, booleans"
+keywords = ["cad", "brep", "solid-modeling", "geometry", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]

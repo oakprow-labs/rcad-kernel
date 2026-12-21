@@ -282,7 +282,9 @@ impl Body {
     /// is of a kind the `records` crate cannot rebuild, or with
     /// [`TopologyError::StaleHandle`] if a link is dangling. A free halfedge
     /// has no loop and no p-curve in its record. The body's [kind](Self::kind)
-    /// is saved too.
+    /// is saved too. The record has no place for a
+    /// [collapsed side](crate::HalfEdge::collapsed_side) yet, so a body with
+    /// one fails with [`TopologyError::NoGeometryRecord`] too.
     pub fn record(&self) -> Result<BodyRecord, TopologyError> {
         let no_record = TopologyError::NoGeometryRecord;
         Ok(BodyRecord {
@@ -297,6 +299,9 @@ impl Body {
                 })
             })?,
             halfedges: records(&self.halfedges, |id, halfedge| {
+                if halfedge.collapsed_side().is_some() {
+                    return Err(no_record);
+                }
                 Ok(HalfEdgeRecord {
                     id,
                     origin: self.vertices.id(halfedge.origin)?,
@@ -450,6 +455,7 @@ impl Body {
                     (Some(_), Some(pcurve)) => HalfEdgeSide::OnFace {
                         parent_loop: unlinked(),
                         pcurve: pcurve.build(tolerance)?,
+                        collapsed: None,
                     },
                     (None, None) => HalfEdgeSide::Free,
                     (Some(_), None) => return Err(LoadError::LoopWithoutPcurve(r.id)),

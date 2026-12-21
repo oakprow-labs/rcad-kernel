@@ -127,6 +127,7 @@ impl Body {
             self.halfedges.get_mut(handle)?.side = HalfEdgeSide::OnFace {
                 parent_loop: outer,
                 pcurve,
+                collapsed: None,
             };
         }
         self.shells.get_mut(shell)?.faces.push(face);

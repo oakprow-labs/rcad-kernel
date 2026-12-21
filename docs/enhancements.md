@@ -3254,6 +3254,75 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
 
+## Operators and records do not yet look after collapsed-side markers
+
+**Limit.** `Body::set_collapsed_side` (P4-18, first slice) stores a marker on a halfedge, and no Euler operator or `invert` looks at it. An operator that gives the halfedge another p-curve, frees it or removes it drops the marker without saying so; one that attaches an edge at the corner can leave it in the wrong place; `invert` leaves it on the same halfedge, where it no longer starts at its corner. `record` refuses a marked body with `NoGeometryRecord`, and `validate` ignores markers.
+
+**When it matters.** When a caller first puts markers on a body and then edits, inverts or saves it. Nothing in the kernel sets a marker yet.
+
+**Options**
+
+1. **The rest of P4-18 and P4-19, as plan.md has them.** Recommended: operators refuse a marked corner with a typed error, `invert` moves the marker and flips its direction, and records gain a field.
+2. **Refuse `invert` on a marked body until it moves markers.** A guard that the next slice would take out again.
+
+**Source.** PR #351, the first slice of P4-18 (`crates/topology/src/body.rs`).
+
+## A stationary point of higher order on a conic's distance from an axis is located only to about the cube root of the rounding
+
+**What.** The roots of a circle or an ellipse with a cylinder are bisected between the stationary points of its distance from the axis, and those are the sign changes of a trigonometric polynomial of degree 2, found through a quartic. At a simple zero the angle is exact to rounding; at a zero of order three (a flat top, such as an ellipse `(-5 + 4 cos t, 6 sin t)` about the axis at its farthest point) it is only known to about 1e-5 rad, and a zero of order two (which does not change sign) is not a stationary point at all. A touch there is reported at that angle: the point read back from the curve is within the tolerance of the cylinder, because the distance is flat.
+
+**When it matters.** If P5-22 compares the parameter of such a touch against another parameter to better than 1e-5 rad.
+
+**Options**
+1. **Leave it.** Recommended: the distance from the cylinder at the reported point is exact to rounding, and a zero of order three needs a conic built for it.
+2. **Polish each stationary angle** by a few Newton steps on the derivative of the squared distance, which restores the accuracy at a simple zero and gains a little at a multiple one.
+
+**Cost.** Option 2 is a loop of about ten lines in `crates/intersect/src/curve_surface/trig.rs`, and a test with a flat top compared to 1e-9.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface/trig.rs`, `cylinder.rs`).
+
+## Stationary points of a conic's distance from an axis that nearly merge are counted only up to rounding
+
+**What.** The stationary points are the sign changes of a quartic, found between those of its slope. When two or three of them are within about the square or cube root of the rounding of each other (1e-8 or 1e-5 rad), rounding decides whether a pair of them is found. A pair can be missed or made up, but never one alone: a value of exactly zero has no sign and is passed over, so the changes that are left still alternate and a single peak or dip is always kept. A missed pair leaves a stretch where the distance turns back by about 1e-16 of its size, so two roots can be missed only if they are part of one stretch within the tolerance, which is reported as one touch or one crossing in any case. An earlier version dropped the sign change at an exact zero, and with it both crossings of an ellipse with a flat peak well away from the cylinder.
+
+**When it matters.** Not while a model's size is within the dynamic range (1e11 times the tolerance, design.md); it is a limit of the method, recorded so that a future change of method knows it.
+
+**Options**
+1. **Leave it.** Recommended: `crates/intersect/tests/curve_conic_cylinder_flat.rs` compares flat peaks, osculating cylinders and ellipses that hug the cylinder with a sampler.
+2. **Sturm sequences** over the quartic. They count the roots of the rounded coefficients, so a nearly merged pair is still decided by rounding.
+
+**Cost.** Option 2 is about forty lines in `crates/intersect/src/curve_surface/trig.rs`.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface/trig.rs`, `cylinder.rs`).
+
+## A curve and a surface beyond the dynamic range lose points without an error
+
+**What.** `intersect_curve_surface` does not check sizes. A root is dropped if its point, evaluated on the curve, is not under the tolerance from the patch, and at a size of about 1e15 times the tolerance or more the rounding of the point alone exceeds that. An ellipse with radii 3e9 and 1e9 mm and a cylinder of radius 2e9 mm, at a tolerance of 1e-6 mm, give three of their four crossings, and radii ten times those give `Empty`; at a tenth of the size all four are found. The error `Geometry(Overflow)` comes only when a distance does not fit an `f64`.
+
+**When it matters.** Only for a caller of `intersect` that passes sizes over the dynamic range, 1e11 times the tolerance (design.md); design.md has a boolean refuse such an operand.
+
+**Options**
+1. **Leave it to the caller's check of the extent.** Recommended: design.md puts the limit on the operands.
+2. **Return an error** when the rounding of the distance at the curve's farthest point is over a fraction of the tolerance. This needs a new `IntersectError` variant, which `#[non_exhaustive]` allows, and a rule for lines, whose ends may be far away.
+
+**Cost.** Option 2 is one check in `finish` in `crates/intersect/src/curve_surface.rs`, the variant, and tests just under and over the limit for each pair.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
+
+## A distance within rounding of the tolerance can be judged differently by two parts of the curve and surface solver
+
+**What.** The solvers measure how far the curve is from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. An end of the curve whose distance is that close to the tolerance can count as an end, replace the root beside it, and then be dropped as off the patch, so that the root is lost. This was seen with an ellipse that hugs a tilted cylinder and starts where it is one tolerance away. By the same reasoning, though it was not seen, a flat peak at exactly the tolerance could give two touches about 1e-5 rad apart, one on each side of a point that rounding puts outside.
+
+**When it matters.** When a curve starts or peaks at the tolerance from a surface to about 1e-15 of its size. Input that is not built for it is not that close, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Let an end replace roots only if its own point passes the patch test.** Recommended: it removes the lost root. It also changes which point is kept when the end is off the patch and the root is on it, so it needs its own tests for lines and planes.
+2. **Leave it.**
+
+**Cost.** Option 1 moves the patch test of the ends to the top of `finish` in `crates/intersect/src/curve_surface.rs`, for every pair.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`; the rule for ends is from PR #322).
+
 ## The search for faces that can meet sweeps along x only
 
 **What.** `kernel`'s `faces_that_can_meet` sorts the face boxes by their low x and compares each with those that start before it ends. Bodies whose faces mostly overlap in x (a long plate along x, a stack along z) are compared nearly pair by pair.

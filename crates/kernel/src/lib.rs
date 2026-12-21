@@ -62,6 +62,7 @@ mod check;
 #[cfg_attr(not(test), expect(dead_code))]
 mod face_pairs;
 mod join;
+mod layered;
 mod locate;
 mod locate_spline;
 mod operands;
@@ -73,6 +74,10 @@ pub use boolean::{
 };
 pub use check::{Inventory, ReportError};
 pub use join::JoinError;
+pub use layered::{
+    LayeredBody, LayeredError, LayeredGeometry, LayeredPart, LayeredRing, LayeredRole,
+    LayeredSides, LayeredSurface, build_layered,
+};
 pub use locate::{LocateError, PointInFace, locate_in_face};
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};

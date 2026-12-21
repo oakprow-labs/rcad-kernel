@@ -2,10 +2,7 @@
 //! public API alone.
 
 use crate::fixtures::{frame, tol};
-use geometry::{
-    Circle, Cone, Cylinder, GeometryError, Line, ParameterRange, Plane, Point2, Point3, Sphere,
-    Vector3,
-};
+use geometry::{Cone, GeometryError, Line, ParameterRange, Plane, Point2, Point3, Sphere, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
@@ -93,15 +90,5 @@ fn a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported() {
     let plane = Plane::new(f, big, big, tol()).unwrap();
     let curve = crate::fixtures::UnevaluableCurve(std::sync::Arc::new(a_line()));
     let result = intersect_curve_surface(&curve, &plane, tol());
-    assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
-}
-
-#[test]
-fn a_circle_with_a_cylinder_is_not_solved_yet() {
-    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let circle = Circle::new(f, 1.0, ParameterRange::FULL_TURN, tol()).unwrap();
-    let height = ParameterRange::new(-1.0, 1.0).unwrap();
-    let cylinder = Cylinder::new(f, 1.0, ParameterRange::FULL_TURN, height, tol()).unwrap();
-    let result = intersect_curve_surface(&circle, &cylinder, tol());
     assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
 }

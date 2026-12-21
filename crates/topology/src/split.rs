@@ -324,6 +324,7 @@ fn side(parent_loop: Option<Handle<Loop>>, pcurve: Arc<dyn Curve2 + Send + Sync>
         Some(parent_loop) => HalfEdgeSide::OnFace {
             parent_loop,
             pcurve,
+            collapsed: None,
         },
         None => HalfEdgeSide::Free,
     }

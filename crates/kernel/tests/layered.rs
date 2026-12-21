@@ -334,7 +334,7 @@ fn an_inside_out_solid_passes_the_checks_with_a_negative_volume() {
     let prism = prism(outline, [0.0, 0.0, -5.0]);
     let built = prism.parts().build(IdSource::new()).unwrap();
     let body = built.body();
-    body.validate().unwrap();
+    body.validate(Tolerance::default()).unwrap();
     body.validate_geometry(Tolerance::default()).unwrap();
     let volume = body.volume(&MeasureOptions::default()).unwrap().value();
     assert!((volume + 30.0).abs() <= 1e-9 * 30.0);

@@ -5,7 +5,7 @@
 **An exact B-rep CAD kernel for agent-driven modeling, written from scratch in Rust.**
 
 [![CI](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml)
-[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
+[![Licence: Apache-2.0 with Anti-Hypocrite Exclusion](https://img.shields.io/badge/licence-Apache--2.0%20with%20Anti--Hypocrite%20Exclusion-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
@@ -298,7 +298,7 @@ licences, bans and sources.
 ## Contributing and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md). rcad is licensed
-under [Apache-2.0](LICENSE).
+under the [Apache License 2.0 with Anti-Hypocrite Exclusion](LICENSE): plain Apache-2.0 for everyone except the Excluded Providers the LICENSE names.
 
 [docs/STATUS.md](docs/STATUS.md) is the source of truth for progress by
 release, and [docs/PROGRESS.md](docs/PROGRESS.md) for what each feature does

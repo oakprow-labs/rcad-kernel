@@ -3252,4 +3252,4 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
 
-**Source.** PR for P5-31 (`crates/kernel/tests/round_trip.rs`).
+**Source.** PR #PRNUM (`crates/kernel/tests/round_trip.rs`).

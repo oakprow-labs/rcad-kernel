@@ -485,7 +485,7 @@ parametrisation.
 speed across it is about zero, so a jump in (u, v) there scales to about zero
 and passes, whether it is meant or not.
 
-**When it matters.** When P4-18 and P4-19 add the marker for collapsed sides.
+**When it matters.** When P4-19 checks the marker for collapsed sides.
 The loop check has a private place for it (`corner_gap_allowed` in
 `crates/topology/src/geometric.rs`), which allows no gap today.
 
@@ -2829,7 +2829,7 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 ## Marker paths of other types in the winding check
 
-**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". Markers are not in the code yet. When they come, P4-19 judges a loop with a marker only if the marker's p-curve is a `Line2`. A loop whose collapsed side has an arc or spline p-curve would then be skipped, not judged.
+**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". Bodies can hold markers (P4-18), but no check reads them yet. P4-19 judges a loop with a marker only if the marker's p-curve is a `Line2`. A loop whose collapsed side has an arc or spline p-curve would then be skipped, not judged.
 
 **When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. Plane, cone and sphere poles as P4-19 builds them are straight.
 
@@ -3113,7 +3113,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
 3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. A loop that follows a collapsed side (a pole) has no marker, as before (the entry below).
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) when P4-18 lands. P5-18 stays unticked until the marker loops are judged.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) when P4-19 lands. P5-18 stays unticked until the marker loops are judged.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -3186,9 +3186,9 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A loop that follows a collapsed side is not judged
 
-**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which has not landed. Without it such a loop does not close in `(u, v)`, so the crossing count would be wrong for it. Today those bodies cannot be built, so nothing reaches it.
+**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. Without it such a loop does not close in `(u, v)`, so the crossing count would be wrong for it. Today those bodies cannot be built, so nothing reaches it.
 
-**When it matters.** The day P4-18 and P4-19 land.
+**When it matters.** When P4-19 lands.
 
 **Options**
 1. **Add the marker's path as one more piece of its loop in `segments_of`.** Recommended; it is the rule S8 states.
@@ -3253,16 +3253,3 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
 
 **Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
-
-## Operators and records do not yet look after collapsed-side markers
-
-**Limit.** `Body::set_collapsed_side` (P4-18, first slice) stores a marker on a halfedge, and no Euler operator or `invert` looks at it. An operator that gives the halfedge another p-curve, frees it or removes it drops the marker without saying so; one that attaches an edge at the corner can leave it in the wrong place; `invert` leaves it on the same halfedge, where it no longer starts at its corner. `record` refuses a marked body with `NoGeometryRecord`, and `validate` ignores markers.
-
-**When it matters.** When a caller first puts markers on a body and then edits, inverts or saves it. Nothing in the kernel sets a marker yet.
-
-**Options**
-
-1. **The rest of P4-18 and P4-19, as plan.md has them.** Recommended: operators refuse a marked corner with a typed error, `invert` moves the marker and flips its direction, and records gain a field.
-2. **Refuse `invert` on a marked body until it moves markers.** A guard that the next slice would take out again.
-
-**Source.** PR #351, the first slice of P4-18 (`crates/topology/src/body.rs`).

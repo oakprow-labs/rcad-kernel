@@ -19,6 +19,8 @@ version = "0.6.0"
 edition = "2024"
 license-file = "LICENSE"
 publish = false
+readme = "README.md"
+repository = "https://github.com/oakprow-labs/rcad-kernel"
 
 [workspace.dependencies]
 fit = { path = "crates/fit", version = "0.6.0" }

@@ -3254,6 +3254,19 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
 
+## Operators and records do not yet look after collapsed-side markers
+
+**Limit.** `Body::set_collapsed_side` (P4-18, first slice) stores a marker on a halfedge, and no Euler operator or `invert` looks at it. An operator that gives the halfedge another p-curve, frees it or removes it drops the marker without saying so; one that attaches an edge at the corner can leave it in the wrong place; `invert` leaves it on the same halfedge, where it no longer starts at its corner. `record` refuses a marked body with `NoGeometryRecord`, and `validate` ignores markers.
+
+**When it matters.** When a caller first puts markers on a body and then edits, inverts or saves it. Nothing in the kernel sets a marker yet.
+
+**Options**
+
+1. **The rest of P4-18 and P4-19, as plan.md has them.** Recommended: operators refuse a marked corner with a typed error, `invert` moves the marker and flips its direction, and records gain a field.
+2. **Refuse `invert` on a marked body until it moves markers.** A guard that the next slice would take out again.
+
+**Source.** PR #351, the first slice of P4-18 (`crates/topology/src/body.rs`).
+
 ## A stationary point of higher order on a conic's distance from an axis is located only to about the cube root of the rounding
 
 **What.** The roots of a circle or an ellipse with a cylinder are bisected between the stationary points of its distance from the axis, and those are the sign changes of a trigonometric polynomial of degree 2, found through a quartic. At a simple zero the angle is exact to rounding; at a zero of order three (a flat top, such as an ellipse `(-5 + 4 cos t, 6 sin t)` about the axis at its farthest point) it is only known to about 1e-5 rad, and a zero of order two (which does not change sign) is not a stationary point at all. A touch there is reported at that angle: the point read back from the curve is within the tolerance of the cylinder, because the distance is flat.

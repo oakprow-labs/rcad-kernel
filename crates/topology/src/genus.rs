@@ -164,6 +164,7 @@ impl Body {
             self.halfedges.get_mut(halfedge)?.side = HalfEdgeSide::OnFace {
                 parent_loop,
                 pcurve,
+                collapsed: None,
             };
         }
         Ok(())

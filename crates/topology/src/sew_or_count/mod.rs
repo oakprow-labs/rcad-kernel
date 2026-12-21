@@ -271,9 +271,11 @@ fn split_edge(body: &mut Body, halfedge: Handle<HalfEdge>, at: P) {
         HalfEdgeSide::OnFace {
             parent_loop,
             pcurve,
+            collapsed,
         } => HalfEdgeSide::OnFace {
             parent_loop: *parent_loop,
             pcurve: pcurve.clone(),
+            collapsed: collapsed.clone(),
         },
         HalfEdgeSide::Free => HalfEdgeSide::Free,
     };
@@ -385,6 +387,7 @@ fn realize(body: &mut Body) {
                 body.halfedges.get_mut(halfedge).unwrap().side = HalfEdgeSide::OnFace {
                     parent_loop: bound,
                     pcurve,
+                    collapsed: None,
                 };
             }
         }

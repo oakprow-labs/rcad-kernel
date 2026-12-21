@@ -15,6 +15,7 @@ mod cap_boundary;
 mod cap_boundary_boundaries;
 mod coincidence;
 mod collapsed_side;
+mod collapsed_side_operators;
 mod cut_edge;
 mod cut_edge_boundaries;
 mod cylinder;

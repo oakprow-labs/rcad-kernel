@@ -6,6 +6,14 @@
 //!
 //! They guarantee structure, not geometry. That a curve really joins its
 //! edge's vertices, or that a p-curve matches it, is for validation to check.
+//!
+//! A [collapsed-side marker](crate::CollapsedSideMarker) is a path between two
+//! neighbouring halfedges of a loop, on their face's surface. Which side of a
+//! change it belongs on needs geometry, so an operator never chooses: it fails
+//! with [`TopologyError::CornerHasMarker`], after its other checks on the body
+//! and its arguments, if there is a marker at a corner where it adds or
+//! removes an edge, or on a halfedge it removes, frees or gives a p-curve of
+//! another surface. Any other marker stays on its halfedge.
 
 use crate::entities::HalfEdgeSide;
 use crate::{Body, Edge, Face, HalfEdge, Handle, Loop, LoopBoundary, Shell, TopologyError, Vertex};
@@ -145,7 +153,8 @@ impl Body {
     /// Fails with [`TopologyError::LoopHasEdges`] if `corner` is the lone
     /// vertex of a loop that has edges, [`TopologyError::FreeHalfEdge`] if it
     /// is before a free halfedge, [`TopologyError::NonFinitePosition`] if
-    /// `position` is not finite, or if the body has no room for more entities.
+    /// `position` is not finite, [`TopologyError::CornerHasMarker`] if `corner`
+    /// has a marker, or if the body has no room for more entities.
     pub fn make_edge_vertex(
         &mut self,
         corner: Corner,
@@ -156,6 +165,7 @@ impl Body {
             return Err(TopologyError::NonFinitePosition);
         }
         let start = self.place(corner)?;
+        self.refuse_marker_at(&start)?;
         let end = self.vertices.insert(Vertex {
             position,
             outgoing: None,
@@ -181,8 +191,9 @@ impl Body {
     ///
     /// Fails with [`TopologyError::FreeHalfEdge`] if `halfedge` is free,
     /// [`TopologyError::ClosedEdge`] if both ends of the edge are one vertex,
-    /// or [`TopologyError::VertexHasOtherEdges`] if that vertex is the end of
-    /// any other edge.
+    /// [`TopologyError::VertexHasOtherEdges`] if that vertex is the end of any
+    /// other edge, or [`TopologyError::CornerHasMarker`] if a corner at either
+    /// end of the edge has a marker.
     pub fn kill_edge_vertex(&mut self, halfedge: Handle<HalfEdge>) -> Result<(), TopologyError> {
         let out = self.halfedges.get(halfedge)?;
         let (start, twin) = (out.origin, out.twin);
@@ -195,6 +206,7 @@ impl Body {
         if out.next != twin {
             return Err(TopologyError::VertexHasOtherEdges);
         }
+        self.refuse_markers_at_ends(halfedge)?;
 
         let next = self.detach(twin, halfedge)?;
         let bound = self.loops.get_mut(parent_loop)?;
@@ -234,8 +246,10 @@ impl Body {
     /// [`TopologyError::LoopHasEdges`] or [`TopologyError::FreeHalfEdge`] as
     /// for [`make_edge_vertex`](Self::make_edge_vertex), the latter also if a
     /// halfedge that would move is free, [`TopologyError::WrongPcurveCount`]
-    /// if `face` does not have one p-curve for each halfedge that moves, or if
-    /// the body has no room for more entities.
+    /// if `face` does not have one p-curve for each halfedge that moves,
+    /// [`TopologyError::CornerHasMarker`] if either corner has a marker or, with
+    /// a `face`, a halfedge that moves does, or if the body has no room for more
+    /// entities.
     pub fn make_edge_face(
         &mut self,
         from: Corner,
@@ -261,6 +275,11 @@ impl Body {
             None => (old_face.surface.clone(), None),
         };
         check_count(&moved, pcurves.as_deref())?;
+        self.refuse_marker_at(&from)?;
+        self.refuse_marker_at(&to)?;
+        if pcurves.is_some() {
+            self.refuse_markers(&moved)?;
+        }
 
         let new_face = self.faces.next_handle()?;
         let new_loop = self.loops.insert(Loop {
@@ -312,7 +331,9 @@ impl Body {
     /// Fails with [`TopologyError::FreeHalfEdge`] if either side of the edge or
     /// a halfedge that would move is free, [`TopologyError::EdgeInsideLoop`] if
     /// both sides are in one loop, [`TopologyError::FaceHasOtherLoops`] if the
-    /// face to be removed has holes, or [`TopologyError::WrongPcurveCount`].
+    /// face to be removed has holes, [`TopologyError::WrongPcurveCount`], or
+    /// [`TopologyError::CornerHasMarker`] if a corner at either end of the edge
+    /// has a marker or, with `pcurves`, a halfedge that moves does.
     pub fn kill_edge_face(
         &mut self,
         halfedge: Handle<HalfEdge>,
@@ -334,6 +355,10 @@ impl Body {
         }
         let moved = self.run(next, halfedge)?;
         check_count(&moved, pcurves.as_deref())?;
+        self.refuse_markers_at_ends(halfedge)?;
+        if pcurves.is_some() {
+            self.refuse_markers(&moved)?;
+        }
 
         // A halfedge alone in its loop leaves nothing to link to.
         let rest = if next == halfedge {
@@ -368,8 +393,9 @@ impl Body {
     ///
     /// Fails with [`TopologyError::FreeHalfEdge`] if either side of the edge or
     /// a halfedge that would move is free, [`TopologyError::EdgeBetweenLoops`]
-    /// if the sides are in different loops, or if the body has no room for
-    /// another loop.
+    /// if the sides are in different loops, [`TopologyError::CornerHasMarker`]
+    /// if a corner at either end of the edge has a marker, or if the body has no
+    /// room for another loop.
     pub fn kill_edge_make_hole(
         &mut self,
         halfedge: Handle<HalfEdge>,
@@ -383,6 +409,7 @@ impl Body {
             return Err(TopologyError::EdgeBetweenLoops);
         }
         let moved = self.run(next, twin)?;
+        self.refuse_markers_at_ends(halfedge)?;
         let face = self.loops.get(old_loop)?.face;
         let hole = self.loops.insert(Loop {
             face,
@@ -410,8 +437,8 @@ impl Body {
     /// inner loop of the face, or is in the loop of `from`,
     /// [`TopologyError::LoopHasEdges`] or [`TopologyError::FreeHalfEdge`] as
     /// for [`make_edge_vertex`](Self::make_edge_vertex), the latter also if a
-    /// halfedge that would move is free, or if the body has no room for more
-    /// entities.
+    /// halfedge that would move is free, [`TopologyError::CornerHasMarker`] if
+    /// either corner has a marker, or if the body has no room for more entities.
     pub fn make_edge_kill_hole(
         &mut self,
         from: Corner,
@@ -433,6 +460,8 @@ impl Body {
             }
             None => Vec::new(),
         };
+        self.refuse_marker_at(&from)?;
+        self.refuse_marker_at(&to)?;
 
         let (out, back) = self.insert_edge(from.vertex, to.vertex, kept_loop, geometry)?;
         self.attach(&from, back, out)?;
@@ -470,6 +499,39 @@ impl Body {
                     neighbours: Some((halfedge.prev, next)),
                 })
             }
+        }
+    }
+
+    /// Fails with [`TopologyError::CornerHasMarker`] if one of `halfedges` has a
+    /// marker.
+    pub(crate) fn refuse_markers(
+        &self,
+        halfedges: &[Handle<HalfEdge>],
+    ) -> Result<(), TopologyError> {
+        for &halfedge in halfedges {
+            if self.halfedges.get(halfedge)?.collapsed_side().is_some() {
+                return Err(TopologyError::CornerHasMarker);
+            }
+        }
+        Ok(())
+    }
+
+    /// The same, for the corners on both sides of both ends of the edge of
+    /// `halfedge`, all of which change if the edge goes.
+    pub(crate) fn refuse_markers_at_ends(
+        &self,
+        halfedge: Handle<HalfEdge>,
+    ) -> Result<(), TopologyError> {
+        let out = self.halfedges.get(halfedge)?;
+        let after_twin = self.halfedges.get(out.twin)?.next;
+        self.refuse_markers(&[halfedge, out.next, out.twin, after_twin])
+    }
+
+    /// The same, for a corner an edge would be attached at.
+    fn refuse_marker_at(&self, place: &Place) -> Result<(), TopologyError> {
+        match place.neighbours {
+            Some((_, next)) => self.refuse_markers(&[next]),
+            None => Ok(()),
         }
     }
 

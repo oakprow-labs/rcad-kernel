@@ -3265,4 +3265,4 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 1. **The rest of P4-18 and P4-19, as plan.md has them.** Recommended: operators refuse a marked corner with a typed error, `invert` moves the marker and flips its direction, and records gain a field.
 2. **Refuse `invert` on a marked body until it moves markers.** A guard that the next slice would take out again.
 
-**Source.** The first slice of P4-18 (`crates/topology/src/body.rs`).
+**Source.** PR #351, the first slice of P4-18 (`crates/topology/src/body.rs`).

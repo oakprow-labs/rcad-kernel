@@ -6,8 +6,9 @@
 //! halfedge the marker is on, and `parameter` is where that halfedge starts.
 
 use crate::collapsed_bodies::{
-    Along, H, Pcurve, Row, bent_tube, clamped, cone, cone_from, cylinder_without_a_rim, flip,
-    line2, mark, marked, path, prev, sheet, sound_bodies, sphere, sphere_from, tol, twin,
+    Along, H, Pcurve, Row, bent_tube, clamped, cone, cone_from, cylinder_from,
+    cylinder_without_a_rim, flip, line2, mark, marked, path, prev, sheet, sound_bodies, sphere,
+    sphere_from, tol, twin,
 };
 use geometry::{Curve2, Curve2Derivatives, GeometryError, ParameterRange, Point2, Point3};
 use numeric::Tolerance;
@@ -243,6 +244,7 @@ fn the_farthest_point_of_an_arc_is_found_between_samples() {
     let south = |r: f64| r - FRAC_PI_2;
     let cone = |r| cone_from(r, half_a_step_round(r, 0.0), 1.0);
     let ball = |r| sphere_from(south(r), half_a_step_round(r, south(r).sin()));
+    let pipe = |r| cylinder_from(r, half_a_step_round(r, 0.0));
     let tube = |r: f64| {
         let round = half_a_step_round(r, 0.0);
         bent_tube(r, Point3::new(1.0 + round.x, 0.0, round.y))
@@ -250,6 +252,7 @@ fn the_farthest_point_of_an_arc_is_found_between_samples() {
     for (near, far) in [
         (cone(UNDER), cone(OVER)),
         (ball(UNDER), ball(OVER)),
+        (pipe(UNDER), pipe(OVER)),
         (tube(UNDER), tube(OVER)),
     ] {
         assert_eq!(near.validate_geometry(session()), Ok(()));

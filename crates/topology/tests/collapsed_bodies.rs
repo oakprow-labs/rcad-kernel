@@ -201,11 +201,18 @@ pub fn cone() -> Body {
 /// A cylinder of radius 3 with no edge at its foot: a marker stands where the
 /// circle of length `6 pi` should be, though that is a real side.
 pub fn cylinder_without_a_rim() -> Body {
+    cylinder_from(3.0, Point3::new(3.0, 0.0, 0.0))
+}
+
+/// A cylinder of this radius from `z = 0` to 4 with a lid, and a marker for its
+/// foot, whose vertex is at `apex`.
+pub fn cylinder_from(radius: f64, apex: Point3) -> Body {
     let height = range(0.0, 4.0);
-    let side = Cylinder::new(world(), 3.0, TURN, height, tol()).unwrap();
-    let foot = Point3::new(3.0, 0.0, 0.0);
-    let (mut body, up) = ruled(Arc::new(side), foot, [foot, RIM]);
-    close(&mut body, up, RIM);
+    let side = Cylinder::new(world(), radius, TURN, height, tol()).unwrap();
+    let foot = Point3::new(radius, 0.0, 0.0);
+    let rim = Point3::new(radius, 0.0, 4.0);
+    let (mut body, up) = ruled(Arc::new(side), apex, [foot, rim]);
+    close(&mut body, up, rim);
     mark(&mut body, up, line2([0.0, 0.0], [1.0, 0.0], TURN), false);
     body
 }

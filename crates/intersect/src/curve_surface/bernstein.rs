@@ -2,6 +2,11 @@
 //! basis. A polynomial has at most as many roots inside the interval as its
 //! coefficients have sign changes, and the two counts differ by an even
 //! number: no change means no root, and one change exactly one.
+//!
+//! Roots are counted with multiplicity: B. Mourrain, F. Rouillier and M.-F.
+//! Roy, "The Bernstein basis and real root isolation", MSRI Publications 52,
+//! 2005, propositions 2.4 (the count) and 2.8 (the hull) and corollary 2.11
+//! (halving).
 
 /// The coefficients on the first and the second half of the interval, by de
 /// Casteljau's algorithm. The last of the first is the first of the second.

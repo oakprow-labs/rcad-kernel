@@ -87,7 +87,7 @@ Overall score: 53%.
 | Construction | Path frames and swept surfaces to a tolerance | P4-16, P4-17 | verified | `crates/construct/tests/path_frames.rs:211` |
 | Construction | Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle) | P4-20 | verified | `crates/topology/tests/genus.rs:562` |
 | Construction | Collapsed-side marker (apex and pole sides) and its use in checks and records | P4-18, P4-19 (open) | missing | P4-18, P4-19 open |
-| Construction | Layered-body builder (kernel crate): solids and sheets from rings of given geometry, with a change report | P4-21 | verified | `crates/kernel/tests/layered_small.rs:266` |
+| Construction | Layered-body builder (kernel crate): solids and sheets from rings of given geometry, with a change report | P4-21 | verified | `crates/kernel/tests/layered_small.rs:362` |
 | Construction | Extruded bodies, with holes | P4-22, P4-23 (open) | missing | P4-22 open |
 | Construction | Revolved bodies and rings | P4-24 to P4-27 (open) | missing | P4-24 open |
 | Construction | Lofted and ruled bodies | P4-28, P4-29 (open) | missing | P4-28 open |

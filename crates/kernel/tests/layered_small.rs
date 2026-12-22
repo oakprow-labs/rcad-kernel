@@ -1,6 +1,6 @@
 //! The layered builder on rings of one closed edge, whose side faces each have
 //! a seam, and of two edges: circles in one, two or three arcs, on cylinders
-//! and cones, and two straight edges back to back.
+//! and cones, half a cylinder, and two straight edges back to back.
 
 use crate::layered::{Layer, Parts, Ring, Stack, build_and_check, made, volume};
 use crate::layered_sheet;
@@ -221,6 +221,75 @@ impl Stack for Round {
     }
 }
 
+/// Half of a cylinder in two arcs: its second arc is replaced by a chord, with a
+/// flat side on y = 0 that faces -y. So the two sides of a layer are on
+/// different surfaces.
+struct Half(Round);
+
+impl Half {
+    /// The flat side of a layer, with `u` along x and `v = 0` at its start.
+    fn flat_side(&self, layer: usize) -> LayeredSurface {
+        let origin = Point3::new(0.0, 0.0, self.0.rings[layer][1]);
+        let (out, x) = (Vector3::new(0.0, -1.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+        let (reach, tolerance) = (range(-50.0, 50.0), Tolerance::default());
+        let frame = Frame::new(origin, out, x, tolerance).unwrap();
+        let plane = Plane::new(frame, reach, reach, tolerance).unwrap();
+        LayeredSurface::new(Arc::new(plane), self.0.layer(layer).1 > 0.0)
+    }
+
+    /// The edge from the point at -x to the one at +x. Both caps have it on
+    /// their `v = 0`.
+    fn chord(&self, ring: usize) -> EdgeGeometry {
+        let [from, to] = [1, 2].map(|i| self.corner(i, ring));
+        let line = Line::between(from, to, Tolerance::default()).unwrap();
+        let across = |v| line2([-self.0.rings[ring][0], v], [1.0, 0.0], line.domain());
+        let climbed = ring
+            .checked_sub(1)
+            .map_or(0.0, |layer| self.0.layer(layer).1);
+        EdgeGeometry {
+            along: across(0.0),
+            against: across(climbed),
+            curve: Arc::new(line),
+        }
+    }
+}
+
+impl Stack for Half {
+    fn count(&self) -> usize {
+        self.0.count()
+    }
+
+    fn layers(&self) -> usize {
+        self.0.layers()
+    }
+
+    fn corner(&self, i: usize, ring: usize) -> Point3 {
+        self.0.corner(i, ring)
+    }
+
+    fn volume(&self) -> f64 {
+        self.0.volume() / 2.0
+    }
+
+    fn parts(&self) -> Parts {
+        let mut parts = self.0.parts();
+        parts.start.1[1] = self.chord(0);
+        let first = (&mut parts.uprights, &mut parts.sides, &mut parts.end);
+        let more = parts.more.iter_mut();
+        let more = more.map(|layer| (&mut layer.uprights, &mut layer.sides, &mut layer.end));
+        for (layer, (uprights, sides, end)) in std::iter::once(first).chain(more).enumerate() {
+            let ([radius, _], rise) = self.0.layer(layer);
+            let up =
+                |x, edge: &EdgeGeometry| line2([x, 0.0], [0.0, rise.signum()], edge.curve.domain());
+            uprights[0].along = up(radius, &uprights[0]);
+            uprights[1].against = up(-radius, &uprights[1]);
+            sides[1] = self.flat_side(layer);
+            end.1[1] = self.chord(layer + 1);
+        }
+        parts
+    }
+}
+
 fn build(parts: Parts) -> LayeredBody {
     parts.build(IdSource::new()).unwrap()
 }
@@ -315,6 +384,29 @@ fn a_circle_in_arcs_has_the_volume_of_the_whole() {
         assert_close(volume(&built), 20.0 * PI);
         assert_close(area(built.body()), 28.0 * PI);
     }
+}
+
+/// A round side and a flat one, against the same body made another way.
+#[test]
+fn half_a_cylinder_has_each_side_on_its_own_surface() {
+    let (world, tolerance) = (test_bodies::world(), Tolerance::default());
+    let facts = test_bodies::half_cylinder(2.0, 3.0, &world, tolerance).unwrap();
+    let facts = facts.facts;
+    for heights in [&[0.0, 3.0][..], &[0.0, 1.0, 3.0], &[0.0, -3.0]] {
+        let half = Half(upright(2, heights));
+        layered_sheet::build_and_check(&half);
+        let built = build_and_check(&half);
+        assert_close(volume(&built).abs(), facts.volume);
+        assert_close(area(built.body()), facts.area);
+    }
+    let built = build(Half(upright(2, &[0.0, 3.0])).parts());
+    let body = built.body();
+    let counts = [
+        body.vertices().len(),
+        body.edges().len(),
+        body.faces().len(),
+    ];
+    assert_eq!(counts, [facts.vertices, facts.edges, facts.faces]);
 }
 
 /// The upright of a ring of one edge has the side on both its sides: at the

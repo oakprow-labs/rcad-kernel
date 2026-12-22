@@ -87,7 +87,8 @@ Overall score: 53%.
 | Construction | Path frames and swept surfaces to a tolerance | P4-16, P4-17 | verified | `crates/construct/tests/path_frames.rs:211` |
 | Construction | Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle) | P4-20 | verified | `crates/topology/tests/genus.rs:562` |
 | Construction | Collapsed-side marker (apex and pole sides) and its use in checks and records | P4-18, P4-19 (open) | missing | P4-18, P4-19 open |
-| Construction | Extruded bodies, with holes | P4-21 to P4-23 (open) | missing | P4-22 open |
+| Construction | Layered-body builder (kernel crate): solids and sheets from rings of given geometry, with a change report | P4-21 | verified | `crates/kernel/tests/layered_small.rs:266` |
+| Construction | Extruded bodies, with holes | P4-22, P4-23 (open) | missing | P4-22 open |
 | Construction | Revolved bodies and rings | P4-24 to P4-27 (open) | missing | P4-24 open |
 | Construction | Lofted and ruled bodies | P4-28, P4-29 (open) | missing | P4-28 open |
 | Construction | Swept bodies | P4-30 (open) | missing | P4-30 open |
@@ -108,7 +109,7 @@ The largest gaps, by area. Smaller limits, each with its options, are in
   the building blocks and the test measure exist, but nothing intersects two
   surfaces (P5-12 to P5-15, P5-17) and no boolean is assembled (P5-19 onwards).
 - **Construction.** Surfaces from curves work, but no extruded, revolved,
-  lofted or swept body is built (P4-21 to P4-33), and a cone's apex or a
+  lofted or swept body is built (P4-22 to P4-33), and a cone's apex or a
   sphere's pole cannot be part of a body until the collapsed-side marker
   lands (P4-18, P4-19).
 - **Validation.** Nothing checks that a solid's faces point outward, so a box

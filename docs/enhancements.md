@@ -2537,6 +2537,36 @@ reduced together.
 
 **Source.** Task P4-14, part 1.
 
+### A ring that stays at one point passes as a layered sheet
+
+**Limit.** `build_layered` takes a ring whose edges all stay at one point, such
+as a `NurbsCurve` with equal control points. In a solid the cap there has no
+area, and `Body::validate` refuses it with `Fault::LoopTooThin`. A sheet passes
+`validate` and `validate_geometry`: its side's loop is still a rectangle in
+(u, v), so nothing shows that a closed edge of no length is where a cone's apex
+should be.
+
+**When it matters.** For a sheet from sections or a profile that shrink to a
+point (P4-28, P4-24), until the marked point ends of P4-26 and P4-29 are built.
+`Circle` and `Line` refuse to be that small, so it takes a spline.
+
+**Options**
+
+1. **Each caller refuses a point end by name.** Recommended: it knows its
+   tolerance, which the builder is not given. `LoftPiece::collapsed` tells a loft
+   of an end given as a point, but not of a curve section that is one in
+   disguise (the next entry), whose control points it has to compare.
+2. **The geometric check refuses an edge that stays within the tolerance of one
+   point.** It finds one in any body, but the check samples edges, so it needs a
+   rule for a short edge between its samples.
+
+**Cost.** Option 1 is a comparison in each operation. Option 2 is one more pass
+in `crates/topology/src/geometric.rs`, with its boundary tests.
+
+**Source.** P4-21, the PR that adds rings of one and two edges
+(`a_ring_that_stays_at_one_point_passes_as_a_sheet` in
+`crates/kernel/tests/layered_small.rs`).
+
 ### A curve section that is a point in disguise is not seen as collapsed
 
 **Limit.** Only `LoftSection::point` gives a collapsed end. A curve section whose

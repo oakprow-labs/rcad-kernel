@@ -829,3 +829,9 @@ The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `che
 ## The layered builder's test helpers build sheets too (P4-21, part 3) — 2026-12-22
 
 In `crates/kernel/tests/layered.rs`, `Parts` gains `build_sheet`, which leaves out the caps. `check_report` passes over free halfedges when it looks for the vertices round a face, and looks for the caps on a solid only. It and some helpers there and in `crates/kernel/tests/layered_stack.rs` become `pub` for the new `crates/kernel/tests/layered_sheet.rs`. `check` still asserts that the solids it is given are solids, so nothing is checked less. No `#[test]` function changed, and no expected value.
+
+## The layered builder takes rings of one and two edges (P4-21, part 4) — 2026-12-22
+
+`fewer_than_three_segments_are_refused`, in `crates/kernel/tests/layered.rs` and in `crates/kernel/tests/layered_sheet.rs`, asserted that rings of 0, 1 and 2 segments are refused, with the message "ring has N segments, expected at least 3". It held the place of rings of one and two edges until they were built, as the decisions of #350 say, and they are built now. Each is renamed `a_ring_without_points_is_refused` and keeps the case of 0 segments, whose message now ends "at least 1". The new `crates/kernel/tests/layered_small.rs` builds the other two, as solids and sheets.
+
+The helpers in `layered.rs` check more. `check` and `check_report` take the new trait `Stack`, which `Prism` implements, so that they serve the circles of `layered_small.rs`. `Parts::build` and `build_sheet` run the report's checker on every body they build, so the checks no longer repeat it. `check_report` also compares the faces on the two sides of every edge, since with one or two segments the vertices round a side do not tell it from the others. No other `#[test]` function changed, and no other expected value.

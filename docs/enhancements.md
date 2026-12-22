@@ -3309,16 +3309,21 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
 
-## A distance within rounding of the tolerance can be judged differently by two parts of the curve and surface solver
+## A touch that is off the patch is dropped with the crossings it stands for
 
-**What.** The solvers measure how far the curve is from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. An end of the curve whose distance is that close to the tolerance can count as an end, replace the root beside it, and then be dropped as off the patch, so that the root is lost. This was seen with an ellipse that hugs a tilted cylinder and starts where it is one tolerance away. By the same reasoning, though it was not seen, a flat peak at exactly the tolerance could give two touches about 1e-5 rad apart, one on each side of a point that rounding puts outside.
+**What.** A stretch of a curve that stays less than the tolerance from a plane or a cylinder gives one point, and the solvers choose it without looking at the patch. If that point is off the patch, `finish` drops it, and nothing is reported even if the curve crosses the patch elsewhere on the stretch. There are two ways to get there:
 
-**When it matters.** When a curve starts or peaks at the tolerance from a surface to about 1e-15 of its size. Input that is not built for it is not that close, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+- **The point is past the edge of the patch.** A line that dips 5e-7 mm into a cylinder of radius 1 mm, at a tolerance of 1e-6 mm, crosses the wall 1e-3 mm to either side of its nearest approach. If the patch ends between the approach and one of the crossings, the result is `Empty` though that crossing is on the patch. It is the same for the middle one of three crossings on a stretch, and for a curve that starts on the stretch, before the approach.
+- **The approach is within rounding of the tolerance.** The solvers measure the distance from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. A dip that deep can be merged into one touch, which is then found to be a tolerance away and dropped. Of 200,000 dips within 1e-15 mm of a tolerance of 1e-6 mm, on shapes placed up to 35 mm from the origin, one in ten gave `Empty` though the curve crosses the surface twice. A flat peak at that distance gave a touch between its two crossings, three points in all, in 0.6% of 50,000 cases.
+
+An end of a curve does neither: it replaces the point of its stretch only if it is on the patch itself.
+
+**When it matters.** The first, when P5-22 cuts an edge that leaves a surface's domain while it grazes the surface: the two crossings of such a stretch are up to 0.09 mm apart for a radius of 100 mm at the default tolerance. The second, only when a curve peaks at the tolerance from a surface to about 1e-15 of its size, which input not built for it does not; design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 
 **Options**
-1. **Let an end replace roots only if its own point passes the patch test.** Recommended: it removes the lost root. It also changes which point is kept when the end is off the patch and the root is on it, so it needs its own tests for lines and planes.
+1. **Let a touch stand for its crossings only if it is on the patch, as an end does.** Recommended: it is the same rule, and covers both. The solvers give each stretch's crossings along with its point, and `finish` falls back on them. It has to be settled first what contact a crossing has when the one it was merged with is off the patch.
 2. **Leave it.**
 
-**Cost.** Option 1 moves the patch test of the ends to the top of `finish` in `crates/intersect/src/curve_surface.rs`, for every pair.
+**Cost.** Option 1 adds the crossings to `Root` in `crates/intersect/src/curve_surface.rs`, fills them in in `cylinder.rs` and `plane.rs`, and needs tests with the patch cut on each side of the approach for every pair.
 
-**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`; the rule for ends is from PR #322).
+**Source.** P5-16 (PR #322 for the rule for touches, PR #353 for the rounding; `crates/intersect/src/curve_surface.rs`).

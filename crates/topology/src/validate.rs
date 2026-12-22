@@ -160,11 +160,21 @@ impl Body {
     /// fails with [`Fault::LoopTooThin`], so a loop is refused when it cannot
     /// be certified, never judged the wrong way. A spline whose area cannot be
     /// had at all, for overflow or weights too far apart, counts as too thin.
+    ///
+    /// A loop follows the path along each collapsed side that has a
+    /// [marker](crate::CollapsedSideMarker), as one more straight piece. So a
+    /// face that runs from pole to pole, such as a whole sphere, encloses an
+    /// area only with its markers. A marker that is missing or the wrong way
+    /// round is not always a fault here: with one collapsed side, as on a cone,
+    /// the rest of the loop winds the same way without it.
+    /// [`validate_geometry`](Self::validate_geometry) finds it.
+    ///
     /// Two kinds of loop are skipped, without a fault, because there is nothing
     /// this can decide, so nothing else checks their winding:
     /// - a loop with any p-curve other than a [`Line2`](geometry::Line2), a
     ///   `Circle2`, an `Ellipse2` or a `NurbsCurve2`, including one that cannot
-    ///   be saved because it has no record;
+    ///   be saved because it has no record, or with a marker whose p-curve is
+    ///   not a `Line2`;
     /// - the lone vertex of a loop with no edges, which has no extent.
     ///
     /// Does not check curves, p-curves or surfaces against one another: that is

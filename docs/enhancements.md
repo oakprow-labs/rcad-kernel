@@ -246,8 +246,7 @@ than its bound on rounding. A real loop thinner than that bound is refused,
 though its direction is not in doubt. The bound is conservative: it counts the
 rounding of every step, and for an arc it carries the error of `sin`, taken as
 one ulp. A spline whose area cannot be had at all (overflow, or weights too far
-apart) is refused the same way. A collapsed side is not followed along its
-marker (P4-19).
+apart) is refused the same way.
 
 **When it matters.** A mixed loop whose area is within about 1e-15 of the sum of
 its pieces' absolute areas, such as a lens of two very large arcs.
@@ -479,25 +478,30 @@ parametrisation.
 
 **Source.** S3 (part b).
 
-### A jump along a collapsed side passes the loop check
+### A missing marker is found only where the surface has no normal
 
 **Limit.** At a collapsed side (a cone's apex, a sphere's pole) the surface's
-speed across it is about zero, so a jump in (u, v) there scales to about zero
-and passes, whether it is meant or not.
+speed along it is about zero, so a jump in (u, v) there scales to about zero.
+`validate_geometry` finds a jump with no marker by scaling it all along the
+p-curves on either side, but only at a corner where `Surface::normal` is
+`UndefinedNormal` at the end of one of the two p-curves. A row of a spline that
+is collapsed only to within rounding still has a normal, so a missing marker
+there passes. So does one where both p-curves stop short of the collapsed side
+by less than the tolerance.
 
-**When it matters.** When P4-19 checks the marker for collapsed sides.
-The loop check has a private place for it (`corner_gap_allowed` in
-`crates/topology/src/geometric.rs`), which allows no gap today.
+**When it matters.** For a spline that an import or a fit collapsed to within
+rounding, on a face whose builder forgot the marker.
 
 **Options**
 
-1. **P4-19 makes a marked corner check the marker's path** in place of the
-   jump, as plan.md has it, and decides whether an unmarked jump along a
-   collapsed side is a fault. Recommended.
-2. **A tolerance in (u, v)** at such a corner. Needs a parameter-space
-   tolerance, which design.md does not give.
+1. **Also look where `Surface::checked_normal` finds no normal.** It needs the
+   scale of the face, which the check does not work out today. Recommended, once
+   such a body turns up.
+2. **Take the gap along the p-curves at every corner.** Simple, but it refuses a
+   loose corner that is right: a gap under the tolerance at the corner can be
+   over it where the surface is wider.
 
-**Source.** S3 (part b).
+**Source.** S3 (part b), P4-19.
 
 ### The geometric validity check does not cut pieces at surface breaks
 
@@ -2829,17 +2833,17 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 ## Marker paths of other types in the winding check
 
-**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". Bodies can hold markers (P4-18), but no check reads them yet. P4-19 judges a loop with a marker only if the marker's p-curve is a `Line2`. A loop whose collapsed side has an arc or spline p-curve would then be skipped, not judged.
+**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". `validate()` judges a loop with a marker only if the marker's p-curve is a `Line2`, as P4-19 has it. A loop whose collapsed side has an arc or spline p-curve is skipped, not judged. `validate_geometry` holds the ends of a path of any type to its neighbours. S8 stays unticked until the other types are judged.
 
-**When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. Plane, cone and sphere poles as P4-19 builds them are straight.
+**When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. The poles of cones and spheres are straight.
 
 **Options**
-1. **Do P4-19 as written, and add the other types after it.** Recommended: S8's sum already takes a chord area for any piece, so a marker of any type is one more entry in the same sum.
-2. **Widen P4-19 to every p-curve type** when it is done. This changes a protected task's scope, so it needs the owner.
+1. **Add the marker's chord area to the loop's sum.** Recommended: S8's sum already takes a chord area for any piece, so a marker of any type is one more entry in it.
+2. **Leave it** until a builder makes such a path.
 
 **Cost.** Small, in `crates/topology/src/validate.rs`: the marker's p-curve goes through the same chord-area match as an edge's.
 
-**Source.** S8b, PR #266.
+**Source.** S8b, PR #266; P4-19.
 
 ## Test support
 

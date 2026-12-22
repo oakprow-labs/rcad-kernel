@@ -5,7 +5,7 @@
 use crate::measure::UNIT_ROUNDOFF;
 use crate::validate::{at_larger, follow};
 use crate::{Body, Edge, Entity, Fault, HalfEdge, Handle, LoopBoundary, ValidationError};
-use geometry::{Curve, Curve2, ParameterRange, Point2, Surface};
+use geometry::{Curve, Curve2, GeometryError, ParameterRange, Point2, Surface, Vector2};
 use numeric::{Tolerance, coincident};
 use std::fmt;
 
@@ -32,7 +32,7 @@ pub struct Misfit {
     pub entity: Entity,
     /// How far apart the shapes are: in millimetres (for
     /// [`MisfitKind::PcurvesApart`], the gap in (u, v) scaled by the surface's
-    /// speed), except for
+    /// speed, at a collapsed side the most it scales to), except for
     /// [`MisfitKind::PcurveRange`] and [`MisfitKind::PcurveOutsideSurface`],
     /// where it is in parameter units. Infinite for
     /// [`MisfitKind::NotEvaluable`].
@@ -67,8 +67,10 @@ pub enum MisfitKind {
     NotEvaluable,
     /// Two consecutive p-curves of a loop do not meet: the end of one is not
     /// at the start of the next in (u, v), once the gap is scaled by the
-    /// surface's speed at the end. At the halfedge that ends at the corner;
-    /// `parameter` is where that halfedge ends, as a parameter of its curve.
+    /// surface's speed at the end. Or, at a collapsed side, one of them does
+    /// not meet the path of the side's marker, or the marker is missing. At the
+    /// halfedge that ends at the corner; `parameter` is where that halfedge
+    /// ends, as a parameter of its curve.
     PcurvesApart,
 }
 
@@ -187,8 +189,23 @@ impl Body {
     /// surface that comes back on itself, such as a cylinder, two points a
     /// whole turn apart in `u` are one point in space.
     ///
-    /// Checks 2 and 4 sample. The edge is cut into smooth pieces at the breaks
-    /// of its curve and of the p-curve, and each piece into
+    /// At a collapsed side the speed at the end is zero, and hides any gap. So
+    /// at a corner with a [marker](crate::CollapsedSideMarker), and at one
+    /// without where the surface's normal is undefined at the end of either
+    /// p-curve, check 5 also takes the gap all along the p-curves: moving a
+    /// p-curve by the gap must move the surface point, to first order, by less
+    /// than the tolerance at every sample. With a marker, the first p-curve is
+    /// held to where the path starts and the second to where it ends, each at
+    /// the larger of the vertex's tolerance and its own edge's. Without one,
+    /// both are held to the gap between them, so a missing marker is a fault.
+    /// The gap between the two p-curves scaled at the end must be under the
+    /// tolerance with a marker too, so a marker does not excuse a real side
+    /// that goes from one point to another. Whether the path stays at the
+    /// vertex between its ends is not checked.
+    ///
+    /// Checks 2 and 4 sample, and check 5 at a collapsed side. The edge is cut
+    /// into smooth pieces at the breaks of its curve and of the p-curve, and
+    /// each piece into
     /// [`GEOMETRY_SAMPLES_PER_PIECE`](Self::GEOMETRY_SAMPLES_PER_PIECE) equal
     /// steps of its parameter. The ends of a piece are taken exactly. So a
     /// bump between two samples, or a p-curve that leaves the domain and comes
@@ -268,7 +285,8 @@ impl Body {
         Ok(())
     }
 
-    /// That in every loop each p-curve ends where the next begins.
+    /// That in every loop each p-curve ends where the next begins, or where
+    /// the path along a collapsed side between them does.
     fn check_corners(&self, tolerance: Tolerance) -> Result<(), GeometricError> {
         for (handle, bound) in self.loops.iter() {
             let LoopBoundary::HalfEdges(first) = bound.boundary else {
@@ -279,9 +297,7 @@ impl Body {
             let mut at = first;
             loop {
                 let next = follow(&self.halfedges, at, entity)?.next;
-                if !self.corner_gap_allowed(at, next) {
-                    self.check_corner(at, next, surface, tolerance)?;
-                }
+                self.check_corner(at, next, surface, tolerance)?;
                 at = next;
                 if at == first {
                     break;
@@ -291,16 +307,12 @@ impl Body {
         Ok(())
     }
 
-    /// Whether the corner where `next` starts, after `halfedge`, is crossed by
-    /// a collapsed side, so that the two p-curves need not meet there. A
-    /// body can hold a marker for this (P4-18), but the check does not read
-    /// it yet (P4-19), so no corner is allowed a gap.
-    fn corner_gap_allowed(&self, _halfedge: Handle<HalfEdge>, _next: Handle<HalfEdge>) -> bool {
-        false
-    }
-
     /// That `halfedge`'s p-curve ends where `next`'s begins, to within the
     /// tolerance once the gap is scaled by the surface's speed at the end.
+    ///
+    /// On a collapsed side that speed is zero, so there the gap is scaled all
+    /// along both p-curves too. With a marker there are two gaps, from the
+    /// first p-curve to the marker's path and from the path to the second.
     fn check_corner(
         &self,
         halfedge: Handle<HalfEdge>,
@@ -334,29 +346,51 @@ impl Body {
             next_domain.end()
         };
         let not_evaluable = || misfit(MisfitKind::NotEvaluable, entity, f64::INFINITY, end);
+        let require_small = |points: &[Point2], gap: Vector2, at: Tolerance| {
+            let shift = Shift::new(surface, points, gap, at).ok_or_else(not_evaluable)?;
+            if shift.within {
+                Ok(())
+            } else {
+                let kind = MisfitKind::PcurvesApart;
+                Err(misfit(kind, entity, shift.farthest, end))
+            }
+        };
         let (Ok(from), Ok(to)) = (pcurve.evaluate(end), next_pcurve.evaluate(begin)) else {
             return Err(not_evaluable());
         };
-        let Ok(slopes) = surface.derivatives(from.u, from.v, 1) else {
-            return Err(not_evaluable());
-        };
-        let (Some(s_u), Some(s_v)) = (slopes.get(1, 0), slopes.get(0, 1)) else {
-            return Err(not_evaluable());
-        };
-        let gap = s_u * (to.u - from.u) + s_v * (to.v - from.v);
         let corner = follow(&self.vertices, starting.origin, entity)?;
-        let at = at_larger(
-            at_larger(
-                effective(tolerance, corner.tolerance, entity)?,
-                effective(tolerance, edge.tolerance, entity)?,
-            ),
+        let at_corner = effective(tolerance, corner.tolerance, entity)?;
+        let at_edge = at_larger(at_corner, effective(tolerance, edge.tolerance, entity)?);
+        let at_next = at_larger(
+            at_corner,
             effective(tolerance, next_edge.tolerance, entity)?,
         );
-        match coincident([0.0; 3], [gap.x, gap.y, gap.z], at) {
-            Some(true) => Ok(()),
-            Some(false) => Err(misfit(MisfitKind::PcurvesApart, entity, gap.length(), end)),
-            None => Err(not_evaluable()),
+        // With a marker too: a real side is not excused by a path along it.
+        require_small(&[from], between(from, to), at_larger(at_edge, at_next))?;
+
+        let (gap, next_gap) = if let Some(marker) = starting.collapsed_side() {
+            let (entry, exit) = marker.entry_and_exit();
+            let path = marker.pcurve();
+            let (Ok(entry), Ok(exit)) = (path.evaluate(entry), path.evaluate(exit)) else {
+                return Err(not_evaluable());
+            };
+            (between(from, entry), between(exit, to))
+        } else if has_no_normal(surface, from) || has_no_normal(surface, to) {
+            (between(from, to), between(from, to))
+        } else {
+            return Ok(());
+        };
+        for (edge, pcurve, gap, at) in [
+            (edge, pcurve, gap, at_edge),
+            (next_edge, next_pcurve, next_gap, at_next),
+        ] {
+            let points: Result<Vec<_>, _> = sample_times(edge.curve(), pcurve)
+                .into_iter()
+                .map(|t| pcurve.evaluate(t))
+                .collect();
+            require_small(&points.map_err(|_| not_evaluable())?, gap, at)?;
         }
+        Ok(())
     }
 
     /// That the surface at each sample of the p-curve is at the curve, at the
@@ -393,6 +427,50 @@ impl Body {
         }
         Ok(())
     }
+}
+
+/// How far moving points of a surface by a gap in (u, v) moves them in space,
+/// to first order: `S_u du + S_v dv`.
+struct Shift {
+    /// The farthest that any of the points moves.
+    farthest: f64,
+    /// Whether every point moves by strictly less than the tolerance.
+    within: bool,
+}
+
+impl Shift {
+    /// `None` where the surface has no derivatives, or they overflow.
+    fn new(
+        surface: &(dyn Surface + Send + Sync),
+        points: &[Point2],
+        gap: Vector2,
+        at: Tolerance,
+    ) -> Option<Self> {
+        let mut shift = Self {
+            farthest: 0.0,
+            within: true,
+        };
+        for uv in points {
+            let slopes = surface.derivatives(uv.u, uv.v, 1).ok()?;
+            let moved = slopes.get(1, 0)? * gap.u + slopes.get(0, 1)? * gap.v;
+            shift.within &= coincident([0.0; 3], [moved.x, moved.y, moved.z], at)?;
+            shift.farthest = shift.farthest.max(moved.length());
+        }
+        Some(shift)
+    }
+}
+
+/// The step in (u, v) from one point to another.
+fn between(from: Point2, to: Point2) -> Vector2 {
+    Vector2::new(to.u - from.u, to.v - from.v)
+}
+
+/// Whether the surface is degenerate at a point, as at a cone's apex.
+fn has_no_normal(surface: &(dyn Surface + Send + Sync), at: Point2) -> bool {
+    matches!(
+        surface.normal(at.u, at.v),
+        Err(GeometryError::UndefinedNormal { .. })
+    )
 }
 
 /// How many roundings, each [`UNIT_ROUNDOFF`] of the largest coordinate, the

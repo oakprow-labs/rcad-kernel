@@ -288,9 +288,11 @@ impl fmt::Debug for LayeredBody {
 /// The rings of a sheet may go either way round: that says which side is its
 /// front, and [`Body::invert`] turns it over.
 ///
-/// A ring must not shrink to a point. Edges that all stay at one point, such as
-/// a spline whose control points are equal, leave a solid with a cap that
-/// `validate` refuses, but a sheet that passes every check.
+/// A ring must not shrink to a point, with edges that all stay there, such as a
+/// spline whose control points are equal. `validate` refuses such a ring only at
+/// the start or end of a solid, where it leaves a cap with no area. Between two
+/// layers it passes every check, in a solid as in a sheet, and the volume of a
+/// solid pinched there looks right. At an end of a sheet it passes too.
 ///
 /// Fails with [`LayeredError::TooFewSegments`] for a start ring with no points,
 /// [`LayeredError::WrongCount`] if a list does not match the start ring's

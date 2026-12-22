@@ -19,11 +19,12 @@ use topology::{
 };
 
 /// Circles about the z axis, each cut into equal arcs from the +x side. `u`
-/// goes round every side face from there, with the arcs' own parameter.
+/// goes round every side face from there, with the arcs' own parameter, or
+/// against it on a cone that opens downwards.
 struct Round {
     arcs: usize,
-    /// The radius and height of each ring. The radii never shrink along the
-    /// stack. One of 0 gives curves that stay at one point.
+    /// The radius and height of each ring. A radius of 0 gives curves that stay
+    /// at one point.
     rings: Vec<[f64; 2]>,
 }
 
@@ -94,18 +95,35 @@ impl Round {
         ([from, to], top - bottom)
     }
 
+    /// 1 if the axis of a layer's surface points up and -1 if down, since a cone
+    /// widens along its axis.
+    fn way(&self, layer: usize) -> f64 {
+        let ([from, to], rise) = self.layer(layer);
+        if (to - from) * rise < 0.0 { -1.0 } else { 1.0 }
+    }
+
+    /// Where a layer's surface has the point at an angle, `climb` above the
+    /// layer's start.
+    fn on_side(&self, layer: usize, angle: f64, climb: f64) -> [f64; 2] {
+        let way = self.way(layer);
+        [if way > 0.0 { angle } else { TAU - angle }, way * climb]
+    }
+
     fn ring(&self, ring: usize) -> Ring {
         let [radius, height] = self.rings[ring];
         let edge = |i| {
             let turn = range(self.angle(i), self.angle(i + 1));
-            let on_side = |v| line2([0.0, v], [1.0, 0.0], turn);
+            let on_side = |layer, climb| {
+                let start = self.on_side(layer, 0.0, climb);
+                line2(start, [self.way(layer), 0.0], turn)
+            };
             let along: Arc<dyn Curve2 + Send + Sync> = if ring < self.layers() {
-                on_side(0.0)
+                on_side(ring, 0.0)
             } else {
                 arc_on_cap(radius, Winding::CounterClockwise, turn)
             };
             let against: Arc<dyn Curve2 + Send + Sync> = match ring.checked_sub(1) {
-                Some(layer) => on_side(self.layer(layer).1),
+                Some(layer) => on_side(layer, self.layer(layer).1),
                 None => arc_on_cap(radius, Winding::Clockwise, turn),
             };
             EdgeGeometry {
@@ -122,24 +140,33 @@ impl Round {
     /// start, and the ring at its end.
     fn sides(&self, layer: usize) -> Layer {
         let ([from, to], rise) = self.layer(layer);
-        let (frame, turn) = (level(self.rings[layer][1], 1.0), ParameterRange::FULL_TURN);
-        let reach = range((2.0 * rise).min(0.0), (2.0 * rise).max(0.0));
+        let (way, turn) = (self.way(layer), ParameterRange::FULL_TURN);
+        let frame = level(self.rings[layer][1], way);
+        let reach = range((way * rise).min(0.0), (way * rise).max(0.0));
         let tolerance = Tolerance::default();
         let surface: Arc<dyn Surface + Send + Sync> = if from == to {
             Arc::new(Cylinder::new(frame, from, turn, reach, tolerance).unwrap())
         } else {
-            let half_angle = ((to - from) / rise).atan();
+            let half_angle = ((to - from) / rise).abs().atan();
             Arc::new(Cone::new(frame, from, half_angle, turn, reach, tolerance).unwrap())
         };
         let upright = |i| {
             let [foot, head] = [layer, layer + 1].map(|ring| self.corner(i, ring));
             let line = Line::between(foot, head, tolerance).unwrap();
-            let climb = [0.0, rise / line.domain().length()];
+            let climb = [0.0, way * rise / line.domain().length()];
             // Upright 0 ends the last side and starts the first.
             let end = if i == 0 { self.arcs } else { i };
             EdgeGeometry {
-                along: line2([self.angle(end), 0.0], climb, line.domain()),
-                against: line2([self.angle(i), 0.0], climb, line.domain()),
+                along: line2(
+                    self.on_side(layer, self.angle(end), 0.0),
+                    climb,
+                    line.domain(),
+                ),
+                against: line2(
+                    self.on_side(layer, self.angle(i), 0.0),
+                    climb,
+                    line.domain(),
+                ),
                 curve: Arc::new(line),
             }
         };
@@ -387,18 +414,36 @@ fn two_straight_edges_make_a_sheet_and_no_solid() {
     }
 }
 
-/// A cone whose apex is given as a ring, on a curve with both control points
-/// there. The start cap of a solid shows it, but a sheet passes every check.
+/// Cones whose apex is given as a ring, at either end. The cap there shows it
+/// in a solid, but a sheet passes every check.
 #[test]
-fn a_ring_that_stays_at_one_point_passes_as_a_sheet() {
-    let cone = Round {
-        arcs: 1,
-        rings: vec![[0.0, 0.0], [2.0, 3.0]],
-    };
-    layered_sheet::build_and_check(&cone);
-    let solid = build(cone.parts());
-    let cap = made(&solid, Kind::Face, LayeredRole::StartCap, None);
-    assert_eq!(refused_loop(&solid), (Fault::LoopTooThin, cap));
+fn a_ring_that_stays_at_one_point_is_refused_only_at_a_cap() {
+    let point = [0.0, 3.0];
+    for arcs in [1, 2, 3] {
+        for (rings, role) in [
+            ([point, [2.0, 6.0]], LayeredRole::StartCap),
+            ([[2.0, 0.0], point], LayeredRole::EndCap),
+        ] {
+            let rings = rings.to_vec();
+            let cone = Round { arcs, rings };
+            layered_sheet::build_and_check(&cone);
+            let solid = build(cone.parts());
+            let cap = made(&solid, Kind::Face, role, None);
+            assert_eq!(refused_loop(&solid), (Fault::LoopTooThin, cap));
+        }
+    }
+}
+
+/// Two cones tip to tip. No cap is there to show the point between them, so a
+/// solid passes every check too, with the volume of both: 2 * 4 pi * 3 / 3.
+#[test]
+fn a_ring_that_stays_at_one_point_passes_inside_a_solid() {
+    for arcs in [1, 2, 3] {
+        let rings = vec![[2.0, 0.0], [0.0, 3.0], [2.0, 6.0]];
+        let tips = Round { arcs, rings };
+        layered_sheet::build_and_check(&tips);
+        assert_close(volume(&build_and_check(&tips)), 8.0 * PI);
+    }
 }
 
 /// A point end given as one, with no edges, does not match the other ring.

@@ -54,14 +54,14 @@
 <rect x="432.6" y="369.9" width="104.4" height="55.7" rx="2" fill="#7fc98f" stroke="#0d1117" stroke-width="2"><title>Several curves on shared knots, for lofts: unchecked</title></rect>
 <rect x="432.6" y="425.6" width="104.4" height="55.7" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surface least squares and approximation to a tolerance: verified</title></rect>
 <rect x="432.6" y="481.3" width="104.4" height="55.7" rx="2" fill="#cf3a35" stroke="#0d1117" stroke-width="2"><title>Hard-input corpus: uneven spacing, near-duplicates, near-cusps: broken</title></rect>
-<text x="545.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Construction</text><text x="715.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">52%</text>
+<text x="545.0" y="43.0" font-size="11.5" font-weight="600" fill="#e6edf3">Construction</text><text x="715.0" y="43.0" font-size="11.5" text-anchor="end" fill="#e6edf3">54%</text>
 <rect x="543.0" y="48.0" width="58.0" height="58.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Surfaces from curves: extrude (line→plane, circle→cylinder, spline→spline): verified</title></rect>
 <rect x="601.0" y="48.0" width="58.0" height="58.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Surfaces of revolution (line → cylinder/plane/cone, circle → torus/sphere spline, spline profile): partial</title></rect>
 <rect x="659.0" y="48.0" width="58.0" height="58.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Planar profiles (plane finding, creases, holes, orientation, area): verified</title></rect>
 <rect x="543.0" y="106.5" width="58.0" height="58.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Lofts: compatible sections, ruled surfaces, lining up and splitting sections, lofted surfaces, sharp sections and point ends, end tangent/curvature: verified</title></rect>
 <rect x="601.0" y="106.5" width="58.0" height="58.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Path frames and swept surfaces to a tolerance: verified</title></rect>
 <rect x="659.0" y="106.5" width="58.0" height="58.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle): verified</title></rect>
-<rect x="543.0" y="165.0" width="58.0" height="58.5" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Collapsed-side marker (apex and pole sides) and its use in checks and records: missing</title></rect>
+<rect x="543.0" y="165.0" width="58.0" height="58.5" rx="2" fill="#e3892b" stroke="#0d1117" stroke-width="2"><title>Collapsed-side marker (apex and pole sides) and its use in checks and records: partial</title></rect>
 <rect x="543.0" y="223.5" width="58.0" height="58.5" rx="2" fill="#1f8a3b" stroke="#0d1117" stroke-width="2"><title>Layered-body builder (kernel crate): solids and sheets from rings of given geometry, with a change report: verified</title></rect>
 <rect x="601.0" y="165.0" width="58.0" height="58.5" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Extruded bodies, with holes: missing</title></rect>
 <rect x="659.0" y="165.0" width="58.0" height="58.5" rx="2" fill="#565d66" stroke="#0d1117" stroke-width="2"><title>Revolved bodies and rings: missing</title></rect>

@@ -485,7 +485,7 @@ parametrisation.
 speed across it is about zero, so a jump in (u, v) there scales to about zero
 and passes, whether it is meant or not.
 
-**When it matters.** When P4-18 and P4-19 add the marker for collapsed sides.
+**When it matters.** When P4-19 checks the marker for collapsed sides.
 The loop check has a private place for it (`corner_gap_allowed` in
 `crates/topology/src/geometric.rs`), which allows no gap today.
 
@@ -2925,7 +2925,7 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 ## Marker paths of other types in the winding check
 
-**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". Markers are not in the code yet. When they come, P4-19 judges a loop with a marker only if the marker's p-curve is a `Line2`. A loop whose collapsed side has an arc or spline p-curve would then be skipped, not judged.
+**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". Bodies can hold markers (P4-18), but no check reads them yet. P4-19 judges a loop with a marker only if the marker's p-curve is a `Line2`. A loop whose collapsed side has an arc or spline p-curve would then be skipped, not judged.
 
 **When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. Plane, cone and sphere poles as P4-19 builds them are straight.
 
@@ -3207,9 +3207,9 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **What.** `locate_in_face` places a point on faces on a `NurbsSurface` and with edges on a `NurbsCurve` (PR #340), with the nearest points of PR #338 and #339. Three limits remain.
 1. Where a spline edge's nearest point is ambiguous (two feet more than the tolerance apart, whose distances differ by the tolerance or less), the edge is halved up to six times and the nearer foot of the pieces is used, which settles a point on the axis of symmetry of an arc. A tie that survives is returned as `LocateError::Geometry(AmbiguousNearest)`: the centre of a spline circle, where every point is as near. The centre of an analytic `Circle` is not an error (its start is used). A piece of a rational spline can also give `Geometry(Overflow)` from `NurbsCurve::nearest_point`, as for a point on the axis of a spline cylinder, whose edges are spline circles.
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
-3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. A loop that follows a collapsed side (a pole) has no marker, as before (the entry below).
+3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. A loop that follows a collapsed side (a pole) is not judged, because its marker is not read yet (the entry below).
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) when P4-18 lands. P5-18 stays unticked until the marker loops are judged.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) when P4-19 lands. P5-18 stays unticked until the marker loops are judged.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -3282,9 +3282,9 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A loop that follows a collapsed side is not judged
 
-**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which has not landed. Without it such a loop does not close in `(u, v)`, so the crossing count would be wrong for it. Today those bodies cannot be built, so nothing reaches it.
+**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. Without it such a loop does not close in `(u, v)`, so the crossing count would be wrong for it. Today those bodies cannot be built, so nothing reaches it.
 
-**When it matters.** The day P4-18 and P4-19 land.
+**When it matters.** When P4-19 lands.
 
 **Options**
 1. **Add the marker's path as one more piece of its loop in `segments_of`.** Recommended; it is the rule S8 states.
@@ -3350,19 +3350,6 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
 
-## Operators and records do not yet look after collapsed-side markers
-
-**Limit.** `Body::set_collapsed_side` (P4-18, first slice) stores a marker on a halfedge, and no Euler operator or `invert` looks at it. An operator that gives the halfedge another p-curve, frees it or removes it drops the marker without saying so; one that attaches an edge at the corner can leave it in the wrong place; `invert` leaves it on the same halfedge, where it no longer starts at its corner. `record` refuses a marked body with `NoGeometryRecord`, and `validate` ignores markers.
-
-**When it matters.** When a caller first puts markers on a body and then edits, inverts or saves it. Nothing in the kernel sets a marker yet.
-
-**Options**
-
-1. **The rest of P4-18 and P4-19, as plan.md has them.** Recommended: operators refuse a marked corner with a typed error, `invert` moves the marker and flips its direction, and records gain a field.
-2. **Refuse `invert` on a marked body until it moves markers.** A guard that the next slice would take out again.
-
-**Source.** PR #351, the first slice of P4-18 (`crates/topology/src/body.rs`).
-
 ## A stationary point of higher order on a conic's distance from an axis is located only to about the cube root of the rounding
 
 **What.** The roots of a circle or an ellipse with a cylinder are bisected between the stationary points of its distance from the axis, and those are the sign changes of a trigonometric polynomial of degree 2, found through a quartic. At a simple zero the angle is exact to rounding; at a zero of order three (a flat top, such as an ellipse `(-5 + 4 cos t, 6 sin t)` about the axis at its farthest point) it is only known to about 1e-5 rad, and a zero of order two (which does not change sign) is not a stationary point at all. A touch there is reported at that angle: the point read back from the curve is within the tolerance of the cylinder, because the distance is flat.
@@ -3418,3 +3405,16 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 moves the patch test of the ends to the top of `finish` in `crates/intersect/src/curve_surface.rs`, for every pair.
 
 **Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`; the rule for ends is from PR #322).
+
+## The search for faces that can meet sweeps along x only
+
+**What.** `kernel`'s `faces_that_can_meet` sorts the face boxes by their low x and compares each with those that start before it ends. Bodies whose faces mostly overlap in x (a long plate along x, a stack along z) are compared nearly pair by pair.
+
+**When it matters.** For operands with thousands of faces each. No timing has been taken.
+
+**Options**
+1. **Sweep along the axis on which the boxes are most spread out.** Recommended: a few lines, and the result is the same.
+2. **A tree of boxes.** Better for large bodies in any arrangement, but much more code.
+3. **Leave it.**
+
+**Source.** PR #354 (task P5-21).

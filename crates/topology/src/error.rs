@@ -95,6 +95,11 @@ pub enum TopologyError {
     /// A vertex named to survive is not one of the vertices at its end of the
     /// sewn edge, or the ends are one vertex and the two named differ.
     VertexNotAtEnd,
+    /// The operation would attach at, remove or move to another surface a
+    /// corner that has a [`CollapsedSideMarker`](crate::CollapsedSideMarker).
+    /// Take it off first with
+    /// [`Body::remove_collapsed_side`](crate::Body::remove_collapsed_side).
+    CornerHasMarker,
     /// Both bodies hold an entity with this ID, and they take their IDs from
     /// one source. The smallest such ID is named.
     #[non_exhaustive]
@@ -152,6 +157,7 @@ impl fmt::Display for TopologyError {
                 )
             }
             Self::VertexNotAtEnd => write!(f, "a vertex named is not at its end of the sewn edge"),
+            Self::CornerHasMarker => write!(f, "a corner has a collapsed-side marker"),
             Self::SharedId { id } => write!(f, "both bodies have an entity with ID {}", id.get()),
             Self::IdNotFresh { id } => {
                 write!(

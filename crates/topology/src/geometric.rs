@@ -292,8 +292,9 @@ impl Body {
     }
 
     /// Whether the corner where `next` starts, after `halfedge`, is crossed by
-    /// a collapsed side, so that the two p-curves need not meet there. The
-    /// place for the marker of P4-18 and P4-19; no corner has one yet.
+    /// a collapsed side, so that the two p-curves need not meet there. A
+    /// body can hold a marker for this (P4-18), but the check does not read
+    /// it yet (P4-19), so no corner is allowed a gap.
     fn corner_gap_allowed(&self, _halfedge: Handle<HalfEdge>, _next: Handle<HalfEdge>) -> bool {
         false
     }

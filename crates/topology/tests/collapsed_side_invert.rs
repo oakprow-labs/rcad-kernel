@@ -30,8 +30,9 @@ fn line2(u: f64, v: f64, direction: [f64; 2], domain: ParameterRange) -> Pcurve 
     Arc::new(Line2::new(Point2::new(u, v), direction, domain).unwrap())
 }
 
-/// A cone with its apex at the origin, marked, and a lid at `z = 1`. The loop on the cone goes from `(0, 0)` to
-/// `(TAU, 0)` along the marker, then up, back along the rim and down.
+/// A cone with its apex at the origin, marked, and a lid at `z = 1`. The loop
+/// on the cone goes from `(0, 0)` to `(TAU, 0)` along the marker, then up,
+/// back along the rim and down.
 fn cone() -> Body {
     let turn = ParameterRange::FULL_TURN;
     let height = ParameterRange::new(0.0, 1.0).unwrap();

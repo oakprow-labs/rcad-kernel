@@ -38,11 +38,12 @@ impl Body {
     /// Fails with [`TopologyError::StaleHandle`], changing nothing, if a link
     /// it follows is not in the body. It reads every link before it writes
     /// any, in this order: each halfedge's twin, each vertex's outgoing
-    /// halfedge, each edge's own halfedge, each marked halfedge's `prev`. Faces are taken from the body's own
-    /// list, so no face link is followed and none can fail; a loop whose face
-    /// is missing is one of the "broken in some other way" bodies above. Also
-    /// fails, changing nothing, with [`TopologyError::FreeHalfEdge`] if the
-    /// halfedge before a marked one is free, which no operator leaves behind.
+    /// halfedge, each edge's own halfedge, each marked halfedge's `prev`.
+    /// Faces are taken from the body's own list, so no face link is followed
+    /// and none can fail; a loop whose face is missing is one of the "broken
+    /// in some other way" bodies above. Also fails, changing nothing, with
+    /// [`TopologyError::FreeHalfEdge`] if the halfedge before a marked one is
+    /// free, which no operator leaves behind.
     pub fn invert(&mut self) -> Result<(), TopologyError> {
         // Read phase: every link followed is read before anything is written,
         // so a stale handle leaves the body as it was.

@@ -114,8 +114,8 @@ impl From<GeometryError> for LocateError {
 /// normal (a pole or a collapsed side) is `Outside` unless a vertex or an edge
 /// is near it, so a point at the apex of a cone or the pole of a sphere is on
 /// the face only as a vertex of it. A loop that follows a collapsed side (a
-/// pole or an apex) has no marker yet, and is not judged. A foot on the seam of
-/// a closed spline surface is given at the start of the domain, as for the
+/// pole or an apex) is not judged: its marker is not read yet. A foot on the seam
+/// of a closed spline surface is given at the start of the domain, as for the
 /// analytic surfaces.
 ///
 /// Each call measures the whole boundary; for many points on one face, the

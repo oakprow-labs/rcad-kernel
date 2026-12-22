@@ -86,7 +86,7 @@ Overall score: 53%.
 | Construction | Lofts: compatible sections, ruled surfaces, lining up and splitting sections, lofted surfaces, sharp sections and point ends, end tangent/curvature | P4-10 to P4-15 | verified | `crates/construct/tests/loft.rs:255` |
 | Construction | Path frames and swept surfaces to a tolerance | P4-16, P4-17 | verified | `crates/construct/tests/path_frames.rs:211` |
 | Construction | Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle) | P4-20 | verified | `crates/topology/tests/genus.rs:562` |
-| Construction | Collapsed-side marker (apex and pole sides) and its use in checks and records | P4-18, P4-19 (open) | missing | P4-18, P4-19 open |
+| Construction | Collapsed-side marker (apex and pole sides) and its use in checks and records | P4-18; P4-19 (open) | partial | `crates/topology/tests/collapsed_side_operators.rs:139`; P4-19 open |
 | Construction | Extruded bodies, with holes | P4-21 to P4-23 (open) | missing | P4-22 open |
 | Construction | Revolved bodies and rings | P4-24 to P4-27 (open) | missing | P4-24 open |
 | Construction | Lofted and ruled bodies | P4-28, P4-29 (open) | missing | P4-28 open |
@@ -108,9 +108,10 @@ The largest gaps, by area. Smaller limits, each with its options, are in
   the building blocks and the test measure exist, but nothing intersects two
   surfaces (P5-12 to P5-15, P5-17) and no boolean is assembled (P5-19 onwards).
 - **Construction.** Surfaces from curves work, but no extruded, revolved,
-  lofted or swept body is built (P4-21 to P4-33), and a cone's apex or a
-  sphere's pole cannot be part of a body until the collapsed-side marker
-  lands (P4-18, P4-19).
+  lofted or swept body is built (P4-21 to P4-33). The collapsed-side marker
+  at a cone's apex or a sphere's pole is stored, refused by operators at a
+  marked corner and moved by `invert`, but the checks do not read it and
+  records do not save it (P4-19).
 - **Validation.** Nothing checks that a solid's faces point outward, so a box
   with every face reversed passes `validate()` (S9). Self-crossing loops are
   not detected, and the geometric check samples rather than proves.

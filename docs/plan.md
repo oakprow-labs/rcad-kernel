@@ -1372,7 +1372,7 @@ holds.
 
 ### `topology`
 
-- [ ] **P4-18. The collapsed-side marker.** _Decisions._
+- [x] **P4-18. The collapsed-side marker.** _Decisions._
   - An optional field on `HalfEdge`: the loop's path in `(u, v)` along the
     collapsed side just before that halfedge starts. It is a p-curve and a flag
     for which way the loop runs along it. `Corner::Before` already names the

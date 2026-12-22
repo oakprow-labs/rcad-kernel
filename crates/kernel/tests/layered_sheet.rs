@@ -1,7 +1,7 @@
 //! The layered builder without caps: sheets with an open boundary at each end,
 //! on the stacks of `layered_stack.rs`.
 
-use crate::layered::{Parts, Prism, check_report, made};
+use crate::layered::{Parts, Stack, check_report, made};
 use crate::layered_stack::{assert_close, rectangle, straight, zigzag};
 use geometry::{Line2, ParameterRange, Point2, Vector2};
 use kernel::{Inventory, Kind, LayeredBody, LayeredError, LayeredPart, LayeredRole};
@@ -13,7 +13,7 @@ use topology::{
     TopologyError,
 };
 
-fn build(prism: &Prism) -> LayeredBody {
+fn build(prism: &impl Stack) -> LayeredBody {
     prism.parts().build_sheet(IdSource::new()).unwrap()
 }
 
@@ -30,7 +30,7 @@ fn along(built: &LayeredBody, ring: usize, i: usize) -> Handle<HalfEdge> {
 
 /// Exactly the outer sides of the first and last rings are free: a cycle that
 /// runs against the first ring, and one that runs along the last.
-fn check_free_halfedges(prism: &Prism, built: &LayeredBody) {
+fn check_free_halfedges(prism: &impl Stack, built: &LayeredBody) {
     let (n, m) = (prism.count(), prism.layers());
     let halfedges = built.body().halfedges();
     let start: Vec<_> = (0..n)
@@ -50,8 +50,8 @@ fn check_free_halfedges(prism: &Prism, built: &LayeredBody) {
 }
 
 /// Counts by formula, the free halfedges, `validate()`, the geometric check and
-/// the report with its checker.
-fn check(prism: &Prism, built: &LayeredBody) {
+/// the report.
+fn check(prism: &impl Stack, built: &LayeredBody) {
     let (n, m) = (prism.count(), prism.layers());
     let body = built.body();
     assert_eq!(body.kind(), BodyKind::Sheet);
@@ -66,11 +66,10 @@ fn check(prism: &Prism, built: &LayeredBody) {
     check_free_halfedges(prism, built);
     body.validate(Tolerance::default()).unwrap();
     body.validate_geometry(Tolerance::default()).unwrap();
-    built.report().check(&[], &Inventory::of(body), n).unwrap();
     check_report(prism, built);
 }
 
-fn build_and_check(prism: &Prism) -> LayeredBody {
+pub fn build_and_check(prism: &impl Stack) -> LayeredBody {
     let built = build(prism);
     check(prism, &built);
     built

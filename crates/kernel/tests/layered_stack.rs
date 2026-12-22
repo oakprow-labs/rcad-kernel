@@ -1,7 +1,7 @@
 //! The layered builder with more than one layer: stacks of prisms and frustums
 //! whose faces are all planes.
 
-use crate::layered::{Prism, build_and_check, made, regular, stack, volume};
+use crate::layered::{Prism, Stack, build_and_check, made, regular, stack, volume};
 use kernel::{Inventory, Kind, LayeredBody, LayeredError, LayeredPart, LayeredRole};
 use numeric::Tolerance;
 use topology::{

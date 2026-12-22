@@ -75,13 +75,14 @@ impl LayeredSides {
 pub struct LayeredGeometry {
     start: LayeredRing,
     start_cap: LayeredSurface,
-    sides: LayeredSides,
-    end: LayeredRing,
+    /// The sides of each layer, with the ring at its end. Never empty.
+    layers: Vec<(LayeredSides, LayeredRing)>,
     end_cap: LayeredSurface,
 }
 
 impl LayeredGeometry {
     /// A solid of one layer, with a cap at each end.
+    /// [`with_layer`](Self::with_layer) adds more.
     pub fn solid(
         start: LayeredRing,
         start_cap: LayeredSurface,
@@ -92,10 +93,21 @@ impl LayeredGeometry {
         Self {
             start,
             start_cap,
-            sides,
-            end,
+            layers: vec![(sides, end)],
             end_cap,
         }
+    }
+
+    /// Adds a layer past the end. The ring that was the end is then between two
+    /// layers, and the end cap closes the new `end`.
+    ///
+    /// Every ring has the p-curves of the finished stack: the `along` p-curves
+    /// of a ring that another layer follows are on that layer's sides, not on
+    /// the end cap.
+    #[must_use]
+    pub fn with_layer(mut self, sides: LayeredSides, end: LayeredRing) -> Self {
+        self.layers.push((sides, end));
+        self
     }
 
     /// Checks every list against the points of the start ring, and returns the
@@ -108,17 +120,19 @@ impl LayeredGeometry {
                 minimum: MIN_SEGMENTS,
             });
         }
-        let lists = [
-            (LayeredPart::RingEdges { ring: 0 }, self.start.edges.len()),
-            (LayeredPart::RingPoints { ring: 1 }, self.end.points.len()),
-            (LayeredPart::RingEdges { ring: 1 }, self.end.edges.len()),
-            (
-                LayeredPart::Uprights { layer: 0 },
-                self.sides.uprights.len(),
-            ),
-            (LayeredPart::Sides { layer: 0 }, self.sides.surfaces.len()),
-        ];
-        match lists.into_iter().find(|&(_, found)| found != segments) {
+        let first = (LayeredPart::RingEdges { ring: 0 }, self.start.edges.len());
+        let layers = self.layers.iter().enumerate();
+        let later = layers.flat_map(|(layer, (sides, end))| {
+            let ring = layer + 1;
+            [
+                (LayeredPart::RingPoints { ring }, end.points.len()),
+                (LayeredPart::RingEdges { ring }, end.edges.len()),
+                (LayeredPart::Uprights { layer }, sides.uprights.len()),
+                (LayeredPart::Sides { layer }, sides.surfaces.len()),
+            ]
+        });
+        let mut lists = std::iter::once(first).chain(later);
+        match lists.find(|&(_, found)| found != segments) {
             Some((part, found)) => Err(LayeredError::WrongCount {
                 part,
                 found,
@@ -253,7 +267,8 @@ impl fmt::Debug for LayeredBody {
 /// face senses, is for the caller to check with [`Body::validate_geometry`].
 /// Neither it nor [`Body::validate`] finds a solid that is inside out as a
 /// whole, with rings and senses both turned: check that [`Body::volume`] is
-/// positive.
+/// positive. Nor do they find a stack that folds back through itself, whose
+/// volume can be positive too: give the rings in their order along the stack.
 ///
 /// Fails with [`LayeredError::TooFewSegments`] for a ring of fewer than 3
 /// points, [`LayeredError::WrongCount`] if a list does not match the start
@@ -267,42 +282,28 @@ pub fn build_layered(
     let LayeredGeometry {
         start,
         start_cap,
-        sides,
-        end,
+        layers,
         end_cap,
     } = geometry;
-    let LayeredSides { uprights, surfaces } = sides;
+    // The face past a ring is the end cap, or starts as the last side of the
+    // layer there: `add_layer` cuts the other sides off it.
+    let past = |ring: usize| {
+        let layer = layers.get(ring);
+        let face = layer.map_or(&end_cap, |(sides, _)| &sides.surfaces[segments - 1]);
+        face.surface.clone()
+    };
 
     let mut body = Body::new(ids);
     let start_loop = body.make_vertex_face_shell(start.points[0], start_cap.surface.clone())?;
-    // The face past the ring starts as the last side: the other sides are cut
-    // off it below.
-    let past = surfaces[segments - 1].surface.clone();
-    let feet = close_ring(&mut body, Corner::LoneVertex(start_loop), &start, past)?;
-
-    let first = shared(&uprights[0]);
-    let rising = body.make_edge_vertex(Corner::Before(feet[0]), end.points[0], first)?;
-    let top = Corner::Before(body.halfedges().get(rising)?.twin());
-    let heads = close_ring(&mut body, top, &end, end_cap.surface.clone())?;
-
-    let mut risers = vec![rising];
-    for i in 1..segments {
-        let side = i - 1;
-        let head = body.halfedges().get(heads[side])?.twin();
-        let face = FaceGeometry {
-            surface: surfaces[side].surface.clone(),
-            pcurves: vec![
-                end.edges[side].against.clone(),
-                uprights[side].against.clone(),
-                start.edges[side].along.clone(),
-            ],
-        };
-        risers.push(body.make_edge_face(
-            Corner::Before(feet[i]),
-            Corner::Before(head),
-            shared(&uprights[i]),
-            Some(face),
-        )?);
+    let feet = close_ring(&mut body, Corner::LoneVertex(start_loop), &start, past(0))?;
+    let (mut rings, mut risers) = (vec![feet], Vec::with_capacity(layers.len()));
+    let mut below = &start;
+    for (layer, (sides, end)) in layers.iter().enumerate() {
+        let past = past(layer + 1);
+        let [heads, rising] = add_layer(&mut body, &rings[layer], below, sides, end, past)?;
+        rings.push(heads);
+        risers.push(rising);
+        below = end;
     }
 
     let mut report = Report::new();
@@ -314,7 +315,7 @@ pub fn build_layered(
         };
         report.set(entity, entry);
     };
-    for (ring, halfedges) in [&feet, &heads].into_iter().enumerate() {
+    for (ring, halfedges) in rings.iter().enumerate() {
         for (i, &halfedge) in halfedges.iter().enumerate() {
             let halfedge = body.halfedges().get(halfedge)?;
             let vertex = EntityRef::vertex(body.vertices().id(halfedge.origin())?);
@@ -323,18 +324,23 @@ pub fn build_layered(
             made(edge, LayeredRole::RingEdge { ring }, Some(i));
         }
     }
-    for (i, &riser) in risers.iter().enumerate() {
-        let edge = body.halfedges().get(riser)?.edge();
-        let edge = EntityRef::edge(body.edges().id(edge)?);
-        made(edge, LayeredRole::Upright { layer: 0 }, Some(i));
+    for (layer, risers) in risers.iter().enumerate() {
+        for (i, &riser) in risers.iter().enumerate() {
+            let edge = body.halfedges().get(riser)?.edge();
+            let edge = EntityRef::edge(body.edges().id(edge)?);
+            made(edge, LayeredRole::Upright { layer }, Some(i));
+        }
     }
-    let start_face = body.halfedges().get(feet[0])?.twin();
+    let start_face = body.halfedges().get(rings[0][0])?.twin();
+    let end_face = rings[layers.len()][0];
     let mut faces = vec![
-        (start_face, start_cap, LayeredRole::StartCap, None),
-        (heads[0], end_cap, LayeredRole::EndCap, None),
+        (start_face, &start_cap, LayeredRole::StartCap, None),
+        (end_face, &end_cap, LayeredRole::EndCap, None),
     ];
-    for (i, (&foot, surface)) in feet.iter().zip(surfaces).enumerate() {
-        faces.push((foot, surface, LayeredRole::Side { layer: 0 }, Some(i)));
+    for (layer, (feet, (sides, _))) in rings.iter().zip(&layers).enumerate() {
+        for (i, (&foot, surface)) in feet.iter().zip(&sides.surfaces).enumerate() {
+            faces.push((foot, surface, LayeredRole::Side { layer }, Some(i)));
+        }
     }
     for (halfedge, surface, role, index) in faces {
         let face = face_of(&body, halfedge)?;
@@ -370,6 +376,46 @@ fn close_ring(
     let first = Corner::Before(halfedges[0]);
     halfedges.push(body.make_edge_face(at, first, shared(&ring.edges[last]), Some(face))?);
     Ok(halfedges)
+}
+
+/// Builds a layer on the ring `below`, whose halfedges on the face past it are
+/// `feet`. That face becomes the layer's last side, and the one past the ring
+/// `end` is on `past`. Returns the halfedges along `end`, as [`close_ring`]
+/// does, and those up the uprights.
+fn add_layer(
+    body: &mut Body,
+    feet: &[Handle<HalfEdge>],
+    below: &LayeredRing,
+    sides: &LayeredSides,
+    end: &LayeredRing,
+    past: Arc<dyn Surface + Send + Sync>,
+) -> Result<[Vec<Handle<HalfEdge>>; 2], TopologyError> {
+    let LayeredSides { uprights, surfaces } = sides;
+    let first = shared(&uprights[0]);
+    let rising = body.make_edge_vertex(Corner::Before(feet[0]), end.points[0], first)?;
+    let top = Corner::Before(body.halfedges().get(rising)?.twin());
+    let heads = close_ring(body, top, end, past)?;
+
+    let mut risers = vec![rising];
+    for i in 1..feet.len() {
+        let side = i - 1;
+        let head = body.halfedges().get(heads[side])?.twin();
+        let face = FaceGeometry {
+            surface: surfaces[side].surface.clone(),
+            pcurves: vec![
+                end.edges[side].against.clone(),
+                uprights[side].against.clone(),
+                below.edges[side].along.clone(),
+            ],
+        };
+        risers.push(body.make_edge_face(
+            Corner::Before(feet[i]),
+            Corner::Before(head),
+            shared(&uprights[i]),
+            Some(face),
+        )?);
+    }
+    Ok([heads, risers])
 }
 
 /// The same geometry again, sharing its shapes.

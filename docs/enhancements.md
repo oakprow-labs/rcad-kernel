@@ -2317,6 +2317,31 @@ with no change to the API.
 
 **Source.** PR #171.
 
+### A stack of layers that folds back passes every check
+
+**Limit.** `build_layered` takes its rings in the order given. If a ring lies
+back past an earlier one (at heights 0, 5 and 3, say), the layers overlap, and
+neither the builder, `Body::validate` nor `Body::validate_geometry` finds it.
+The volume can still be positive: here it is 3 times the outline's area.
+
+**When it matters.** When a caller gives sections out of order, or a sweep's
+path turns back on itself within the width of its profile.
+
+**Options**
+
+1. **Each caller puts its rings in order**, and refuses the input it cannot
+   order. Recommended, since only the caller knows which way its stack goes.
+2. **A check that a body does not cross itself.** It finds the other causes
+   too, but needs phase 5's intersection code (S3 in plan.md leaves it out
+   for that reason).
+
+**Cost.** Option 1 is a comparison of heights or parameters in each operation.
+Option 2 is a task of its own.
+
+**Source.** P4-21, the PR that adds `LayeredGeometry::with_layer`
+(`a_stack_that_folds_back_passes_the_checks` in
+`crates/kernel/tests/layered_stack.rs`).
+
 ## CI
 
 **Limit.** Two parts of CI rest on lists kept by hand. The docs-only skip in the `changes` job treats every file under `docs/` except `docs/usage.md`, and every top-level `*.md` except `README.md`, as prose that no build or test reads. The crate groups that split the macOS, i686 and Windows jobs are written out in `.github/workflows/ci.yml`. A prose file that a test starts to read, or a crate left out of a group, is not noticed by the skip; the group list is checked by the `check` job.

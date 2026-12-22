@@ -1,6 +1,6 @@
 //! The layered builder: capped solids of one layer, on prisms whose faces are
 //! all planes. Its helpers describe any number of layers, for
-//! `layered_stack.rs`.
+//! `layered_stack.rs`, and sheets, for `layered_sheet.rs`.
 
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use kernel::{
@@ -46,11 +46,23 @@ pub struct Layer {
 
 impl Parts {
     pub fn build(self, ids: IdSource) -> Result<LayeredBody, LayeredError> {
+        self.build_as(BodyKind::Solid, ids)
+    }
+
+    /// Without the caps.
+    pub fn build_sheet(self, ids: IdSource) -> Result<LayeredBody, LayeredError> {
+        self.build_as(BodyKind::Sheet, ids)
+    }
+
+    fn build_as(self, kind: BodyKind, ids: IdSource) -> Result<LayeredBody, LayeredError> {
         let [start_cap, end_cap] = self.caps;
         let start = LayeredRing::new(self.start.0, self.start.1);
         let sides = LayeredSides::new(self.uprights, self.sides);
         let end = LayeredRing::new(self.end.0, self.end.1);
-        let mut geometry = LayeredGeometry::solid(start, start_cap, sides, end, end_cap);
+        let mut geometry = match kind {
+            BodyKind::Sheet => LayeredGeometry::sheet(start, sides, end),
+            _ => LayeredGeometry::solid(start, start_cap, sides, end, end_cap),
+        };
         for layer in self.more {
             let sides = LayeredSides::new(layer.uprights, layer.sides);
             geometry = geometry.with_layer(sides, LayeredRing::new(layer.end.0, layer.end.1));
@@ -98,11 +110,11 @@ pub fn stack(outline: Vec<[f64; 2]>, rings: &[(f64, [f64; 3])]) -> Prism {
 }
 
 impl Prism {
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.outline.len()
     }
 
-    fn layers(&self) -> usize {
+    pub fn layers(&self) -> usize {
         self.rings.len() - 1
     }
 
@@ -282,7 +294,7 @@ pub fn made(built: &LayeredBody, kind: Kind, role: LayeredRole, index: Option<us
 
 /// Each entry of the report against where its entity is in the body: every
 /// vertex by position, and every edge and face by the vertices round it.
-fn check_report(prism: &Prism, built: &LayeredBody) {
+pub fn check_report(prism: &Prism, built: &LayeredBody) {
     let (n, m) = (prism.count(), prism.layers());
     let body = built.body();
     let vertex = |ring: usize, i: usize| {
@@ -310,8 +322,10 @@ fn check_report(prism: &Prism, built: &LayeredBody) {
         body.halfedges()
             .iter()
             .filter(|(_, h)| {
-                let bound = body.loops().get(h.parent_loop().unwrap()).unwrap();
-                bound.face() == face
+                let bound = h
+                    .parent_loop()
+                    .map(|bound| body.loops().get(bound).unwrap());
+                bound.is_some_and(|bound| bound.face() == face)
             })
             .map(|(_, h)| body.vertices().id(h.origin()).unwrap())
             .collect::<BTreeSet<_>>()
@@ -332,6 +346,9 @@ fn check_report(prism: &Prism, built: &LayeredBody) {
             ];
             assert_eq!(round(LayeredRole::Side { layer }, Some(i)), corners.into());
         }
+    }
+    if body.kind() == BodyKind::Sheet {
+        return;
     }
     for (role, ring) in [(LayeredRole::StartCap, 0), (LayeredRole::EndCap, m)] {
         assert_eq!(round(role, None), (0..n).map(|i| vertex(ring, i)).collect());

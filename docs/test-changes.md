@@ -825,3 +825,7 @@ In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.
+
+## The layered builder's test helpers build sheets too (P4-21, part 3) — 2026-12-22
+
+In `crates/kernel/tests/layered.rs`, `Parts` gains `build_sheet`, which leaves out the caps. `check_report` passes over free halfedges when it looks for the vertices round a face, and looks for the caps on a solid only. It and some helpers there and in `crates/kernel/tests/layered_stack.rs` become `pub` for the new `crates/kernel/tests/layered_sheet.rs`. `check` still asserts that the solids it is given are solids, so nothing is checked less. No `#[test]` function changed, and no expected value.

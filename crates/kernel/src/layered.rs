@@ -1,5 +1,6 @@
 //! The one routine that makes extruded, lofted and swept bodies: rings of
-//! edges stacked in layers, with side faces between them and a cap at each end.
+//! edges stacked in layers, with side faces between them. A cap at each end
+//! makes a solid. Without them it is a sheet, open at both ends.
 
 use crate::boolean::counts;
 use crate::report::{EntityRef, Entry, Report};
@@ -8,14 +9,16 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 use topology::{
-    Body, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource, TopologyError,
+    Body, BodyKind, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource,
+    TopologyError,
 };
 
 /// The fewest segments a ring can have. Lifted when rings of one closed edge
 /// and of two edges are built.
 const MIN_SEGMENTS: usize = 3;
 
-/// The surface of one face, and whether its normal points out of the solid.
+/// The surface of one face, and whether its normal points out of the solid, or
+/// to the front of the sheet.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct LayeredSurface {
@@ -45,7 +48,8 @@ impl LayeredRing {
     ///
     /// The `along` p-curve of each edge is on the face after the ring (a side,
     /// or the end cap), and `against` on the face before it (the start cap, or
-    /// a side).
+    /// a side). A sheet has no face past its ends: there, give the edge's other
+    /// p-curve again. It is not read.
     pub fn new(points: Vec<Point3>, edges: Vec<EdgeGeometry>) -> Self {
         Self { points, edges }
     }
@@ -74,10 +78,10 @@ impl LayeredSides {
 #[non_exhaustive]
 pub struct LayeredGeometry {
     start: LayeredRing,
-    start_cap: LayeredSurface,
     /// The sides of each layer, with the ring at its end. Never empty.
     layers: Vec<(LayeredSides, LayeredRing)>,
-    end_cap: LayeredSurface,
+    /// At the start and at the end. A sheet has none.
+    caps: Option<[LayeredSurface; 2]>,
 }
 
 impl LayeredGeometry {
@@ -92,14 +96,23 @@ impl LayeredGeometry {
     ) -> Self {
         Self {
             start,
-            start_cap,
             layers: vec![(sides, end)],
-            end_cap,
+            caps: Some([start_cap, end_cap]),
+        }
+    }
+
+    /// A sheet of one layer, open at both ends.
+    /// [`with_layer`](Self::with_layer) adds more.
+    pub fn sheet(start: LayeredRing, sides: LayeredSides, end: LayeredRing) -> Self {
+        Self {
+            start,
+            layers: vec![(sides, end)],
+            caps: None,
         }
     }
 
     /// Adds a layer past the end. The ring that was the end is then between two
-    /// layers, and the end cap closes the new `end`.
+    /// layers, and a solid's end cap closes the new `end`.
     ///
     /// Every ring has the p-curves of the finished stack: the `along` p-curves
     /// of a ring that another layer follows are on that layer's sides, not on
@@ -152,9 +165,9 @@ impl LayeredGeometry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum LayeredRole {
-    /// The face that closes the start.
+    /// The face that closes the start of a solid.
     StartCap,
-    /// The face that closes the end.
+    /// The face that closes the end of a solid.
     EndCap,
     /// A side face.
     Side { layer: usize },
@@ -269,6 +282,8 @@ impl fmt::Debug for LayeredBody {
 /// whole, with rings and senses both turned: check that [`Body::volume`] is
 /// positive. Nor do they find a stack that folds back through itself, whose
 /// volume can be positive too: give the rings in their order along the stack.
+/// The rings of a sheet may go either way round: that says which side is its
+/// front, and [`Body::invert`] turns it over.
 ///
 /// Fails with [`LayeredError::TooFewSegments`] for a ring of fewer than 3
 /// points, [`LayeredError::WrongCount`] if a list does not match the start
@@ -281,15 +296,20 @@ pub fn build_layered(
     let segments = geometry.segments()?;
     let LayeredGeometry {
         start,
-        start_cap,
         layers,
-        end_cap,
+        caps,
     } = geometry;
+    // The operators need a face at each end. A sheet's are removed once its
+    // sides are there, so any surface does for them.
+    let [start_cap, end_cap] = match &caps {
+        Some([start, end]) => [start, end],
+        None => [&layers[0].0.surfaces[0]; 2],
+    };
     // The face past a ring is the end cap, or starts as the last side of the
     // layer there: `add_layer` cuts the other sides off it.
     let past = |ring: usize| {
         let layer = layers.get(ring);
-        let face = layer.map_or(&end_cap, |(sides, _)| &sides.surfaces[segments - 1]);
+        let face = layer.map_or(end_cap, |(sides, _)| &sides.surfaces[segments - 1]);
         face.surface.clone()
     };
 
@@ -331,12 +351,17 @@ pub fn build_layered(
             made(edge, LayeredRole::Upright { layer }, Some(i));
         }
     }
-    let start_face = body.halfedges().get(rings[0][0])?.twin();
-    let end_face = rings[layers.len()][0];
-    let mut faces = vec![
-        (start_face, &start_cap, LayeredRole::StartCap, None),
-        (end_face, &end_cap, LayeredRole::EndCap, None),
-    ];
+    let on_start = body.halfedges().get(rings[0][0])?.twin();
+    let on_end = rings[layers.len()][0];
+    let mut faces = Vec::new();
+    if caps.is_some() {
+        faces.push((on_start, start_cap, LayeredRole::StartCap, None));
+        faces.push((on_end, end_cap, LayeredRole::EndCap, None));
+    } else {
+        let ends = [face_of(&body, on_start)?, face_of(&body, on_end)?];
+        body.remove_faces(&ends)?;
+        body.set_kind(BodyKind::Sheet);
+    }
     for (layer, (feet, (sides, _))) in rings.iter().zip(&layers).enumerate() {
         for (i, (&foot, surface)) in feet.iter().zip(&sides.surfaces).enumerate() {
             faces.push((foot, surface, LayeredRole::Side { layer }, Some(i)));
@@ -427,7 +452,7 @@ fn shared(edge: &EdgeGeometry) -> EdgeGeometry {
     }
 }
 
-/// The face a halfedge is on, which every halfedge of a solid has.
+/// The face a halfedge is on. Fails for a free one.
 fn face_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<Handle<Face>, TopologyError> {
     let parent = body.halfedges().get(halfedge)?.parent_loop();
     let parent = parent.ok_or(TopologyError::FreeHalfEdge)?;

@@ -21,8 +21,8 @@ use nurbs::{NurbsCurve, NurbsError};
 /// products of two weights this far apart are still normal numbers.
 const WEIGHT_RATIO_MIN: f64 = f64::from_bits((1023 - 500) << 52);
 
-/// How many times a call may halve, for each degree of each Bezier piece.
-/// A few are enough unless roots nearly merge.
+/// A call may halve this many times the degree times the number of Bezier
+/// pieces, in all. A few for each are enough unless roots nearly merge.
 const HALVINGS: usize = 64;
 
 /// Where `curve` crosses `plane`. A touch, an end inside the band and a curve

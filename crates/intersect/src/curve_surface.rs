@@ -166,10 +166,11 @@ impl CurveSurfaceIntersection {
 /// of one Bezier piece of a spline are more than a factor of 2^500 apart.
 ///
 /// [`IntersectError::BudgetExceeded`], for a spline only, if the halving takes
-/// more than 64 steps for each degree of each piece, or if the spline moves so
-/// far between two neighbouring `f64` parameters that no parameter places a
-/// crossing, or tells the parts of a fold apart, to within the tolerance. A
-/// larger budget would not help the second.
+/// more steps in all than 64 times the degree times the number of Bezier
+/// pieces, or if the spline moves so far between two neighbouring `f64`
+/// parameters, or its points round so coarsely there, that no parameter is
+/// found that places a crossing, or tells the parts of a fold apart, to within
+/// the tolerance. A larger budget would not help the second.
 pub fn intersect_curve_surface(
     curve: &dyn Curve,
     surface: &dyn Surface,

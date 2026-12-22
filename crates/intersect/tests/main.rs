@@ -18,6 +18,7 @@ mod curve_conic_cylinder_flat;
 mod curve_cylinder;
 mod curve_plane;
 mod curve_spline_band;
+mod curve_spline_oracle;
 mod curve_spline_plane;
 mod curve_surface_types;
 mod damaged;

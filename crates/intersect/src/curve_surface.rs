@@ -2,6 +2,7 @@
 
 mod cylinder;
 mod plane;
+mod trig;
 
 use crate::{Contact, IntersectError};
 use geometry::{
@@ -89,9 +90,11 @@ impl CurveSurfaceIntersection {
 ///
 /// Solved in closed form for a [`Line`] with a [`Plane`] or a [`Cylinder`],
 /// and for a [`Circle`] or an [`Ellipse`] with a [`Plane`]. A circle or an
-/// ellipse with a cylinder is not solved yet and gives
-/// [`IntersectError::UnsupportedCurve`], as does a curve of another kind; a
-/// surface of another kind gives [`IntersectError::UnsupportedSurface`].
+/// ellipse with a cylinder is solved numerically, to the rounding of the
+/// curve's distance from the axis: its stationary points are found first and
+/// each root is bisected between two of them. A curve of another kind gives
+/// [`IntersectError::UnsupportedCurve`], and a surface of another kind
+/// [`IntersectError::UnsupportedSurface`].
 ///
 /// The surface is the patch its domains cover. A point is reported if it is
 /// less than the linear tolerance from the patch, and its `uv` is the nearest
@@ -111,7 +114,11 @@ impl CurveSurfaceIntersection {
 ///   approach to the carrier is less than the tolerance, at the parameter of
 ///   that approach, whether the curve just reaches the carrier, just misses
 ///   it, or crosses it twice within the tolerance. Two roots further apart
-///   than that are two crossings;
+///   than that are two crossings. A stretch that stays less than the tolerance
+///   from the carrier is judged as one: if the curve leaves it on the other
+///   side from where it came, it is one `Transversal` point at a root, however
+///   often the curve turns back on the way, and otherwise one `Tangent` point,
+///   where the curve is furthest towards the carrier or past it;
 /// - each end of the curve that is less than the tolerance from the carrier,
 ///   at that end's parameter, though the root itself may be past the end. It
 ///   replaces the roots that lie on the stretch of the curve from that end
@@ -142,10 +149,10 @@ pub fn intersect_curve_surface(
         };
         finish(curve, tolerance, found, |p| plane.nearest_point(p))
     } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
-        let Shape::Line(line) = &shape else {
-            return Err(IntersectError::UnsupportedCurve);
+        let found = match &shape {
+            Shape::Line(line) => cylinder::line(line, cylinder, tolerance)?,
+            Shape::Conic(conic) => cylinder::conic(conic, cylinder, tolerance)?,
         };
-        let found = cylinder::line(line, cylinder, tolerance)?;
         finish(curve, tolerance, found, |p| {
             cylinder.nearest_point(p, tolerance)
         })

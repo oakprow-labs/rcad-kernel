@@ -817,3 +817,7 @@ In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_
 ## The vertex-only face asks about a foreign surface (P5-18, spline surfaces) — 2026-12-19
 
 In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_that_vertex_and_nothing_inside` ended by asking about a face on a `NurbsSurface` (a flat bilinear patch) and expecting `UnsupportedSurface`. A spline surface is now supported, and no surface in the workspace is left unsupported, so the same check asks about a face on a surface of a kind that `locate_in_face` does not know: a test-local type that wraps a `Plane` and is not itself one. The expected value, `Err(LocateError::UnsupportedSurface)`, and the point asked about are unchanged. Faces on spline surfaces are tested in `locate_spline.rs`. Nothing else in the file changed.
+
+## A circle with a cylinder is solved, so its "not solved yet" test goes (P5-16, part 2) — 2026-12-17
+
+`a_circle_with_a_cylinder_is_not_solved_yet` in `crates/intersect/tests/curve_surface_types.rs` (from #322) asserted `UnsupportedCurve` for a pair this PR now solves, so it is removed, with the `Circle` and `Cylinder` imports only it used. It was a placeholder for the missing case, not a check of behaviour that stays. `a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported` still covers `UnsupportedCurve`, and the new `crates/intersect/tests/curve_conic_cylinder.rs` covers the solved pair. No other test changed.

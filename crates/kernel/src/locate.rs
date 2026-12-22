@@ -211,12 +211,12 @@ fn uv_deviation(tolerance: Tolerance, speed: f64) -> f64 {
 
 /// What bounds a face: the halfedges of its loops, and the vertex of a loop
 /// that has no edges.
-struct Boundary {
-    halfedges: Vec<Handle<HalfEdge>>,
-    lone: Vec<Handle<Vertex>>,
+pub(crate) struct Boundary {
+    pub(crate) halfedges: Vec<Handle<HalfEdge>>,
+    pub(crate) lone: Vec<Handle<Vertex>>,
 }
 
-fn boundary_of(body: &Body, face: Handle<Face>) -> Result<Boundary, LocateError> {
+pub(crate) fn boundary_of(body: &Body, face: Handle<Face>) -> Result<Boundary, TopologyError> {
     let face = body.faces().get(face)?;
     let mut found = Boundary {
         halfedges: Vec::new(),

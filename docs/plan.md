@@ -1784,7 +1784,7 @@ holds.
   is just above zero, at zero (`SingularIntersection`) and just below.
   _Depends on: P5-12, P5-14, 32._
 
-- [ ] **P5-16. Edge curve with a plane or cylinder.** Lines, circles and ellipses.
+- [x] **P5-16. Edge curve with a plane or cylinder.** Lines, circles and ellipses.
   Returns parameters, points, whether each crosses or touches, or "lies in it".
   **Oracle:** roots chosen first, curves built through them. Boundaries: two roots
   merging into one; a root exactly at an end; a line inside the surface to within
@@ -1829,7 +1829,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** P5-10, or a closed form stated beside the case.
   _Depends on: P5-9, P5-10, P5-19._
 
-- [ ] **P5-21. Which faces can meet.** Face boxes, grown by the tolerances, and the
+- [x] **P5-21. Which faces can meet.** Face boxes, grown by the tolerances, and the
   pairs that overlap. A face's box comes from its edges and surface, not from the
   surface's whole domain.
   **Oracle:** all pairs, by brute force. Boundary: boxes exactly the tolerance

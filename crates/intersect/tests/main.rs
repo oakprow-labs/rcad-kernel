@@ -10,6 +10,7 @@ pub mod support;
 
 mod accepted;
 mod boundaries;
+mod curve_band_ends;
 mod curve_conic;
 mod curve_conic_cylinder;
 mod curve_conic_cylinder_flat;

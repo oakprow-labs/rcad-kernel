@@ -119,17 +119,25 @@ impl CurveSurfaceIntersection {
 ///   side from where it came, it is one `Transversal` point at a root, however
 ///   often the curve turns back on the way, and otherwise one `Tangent` point,
 ///   where the curve is furthest towards the carrier or past it;
-/// - each end of the curve that is less than the tolerance from the carrier,
-///   at that end's parameter, though the root itself may be past the end. It
-///   replaces the roots that lie on the stretch of the curve from that end
-///   which stays less than the tolerance from the carrier, however far along
-///   it they are, and takes the contact of the one it replaces. It is
-///   `Tangent` if it replaces none or several: so the `Transversal` points
-///   are the crossings inside the domain that are not in an end's band.
-///   The two ends of a closed curve are one point, at the start.
+/// - each end of the curve that is less than the tolerance from the patch, at
+///   that end's parameter, though the root itself may be past the end. The two
+///   ends of a closed curve are one point, at the start.
 ///
-/// So a ray that starts less than the tolerance from a surface gets a
-/// `Tangent` point at its start. The points are sorted by parameter.
+/// An end that is one of these points stands for the stretch it is on: the
+/// curve from that end for as long as it stays less than the tolerance from
+/// the carrier. The end replaces the point of that stretch, whether or not
+/// that point is on the patch, and takes its contact; it is `Tangent` if there
+/// is none. An end that is not less than the tolerance from the patch is no
+/// point and replaces nothing, however near the carrier it is: its stretch has
+/// its own point, like any other.
+///
+/// The point of a stretch is chosen without regard to the patch: if it is off
+/// the patch the stretch has none, even if the curve crosses the patch
+/// elsewhere on it.
+///
+/// So a ray that starts less than the tolerance from a surface gets a point at
+/// its start, `Tangent` unless it crosses the surface at once. The points are
+/// sorted by parameter.
 ///
 /// # Errors
 ///
@@ -141,19 +149,20 @@ pub fn intersect_curve_surface(
     tolerance: Tolerance,
 ) -> Result<CurveSurfaceIntersection, IntersectError> {
     let shape = Shape::of(curve).ok_or(IntersectError::UnsupportedCurve)?;
+    let closed = matches!(&shape, Shape::Conic(conic) if conic.is_closed(tolerance));
     let any = surface.as_any();
     if let Some(plane) = any.downcast_ref::<Plane>() {
         let found = match &shape {
             Shape::Line(line) => plane::line(line, plane)?,
             Shape::Conic(conic) => plane::conic(conic, plane, tolerance)?,
         };
-        finish(curve, tolerance, found, |p| plane.nearest_point(p))
+        finish(curve, closed, tolerance, found, |p| plane.nearest_point(p))
     } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
         let found = match &shape {
             Shape::Line(line) => cylinder::line(line, cylinder, tolerance)?,
             Shape::Conic(conic) => cylinder::conic(conic, cylinder, tolerance)?,
         };
-        finish(curve, tolerance, found, |p| {
+        finish(curve, closed, tolerance, found, |p| {
             cylinder.nearest_point(p, tolerance)
         })
     } else {
@@ -167,6 +176,15 @@ struct Conic<'a> {
     x_radius: f64,
     y_radius: f64,
     domain: ParameterRange,
+}
+
+impl Conic<'_> {
+    /// Whether the two ends are one point: a whole turn, or an arc that falls
+    /// short of one by less than the tolerance.
+    fn is_closed(&self, tolerance: Tolerance) -> bool {
+        let ((s1, c1), (s2, c2)) = (self.domain.start().sin_cos(), self.domain.end().sin_cos());
+        tolerance.is_zero((self.x_radius * (c2 - c1)).hypot(self.y_radius * (s2 - s1)))
+    }
 }
 
 enum Shape<'a> {
@@ -254,64 +272,60 @@ fn shift_between(angle: f64, start: f64, end: f64) -> Option<f64> {
 }
 
 /// The points of a curve that meets its carrier as `found` says, that are
-/// on the patch `locate` measures.
+/// on the patch `locate` measures. The ends of a `closed` curve are one point.
+///
+/// An end stands for the roots in its band only if it is itself a point of the
+/// result: one that is off the patch, by however little, would take them with
+/// it.
 fn finish(
     curve: &dyn Curve,
+    closed: bool,
     tolerance: Tolerance,
     found: Found,
     locate: impl Fn(Point3) -> Result<SurfaceNearest, GeometryError>,
 ) -> Result<CurveSurfaceIntersection, IntersectError> {
     let domain = curve.domain();
-    let deviation = &found.deviation;
+    let Found {
+        deviation,
+        mut roots,
+    } = found;
     let whole = deviation(domain.start(), domain.end());
     if tolerance.is_zero(whole) {
         return Ok(CurveSurfaceIntersection::lies_in(whole));
     }
-    let mut ends = Vec::new();
-    for parameter in [domain.start(), domain.end()] {
-        if tolerance.is_zero(deviation(parameter, parameter)) {
-            ends.push((parameter, curve.evaluate(parameter)?));
-        }
-    }
-    let closed = matches!(
-        &ends[..],
-        [(_, first), (_, last)] if first.coincides_with(*last, tolerance)
-    );
-    let mut roots = Vec::new();
-    let mut replaced = vec![Vec::new(); ends.len()];
-    for root in found.roots {
-        let in_band = |end: f64| {
-            let (from, to) = (end.min(root.parameter), end.max(root.parameter));
-            tolerance.is_zero(deviation(from, to))
-        };
-        match ends.iter().position(|&(end, _)| in_band(end)) {
-            Some(i) => replaced[if closed { 0 } else { i }].push(root.contact),
-            None => roots.push((curve.evaluate(root.parameter)?, root)),
-        }
-    }
-    if closed {
-        ends.pop();
-    }
-    for ((parameter, point), replaced) in ends.into_iter().zip(replaced) {
-        let contact = match replaced[..] {
-            [only] => only,
-            _ => Contact::Tangent,
-        };
-        roots.push((point, Root { parameter, contact }));
-    }
-    roots.sort_by(|a, b| a.1.parameter.total_cmp(&b.1.parameter));
-    let mut points = Vec::new();
-    for (point, root) in roots {
+    let in_band = |a: f64, b: f64| tolerance.is_zero(deviation(a.min(b), a.max(b)));
+    let on_patch = |root: &Root| -> Result<Option<CurveSurfacePoint>, IntersectError> {
+        let point = curve.evaluate(root.parameter)?;
         let nearest = locate(point)?;
-        if tolerance.is_zero(nearest.distance) {
-            let uv = Point2::new(nearest.u, nearest.v);
-            points.push(CurveSurfacePoint::new(
-                point,
-                root.parameter,
-                uv,
-                root.contact,
-            ));
+        let uv = Point2::new(nearest.u, nearest.v);
+        let found = CurveSurfacePoint::new(point, root.parameter, uv, root.contact);
+        Ok(tolerance.is_zero(nearest.distance).then_some(found))
+    };
+    let mut points = Vec::new();
+    for end in [domain.start(), domain.end()].chunks(if closed { 2 } else { 1 }) {
+        let near = end.iter().any(|&t| in_band(t, t));
+        let mut standing = None;
+        for &parameter in end {
+            if near && standing.is_none() {
+                let contact = Contact::Tangent;
+                standing = on_patch(&Root { parameter, contact })?;
+            }
         }
+        let Some(mut point) = standing else { continue };
+        let stands_for = |root: &Root| {
+            let from = |&t: &f64| t == root.parameter || in_band(t, root.parameter);
+            end.iter().any(from)
+        };
+        let (replaced, kept): (Vec<_>, Vec<_>) = roots.into_iter().partition(stands_for);
+        roots = kept;
+        if let [only] = &replaced[..] {
+            point.contact = only.contact;
+        }
+        points.push(point);
     }
+    for root in &roots {
+        points.extend(on_patch(root)?);
+    }
+    points.sort_by(|a, b| a.parameter.total_cmp(&b.parameter));
     Ok(CurveSurfaceIntersection::from_points(points))
 }

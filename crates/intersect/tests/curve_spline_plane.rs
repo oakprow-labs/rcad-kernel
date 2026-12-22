@@ -245,6 +245,92 @@ fn a_dip_to_exactly_the_tolerance_before_the_plane_misses() {
     }
 }
 
+/// The rational curve of height `lowest + 4 (t - r)^2 / w(t)`, where `w` is
+/// the sum of the weights. Its lowest point is at `r`.
+fn rational_dip(lowest: f64, r: f64, weights: [f64; 3]) -> NurbsCurve {
+    let square = [r * r, -r * (1.0 - r), (1.0 - r) * (1.0 - r)];
+    let heights = [0, 1, 2].map(|i| lowest + 4.0 * square[i] / weights[i]);
+    weighted(&heights, &weights)
+}
+
+/// The roots of `rational_dip`: those of `4 (t - r)^2 + lowest w(t)`.
+fn rational_dip_roots(lowest: f64, r: f64, [w0, w1, w2]: [f64; 3]) -> [f64; 2] {
+    let a = 4.0 + lowest * (w0 - 2.0 * w1 + w2);
+    let half_b = -4.0 * r + lowest * (w1 - w0);
+    let c = 4.0 * r * r + lowest * w0;
+    let root = (half_b * half_b - a * c).sqrt();
+    [(-half_b - root) / a, (-half_b + root) / a]
+}
+
+const UNEVEN: [[f64; 3]; 3] = [[1.0, 4.0, 1.0], [4.0, 1.0, 0.25], [0.25, 1.0, 4.0]];
+
+/// The curve and its mirror image in the plane.
+fn both_sides(curve: &NurbsCurve) -> [NurbsCurve; 2] {
+    let points = curve.control_points().iter();
+    let mirrored = points.map(|p| Point3::new(p.x, p.y, -p.z)).collect();
+    let weights = curve.weights().to_vec();
+    let mirrored = NurbsCurve::new(curve.knots().clone(), mirrored, weights).unwrap();
+    [curve.clone(), mirrored]
+}
+
+#[test]
+fn a_rational_dip_that_stops_before_the_band_misses() {
+    for (lowest, r) in [(JUST_OVER, 0.25), (1.25 * T, 0.3)] {
+        for weights in UNEVEN {
+            for curve in both_sides(&rational_dip(lowest, r, weights)) {
+                let result = intersect_curve_surface(&curve, &floor(), binary_tol());
+                assert!(
+                    result.as_ref().is_ok_and(|found| found.is_empty()),
+                    "{lowest} at {r}, {weights:?}: {result:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rational_dip_past_the_band_is_two_crossings() {
+    for (lowest, r) in [(-JUST_OVER, 0.25), (-1.25 * T, 0.3)] {
+        for weights in UNEVEN {
+            let roots = rational_dip_roots(lowest, r, weights);
+            for curve in both_sides(&rational_dip(lowest, r, weights)) {
+                expect_crossings(&curve, binary_tol(), &roots);
+            }
+        }
+    }
+}
+
+/// The weights are ones for which the lowest point is evaluated exactly. For
+/// others it can be a rounding error to either side of the tolerance.
+#[test]
+fn a_rational_dip_to_exactly_the_tolerance_is_outside_the_band() {
+    let (r, weights) = (0.25, [4.0, 1.0, 0.25]);
+    for curve in both_sides(&rational_dip(T, r, weights)) {
+        assert_eq!(curve.point_at(r).unwrap().z.abs(), T);
+        assert!(solve(&curve, &floor(), binary_tol()).is_empty());
+    }
+    for curve in both_sides(&rational_dip(-T, r, weights)) {
+        assert_eq!(curve.point_at(r).unwrap().z.abs(), T);
+        let roots = rational_dip_roots(-T, r, weights);
+        expect_crossings(&curve, binary_tol(), &roots);
+    }
+}
+
+/// These touch the plane, which waits for the next part of P5-17.
+#[test]
+fn a_rational_dip_that_ends_inside_the_band_is_not_taken_for_a_miss_or_a_crossing() {
+    for (lowest, r) in [(JUST_UNDER, 0.25), (0.75 * T, 0.3)] {
+        for lowest in [lowest, -lowest] {
+            for weights in UNEVEN {
+                for curve in both_sides(&rational_dip(lowest, r, weights)) {
+                    let error = refusal(&curve, binary_tol());
+                    assert_eq!(error, IntersectError::UnsupportedCurve, "{curve:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_hull_that_just_touches_the_band_misses() {
     for heights in [

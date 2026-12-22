@@ -8,6 +8,7 @@
 mod arena;
 mod body;
 mod boundary;
+mod collapsed;
 mod cut;
 mod entities;
 mod error;

@@ -7,7 +7,7 @@
 
 use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane,
-    Point2, Point3, Sphere, Surface, Vector2, Vector3, Winding,
+    Point2, Point3, Sphere, Surface, Torus, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
@@ -125,15 +125,18 @@ pub fn unmark_all(body: &mut Body) {
     }
 }
 
-/// Starts a body about the z axis with one ruling, from `foot` at `v = 0` to
-/// `(3, 0, 4) * scale`, as a seam. Returns the halfedge up it.
-fn ruled(surface: Arc<dyn Surface + Send + Sync>, foot: Point3, scale: f64) -> (Body, H) {
+/// Starts a body about the z axis at `apex`, with one ruling from `foot` at
+/// `v = 0` to `rim` as a seam. Returns the halfedge up it.
+fn ruled(
+    surface: Arc<dyn Surface + Send + Sync>,
+    apex: Point3,
+    [foot, rim]: [Point3; 2],
+) -> (Body, H) {
     let mut body = Body::new(IdSource::new());
-    let outer = body.make_vertex_face_shell(foot, surface).unwrap();
-    let rim = Point3::new(3.0 * scale, 0.0, 4.0 * scale);
+    let outer = body.make_vertex_face_shell(apex, surface).unwrap();
     let ruling = Line::between(foot, rim, tol()).unwrap();
     let up_at = |u| {
-        let speed = 4.0 * scale / ruling.domain().end();
+        let speed = rim.z / ruling.domain().end();
         line2([u, 0.0], [0.0, speed], ruling.domain())
     };
     let seam = EdgeGeometry {
@@ -147,23 +150,25 @@ fn ruled(surface: Arc<dyn Surface + Send + Sync>, foot: Point3, scale: f64) -> (
     (body, up)
 }
 
-fn cone_surface(scale: f64) -> Arc<dyn Surface + Send + Sync> {
-    let height = range(0.0, 4.0 * scale);
-    Arc::new(Cone::new(world(), 0.0, 0.75f64.atan(), TURN, height, tol()).unwrap())
+/// The cone of slope 3 / 4 whose circle at `v = 0` has radius `foot`.
+fn cone_surface(foot: f64, height: f64) -> Arc<dyn Surface + Send + Sync> {
+    let height = range(0.0, height);
+    Arc::new(Cone::new(world(), foot, 0.75f64.atan(), TURN, height, tol()).unwrap())
 }
 
-fn lid(scale: f64) -> (Frame, Arc<dyn Surface + Send + Sync>) {
-    let top = frame(Point3::new(0.0, 0.0, 4.0 * scale), Z, X);
-    (top, plane(top, 4.0 * scale))
+fn lid(height: f64) -> (Frame, Arc<dyn Surface + Send + Sync>) {
+    let top = frame(Point3::new(0.0, 0.0, height), Z, X);
+    (top, plane(top, height))
 }
 
 /// Closes a body started by `ruled` with a rim of one closed edge and a lid.
-fn close(body: &mut Body, up: H, scale: f64) {
-    let (top, surface) = lid(scale);
+fn close(body: &mut Body, up: H, rim: Point3) {
+    let (radius, height) = (rim.x, rim.z);
+    let (top, surface) = lid(height);
     let rim = EdgeGeometry {
-        curve: circle(top, 3.0 * scale, TURN),
-        along: arc2([3.0 * scale, 0.0], Winding::CounterClockwise, TURN),
-        against: line2([0.0, 4.0 * scale], [1.0, 0.0], TURN),
+        curve: circle(top, radius, TURN),
+        along: arc2([radius, 0.0], Winding::CounterClockwise, TURN),
+        against: line2([0.0, height], [1.0, 0.0], TURN),
     };
     let corner = Corner::Before(twin(body, up));
     let pcurves = Vec::new();
@@ -175,8 +180,16 @@ fn close(body: &mut Body, up: H, scale: f64) {
 /// times `scale`. The loop on the cone goes from `(0, 0)` to `(2 pi, 0)` along
 /// the marker, up, back along the rim and down.
 pub fn cone_scaled(scale: f64) -> Body {
-    let (mut body, up) = ruled(cone_surface(scale), ORIGIN, scale);
-    close(&mut body, up, scale);
+    cone_from(0.0, ORIGIN, scale)
+}
+
+/// `cone_scaled(scale)` cut off where its circle has radius `foot`, with the
+/// vertex of that end at `apex`.
+pub fn cone_from(foot: f64, apex: Point3, scale: f64) -> Body {
+    let rim = Point3::new(foot + 3.0 * scale, 0.0, 4.0 * scale);
+    let ends = [Point3::new(foot, 0.0, 0.0), rim];
+    let (mut body, up) = ruled(cone_surface(foot, rim.z), apex, ends);
+    close(&mut body, up, rim);
     mark(&mut body, up, line2([0.0, 0.0], [1.0, 0.0], TURN), false);
     body
 }
@@ -188,10 +201,18 @@ pub fn cone() -> Body {
 /// A cylinder of radius 3 with no edge at its foot: a marker stands where the
 /// circle of length `6 pi` should be, though that is a real side.
 pub fn cylinder_without_a_rim() -> Body {
+    cylinder_from(3.0, Point3::new(3.0, 0.0, 0.0))
+}
+
+/// A cylinder of this radius from `z = 0` to 4 with a lid, and a marker for its
+/// foot, whose vertex is at `apex`.
+pub fn cylinder_from(radius: f64, apex: Point3) -> Body {
     let height = range(0.0, 4.0);
-    let side = Cylinder::new(world(), 3.0, TURN, height, tol()).unwrap();
-    let (mut body, up) = ruled(Arc::new(side), Point3::new(3.0, 0.0, 0.0), 1.0);
-    close(&mut body, up, 1.0);
+    let side = Cylinder::new(world(), radius, TURN, height, tol()).unwrap();
+    let foot = Point3::new(radius, 0.0, 0.0);
+    let rim = Point3::new(radius, 0.0, 4.0);
+    let (mut body, up) = ruled(Arc::new(side), apex, [foot, rim]);
+    close(&mut body, up, rim);
     mark(&mut body, up, line2([0.0, 0.0], [1.0, 0.0], TURN), false);
     body
 }
@@ -213,7 +234,7 @@ fn falling_arc() -> EdgeGeometry {
 fn rising_arc() -> EdgeGeometry {
     let half = range(0.0, PI);
     EdgeGeometry {
-        curve: circle(lid(1.0).0, 3.0, half),
+        curve: circle(lid(RIM.z).0, 3.0, half),
         along: arc2([3.0, 0.0], Winding::CounterClockwise, half),
         against: line2([0.0, 4.0], [1.0, 0.0], half),
     }
@@ -222,16 +243,17 @@ fn rising_arc() -> EdgeGeometry {
 /// The lid, with the falling arc's p-curve on it.
 fn lid_of_two_arcs() -> Option<FaceGeometry> {
     Some(FaceGeometry {
-        surface: lid(1.0).1,
+        surface: lid(RIM.z).1,
         pcurves: vec![falling_arc().against],
     })
 }
 
+const RIM: Point3 = Point3::new(3.0, 0.0, 4.0);
 const FAR_RIM: Point3 = Point3::new(-3.0, 0.0, 4.0);
 
 /// `cone()` with its rim in two half turns.
 fn cone_with_two_arcs() -> Body {
-    let (mut body, up) = ruled(cone_surface(1.0), ORIGIN, 1.0);
+    let (mut body, up) = ruled(cone_surface(0.0, RIM.z), ORIGIN, [ORIGIN, RIM]);
     let down = Corner::Before(twin(&body, up));
     let falling = body.make_edge_vertex(down, FAR_RIM, falling_arc()).unwrap();
     let back = Corner::Before(twin(&body, falling));
@@ -244,7 +266,7 @@ fn cone_with_two_arcs() -> Body {
 /// `cone()` with its side in two faces, `u` from 0 to `pi` and from `pi` to
 /// `2 pi`, that meet along two rulings and share the apex.
 fn cone_in_two_halves() -> Body {
-    let (mut body, up) = ruled(cone_surface(1.0), ORIGIN, 1.0);
+    let (mut body, up) = ruled(cone_surface(0.0, RIM.z), ORIGIN, [ORIGIN, RIM]);
     let ruling = Line::between(ORIGIN, FAR_RIM, tol()).unwrap();
     let far = line2([PI, 0.0], [0.0, 0.8], ruling.domain());
     let geometry = EdgeGeometry {
@@ -316,20 +338,26 @@ fn at_pole(v: f64, turn: ParameterRange) -> Pcurve {
 /// A whole unit sphere: one face, and a seam from the south pole to the north.
 /// The marker at the north pole runs against its p-curve.
 pub fn sphere() -> Body {
+    sphere_from(SOUTH, SOUTH_POLE)
+}
+
+/// `sphere()` cut off at latitude `south`, with the vertex of that end at
+/// `apex`.
+pub fn sphere_from(south: f64, apex: Point3) -> Body {
     let mut body = Body::new(IdSource::new());
     let outer = body
-        .make_vertex_face_shell(SOUTH_POLE, unit_sphere(SOUTH))
+        .make_vertex_face_shell(apex, unit_sphere(south))
         .unwrap();
     let seam = EdgeGeometry {
-        curve: meridian(false, SOUTH),
-        along: up_sphere(TAU, SOUTH),
-        against: up_sphere(0.0, SOUTH),
+        curve: meridian(false, south),
+        along: up_sphere(TAU, south),
+        against: up_sphere(0.0, south),
     };
     let up = body
         .make_edge_vertex(Corner::LoneVertex(outer), NORTH_POLE, seam)
         .unwrap();
     let down = twin(&body, up);
-    mark(&mut body, up, at_pole(SOUTH, TURN), false);
+    mark(&mut body, up, at_pole(south, TURN), false);
     mark(&mut body, down, at_pole(NORTH, TURN), true);
     body
 }
@@ -491,4 +519,135 @@ pub fn teardrop() -> Body {
     body.set_kind(BodyKind::Sheet);
     mark(&mut body, made, path([0.0, 0.0], [1.0, 0.0]), false);
     body
+}
+
+/// A tube of radius `tube` bent along one radian of a circle of radius 1, one
+/// face with a seam at `v = 0`. Its two ends, at constant `u`, are marked as
+/// collapsed: the first at the vertex `apex`, the other at the tube's centre.
+/// The path at the first end goes from `v = 2 pi` down to 0.
+pub fn bent_tube(tube: f64, apex: Point3) -> Body {
+    let bend = range(0.0, 1.0);
+    let torus = Torus::new(world(), 1.0, tube, bend, TURN, tol()).unwrap();
+    let end = Point3::new(1.0f64.cos(), 1.0f64.sin(), 0.0);
+    let mut body = Body::new(IdSource::new());
+    let outer = body.make_vertex_face_shell(apex, Arc::new(torus)).unwrap();
+    let seam = EdgeGeometry {
+        curve: circle(world(), 1.0 + tube, bend),
+        along: line2([0.0, 0.0], [1.0, 0.0], bend),
+        against: line2([0.0, TAU], [1.0, 0.0], bend),
+    };
+    let out = body
+        .make_edge_vertex(Corner::LoneVertex(outer), end, seam)
+        .unwrap();
+    let back = twin(&body, out);
+    mark(&mut body, out, line2([0.0, 0.0], [0.0, 1.0], TURN), true);
+    mark(&mut body, back, line2([1.0, 0.0], [0.0, 1.0], TURN), false);
+    body
+}
+
+/// One side of a spline surface: its control points and weights, and the
+/// knots of the parameter along it.
+pub struct Row {
+    pub knots: KnotVector,
+    pub points: Vec<Point3>,
+    pub weights: Vec<f64>,
+}
+
+/// A degree and the interior knots, each as often as it is given, over
+/// `[0, 1]`.
+pub fn clamped(degree: usize, interior: &[f64]) -> KnotVector {
+    let ends = [0.0, 1.0].map(|end| vec![end; degree + 1]);
+    KnotVector::new(degree, [&ends[0], interior, &ends[1]].concat()).unwrap()
+}
+
+/// The parameter that runs along the collapsed side of a `sheet`.
+#[derive(Debug, Clone, Copy)]
+pub enum Along {
+    U,
+    V,
+}
+
+/// A sheet of one face with a marker, on the spline surface ruled from `near`
+/// to `far`, which has the same knots. The marked side is the part of `near`
+/// from 0 to `width`, and its vertex is `apex`. Returns the halfedge that
+/// starts there.
+///
+/// With `Along::U`, `near` is at `v = 0` and `u` runs along it. With
+/// `Along::V` it is at `u = 0`, and `v` runs along it the other way.
+pub fn sheet(near: &Row, far: &[Point3], apex: Point3, width: f64, along: Along) -> (Body, H) {
+    let count = near.points.len();
+    let weights = |i: usize| [near.weights[i]; 2];
+    let row = |i: usize| [near.points[i], far[i]];
+    let mirrored = near.knots.as_slice().iter().rev().map(|k| 1.0 - k);
+    let mirrored = KnotVector::new(near.knots.degree(), mirrored.collect()).unwrap();
+    let surface = match along {
+        Along::U => NurbsSurface::new(
+            near.knots.clone(),
+            bezier(1),
+            (0..count).flat_map(row).collect(),
+            (0..count).flat_map(weights).collect(),
+        ),
+        Along::V => NurbsSurface::new(
+            bezier(1),
+            mirrored,
+            [0, 1]
+                .into_iter()
+                .flat_map(|side| (0..count).rev().map(move |i| row(i)[side]))
+                .collect(),
+            [0, 1]
+                .into_iter()
+                .flat_map(|side| (0..count).rev().map(move |i| weights(i)[side]))
+                .collect(),
+        ),
+    }
+    .unwrap();
+    // `along` the side from 0 to 1, and `across` from it.
+    let at = |[s, t]: [f64; 2]| match along {
+        Along::U => [s, t],
+        Along::V => [t, 1.0 - s],
+    };
+    let across = |s: f64| {
+        let [u, v] = at([s, 0.0]);
+        match along {
+            Along::U => surface.curve_at_u(u),
+            Along::V => surface.curve_at_v(v),
+        }
+        .unwrap()
+    };
+    let far_side = NurbsCurve::new(near.knots.clone(), far.to_vec(), near.weights.clone())
+        .unwrap()
+        .restrict(range(0.0, width))
+        .unwrap();
+    let edge = |curve: NurbsCurve, from: [f64; 2], to: [f64; 2]| {
+        let (a, b, domain) = (at(from), at(to), curve.domain());
+        let speed = [0, 1].map(|k| (b[k] - a[k]) / domain.length());
+        let pcurve = line2(a, speed, domain);
+        EdgeGeometry {
+            curve: Arc::new(curve),
+            along: pcurve.clone(),
+            against: pcurve,
+        }
+    };
+    let up_side = edge(across(width), [width, 0.0], [width, 1.0]);
+    let top = edge(far_side.reversed().unwrap(), [width, 1.0], [0.0, 1.0]);
+    let down = edge(across(0.0).reversed().unwrap(), [0.0, 1.0], [0.0, 0.0]);
+    let corners = [width, 0.0].map(|s| far_side.point_at(s).unwrap());
+
+    let mut body = Body::new(IdSource::new());
+    let outer = body
+        .make_vertex_face_shell(apex, Arc::new(surface))
+        .unwrap();
+    let up = body
+        .make_edge_vertex(Corner::LoneVertex(outer), corners[0], up_side)
+        .unwrap();
+    let corner = Corner::Before(twin(&body, up));
+    let over = body.make_edge_vertex(corner, corners[1], top).unwrap();
+    let corner = Corner::Before(twin(&body, over));
+    body.make_edge_face(corner, Corner::Before(up), down, None)
+        .unwrap();
+    let behind = face(&body, twin(&body, up));
+    body.remove_face(behind).unwrap();
+    body.set_kind(BodyKind::Sheet);
+    mark(&mut body, up, path(at([0.0, 0.0]), at([width, 0.0])), false);
+    (body, up)
 }

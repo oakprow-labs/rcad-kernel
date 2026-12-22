@@ -3304,8 +3304,12 @@ before the next, and returns the first fault as a `GeometricError::Misfit`:
    At a collapsed side the first derivatives hide any gap, so there it is
    scaled at every sample of the p-curves too: the p-curves before and after a
    marker must meet the two ends of its path. A marker that is missing or the
-   wrong way round is `PcurvesApart`. Whether the path stays at the vertex
-   between its ends is not checked.
+   wrong way round is `PcurvesApart`;
+6. the path of each marker stays in the surface's domain
+   (`MisfitKind::PcurveOutsideSurface`), and the surface along it stays at the
+   vertex (`MisfitKind::CollapsedSideOffVertex`): all of it strictly within the
+   vertex's own tolerance. A looser edge beside it does not count. The entity is
+   the halfedge the marker is on, and the parameter is where it starts.
 
 A `Misfit` has the same fields for every kind: the `entity` where it was
 noticed, the `distance` (in millimetres, or in parameter units for the first
@@ -3317,10 +3321,14 @@ domain have no tolerance. Check 4 allows for rounding on top of the edge's
 tolerance: `64 * f64::EPSILON` times the largest coordinate of the curve's
 point, taken as at least 1, so about `1.4e-14` mm near the origin and `1.4e-8`
 mm at 1 km. An edge storing the next `f64` above a distance worked out another
-way, as an import stores it, then passes at the kernel's tolerance. Checks 3
-and 5 have no allowance. Checks 2 and 4, and check 5 at a collapsed side,
+way, as an import stores it, then passes at the kernel's tolerance. Checks 3,
+5 and 6 have no allowance. Checks 2 and 4, and check 5 at a collapsed side,
 sample each smooth piece of the edge at `Body::GEOMETRY_SAMPLES_PER_PIECE` (16)
-equal steps, so a bump between two samples is missed. A stored tolerance over the growth limit is found by
+equal steps, so a bump between two samples is missed. Check 6 misses none on a
+straight path at constant `u` or `v`, which every pole and apex has: the farthest
+point of a circle has a closed form, and a spline side is bounded from its
+control points, so one too close to the tolerance to be decided is refused. Any
+other path is sampled. A stored tolerance over the growth limit is found by
 `validate`, so it comes back as `GeometricError::Structure` with
 `Fault::ToleranceTooLoose`. A face that crosses itself or another is not found:
 that is for phase 5.

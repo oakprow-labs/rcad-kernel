@@ -2,10 +2,11 @@
 //! lie on their surfaces, its vertices at the ends of its curves, and its
 //! curves on its surfaces. [`Body::validate`] decides none of this.
 
+use crate::collapsed::check_path;
 use crate::measure::UNIT_ROUNDOFF;
 use crate::validate::{at_larger, follow};
 use crate::{Body, Edge, Entity, Fault, HalfEdge, Handle, LoopBoundary, ValidationError};
-use geometry::{Curve, Curve2, GeometryError, ParameterRange, Point2, Surface, Vector2};
+use geometry::{Curve2, GeometryError, ParameterRange, Point2, Surface, Vector2};
 use numeric::{Tolerance, coincident};
 use std::fmt;
 
@@ -52,8 +53,9 @@ pub enum MisfitKind {
     /// At the halfedge; `parameter` is the start of the curve if the starts
     /// differ, else its end.
     PcurveRange,
-    /// A p-curve leaves the (u, v) domain of its face's surface. At the
-    /// halfedge, at the first sample outside.
+    /// A p-curve, or the path of a collapsed side's marker, leaves the (u, v)
+    /// domain of its face's surface. At the halfedge. `parameter` is the first
+    /// sample outside, or for a marker, where its halfedge starts.
     PcurveOutsideSurface,
     /// A vertex is not at the end of its edge's curve. At the edge, so that
     /// `parameter` refers to it: the curve's start for the edge's first
@@ -63,7 +65,8 @@ pub enum MisfitKind {
     /// first sample that is off.
     PcurveOffCurve,
     /// A curve, p-curve or surface could not be evaluated where the check
-    /// needed it. At the halfedge, or at the edge for a vertex check.
+    /// needed it. At the halfedge, or at the edge for a vertex check. For the
+    /// path of a collapsed side, `parameter` is where its halfedge starts.
     NotEvaluable,
     /// Two consecutive p-curves of a loop do not meet: the end of one is not
     /// at the start of the next in (u, v), once the gap is scaled by the
@@ -72,6 +75,11 @@ pub enum MisfitKind {
     /// halfedge that ends at the corner; `parameter` is where that halfedge
     /// ends, as a parameter of its curve.
     PcurvesApart,
+    /// The surface along a collapsed side's [marker](crate::CollapsedSideMarker)
+    /// is not at the vertex, or could not be shown to be. At the halfedge the
+    /// marker is on; `parameter` is where that halfedge starts, as a parameter
+    /// of its curve.
+    CollapsedSideOffVertex,
 }
 
 impl From<ValidationError> for GeometricError {
@@ -92,6 +100,7 @@ impl fmt::Display for GeometricError {
                     MisfitKind::PcurveOffCurve => "surface at the p-curve is off the curve",
                     MisfitKind::NotEvaluable => "a shape cannot be evaluated",
                     MisfitKind::PcurvesApart => "consecutive p-curves do not meet",
+                    MisfitKind::CollapsedSideOffVertex => "collapsed side leaves its vertex",
                 };
                 write!(
                     f,
@@ -158,7 +167,11 @@ impl Body {
     /// 4. the surface at each p-curve is at the curve
     ///    ([`MisfitKind::PcurveOffCurve`]);
     /// 5. in each loop, each p-curve ends where the next begins
-    ///    ([`MisfitKind::PcurvesApart`]).
+    ///    ([`MisfitKind::PcurvesApart`]);
+    /// 6. the path of each [marker](crate::CollapsedSideMarker) stays in the
+    ///    surface's domain ([`MisfitKind::PcurveOutsideSurface`]), and the
+    ///    surface along it stays at the vertex
+    ///    ([`MisfitKind::CollapsedSideOffVertex`]).
     ///
     /// Every comparison of positions is [`numeric::coincident`], so strictly
     /// closer than the limit, decided exactly; a distance exactly at the limit
@@ -196,20 +209,32 @@ impl Body {
     /// p-curve by the gap must move the surface point, to first order, by less
     /// than the tolerance at every sample. With a marker, the first p-curve is
     /// held to where the path starts and the second to where it ends, each at
-    /// the larger of the vertex's tolerance and its own edge's. Without one,
-    /// both are held to the gap between them, so a missing marker is a fault.
-    /// The gap between the two p-curves scaled at the end must be under the
-    /// tolerance with a marker too, so a marker does not excuse a real side
-    /// that goes from one point to another. Whether the path stays at the
-    /// vertex between its ends is not checked.
+    /// the larger of the vertex's tolerance and its own edge's, and not to each
+    /// other. Without one, both are held to the gap between them, so a missing
+    /// marker is a fault.
     ///
-    /// Checks 2 and 4 sample, and check 5 at a collapsed side. The edge is cut
-    /// into smooth pieces at the breaks of its curve and of the p-curve, and
-    /// each piece into
+    /// Check 6 takes the markers in the storage order of their halfedges, each
+    /// one's domain before its distance. Every point of the path must be
+    /// strictly within the vertex's own effective tolerance of the vertex: the
+    /// edges on either side do not widen it, and there is no allowance for
+    /// rounding. So a marker does not excuse a real side. The distance reported
+    /// is the largest found. A `Line2` at constant `u` or `v` on any of this
+    /// kernel's surfaces is decided all along, not only at samples, up to
+    /// rounding in evaluating the surface. On a spline surface that is by a
+    /// bound on pieces of the side, halved at most four times. A side that is
+    /// then still in doubt is refused, though it may be inside by a hair; the
+    /// distance is then that of a control point. A slanted path, one that is
+    /// not a `Line2` and one on another type of surface are sampled as below.
+    /// A slanted `Line2` on a plane needs no more than its ends.
+    ///
+    /// Checks 2 and 4 sample, and so does check 5 at a collapsed side. The edge
+    /// is cut into smooth pieces at the breaks of its curve and of the p-curve,
+    /// and each piece into
     /// [`GEOMETRY_SAMPLES_PER_PIECE`](Self::GEOMETRY_SAMPLES_PER_PIECE) equal
     /// steps of its parameter. The ends of a piece are taken exactly. So a
     /// bump between two samples, or a p-curve that leaves the domain and comes
-    /// back between them, is missed. Nor does this find a face that crosses
+    /// back between them, is missed. Check 6 samples a marker's path in the same
+    /// way, cut at the path's own breaks. Nor does this find a face that crosses
     /// itself or another. Bounds that cannot miss are for phase 5.
     ///
     /// A shape that cannot be evaluated where a check needs it is
@@ -228,7 +253,8 @@ impl Body {
         for (side, points) in sides.iter().zip(&sampled) {
             self.check_surface_at_pcurve(side, points, tolerance)?;
         }
-        self.check_corners(tolerance)
+        self.check_corners(tolerance)?;
+        self.check_collapsed_sides(&sides, tolerance)
     }
 
     /// Every halfedge on a face, in storage order.
@@ -311,8 +337,8 @@ impl Body {
     /// tolerance once the gap is scaled by the surface's speed at the end.
     ///
     /// On a collapsed side that speed is zero, so there the gap is scaled all
-    /// along both p-curves too. With a marker there are two gaps, from the
-    /// first p-curve to the marker's path and from the path to the second.
+    /// along both p-curves. With a marker there are two gaps, from the first
+    /// p-curve to the marker's path and from the path to the second.
     fn check_corner(
         &self,
         halfedge: Handle<HalfEdge>,
@@ -334,17 +360,13 @@ impl Body {
         );
         // A p-curve shares its curve's parameter, so a halfedge that runs
         // against its curve ends at the curve's start.
-        let (domain, next_domain) = (edge.curve().domain(), next_edge.curve().domain());
+        let domain = edge.curve().domain();
         let end = if edge.halfedge == halfedge {
             domain.end()
         } else {
             domain.start()
         };
-        let begin = if next_edge.halfedge == next {
-            next_domain.start()
-        } else {
-            next_domain.end()
-        };
+        let begin = start_parameter(next_edge, next);
         let not_evaluable = || misfit(MisfitKind::NotEvaluable, entity, f64::INFINITY, end);
         let require_small = |points: &[Point2], gap: Vector2, at: Tolerance| {
             let shift = Shift::new(surface, points, gap, at).ok_or_else(not_evaluable)?;
@@ -365,9 +387,6 @@ impl Body {
             at_corner,
             effective(tolerance, next_edge.tolerance, entity)?,
         );
-        // With a marker too: a real side is not excused by a path along it.
-        require_small(&[from], between(from, to), at_larger(at_edge, at_next))?;
-
         let (gap, next_gap) = if let Some(marker) = starting.collapsed_side() {
             let (entry, exit) = marker.entry_and_exit();
             let path = marker.pcurve();
@@ -375,20 +394,45 @@ impl Body {
                 return Err(not_evaluable());
             };
             (between(from, entry), between(exit, to))
-        } else if has_no_normal(surface, from) || has_no_normal(surface, to) {
-            (between(from, to), between(from, to))
         } else {
-            return Ok(());
+            let gap = between(from, to);
+            require_small(&[from], gap, at_larger(at_edge, at_next))?;
+            if !has_no_normal(surface, from) && !has_no_normal(surface, to) {
+                return Ok(());
+            }
+            (gap, gap)
         };
         for (edge, pcurve, gap, at) in [
             (edge, pcurve, gap, at_edge),
             (next_edge, next_pcurve, next_gap, at_next),
         ] {
-            let points: Result<Vec<_>, _> = sample_times(edge.curve(), pcurve)
+            let points: Result<Vec<_>, _> = edge_times(edge, pcurve)
                 .into_iter()
                 .map(|t| pcurve.evaluate(t))
                 .collect();
             require_small(&points.map_err(|_| not_evaluable())?, gap, at)?;
+        }
+        Ok(())
+    }
+
+    /// That each marker's path stays at the vertex of its collapsed side, at
+    /// that vertex's tolerance.
+    fn check_collapsed_sides(
+        &self,
+        sides: &[Side<'_>],
+        tolerance: Tolerance,
+    ) -> Result<(), GeometricError> {
+        for side in sides {
+            let entity = Entity::HalfEdge(side.handle);
+            let halfedge = follow(&self.halfedges, side.handle, entity)?;
+            let Some(marker) = halfedge.collapsed_side() else {
+                continue;
+            };
+            let vertex = follow(&self.vertices, halfedge.origin, entity)?;
+            let at = effective(tolerance, vertex.tolerance, entity)?;
+            check_path(marker.pcurve(), side.surface, vertex.position, at).map_err(
+                |(kind, distance)| side.at(kind, distance, start_parameter(side.edge, side.handle)),
+            )?;
         }
         Ok(())
     }
@@ -507,20 +551,32 @@ fn check_range(side: &Side<'_>) -> Result<(), GeometricError> {
 /// That the p-curve stays in the surface's domain at every sample. Gives the
 /// samples, ascending, with the p-curve's value at each.
 fn check_domain(side: &Side<'_>) -> Result<Vec<(f64, Point2)>, GeometricError> {
-    let (u_domain, v_domain) = (side.surface.u_domain(), side.surface.v_domain());
-    let times = sample_times(side.edge.curve(), side.pcurve);
-    let mut points = Vec::with_capacity(times.len());
-    for t in times {
-        let Ok(uv) = side.pcurve.evaluate(t) else {
-            return Err(side.not_evaluable(t));
-        };
-        let excess = outside(u_domain, uv.u).max(outside(v_domain, uv.v));
-        if excess > 0.0 {
-            return Err(side.at(MisfitKind::PcurveOutsideSurface, excess, t));
-        }
-        points.push((t, uv));
-    }
-    Ok(points)
+    let times = edge_times(side.edge, side.pcurve);
+    sample_in_domain(side.pcurve, side.surface, times)
+        .map_err(|(kind, distance, t)| side.at(kind, distance, t))
+}
+
+/// The p-curve's value at each of `times`. If one is outside the surface's
+/// domain or cannot be had, the kind of fault, the distance and the time.
+pub(crate) fn sample_in_domain(
+    pcurve: &(dyn Curve2 + Send + Sync),
+    surface: &(dyn Surface + Send + Sync),
+    times: Vec<f64>,
+) -> Result<Vec<(f64, Point2)>, (MisfitKind, f64, f64)> {
+    let (u_domain, v_domain) = (surface.u_domain(), surface.v_domain());
+    times
+        .into_iter()
+        .map(|t| {
+            let Ok(uv) = pcurve.evaluate(t) else {
+                return Err((MisfitKind::NotEvaluable, f64::INFINITY, t));
+            };
+            let excess = outside(u_domain, uv.u).max(outside(v_domain, uv.v));
+            if excess > 0.0 {
+                return Err((MisfitKind::PcurveOutsideSurface, excess, t));
+            }
+            Ok((t, uv))
+        })
+        .collect()
 }
 
 /// How far `x` is outside `range`, which is zero for the ends and inside.
@@ -537,17 +593,32 @@ fn outside(range: ParameterRange, x: f64) -> f64 {
     }
 }
 
-/// The parameters where an edge is sampled, ascending: the ends of every
+/// The parameter of the edge's curve where one of its halfedges starts. A
+/// halfedge that runs against the curve starts at the curve's end.
+fn start_parameter(edge: &Edge, halfedge: Handle<HalfEdge>) -> f64 {
+    let domain = edge.curve().domain();
+    if edge.halfedge == halfedge {
+        domain.start()
+    } else {
+        domain.end()
+    }
+}
+
+/// The parameters where an edge is sampled, cut at the breaks of its curve and
+/// of the p-curve.
+fn edge_times(edge: &Edge, pcurve: &dyn Curve2) -> Vec<f64> {
+    let mut breaks = edge.curve().breaks();
+    breaks.extend(pcurve.breaks());
+    sample_times(edge.curve().domain(), breaks)
+}
+
+/// The parameters where a curve is sampled, ascending: the ends of every
 /// smooth piece and the steps between, each break once. The pieces are cut at
-/// the breaks of the curve and of the p-curve that are strictly inside the
-/// curve's domain.
-fn sample_times(curve: &dyn Curve, pcurve: &dyn Curve2) -> Vec<f64> {
-    let domain = curve.domain();
+/// the breaks that are strictly inside the domain.
+pub(crate) fn sample_times(domain: ParameterRange, breaks: Vec<f64>) -> Vec<f64> {
     let (first, last) = (domain.start(), domain.end());
-    let mut cuts: Vec<f64> = curve
-        .breaks()
+    let mut cuts: Vec<f64> = breaks
         .into_iter()
-        .chain(pcurve.breaks())
         .filter(|&b| first < b && b < last)
         .collect();
     cuts.sort_by(f64::total_cmp);
@@ -587,6 +658,6 @@ fn effective(
     }
 }
 
-fn point(p: geometry::Point3) -> [f64; 3] {
+pub(crate) fn point(p: geometry::Point3) -> [f64; 3] {
     [p.x, p.y, p.z]
 }

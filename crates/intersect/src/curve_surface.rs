@@ -1,7 +1,9 @@
 //! What intersecting an edge's curve with a surface returns.
 
+mod bernstein;
 mod cylinder;
 mod plane;
+mod spline;
 mod trig;
 
 use crate::{Contact, IntersectError};
@@ -10,6 +12,7 @@ use geometry::{
     Point3, Surface, SurfaceNearest,
 };
 use numeric::Tolerance;
+use nurbs::NurbsCurve;
 use std::f64::consts::TAU;
 
 /// One point where a curve meets a surface.
@@ -92,7 +95,13 @@ impl CurveSurfaceIntersection {
 /// and for a [`Circle`] or an [`Ellipse`] with a [`Plane`]. A circle or an
 /// ellipse with a cylinder is solved numerically, to the rounding of the
 /// curve's distance from the axis: its stationary points are found first and
-/// each root is bisected between two of them. A curve of another kind gives
+/// each root is bisected between two of them. A [`NurbsCurve`] with a [`Plane`]
+/// is solved numerically too, by halving its Bezier pieces until each meets
+/// the plane, and each side of the tolerance band around it, at most once. So
+/// far a spline gets its crossings only: one that touches the plane, has an
+/// end less than the tolerance from it or lies in it gives
+/// [`IntersectError::UnsupportedCurve`], wherever the patch is, and so does any
+/// spline with a [`Cylinder`]. A curve of another kind gives
 /// [`IntersectError::UnsupportedCurve`], and a surface of another kind
 /// [`IntersectError::UnsupportedSurface`].
 ///
@@ -153,7 +162,14 @@ impl CurveSurfaceIntersection {
 /// # Errors
 ///
 /// [`IntersectError::Geometry`] if a distance is too large for an `f64`, or a
-/// point cannot be evaluated or is on the axis of a cylinder.
+/// point cannot be evaluated or is on the axis of a cylinder, or if two weights
+/// of one Bezier piece of a spline are more than a factor of 2^500 apart.
+///
+/// [`IntersectError::BudgetExceeded`], for a spline only, if the halving takes
+/// more than 64 steps for each degree of each piece, or if the spline moves so
+/// far between two neighbouring `f64` parameters that no parameter places a
+/// crossing, or tells the parts of a fold apart, to within the tolerance. A
+/// larger budget would not help the second.
 pub fn intersect_curve_surface(
     curve: &dyn Curve,
     surface: &dyn Surface,
@@ -166,12 +182,14 @@ pub fn intersect_curve_surface(
         let found = match &shape {
             Shape::Line(line) => plane::line(line, plane)?,
             Shape::Conic(conic) => plane::conic(conic, plane, tolerance)?,
+            Shape::Spline(spline) => spline::plane(spline, plane, tolerance)?,
         };
         finish(curve, closed, tolerance, found, |p| plane.nearest_point(p))
     } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
         let found = match &shape {
             Shape::Line(line) => cylinder::line(line, cylinder, tolerance)?,
             Shape::Conic(conic) => cylinder::conic(conic, cylinder, tolerance)?,
+            Shape::Spline(_) => return Err(IntersectError::UnsupportedCurve),
         };
         finish(curve, closed, tolerance, found, |p| {
             cylinder.nearest_point(p, tolerance)
@@ -201,6 +219,7 @@ impl Conic<'_> {
 enum Shape<'a> {
     Line(&'a Line),
     Conic(Conic<'a>),
+    Spline(&'a NurbsCurve),
 }
 
 impl<'a> Shape<'a> {
@@ -215,15 +234,15 @@ impl<'a> Shape<'a> {
                 y_radius: circle.radius(),
                 domain: circle.domain(),
             }))
+        } else if let Some(ellipse) = any.downcast_ref::<Ellipse>() {
+            Some(Self::Conic(Conic {
+                frame: ellipse.frame(),
+                x_radius: ellipse.x_radius(),
+                y_radius: ellipse.y_radius(),
+                domain: ellipse.domain(),
+            }))
         } else {
-            any.downcast_ref::<Ellipse>().map(|ellipse| {
-                Self::Conic(Conic {
-                    frame: ellipse.frame(),
-                    x_radius: ellipse.x_radius(),
-                    y_radius: ellipse.y_radius(),
-                    domain: ellipse.domain(),
-                })
-            })
+            any.downcast_ref::<NurbsCurve>().map(Self::Spline)
         }
     }
 }

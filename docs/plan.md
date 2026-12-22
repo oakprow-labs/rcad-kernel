@@ -1436,7 +1436,7 @@ holds.
 
 ### `kernel`
 
-- [ ] **P4-21. The crate, and a builder for layered bodies.** _Decision._
+- [x] **P4-21. The crate, and a builder for layered bodies.** _Decision._
   - In `kernel`, which S0 creates, over `topology`, `construct` and what they
     use.
   - One routine makes every extruded, lofted and swept body: rings of `n` edges,

@@ -2371,7 +2371,9 @@ with no change to the API.
 **Limit.** `build_layered` takes its rings in the order given. If a ring lies
 back past an earlier one (at heights 0, 5 and 3, say), the layers overlap, and
 neither the builder, `Body::validate` nor `Body::validate_geometry` finds it.
-The volume can still be positive: here it is 3 times the outline's area.
+The volume can still be positive: here it is 3 times the outline's area. In
+the same way, a sheet on a ring of two straight edges between the same two
+points is two faces back to back, and it passes too.
 
 **When it matters.** When a caller gives sections out of order, or a sweep's
 path turns back on itself within the width of its profile.
@@ -2589,6 +2591,45 @@ loses the bit-for-bit equality of the shared row unless both sides are
 reduced together.
 
 **Source.** Task P4-14, part 1.
+
+### A layered ring that stays at one point is refused only at a solid's cap
+
+**Limit.** `build_layered` takes a ring whose edges all stay at one point, such
+as a `NurbsCurve` with equal control points. `Body::validate` refuses it only at
+the start or end of a solid, where the cap has no area (`Fault::LoopTooThin`).
+Everywhere else it passes `validate` and `validate_geometry`:
+
+- **Between two layers, in a solid as in a sheet.** Two cones tip to tip pass as
+  one solid, pinched to a point in the middle, and its volume is that of both.
+- **At either end of a sheet**, where a cone's apex should be.
+
+The loop of each side there is still a rectangle in (u, v), so nothing shows
+that its edge has no length.
+
+**When it matters.** For a loft or a revolution whose sections or profile shrink
+to a point (P4-28, P4-24), closed solids included, until the marked point ends
+of P4-26 and P4-29 are built. A valid result does not show that no inner section
+was a point. `Circle` and `Line` refuse to be that small, so it takes a spline.
+
+**Options**
+
+1. **Each caller refuses a ring at one point by name**, inner rings as well as
+   the ends. Recommended: it knows its tolerance, which the builder is not
+   given. A section given as a point is known already: `loft_sections` refuses
+   an inner one (`InnerPointSection`), and `LoftPiece::collapsed` tells of one at
+   an end. Neither sees a curve section that is a point in disguise (the next
+   entry), whose control points the caller has to compare.
+2. **The geometric check refuses an edge that stays within the tolerance of one
+   point.** It finds one in any body, but the check samples edges, so it needs a
+   rule for a short edge between its samples.
+
+**Cost.** Option 1 is a comparison in each operation. Option 2 is one more pass
+in `crates/topology/src/geometric.rs`, with its boundary tests.
+
+**Source.** P4-21, the PR that adds rings of one and two edges
+(`a_ring_that_stays_at_one_point_passes_inside_a_solid` and
+`a_ring_that_stays_at_one_point_is_refused_only_at_a_cap` in
+`crates/kernel/tests/layered_small.rs`).
 
 ### A curve section that is a point in disguise is not seen as collapsed
 

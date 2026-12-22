@@ -2318,7 +2318,9 @@ with no change to the API.
 **Limit.** `build_layered` takes its rings in the order given. If a ring lies
 back past an earlier one (at heights 0, 5 and 3, say), the layers overlap, and
 neither the builder, `Body::validate` nor `Body::validate_geometry` finds it.
-The volume can still be positive: here it is 3 times the outline's area.
+The volume can still be positive: here it is 3 times the outline's area. In
+the same way, a sheet on a ring of two straight edges between the same two
+points is two faces back to back, and it passes too.
 
 **When it matters.** When a caller gives sections out of order, or a sweep's
 path turns back on itself within the width of its profile.

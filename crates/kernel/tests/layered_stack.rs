@@ -256,22 +256,35 @@ fn layers_thinner_than_their_vertices_tolerance() {
 /// One too few and one too many of each list of the second layer.
 #[test]
 fn lists_of_a_later_layer_are_counted() {
-    for count in [4, 6] {
+    for (layer, count) in [(1, 4), (1, 6), (2, 4), (2, 6)] {
+        let ring = layer + 1;
         let spoilt = [
-            (LayeredPart::RingPoints { ring: 2 }, "points of ring 2"),
-            (LayeredPart::RingEdges { ring: 2 }, "edges of ring 2"),
-            (LayeredPart::Uprights { layer: 1 }, "uprights of layer 1"),
-            (LayeredPart::Sides { layer: 1 }, "sides of layer 1"),
+            (
+                LayeredPart::RingPoints { ring },
+                format!("points of ring {ring}"),
+            ),
+            (
+                LayeredPart::RingEdges { ring },
+                format!("edges of ring {ring}"),
+            ),
+            (
+                LayeredPart::Uprights { layer },
+                format!("uprights of layer {layer}"),
+            ),
+            (
+                LayeredPart::Sides { layer },
+                format!("sides of layer {layer}"),
+            ),
         ];
         for (expected, name) in spoilt {
             let mut parts = zigzag(5, 3).parts();
-            let other = zigzag(count, 3).parts().more.swap_remove(0);
-            let layer = &mut parts.more[0];
+            let other = zigzag(count, 3).parts().more.swap_remove(layer - 1);
+            let spoil = &mut parts.more[layer - 1];
             match expected {
-                LayeredPart::RingPoints { .. } => layer.end.0 = other.end.0,
-                LayeredPart::RingEdges { .. } => layer.end.1 = other.end.1,
-                LayeredPart::Uprights { .. } => layer.uprights = other.uprights,
-                _ => layer.sides = other.sides,
+                LayeredPart::RingPoints { .. } => spoil.end.0 = other.end.0,
+                LayeredPart::RingEdges { .. } => spoil.end.1 = other.end.1,
+                LayeredPart::Uprights { .. } => spoil.uprights = other.uprights,
+                _ => spoil.sides = other.sides,
             }
             let error = parts.build(IdSource::new()).unwrap_err();
             assert!(matches!(error, LayeredError::WrongCount { part, .. } if part == expected));

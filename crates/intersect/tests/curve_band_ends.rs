@@ -573,3 +573,106 @@ fn a_seam_a_rounding_error_from_the_tolerance_is_not_two_points() {
     }
     assert!(touches > 1000, "{touches}");
 }
+
+/// How far `two_dips(level)` is outside a wall of radius 5, in tolerances and
+/// to first order: a dip near -1.3, a shallower one near 1.3 and a peak
+/// between them, all within the tolerance.
+fn dips(level: f64, t: f64) -> f64 {
+    level - t.cos() + 0.3 * t.sin() + (2.0 * t).cos()
+}
+
+/// The zero of `f`, which has opposite signs at `low` and `high`.
+fn zero(f: impl Fn(f64) -> f64, mut low: f64, mut high: f64) -> f64 {
+    assert!(f(low) * f(high) < 0.0);
+    for _ in 0..60 {
+        let mid = 0.5 * (low + high);
+        if f(mid) * f(low) > 0.0 {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    low
+}
+
+fn deeper_dip() -> f64 {
+    let slope = |t: f64| t.sin() + 0.3 * t.cos() - 2.0 * (2.0 * t).sin();
+    zero(slope, -1.6, -1.0)
+}
+
+/// An arc past two dips, run backwards if `sign` is negative, so that `near`
+/// is its start or its end.
+fn two_dips(level: f64, sign: f64, near: f64, far: f64) -> Ellipse {
+    let centre = [-LINEAR, sign * 0.3 * LINEAR, 0.0];
+    let f = frame(centre, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (a, b) = (5.0 + (level + 1.0) * LINEAR, 5.0 + (level - 1.0) * LINEAR);
+    Ellipse::new(f, a, b, mirrored(sign, near, far), tol()).unwrap()
+}
+
+fn wall_past_dips(sign: f64, near: f64, far: f64) -> Cylinder {
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    cylinder(f, 5.0, mirrored(sign, near, far), (-1.0, 1.0))
+}
+
+fn mirrored(sign: f64, near: f64, far: f64) -> ParameterRange {
+    let (near, far) = (sign * near, sign * far);
+    range(near.min(far), near.max(far))
+}
+
+#[test]
+fn a_dip_beside_an_end_does_not_hide_the_crossing_when_a_deeper_one_is_past_the_end() {
+    // The arc starts past the deeper dip, inside the wall. It leaves once, or
+    // leaves, comes back and leaves in the shallower dip.
+    let once = zero(|t| dips(0.9, t), -1.0, 0.0);
+    let back = zero(|t| dips(0.5, t), 0.0, 1.3);
+    for (level, crossing) in [(0.9, once), (0.5, back)] {
+        for sign in [1.0, -1.0] {
+            let what = format!("level {level}, sign {sign}");
+            let arc = two_dips(level, sign, -1.0, 3.0);
+            for far in [1.0, 3.1] {
+                let result = solve(&arc, &wall_past_dips(sign, -0.9, far), tol());
+                expect(&what, &result, 1e-5, &[(sign * crossing, Transversal)]);
+            }
+            let result = solve(&arc, &wall_past_dips(sign, -3.1, 3.1), tol());
+            expect(&what, &result, 0.0, &[(-sign, Transversal)]);
+        }
+    }
+}
+
+#[test]
+fn a_stretch_is_a_touch_from_an_end_before_its_nearest_approach_and_not_after() {
+    for (off, contact) in [(-1e-3, Tangent), (1e-3, Transversal)] {
+        for sign in [1.0, -1.0] {
+            let near = deeper_dip() + off;
+            let arc = two_dips(0.9, sign, near, 3.0);
+            let result = solve(&arc, &wall_past_dips(sign, -3.1, 3.1), tol());
+            let what = format!("{off} from the approach, sign {sign}");
+            expect(&what, &result, 0.0, &[(sign * near, contact)]);
+        }
+    }
+}
+
+#[test]
+fn a_nearest_approach_beside_one_end_does_not_make_the_part_beside_the_other_a_touch() {
+    // Both ends of an arc of nearly a turn are on the stretch. The deeper dip
+    // is beside the far end, and the shallower one and a crossing beside the
+    // near end.
+    let crossing = zero(|t| dips(0.9, t), -1.0, 0.0);
+    let (near, far) = (-1.0, deeper_dip() + 0.1 + TAU);
+    for sign in [1.0, -1.0] {
+        let arc = two_dips(0.9, sign, near, far);
+        let sorted = |a: (f64, Contact), b: (f64, Contact)| {
+            let mut points = [(sign * a.0, a.1), (sign * b.0, b.1)];
+            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+            points
+        };
+        let what = format!("sign {sign}");
+        let result = solve(&arc, &cylinder_of(5.0), tol());
+        let ends = sorted((near, Transversal), (far, Tangent));
+        expect(&what, &result, 0.0, &ends);
+        let cut = wall_past_dips(sign, -0.9, deeper_dip() + 0.05 + TAU);
+        let result = solve(&arc, &cut, tol());
+        let inner = sorted((crossing, Transversal), (deeper_dip() + TAU, Tangent));
+        expect(&what, &result, 1e-5, &inner);
+    }
+}

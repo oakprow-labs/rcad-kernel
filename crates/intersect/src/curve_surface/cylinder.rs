@@ -173,34 +173,48 @@ fn meeting(
         .into_iter()
         .filter_map(part_of)
         .collect();
+    // The points where the curve turns back: how far outside the carrier each
+    // is, and where it is in the domain.
+    let turning: Vec<_> = stretch[1..stretch.len() - 1]
+        .iter()
+        .map(|&(t, g)| (g, part_of(t)))
+        .collect();
+    let nearest = furthest(turning.iter(), before).filter(|_| touches);
     let mut roots = Vec::new();
     // The part a turn on begins at the start of the domain, which may be on
     // the stretch; the other begins where the stretch does.
     let first = if touches { before } else { gap(domain.start()) };
     for (turn, side) in [(TAU, first), (0.0, before)] {
-        // The nearest approach is the point furthest towards the carrier, or
-        // past it, from the side the curve is on before it crosses.
-        let approach = stretch[1..stretch.len() - 1]
-            .iter()
-            .filter_map(|&(t, g)| Some((part_of(t)?, g * side.signum())))
-            .filter(|((_, part), _)| *part == turn)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
         let here: Vec<f64> = changes
             .iter()
             .filter(|(_, part)| *part == turn)
             .map(|&(parameter, _)| parameter)
             .collect();
+        let on_part = |at: &Option<(f64, f64)>| at.is_some_and(|(_, part)| part == turn);
+        let beside = turning.iter().filter(|(_, at)| on_part(at));
         // Several changes of sign within the tolerance are one crossing, and
         // an even number of them, beside an end, are a touch.
-        if here.len() % 2 == 1 && !(touches && approach.is_some()) {
+        if here.len() % 2 == 1 && !on_part(&nearest) {
             let (parameter, contact) = (here[here.len() / 2], Contact::Transversal);
             roots.push(Root { parameter, contact });
-        } else if let Some(((parameter, _), _)) = approach {
+        } else if let Some((parameter, _)) = furthest(beside, side) {
             let contact = Contact::Tangent;
             roots.push(Root { parameter, contact });
         }
     }
     roots
+}
+
+/// Where, of `points`, the curve is furthest towards the carrier or past it,
+/// for one that comes from `side` of it, if that is in the domain.
+fn furthest<'a>(
+    points: impl Iterator<Item = &'a (f64, Option<(f64, f64)>)>,
+    side: f64,
+) -> Option<(f64, f64)> {
+    let towards = |outside: f64| outside * side.signum();
+    points
+        .min_by(|a, b| towards(a.0).total_cmp(&towards(b.0)))
+        .and_then(|&(_, at)| at)
 }
 
 const TURNS: [f64; 2] = [TAU, 0.0];

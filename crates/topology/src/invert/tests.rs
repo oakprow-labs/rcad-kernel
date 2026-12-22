@@ -6,8 +6,11 @@
 //! Written before the implementation, against a stub: the error, the cases
 //! that are not errors, and that a failure changes nothing.
 
+use crate::entities::HalfEdgeSide;
 use crate::euler::tests::{plane, segment};
-use crate::{Body, Corner, Entities, HalfEdge, Handle, IdSource, TopologyError};
+use crate::{
+    Body, CollapsedSideMarker, Corner, Entities, HalfEdge, Handle, IdSource, TopologyError,
+};
 use geometry::Point3;
 use numeric::Tolerance;
 
@@ -258,5 +261,32 @@ fn a_body_broken_in_another_way_is_turned_over_as_it_is() {
         assert_eq!(body.validate_structure(tolerance), broken, "case {case}");
         assert_eq!(body.invert(), Ok(()), "case {case} twice");
         assert_eq!(snapshot(&body), before, "case {case} twice");
+    }
+}
+
+// A marker moves to the halfedge before it, so that link is read as well, but
+// only where there is a marker.
+#[test]
+fn a_marker_with_no_halfedge_on_a_face_before_it_is_refused() {
+    for (free, error) in [
+        (false, TopologyError::StaleHandle),
+        (true, TopologyError::FreeHalfEdge),
+    ] {
+        let (mut body, made) = path();
+        let prev = body.halfedges.get(made).unwrap().prev;
+        if free {
+            body.halfedges.get_mut(prev).unwrap().side = HalfEdgeSide::Free;
+        } else {
+            let gone = ghost(&body.halfedges);
+            body.halfedges.get_mut(made).unwrap().prev = gone;
+        }
+        let marker = CollapsedSideMarker::new(segment().along, false);
+        body.set_collapsed_side(made, marker).unwrap();
+        let before = snapshot(&body);
+        assert_eq!(body.invert(), Err(error));
+        assert_eq!(snapshot(&body), before);
+        let kept = body.remove_collapsed_side(made).unwrap().unwrap();
+        assert!(!kept.is_reversed());
+        assert_eq!(body.invert(), Ok(()));
     }
 }

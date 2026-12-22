@@ -2599,7 +2599,10 @@ assert!(ends.second.is_some());
 Apart from `invert` (see [Turning a body inside out](#turning-a-body-inside-out))
 and `transform` (see [Moving a body](#moving-a-body)), a body changes only
 through its Euler operators. Each one checks its input
-and either succeeds or leaves the body as it was. The operators are:
+and either succeeds or leaves the body as it was. One that would attach at,
+remove or move to another surface a corner marked with `set_collapsed_side` fails
+with `TopologyError::CornerHasMarker`: take the marker off first with
+`remove_collapsed_side`. The operators are:
 
 | Operator | Method | Does |
 |---|---|---|
@@ -3330,8 +3333,10 @@ sense flips and every loop, free cycles included, runs the other way. Each
 halfedge stays on its face with its p-curve, but it now starts where its twin
 started, and its `next` and `prev` are exchanged. An edge's own halfedge and a
 vertex's outgoing halfedge become their twins. Curves, surfaces and p-curves
-are not touched, and every entity keeps its handle and its ID. Inverting twice
-gives the body back, bit for bit in its record.
+are not touched, and every entity keeps its handle and its ID. A marker set with
+`set_collapsed_side` stays at its corner: it moves to the halfedge that now
+starts there, and its direction is flipped. Inverting twice gives the body back,
+bit for bit in its record.
 
 Only a whole body can be inverted. Flipping the senses with `set_face_sense`
 alone leaves the loops as they were, and `validate()` then fails with

@@ -306,6 +306,9 @@ a product that competes with rcad, or with a product the licensor or its
 affiliates provide using it. The licence text decides; this summary does not
 change it. [NOTICE](NOTICE) holds the notice line to pass on with copies.
 
+Companies interested in a use the licence does not cover can get in touch at
+<team@oakprow.com>.
+
 Earlier commits and releases keep the licence they were published under: the
 Apache License 2.0, and later the
 [Apache License 2.0 with Anti-Hypocrite Exclusion](https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE).

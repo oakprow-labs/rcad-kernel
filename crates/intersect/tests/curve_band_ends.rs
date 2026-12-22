@@ -777,3 +777,18 @@ fn a_touch_a_rounding_error_from_the_tolerance_is_one_point_with_the_end_beside_
     }
     assert!(counts.iter().all(|&n| n > 1000), "{counts:?}");
 }
+
+#[test]
+fn the_far_end_of_an_arc_just_short_of_a_turn_stands_for_the_seam_if_only_it_is_on_the_patch() {
+    // The plane is so shallow that both ends are within the tolerance of it,
+    // and the patch ends 1.2 tolerances before the start and 0.4 before the
+    // far end. The crossing at 0 is past the edge as well.
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let start: f64 = -0.05;
+    let end = start + TAU - 0.8 * LINEAR;
+    let arc = Circle::new(f, 1.0, range(start, end), tol()).unwrap();
+    let shallow = frame([0.0; 3], [0.0, -1e-5, 1.0], [1.0, 0.0, 0.0]);
+    let floor = plane(shallow, (0.0, 2.0), (-2.0, start.sin() - 1.2 * LINEAR));
+    let result = solve(&arc, &floor, tol());
+    expect("the end", &result, 0.0, &[(end, Transversal)]);
+}

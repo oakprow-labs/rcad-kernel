@@ -344,8 +344,9 @@ fn finish(
         // that is within it, on across the seam.
         let turns: &[f64] = if closed { &[0.0, -TAU, TAU] } else { &[0.0] };
         let stands_for = |root: &Root| {
-            let from_near = |turn: &f64| in_band(near, root.parameter + turn);
-            end.contains(&root.parameter) || turns.iter().any(from_near)
+            turns
+                .iter()
+                .any(|turn| in_band(near, root.parameter + turn))
         };
         let (replaced, kept): (Vec<_>, Vec<_>) = roots.into_iter().partition(stands_for);
         roots = kept;

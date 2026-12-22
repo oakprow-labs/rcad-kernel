@@ -5,6 +5,7 @@
 //! does not run: CI checks that every file is.
 
 mod area;
+mod area_collapsed_sides;
 mod area_far_from_origin;
 mod arena;
 mod body;

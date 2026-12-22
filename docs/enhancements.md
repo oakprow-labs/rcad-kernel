@@ -3341,3 +3341,45 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 1 is a change to `placed` in `crates/intersect/src/curve_surface/cylinder.rs` and to the angles in `plane.rs`, and a test for each.
 
 **Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
+
+## A fitted edge whose error is near the tolerance touches a surface many times
+
+**What.** `intersect_curve_surface` gives one point for each stretch of a curve that stays less than the tolerance from the surface. A spline fitted to a curve in the surface leaves the band and comes back wherever its error passes the tolerance, so one edge that was meant to lie in the surface gives many `Tangent` points and no `LiesIn`. In the Python prototype of P5-17 a fitted ellipse of 50 or 64 cubics gave 14 to 20 of them.
+
+**When it matters.** When P5-22 meets a spline edge of an earlier boolean with the face it was cut from: it reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **P5-22 calls with the edge's stored tolerance**, which covers the error of the fit. Recommended: the edge says how far off it may be, and the result is then `LiesIn`.
+2. **Merge touches with short gaps between them.** It needs a second threshold for the gaps.
+
+**Cost.** Option 1 is nothing here. Option 2 changes the stretches in `crates/intersect/src/curve_surface/spline.rs`, `plane.rs` and `cylinder.rs`.
+
+**Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A stretch of a spline in a plane is one point, without its length
+
+**What.** A spline can lie in a plane for part of its length and then leave it. `intersect_curve_surface` gives one point for that part, as for any stretch in the band, and nothing says how long the part is. Which point of a flat part is named is up to rounding.
+
+**When it matters.** When P5-22 or P5-37 needs the piece of an edge that lies in a face: it gets one vertex where it needs two.
+
+**Options**
+1. **Add the stretch's two parameters to `CurveSurfacePoint`.** Recommended: the solver has them, and the type is `#[non_exhaustive]`, so no caller breaks.
+2. **Leave it**, and let P5-37 cut the edge at its knots first and ask about each piece. A part need not end at a knot.
+
+**Cost.** Option 1 adds the ends of the stretch to `Root` in `crates/intersect/src/curve_surface.rs`, and bisection for where the curve enters and leaves the band.
+
+**Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## The contact of an end is judged without what is past it for a spline, and with it for a circle or an ellipse
+
+**What.** An end less than the tolerance from the surface gets the contact of its stretch. For a circle or an ellipse the solver knows the rest of the curve past the end. A spline has none, so its end is `Transversal` if it is on the surface or past it and the curve first moves towards the side on which it leaves, and `Tangent` if not. The two can differ where the curve turns back more than once in the band beside the end. Also, a spline that is nearest to the plane at an end of its domain gets no other point for that stretch: if the end is off the patch, a second, shallower dip of the same stretch that is on the patch is not reported, though it is for a circle or an ellipse.
+
+**When it matters.** When a caller compares a circle's points with those of its spline, for a curve that hugs the surface.
+
+**Options**
+1. **Leave it.** Recommended: both answers follow the rule, and the difference needs two turns inside the band.
+2. **Report the dip** when the end is off the patch: search the stretch again from the first place where the curve turns away.
+
+**Cost.** Option 2 adds a second search to `touch` in `crates/intersect/src/curve_surface/spline.rs`.
+
+**Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).

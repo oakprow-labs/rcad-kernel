@@ -3771,6 +3771,15 @@ A free halfedge has no loop and no p-curve in its record. A halfedge record
 with one and not the other fails to load with `LoadError::LoopWithoutPcurve` or
 `LoadError::PcurveWithoutLoop`.
 
+The marker of a collapsed side (see [Checking a body](#checking-a-body)) is
+saved with its halfedge, as `HalfEdgeRecord::collapsed_side`: a
+`CollapsedSideRecord` with the path's p-curve and the `reversed` flag. A marker
+on a free halfedge fails to load with `LoadError::PcurveWithoutLoop`. Whether it
+fits its corner is not checked on loading; `validate_geometry` does that. In
+JSON a halfedge without a marker has no `collapsed_side`, so files from before
+markers load, and a body without markers is written as before. A marker in JSON
+must have both `pcurve` and `reversed`.
+
 With the `serde` feature, records serialize with serde. JSON is meant for
 debugging and tests. Enable `serde_json`'s `float_roundtrip` feature, or
 coordinates can come back one bit off. A free halfedge's loop and p-curve are
@@ -3781,11 +3790,12 @@ through the constructor. Lines and frames normalize their directions there,
 so one that is not along an axis can come back with its last bit changed,
 and again on each reload. Compare such geometry within tolerance.
 
-Only `Line`, `Circle`, `Plane`, `Cylinder`, `Line2`, `Circle2`, `NurbsCurve`,
-`NurbsCurve2` and `NurbsSurface` have records: `records` recognises a shape by downcasting it
-through `as_any()`, and a shape it does not know has none. A body that uses
-another `Curve`, `Curve2` or `Surface` cannot be saved, and `record()` fails
-with `TopologyError::NoGeometryRecord`.
+Only `Line`, `Circle`, `Ellipse`, `NurbsCurve`, `Line2`, `Circle2`, `Ellipse2`,
+`NurbsCurve2`, `Plane`, `Cylinder`, `Cone`, `Torus` and `NurbsSurface` have
+records, so a body on a `Sphere` cannot be saved yet: `records` recognises a
+shape by downcasting it through `as_any()`, and a shape it does not know has
+none. A body that uses another `Curve`, `Curve2` or `Surface` cannot be saved,
+and `record()` fails with `TopologyError::NoGeometryRecord`.
 
 A spline comes back bit for bit: its degree, knots, points and weights are
 stored as given and rebuilt by the same constructor. `build` fails with a

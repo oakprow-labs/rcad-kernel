@@ -34,7 +34,7 @@
 <text x="185.0" y="298.0" font-size="11.5" font-weight="600" fill="#1f2328">Saving and loading</text><text x="355.0" y="298.0" font-size="11.5" text-anchor="end" fill="#1f2328">44%</text>
 <rect x="183.0" y="303.0" width="87.0" height="117.0" rx="2" fill="#a8dcb3" stroke="#ffffff" stroke-width="2"><title>Geometry records for curves and surfaces (every analytic shape but the sphere, and p-curves): save constructor inputs, rebuild through constructors, JSON: unchecked</title></rect>
 <rect x="270.0" y="303.0" width="87.0" height="117.0" rx="2" fill="#a8dcb3" stroke="#ffffff" stroke-width="2"><title>Spline records (NurbsCurve, NurbsCurve2, NurbsSurface): bit-for-bit rebuild and JSON round trip: unchecked</title></rect>
-<rect x="183.0" y="420.0" width="87.0" height="117.0" rx="2" fill="#a8dcb3" stroke="#ffffff" stroke-width="2"><title>Body records: save and load a body by stable ID (box, cylinder, sheets), kind and free halfedges, JSON fixtures: unchecked</title></rect>
+<rect x="183.0" y="420.0" width="87.0" height="117.0" rx="2" fill="#a8dcb3" stroke="#ffffff" stroke-width="2"><title>Body records: save and load a body by stable ID (box, cylinder, sheets), kind and free halfedges, collapsed-side markers, JSON fixtures: unchecked</title></rect>
 <rect x="270.0" y="420.0" width="87.0" height="117.0" rx="2" fill="#e3892b" stroke="#ffffff" stroke-width="2"><title>Strict load: checking a loaded body in full (winding) when loading: partial</title></rect>
 <text x="365.0" y="43.0" font-size="11.5" font-weight="600" fill="#1f2328">NURBS</text><text x="535.0" y="43.0" font-size="11.5" text-anchor="end" fill="#1f2328">94%</text>
 <rect x="363.0" y="48.0" width="58.0" height="78.0" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>NURBS curve construction and evaluation (de Boor, knot vectors, basis): verified</title></rect>
@@ -54,14 +54,14 @@
 <rect x="432.6" y="369.9" width="104.4" height="55.7" rx="2" fill="#a8dcb3" stroke="#ffffff" stroke-width="2"><title>Several curves on shared knots, for lofts: unchecked</title></rect>
 <rect x="432.6" y="425.6" width="104.4" height="55.7" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Surface least squares and approximation to a tolerance: verified</title></rect>
 <rect x="432.6" y="481.3" width="104.4" height="55.7" rx="2" fill="#cf3a35" stroke="#ffffff" stroke-width="2"><title>Hard-input corpus: uneven spacing, near-duplicates, near-cusps: broken</title></rect>
-<text x="545.0" y="43.0" font-size="11.5" font-weight="600" fill="#1f2328">Construction</text><text x="715.0" y="43.0" font-size="11.5" text-anchor="end" fill="#1f2328">50%</text>
+<text x="545.0" y="43.0" font-size="11.5" font-weight="600" fill="#1f2328">Construction</text><text x="715.0" y="43.0" font-size="11.5" text-anchor="end" fill="#1f2328">57%</text>
 <rect x="543.0" y="48.0" width="58.0" height="63.8" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Surfaces from curves: extrude (line→plane, circle→cylinder, spline→spline): verified</title></rect>
 <rect x="601.0" y="48.0" width="58.0" height="63.8" rx="2" fill="#e3892b" stroke="#ffffff" stroke-width="2"><title>Surfaces of revolution (line → cylinder/plane/cone, circle → torus/sphere spline, spline profile): partial</title></rect>
 <rect x="659.0" y="48.0" width="58.0" height="63.8" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Planar profiles (plane finding, creases, holes, orientation, area): verified</title></rect>
 <rect x="543.0" y="111.8" width="65.2" height="56.7" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Lofts: compatible sections, ruled surfaces, lining up and splitting sections, lofted surfaces, sharp sections and point ends, end tangent/curvature: verified</title></rect>
 <rect x="543.0" y="168.5" width="65.2" height="56.7" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Path frames and swept surfaces to a tolerance: verified</title></rect>
 <rect x="543.0" y="225.3" width="65.2" height="56.7" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle): verified</title></rect>
-<rect x="608.2" y="111.8" width="54.4" height="68.1" rx="2" fill="#e3892b" stroke="#ffffff" stroke-width="2"><title>Collapsed-side marker (apex and pole sides) and its use in checks and records: partial</title></rect>
+<rect x="608.2" y="111.8" width="54.4" height="68.1" rx="2" fill="#1f8a3b" stroke="#ffffff" stroke-width="2"><title>Collapsed-side marker (apex and pole sides) and its use in checks and records: verified</title></rect>
 <rect x="662.6" y="111.8" width="54.4" height="68.1" rx="2" fill="#c4c9cf" stroke="#ffffff" stroke-width="2"><title>Extruded bodies, with holes: missing</title></rect>
 <rect x="608.2" y="179.9" width="72.5" height="51.1" rx="2" fill="#c4c9cf" stroke="#ffffff" stroke-width="2"><title>Revolved bodies and rings: missing</title></rect>
 <rect x="608.2" y="230.9" width="72.5" height="51.1" rx="2" fill="#c4c9cf" stroke="#ffffff" stroke-width="2"><title>Lofted and ruled bodies: missing</title></rect>

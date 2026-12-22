@@ -5,6 +5,7 @@
 //! `validate_geometry`: the cone's ruling is 5 long for a radius of 3 and a
 //! height of 4, and `5.0 * 0.8 == 4.0` in `f64`.
 
+use construct::{RevolvedSurface, revolve_circle};
 use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane,
     Point2, Point3, Sphere, Surface, Torus, Vector2, Vector3, Winding,
@@ -359,6 +360,37 @@ pub fn sphere_from(south: f64, apex: Point3) -> Body {
     let down = twin(&body, up);
     mark(&mut body, up, at_pole(south, TURN), false);
     mark(&mut body, down, at_pole(NORTH, TURN), true);
+    body
+}
+
+/// `sphere()` on a rational spline, which has a record; a `Sphere` has none.
+/// `u` and `v` are the parameters of a spline circle, not angles.
+pub fn spline_sphere() -> Body {
+    let half = range(SOUTH, NORTH);
+    let half = Circle::new(frame(ORIGIN, MINUS_Y, X), 1.0, half, tol()).unwrap();
+    let turned = revolve_circle(&half, ORIGIN, Z, TAU, tol()).unwrap();
+    let RevolvedSurface::Spline(surface) = turned.surface else {
+        panic!("a circle turns into a spline");
+    };
+    assert_eq!(surface.control_points().len(), 9 * 5);
+    let (turn, height) = (surface.u_domain(), surface.v_domain());
+    let up_at = |u| line2([u, 0.0], [0.0, 1.0], height);
+    let seam = EdgeGeometry {
+        curve: Arc::new(surface.curve_at_u(turn.start()).unwrap()),
+        along: up_at(turn.end()),
+        against: up_at(turn.start()),
+    };
+
+    let mut body = Body::new(IdSource::new());
+    let outer = body
+        .make_vertex_face_shell(SOUTH_POLE, Arc::new(surface))
+        .unwrap();
+    let up = body
+        .make_edge_vertex(Corner::LoneVertex(outer), NORTH_POLE, seam)
+        .unwrap();
+    let down = twin(&body, up);
+    mark(&mut body, up, at_pole(height.start(), turn), false);
+    mark(&mut body, down, at_pole(height.end(), turn), true);
     body
 }
 

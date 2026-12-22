@@ -226,7 +226,7 @@ impl Body {
     /// the loop winds, and [`validate_geometry`](Self::validate_geometry)
     /// checks that the path meets the p-curves on either side of it and that the
     /// surface stays at the vertex along it.
-    /// [`record`](Self::record) refuses a body that has a marker.
+    /// [`record`](Self::record) saves the marker with the body.
     ///
     /// Fails, changing nothing, with [`TopologyError::StaleHandle`] if
     /// `halfedge` is not in this body, or with

@@ -121,7 +121,10 @@ impl CurveSurfaceIntersection {
 ///   where the curve is furthest towards the carrier or past it;
 /// - each end of the curve that is less than the tolerance from the patch, at
 ///   that end's parameter, though the root itself may be past the end. The two
-///   ends of a closed curve are one point, at the start.
+///   ends of a closed curve are one point, at the start's parameter, or at the
+///   end's if only the end is less than the tolerance from the patch: by a
+///   rounding error, or because the arc falls short of a turn by less than the
+///   tolerance and so counts as closed.
 ///
 /// An end that is one of these points stands for the stretch it is on: the
 /// curve from that end for as long as it stays less than the tolerance from
@@ -235,7 +238,8 @@ struct Root {
 /// patch and the ends of the curve are considered.
 struct Found<'a> {
     /// The largest distance from the carrier of the curve between two
-    /// parameters, the first not after the second.
+    /// parameters, the first not after the second. They may be out of the
+    /// domain of a closed curve.
     deviation: Box<dyn Fn(f64, f64) -> f64 + 'a>,
     /// The roots, and the point of nearest approach if it is a touch, all in
     /// the curve's domain.
@@ -311,18 +315,24 @@ fn finish(
     };
     let mut points = Vec::new();
     for end in [domain.start(), domain.end()].chunks(if closed { 2 } else { 1 }) {
-        let near = end.iter().any(|&t| in_band(t, t));
+        let Some(&near) = end.iter().find(|&&t| in_band(t, t)) else {
+            continue;
+        };
         let mut standing = None;
         for &parameter in end {
-            if near && standing.is_none() {
+            if standing.is_none() {
                 let contact = Contact::Tangent;
                 standing = on_patch(&Root { parameter, contact })?;
             }
         }
         let Some(mut point) = standing else { continue };
+        // Rounding may put one end of a closed curve outside the tolerance and
+        // not the other, so both sides of the seam are measured from the end
+        // that is within it, on across the seam.
+        let turns: &[f64] = if closed { &[0.0, -TAU, TAU] } else { &[0.0] };
         let stands_for = |root: &Root| {
-            let from = |&t: &f64| t == root.parameter || in_band(t, root.parameter);
-            end.iter().any(from)
+            let from_near = |turn: &f64| in_band(near, root.parameter + turn);
+            end.contains(&root.parameter) || turns.iter().any(from_near)
         };
         let (replaced, kept): (Vec<_>, Vec<_>) = roots.into_iter().partition(stands_for);
         roots = kept;

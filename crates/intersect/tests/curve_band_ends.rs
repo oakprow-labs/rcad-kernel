@@ -13,7 +13,7 @@ use geometry::{Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Po
 use intersect::Contact::{self, Tangent, Transversal};
 use intersect::CurveSurfaceIntersection;
 use numeric::Tolerance;
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 const LINEAR: f64 = 1e-6;
 
@@ -675,4 +675,66 @@ fn a_nearest_approach_beside_one_end_does_not_make_the_part_beside_the_other_a_t
         let inner = sorted((crossing, Transversal), (deeper_dip() + TAU, Tangent));
         expect(&what, &result, 1e-5, &inner);
     }
+}
+
+#[test]
+fn a_seam_a_rounding_error_from_the_tolerance_is_one_point_with_the_crossing_beside_it() {
+    // The seam is one tolerance from the carrier, before or after a crossing.
+    // The two ends are the same point to a rounding error, so one may be
+    // within the tolerance and the other not.
+    let mut random = Stream(0x1234_5678_9ABC_DEF1);
+    let (a, b) = HUGGING;
+    let level = |r: f64| ((r - b) * (r + b) / ((a - b) * (a + b))).sqrt().acos();
+    let slope: f64 = 1e-5;
+    for case in 0..4000 {
+        let origin = Point3::new(0.0, 0.0, 0.0) + random.vector() * 20.0;
+        let Ok(f) = Frame::new(origin, random.vector(), random.vector(), tol()) else {
+            continue;
+        };
+        let jitter = 1e-12 * random.next();
+        for side in [1.0, -1.0] {
+            let seam = level(3.0 + side * LINEAR) + jitter;
+            let normal = f.z_axis() * TILT.cos() - f.y_axis() * TILT.sin();
+            let tilted = Frame::new(origin, normal, f.x_axis(), tol()).unwrap();
+            let turn = domain(seam, seam + TAU);
+            let ellipse = Ellipse::new(tilted, a, b / TILT.cos(), turn, tol()).unwrap();
+            let wall = cylinder(f, 3.0, ParameterRange::FULL_TURN, (-10.0, 10.0));
+            let result = solve(&ellipse, &wall, tol());
+            let contacts: Vec<_> = result.points().iter().map(|p| p.contact).collect();
+            assert_eq!(contacts, [Transversal; 4], "ellipse {case}: {result:?}");
+
+            let seam = side * (LINEAR / slope.sin()).asin() + jitter;
+            let normal = f.z_axis() * slope.cos() - f.y_axis() * slope.sin();
+            let tilted = Frame::new(origin, normal, f.x_axis(), tol()).unwrap();
+            let circle = Circle::new(tilted, 1.0, domain(seam, seam + TAU), tol()).unwrap();
+            let floor = plane(f, (-2.0, 2.0), (-2.0, 2.0));
+            let result = solve(&circle, &floor, tol());
+            let contacts: Vec<_> = result.points().iter().map(|p| p.contact).collect();
+            assert_eq!(contacts, [Transversal; 2], "circle {case}: {result:?}");
+        }
+    }
+}
+
+#[test]
+fn the_seam_of_an_arc_just_short_of_a_turn_is_at_the_end_that_is_within_the_tolerance() {
+    // The circle crosses the plane `y = 0` at a right angle at every half turn,
+    // so an end is as far from it as from the crossing.
+    let floor = plane(
+        frame([0.0; 3], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+        (-2.0, 2.0),
+        (-1.0, 1.0),
+    );
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let points = |start: f64, short: f64| {
+        let (start, end) = (start * LINEAR, TAU + (start - short) * LINEAR);
+        let arc = Circle::new(f, 1.0, range(start, end), tol()).unwrap();
+        (start, end, solve(&arc, &floor, tol()))
+    };
+    let half = (PI, Transversal);
+    let (start, _, both) = points(-0.3, 0.6);
+    expect("both ends", &both, 1e-9, &[(start, Transversal), half]);
+    let (_, end, last) = points(1.2, 0.8);
+    expect("the end", &last, 1e-9, &[half, (end, Transversal)]);
+    let (start, _, first) = points(-0.4, 0.8);
+    expect("the start", &first, 1e-9, &[(start, Transversal), half]);
 }

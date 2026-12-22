@@ -8,19 +8,19 @@ use topology::{
     Body, Entity, Fault, GeometricError, IdSource, MeasureOptions, MisfitKind, TopologyError,
 };
 
-fn rectangle() -> Vec<[f64; 2]> {
+pub fn rectangle() -> Vec<[f64; 2]> {
     vec![[0.0, 0.0], [2.0, 0.0], [2.0, 3.0], [0.0, 3.0]]
 }
 
 /// The outline at each height, unscaled.
-fn straight(outline: Vec<[f64; 2]>, heights: &[f64]) -> Prism {
+pub fn straight(outline: Vec<[f64; 2]>, heights: &[f64]) -> Prism {
     let rings: Vec<_> = heights.iter().map(|&z| (1.0, [0.0, 0.0, z])).collect();
     stack(outline, &rings)
 }
 
 /// `layers` layers that narrow and widen in turn, each leaning its own way, so
 /// that no two side faces are on one plane.
-fn zigzag(segments: usize, layers: usize) -> Prism {
+pub fn zigzag(segments: usize, layers: usize) -> Prism {
     let ring = |k: usize| {
         let scale = if k.is_multiple_of(2) { 1.0 } else { 0.6 };
         let k = k as f64;
@@ -34,7 +34,7 @@ fn build(prism: &Prism) -> LayeredBody {
     prism.parts().build(IdSource::new()).unwrap()
 }
 
-fn assert_close(found: f64, expected: f64) {
+pub fn assert_close(found: f64, expected: f64) {
     assert!(
         (found - expected).abs() <= 1e-9 * expected.abs(),
         "{found} {expected}"

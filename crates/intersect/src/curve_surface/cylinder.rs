@@ -103,14 +103,14 @@ pub(super) fn conic<'a>(
             .filter_map(|&s| shift_between(s, from, to))
             .fold(ends, |most, t| most.max(gap(t).abs()))
     };
-    let roots = meetings(&gap, &cuts, tolerance, domain);
+    let roots = meetings(&gap, &cuts, tolerance, conic);
     Ok(Found {
         deviation: Box::new(deviation),
         roots,
     })
 }
 
-/// The crossings and touches in `domain` of a curve that is `gap` outside its
+/// The crossings and touches in the domain of a conic that is `gap` outside its
 /// carrier and whose stationary points in one turn are `cuts`, in order.
 ///
 /// Neighbouring stationary points that are all within the tolerance have only
@@ -121,8 +121,9 @@ fn meetings(
     gap: &impl Fn(f64) -> f64,
     cuts: &[f64],
     tolerance: Tolerance,
-    domain: ParameterRange,
+    conic: &Conic,
 ) -> Vec<Root> {
+    let (domain, closed) = (conic.domain, conic.is_closed(tolerance));
     let turn: Vec<(f64, f64)> = cuts.iter().map(|&t| (t, gap(t))).collect();
     let apart = |&(_, g): &(f64, f64)| !tolerance.is_zero(g);
     let Some(first) = turn.iter().position(apart) else {
@@ -141,7 +142,7 @@ fn meetings(
     let mut from = 0;
     for to in 1..around.len() {
         if apart(&around[to]) {
-            roots.extend(meeting(gap, &around[from..=to], domain));
+            roots.extend(meeting(gap, &around[from..=to], domain, closed));
             from = to;
         }
     }
@@ -152,38 +153,50 @@ fn meetings(
 /// between two stationary points outside the tolerance, the first and last of
 /// `stretch`, with every one between them, if any, within it.
 ///
-/// A domain that starts on the stretch may hold a part of it at each end; each
-/// part has its own point.
-fn meeting(gap: &impl Fn(f64) -> f64, stretch: &[(f64, f64)], domain: ParameterRange) -> Vec<Root> {
+/// The domain of an arc that starts on the stretch may hold a part of it at
+/// each end; each part has its own point. A `closed` curve has one point for
+/// the stretch wherever its seam is.
+fn meeting(
+    gap: &impl Fn(f64) -> f64,
+    stretch: &[(f64, f64)],
+    domain: ParameterRange,
+    closed: bool,
+) -> Vec<Root> {
     let (before, after) = (stretch[0].1, stretch[stretch.len() - 1].1);
     let touches = (before > 0.0) == (after > 0.0);
     let cuts: Vec<f64> = stretch.iter().map(|&(t, _)| t).collect();
+    let part_of = |t: f64| {
+        let (parameter, turn) = placed(t, domain)?;
+        Some((parameter, if closed { 0.0 } else { turn }))
+    };
     let changes: Vec<_> = trig::sign_changes(gap, &cuts)
         .into_iter()
-        .filter_map(|t| placed(t, domain))
+        .filter_map(part_of)
         .collect();
     let mut roots = Vec::new();
-    for turn in TURNS {
+    // The part a turn on begins at the start of the domain, which may be on
+    // the stretch; the other begins where the stretch does.
+    let first = if touches { before } else { gap(domain.start()) };
+    for (turn, side) in [(TAU, first), (0.0, before)] {
         // The nearest approach is the point furthest towards the carrier, or
-        // past it, from the side the curve comes from and goes back to.
+        // past it, from the side the curve is on before it crosses.
         let approach = stretch[1..stretch.len() - 1]
             .iter()
-            .filter(|_| touches)
-            .filter_map(|&(t, g)| Some((placed(t, domain)?, g * before.signum())))
-            .filter(|((_, at), _)| *at == turn)
+            .filter_map(|&(t, g)| Some((part_of(t)?, g * side.signum())))
+            .filter(|((_, part), _)| *part == turn)
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let here: Vec<f64> = changes
             .iter()
-            .filter(|(_, at)| *at == turn)
+            .filter(|(_, part)| *part == turn)
             .map(|&(parameter, _)| parameter)
             .collect();
-        if let Some(((parameter, _), _)) = approach {
-            let contact = Contact::Tangent;
-            roots.push(Root { parameter, contact });
-        } else if here.len() % 2 == 1 {
-            // Several changes of sign within the tolerance are one crossing,
-            // and an even number of them, beside an end, are none.
+        // Several changes of sign within the tolerance are one crossing, and
+        // an even number of them, beside an end, are a touch.
+        if here.len() % 2 == 1 && !(touches && approach.is_some()) {
             let (parameter, contact) = (here[here.len() / 2], Contact::Transversal);
+            roots.push(Root { parameter, contact });
+        } else if let Some(((parameter, _), _)) = approach {
+            let contact = Contact::Tangent;
             roots.push(Root { parameter, contact });
         }
     }

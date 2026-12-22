@@ -131,6 +131,14 @@ impl CurveSurfaceIntersection {
 /// point and replaces nothing, however near the carrier it is: its stretch has
 /// its own point, like any other.
 ///
+/// Where an end cuts a stretch short, the point is found on the part in the
+/// domain. It is the `Tangent` one if the whole stretch is a touch whose
+/// nearest approach is on that part. Otherwise it is `Transversal` if the
+/// curve crosses the carrier an odd number of times on the part, and `Tangent`
+/// if not, where the curve turns back furthest towards the carrier or past it;
+/// if it does not turn back, the part has no point but the end. The seam of a
+/// closed curve cuts nothing short.
+///
 /// The point of a stretch is chosen without regard to the patch: if it is off
 /// the patch the stretch has none, even if the curve crosses the patch
 /// elsewhere on it.

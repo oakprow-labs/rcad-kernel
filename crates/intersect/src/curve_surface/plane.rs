@@ -47,14 +47,22 @@ pub(super) fn conic<'a>(
     let mut roots = Vec::new();
     let reach = radius - a.abs();
     let nearest = shift_into(if a < 0.0 { phase } else { phase + PI }, domain);
-    if let (true, Some(parameter)) = (tolerance.is_zero(reach), nearest) {
+    let touch = nearest.filter(|_| tolerance.is_zero(reach));
+    if let Some(parameter) = touch {
         let contact = Contact::Tangent;
         roots.push(Root { parameter, contact });
-    } else if reach > 0.0 {
+    }
+    if reach > 0.0 {
+        // The touch stands for the crossings beside it, which are no more than
+        // a quarter turn away. An arc of nearly a turn may have the touch near
+        // one end and a crossing, on a stretch of its own, near the other.
+        let closed = conic.is_closed(tolerance);
+        let alone = |t: f64| touch.is_none_or(|touch| !closed && (t - touch).abs() > PI);
         let spread = (-a / radius).clamp(-1.0, 1.0).acos();
         let mut angles = vec![phase - spread, phase + spread];
         angles.dedup();
-        for parameter in angles.into_iter().filter_map(|t| shift_into(t, domain)) {
+        let inside = angles.into_iter().filter_map(|t| shift_into(t, domain));
+        for parameter in inside.filter(|&t| alone(t)) {
             let contact = Contact::Transversal;
             roots.push(Root { parameter, contact });
         }

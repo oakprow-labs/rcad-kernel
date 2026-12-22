@@ -6,7 +6,7 @@
 //! tolerance for a long way on both sides of the crossing, and the patch can
 //! be cut anywhere along it.
 
-use crate::curve_conic_cylinder::Stream;
+use crate::curve_conic_cylinder::{Stream, cylinder_of};
 use crate::curve_roots::{domain, point, solve, vector};
 use crate::fixtures::{cylinder, frame, plane, range};
 use geometry::{Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Point3, Surface};
@@ -320,6 +320,204 @@ fn a_seam_in_the_band_but_off_the_patch_leaves_the_crossing_on_it() {
             expect(&what, &result, p.slack, &[(p.root + TAU, Transversal)]);
         }
     }
+}
+
+/// `osculating(shrink)`'s cylinder, open by `gap` either way of the point of
+/// the ellipse at `seam`.
+fn open_at(shrink: f64, seam: f64, gap: f64) -> Cylinder {
+    let (at, radius) = osculating(shrink);
+    let (s, c) = seam.sin_cos();
+    let towards = [3.0 * c - at[0], s - at[1], 0.0];
+    let f = frame([at[0], at[1], 0.0], [0.0, 0.0, 1.0], towards);
+    cylinder(f, radius, range(gap, TAU - gap), (0.0, 0.8))
+}
+
+/// With `osculating(SPLIT)` the ellipse crosses the wall three times within
+/// the tolerance: at `OSCULATION` and `SIDE` either way of it, to 1e-5.
+const SPLIT: f64 = 1e-6;
+const SIDE: f64 = 1.412e-3;
+
+#[test]
+fn a_seam_off_the_patch_does_not_split_a_crossing_into_several_points() {
+    for off in [-1.5 * SIDE, -0.5 * SIDE, 0.5 * SIDE, 1.5 * SIDE] {
+        let seam = OSCULATION + off;
+        let ellipse = tilted_ellipse(3.0, 1.0, domain(seam, seam + TAU));
+        let result = solve(&ellipse, &open_at(SPLIT, seam, 1e-5), tol());
+        let root = OSCULATION + if off > 0.0 { TAU } else { 0.0 };
+        expect(
+            &format!("seam at {off}"),
+            &result,
+            1e-5,
+            &[(root, Transversal)],
+        );
+    }
+}
+
+#[test]
+fn a_seam_off_the_patch_does_not_split_a_touch_into_several_points() {
+    // Seen along the axis the circle is `(2 + 3 cos t, 3 sin t)`: farthest from
+    // the axis at 0, half a tolerance past the wall, which it crosses about
+    // 9e-4 either way.
+    let radius = 5.0 - 0.5 * LINEAR;
+    for seam in [-1e-3, -4e-4, 4e-4, 1e-3] {
+        let f = frame([2.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let circle = Circle::new(f, 3.0, domain(seam, seam + TAU), tol()).unwrap();
+        let towards = [2.0 + 3.0 * f64::cos(seam), 3.0 * f64::sin(seam), 0.0];
+        let about = frame([0.0; 3], [0.0, 0.0, 1.0], towards);
+        let open = cylinder(about, radius, range(1e-5, TAU - 1e-5), (-1.0, 1.0));
+        let touch = if seam > 0.0 { TAU } else { 0.0 };
+        let result = solve(&circle, &open, tol());
+        expect(
+            &format!("seam at {seam}"),
+            &result,
+            1e-9,
+            &[(touch, Tangent)],
+        );
+        let whole = solve(&circle, &cylinder_of(radius), tol());
+        expect(&format!("seam at {seam}"), &whole, 0.0, &[(seam, Tangent)]);
+    }
+}
+
+#[test]
+fn a_seam_off_the_patch_does_not_change_the_answer() {
+    // `(cos t, 0, -sin t)` dips half a tolerance through the plane at a quarter
+    // turn, and the patch is cut at five places across the dip.
+    let dip = 0.5 * LINEAR;
+    let half = (1.0 - dip).acos();
+    let at = |share: f64| FRAC_PI_2 - share * half;
+    let points = |seam: f64, edge: f64| {
+        let f = frame([0.0; 3], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+        let circle = Circle::new(f, 1.0, domain(seam, seam + TAU), tol()).unwrap();
+        let f = frame([0.0, 0.0, dip - 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let cut = plane(f, (at(edge).cos(), 2.0), (-1.0, 1.0));
+        let result = solve(&circle, &cut, tol());
+        let points = result.points().iter().map(|p| p.contact);
+        points.collect::<Vec<_>>()
+    };
+    for (seam, edge) in [
+        (0.5, 0.8),
+        (-0.5, 0.2),
+        (-0.5, -0.2),
+        (-1.2, -0.8),
+        (-1.2, -1.1),
+    ] {
+        let away = points(4.0, edge);
+        assert_eq!(
+            points(at(seam), edge),
+            away,
+            "seam at {seam}, cut at {edge}"
+        );
+    }
+}
+
+#[test]
+fn two_crossings_beside_an_end_off_the_patch_are_one_touch_between_them() {
+    // Between two of the crossings the ellipse is furthest past the wall at
+    // `1 / sqrt(3)` of the way to the outer one. An end 0.8 of the way to the
+    // other outer one has the peak on its own side on the stretch as well.
+    // The far end of the arc is before or after the next stationary point.
+    let peak = SIDE / 3.0_f64.sqrt();
+    let between = |from: f64, to: f64| osculating_patch(SPLIT, 0.0, (from.sin(), to.sin()));
+    let whole = between(0.45, 0.55);
+    for near in [0.5 * SIDE, 0.8 * SIDE] {
+        for far in [0.5, 4.0] {
+            let what = format!("end {near} away, far end {far}");
+            let start = OSCULATION - near;
+            let ellipse = tilted_ellipse(3.0, 1.0, domain(start, OSCULATION + far));
+            let result = solve(&ellipse, &whole, tol());
+            expect(&what, &result, 0.0, &[(start, Tangent)]);
+            let result = solve(&ellipse, &between(OSCULATION - 0.3 * SIDE, 0.55), tol());
+            expect(&what, &result, 1e-5, &[(OSCULATION + peak, Tangent)]);
+
+            let end = OSCULATION + near;
+            let ellipse = tilted_ellipse(3.0, 1.0, domain(OSCULATION - far, end));
+            let result = solve(&ellipse, &whole, tol());
+            expect(&what, &result, 0.0, &[(end, Tangent)]);
+            let result = solve(&ellipse, &between(0.45, OSCULATION + 0.3 * SIDE), tol());
+            expect(&what, &result, 1e-5, &[(OSCULATION - peak, Tangent)]);
+        }
+    }
+}
+
+#[test]
+fn an_end_past_the_wall_and_off_the_patch_leaves_the_deepest_dip() {
+    // To first order the distance is `5 + (0.5 - cos t + p sin t + cos 2t)`
+    // tolerances: two dips past the wall and a peak between them, all within
+    // the tolerance. The arc starts, or ends, past the wall.
+    for sign in [1.0, -1.0] {
+        let height = |t: f64| 0.3 * t.sin() - t.cos() + (2.0 * t).cos();
+        let deepest = (-2000..0)
+            .map(|i| f64::from(i) * 1e-3)
+            .min_by(|a, b| height(*a).total_cmp(&height(*b)))
+            .unwrap();
+        let centre = [-LINEAR, sign * 0.3 * LINEAR, 0.0];
+        let f = frame(centre, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let (a, b) = (5.0 + 1.5 * LINEAR, 5.0 - 0.5 * LINEAR);
+        let span = |near: f64, far: f64| {
+            range((sign * near).min(sign * far), (sign * near).max(sign * far))
+        };
+        let ellipse = Ellipse::new(f, a, b, span(-1.7, 3.0), tol()).unwrap();
+        let about = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let wall = cylinder(about, 5.0, span(-1.65, 3.0), (-1.0, 1.0));
+        let result = solve(&ellipse, &wall, tol());
+        expect("deepest", &result, 2e-3, &[(sign * deepest, Tangent)]);
+    }
+}
+
+#[test]
+fn a_nearest_approach_beside_an_end_off_the_patch_is_a_touch() {
+    // The wall is moved in, so that the ellipse crosses it once, 0.011 before
+    // `OSCULATION`, is 4e-7 outside it there and then comes as near as 1e-7.
+    let (split, side) = (4e-5, SIDE * 40.0_f64.sqrt());
+    let ellipse = tilted_ellipse(3.0, 1.0, domain(OSCULATION, 1.0));
+    let result = solve(&ellipse, &osculating_patch(split, -4e-7, (0.0, 0.9)), tol());
+    expect("on the patch", &result, 0.0, &[(OSCULATION, Tangent)]);
+    let v = ((OSCULATION + 0.1 * side).sin(), 0.9);
+    let result = solve(&ellipse, &osculating_patch(split, -4e-7, v), tol());
+    let at = OSCULATION + side / 3.0_f64.sqrt();
+    expect("off the patch", &result, 1e-4, &[(at, Tangent)]);
+}
+
+/// Checks an arc of nearly a turn whose two ends are in one band but apart:
+/// the touch at `touch` is after its start, and the crossing `half` before the
+/// touch is before its end.
+fn check_both_ends_in_one_band(
+    what: &str,
+    arc: &dyn Curve,
+    (touch, half): (f64, f64),
+    patch: impl Fn(f64) -> Box<dyn Surface>,
+) {
+    let (start, end) = (arc.domain().start(), arc.domain().end());
+    let whole = solve(arc, &*patch(touch + 1.0), tol());
+    expect(what, &whole, 0.0, &[(start, Tangent), (end, Transversal)]);
+    let cut = solve(arc, &*patch(touch - 0.8 * half), tol());
+    let crossing = touch + TAU - half;
+    expect(what, &cut, 1e-8, &[(crossing, Transversal)]);
+}
+
+#[test]
+fn an_arc_with_both_ends_in_one_band_keeps_the_crossing_before_its_end() {
+    let dip = 0.5 * LINEAR;
+    let ends = |touch: f64, half: f64| domain(touch - 0.3 * half, touch + TAU - 0.6 * half);
+
+    let half = (1.0 - dip).acos();
+    let f = frame([0.0; 3], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+    let arc = Circle::new(f, 1.0, ends(FRAC_PI_2, half), tol()).unwrap();
+    check_both_ends_in_one_band("plane", &arc, (FRAC_PI_2, half), |to| {
+        let f = frame([0.0, 0.0, dip - 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        Box::new(plane(f, (to.cos(), 2.0), (-1.0, 1.0)))
+    });
+
+    // `d^2 = 13 + 12 cos t`, seen along the axis.
+    let radius = 5.0 - dip;
+    let half = ((radius * radius - 13.0) / 12.0).acos();
+    let f = frame([2.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let arc = Circle::new(f, 3.0, ends(0.0, half), tol()).unwrap();
+    check_both_ends_in_one_band("cylinder", &arc, (0.0, half), |to| {
+        let angle = (3.0 * to.sin()).atan2(2.0 + 3.0 * to.cos());
+        let about = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        Box::new(cylinder(about, radius, range(-1.0, angle), (-1.0, 1.0)))
+    });
 }
 
 #[test]

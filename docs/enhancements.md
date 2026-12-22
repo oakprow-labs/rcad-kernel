@@ -3314,9 +3314,9 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **What.** A stretch of a curve that stays less than the tolerance from a plane or a cylinder gives one point, and the solvers choose it without looking at the patch. If that point is off the patch, `finish` drops it, and nothing is reported even if the curve crosses the patch elsewhere on the stretch. There are two ways to get there:
 
 - **The point is past the edge of the patch.** A line that dips 5e-7 mm into a cylinder of radius 1 mm, at a tolerance of 1e-6 mm, crosses the wall 1e-3 mm to either side of its nearest approach. If the patch ends between the approach and one of the crossings, the result is `Empty` though that crossing is on the patch. It is the same for the middle one of three crossings on a stretch, and for a curve that starts on the stretch, before the approach.
-- **The approach is within rounding of the tolerance.** The solvers measure the distance from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. A dip that deep can be merged into one touch, which is then found to be a tolerance away and dropped. Of 200,000 dips within 1e-15 mm of a tolerance of 1e-6 mm, on shapes placed up to 35 mm from the origin, one in ten gave `Empty` though the curve crosses the surface twice. A flat peak at that distance gave a touch between its two crossings, three points in all, in 0.6% of 50,000 cases.
+- **The approach is within rounding of the tolerance.** The solvers measure the distance from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. A dip that deep can be merged into one touch, which is then found to be a tolerance away and dropped. Of 200,000 dips within 1e-15 mm of a tolerance of 1e-6 mm, on shapes placed up to 35 mm from the origin, one in ten gave `Empty` though the curve crosses the surface twice. Of 50,000 ellipses with a flat peak at that distance from a cylinder, 1.4% gave a touch between the two crossings, three points in all.
 
-An end of a curve does neither: it replaces the point of its stretch only if it is on the patch itself.
+An end of a curve does neither: it replaces the point of its stretch only if it is on the patch itself, and each point where a circle or an ellipse turns back is measured once, for the solver and for the ends.
 
 **When it matters.** The first, when P5-22 cuts an edge that leaves a surface's domain while it grazes the surface: the two crossings of such a stretch are up to 0.09 mm apart for a radius of 100 mm at the default tolerance. The second, only when a curve peaks at the tolerance from a surface to about 1e-15 of its size, which input not built for it does not; design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 
@@ -3327,3 +3327,17 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 1 adds the crossings to `Root` in `crates/intersect/src/curve_surface.rs`, fills them in in `cylinder.rs` and `plane.rs`, and needs tests with the patch cut on each side of the approach for every pair.
 
 **Source.** P5-16 (PR #322 for the rule for touches, PR #353 for the rounding; `crates/intersect/src/curve_surface.rs`).
+
+## A crossing in the gap of an arc just short of a turn makes the seam a touch
+
+**What.** An arc of a circle or an ellipse that falls short of a turn by less than the tolerance counts as closed, and its two ends are one point. If the curve would cross the plane or the cylinder in the missing piece, there is no root in the domain, so that point is `Tangent`, though the arc starts on one side and ends on the other. At a tolerance of 1e-6 mm, a circle of radius 1 mm that starts 3e-7 mm past a plane and ends 3e-7 mm before it gives one `Tangent` and, half a turn on, one `Transversal`. A whole turn from the same start gives two `Transversal` points.
+
+**When it matters.** When a caller counts the crossings of a closed edge to tell inside from outside, and the edge's curve is not quite a whole turn, as in a file written with fewer digits.
+
+**Options**
+1. **Move a root in the missing piece to the nearer end.** Recommended: the ends are one point already, so the root is less than the tolerance from it.
+2. **Leave it.** The contact follows the rule for ends, which says `Tangent` where there is no root in the domain.
+
+**Cost.** Option 1 is a change to `placed` in `crates/intersect/src/curve_surface/cylinder.rs` and to the angles in `plane.rs`, and a test for each.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).

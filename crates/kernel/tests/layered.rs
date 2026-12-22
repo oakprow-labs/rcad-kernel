@@ -37,7 +37,7 @@ pub struct Prism {
     pub flush: bool,
 }
 
-type Ring = (Vec<Point3>, Vec<EdgeGeometry>);
+pub type Ring = (Vec<Point3>, Vec<EdgeGeometry>);
 
 /// The parts of the builder's input, so that a test can spoil one.
 pub struct Parts {
@@ -405,7 +405,7 @@ pub fn build_and_check(prism: &impl Stack) -> LayeredBody {
     built
 }
 
-/// Three segments are the fewest accepted.
+/// One and two are in `layered_small.rs`.
 #[test]
 fn three_segments_and_more() {
     for n in [3, 4, 5, 17] {
@@ -463,20 +463,18 @@ fn an_inside_out_solid_passes_the_checks_with_a_negative_volume() {
 }
 
 #[test]
-fn fewer_than_three_segments_are_refused() {
-    for segments in [0, 1, 2] {
-        let mut parts = prism(regular(3), [0.0, 0.0, 2.0]).parts();
-        for (points, edges) in [&mut parts.start, &mut parts.end] {
-            points.truncate(segments);
-            edges.truncate(segments);
-        }
-        parts.uprights.truncate(segments);
-        parts.sides.truncate(segments);
-        let error = parts.build(IdSource::new()).unwrap_err();
-        let message = format!("ring has {segments} segments, expected at least 3");
-        assert!(matches!(error, LayeredError::TooFewSegments { .. }));
-        assert_eq!(error.to_string(), message);
+fn a_ring_without_points_is_refused() {
+    let mut parts = prism(regular(3), [0.0, 0.0, 2.0]).parts();
+    for (points, edges) in [&mut parts.start, &mut parts.end] {
+        points.clear();
+        edges.clear();
     }
+    parts.uprights.clear();
+    parts.sides.clear();
+    let error = parts.build(IdSource::new()).unwrap_err();
+    assert!(matches!(error, LayeredError::TooFewSegments { .. }));
+    let message = "ring has 0 segments, expected at least 1";
+    assert_eq!(error.to_string(), message);
 }
 
 /// One too few and one too many of each list, against the start ring's points.

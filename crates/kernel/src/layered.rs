@@ -13,9 +13,8 @@ use topology::{
     TopologyError,
 };
 
-/// The fewest segments a ring can have. Lifted when rings of one closed edge
-/// and of two edges are built.
-const MIN_SEGMENTS: usize = 3;
+/// The fewest segments a ring can have: one closed edge.
+const MIN_SEGMENTS: usize = 1;
 
 /// The surface of one face, and whether its normal points out of the solid, or
 /// to the front of the sheet.
@@ -44,7 +43,8 @@ pub struct LayeredRing {
 
 impl LayeredRing {
     /// Edge `i` runs from point `i` to point `i + 1`, and the last one back to
-    /// point 0. The ring goes anticlockwise seen from the end of the stack.
+    /// point 0, so a ring of one point has one closed edge. The ring goes
+    /// anticlockwise seen from the end of the stack.
     ///
     /// The `along` p-curve of each edge is on the face after the ring (a side,
     /// or the end cap), and `against` on the face before it (the start cap, or
@@ -68,7 +68,9 @@ impl LayeredSides {
     /// and `i + 1`.
     ///
     /// The `along` p-curve of upright `i` is on side `i - 1` (the last side for
-    /// upright 0), and `against` on side `i`.
+    /// upright 0), and `against` on side `i`. With one segment both are on side
+    /// 0, and the upright is its seam: `along` is where the side ends, going
+    /// round with the ring, and `against` where it starts.
     pub fn new(uprights: Vec<EdgeGeometry>, surfaces: Vec<LayeredSurface>) -> Self {
         Self { uprights, surfaces }
     }
@@ -173,7 +175,8 @@ pub enum LayeredRole {
     Side { layer: usize },
     /// An edge of a ring.
     RingEdge { ring: usize },
-    /// An edge from one ring to the next.
+    /// An edge from one ring to the next. With one segment, the seam of the
+    /// layer's side.
     Upright { layer: usize },
     /// A vertex of a ring.
     RingVertex { ring: usize },
@@ -285,10 +288,14 @@ impl fmt::Debug for LayeredBody {
 /// The rings of a sheet may go either way round: that says which side is its
 /// front, and [`Body::invert`] turns it over.
 ///
-/// Fails with [`LayeredError::TooFewSegments`] for a ring of fewer than 3
-/// points, [`LayeredError::WrongCount`] if a list does not match the start
-/// ring's points, or [`LayeredError::Topology`] if a point is not finite or
-/// the body has no room or no IDs left.
+/// A ring must not shrink to a point. Edges that all stay at one point, such as
+/// a spline whose control points are equal, leave a solid with a cap that
+/// `validate` refuses, but a sheet that passes every check.
+///
+/// Fails with [`LayeredError::TooFewSegments`] for a start ring with no points,
+/// [`LayeredError::WrongCount`] if a list does not match the start ring's
+/// points, or [`LayeredError::Topology`] if a point is not finite or the body
+/// has no room or no IDs left.
 pub fn build_layered(
     geometry: LayeredGeometry,
     ids: IdSource,
@@ -398,7 +405,8 @@ fn close_ring(
             .map(|edge| edge.along.clone())
             .collect(),
     };
-    let first = Corner::Before(halfedges[0]);
+    // With one edge, the ring closes where it starts.
+    let first = halfedges.first().map_or(at, |&first| Corner::Before(first));
     halfedges.push(body.make_edge_face(at, first, shared(&ring.edges[last]), Some(face))?);
     Ok(halfedges)
 }

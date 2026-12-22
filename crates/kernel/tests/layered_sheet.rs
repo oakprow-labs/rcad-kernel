@@ -75,7 +75,7 @@ pub fn build_and_check(prism: &impl Stack) -> LayeredBody {
     built
 }
 
-/// Three segments are the fewest accepted.
+/// One and two are in `layered_small.rs`.
 #[test]
 fn counts_and_free_edges_follow_the_segments_and_layers() {
     for segments in [3, 4, 5, 17] {
@@ -273,20 +273,18 @@ fn pcurves_on_the_missing_caps_are_not_read() {
 }
 
 #[test]
-fn fewer_than_three_segments_are_refused() {
-    for segments in [0, 1, 2] {
-        let mut parts = zigzag(3, 1).parts();
-        for (points, edges) in [&mut parts.start, &mut parts.end] {
-            points.truncate(segments);
-            edges.truncate(segments);
-        }
-        parts.uprights.truncate(segments);
-        parts.sides.truncate(segments);
-        let error = parts.build_sheet(IdSource::new()).unwrap_err();
-        let message = format!("ring has {segments} segments, expected at least 3");
-        assert!(matches!(error, LayeredError::TooFewSegments { .. }));
-        assert_eq!(error.to_string(), message);
+fn a_ring_without_points_is_refused() {
+    let mut parts = zigzag(3, 1).parts();
+    for (points, edges) in [&mut parts.start, &mut parts.end] {
+        points.clear();
+        edges.clear();
     }
+    parts.uprights.clear();
+    parts.sides.clear();
+    let error = parts.build_sheet(IdSource::new()).unwrap_err();
+    assert!(matches!(error, LayeredError::TooFewSegments { .. }));
+    let message = "ring has 0 segments, expected at least 1";
+    assert_eq!(error.to_string(), message);
 }
 
 /// Both ends of a sheet are counted, and a failed operator is passed on.

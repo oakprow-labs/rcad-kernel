@@ -20,6 +20,7 @@ mod collapsed_side_ends;
 mod collapsed_side_invert;
 mod collapsed_side_operators;
 mod collapsed_side_path;
+mod collapsed_side_records;
 mod collapsed_side_winding;
 mod cut_edge;
 mod cut_edge_boundaries;

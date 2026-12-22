@@ -133,7 +133,7 @@ fn markers(body: &Body) -> HashSet<(H, Handle<Vertex>, *const (), bool)> {
         .collect()
 }
 
-/// Every link and sense. A cone or sphere has no record to compare.
+/// Every link and sense. A sphere has no record to compare.
 fn links(body: &Body) -> Vec<String> {
     let mut all = Vec::new();
     for (h, v) in body.vertices().iter() {

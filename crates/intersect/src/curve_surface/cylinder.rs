@@ -5,7 +5,7 @@
 //! trigonometric polynomial of degree 2, with up to four stationary points
 //! and four roots.
 
-use super::{Conic, Found, Root, finite, shift_between, trig, within};
+use super::{Conic, Found, Root, farthest, finite, trig, within};
 use crate::{Contact, IntersectError};
 use geometry::{Curve, Cylinder, Line, ParameterRange, Vector3};
 use numeric::Tolerance;
@@ -86,32 +86,26 @@ pub(super) fn conic<'a>(
     let domain = conic.domain;
     let start = domain.start();
     finite(distance(start))?;
-    let stationary = trig::zeros(c, -b, 2.0 * e, -2.0 * d);
     let gap = move |t: f64| distance(t) - radius;
     // The stationary points of one turn from the start, in order. Between
     // two the distance is monotone, and the last stretch runs on to the first
     // point of the next turn.
-    let mut cuts: Vec<f64> = stationary
-        .iter()
-        .map(|&s| start + (s - start).rem_euclid(TAU))
+    let mut turning: Vec<(f64, f64)> = trig::zeros(c, -b, 2.0 * e, -2.0 * d)
+        .into_iter()
+        .map(|s| start + (s - start).rem_euclid(TAU))
+        .map(|t| (t, gap(t)))
         .collect();
-    cuts.sort_by(f64::total_cmp);
-    let deviation = move |from: f64, to: f64| {
-        let ends = gap(from).abs().max(gap(to).abs());
-        stationary
-            .iter()
-            .filter_map(|&s| shift_between(s, from, to))
-            .fold(ends, |most, t| most.max(gap(t).abs()))
-    };
-    let roots = meetings(&gap, &cuts, tolerance, conic);
+    turning.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let roots = meetings(&gap, &turning, tolerance, conic);
     Ok(Found {
-        deviation: Box::new(deviation),
+        deviation: Box::new(move |from, to| farthest(gap, &turning, from, to)),
         roots,
     })
 }
 
 /// The crossings and touches in the domain of a conic that is `gap` outside its
-/// carrier and whose stationary points in one turn are `cuts`, in order.
+/// carrier and whose stationary points in one turn are `turn`, in order, each
+/// with the gap there.
 ///
 /// Neighbouring stationary points that are all within the tolerance have only
 /// points within it between them, so they are judged together, by the sides
@@ -119,12 +113,11 @@ pub(super) fn conic<'a>(
 /// if those are opposite, and a touch if not.
 fn meetings(
     gap: &impl Fn(f64) -> f64,
-    cuts: &[f64],
+    turn: &[(f64, f64)],
     tolerance: Tolerance,
     conic: &Conic,
 ) -> Vec<Root> {
     let (domain, closed) = (conic.domain, conic.is_closed(tolerance));
-    let turn: Vec<(f64, f64)> = cuts.iter().map(|&t| (t, gap(t))).collect();
     let apart = |&(_, g): &(f64, f64)| !tolerance.is_zero(g);
     let Some(first) = turn.iter().position(apart) else {
         // Only rounding keeps such a curve from lying in the carrier.

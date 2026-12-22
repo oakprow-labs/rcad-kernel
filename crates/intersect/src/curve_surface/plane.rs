@@ -2,7 +2,7 @@
 //! linear along a line and `a + b cos t + c sin t` along a conic, so every
 //! root is found in closed form.
 
-use super::{Conic, Found, Root, finite, shift_between, shift_into, within};
+use super::{Conic, Found, Root, farthest, finite, shift_into, within};
 use crate::{Contact, IntersectError};
 use geometry::{Curve, Line, Plane};
 use numeric::Tolerance;
@@ -67,16 +67,9 @@ pub(super) fn conic<'a>(
             roots.push(Root { parameter, contact });
         }
     }
-    // The heights are extreme at the ends and where the slope is zero.
-    let deviation = move |from: f64, to: f64| {
-        [phase, phase + PI]
-            .into_iter()
-            .filter_map(|angle| shift_between(angle, from, to))
-            .map(|t| height(t).abs())
-            .fold(height(from).abs().max(height(to).abs()), f64::max)
-    };
+    let turning = [(phase, a + radius), (phase + PI, a - radius)];
     Ok(Found {
-        deviation: Box::new(deviation),
+        deviation: Box::new(move |from, to| farthest(height, &turning, from, to)),
         roots,
     })
 }

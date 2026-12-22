@@ -738,3 +738,42 @@ fn the_seam_of_an_arc_just_short_of_a_turn_is_at_the_end_that_is_within_the_tole
     let (start, _, first) = points(-0.4, 0.8);
     expect("the start", &first, 1e-9, &[(start, Transversal), half]);
 }
+
+#[test]
+fn a_touch_a_rounding_error_from_the_tolerance_is_one_point_with_the_end_beside_it() {
+    // Past the start the circle peaks one tolerance outside the carrier, and
+    // crosses it after that. If the peak is within the tolerance the start
+    // stands for all of it, and if not the crossing is a point of its own.
+    let mut random = Stream(0x0F1E_2D3C_4B5A_6978);
+    let mut counts = [0; 2];
+    for case in 0..4000 {
+        let origin = Point3::new(0.0, 0.0, 0.0) + random.vector() * 20.0;
+        let Ok(f) = Frame::new(origin, random.vector(), random.vector(), tol()) else {
+            continue;
+        };
+        let peak = LINEAR * (1.0 + 1e-9 * random.next());
+        let start = -1e-6 * (2.0 + random.next());
+        let mut check = |what: &str, circle: Circle, carrier: &dyn Surface| {
+            let result = solve(&circle, carrier, tol());
+            let points = result.points();
+            let contacts: Vec<_> = points.iter().map(|p| p.contact).collect();
+            let expected = [Tangent, Transversal];
+            let known = contacts == expected || contacts == expected[..1];
+            assert!(known, "{what} {case}: {result:?}");
+            assert_eq!(points[0].parameter, start, "{what} {case}");
+            counts[points.len() - 1] += 1;
+        };
+
+        let centre = origin + f.x_axis() * 2.0;
+        let about = Frame::new(centre, f.z_axis(), f.x_axis(), tol()).unwrap();
+        let circle = Circle::new(about, 3.0, range(start, 1.0), tol()).unwrap();
+        let wall = cylinder(f, 5.0 - peak, ParameterRange::FULL_TURN, (-10.0, 10.0));
+        check("cylinder", circle, &wall);
+
+        let centre = origin - f.z_axis() * (3.0 - peak);
+        let upright = Frame::new(centre, f.x_axis(), f.z_axis(), tol()).unwrap();
+        let circle = Circle::new(upright, 3.0, range(start, 1.0), tol()).unwrap();
+        check("plane", circle, &plane(f, (-10.0, 10.0), (-10.0, 10.0)));
+    }
+    assert!(counts.iter().all(|&n| n > 1000), "{counts:?}");
+}

@@ -7,6 +7,8 @@
 mod boolean_contract;
 mod hard_cases;
 mod layered;
+mod layered_sheet;
+mod layered_stack;
 mod locate;
 mod locate_curved;
 mod locate_spline;

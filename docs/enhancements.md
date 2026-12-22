@@ -2366,6 +2366,61 @@ with no change to the API.
 
 **Source.** PR #171.
 
+### A stack of layers that folds back passes every check
+
+**Limit.** `build_layered` takes its rings in the order given. If a ring lies
+back past an earlier one (at heights 0, 5 and 3, say), the layers overlap, and
+neither the builder, `Body::validate` nor `Body::validate_geometry` finds it.
+The volume can still be positive: here it is 3 times the outline's area.
+
+**When it matters.** When a caller gives sections out of order, or a sweep's
+path turns back on itself within the width of its profile.
+
+**Options**
+
+1. **Each caller puts its rings in order**, and refuses the input it cannot
+   order. Recommended, since only the caller knows which way its stack goes.
+2. **A check that a body does not cross itself.** It finds the other causes
+   too, but needs phase 5's intersection code (S3 in plan.md leaves it out
+   for that reason).
+
+**Cost.** Option 1 is a comparison of heights or parameters in each operation.
+Option 2 is a task of its own.
+
+**Source.** P4-21, the PR that adds `LayeredGeometry::with_layer`
+(`a_stack_that_folds_back_passes_the_checks` in
+`crates/kernel/tests/layered_stack.rs`). A sheet passes too, and has no volume
+to look at (`a_sheet_that_folds_back_passes_the_checks` in
+`crates/kernel/tests/layered_sheet.rs`).
+
+### A layered sheet is always a closed band
+
+**Limit.** The rings of `build_layered` close: the last edge runs back to point
+0. So a sheet made with `LayeredGeometry::sheet` is a tube with two open ends,
+and one from open sections, such as a ruled patch between two arcs, cannot be
+built. A list with one more point than edges is refused with
+`LayeredError::WrongCount`.
+
+**When it matters.** For a loft of open sections, whose surfaces `loft` in
+`construct` already makes. P4-28 does not say whether its bodies include them.
+
+**Options**
+
+1. **A second constructor for a ring that does not close**, with `n + 1` points
+   and `n + 1` uprights for `n` edges. Recommended when an operation needs it:
+   it breaks no caller. One layer after another, the sheet has
+   `V = (n + 1)(m + 1)`, `E = n(m + 1) + (n + 1)m`, `F = nm` and `2n + 2m` free
+   halfedges, in one cycle.
+2. **Leave it to the caller**, which removes one side of each layer from a
+   closed band with `Body::remove_faces`. It has to make up those sides first,
+   and to take their entries out of the report.
+
+**Cost.** Option 1 is a second order of operators beside the one there, with
+its own tests, about 100 lines.
+
+**Source.** P4-21, the PR that adds `LayeredGeometry::sheet`
+(`crates/kernel/src/layered.rs`).
+
 ## CI
 
 **Limit.** Two parts of CI rest on lists kept by hand. The docs-only skip in the `changes` job treats every file under `docs/` except `docs/usage.md`, and every top-level `*.md` except `README.md`, as prose that no build or test reads. The crate groups that split the macOS, i686 and Windows jobs are written out in `.github/workflows/ci.yml`. A prose file that a test starts to read, or a crate left out of a group, is not noticed by the skip; the group list is checked by the `check` job.

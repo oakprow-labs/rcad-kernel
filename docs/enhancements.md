@@ -537,7 +537,10 @@ rounding, but not that of the side's control points when the path is inside the
 surface's domain or covers part of the side.
 
 **When it matters.** For a side almost exactly as far from its vertex as the
-tolerance, or a spline whose control points swing far beyond the side itself.
+tolerance, a spline whose control points swing far beyond the side itself, or
+one with widely spread weights. With the tolerance 2% above the side's true
+reach, review saw 372 of 6000 random whole sides refused with weights from
+1e-6 to 1e6, and 10 of 6000 with weights from 0.1 to 10. The refusal is safe.
 
 **Options**
 

@@ -6,15 +6,17 @@
 //! height of 4, and `5.0 * 0.8 == 4.0` in `f64`.
 
 use geometry::{
-    Circle, Circle2, Cone, Curve, Curve2, Frame, Line, Line2, ParameterRange, Plane, Point2,
-    Point3, Sphere, Surface, Vector2, Vector3, Winding,
+    Circle, Circle2, Cone, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane,
+    Point2, Point3, Sphere, Surface, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::world;
 use topology::{
-    Body, CollapsedSideMarker, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource,
+    Body, BodyKind, CollapsedSideMarker, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge,
+    Handle, IdSource,
 };
 
 pub type Pcurve = Arc<dyn Curve2 + Send + Sync>;
@@ -72,6 +74,10 @@ pub fn twin(body: &Body, h: H) -> H {
 
 pub fn next(body: &Body, h: H) -> H {
     body.halfedges().get(h).unwrap().next()
+}
+
+pub fn prev(body: &Body, h: H) -> H {
+    body.halfedges().get(h).unwrap().prev()
 }
 
 pub fn face(body: &Body, h: H) -> Handle<Face> {
@@ -168,7 +174,7 @@ fn close(body: &mut Body, up: H, scale: f64) {
 /// A cone with its apex at the origin and a lid of radius 3 at `z = 4`, all
 /// times `scale`. The loop on the cone goes from `(0, 0)` to `(2 pi, 0)` along
 /// the marker, up, back along the rim and down.
-fn cone_scaled(scale: f64) -> Body {
+pub fn cone_scaled(scale: f64) -> Body {
     let (mut body, up) = ruled(cone_surface(scale), ORIGIN, scale);
     close(&mut body, up, scale);
     mark(&mut body, up, line2([0.0, 0.0], [1.0, 0.0], TURN), false);
@@ -177,6 +183,17 @@ fn cone_scaled(scale: f64) -> Body {
 
 pub fn cone() -> Body {
     cone_scaled(1.0)
+}
+
+/// A cylinder of radius 3 with no edge at its foot: a marker stands where the
+/// circle of length `6 pi` should be, though that is a real side.
+pub fn cylinder_without_a_rim() -> Body {
+    let height = range(0.0, 4.0);
+    let side = Cylinder::new(world(), 3.0, TURN, height, tol()).unwrap();
+    let (mut body, up) = ruled(Arc::new(side), Point3::new(3.0, 0.0, 0.0), 1.0);
+    close(&mut body, up, 1.0);
+    mark(&mut body, up, line2([0.0, 0.0], [1.0, 0.0], TURN), false);
+    body
 }
 
 /// The rim from `(3, 0, 4)` to `(-3, 0, 4)` the way `u` falls, from `2 pi` to
@@ -393,4 +410,85 @@ pub fn sound_bodies() -> [(&'static str, Body); 6] {
         ("half ball", half_ball()),
         ("dome", dome()),
     ]
+}
+
+fn bezier(degree: usize) -> KnotVector {
+    let knots = [0.0, 1.0].map(|end| vec![end; degree + 1]).concat();
+    KnotVector::new(degree, knots).unwrap()
+}
+
+fn flat(x: f64, y: f64) -> Point3 {
+    Point3::new(x, y, 0.0)
+}
+
+/// `S(u, v) = (u v, v, 0)` over the unit square, which collapses at `v = 0`.
+/// `S_u` is `(v, 0, 0)`, so a step of `du` at `v` is `v du` long.
+fn fan_surface() -> Arc<dyn Surface + Send + Sync> {
+    let net = vec![ORIGIN, flat(0.0, 1.0), ORIGIN, flat(1.0, 1.0)];
+    Arc::new(NurbsSurface::new(bezier(1), bezier(1), net, vec![1.0; 4]).unwrap())
+}
+
+/// A flat triangle with an apex at the origin, not marked: a sheet of one face
+/// on `fan_surface`. Its sides are at `u = 0`, down from `(0, 1)` to
+/// `(0, foot)`, and at `u = width`, up from `(width, 0)`. Moving either by `du`
+/// moves its far end by exactly `du`. Returns the halfedge up from the apex.
+pub fn fan(width: f64, foot: f64) -> (Body, H) {
+    let side = |a: [f64; 2], b: [f64; 2]| {
+        let ends = [a, b].map(|[u, v]| flat(u * v, v)).to_vec();
+        EdgeGeometry {
+            curve: Arc::new(NurbsCurve::new(bezier(1), ends, vec![1.0; 2]).unwrap()),
+            along: path(a, b),
+            against: path(a, b),
+        }
+    };
+    let mut body = Body::new(IdSource::new());
+    let outer = body.make_vertex_face_shell(ORIGIN, fan_surface()).unwrap();
+    let up = body
+        .make_edge_vertex(
+            Corner::LoneVertex(outer),
+            flat(width, 1.0),
+            side([width, 0.0], [width, 1.0]),
+        )
+        .unwrap();
+    let corner = Corner::Before(twin(&body, up));
+    let top = body
+        .make_edge_vertex(corner, flat(0.0, 1.0), side([width, 1.0], [0.0, 1.0]))
+        .unwrap();
+    let corner = Corner::Before(twin(&body, top));
+    body.make_edge_face(
+        corner,
+        Corner::Before(up),
+        side([0.0, 1.0], [0.0, foot]),
+        None,
+    )
+    .unwrap();
+    let behind = face(&body, twin(&body, up));
+    body.remove_face(behind).unwrap();
+    body.set_kind(BodyKind::Sheet);
+    (body, up)
+}
+
+/// A sheet of one face on `fan_surface` with one closed edge, from the apex and
+/// back, marked. Its p-curve is the arch from `(1, 0)` to `(0, 0)` through
+/// `(1 / 2, 1 / 2)`: `(1 - t, 2 t (1 - t))`.
+pub fn teardrop() -> Body {
+    let high = 2.0 / 3.0;
+    let curve = vec![ORIGIN, flat(high, high), flat(0.0, high), ORIGIN];
+    let arch = [[1.0, 0.0], [0.5, 1.0], [0.0, 0.0]];
+    let arch = arch.map(|[u, v]| Point2::new(u, v)).to_vec();
+    let arch = Arc::new(NurbsCurve2::new(bezier(2), arch, vec![1.0; 3]).unwrap());
+    let geometry = EdgeGeometry {
+        curve: Arc::new(NurbsCurve::new(bezier(3), curve, vec![1.0; 4]).unwrap()),
+        along: arch.clone(),
+        against: arch,
+    };
+    let mut body = Body::new(IdSource::new());
+    let outer = body.make_vertex_face_shell(ORIGIN, fan_surface()).unwrap();
+    let corner = Corner::LoneVertex(outer);
+    let made = body.make_edge_face(corner, corner, geometry, None).unwrap();
+    let behind = face(&body, twin(&body, made));
+    body.remove_face(behind).unwrap();
+    body.set_kind(BodyKind::Sheet);
+    mark(&mut body, made, path([0.0, 0.0], [1.0, 0.0]), false);
+    body
 }

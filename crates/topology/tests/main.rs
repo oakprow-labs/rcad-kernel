@@ -16,6 +16,7 @@ mod cap_boundary_boundaries;
 mod coincidence;
 mod collapsed_bodies;
 mod collapsed_side;
+mod collapsed_side_ends;
 mod collapsed_side_invert;
 mod collapsed_side_operators;
 mod collapsed_side_winding;

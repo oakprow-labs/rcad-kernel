@@ -6,14 +6,18 @@
 //! the band or beyond it between its ends, so the ends of the pieces, in
 //! order, say on which side the curve comes to the band and leaves it.
 //!
+//! A touch is then the least height over its stretch, by branch and bound on
+//! the control points, and an end inside the band is judged by the way the
+//! curve heads there.
+//!
 //! The heights are held times the weights. The sum of the weights is
 //! positive, so a rational curve is above a level exactly where the
 //! polynomial `heights - level * weights` is positive.
 
-use super::bernstein::{halve, sign_changes};
+use super::bernstein::{extend, halve, sign_changes};
 use super::{Found, Root, finite};
 use crate::{Contact, IntersectError};
-use geometry::{GeometryError, ParameterRange, Plane, Point3, Vector3};
+use geometry::{Curve, GeometryError, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsError};
 
@@ -25,26 +29,47 @@ const WEIGHT_RATIO_MIN: f64 = f64::from_bits((1023 - 500) << 52);
 /// pieces, in all. A few for each are enough unless roots nearly merge.
 const HALVINGS: usize = 64;
 
-/// Where `curve` crosses `plane`. A touch, an end inside the band and a curve
-/// that lies in the plane are not solved yet.
+/// Where `curve`, whose ends are one point if it is `closed`, meets `plane`.
 pub(super) fn plane(
     curve: &NurbsCurve,
+    closed: bool,
     plane: &Plane,
     tolerance: Tolerance,
 ) -> Result<Found<'static>, IntersectError> {
     let height = Height::new(curve, plane, tolerance)?;
     let pieces = height.pieces()?;
-    let budget = HALVINGS * curve.degree() * pieces.len();
-    let nodes = height.scan(pieces, budget)?;
-    let roots = height.crossings(&nodes)?;
+    let mut budget = Budget(HALVINGS * curve.degree() * pieces.len());
+    let parts = height.scan(pieces.clone(), &mut budget)?;
+    let mut nodes = nodes(&parts);
+    let mut roots = Vec::new();
+    if nodes.iter().any(|n| !tolerance.is_zero(n.height)) {
+        roots = height.roots(closed, &pieces, &parts, &mut budget)?;
+    } else {
+        for side in [1.0, -1.0] {
+            nodes.push(height.lowest(&parts, side, &mut budget)?);
+        }
+    }
+    let domain = curve.domain();
     let deviation = move |from: f64, to: f64| {
+        // Past an end a closed curve goes on from the other.
+        let wrapped = |t: f64| {
+            let turn = domain.length()
+                * f64::from(i8::from(t < domain.start()) - i8::from(t > domain.end()));
+            (t + turn).clamp(domain.start(), domain.end())
+        };
+        let over_the_seam = from < domain.start() || to > domain.end();
+        let (from, to) = (wrapped(from), wrapped(to));
+        let is_between = |n: &&Node| {
+            let (after, before) = (from < n.parameter, n.parameter < to);
+            if over_the_seam {
+                after || before
+            } else {
+                after && before
+            }
+        };
         let ends = [from, to].map(|t| height.at(t).map_or(f64::INFINITY, f64::abs));
-        let between = nodes
-            .iter()
-            .filter(|n| from < n.parameter && n.parameter < to);
-        between
-            .map(|n| n.height.abs())
-            .fold(ends[0].max(ends[1]), f64::max)
+        let between = nodes.iter().filter(is_between).map(|n| n.height.abs());
+        between.fold(ends[0].max(ends[1]), f64::max)
     };
     Ok(Found {
         deviation: Box::new(deviation),
@@ -76,7 +101,11 @@ struct Node {
     height: f64,
 }
 
+/// How many more times pieces may be halved.
+struct Budget(usize);
+
 /// A part of a Bezier piece.
+#[derive(Clone)]
 struct Piece {
     ends: [Node; 2],
     /// How many times it was halved.
@@ -144,25 +173,21 @@ impl Height {
         })
     }
 
-    /// The ends of the simple parts of `pieces`, which follow each other,
-    /// after no more than `budget` halvings.
-    fn scan(&self, pieces: Vec<Piece>, budget: usize) -> Result<Vec<Node>, IntersectError> {
-        let mut left = budget;
-        let mut nodes: Vec<Node> = pieces.iter().take(1).map(|p| p.ends[0]).collect();
+    /// The simple parts of `pieces`, which follow each other.
+    fn scan(&self, pieces: Vec<Piece>, budget: &mut Budget) -> Result<Vec<Piece>, IntersectError> {
+        let mut parts = Vec::new();
         let mut waiting = pieces;
         waiting.reverse();
         while let Some(piece) = waiting.pop() {
             if piece.is_simple(self.tolerance.linear(), self.rounding(piece.depth)) {
-                nodes.push(piece.ends[1]);
+                parts.push(piece);
                 continue;
             }
-            left = left
-                .checked_sub(1)
-                .ok_or(IntersectError::BudgetExceeded {})?;
-            let [first, second] = self.halve(&piece)?;
+            let halves = self.halve(&piece, budget)?;
+            let [first, second] = halves.ok_or(IntersectError::BudgetExceeded {})?;
             waiting.extend([second, first]);
         }
-        Ok(nodes)
+        Ok(parts)
     }
 
     /// A bound on the rounding of a control point's height after `depth`
@@ -174,9 +199,19 @@ impl Height {
         0.5 * f64::EPSILON * steps as f64 * self.size
     }
 
-    fn halve(&self, piece: &Piece) -> Result<[Piece; 2], IntersectError> {
+    /// The two halves of `piece`, or `None` if its ends are neighbouring
+    /// parameters.
+    fn halve(
+        &self,
+        piece: &Piece,
+        budget: &mut Budget,
+    ) -> Result<Option<[Piece; 2]>, IntersectError> {
         let [start, end] = piece.ends;
-        let middle = midpoint(start, end).ok_or(IntersectError::BudgetExceeded {})?;
+        let Some(middle) = midpoint(start, end) else {
+            return Ok(None);
+        };
+        let left = budget.0.checked_sub(1);
+        budget.0 = left.ok_or(IntersectError::BudgetExceeded {})?;
         let middle = self.node(middle)?;
         let (heights, weights) = (halve(&piece.heights), halve(&piece.weights));
         let half = |ends, heights, weights| Piece {
@@ -185,37 +220,192 @@ impl Height {
             heights,
             weights,
         };
-        Ok([
+        Ok(Some([
             half([start, middle], heights.0, weights.0),
             half([middle, end], heights.1, weights.1),
-        ])
+        ]))
     }
 
-    /// One root for each time the curve goes from one side of the band to the
-    /// other.
-    fn crossings(&self, nodes: &[Node]) -> Result<Vec<Root>, IntersectError> {
+    /// One root for each stretch inside the band, or jump over it, of a curve
+    /// of these simple `parts` that is not wholly inside. `finish` puts the ends
+    /// in place of those of their stretches.
+    fn roots(
+        &self,
+        closed: bool,
+        pieces: &[Piece],
+        parts: &[Piece],
+        budget: &mut Budget,
+    ) -> Result<Vec<Root>, IntersectError> {
+        let nodes = nodes(parts);
+        let end = nodes.len() - 1;
         let is_outside = |i: &usize| !self.tolerance.is_zero(nodes[*i].height);
-        let outside: Vec<usize> = (0..nodes.len()).filter(is_outside).collect();
-        if outside.first() != Some(&0) || outside.last() != Some(&(nodes.len() - 1)) {
-            return Err(IntersectError::UnsupportedCurve);
-        }
+        let outside: Vec<usize> = (0..=end).filter(is_outside).collect();
+        let (first, last) = (outside[0], outside[outside.len() - 1]);
         let mut roots = Vec::new();
         for pair in outside.windows(2) {
             let (from, to) = (pair[0], pair[1]);
             if opposite(nodes[from], nodes[to]) {
-                let parameter = self.crossing(&nodes[from..=to])?;
-                let contact = Contact::Transversal;
-                roots.push(Root { parameter, contact });
+                roots.push(transversal(self.crossing(&nodes[from..=to])?));
             } else if to > from + 1 {
-                return Err(IntersectError::UnsupportedCurve);
+                let side = nodes[from].height.signum();
+                roots.push(self.touch(&parts[from..to], side, budget)?);
+            }
+        }
+        if closed && first > 0 && last < end {
+            if opposite(nodes[last], nodes[first]) {
+                let around = [&nodes[last..], &nodes[..=first]].concat();
+                roots.push(transversal(self.crossing(&around)?));
+            } else {
+                let around = [&parts[last..], &parts[..first]].concat();
+                roots.push(self.touch(&around, nodes[last].height.signum(), budget)?);
+            }
+            return Ok(roots);
+        }
+        let ends = [(End::Start, 0..first), (End::Finish, last..end)];
+        for (at, stretch) in ends.into_iter().filter(|(_, part)| !part.is_empty()) {
+            let part = &nodes[stretch.start..=stretch.end];
+            let (near, far) = match at {
+                End::Start => (part[0], part[part.len() - 1]),
+                End::Finish => (part[part.len() - 1], part[0]),
+            };
+            let side = far.height.signum();
+            let is_past = side * near.height <= self.rounding(0);
+            if !(is_past && self.heads_for(side, at, pieces)?) {
+                roots.push(self.touch(&parts[stretch], side, budget)?);
+            } else if side * near.height < 0.0 {
+                roots.push(transversal(self.crossing(part)?));
+            } else {
+                roots.push(transversal(near.parameter));
             }
         }
         Ok(roots)
     }
 
+    /// Whether the curve, followed from its end `at`, first moves to `side` of
+    /// the height it has there.
+    ///
+    /// On a Bezier piece seen from that end, the first control point off the
+    /// height of the end says so if it is the first, third, fifth...: the
+    /// height then moves away like an odd power. If it is an even one, the
+    /// curve would turn back at the end.
+    ///
+    /// A first piece much shorter than the tolerance may be flat to rounding,
+    /// or nearly so, whatever the curve does. The next piece, extended back to
+    /// the end, is asked then.
+    fn heads_for(&self, side: f64, at: End, pieces: &[Piece]) -> Result<bool, IntersectError> {
+        let count = pieces.len();
+        let domain = self.local.domain();
+        let end = match at {
+            End::Start => domain.start(),
+            End::Finish => domain.end(),
+        };
+        let end_point = self.local.point_at(end).map_err(overflow)?;
+        for i in 0..count {
+            let piece = &pieces[if at == End::Start { i } else { count - 1 - i }];
+            if let Some(answer) = piece.heads_for(side, at, end, 2.0 * self.rounding(0)) {
+                return Ok(answer);
+            }
+            let [start, end] = piece.ends.map(|n| n.parameter);
+            let part = self.local.restrict(ParameterRange::new(start, end)?);
+            let part = part.map_err(overflow)?;
+            let mut points = part.control_points().iter();
+            if !points.all(|p| p.coincides_with(end_point, self.tolerance)) {
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The touch of a curve that comes from `side` of the plane, on a stretch
+    /// made of `parts`.
+    fn touch(
+        &self,
+        parts: &[Piece],
+        side: f64,
+        budget: &mut Budget,
+    ) -> Result<Root, IntersectError> {
+        let parameter = self.lowest(parts, side, budget)?.parameter;
+        let contact = Contact::Tangent;
+        Ok(Root { parameter, contact })
+    }
+
+    /// Where the curve, on `parts`, is furthest from `side` of the plane, of
+    /// the points inside the band, which hold at least one end of a part.
+    ///
+    /// Branch and bound: a part is dropped if its control points show that it
+    /// has nothing lower than the lowest point yet, to within rounding.
+    fn lowest(
+        &self,
+        parts: &[Piece],
+        side: f64,
+        budget: &mut Budget,
+    ) -> Result<Node, IntersectError> {
+        let mut seen: Vec<Node> = parts.iter().flat_map(|p| p.ends).collect();
+        let inside = seen
+            .iter()
+            .filter(|n| self.tolerance.is_zero(n.height))
+            .min_by(|a, b| (side * a.height).total_cmp(&(side * b.height)));
+        let mut lowest = *inside.ok_or(IntersectError::BudgetExceeded {})?;
+        let mut waiting: Vec<Piece> = parts.iter().rev().cloned().collect();
+        while let Some(part) = waiting.pop() {
+            if part.lowest(side) >= side * lowest.height - self.rounding(part.depth) {
+                continue;
+            }
+            let Some([first, second]) = self.halve(&part, budget)? else {
+                continue;
+            };
+            let middle = second.ends[0];
+            if side * middle.height < side * lowest.height && self.tolerance.is_zero(middle.height)
+            {
+                lowest = middle;
+            }
+            seen.push(middle);
+            waiting.extend([second, first]);
+        }
+        self.polish(lowest, &seen, side)
+    }
+
+    /// The stationary point beside `lowest`, between its neighbours in `seen`,
+    /// if there is one and it is as low to within rounding. The height alone
+    /// places a lowest point to the root of its rounding only. A knot is kept
+    /// as it is.
+    fn polish(&self, lowest: Node, seen: &[Node], side: f64) -> Result<Node, IntersectError> {
+        let at = lowest.parameter;
+        let slope = |t: f64| {
+            let first = self.local.derivatives(t, 1).ok().and_then(|d| d.get(1));
+            first.map_or(f64::NAN, |d| side * d.dot(self.normal))
+        };
+        if slope(at) == 0.0 || self.local.knots().as_slice().contains(&at) {
+            return Ok(lowest);
+        }
+        let parameters = seen.iter().map(|n| n.parameter);
+        let below = parameters.clone().filter(|&t| t < at);
+        let mut low = below.fold(f64::NEG_INFINITY, f64::max);
+        let mut high = parameters.filter(|&t| t > at).fold(f64::INFINITY, f64::min);
+        while !(slope(low) < 0.0 && slope(high) > 0.0) {
+            match (between(low, at), between(at, high)) {
+                (Some(nearer), Some(also)) => (low, high) = (nearer, also),
+                _ => return Ok(lowest),
+            }
+        }
+        while let Some(middle) = between(low, high) {
+            if slope(middle) > 0.0 {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        let node = self.node(low)?;
+        let is_as_low = side * node.height <= side * lowest.height + self.rounding(0);
+        let is_better = is_as_low && self.tolerance.is_zero(node.height);
+        Ok(if is_better { node } else { lowest })
+    }
+
     /// The middle one of the roots between `nodes`, the first and the last of
     /// which are on opposite sides of the plane. The first node exactly on the
-    /// plane is taken as it is, so that a root at a knot is that knot.
+    /// plane is taken as it is, so that a root at a knot is that knot. If the
+    /// nodes run over the seam of a closed curve and the plane is between its
+    /// two ends, the root is the nearer end.
     fn crossing(&self, nodes: &[Node]) -> Result<f64, IntersectError> {
         let off: Vec<usize> = (0..nodes.len())
             .filter(|&i| nodes[i].height != 0.0)
@@ -280,6 +470,64 @@ impl Piece {
                 || sizes.all(|(a, w)| a.abs() <= rounding * w)
         })
     }
+
+    /// No point of the piece is further from `side` of the plane than this.
+    fn lowest(&self, side: f64) -> f64 {
+        let points = self.heights.iter().zip(&self.weights);
+        points
+            .map(|(h, w)| side * h / w)
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Whether the piece, extended to the parameter `end` that is before it,
+    /// or after it for `End::Finish`, moves away from there to `side`; `None`
+    /// if it is too flat to tell.
+    ///
+    /// `rounding` is that of a height, which the extension magnifies. Along
+    /// `t^k` the first control point to move is lower than the last by the
+    /// binomial of the degree over `k`, so the largest move has to be `2^degree`
+    /// times the rounding. If not, the first ones may be lost in it, and with
+    /// them whether `k` is odd.
+    fn heads_for(&self, side: f64, at: End, end: f64, rounding: f64) -> Option<bool> {
+        let (mut heights, mut weights) = (self.heights.clone(), self.weights.clone());
+        let [mut near, mut far] = self.ends.map(|n| n.parameter);
+        if at == End::Finish {
+            heights.reverse();
+            weights.reverse();
+            (near, far) = (far, near);
+        }
+        let by = (end - near) / (near - far);
+        let (heights, weights) = (extend(&heights, by), extend(&weights, by));
+        let start = (weights[0] > 0.0).then(|| heights[0] / weights[0])?;
+        let degree = heights.len() as i32 - 1;
+        let rounding = rounding * (1.0 + 2.0 * by).powi(degree);
+        let moves = heights.iter().zip(&weights).skip(1);
+        let moves: Vec<_> = moves.map(|(h, w)| (h - start * w, w.abs())).collect();
+        let is_over = |least: f64| move |&(by, w): &(f64, f64)| by.abs() > least * w;
+        if !moves.iter().any(is_over(rounding * 2f64.powi(degree))) {
+            return None;
+        }
+        let first = moves.iter().position(is_over(rounding))?;
+        Some(first % 2 == 0 && moves[first].0 * side > 0.0)
+    }
+}
+
+/// An end of a curve's domain.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Start,
+    Finish,
+}
+
+/// The ends of `parts`, which follow each other.
+fn nodes(parts: &[Piece]) -> Vec<Node> {
+    let start = parts.iter().take(1).map(|p| p.ends[0]);
+    start.chain(parts.iter().map(|p| p.ends[1])).collect()
+}
+
+fn transversal(parameter: f64) -> Root {
+    let contact = Contact::Transversal;
+    Root { parameter, contact }
 }
 
 /// Whether the plane is between two nodes, where one on it counts as below.
@@ -289,13 +537,18 @@ fn opposite(a: Node, b: Node) -> bool {
 
 /// The parameter halfway between two nodes, unless they are neighbours.
 fn midpoint(a: Node, b: Node) -> Option<f64> {
-    let middle = a.parameter + 0.5 * (b.parameter - a.parameter);
-    (a.parameter < middle && middle < b.parameter).then_some(middle)
+    between(a.parameter, b.parameter)
+}
+
+/// The number halfway from `low` to `high`, if it is neither.
+fn between(low: f64, high: f64) -> Option<f64> {
+    let middle = low + 0.5 * (high - low);
+    (low < middle && middle < high).then_some(middle)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Height, IntersectError, Node, Piece};
+    use super::{Budget, End, Height, IntersectError, Node, Piece, nodes};
     use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
     use numeric::Tolerance;
     use nurbs::{KnotVector, NurbsCurve};
@@ -339,6 +592,28 @@ mod tests {
         assert!(!flat.is_simple(T, (0.5 * T).next_down()));
     }
 
+    #[test]
+    fn a_piece_flat_to_rounding_does_not_say_where_it_heads() {
+        let heads =
+            |end: f64, rounding| piece([0.0, 0.25, 0.5]).heads_for(1.0, End::Start, end, rounding);
+        assert_eq!(heads(0.0, 0.125f64.next_down()), Some(true));
+        assert_eq!(heads(0.0, 0.125), None);
+        assert_eq!(heads(-0.5, 0.01), Some(true));
+    }
+
+    /// Weights 1, 1, 3 are 1 + 2t^2, which is positive everywhere, and
+    /// 1, 3, 5 are 1 + 4t, which is negative before -1/4.
+    #[test]
+    fn a_piece_extended_past_where_its_weights_vanish_does_not_say_where_it_heads() {
+        let weighted = |weights: [f64; 3]| {
+            let mut piece = piece([0.0, 0.25, 0.5]);
+            piece.weights = weights.to_vec();
+            piece.heads_for(1.0, End::Start, -0.5, 1e-9)
+        };
+        assert!(weighted([1.0, 1.0, 3.0]).is_some());
+        assert_eq!(weighted([1.0, 3.0, 5.0]), None);
+    }
+
     /// The parabola from 1 down to 0 needs one halving, at its lowest point.
     #[test]
     fn a_scan_may_use_its_whole_budget_and_no_more() {
@@ -352,9 +627,10 @@ mod tests {
         let points = points.map(|(x, z)| Point3::new(x, 0.0, z)).to_vec();
         let curve = NurbsCurve::new(knots, points, vec![1.0; 3]).unwrap();
         let height = Height::new(&curve, &plane, tolerance).unwrap();
-        let scan = |budget| height.scan(height.pieces().unwrap(), budget);
-        let nodes: Vec<f64> = scan(1).unwrap().iter().map(|n| n.parameter).collect();
-        assert_eq!(nodes, [0.0, 0.5, 1.0]);
+        let scan = |budget| height.scan(height.pieces().unwrap(), &mut Budget(budget));
+        let ends = nodes(&scan(1).unwrap());
+        let ends: Vec<f64> = ends.iter().map(|n| n.parameter).collect();
+        assert_eq!(ends, [0.0, 0.5, 1.0]);
         assert_eq!(scan(0).err(), Some(IntersectError::BudgetExceeded {}));
     }
 }

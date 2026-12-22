@@ -23,6 +23,19 @@ pub(super) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (first, second)
 }
 
+/// The coefficients on the interval that starts earlier, by the share `by` of
+/// its length, and ends where it did.
+pub(super) fn extend(coefficients: &[f64], by: f64) -> Vec<f64> {
+    let mut row = coefficients.to_vec();
+    let mut extended = Vec::with_capacity(row.len());
+    while let Some(&end) = row.last() {
+        extended.push(end);
+        row = row.windows(2).map(|p| p[0] + by * (p[0] - p[1])).collect();
+    }
+    extended.reverse();
+    extended
+}
+
 /// How often the sign changes along `ends[0]`, `inner` and `ends[1]`. An
 /// exact zero has no sign and is passed over.
 pub(super) fn sign_changes(ends: [f64; 2], inner: &[f64]) -> usize {
@@ -37,7 +50,7 @@ pub(super) fn sign_changes(ends: [f64; 2], inner: &[f64]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{halve, sign_changes};
+    use super::{extend, halve, sign_changes};
 
     #[test]
     fn halving_gives_the_exact_coefficients_of_each_half() {
@@ -52,6 +65,15 @@ mod tests {
     fn halving_the_largest_numbers_does_not_overflow() {
         let (first, second) = halve(&[f64::MAX, f64::MAX]);
         assert_eq!((first, second), (vec![f64::MAX; 2], vec![f64::MAX; 2]));
+    }
+
+    #[test]
+    fn extending_undoes_a_halving() {
+        let whole = [8.0, 0.0, -8.0, 16.0];
+        let (_, second) = halve(&whole);
+        assert_eq!(extend(&second, 1.0), whole);
+        assert_eq!(extend(&whole, 0.0), whole);
+        assert_eq!(extend(&[3.0], 5.0), [3.0]);
     }
 
     #[test]

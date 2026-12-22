@@ -7,7 +7,7 @@ use crate::curve_roots::{
 };
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use geometry::{GeometryError, Plane, Point3, Surface};
-use intersect::Contact::Transversal;
+use intersect::Contact::{Tangent, Transversal};
 use intersect::{IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
@@ -16,7 +16,7 @@ const T: f64 = BINARY;
 
 /// The spline of `heights` over `[start, end]` with the given interior knots.
 /// It moves along x at a constant speed, 1 mm in all.
-fn graph_over(
+pub fn graph_over(
     [start, end]: [f64; 2],
     inner: &[f64],
     heights: &[f64],
@@ -38,11 +38,11 @@ fn graph_over(
     NurbsCurve::new(knots, points, weights.to_vec()).unwrap()
 }
 
-fn graph(inner: &[f64], heights: &[f64]) -> NurbsCurve {
+pub fn graph(inner: &[f64], heights: &[f64]) -> NurbsCurve {
     graph_over([0.0, 1.0], inner, heights, &vec![1.0; heights.len()])
 }
 
-fn weighted(heights: &[f64], weights: &[f64]) -> NurbsCurve {
+pub fn weighted(heights: &[f64], weights: &[f64]) -> NurbsCurve {
     graph_over([0.0, 1.0], &[], heights, weights)
 }
 
@@ -62,13 +62,13 @@ fn product(scale: f64, roots: &[f64]) -> Vec<f64> {
 }
 
 /// The rational curve whose height is zero exactly where `product` is.
-fn with_roots(scale: f64, roots: &[f64], weights: &[f64]) -> NurbsCurve {
+pub fn with_roots(scale: f64, roots: &[f64], weights: &[f64]) -> NurbsCurve {
     let heights = product(scale, roots);
     let heights: Vec<f64> = heights.iter().zip(weights).map(|(a, w)| a / w).collect();
     weighted(&heights, weights)
 }
 
-fn floor() -> Plane {
+pub fn floor() -> Plane {
     level_plane(0.0, 10.0)
 }
 
@@ -226,7 +226,7 @@ fn a_dip_past_the_band_at_a_knot_is_seen_though_the_pieces_end_flat() {
 }
 
 /// The parabola from 1 down to `lowest` at 1/2 and back.
-fn dip(lowest: f64) -> NurbsCurve {
+pub fn dip(lowest: f64) -> NurbsCurve {
     graph(&[], &[1.0, 2.0 * lowest - 1.0, 1.0])
 }
 
@@ -265,7 +265,7 @@ fn rational_dip_roots(lowest: f64, r: f64, [w0, w1, w2]: [f64; 3]) -> [f64; 2] {
 const UNEVEN: [[f64; 3]; 3] = [[1.0, 4.0, 1.0], [4.0, 1.0, 0.25], [0.25, 1.0, 4.0]];
 
 /// The curve and its mirror image in the plane.
-fn both_sides(curve: &NurbsCurve) -> [NurbsCurve; 2] {
+pub fn both_sides(curve: &NurbsCurve) -> [NurbsCurve; 2] {
     let points = curve.control_points().iter();
     let mirrored = points.map(|p| Point3::new(p.x, p.y, -p.z)).collect();
     let weights = curve.weights().to_vec();
@@ -316,15 +316,15 @@ fn a_rational_dip_to_exactly_the_tolerance_is_outside_the_band() {
     }
 }
 
-/// These touch the plane, which waits for the next part of P5-17.
 #[test]
-fn a_rational_dip_that_ends_inside_the_band_is_not_taken_for_a_miss_or_a_crossing() {
+fn a_rational_dip_that_ends_inside_the_band_is_one_touch_at_its_lowest_point() {
     for (lowest, r) in [(JUST_UNDER, 0.25), (0.75 * T, 0.3)] {
         for lowest in [lowest, -lowest] {
             for weights in UNEVEN {
                 for curve in both_sides(&rational_dip(lowest, r, weights)) {
-                    let error = refusal(&curve, binary_tol());
-                    assert_eq!(error, IntersectError::UnsupportedCurve, "{curve:?}");
+                    let result = solve(&curve, &floor(), binary_tol());
+                    let expected = [(r, Tangent)];
+                    expect_points(&curve, &floor(), &result, binary_tol(), &expected);
                 }
             }
         }
@@ -354,20 +354,9 @@ fn an_end_at_exactly_the_tolerance_is_outside_the_band() {
     expect_crossings(&graph(&[], &[T, -T]), binary_tol(), &[0.5]);
 }
 
-/// These wait for the next parts of P5-17, which replace this test.
+/// It waits for the next part of P5-17, which replaces this test.
 #[test]
-fn touches_ends_in_the_band_and_cylinders_are_not_solved_yet() {
-    for curve in [
-        dip(JUST_UNDER),
-        dip(0.0),
-        dip(-JUST_UNDER),
-        graph(&[], &[JUST_UNDER, 1.0]),
-        graph(&[], &[-1.0, 0.0]),
-        graph(&[], &[JUST_UNDER; 3]),
-    ] {
-        let error = refusal(&curve, binary_tol());
-        assert_eq!(error, IntersectError::UnsupportedCurve, "{curve:?}");
-    }
+fn a_cylinder_is_not_solved_yet() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let post = cylinder(f, 0.5, geometry::ParameterRange::FULL_TURN, (-10.0, 10.0));
     let result = intersect_curve_surface(&dip(-0.5), &post, tol());

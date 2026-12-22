@@ -821,3 +821,7 @@ In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_
 ## A circle with a cylinder is solved, so its "not solved yet" test goes (P5-16, part 2) — 2026-12-17
 
 `a_circle_with_a_cylinder_is_not_solved_yet` in `crates/intersect/tests/curve_surface_types.rs` (from #322) asserted `UnsupportedCurve` for a pair this PR now solves, so it is removed, with the `Circle` and `Cylinder` imports only it used. It was a placeholder for the missing case, not a check of behaviour that stays. `a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported` still covers `UnsupportedCurve`, and the new `crates/intersect/tests/curve_conic_cylinder.rs` covers the solved pair. No other test changed.
+
+## Two placeholder tests for splines with a plane now expect the answers (P5-17, part 2) — 2026-12-22
+
+Part 1 of P5-17 solved only the crossings of a spline with a plane, and two tests in `crates/intersect/tests/curve_spline_plane.rs` held the place of the rest by expecting `UnsupportedCurve`. `a_rational_dip_that_ends_inside_the_band_is_not_taken_for_a_miss_or_a_crossing` keeps its cases, now expects one `Tangent` point at the lowest point, and is renamed `a_rational_dip_that_ends_inside_the_band_is_one_touch_at_its_lowest_point`. `touches_ends_in_the_band_and_cylinders_are_not_solved_yet` keeps only its cylinder case, as `a_cylinder_is_not_solved_yet`; its plane cases are in `curve_spline_band.rs` with their answers. No other expected value changed.

@@ -32,7 +32,7 @@ each area has the same space and its features share it equally, as in the
 score. An area is Works from 85%, Mostly works from
 60%, Missing at 0 and Partial otherwise.
 
-Overall score: 53%.
+Overall score: 54%.
 
 ## Features
 
@@ -49,20 +49,20 @@ Overall score: 53%.
 | Geometry | Nearest point on analytic shapes (Line, Circle, Ellipse, Plane, Cylinder) | P5-4 | verified | `crates/geometry/tests/nearest_point.rs:83` |
 | B-rep | Halfedge structure and Euler operators (MEV/MEF etc., genus operators) | 6, 7, 8, 9, P4-20 | verified | `crates/topology/tests/box.rs:350` |
 | B-rep | validate() and validate_structure(), including vertex coincidence | 10 | verified | `crates/topology/tests/validate.rs:107` |
-| B-rep | Free halfedges and body kind | B1, B2, B4 (B7 open) | partial | `crates/topology/tests/free_halfedges.rs:398`; B7 open |
+| B-rep | Free halfedges and body kind | B1, B2, B4 (B7 open) | partial | `crates/topology/tests/free_halfedges.rs:399`; B7 open |
 | B-rep | Remove faces, cap boundary | B3 | verified | `crates/topology/tests/remove_face.rs:533` |
 | B-rep | Invert a body | S1 | verified | `crates/topology/tests/invert.rs:121` |
 | B-rep | Tolerance per vertex and edge (storage, growth limit, mixed-tolerance checking) | T1, T2 (T3 open) | partial | `crates/topology/tests/entity_tolerance.rs:273`; T3 open |
 | Exact tests, area, volume | Exact orientation (orient2d, orient3d) | 15, 16 | verified | `crates/numeric/tests/orientation.rs:353` |
 | Exact tests, area, volume | Exact vertex coincidence (numeric predicate, validate() and Line::between) | 17, 18 | verified | `crates/numeric/tests/coincidence.rs:193` |
 | Exact tests, area, volume | Loop winding check in validate(): straight-sided loops (orient2d at lowest corner) and face sense | 19, 20 | verified | `crates/topology/tests/winding.rs:208` |
-| Exact tests, area, volume | Loop winding for arcs, ellipses and splines (signed area with a rounding bound, LoopTooThin) | S8a, S8b; S8, P4-19 (open) | partial | `crates/topology/tests/winding_arcs.rs:225`; S8, P4-19 open |
+| Exact tests, area, volume | Loop winding for arcs, ellipses and splines (signed area with a rounding bound, LoopTooThin) | S8a, S8b, P4-19; S8 (open) | partial | `crates/topology/tests/winding_arcs.rs:225`; S8 open |
 | Exact tests, area, volume | Area of faces, shells and bodies (face_area, shell_area, area) | M1a, M1b | verified | `crates/topology/tests/area.rs:60` |
 | Exact tests, area, volume | Volume of shells and bodies (shell_volume, volume), sign for inverted bodies, typed error for open shells and sheets | M1a, M1b | verified | `crates/topology/tests/volume.rs:66` |
 | Exact tests, area, volume | Solid faces outward (each outer shell has positive volume, in validate_geometry) and a function for each shell's signed volume | S9 (open) | missing | S9 open |
 | Saving and loading | Geometry records for curves and surfaces (every analytic shape but the sphere, and p-curves): save constructor inputs, rebuild through constructors, JSON | 11a, 23a, G3, G5, G7 | unchecked | `crates/records/tests/records.rs:535` |
 | Saving and loading | Spline records (NurbsCurve, NurbsCurve2, NurbsSurface): bit-for-bit rebuild and JSON round trip | 23a, 28 | unchecked | `crates/records/tests/nurbs.rs:287` |
-| Saving and loading | Body records: save and load a body by stable ID (box, cylinder, sheets), kind and free halfedges, JSON fixtures | 11b, 12, 13, B2, B4 | unchecked | `crates/topology/tests/examples.rs:31` |
+| Saving and loading | Body records: save and load a body by stable ID (box, cylinder, sheets), kind and free halfedges, collapsed-side markers, JSON fixtures | 11b, 12, 13, B2, B4, P4-19 | unchecked | `crates/topology/tests/examples.rs:31` |
 | Saving and loading | Strict load: checking a loaded body in full (winding) when loading | 11b | partial | "Checking loaded records in full" in enhancements.md |
 | NURBS | NURBS curve construction and evaluation (de Boor, knot vectors, basis) | 24 | verified | `crates/nurbs/tests/curve.rs:319` |
 | NURBS | Curve derivatives (NurbsCurve, impl Curve) and p-curves (NurbsCurve2) | 25 | verified | `crates/nurbs/tests/derivatives.rs:170` |
@@ -86,7 +86,7 @@ Overall score: 53%.
 | Construction | Lofts: compatible sections, ruled surfaces, lining up and splitting sections, lofted surfaces, sharp sections and point ends, end tangent/curvature | P4-10 to P4-15 | verified | `crates/construct/tests/loft.rs:255` |
 | Construction | Path frames and swept surfaces to a tolerance | P4-16, P4-17 | verified | `crates/construct/tests/path_frames.rs:211` |
 | Construction | Hole operator (genus operator: kill_face_make_handle and make_face_kill_handle) | P4-20 | verified | `crates/topology/tests/genus.rs:562` |
-| Construction | Collapsed-side marker (apex and pole sides) and its use in checks and records | P4-18; P4-19 (open) | partial | `crates/topology/tests/collapsed_side_operators.rs:139`; P4-19 open |
+| Construction | Collapsed-side marker (apex and pole sides) and its use in checks and records | P4-18, P4-19 | verified | `crates/topology/tests/collapsed_side_ends.rs:57` |
 | Construction | Layered-body builder (kernel crate): solids and sheets from rings of given geometry, with a change report | P4-21 | verified | `crates/kernel/tests/layered_small.rs:362` |
 | Construction | Extruded bodies, with holes | P4-22, P4-23 (open) | missing | P4-22 open |
 | Construction | Revolved bodies and rings | P4-24 to P4-27 (open) | missing | P4-24 open |
@@ -111,9 +111,9 @@ The largest gaps, by area. Smaller limits, each with its options, are in
 - **Construction.** Surfaces from curves work, but no extruded, revolved,
   lofted or swept body is built (P4-22 to P4-33). The collapsed-side marker
   at a cone's apex or a sphere's pole is stored, refused by operators at a
-  marked corner and moved by `invert`. The winding check follows it and the
-  geometric check holds its path to its neighbours and to the vertex, but
-  records do not save it (P4-19).
+  marked corner, moved by `invert`, followed by the winding check, held by
+  the geometric check to its neighbours and to the vertex, and saved in
+  records, but no builder makes one yet (P4-24 to P4-29).
 - **Validation.** Nothing checks that a solid's faces point outward, so a box
   with every face reversed passes `validate()` (S9). Self-crossing loops are
   not detected, and the geometric check samples rather than proves.

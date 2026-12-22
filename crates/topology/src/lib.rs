@@ -38,8 +38,8 @@ pub use geometric::{GeometricError, Misfit, MisfitKind};
 pub use handle::Handle;
 pub use measure::{Measure, MeasureError, MeasureOptions};
 pub use record::{
-    BodyRecord, BoundaryRecord, EdgeRecord, FaceRecord, HalfEdgeRecord, LoadError, LoopRecord,
-    ParentsRecord, ShellRecord, VertexRecord,
+    BodyRecord, BoundaryRecord, CollapsedSideRecord, EdgeRecord, FaceRecord, HalfEdgeRecord,
+    LoadError, LoopRecord, ParentsRecord, ShellRecord, VertexRecord,
 };
 pub use stable_id::{IdSource, StableId};
 pub use store::Entities;

@@ -2762,15 +2762,15 @@ one `ConstructError` variant.
 
 ## Area error is an estimate, and surface breaks inside a p-curve can be missed
 
-**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The surface's `v` breaks are found along each p-curve by bisection in 16 steps: two crossings of one break within one step, or a touch, are missed, and the error then reports poor convergence. So is a break exactly at the end of a step, such as one at 0.25 of a straight p-curve over `[0, 1]`: a flat face of area 1 with a crease there gave 0.997 with an error of 0.006 at 128 points, and `1 + 1.3e-15` with the crease at 0.3. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
+**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The surface's `v` breaks are found along each p-curve by bisection in 16 steps: two crossings of one break within one step, or a touch, are missed, and the error then reports poor convergence. So is a break exactly at the end of a step, such as one at 0.25 of a straight p-curve over `[0, 1]`: a flat face of area 1 with a crease there gave 0.997 with an error of 0.006 at 128 points, and `1 + 1.3e-15` with the crease at 0.3. There the error can also be 2 to 3 times too small and the result still accepted: with knots at 0.25 and 0.5 and at most 128 points, 9 of 80 results were off by more than their error, 5 of them returned as `Ok`. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
 
 **When it matters.** A NURBS face whose p-curve crosses a knot line twice within one sixteenth of a piece, or an integrand with a sharp feature that two successive counts of points agree on by chance.
 
 **Options**
-1. **Keep the estimate and document it.** Recommended until a case shows it too low.
+1. **Keep the estimate and document it.** Recommended, apart from the case option 4 fixes.
 2. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
 3. **Split p-curves at the knots the surface's own curves give,** in the surface's `v_breaks`, with exact crossings from the intersection phase.
-4. **Take a step's end that is exactly on a break as a crossing,** in `crossings` (crates/topology/src/measure.rs). A small fix for that case, recommended in a PR of its own: it changes the last bits of results that are right today.
+4. **Take a step's end that is exactly on a break as a crossing,** in `crossings` (crates/topology/src/measure.rs). A small fix for that case, recommended soon and in a PR of its own: it changes the last bits of results that are right today.
 
 **Cost.** Option 2 is a bound on `|S_u x S_v|` derivatives for each surface type; option 3 waits for phase 5.
 

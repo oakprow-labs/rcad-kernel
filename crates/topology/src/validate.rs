@@ -754,13 +754,26 @@ impl Body {
             } else {
                 domain.end()
             };
-            let start = pcurve.evaluate(at).map_err(|_| ValidationError {
+            let no_position = |_| ValidationError {
                 fault: Fault::NonFinitePosition,
                 entity,
-            })?;
+            };
+            let start = pcurve.evaluate(at).map_err(no_position)?;
+            // The path along a collapsed side is one more piece of the loop,
+            // just before this one. It has to be straight, as only its start
+            // is taken.
+            if let Some(marker) = halfedge.collapsed_side() {
+                let (entry, _) = marker.entry_and_exit();
+                let first = marker.pcurve().evaluate(entry).map_err(no_position)?;
+                corners.push([first.u, first.v]);
+                let record = Curve2Record::of(marker.pcurve());
+                skipped |= !matches!(record, Some(Curve2Record::Line2 { .. }));
+            }
+            // With a marker, the arc of a loop of one need not be a full turn.
+            let closed_edge = cycle.len() == 1 && halfedge.collapsed_side().is_none();
             match Curve2Record::of(pcurve) {
                 Some(Curve2Record::Line2 { .. }) => {}
-                Some(Curve2Record::Circle2 { winding, .. }) if cycle.len() == 1 => {
+                Some(Curve2Record::Circle2 { winding, .. }) if closed_edge => {
                     // A closed edge on a circle: it winds as the circle
                     // turns, which a halfedge against the edge reverses.
                     return Ok(Some(along(winding, edge.halfedge == handle)));
@@ -769,7 +782,7 @@ impl Body {
                     start: first,
                     quarter,
                     ..
-                }) if cycle.len() == 1 => {
+                }) if closed_edge => {
                     // The same for an ellipse, which turns from `first`
                     // towards `quarter`.
                     let turn =

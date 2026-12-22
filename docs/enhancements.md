@@ -246,8 +246,7 @@ than its bound on rounding. A real loop thinner than that bound is refused,
 though its direction is not in doubt. The bound is conservative: it counts the
 rounding of every step, and for an arc it carries the error of `sin`, taken as
 one ulp. A spline whose area cannot be had at all (overflow, or weights too far
-apart) is refused the same way. A collapsed side is not followed along its
-marker (P4-19).
+apart) is refused the same way.
 
 **When it matters.** A mixed loop whose area is within about 1e-15 of the sum of
 its pieces' absolute areas, such as a lens of two very large arcs.
@@ -479,25 +478,101 @@ parametrisation.
 
 **Source.** S3 (part b).
 
-### A jump along a collapsed side passes the loop check
+### A missing marker is found only where the surface has no normal
 
 **Limit.** At a collapsed side (a cone's apex, a sphere's pole) the surface's
-speed across it is about zero, so a jump in (u, v) there scales to about zero
-and passes, whether it is meant or not.
+speed along it is about zero, so a jump in (u, v) there scales to about zero.
+`validate_geometry` finds a jump with no marker by scaling it all along the
+p-curves on either side, but only at a corner where `Surface::normal` is
+`UndefinedNormal` at the end of one of the two p-curves. A row of a spline that
+is collapsed only to within rounding still has a normal, so a missing marker
+there passes. So does one where both p-curves stop short of the collapsed side
+by less than the tolerance.
 
-**When it matters.** When P4-19 checks the marker for collapsed sides.
-The loop check has a private place for it (`corner_gap_allowed` in
-`crates/topology/src/geometric.rs`), which allows no gap today.
+**When it matters.** For a spline that an import or a fit collapsed to within
+rounding, on a face whose builder forgot the marker.
 
 **Options**
 
-1. **P4-19 makes a marked corner check the marker's path** in place of the
-   jump, as plan.md has it, and decides whether an unmarked jump along a
-   collapsed side is a fault. Recommended.
-2. **A tolerance in (u, v)** at such a corner. Needs a parameter-space
-   tolerance, which design.md does not give.
+1. **Also look where `Surface::checked_normal` finds no normal.** It needs the
+   scale of the face, which the check does not work out today. Recommended, once
+   such a body turns up.
+2. **Take the gap along the p-curves at every corner.** Simple, but it refuses a
+   loose corner that is right: a gap under the tolerance at the corner can be
+   over it where the surface is wider.
 
-**Source.** S3 (part b).
+**Source.** S3 (part b), P4-19.
+
+### Some paths along a collapsed side are only sampled
+
+**Limit.** `validate_geometry` decides all along the path whether a collapsed
+side stays at its vertex only for a `Line2` at constant `u` or `v`, on the
+surfaces this kernel has, and for any `Line2` on a plane. A slanted `Line2` on a
+curved surface, a path that is not a `Line2` and a path on another type of
+surface are taken at 17 points per smooth piece of the path. A bump between two
+of them is missed.
+
+**When it matters.** For a marker whose path is not along a side of the
+surface's domain. A builder never needs one: the ends of the path may miss their
+neighbours by less than the tolerance, so a path at constant `u` or `v` will do.
+
+**Options**
+
+1. **Leave it** until an import brings such a path. Recommended.
+2. **The proven bound of phase 5** for a surface along a p-curve, as for the
+   sampler above.
+3. **Refuse such a path.** Simple, but it refuses paths that are right.
+
+**Source.** P4-19 (`crates/topology/src/collapsed.rs`).
+
+### A spline side a hair inside the tolerance is refused
+
+**Limit.** Whether a spline side stays within the vertex's tolerance is shown
+from the signs of a Bernstein polynomial's coefficients, on pieces halved at
+most four times. A side still in doubt is `CollapsedSideOffVertex`, though it may
+be inside: a circle about the vertex is accepted up to a radius of
+`1 - 1e-9` of the tolerance, and refused at `1 - 1e-15`. The misfit's `distance`
+is then that of a control point, at least the tolerance. The bound covers its own
+rounding, but not that of the side's control points when the path is inside the
+surface's domain or covers part of the side.
+
+**When it matters.** For a side almost exactly as far from its vertex as the
+tolerance, a spline whose control points swing far beyond the side itself, or
+one with widely spread weights. With the tolerance 2% above the side's true
+reach, review saw 372 of 6000 random whole sides refused with weights from
+1e-6 to 1e6, and 10 of 6000 with weights from 0.1 to 10. The refusal is safe.
+
+**Options**
+
+1. **Leave it.** Recommended: a side that is meant to be collapsed is far inside,
+   and storing a looser tolerance on the vertex settles the rest.
+2. **More halvings.** One constant, `HALVINGS`. Each doubles the work on a side
+   that is refused.
+3. **Exact arithmetic for the coefficients** where the rounding decides.
+
+**Source.** P4-19 (`crates/topology/src/collapsed.rs`).
+
+### The area of a face with a side collapsed at constant `u`
+
+**Limit.** `face_area` and what builds on it integrate along the halfedges of a
+loop and do not read markers. At constant `v` that is right, as a path there adds
+nothing. At constant `u` the path is missing from the sum, and the result can be
+wrong with a small error reported: a flat triangle of area 0.5 with its apex at
+`u = 0` measures 0 with an error of 0, and 0.5 once the body is inverted, because
+it depends on where the loop starts.
+
+**When it matters.** For any body with such a side. No builder makes one today:
+the poles and apexes of cones, spheres and revolutions are at constant `v`. A
+loft or an import can have one.
+
+**Options**
+
+1. **Add each marker's path as one more piece** in `plan`
+   (`crates/topology/src/measure.rs`), in a small PR of its own. Recommended,
+   before a builder makes such a side.
+2. **Return an error** for a loop with a marker at constant `u`.
+
+**Source.** P4-19.
 
 ### The geometric validity check does not cut pieces at surface breaks
 
@@ -2925,17 +3000,17 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 ## Marker paths of other types in the winding check
 
-**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". Bodies can hold markers (P4-18), but no check reads them yet. P4-19 judges a loop with a marker only if the marker's p-curve is a `Line2`. A loop whose collapsed side has an arc or spline p-curve would then be skipped, not judged.
+**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". `validate()` judges a loop with a marker only if the marker's p-curve is a `Line2`, as P4-19 has it. A loop whose collapsed side has an arc or spline p-curve is skipped, not judged. `validate_geometry` holds the ends of a path of any type to its neighbours. S8 stays unticked until the other types are judged.
 
-**When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. Plane, cone and sphere poles as P4-19 builds them are straight.
+**When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. The poles of cones and spheres are straight.
 
 **Options**
-1. **Do P4-19 as written, and add the other types after it.** Recommended: S8's sum already takes a chord area for any piece, so a marker of any type is one more entry in the same sum.
-2. **Widen P4-19 to every p-curve type** when it is done. This changes a protected task's scope, so it needs the owner.
+1. **Add the marker's chord area to the loop's sum.** Recommended: S8's sum already takes a chord area for any piece, so a marker of any type is one more entry in it.
+2. **Leave it** until a builder makes such a path.
 
 **Cost.** Small, in `crates/topology/src/validate.rs`: the marker's p-curve goes through the same chord-area match as an edge's.
 
-**Source.** S8b, PR #266.
+**Source.** S8b, PR #266; P4-19.
 
 ## Test support
 
@@ -3207,9 +3282,9 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **What.** `locate_in_face` places a point on faces on a `NurbsSurface` and with edges on a `NurbsCurve` (PR #340), with the nearest points of PR #338 and #339. Three limits remain.
 1. Where a spline edge's nearest point is ambiguous (two feet more than the tolerance apart, whose distances differ by the tolerance or less), the edge is halved up to six times and the nearer foot of the pieces is used, which settles a point on the axis of symmetry of an arc. A tie that survives is returned as `LocateError::Geometry(AmbiguousNearest)`: the centre of a spline circle, where every point is as near. The centre of an analytic `Circle` is not an error (its start is used). A piece of a rational spline can also give `Geometry(Overflow)` from `NurbsCurve::nearest_point`, as for a point on the axis of a spline cylinder, whose edges are spline circles.
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
-3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. A loop that follows a collapsed side (a pole) is not judged, because its marker is not read yet (the entry below).
+3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. The marker of a collapsed side is not read, which matters only at constant `u` (the entry below).
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) when P4-19 lands. P5-18 stays unticked until the marker loops are judged.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a side collapsed at constant `u`. P5-18 stays unticked until the marker loops are judged.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -3280,11 +3355,11 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
 
-## A loop that follows a collapsed side is not judged
+## A loop with a side collapsed at constant `u` can be judged wrong
 
-**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. Without it such a loop does not close in `(u, v)`, so the crossing count would be wrong for it. Today those bodies cannot be built, so nothing reaches it.
+**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. The ray it counts crossings along runs in `u`, so a path at constant `v` crosses nothing and those loops are judged right without it. A side collapsed at constant `u` can be crossed, and the count is then wrong. No builder makes such a body today; one can be built by hand.
 
-**When it matters.** When P4-19 lands.
+**When it matters.** When a builder or an import makes a side collapsed at constant `u`.
 
 **Options**
 1. **Add the marker's path as one more piece of its loop in `segments_of`.** Recommended; it is the rule S8 states.

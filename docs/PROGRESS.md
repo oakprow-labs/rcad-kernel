@@ -111,7 +111,8 @@ The largest gaps, by area. Smaller limits, each with its options, are in
 - **Construction.** Surfaces from curves work, but no extruded, revolved,
   lofted or swept body is built (P4-22 to P4-33). The collapsed-side marker
   at a cone's apex or a sphere's pole is stored, refused by operators at a
-  marked corner and moved by `invert`, but the checks do not read it and
+  marked corner and moved by `invert`. The winding check follows it and the
+  geometric check holds its path to its neighbours and to the vertex, but
   records do not save it (P4-19).
 - **Validation.** Nothing checks that a solid's faces point outward, so a box
   with every face reversed passes `validate()` (S9). Self-crossing loops are

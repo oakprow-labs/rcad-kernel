@@ -222,8 +222,11 @@ impl Body {
     /// take the marker off first with
     /// [`remove_collapsed_side`](Self::remove_collapsed_side).
     /// [`invert`](Self::invert) keeps it at its corner.
-    /// [`validate`](Self::validate) does not read markers yet, and
-    /// [`record`](Self::record) refuses a body that has one.
+    /// [`validate`](Self::validate) follows its path when it judges which way
+    /// the loop winds, and [`validate_geometry`](Self::validate_geometry)
+    /// checks that the path meets the p-curves on either side of it and that the
+    /// surface stays at the vertex along it.
+    /// [`record`](Self::record) refuses a body that has a marker.
     ///
     /// Fails, changing nothing, with [`TopologyError::StaleHandle`] if
     /// `halfedge` is not in this body, or with

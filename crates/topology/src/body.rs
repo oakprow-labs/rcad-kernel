@@ -217,10 +217,12 @@ impl Body {
     /// Marks the corner just before `halfedge` starts as a collapsed side of
     /// its face, replacing any marker there. No geometry is checked.
     ///
-    /// The Euler operators and [`invert`](Self::invert) do not look after
-    /// markers yet: one that changes a marked corner may drop the marker or
-    /// leave it in the wrong place, so remove it first.
-    /// [`validate`](Self::validate) does not read markers, and
+    /// An Euler operator that would attach at, remove or move to another
+    /// surface a marked corner fails with [`TopologyError::CornerHasMarker`]:
+    /// take the marker off first with
+    /// [`remove_collapsed_side`](Self::remove_collapsed_side).
+    /// [`invert`](Self::invert) keeps it at its corner.
+    /// [`validate`](Self::validate) does not read markers yet, and
     /// [`record`](Self::record) refuses a body that has one.
     ///
     /// Fails, changing nothing, with [`TopologyError::StaleHandle`] if

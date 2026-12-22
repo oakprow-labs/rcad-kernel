@@ -1,5 +1,6 @@
 //! The layered builder: capped solids of one layer, on prisms whose faces are
-//! all planes.
+//! all planes. Its helpers describe any number of layers, for
+//! `layered_stack.rs`, and sheets, for `layered_sheet.rs`.
 
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use kernel::{
@@ -11,37 +12,66 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use topology::{BodyKind, EdgeGeometry, IdSource, MeasureOptions, TopologyError};
 
-/// A corner outline on z = 0, anticlockwise seen from above, and the vector it
-/// is carried along.
-struct Prism {
-    outline: Vec<[f64; 2]>,
-    along: Vector3,
+/// A corner outline on z = 0, anticlockwise seen from above, and the rings
+/// made from it.
+pub struct Prism {
+    pub outline: Vec<[f64; 2]>,
+    /// How much each ring scales the outline, and then how far it moves it.
+    pub rings: Vec<(f64, Vector3)>,
     /// The face, by role and segment, whose surface has its normal pointing
     /// into the solid. A cap's segment is 0.
-    inward: Option<(LayeredRole, usize)>,
+    pub inward: Option<(LayeredRole, usize)>,
+    /// Draws the p-curves of every layer on the planes of layer 0.
+    pub flush: bool,
 }
 
-/// The four parts of the builder's input, so that a test can spoil one.
-struct Parts {
-    start: (Vec<Point3>, Vec<EdgeGeometry>),
-    end: (Vec<Point3>, Vec<EdgeGeometry>),
-    uprights: Vec<EdgeGeometry>,
-    sides: Vec<LayeredSurface>,
-    caps: [LayeredSurface; 2],
+type Ring = (Vec<Point3>, Vec<EdgeGeometry>);
+
+/// The parts of the builder's input, so that a test can spoil one.
+pub struct Parts {
+    pub start: Ring,
+    pub end: Ring,
+    pub uprights: Vec<EdgeGeometry>,
+    pub sides: Vec<LayeredSurface>,
+    pub caps: [LayeredSurface; 2],
+    /// The layers past `end`.
+    pub more: Vec<Layer>,
+}
+
+pub struct Layer {
+    pub uprights: Vec<EdgeGeometry>,
+    pub sides: Vec<LayeredSurface>,
+    pub end: Ring,
 }
 
 impl Parts {
-    fn build(self, ids: IdSource) -> Result<LayeredBody, LayeredError> {
+    pub fn build(self, ids: IdSource) -> Result<LayeredBody, LayeredError> {
+        self.build_as(BodyKind::Solid, ids)
+    }
+
+    /// Without the caps.
+    pub fn build_sheet(self, ids: IdSource) -> Result<LayeredBody, LayeredError> {
+        self.build_as(BodyKind::Sheet, ids)
+    }
+
+    fn build_as(self, kind: BodyKind, ids: IdSource) -> Result<LayeredBody, LayeredError> {
         let [start_cap, end_cap] = self.caps;
         let start = LayeredRing::new(self.start.0, self.start.1);
         let sides = LayeredSides::new(self.uprights, self.sides);
         let end = LayeredRing::new(self.end.0, self.end.1);
-        let geometry = LayeredGeometry::solid(start, start_cap, sides, end, end_cap);
+        let mut geometry = match kind {
+            BodyKind::Sheet => LayeredGeometry::sheet(start, sides, end),
+            _ => LayeredGeometry::solid(start, start_cap, sides, end, end_cap),
+        };
+        for layer in self.more {
+            let sides = LayeredSides::new(layer.uprights, layer.sides);
+            geometry = geometry.with_layer(sides, LayeredRing::new(layer.end.0, layer.end.1));
+        }
         build_layered(geometry, ids)
     }
 }
 
-fn regular(corners: usize) -> Vec<[f64; 2]> {
+pub fn regular(corners: usize) -> Vec<[f64; 2]> {
     (0..corners)
         .map(|i| {
             let angle = std::f64::consts::TAU * i as f64 / corners as f64;
@@ -62,25 +92,40 @@ fn l_shape() -> Vec<[f64; 2]> {
     ]
 }
 
+/// The outline carried along a vector, in one layer.
 fn prism(outline: Vec<[f64; 2]>, along: [f64; 3]) -> Prism {
+    stack(outline, &[(1.0, [0.0; 3]), (1.0, along)])
+}
+
+pub fn stack(outline: Vec<[f64; 2]>, rings: &[(f64, [f64; 3])]) -> Prism {
+    let rings = rings
+        .iter()
+        .map(|&(scale, [x, y, z])| (scale, Vector3::new(x, y, z)));
     Prism {
         outline,
-        along: Vector3::new(along[0], along[1], along[2]),
+        rings: rings.collect(),
         inward: None,
+        flush: false,
     }
 }
 
 impl Prism {
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.outline.len()
     }
 
-    /// Corner `i` of ring 0 or 1.
-    fn corner(&self, i: usize, ring: usize) -> Point3 {
-        let [x, y] = self.outline[i % self.count()];
-        Point3::new(x, y, 0.0) + self.along * ring as f64
+    pub fn layers(&self) -> usize {
+        self.rings.len() - 1
     }
 
+    fn corner(&self, i: usize, ring: usize) -> Point3 {
+        let [x, y] = self.outline[i % self.count()];
+        let (scale, shift) = self.rings[ring];
+        Point3::new(scale * x, scale * y, 0.0) + shift
+    }
+
+    /// The outline's area times the integral of the square of the scale, which
+    /// is linear in z, over each layer.
     fn volume(&self) -> f64 {
         let n = self.count();
         let twice: f64 = (0..n)
@@ -89,7 +134,11 @@ impl Prism {
                 ax * by - bx * ay
             })
             .sum();
-        twice / 2.0 * self.along.z
+        let layer = |pair: &[(f64, Vector3)]| {
+            let ((a, from), (b, to)) = (pair[0], pair[1]);
+            (to.z - from.z) * (a * a + a * b + b * b) / 3.0
+        };
+        twice / 2.0 * self.rings.windows(2).map(layer).sum::<f64>()
     }
 
     /// The plane of a face, as a frame with z out of the solid or into it.
@@ -98,11 +147,14 @@ impl Prism {
         let step = |i: usize| self.corner(i + 1, 0) - self.corner(i, 0);
         let (origin, out, x) = match role {
             LayeredRole::StartCap => (self.corner(0, 0), up * -1.0, step(0)),
-            LayeredRole::EndCap => (self.corner(0, 1), up, step(0)),
-            _ => {
-                let step = step(segment);
-                (self.corner(segment, 0), step.cross(self.along), step)
+            LayeredRole::EndCap => (self.corner(0, self.layers()), up, step(0)),
+            LayeredRole::Side { layer } => {
+                let ring = if self.flush { 0 } else { layer };
+                let foot = self.corner(segment, ring);
+                let rise = self.corner(segment, ring + 1) - foot;
+                (foot, step(segment).cross(rise), step(segment))
             }
+            _ => unreachable!("{role:?} is not a face"),
         };
         let same_sense = self.inward != Some((role, segment));
         let z = if same_sense { out } else { out * -1.0 };
@@ -146,32 +198,48 @@ impl Prism {
         }
     }
 
-    fn parts(&self) -> Parts {
-        const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
+    fn ring(&self, ring: usize) -> Ring {
         let n = self.count();
-        let ring = |ring: usize| {
-            let points = (0..n).map(|i| self.corner(i, ring)).collect();
-            let edges = (0..n).map(|i| {
-                let (left, right) = if ring == 0 {
-                    ((SIDE, i), (LayeredRole::StartCap, 0))
-                } else {
-                    ((LayeredRole::EndCap, 0), (SIDE, i))
-                };
-                self.edge(self.corner(i, ring), self.corner(i + 1, ring), left, right)
-            });
-            (points, edges.collect())
+        let points = (0..n).map(|i| self.corner(i, ring)).collect();
+        let edges = (0..n).map(|i| {
+            let left = if ring == self.layers() {
+                (LayeredRole::EndCap, 0)
+            } else {
+                (LayeredRole::Side { layer: ring }, i)
+            };
+            let right = if ring == 0 {
+                (LayeredRole::StartCap, 0)
+            } else {
+                (LayeredRole::Side { layer: ring - 1 }, i)
+            };
+            self.edge(self.corner(i, ring), self.corner(i + 1, ring), left, right)
+        });
+        (points, edges.collect())
+    }
+
+    fn layer(&self, layer: usize) -> Layer {
+        let n = self.count();
+        let side = LayeredRole::Side { layer };
+        let upright = |i| {
+            let (from, to) = (self.corner(i, layer), self.corner(i, layer + 1));
+            self.edge(from, to, (side, (i + n - 1) % n), (side, i))
         };
+        Layer {
+            uprights: (0..n).map(upright).collect(),
+            sides: (0..n).map(|i| self.surface(side, i)).collect(),
+            end: self.ring(layer + 1),
+        }
+    }
+
+    pub fn parts(&self) -> Parts {
+        let first = self.layer(0);
         Parts {
-            start: ring(0),
-            end: ring(1),
-            uprights: (0..n)
-                .map(|i| {
-                    let before = (SIDE, (i + n - 1) % n);
-                    self.edge(self.corner(i, 0), self.corner(i, 1), before, (SIDE, i))
-                })
-                .collect(),
-            sides: (0..n).map(|i| self.surface(SIDE, i)).collect(),
+            start: self.ring(0),
+            end: first.end,
+            uprights: first.uprights,
+            sides: first.sides,
             caps: [LayeredRole::StartCap, LayeredRole::EndCap].map(|role| self.surface(role, 0)),
+            more: (1..self.layers()).map(|layer| self.layer(layer)).collect(),
         }
     }
 }
@@ -179,7 +247,7 @@ impl Prism {
 /// Counts by formula, `validate()`, the geometric check, the volume and the
 /// report's checker.
 fn check(prism: &Prism, built: &LayeredBody) {
-    let n = prism.count();
+    let (n, m) = (prism.count(), prism.layers());
     let body = built.body();
     let counts = (
         body.vertices().len(),
@@ -188,22 +256,27 @@ fn check(prism: &Prism, built: &LayeredBody) {
         body.loops().len(),
         body.shells().len(),
     );
-    assert_eq!(counts, (2 * n, 3 * n, n + 2, n + 2, 1));
+    let faces = n * m + 2;
+    assert_eq!(counts, (n * (m + 1), n * (2 * m + 1), faces, faces, 1));
     assert_eq!(body.kind(), BodyKind::Solid);
     body.validate(Tolerance::default()).unwrap();
     body.validate_geometry(Tolerance::default()).unwrap();
-    let volume = body.volume(&MeasureOptions::default()).unwrap().value();
-    let expected = prism.volume();
+    let (volume, expected) = (volume(built), prism.volume());
     assert!(
-        (volume - expected).abs() <= 1e-9 * expected,
+        (volume - expected).abs() <= 1e-9 * expected.abs(),
         "{volume} {expected}"
     );
     let inventory = Inventory::of(body);
     built.report().check(&[], &inventory, n).unwrap();
 }
 
+pub fn volume(built: &LayeredBody) -> f64 {
+    let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+    volume.value()
+}
+
 /// The ID of the one entity made for `role` and entry `index` of the request.
-fn made(built: &LayeredBody, kind: Kind, role: LayeredRole, index: Option<usize>) -> EntityRef {
+pub fn made(built: &LayeredBody, kind: Kind, role: LayeredRole, index: Option<usize>) -> EntityRef {
     let expected = Entry::Made {
         role,
         from: BTreeSet::new(),
@@ -221,14 +294,14 @@ fn made(built: &LayeredBody, kind: Kind, role: LayeredRole, index: Option<usize>
 
 /// Each entry of the report against where its entity is in the body: every
 /// vertex by position, and every edge and face by the vertices round it.
-fn check_report(prism: &Prism, built: &LayeredBody) {
-    let n = prism.count();
+pub fn check_report(prism: &Prism, built: &LayeredBody) {
+    let (n, m) = (prism.count(), prism.layers());
     let body = built.body();
     let vertex = |ring: usize, i: usize| {
         let role = LayeredRole::RingVertex { ring };
         made(built, Kind::Vertex, role, Some(i % n)).id
     };
-    for ring in 0..2 {
+    for ring in 0..=m {
         for i in 0..n {
             let handle = body.vertices().handle(vertex(ring, i)).unwrap();
             let position = body.vertices().get(handle).unwrap().position();
@@ -249,34 +322,40 @@ fn check_report(prism: &Prism, built: &LayeredBody) {
         body.halfedges()
             .iter()
             .filter(|(_, h)| {
-                let bound = body.loops().get(h.parent_loop().unwrap()).unwrap();
-                bound.face() == face
+                let bound = h
+                    .parent_loop()
+                    .map(|bound| body.loops().get(bound).unwrap());
+                bound.is_some_and(|bound| bound.face() == face)
             })
             .map(|(_, h)| body.vertices().id(h.origin()).unwrap())
             .collect::<BTreeSet<_>>()
     };
-    let layer = 0;
     for i in 0..n {
-        for ring in 0..2 {
+        for ring in 0..=m {
             let role = LayeredRole::RingEdge { ring };
             assert_eq!(ends(role, i), [vertex(ring, i), vertex(ring, i + 1)]);
         }
-        let role = LayeredRole::Upright { layer };
-        assert_eq!(ends(role, i), [vertex(0, i), vertex(1, i)]);
-        let corners = [
-            vertex(0, i),
-            vertex(0, i + 1),
-            vertex(1, i),
-            vertex(1, i + 1),
-        ];
-        assert_eq!(round(LayeredRole::Side { layer }, Some(i)), corners.into());
+        for layer in 0..m {
+            let role = LayeredRole::Upright { layer };
+            assert_eq!(ends(role, i), [vertex(layer, i), vertex(layer + 1, i)]);
+            let corners = [
+                vertex(layer, i),
+                vertex(layer, i + 1),
+                vertex(layer + 1, i),
+                vertex(layer + 1, i + 1),
+            ];
+            assert_eq!(round(LayeredRole::Side { layer }, Some(i)), corners.into());
+        }
     }
-    for (role, ring) in [(LayeredRole::StartCap, 0), (LayeredRole::EndCap, 1)] {
+    if body.kind() == BodyKind::Sheet {
+        return;
+    }
+    for (role, ring) in [(LayeredRole::StartCap, 0), (LayeredRole::EndCap, m)] {
         assert_eq!(round(role, None), (0..n).map(|i| vertex(ring, i)).collect());
     }
 }
 
-fn build_and_check(prism: &Prism) -> LayeredBody {
+pub fn build_and_check(prism: &Prism) -> LayeredBody {
     let built = prism.parts().build(IdSource::new()).unwrap();
     check(prism, &built);
     check_report(prism, &built);

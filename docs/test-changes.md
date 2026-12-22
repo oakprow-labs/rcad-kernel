@@ -822,6 +822,14 @@ In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_
 
 `a_circle_with_a_cylinder_is_not_solved_yet` in `crates/intersect/tests/curve_surface_types.rs` (from #322) asserted `UnsupportedCurve` for a pair this PR now solves, so it is removed, with the `Circle` and `Cylinder` imports only it used. It was a placeholder for the missing case, not a check of behaviour that stays. `a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported` still covers `UnsupportedCurve`, and the new `crates/intersect/tests/curve_conic_cylinder.rs` covers the solved pair. No other test changed.
 
+## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
+
+The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.
+
+## The layered builder's test helpers build sheets too (P4-21, part 3) — 2026-12-22
+
+In `crates/kernel/tests/layered.rs`, `Parts` gains `build_sheet`, which leaves out the caps. `check_report` passes over free halfedges when it looks for the vertices round a face, and looks for the caps on a solid only. It and some helpers there and in `crates/kernel/tests/layered_stack.rs` become `pub` for the new `crates/kernel/tests/layered_sheet.rs`. `check` still asserts that the solids it is given are solids, so nothing is checked less. No `#[test]` function changed, and no expected value.
+
 ## A marked body is saved with its marker (P4-19) — 2026-12-22
 
 `a_marked_body_is_not_saved_without_its_marker` in `crates/topology/tests/collapsed_side.rs` expected `record()` to refuse a body with a collapsed-side marker, with `NoGeometryRecord`, because the record had no place for one (P4-18, PR #351). P4-19 adds the place, so the expectation is reversed and the test is now `a_marked_body_is_saved_with_its_marker`: the record is the unmarked body's with the marker on that halfedge and nothing else changed. The check that taking the marker off gives the unmarked record back stays. That a marker is never dropped silently is still tested: a marker whose p-curve has no record is `NoGeometryRecord` in `a_path_without_a_record_cannot_be_saved` in `collapsed_side_records.rs`.

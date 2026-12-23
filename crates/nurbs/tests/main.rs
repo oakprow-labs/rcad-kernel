@@ -22,6 +22,8 @@ mod curvature_boundary;
 mod curve;
 mod curve2;
 mod curve_part;
+mod derivative_bounds;
+mod derivative_bounds_boundaries;
 mod derivatives;
 mod elevate_degree;
 mod first_knot;

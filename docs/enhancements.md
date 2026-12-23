@@ -3518,3 +3518,16 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
 
 **Source.** PR #367.
+
+## Nothing checks the numbers and names in `docs/adr/`
+
+**Limit.** Two decision files can share a number, because their names can differ, and a name that does not fit the pattern is not noticed.
+
+**When it matters.** When two branches use the same number by mistake. A mention of `PR-<number>.md` then leads to two files.
+
+**Options**
+
+1. **A small test that reads the folder.** Recommended: it fails on a repeated number or a name that does not fit.
+2. **Leave it.** The number is the pull request's own, so a clash needs a typing error.
+
+**Source.** PR #372.

@@ -1034,6 +1034,42 @@ assert!(elevation.bound < 1e-12);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+### Bounding the derivatives
+
+`derivative_bounds()`, on a curve or a p-curve, gives five numbers: entry 0 is
+at least the curve's distance from the origin, and entry `k` at least the length
+of its `k`-th derivative, for `k` from 1 to 4. They hold over the whole domain,
+on both sides of a break, and come from the control points, so nothing is
+sampled. With them, a few samples can prove something about every point between
+them.
+
+With equal weights the bounds are usually close to the largest derivatives. With
+uneven weights they are looser, and more so at each order: on a quarter circle
+the second is 3.3 times the largest second derivative, and the fourth 9.5 times.
+They hold to rounding. Weights so far apart that a bound is above `f64::MAX`
+give `NurbsError::Overflow`.
+
+```rust
+use geometry::Point2;
+use nurbs::{KnotVector, NurbsCurve2};
+
+let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+let pcurve = NurbsCurve2::new(
+    knots,
+    vec![Point2::new(0.0, 0.0), Point2::new(1.0, 2.0), Point2::new(2.0, 0.0)],
+    vec![1.0; 3],
+)?;
+let [_, first, second, third, _] = pcurve.derivative_bounds()?;
+assert!((first - 20.0_f64.sqrt()).abs() < 1e-12);
+assert_eq!((second, third), (8.0, 0.0));
+
+// Over a step h, a curve is within h^2/8 times its second derivative of the
+// chord. The chord from t = 0 to t = 1 is on v = 0, and the curve reaches v = 1.
+let step = 1.0;
+assert_eq!(step * step / 8.0 * second, pcurve.point_at(0.5)?.v);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ### Creases
 
 `find_creases(&curve, crease_angle, tolerance)` lists the breaks of a curve,

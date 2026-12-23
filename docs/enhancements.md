@@ -1536,6 +1536,40 @@ searches, which phase 3 does not yet do.
 
 **Source.** PR #88 (task 25).
 
+### Derivative bounds are loose with uneven weights
+
+**Limit.** `derivative_bounds` gives one bound for the whole curve, dividing by
+its smallest weight once for each order. With equal weights that is close to the
+largest derivative. With uneven weights it is not, and it gets worse with the
+order. Measured against the largest sampled derivative of orders 1, 2, 3 and 4:
+
+| Curve | Whole curve | Span by span | Quarters of a span |
+| --- | --- | --- | --- |
+| a circle, in four arcs | 2.0, 3.5, 5.9, 10 | 1.8, 3.3, 5.5, 9.5 | 1.1, 1.9, 2.6, 3.8 |
+| 200 random cubics of 5 spans, weights 0.5 to 2, mean | 3.4, 7.3, 16, 34 | 1.7, 3.0, 5.4, 9.8 | 1.1, 1.6, 2.2, 3.3 |
+| the same, weights 0.2 to 5, mean | 9.9, 43, 177, 748 | 2.8, 7.5, 19, 48 | 1.2, 1.7, 2.4, 3.5 |
+
+A curve with one tight turn has the same trouble with equal weights: every span
+pays for the tightest.
+
+**When it matters.** When a caller chooses a step from a bound, as the p-curve
+fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
+fits have equal weights.
+
+**Options**
+
+1. **Bounds over a range**, from the control points that act on it. Recommended:
+   the caller asks for the interval it is working on. Until then a caller can
+   `restrict` the curve to the range and bound that, which is how the last two
+   columns were measured.
+2. **Split inside a span** as well, until halving a piece no longer improves the
+   bound. Tighter, and slower.
+
+**Cost.** Option 1 is a range of control points in `crates/nurbs/src/bounds.rs`
+and a second method.
+
+**Source.** Task S7, slice 1.
+
 ### Breaks at removable knots
 
 **Limit.** Every distinct interior knot is listed as a break, even where the

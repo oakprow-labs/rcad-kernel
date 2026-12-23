@@ -3277,7 +3277,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
 3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. The marker of a collapsed side is not read, which matters only at constant `u` (the entry below).
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis, or a face with a spline arc not much longer than 64 times the tolerance; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a side collapsed at constant `u`. P5-18 stays unticked until the marker loops are judged.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a side collapsed at constant `u`. P5-18 stays unticked until the marker loops are judged.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.

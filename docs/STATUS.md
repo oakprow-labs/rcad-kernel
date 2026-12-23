@@ -184,11 +184,11 @@ stands is in [usage.md](usage.md).
 
 ## Latest numbers
 
-- 4865 tests pass with `cargo test --all-features --workspace`: CI's
-  cargo-nextest run (4783 tests) plus the doctests (82), from the
-  `test (ubuntu-latest)` job of CI run 51042113180 (the merge queue's run on
-  13f4f93, the frozen commit of release 7). To be measured again on the release
-  docs PR's own commit.
+- 4879 tests pass with `cargo test --all-features --workspace`: CI's
+  cargo-nextest run (4797 tests) plus the doctests (82), from the
+  `test (ubuntu-latest)` job of CI run 51246161656 on 4b5305e, the release docs
+  PR (#364) with #365 and #366 merged in. The commit that records this count
+  changes only docs.
 - Freeze checks for release 7: see the pull request into main.
 - Freeze stress test for release 6: no freeze stress test was run.
 - Freeze stress test for release 5: not run. GP approved opening the PR into `main` right after the removal in #328 (2026-12-19).

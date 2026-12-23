@@ -1,4 +1,5 @@
-//! Bounds on the derivatives of a spline curve, from its control points alone.
+//! Bounds on the derivatives of a spline curve or surface, from its control
+//! points alone.
 //!
 //! The curve is `C = c + A / W`, for any fixed point `c`, with
 //! `A = sum N_i w_i (P_i - c)` and `W = sum N_i w_i` polynomial on each span.
@@ -17,10 +18,15 @@
 //! The choice of `c` changes only how tight the bounds are. The middle of the
 //! box of the control points keeps `b_0` small, and makes the bounds the same
 //! wherever the curve is.
+//!
+//! A surface is the same in two parameters. Its net is differenced in `u` and
+//! then in `v`, Leibniz's rule is used in each parameter (ch. 4.5), and
+//! `b_kl = (a_kl + sum binom(k, i) binom(l, j) omega_ij b_(k-i)(l-j)) / w_min`
+//! over `0 <= i <= k` and `0 <= j <= l` but not `i = j = 0`.
 
 use crate::shared::{Coords, Core};
 use crate::surface::BINOMIAL;
-use crate::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
+use crate::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError, NurbsSurface};
 
 /// One more than the highest order bounded: how many there are, with 0.
 const ORDERS: usize = 5;
@@ -98,6 +104,93 @@ impl<P: Coords<N>, const N: usize> Core<P, N> {
         b[0] = position;
         Ok(b)
     }
+}
+
+/// `[i][j]` is for the partial taken `i` times in `u` and `j` times in `v`.
+type Partials = [[f64; ORDERS]; ORDERS];
+
+impl NurbsSurface {
+    /// Bounds on the surface and its partial derivatives over the whole domain.
+    /// Entry `[0][0]` is at least `|S(u, v)|`, the distance from the origin, and
+    /// entry `[i][j]` at least the length of the partial taken `i` times in `u`
+    /// and `j` times in `v`, for `i` and `j` from 0 to 4 each. At a break they
+    /// hold on every side.
+    ///
+    /// They come from the control net and weights, and no point is evaluated.
+    /// With equal weights, entry `[i][j]` is the length of the longest control
+    /// point of that partial, and exactly 0 for `i` above the `u` degree or `j`
+    /// above the `v` degree. With uneven weights the bounds are looser, and more
+    /// so with each order in either parameter. Moving the surface changes entry
+    /// `[0][0]` only.
+    ///
+    /// They hold to rounding, which can make entry `[i][j]` too small by about ten
+    /// times `f64::EPSILON` times the larger of the entry and
+    /// `r * (2 * p / (g * w))^i * (2 * q / (h * w))^j`, for a surface of size `r`
+    /// and degrees `p` and `q`, with shortest spans of `g` in `u` and `h` in `v`,
+    /// and a smallest weight of `w` times the largest. A caller that needs a
+    /// strict bound adds an allowance for it.
+    ///
+    /// Fails with [`NurbsError::Overflow`] if a bound, or a step towards one, is
+    /// too large for an `f64`. Weights far apart do that, since entry `[i][j]`
+    /// grows as the `(i + j)`-th power of their ratio.
+    pub fn partial_bounds(&self) -> Result<[[f64; 5]; 5], NurbsError> {
+        let net = Homogeneous::new(self.control_points(), self.weights())?;
+        let mut b = [[0.0; ORDERS]; ORDERS];
+        if net.radius == 0.0 {
+            // The surface is one point, even where a weight is rounded to 0.
+            b[0][0] = net.position;
+            return Ok(b);
+        }
+
+        let a = self.longest_partials(&net.a)?;
+        let omega = self.longest_partials(&net.w)?;
+        b[0][0] = net.radius;
+        for (k, l) in (1..ORDERS * ORDERS).map(|n| (n / ORDERS, n % ORDERS)) {
+            let mut sum = a[k][l];
+            for i in 0..=k {
+                for j in 0..=l {
+                    if i + j > 0 {
+                        sum += BINOMIAL[k][i] * BINOMIAL[l][j] * omega[i][j] * b[k - i][l - j];
+                    }
+                }
+            }
+            b[k][l] = sum / net.smallest;
+            if !b[k][l].is_finite() {
+                return Err(NurbsError::Overflow);
+            }
+        }
+        b[0][0] = net.position;
+        Ok(b)
+    }
+
+    /// The length of the longest control point of each partial of the polynomial
+    /// surface with this surface's knots and the control points `net`.
+    fn longest_partials<const M: usize>(&self, net: &[[f64; M]]) -> Result<Partials, NurbsError> {
+        let nv = self.v_knots().control_point_count();
+        let mut longest_of = [[0.0; ORDERS]; ORDERS];
+        let mut in_u = net.to_vec();
+        for (k, row) in longest_of.iter_mut().enumerate() {
+            if k > 0 {
+                differentiate(self.u_knots(), &mut in_u, nv, k);
+            }
+            let lines = in_u.len() / nv;
+            let mut in_v = transposed(&in_u, nv);
+            for (l, entry) in row.iter_mut().enumerate() {
+                if l > 0 {
+                    differentiate(self.v_knots(), &mut in_v, lines, l);
+                }
+                *entry = longest(&in_v)?;
+            }
+        }
+        Ok(longest_of)
+    }
+}
+
+/// A net stored in rows of `width`, with its rows and columns exchanged.
+fn transposed<T: Copy>(net: &[T], width: usize) -> Vec<T> {
+    (0..width)
+        .flat_map(|j| net.iter().skip(j).step_by(width).copied())
+        .collect()
 }
 
 /// The middle of the box of `points`, to rounding.

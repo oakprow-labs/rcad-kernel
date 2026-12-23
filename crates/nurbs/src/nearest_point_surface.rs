@@ -42,6 +42,9 @@ struct Foot {
     v: f64,
     point: Point3,
     distance: f64,
+    /// Whether it is a minimum across the knot lines it is on without allowing
+    /// for the rounding of the coordinates.
+    sure: bool,
 }
 
 /// A knot-span cell, `(start, end)` in each parameter.
@@ -117,6 +120,12 @@ impl NurbsSurface {
     /// zero slope counts). The nearest wins, and equal distances go to the
     /// smaller parameters.
     ///
+    /// A foot on a knot line or a seam may be a minimum only up to the rounding
+    /// of the coordinates, as for a point on the surface. It counts, for the
+    /// answer and for a tie, only if it is nearer by more than the linear
+    /// tolerance than every foot that is a minimum without that allowance, or
+    /// if there is no such foot.
+    ///
     /// Fails with
     /// - [`GeometryError::NonFinitePoint`] if `p` is not finite;
     /// - [`GeometryError::AmbiguousNearest`] if two feet more than the linear
@@ -158,6 +167,8 @@ impl NurbsSurface {
                 }
             }
         }
+        let linear = tolerance.linear();
+        let feet = trusted(feet, linear);
         let best = feet
             .iter()
             .min_by(|a, b| {
@@ -167,7 +178,6 @@ impl NurbsSurface {
                     .then(a.v.total_cmp(&b.v))
             })
             .ok_or(GeometryError::Overflow)?;
-        let linear = tolerance.linear();
         let tied = feet.iter().any(|f| {
             (f.point - best.point).length() > linear && f.distance - best.distance <= linear
         });
@@ -320,7 +330,8 @@ impl NurbsSurface {
 
     /// The foot at `(u, v)` if it is a minimum across the edges of the cell
     /// that it lies on, with a closed direction's end moved to its start.
-    /// `rounding` is the length by which `S - p` may be off.
+    /// `rounding` is the length by which `S - p` may be off; a foot that is a
+    /// minimum only with that allowance is not sure.
     fn accept(
         &self,
         cell: &Cell,
@@ -333,19 +344,24 @@ impl NurbsSurface {
         let own = (inside(cell.u, u), inside(cell.v, v));
         let across_u = Across::new(cell.u, ud, closed.0);
         let across_v = Across::new(cell.v, vd, closed.1);
+        let mut sure = true;
         if let Some((at, side, after)) = across_u.edge(u) {
             let s = self.slope((at, v), (side, own.1), p)?;
-            let bound = s.speed_u * (KNOT_SLACK * s.distance + rounding);
-            if (after && s.gu < -bound) || (!after && s.gu > bound) {
+            let fall = if after { -s.gu } else { s.gu };
+            let slack = KNOT_SLACK * (s.speed_u * s.distance);
+            if fall > slack + s.speed_u * rounding {
                 return Ok(None);
             }
+            sure &= fall <= slack;
         }
         if let Some((at, side, after)) = across_v.edge(v) {
             let s = self.slope((u, at), (own.0, side), p)?;
-            let bound = s.speed_v * (KNOT_SLACK * s.distance + rounding);
-            if (after && s.gv < -bound) || (!after && s.gv > bound) {
+            let fall = if after { -s.gv } else { s.gv };
+            let slack = KNOT_SLACK * (s.speed_v * s.distance);
+            if fall > slack + s.speed_v * rounding {
                 return Ok(None);
             }
+            sure &= fall <= slack;
         }
         let u = if closed.0 && u == ud.end() {
             ud.start()
@@ -364,8 +380,19 @@ impl NurbsSurface {
             v,
             point,
             distance,
+            sure,
         }))
     }
+}
+
+/// The feet to choose from: the sure ones, unless others are nearer than all of
+/// them by more than the linear tolerance. Then it is those others.
+fn trusted(feet: Vec<Foot>, linear: f64) -> Vec<Foot> {
+    let (sure, doubtful): (Vec<_>, Vec<_>) = feet.into_iter().partition(|f| f.sure);
+    let nearest = sure.iter().fold(f64::INFINITY, |d, f| d.min(f.distance));
+    let nearer = |f: &Foot| nearest - f.distance > linear;
+    let nearer: Vec<_> = doubtful.into_iter().filter(nearer).collect();
+    if nearer.is_empty() { sure } else { nearer }
 }
 
 /// Where to look across the edges of a cell in one parameter.

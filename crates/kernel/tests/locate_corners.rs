@@ -419,7 +419,7 @@ fn a_band_between_two_loops_round_a_tube_is_inside() {
     };
     let mut body = Body::new(IdSource::new());
     let bound = body
-        .make_vertex_face_shell(on(1.0, 0.0), Arc::new(torus.clone()))
+        .make_vertex_face_shell(on(1.0, 0.0), Arc::new(torus))
         .unwrap();
     let face = body.loops().get(bound).unwrap().face();
     let lone = Corner::LoneVertex(bound);

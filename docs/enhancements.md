@@ -3348,6 +3348,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
 
+## A loop that winds round a periodic surface is not closed when a point is placed
+
+**What.** `locate_in_face` closes each corner of a loop in `(u, v)`, but not where the loop comes back to its start after a turn, such as a ring round a tube with no seam edge. It tells the two apart by a step longer than half the surface's domain in `u` or `v`. Such a ring is counted by its own crossings. That is right for a band between two rings of constant `u`, except within rounding of the `v` where a ring starts, and wrong for rings of constant `v`, which the ray never crosses.
+
+**When it matters.** Only for a body that `validate_geometry` refuses with `PcurvesApart`, since it wants a seam there.
+
+**Options**
+1. **Leave it.** Recommended: a valid body has a seam, and its loops close.
+2. **Refuse such a loop** with a new `LocateError`, once a caller asks about bodies it has not checked.
+
+**Cost.** Option 2 is one variant and a few lines in `crates/kernel/src/locate.rs`.
+
+**Source.** The fix for finding FP-1 of the release 0.7.0 freeze checks (`crates/kernel/src/locate.rs`, `winds`).
+
 ## A loop with a side collapsed at constant `u` can be judged wrong
 
 **What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. The ray it counts crossings along runs in `u`, so a path at constant `v` crosses nothing and those loops are judged right without it. A side collapsed at constant `u` can be crossed, and the count is then wrong. No builder makes such a body today; one can be built by hand.

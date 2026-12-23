@@ -1,0 +1,436 @@
+//! `pcurve_error_bound` where rounding is most of the error: shapes near the
+//! world's origin that are described from far away, by a frame, a centre or a
+//! parameter of about 1e6. Points and curves then come out small, from terms
+//! that are not, and each evaluation is off by about 1e-10.
+//!
+//! Every shape is evaluated here in double-double arithmetic, about 32 digits,
+//! from the library's stored `f64` data, so the true error is known to about
+//! 1e-20. The bound must cover it, and also the error an `f64` evaluation
+//! finds, which is what a check of the edge against its face measures.
+
+use crate::support::Random;
+use fit::pcurve_error_bound;
+use geometry::{
+    Circle, Curve, Cylinder, Frame, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3,
+};
+use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
+use std::ops::{Add, Mul, Sub};
+
+/// How far away the frames, centres and parameters are.
+const FAR: f64 = 1e6;
+
+/// A bound that covers rounding at `FAR` by adding far more than it needs
+/// would pass too, so each must also be under this.
+const SMALL: f64 = 1e-6;
+
+/// An unevaluated sum of two `f64`s, the second far smaller.
+#[derive(Clone, Copy)]
+struct Wide(f64, f64);
+
+impl Wide {
+    /// `a + b` exactly (Knuth's TwoSum).
+    fn sum(a: f64, b: f64) -> Self {
+        let s = a + b;
+        let shadow = s - a;
+        Self(s, (a - (s - shadow)) + (b - shadow))
+    }
+}
+
+impl From<f64> for Wide {
+    fn from(x: f64) -> Self {
+        Self(x, 0.0)
+    }
+}
+
+impl Add for Wide {
+    type Output = Self;
+    fn add(self, other: Self) -> Self {
+        let (high, low) = (Self::sum(self.0, other.0), Self::sum(self.1, other.1));
+        let middle = Self::sum(high.0, high.1 + low.0);
+        Self::sum(middle.0, middle.1 + low.1)
+    }
+}
+
+impl Mul for Wide {
+    type Output = Self;
+    fn mul(self, other: Self) -> Self {
+        let p = self.0 * other.0;
+        let rest = self.0.mul_add(other.0, -p) + (self.0 * other.1 + self.1 * other.0);
+        Self::sum(p, rest)
+    }
+}
+
+impl Sub for Wide {
+    type Output = Self;
+    fn sub(self, other: Self) -> Self {
+        self + Self(-other.0, -other.1)
+    }
+}
+
+type Exact = [Wide; 3];
+
+/// `origin + sum of factor * direction`.
+fn exact(origin: Point3, terms: &[(Wide, Vector3)]) -> Exact {
+    let along = |start: f64, pick: fn(&Vector3) -> f64| {
+        terms.iter().fold(Wide::from(start), |sum, (factor, d)| {
+            sum + *factor * Wide::from(pick(d))
+        })
+    };
+    [
+        along(origin.x, |d| d.x),
+        along(origin.y, |d| d.y),
+        along(origin.z, |d| d.z),
+    ]
+}
+
+/// A p-curve of degree 1 or 2 over `[a, b]` in Bezier form, `b - a` a power of
+/// two, at `t`.
+fn exact_uv(p: &NurbsCurve2, t: f64) -> (Wide, Wide) {
+    let domain = p.knots().domain();
+    let scale = Wide::from(1.0 / (domain.end() - domain.start()));
+    let y = (Wide::from(t) - Wide::from(domain.start())) * scale;
+    let x = Wide::from(1.0) - y;
+    let along = |pick: fn(&Point2) -> f64| {
+        let c: Vec<Wide> = p.control_points().iter().map(|q| pick(q).into()).collect();
+        match c[..] {
+            [c0, c1] => c0 * x + c1 * y,
+            [c0, c1, c2] => c0 * x * x + (c1 + c1) * x * y + c2 * y * y,
+            _ => panic!("only degrees 1 and 2"),
+        }
+    };
+    (along(|q| q.u), along(|q| q.v))
+}
+
+fn tol() -> Tolerance {
+    Tolerance::default()
+}
+
+fn range(a: f64, b: f64) -> ParameterRange {
+    ParameterRange::new(a, b).unwrap()
+}
+
+fn direction(random: &mut Random) -> Vector3 {
+    let mut next = || random.between(-1.0, 1.0);
+    Vector3::new(next(), next(), next()).normalized().unwrap()
+}
+
+/// A frame at `origin` with random axes.
+fn turned(random: &mut Random, origin: Point3) -> Frame {
+    Frame::new(origin, direction(random), direction(random), tol()).unwrap()
+}
+
+fn near(random: &mut Random) -> Point3 {
+    let mut next = || random.between(-2.0, 2.0);
+    Point3::new(next(), next(), next())
+}
+
+fn bezier(a: f64, b: f64, points: Vec<Point2>) -> NurbsCurve2 {
+    let count = points.len();
+    let knots = [vec![a; count], vec![b; count]].concat();
+    let knots = KnotVector::new(count - 1, knots).unwrap();
+    NurbsCurve2::new(knots, points, vec![1.0; count]).unwrap()
+}
+
+/// `(u, v)` of `point` in `frame`, to rounding.
+fn local(frame: &Frame, point: Point3) -> Point2 {
+    let d = point - frame.origin();
+    Point2::new(d.dot(frame.x_axis()), d.dot(frame.y_axis()))
+}
+
+fn plane(frame: Frame) -> Plane {
+    let wide = range(-10.0 * FAR, 10.0 * FAR);
+    Plane::new(frame, wide, wide, tol()).unwrap()
+}
+
+/// `S(p(t))` on a plane, exactly.
+fn on_plane(plane: &Plane, p: &NurbsCurve2, t: f64) -> Exact {
+    let (u, v) = exact_uv(p, t);
+    let f = plane.frame();
+    exact(f.origin(), &[(u, f.x_axis()), (v, f.y_axis())])
+}
+
+/// Fails unless the bound over few samples covers the error at 200 points,
+/// both exactly and as `f64` evaluations find it. `gap(t)` holds the exact
+/// `S(p(t))` and `C(t)`.
+fn check(
+    name: &str,
+    curve: &dyn Curve,
+    surface: &dyn Surface,
+    p: &NurbsCurve2,
+    gap: Option<&dyn Fn(f64) -> (Exact, Exact)>,
+) {
+    let (a, b) = (curve.domain().start(), curve.domain().end());
+    let bound = pcurve_error_bound(curve, surface, p, &[a + (b - a) * 0.5]).unwrap();
+    assert!(bound < SMALL, "{name}: {bound}");
+    for k in 0..=200 {
+        let t = (a + (b - a) * (f64::from(k) / 200.0)).min(b);
+        let uv = p.point_at(t).unwrap();
+        let found = surface.evaluate(uv.u, uv.v).unwrap() - curve.evaluate(t).unwrap();
+        assert!(
+            found.length() <= bound,
+            "{name}: found {} at {t}, over the bound {bound}",
+            found.length()
+        );
+        if let Some(gap) = gap {
+            let (s, c) = gap(t);
+            let d: [f64; 3] = std::array::from_fn(|k| (s[k] - c[k]).0);
+            let length = Vector3::new(d[0], d[1], d[2]).length();
+            assert!(
+                length <= bound,
+                "{name}: the exact error is {length} at {t}, over the bound {bound}"
+            );
+        }
+    }
+}
+
+/// `C(t)` on a line, exactly.
+fn on_line(line: &Line, t: f64) -> Exact {
+    exact(line.origin(), &[(t.into(), line.direction())])
+}
+
+#[test]
+fn a_plane_whose_frame_is_far_away() {
+    let mut random = Random::new(11);
+    for case in 0..60 {
+        let start = near(&mut random);
+        let away = direction(&mut random) * FAR;
+        let frame = turned(&mut random, start + away);
+        // Through the start of the line, and the line in it, to rounding.
+        let frame = Frame::new(
+            start + frame.x_axis() * FAR + frame.y_axis() * (0.3 * FAR),
+            frame.z_axis(),
+            frame.x_axis(),
+            tol(),
+        )
+        .unwrap();
+        let along = frame.x_axis() * 0.6 + frame.y_axis() * 0.8;
+        let line = Line::new(start, along, range(0.0, 1.0), tol()).unwrap();
+        let ends = [0.0, 1.0].map(|t| local(&frame, line.evaluate(t).unwrap()));
+        let surface = plane(frame);
+        let p = bezier(0.0, 1.0, ends.to_vec());
+        check(
+            &format!("case {case}"),
+            &line,
+            &surface,
+            &p,
+            Some(&|t| (on_plane(&surface, &p, t), on_line(&line, t))),
+        );
+    }
+}
+
+#[test]
+fn a_cylinder_whose_frame_is_far_along_its_axis() {
+    let mut random = Random::new(12);
+    for case in 0..60 {
+        let start = near(&mut random);
+        let axes = turned(&mut random, start);
+        let (axis, r) = (axes.z_axis(), 2.0);
+        // At u = 0, the ruling through `start`.
+        let origin = start + axis * FAR + axes.x_axis() * -r;
+        let frame = Frame::new(origin, axis, axes.x_axis(), tol()).unwrap();
+        let heights = range(-2.0 * FAR, 2.0 * FAR);
+        let cylinder = Cylinder::new(frame, r, range(0.0, 1.0), heights, tol()).unwrap();
+        let line = Line::new(start, axis, range(0.0, 1.0), tol()).unwrap();
+        let ends = [0.0, 1.0].map(|t| {
+            let d = line.evaluate(t).unwrap() - origin;
+            Point2::new(0.0, d.dot(axis))
+        });
+        let p = bezier(0.0, 1.0, ends.to_vec());
+        check(
+            &format!("case {case}"),
+            &line,
+            &cylinder,
+            &p,
+            Some(&|t| {
+                let (_, v) = exact_uv(&p, t);
+                let on = exact(origin, &[(r.into(), frame.x_axis()), (v, frame.z_axis())]);
+                (on, on_line(&line, t))
+            }),
+        );
+    }
+}
+
+#[test]
+fn a_line_whose_origin_is_far_away() {
+    // Its parameter is then about 1e6 where it is near the plane's origin.
+    let mut random = Random::new(13);
+    for case in 0..60 {
+        let start = near(&mut random);
+        let frame = turned(&mut random, start);
+        let along = (frame.x_axis() * 0.6 + frame.y_axis() * 0.8)
+            .normalized()
+            .unwrap();
+        let line = Line::new(start + along * -FAR, along, range(FAR, FAR + 1.0), tol()).unwrap();
+        let ends = [FAR, FAR + 1.0].map(|t| local(&frame, line.evaluate(t).unwrap()));
+        let surface = plane(frame);
+        let p = bezier(FAR, FAR + 1.0, ends.to_vec());
+        check(
+            &format!("case {case}"),
+            &line,
+            &surface,
+            &p,
+            Some(&|t| (on_plane(&surface, &p, t), on_line(&line, t))),
+        );
+    }
+}
+
+#[test]
+fn a_circle_whose_centre_is_far_away() {
+    // About 1 mm of a circle of radius 1e6, on the plane through it. The
+    // parabola `(r (1 - t^2 / 2), r t)` is within `r t^3 / 6`, or 1.5e-13, of it.
+    let mut random = Random::new(14);
+    let end = 2.0_f64.powi(-20);
+    for case in 0..60 {
+        let start = near(&mut random);
+        let frame = turned(&mut random, start);
+        let centre = start + frame.x_axis() * -FAR;
+        let circle_frame = Frame::new(centre, frame.z_axis(), frame.x_axis(), tol()).unwrap();
+        let circle = Circle::new(circle_frame, FAR, range(0.0, end), tol()).unwrap();
+        let surface = plane(frame);
+        let p = bezier(
+            0.0,
+            end,
+            vec![
+                Point2::new(0.0, 0.0),
+                Point2::new(0.0, FAR * end / 2.0),
+                Point2::new(-FAR * end * end / 2.0, FAR * end),
+            ],
+        );
+        let on_circle = |t: f64| {
+            // The series of cos and sin, whose next terms are below 1e-36.
+            let square = Wide::from(t) * Wide::from(t);
+            let cos = Wide::from(1.0) - square * Wide::from(0.5) + Wide::from(t.powi(4) / 24.0);
+            let sin = Wide::from(t) - Wide::from(t.powi(3) / 6.0);
+            let r = Wide::from(FAR);
+            let f = circle.frame();
+            exact(centre, &[(r * cos, f.x_axis()), (r * sin, f.y_axis())])
+        };
+        check(
+            &format!("case {case}"),
+            &circle,
+            &surface,
+            &p,
+            Some(&|t| (on_plane(&surface, &p, t), on_circle(t))),
+        );
+    }
+}
+
+#[test]
+fn a_spline_surface_whose_parameters_are_far_from_zero() {
+    // A flat patch of side 10 over one unit of each parameter, so that the
+    // rounding of (u, v) at 1e6, 1e-10, is 1e-9 on the surface. The points
+    // and the curve are exact, so all of the error is found in `f64` only.
+    let knots = || KnotVector::new(1, vec![FAR, FAR, FAR + 1.0, FAR + 1.0]).unwrap();
+    let corner = |x: f64, y: f64| Point3::new(10.0 * x, 10.0 * y, 0.0);
+    let patch = NurbsSurface::new(
+        knots(),
+        knots(),
+        vec![
+            corner(0.0, 0.0),
+            corner(0.0, 1.0),
+            corner(1.0, 0.0),
+            corner(1.0, 1.0),
+        ],
+        vec![1.0; 4],
+    )
+    .unwrap();
+    // Inside the patch: on its edge `p` can round to just outside the domain.
+    for (name, from, to) in [
+        ("along u", (0.25, 0.5), (0.75, 0.5)),
+        ("along v", (0.5, 0.25), (0.5, 0.75)),
+    ] {
+        let unit = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let ends = [from, to].map(|(x, y)| corner(x, y)).to_vec();
+        let curve = NurbsCurve::new(unit, ends, vec![1.0; 2]).unwrap();
+        let path = [from, to].map(|(x, y)| Point2::new(FAR + x, FAR + y));
+        check(name, &curve, &patch, &bezier(0.0, 1.0, path.to_vec()), None);
+    }
+}
+
+/// A bound of the exact p-curve through `path`, over the ends of `curve` alone,
+/// in units of `32 * f64::EPSILON`.
+fn allowance(curve: &dyn Curve, surface: &dyn Surface, path: &[(f64, f64)]) -> f64 {
+    let domain = curve.domain();
+    let points = path.iter().map(|&(u, v)| Point2::new(u, v)).collect();
+    let p = bezier(domain.start(), domain.end(), points);
+    pcurve_error_bound(curve, surface, &p, &[]).unwrap() / (32.0 * f64::EPSILON)
+}
+
+#[test]
+fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
+    // Every number is exact in binary, so the sampled errors are 0, and no
+    // fourth derivative is left. The rest is the allowance, worked by hand.
+    let at = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+    let unturned = |origin| Frame::new(origin, z, x, tol()).unwrap();
+    let close = |found: f64, terms: f64| {
+        assert!(
+            (found - terms).abs() < 1e-9 * terms,
+            "{found} against {terms}"
+        );
+    };
+
+    // A plane at (3, 4, 0), 5 away: u is up to 7 and v is 2. A line from
+    // (8, 6, 0), 10 away, with a parameter of up to 4.
+    let line = Line::new(at(8.0, 6.0, 0.0), x, range(-4.0, 2.0), tol()).unwrap();
+    let found = allowance(
+        &line,
+        &plane(unturned(at(3.0, 4.0, 0.0))),
+        &[(1.0, 2.0), (7.0, 2.0)],
+    );
+    close(found, 5.0 + 7.0 + 2.0 + 10.0 + 4.0);
+
+    // A cylinder of radius 4 with its centre 12 below the origin: v is up to
+    // 14. Its ruling at u = 0, from (4, 0, 0), with a parameter of up to 2.
+    let line = Line::new(at(4.0, 0.0, 0.0), z, range(0.0, 2.0), tol()).unwrap();
+    let cylinder = Cylinder::new(
+        unturned(at(0.0, 0.0, -12.0)),
+        4.0,
+        range(0.0, 1.0),
+        range(0.0, 20.0),
+        tol(),
+    )
+    .unwrap();
+    let found = allowance(&line, &cylinder, &[(0.0, 12.0), (0.0, 14.0)]);
+    close(found, 12.0 + 4.0 + 14.0 + 4.0 + 2.0);
+
+    // The patch (2u, 3v, 0) over [4, 8] in both: its farthest control point is
+    // (16, 24, 0), u is up to 8 at speed 2 and v is 4 at speed 3. The curve's
+    // farthest is (16, 12, 0), 20 away.
+    let knots = |a: f64, b: f64| KnotVector::new(1, vec![a, a, b, b]).unwrap();
+    let corners = [(4.0, 4.0), (4.0, 8.0), (8.0, 4.0), (8.0, 8.0)];
+    let net = corners.map(|(u, v)| at(2.0 * u, 3.0 * v, 0.0)).to_vec();
+    let patch = NurbsSurface::new(knots(4.0, 8.0), knots(4.0, 8.0), net, vec![1.0; 4]).unwrap();
+    let ends = vec![at(8.0, 12.0, 0.0), at(16.0, 12.0, 0.0)];
+    let curve = NurbsCurve::new(knots(0.0, 1.0), ends, vec![1.0; 2]).unwrap();
+    let found = allowance(&curve, &patch, &[(4.0, 4.0), (8.0, 4.0)]);
+    close(found, 16.0_f64.hypot(24.0) + 16.0 + 12.0 + 20.0);
+
+    // The parabola (t, t^2) on a plane at the origin, h = 1. S_v v'' and C''
+    // are 2 each and cancel, and h^2/8 of their sizes is allowed as well.
+    let bent = [(0.0, 0.0), (0.5, 0.0), (1.0, 1.0)];
+    let curve = NurbsCurve::new(
+        KnotVector::new(2, [[0.0; 3], [1.0; 3]].concat()).unwrap(),
+        bent.map(|(x, y)| at(x, y, 0.0)).to_vec(),
+        vec![1.0; 3],
+    )
+    .unwrap();
+    let found = allowance(&curve, &plane(unturned(at(0.0, 0.0, 0.0))), &bent);
+    close(found, 1.0 + 1.0 + 2.0_f64.sqrt() + (2.0 + 2.0) / 8.0);
+}
+
+#[test]
+fn a_circle_is_allowed_for_its_centre_and_its_radius() {
+    // 1 mm of a circle of radius 2^20 through the origin, along y. The error
+    // that is sampled is below 1e-9, a hundredth of the allowance.
+    let size = 2.0_f64.powi(20);
+    let origin = Point3::new(0.0, 0.0, 0.0);
+    let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+    let centre = Frame::new(origin + x * -size, z, x, tol()).unwrap();
+    let circle = Circle::new(centre, size, range(0.0, 1.0 / size), tol()).unwrap();
+    let flat = plane(Frame::new(origin, z, x, tol()).unwrap());
+    let path = [(0.0, 0.0), (0.0, 0.5), (-0.5 / size, 1.0)];
+    let terms = allowance(&circle, &flat, &path) / size;
+    assert!((2.0..2.1).contains(&terms), "{terms}");
+}

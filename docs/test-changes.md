@@ -858,6 +858,18 @@ The ratios here are what trials gave, not bounds. In these trials single rounds 
 
 CI's main test jobs build at opt-level 1 with debug assertions. With those settings 0 of 70 runs failed, and with the cubic check 5 of 5 failed.
 
-## Two placeholder tests for splines with a plane now expect the answers (P5-17, part 2) — 2026-12-22
+## Placeholder tests for splines with a plane now expect the answers (P5-17, part 2) — 2026-12-23
 
-Part 1 of P5-17 solved only the crossings of a spline with a plane, and two tests in `crates/intersect/tests/curve_spline_plane.rs` held the place of the rest by expecting `UnsupportedCurve`. `a_rational_dip_that_ends_inside_the_band_is_not_taken_for_a_miss_or_a_crossing` keeps its cases, now expects one `Tangent` point at the lowest point, and is renamed `a_rational_dip_that_ends_inside_the_band_is_one_touch_at_its_lowest_point`. `touches_ends_in_the_band_and_cylinders_are_not_solved_yet` keeps only its cylinder case, as `a_cylinder_is_not_solved_yet`; its plane cases are in `curve_spline_band.rs` with their answers. No other expected value changed.
+Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of the other cases, in `crates/intersect/tests/curve_spline_plane.rs`, held their place by expecting `UnsupportedCurve`. Part 2 solves these cases, so seven of the tests now expect the answer. The curves and the names of the tests are the same.
+
+| Test | Expected now | Why |
+|---|---|---|
+| `a_rational_dip_with_its_lowest_point_inside_the_band` | One `Tangent` point at the lowest point | The curve comes within the tolerance and goes back to the side it came from |
+| `a_dip_to_just_inside_the_near_side_of_the_band` | One `Tangent` point at 0.5 | The same, with the lowest point just under the tolerance before the plane |
+| `a_dip_to_exactly_the_plane` | One `Tangent` point at 0.5 | The same, with the lowest point on the plane |
+| `a_dip_to_just_inside_the_far_side_of_the_band` | One `Tangent` point at 0.5 | The same, with the lowest point just under the tolerance past the plane |
+| `a_spline_that_starts_just_inside_the_band` | One `Tangent` point at 0, the start | The start is less than the tolerance from the plane, but the curve moves away without reaching it |
+| `a_spline_that_ends_exactly_on_the_plane` | One `Transversal` point at 1, the end | The end is on the plane, and the curve is still heading through it there |
+| `a_spline_that_stays_just_inside_the_band` | `LiesIn`, with a deviation of the height itself | Every point is less than the tolerance from the plane |
+
+`a_spline_through_the_side_of_a_cylinder` still expects `UnsupportedCurve`, until part 3. No other expected value changed.

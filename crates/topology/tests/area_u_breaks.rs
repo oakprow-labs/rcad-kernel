@@ -28,7 +28,6 @@ type Shape = Arc<dyn Surface + Send + Sync>;
 /// A continuous function on `[0, 1]`, of one degree between its `breaks`. The
 /// values are the Bézier ones of each piece, which shares its last with the
 /// first of the next.
-#[derive(Clone)]
 pub struct Pieces {
     pub degree: usize,
     pub breaks: Vec<f64>,
@@ -130,8 +129,8 @@ fn image(surface: &Shape, side: &Pcurve) -> NurbsCurve {
     cuts.dedup_by(|b, a| *b - *a < 1e-9);
     let mut points = vec![on(0.0)];
     for [a, b] in pieces(&cuts) {
-        let ([p, m, q], half) = ([a, (a + b) / 2.0, b].map(on), 0.5);
-        let middle = |p: f64, m: f64, q: f64| 2.0 * m - half * (p + q);
+        let [p, m, q] = [a, (a + b) / 2.0, b].map(on);
+        let middle = |p: f64, m: f64, q: f64| 2.0 * m - (p + q) / 2.0;
         points.push(Point3::new(
             middle(p.x, m.x, q.x),
             middle(p.y, m.y, q.y),
@@ -488,7 +487,7 @@ fn a_collapsed_side_that_slants_across_the_breaks_has_its_area() {
     assert_measures(&body, 1e-12, [area, area * HEIGHT / 3.0], "fan");
 }
 
-/// Once round a square tube of sides 1 and 3 and height 2, from a slanted seam
+/// Once round a rectangular tube of sides 1 and 3 and height 2, from a slanted seam
 /// back to it. The two sides along the seam are a turn apart in `u`, and each
 /// crosses a break.
 #[test]

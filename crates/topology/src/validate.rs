@@ -160,11 +160,21 @@ impl Body {
     /// fails with [`Fault::LoopTooThin`], so a loop is refused when it cannot
     /// be certified, never judged the wrong way. A spline whose area cannot be
     /// had at all, for overflow or weights too far apart, counts as too thin.
+    ///
+    /// A loop follows the path along each collapsed side that has a
+    /// [marker](crate::CollapsedSideMarker), as one more straight piece. So a
+    /// face that runs from pole to pole, such as a whole sphere, encloses an
+    /// area only with its markers. A marker that is missing or the wrong way
+    /// round is not always a fault here: with one collapsed side, as on a cone,
+    /// the rest of the loop winds the same way without it.
+    /// [`validate_geometry`](Self::validate_geometry) finds it.
+    ///
     /// Two kinds of loop are skipped, without a fault, because there is nothing
     /// this can decide, so nothing else checks their winding:
     /// - a loop with any p-curve other than a [`Line2`](geometry::Line2), a
     ///   `Circle2`, an `Ellipse2` or a `NurbsCurve2`, including one that cannot
-    ///   be saved because it has no record;
+    ///   be saved because it has no record, or with a marker whose p-curve is
+    ///   not a `Line2`;
     /// - the lone vertex of a loop with no edges, which has no extent.
     ///
     /// Does not check curves, p-curves or surfaces against one another: that is
@@ -754,13 +764,26 @@ impl Body {
             } else {
                 domain.end()
             };
-            let start = pcurve.evaluate(at).map_err(|_| ValidationError {
+            let no_position = |_| ValidationError {
                 fault: Fault::NonFinitePosition,
                 entity,
-            })?;
+            };
+            let start = pcurve.evaluate(at).map_err(no_position)?;
+            // The path along a collapsed side is one more piece of the loop,
+            // just before this one. It has to be straight, as only its start
+            // is taken.
+            if let Some(marker) = halfedge.collapsed_side() {
+                let (entry, _) = marker.entry_and_exit();
+                let first = marker.pcurve().evaluate(entry).map_err(no_position)?;
+                corners.push([first.u, first.v]);
+                let record = Curve2Record::of(marker.pcurve());
+                skipped |= !matches!(record, Some(Curve2Record::Line2 { .. }));
+            }
+            // With a marker, the arc of a loop of one need not be a full turn.
+            let closed_edge = cycle.len() == 1 && halfedge.collapsed_side().is_none();
             match Curve2Record::of(pcurve) {
                 Some(Curve2Record::Line2 { .. }) => {}
-                Some(Curve2Record::Circle2 { winding, .. }) if cycle.len() == 1 => {
+                Some(Curve2Record::Circle2 { winding, .. }) if closed_edge => {
                     // A closed edge on a circle: it winds as the circle
                     // turns, which a halfedge against the edge reverses.
                     return Ok(Some(along(winding, edge.halfedge == handle)));
@@ -769,7 +792,7 @@ impl Body {
                     start: first,
                     quarter,
                     ..
-                }) if cycle.len() == 1 => {
+                }) if closed_edge => {
                     // The same for an ellipse, which turns from `first`
                     // towards `quarter`.
                     let turn =

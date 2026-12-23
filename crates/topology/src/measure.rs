@@ -6,9 +6,10 @@
 //! `F(u, v) dv`, where `F` is the integral of the integrand along `u` from a
 //! reference `u₀` of the loop. Both integrals are Gauss-Legendre.
 //!
-//! A side that is collapsed to a point, at a pole or an apex, runs along a
-//! constant `v`, so `dv` is zero there and it needs no special case; a seam is
-//! two sides that cancel or add as the loop says.
+//! A side that is collapsed to a point has no edge. The path of its marker is
+//! one more side of the loop: it adds nothing at constant `v`, where `dv` is
+//! zero, and what the loop would otherwise miss at constant `u`. A seam is two
+//! sides that cancel or add as the loop says.
 
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
 use geometry::{Curve2, GeometryError, Surface};
@@ -384,23 +385,28 @@ impl Body {
             return Ok(LoopPlan::default());
         };
         let v_breaks = surface.v_breaks();
-        let mut pieces = Vec::new();
+        let mut plan = LoopPlan::default();
         let mut at = first;
         loop {
             let halfedge = self.halfedges.get(at)?;
+            if let Some(marker) = halfedge.collapsed_side() {
+                let forward = !marker.is_reversed();
+                let path = Piece::new(marker.pcurve(), forward, &v_breaks)?;
+                plan.pieces.push(path);
+            }
             let pcurve = halfedge.pcurve().ok_or(TopologyError::FreeHalfEdge)?;
             let forward = self.edges.get(halfedge.edge)?.halfedge == at;
-            pieces.push(Piece::new(pcurve, forward, &v_breaks)?);
+            let side = Piece::new(pcurve, forward, &v_breaks)?;
+            if at == first {
+                plan.origin = side.start()?.u;
+            }
+            plan.pieces.push(side);
             at = halfedge.next;
             if at == first {
                 break;
             }
         }
-        let start = pieces[0].start()?;
-        Ok(LoopPlan {
-            origin: start.u,
-            pieces,
-        })
+        Ok(plan)
     }
 }
 
@@ -542,7 +548,8 @@ impl LoopPlan<'_> {
     }
 }
 
-/// One side of a loop: a p-curve, split where it or the surface breaks.
+/// One side of a loop: a p-curve or a marker's path, split where it or the
+/// surface breaks.
 struct Piece<'a> {
     pcurve: &'a (dyn Curve2 + Send + Sync),
     /// `-1` for a halfedge running against the p-curve's parameter.

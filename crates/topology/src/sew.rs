@@ -38,7 +38,8 @@ impl Body {
     /// with `None` keeps its own, which is right only if it already shares
     /// the parameter of `keep`'s curve and runs its way, as for
     /// [`kill_face_make_handle`](Self::kill_face_make_handle). No geometry is
-    /// checked.
+    /// checked. Collapsed-side markers stay on their halfedges: the loops do not
+    /// change, and `pcurve` is on the surface the halfedge was on.
     ///
     /// If the two sides are in different shells, the shell on `keep`'s side
     /// takes the other's faces, after its own, and the other shell is

@@ -1372,7 +1372,7 @@ holds.
 
 ### `topology`
 
-- [ ] **P4-18. The collapsed-side marker.** _Decisions._
+- [x] **P4-18. The collapsed-side marker.** _Decisions._
   - An optional field on `HalfEdge`: the loop's path in `(u, v)` along the
     collapsed side just before that halfedge starts. It is a p-curve and a flag
     for which way the loop runs along it. `Corner::Before` already names the
@@ -1396,7 +1396,7 @@ holds.
   _Depends on: B1, B2, B3 (free halfedges, and the operators that know them),
   S1 (invert a body)._
 
-- [ ] **P4-19. Markers in the checks and records.** _Decision._
+- [x] **P4-19. Markers in the checks and records.** _Decision._
   - The winding check follows the marker: its start in `(u, v)` is one more
     corner of the polygon, and its p-curve must be a `Line2`, like the rest, for
     the loop to be judged.
@@ -1436,7 +1436,7 @@ holds.
 
 ### `kernel`
 
-- [ ] **P4-21. The crate, and a builder for layered bodies.** _Decision._
+- [x] **P4-21. The crate, and a builder for layered bodies.** _Decision._
   - In `kernel`, which S0 creates, over `topology`, `construct` and what they
     use.
   - One routine makes every extruded, lofted and swept body: rings of `n` edges,
@@ -1829,7 +1829,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** P5-10, or a closed form stated beside the case.
   _Depends on: P5-9, P5-10, P5-19._
 
-- [ ] **P5-21. Which faces can meet.** Face boxes, grown by the tolerances, and the
+- [x] **P5-21. Which faces can meet.** Face boxes, grown by the tolerances, and the
   pairs that overlap. A face's box comes from its edges and surface, not from the
   surface's whole domain.
   **Oracle:** all pairs, by brute force. Boundary: boxes exactly the tolerance

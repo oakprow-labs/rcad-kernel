@@ -5,7 +5,7 @@
 **An exact B-rep CAD kernel for agent-driven modeling, written from scratch in Rust.**
 
 [![CI](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml)
-[![Licence: Apache-2.0 with Anti-Hypocrite Exclusion](https://img.shields.io/badge/licence-Apache--2.0%20with%20Anti--Hypocrite%20Exclusion-blue.svg)](LICENSE)
+[![Licence: PolyForm Shield 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Shield%201.0.0-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
@@ -48,8 +48,8 @@ parametric feature history, then speed.
 | ✅ | Exact orientation, vertex coincidence and loop winding | Phase 2 |
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
-| 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, and the operator that makes a hole through a solid. No extruded, revolved, lofted or swept body is built yet | Phase 4 |
-| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
+| 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, and a builder for layered solids and sheets from given geometry. No extruded, revolved, lofted or swept body is built yet | Phase 4 |
+| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle or ellipse meets a plane or a cylinder, where a spline crosses a plane, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -101,7 +101,7 @@ below that, Missing at 0.
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
-| Construction | Partial | Extruded, revolved, lofted and swept surfaces, profiles and path frames. No body is built from them yet |
+| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. No body is built from them yet |
 | Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report. Nothing intersects or combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
@@ -205,13 +205,15 @@ flowchart LR
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
-    kernel["<b>kernel</b> 🚧<br/>change report"]
+    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered bodies"]
+    intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>result types"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]
     numeric --> geometry --> records --> topology
     geometry --> nurbs --> fit
     nurbs --> records
     geometry --> fit
+    geometry --> intersect
     nurbs --> construct
     topology --> kernel
     geometry --> checks
@@ -236,10 +238,11 @@ joins two crates, a direct one is left out.
 | [`construct`](crates/construct) 🚧 | Surfaces from curves. A line, circle or spline pushed along a direction gives a plane, a cylinder or a spline surface, with the map from the profile's parameter and distance to the surface's `(u, v)`. A line, circle or spline turned about an axis, up to a full turn, gives a surface of revolution. Frames along a path, rotation-minimising or Frenet, from samples fixed by the path and the tolerance. Planar profiles: an outer loop and holes in one plane, each curve with its p-curve, turned the right way round |
 | [`shape-checks`](crates/shape-checks) | Test support: checks that a curve or surface keeps its contract. Used by other crates' tests |
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
+| [`intersect`](crates/intersect) 🚧 | Where a line, circle or ellipse meets a plane or a cylinder, where a spline crosses a plane, and the result types for surface-surface intersection, which is not written yet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
-| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. None is written yet. It has the change report that each will return, with its checker and a join of two steps |
+| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It builds layered solids and sheets from rings of given geometry. It has the change report that each operation returns, with its checker and a join of two steps |
 
-Every crate sets `publish = false`; none is released. Planned crates: `intersect`, `blend`, `history`, `tessellate` and `mesh-files`.
+Every crate sets `publish = false`; none is released. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
 
 ## Roadmap
 
@@ -261,8 +264,9 @@ tracks are in progress (🚧): phase 4 has all its tasks planned, with its
 surfaces from curves (including lofts and sweeps), planar profiles, path
 frames and the operator that makes a hole through a solid done, and no
 extruded, revolved, lofted or swept body built yet. Phase 5 has started (🚧) with its
-groundwork: nearest points and a measure of a body for tests; the boolean
-itself is not written.
+groundwork: nearest points, where a line, circle or ellipse meets a plane or a
+cylinder, where a spline crosses a plane, and a measure of a body for tests; the
+boolean itself is not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing
@@ -290,15 +294,28 @@ doctests, so those have their own command. Plain `cargo test` skips the tests
 that need the `serde` feature; `cargo test --all-features --workspace` runs
 the same tests without nextest. CI runs both commands on Linux, and on macOS,
 Windows and 32-bit Linux (i686) split by crate group, so each job builds only
-its crates' tests. A change that only touches prose docs skips the test and
-build jobs. CI also builds for `wasm32-unknown-unknown`,
-`aarch64-unknown-linux-gnu` and `aarch64-apple-ios`, and runs `cargo deny` on
-licences, bans and sources.
+its crates' tests. The macOS jobs run only for changes going into `main`. A
+change that only touches prose docs skips the test and build jobs. CI also
+builds for `wasm32-unknown-unknown`, `aarch64-unknown-linux-gnu` and
+`aarch64-apple-ios`, and runs `cargo deny` on licences, bans and sources.
 
 ## Contributing and licence
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md). rcad is licensed
-under the [Apache License 2.0 with Anti-Hypocrite Exclusion](LICENSE): plain Apache-2.0 for everyone except the Excluded Providers the LICENSE names.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md).
+
+rcad is source available under the [PolyForm Shield License 1.0.0](LICENSE),
+unmodified. It is not an open source licence. In short, anyone may use, change
+and share the software for any purpose, including commercial, except to provide
+a product that competes with rcad, or with a product the licensor or its
+affiliates provide using it. The licence text decides; this summary does not
+change it. [NOTICE](NOTICE) holds the notice line to pass on with copies.
+
+Companies interested in a use the licence does not cover can get in touch at
+<team@oakprow.com>.
+
+Earlier commits and releases keep the licence they were published under: the
+Apache License 2.0, and later the
+[Apache License 2.0 with Anti-Hypocrite Exclusion](https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE).
 
 [docs/STATUS.md](docs/STATUS.md) is the source of truth for progress by
 release, and [docs/PROGRESS.md](docs/PROGRESS.md) for what each feature does

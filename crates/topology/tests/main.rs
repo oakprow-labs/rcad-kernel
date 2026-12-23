@@ -5,6 +5,7 @@
 //! does not run: CI checks that every file is.
 
 mod area;
+mod area_collapsed_sides;
 mod area_far_from_origin;
 mod arena;
 mod body;
@@ -14,7 +15,14 @@ mod r#box;
 mod cap_boundary;
 mod cap_boundary_boundaries;
 mod coincidence;
+mod collapsed_bodies;
 mod collapsed_side;
+mod collapsed_side_ends;
+mod collapsed_side_invert;
+mod collapsed_side_operators;
+mod collapsed_side_path;
+mod collapsed_side_records;
+mod collapsed_side_winding;
 mod cut_edge;
 mod cut_edge_boundaries;
 mod cylinder;
@@ -32,6 +40,7 @@ mod geometric_loops;
 mod geometric_loops_boundaries;
 mod geometric_rounding;
 mod geometric_samples;
+mod growth;
 mod invert;
 mod invert_free;
 mod invert_operators;

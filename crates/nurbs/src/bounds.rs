@@ -106,8 +106,8 @@ fn differentiate<const M: usize>(knots: &KnotVector, points: &mut Vec<[f64; M]>,
     points.pop();
 }
 
-/// The length of the longest of `points`, or 0 if there are none. Fails if one
-/// has a length that is not finite, so a NaN never goes unseen.
+/// The length of the longest of `points`, or 0 if there are none. Fails if a
+/// length is too large for an `f64`.
 fn longest<const M: usize>(points: &[[f64; M]]) -> Result<f64, NurbsError> {
     let mut longest = 0.0_f64;
     for point in points {

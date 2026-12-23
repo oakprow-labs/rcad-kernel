@@ -825,6 +825,23 @@ fn a_point_on_a_curved_surface_at_a_knot_line_is_its_own_foot() {
 }
 
 #[test]
+fn a_point_just_past_a_ridge_far_from_the_origin_gets_a_foot_past_it() {
+    // One float of the coordinates and up, on either wall and under the ridge.
+    let s = shifted(&groove(), p3(1024.0, 1024.0, 0.0));
+    let step = 1024.0 * f64::EPSILON;
+    for off in [1.0, 2.0, 16.0, 1024.0].map(|n| n * step) {
+        for side in [-1.0, 1.0] {
+            let on = p3(1024.0 + side * off, 1024.0 + off, 1.5);
+            let found = s.nearest_point(on, tol(1e-5)).unwrap();
+            let error = (found.u - (1.0 + side * off)).abs();
+            assert!(error <= 2.0 * step, "{side} {off} {found:?}");
+        }
+        let under = p3(1024.0, 1024.0 - off, 1.5);
+        assert_eq!(s.nearest_point(under, tol(1e-5)).unwrap().u, 1.0);
+    }
+}
+
+#[test]
 fn two_edges_exactly_the_tolerance_apart_are_closed() {
     // `plane` is 2 wide in `u`: closed at a tolerance of 2 (`<=`), where the
     // end of the domain is a seam and a foot past it is no foot; open just

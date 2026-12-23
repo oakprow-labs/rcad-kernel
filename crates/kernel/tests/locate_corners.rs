@@ -7,10 +7,13 @@ use geometry::{
 };
 use kernel::{PointInFace, locate_in_face};
 use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsSurface};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use test_bodies::{BlindHole, block_with_blind_hole, cylinder, half_cylinder, world};
-use topology::{Body, Corner, EdgeGeometry, Face, HalfEdge, Handle, IdSource, LoopBoundary};
+use topology::{
+    Body, CollapsedSideMarker, Corner, EdgeGeometry, Face, HalfEdge, Handle, IdSource, LoopBoundary,
+};
 
 type Shared = Arc<dyn Surface + Send + Sync>;
 
@@ -447,6 +450,70 @@ fn a_band_between_two_loops_round_a_tube_is_inside() {
                 PointInFace::Outside,
                 "{u} {v}"
             );
+        }
+    }
+}
+
+// --- a side collapsed at constant u ------------------------------------------------
+
+/// The two sides of the triangle `(40, 0) (0, 40) (0, 0)` cut down to `v` from
+/// `low` to `1 - low`. The side `u = 1` of its surface is collapsed to the
+/// origin, and the path of the marker there is run from its end if `turned`.
+fn fan(low: f64, turned: bool) -> (NurbsSurface, Body, [Handle<Face>; 2]) {
+    let knots = || KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+    let apex = p(0.0, 0.0, 0.0);
+    let net = vec![p(40.0, 0.0, 0.0), p(0.0, 40.0, 0.0), apex, apex];
+    let surface = NurbsSurface::new(knots(), knots(), net, vec![1.0; 4]).unwrap();
+    let high = 1.0 - low;
+    let points = [(0.0, low), (1.0, low), (0.0, high)].map(|(u, v)| surface.evaluate(u, v));
+    let points = points.map(Result::unwrap);
+    let ends = [
+        [[0.0, low], [1.0, low]],
+        [[1.0, high], [0.0, high]],
+        [[0.0, high], [0.0, low]],
+    ];
+    let edges = ends.into_iter().enumerate().map(|(i, ends)| {
+        let line = Line::between(points[i], points[(i + 1) % 3], fine()).unwrap();
+        let pcurve = between(ends, line.domain());
+        EdgeGeometry {
+            curve: Arc::new(line),
+            along: pcurve.clone(),
+            against: pcurve,
+        }
+    });
+    let shared = Arc::new(surface.clone());
+    let (mut body, faces) = two_sided(shared, &points, edges.collect());
+    for (face, [from, to]) in faces.into_iter().zip([[low, high], [high, low]]) {
+        let from_apex = halfedges_of(&body, face).into_iter().find(|&h| {
+            let origin = body.halfedges().get(h).unwrap().origin();
+            body.vertices().get(origin).unwrap().position() == apex
+        });
+        let mut path = [[1.0, from], [1.0, to]];
+        if turned {
+            path.reverse();
+        }
+        let marker = CollapsedSideMarker::new(between(path, range(0.0, 1.0)), turned);
+        body.set_collapsed_side(from_apex.unwrap(), marker).unwrap();
+    }
+    (surface, body, faces)
+}
+
+#[test]
+fn a_face_with_a_side_collapsed_at_constant_u_is_inside_between_its_two_edges() {
+    // The path along the collapsed side is under, at and over half the domain.
+    for low in [0.375, 0.25_f64.next_up(), 0.25, 0.25_f64.next_down(), 0.125] {
+        for turned in [false, true] {
+            let (surface, body, faces) = fan(low, turned);
+            assert_eq!(body.validate_geometry(fine()), Ok(()));
+            for face in faces {
+                let place = |u, v| locate(&body, face, surface.evaluate(u, v).unwrap(), fine());
+                for u in [0.1, 0.5, 0.9] {
+                    assert_eq!(place(u, 0.5), PointInFace::Inside, "{low} {turned} {u}");
+                    for v in [0.0, 1.0] {
+                        assert_eq!(place(u, v), PointInFace::Outside, "{low} {turned} {u} {v}");
+                    }
+                }
+            }
         }
     }
 }

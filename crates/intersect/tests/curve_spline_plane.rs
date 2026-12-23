@@ -316,9 +316,9 @@ fn a_rational_dip_to_exactly_the_tolerance_is_outside_the_band() {
     }
 }
 
-/// These touch the plane, which waits for the next part of P5-17.
+/// `UnsupportedCurve` stands here until a later part of P5-17 solves touches.
 #[test]
-fn a_rational_dip_that_ends_inside_the_band_is_not_taken_for_a_miss_or_a_crossing() {
+fn a_rational_dip_with_its_lowest_point_inside_the_band() {
     for (lowest, r) in [(JUST_UNDER, 0.25), (0.75 * T, 0.3)] {
         for lowest in [lowest, -lowest] {
             for weights in UNEVEN {
@@ -354,20 +354,47 @@ fn an_end_at_exactly_the_tolerance_is_outside_the_band() {
     expect_crossings(&graph(&[], &[T, -T]), binary_tol(), &[0.5]);
 }
 
-/// These wait for the next parts of P5-17, which replace this test.
+// In the next seven tests `UnsupportedCurve` stands until a later part of P5-17
+// solves the case.
+
 #[test]
-fn touches_ends_in_the_band_and_cylinders_are_not_solved_yet() {
-    for curve in [
-        dip(JUST_UNDER),
-        dip(0.0),
-        dip(-JUST_UNDER),
-        graph(&[], &[JUST_UNDER, 1.0]),
-        graph(&[], &[-1.0, 0.0]),
-        graph(&[], &[JUST_UNDER; 3]),
-    ] {
-        let error = refusal(&curve, binary_tol());
-        assert_eq!(error, IntersectError::UnsupportedCurve, "{curve:?}");
-    }
+fn a_dip_to_just_inside_the_near_side_of_the_band() {
+    let error = refusal(&dip(JUST_UNDER), binary_tol());
+    assert_eq!(error, IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_dip_to_exactly_the_plane() {
+    let error = refusal(&dip(0.0), binary_tol());
+    assert_eq!(error, IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_dip_to_just_inside_the_far_side_of_the_band() {
+    let error = refusal(&dip(-JUST_UNDER), binary_tol());
+    assert_eq!(error, IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_spline_that_starts_just_inside_the_band() {
+    let error = refusal(&graph(&[], &[JUST_UNDER, 1.0]), binary_tol());
+    assert_eq!(error, IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_spline_that_ends_exactly_on_the_plane() {
+    let error = refusal(&graph(&[], &[-1.0, 0.0]), binary_tol());
+    assert_eq!(error, IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_spline_that_stays_just_inside_the_band() {
+    let error = refusal(&graph(&[], &[JUST_UNDER; 3]), binary_tol());
+    assert_eq!(error, IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_spline_through_the_side_of_a_cylinder() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let post = cylinder(f, 0.5, geometry::ParameterRange::FULL_TURN, (-10.0, 10.0));
     let result = intersect_curve_surface(&dip(-0.5), &post, tol());

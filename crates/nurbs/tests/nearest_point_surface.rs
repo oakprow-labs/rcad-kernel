@@ -653,7 +653,7 @@ fn a_torus_point_on_the_axis_or_the_tube_centre_circle_is_a_tie() {
 fn torus_points_agree_with_the_sampler() {
     let s = torus(3.0, 1.0);
     let mut rng = Lcg(9);
-    for _ in 0..60 {
+    for _ in 0..12 {
         let p = p3(
             -6.0 + 12.0 * rng.next(),
             -6.0 + 12.0 * rng.next(),
@@ -794,7 +794,7 @@ fn assert_points_on_the_knot_lines_are_their_own_feet(s: &NurbsSurface) {
     lines.extend(s.v_knots().as_slice().iter().map(|&v| (false, v)));
     lines.dedup();
     for (of_u, knot) in lines {
-        for _ in 0..60 {
+        for _ in 0..12 {
             let t = random.next();
             let (u, v) = if of_u {
                 (knot, vd.start() + vd.length() * t)

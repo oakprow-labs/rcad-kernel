@@ -2439,6 +2439,22 @@ its own tests, about 100 lines.
 
 **Source.** PR #195.
 
+### The Scorecard action's container is pinned by tag, and its report leaves out some checks
+
+**Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file.
+
+**When it matters.** If that image is ever replaced: the job's token can write code scanning alerts and nothing else. And if someone wants the full score, or needs to know that a check was skipped rather than passed.
+
+**Options**
+
+1. **Leave it**, and move the pin with each Scorecard release. Recommended: it is the setup its authors publish.
+2. **Write JSON instead of SARIF**, which lists every check with its score. Code scanning takes only SARIF, so its alerts would go, or the action would run twice.
+3. **Run the container by its digest**, without the action. It pins the bytes, but the action's inputs have to be passed by hand.
+
+**Cost.** Each is a few lines in the workflow, a protected file, so it needs the owner's OK.
+
+**Source.** The PR that adds `.github/workflows/scorecard.yml`; [action.yaml](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/action.yaml) and [the policy file](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/policies/template.yml) at v2.6.0; [sarif.go](https://github.com/ossf/scorecard/blob/v5.7.0/pkg/scorecard/sarif.go) at v5.7.0.
+
 ### Errors from `make_compatible` inside a loft name the section, not the segment
 
 **Limit.** `loft` calls `make_compatible` on each segment's column of curves, so

@@ -333,10 +333,11 @@ fn second_derivative(
 /// 3. at the first faulty parameter, [`FitError::NonFiniteParameter`],
 ///    [`FitError::ParameterOutOfDomain`] or [`FitError::ParametersNotSorted`];
 /// 4. [`FitError::Nurbs`] as above, for the p-curve;
-/// 5. at the first sample where a shape cannot be evaluated,
-///    [`FitError::Geometry`], the curve before the p-curve before the surface;
-/// 6. [`FitError::Overflow`] if the bound, or a step towards it, is too large
-///    for an `f64`.
+/// 5. at the first fault along the domain, [`FitError::Geometry`] if a shape
+///    cannot be evaluated at a sample, the curve before the surface, or
+///    [`FitError::Overflow`] if the bound between two samples, or a step towards
+///    it, is too large for an `f64`. Both samples are evaluated before the bound
+///    between them.
 ///
 /// ```
 /// use fit::pcurve_error_bound;

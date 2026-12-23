@@ -3,12 +3,14 @@ name: CI
 on:
   push:
     # Bot branches get a reduced run on push (Linux tests, release, check,
-    # deny), skipped once the branch has an open PR, which runs it all.
+    # deny), skipped once the branch has an open PR, which runs it all (the
+    # macOS jobs only for a PR into main).
     branches: [main, 'aws/**']
   pull_request:
   # The merge queue on gpullela/dev tests each queued PR (or batch) merged
   # with the branch, once, as it will land. The changes job runs everything
-  # for it (its event is not pull_request).
+  # for it (its event is not pull_request), but the macOS jobs and main gate
+  # run only for main (see test-macos).
   merge_group:
 
 # A new push to a PR, or to a bot branch, cancels its run still in progress.

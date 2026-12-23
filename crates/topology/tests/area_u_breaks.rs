@@ -605,3 +605,14 @@ fn a_break_that_no_side_crosses_changes_no_bit_and_costs_nothing() {
         }
     }
 }
+
+/// Only the two upright sides are integrated along, with 4 points and then 8,
+/// as many for each inner integral: one to `u = 0`, two to `u = 1`.
+#[test]
+fn a_side_at_constant_v_costs_nothing_where_it_crosses_the_breaks() {
+    let shape = bent(&Pieces::linear(&[[0.5, 0.7]]));
+    let sides = left_of(path([1.0, 0.0], [1.0, 1.0]));
+    let (_, calls) = measured_on(shape, false, &sides);
+    let each = (4 * 4 + 8 * 8) * (1 + 2);
+    assert_eq!(calls, 2 * each, "an area and a volume");
+}

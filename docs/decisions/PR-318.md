@@ -9,3 +9,5 @@
 Revisit: if macOS or Windows failures start reaching main unseen, move them into `dev gate` in ci.yml (`gate.needs`, EXPECTED, SKIPPABLE); cheap to reverse. If the one-night wait before a PR into main is too slow, allow a dispatch with default scale to tag; one condition in the `tag` job.
 
 Sources: GitHub Actions docs on `schedule` (default branch only) and security hardening (pin actions to a full-length commit SHA), docs.github.com/actions; cargo-mutants 27.1.0, mutants.rs (MIT); SHAs from `gh api repos/<owner>/<repo>/git/ref/...` on 2026-12-16 (see PR body).
+
+Edit (2026-12-23): the macOS jobs no longer run on every PR and merge group; the owner asked to run them only for changes going into `main`, because macOS runners are in short supply. Windows is unchanged. To move macOS into `dev gate`, as the Revisit line says, first drop the into-`main` condition on `test-macos`. See the decisions entry of PR #367.

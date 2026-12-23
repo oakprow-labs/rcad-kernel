@@ -1,0 +1,9 @@
+## PR #367 — 2026-12-23
+
+- Chose to run the macOS jobs and `main gate` only for changes going into `main` (a PR into `main`, `main`'s merge group, a push to `main`), at the owner's request (2026-12-23): macOS runners are in high demand and short supply. Windows, i686, the builds and `dev gate` are unchanged. Cost: a macOS-only fault shows first on the PR into `main`.
+- Rejected: keeping macOS on PRs into `gpullela/dev` (the state before; each dev PR and queue run waits for scarce runners). Rejected: running macOS nightly on `gpullela/dev` instead (finds faults sooner, but needs more workflow changes and was not asked for; the author's own reasoning).
+- Chose to let only a PR into `main` and `main`'s merge group leave a check named `main gate`; other runs are `push main gate` or `not main gate`. Rejected: keeping the name `main gate` with only a job-level `if` (a skipped check counts as passed, and dev's queue commit becomes the head of the PR into `main`, so it could stand in for that PR's own run; the author's own reading).
+
+Revisit: if macOS-only faults reach the PR into `main` often enough to hold up releases, run the macOS jobs nightly or on dev's PRs again, by changing the `if` of `test-macos` (and the nightly workflow) in `.github/workflows/`; cheap to reverse.
+
+Sources: GitHub Docs, "Troubleshooting required status checks" (skipped jobs report success; required checks must pass on the latest commit SHA), https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks; GitHub Docs, "Contexts reference" (contexts allowed in a job's `name` and `if`; `github.base_ref` is set only for pull request events), https://docs.github.com/en/actions/reference/workflows-and-actions/contexts; check runs on commit 550b97d8dcbe5bcf113e9cc0eabe69da55460fef (a skipped job shows its `name` expression unevaluated).

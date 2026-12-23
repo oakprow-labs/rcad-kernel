@@ -706,21 +706,33 @@ fn assert_met(result: Result<Measure, MeasureError>, exact: f64, target: f64) {
     );
 }
 
-/// The smallest target in `[under, met]` that the call meets, given that it
-/// fails at `under` and succeeds at `met`: the two returned are neighbours.
-fn flip(call: impl Fn(f64) -> Result<Measure, MeasureError>, under: f64, met: f64) -> (f64, f64) {
-    assert!(matches!(call(under), Err(MeasureError::ErrorNotReached(_))));
-    assert!(call(met).is_ok());
+/// The neighbouring targets in `[under, met]` where the call goes from failing
+/// to met, with what it returned at each. The sum that the failing call at
+/// `under` carries is tried first, then the floats beside it, and a bisection
+/// takes over if the flip is at none of them.
+fn flip(
+    call: impl Fn(f64) -> Result<Measure, MeasureError>,
+    under: f64,
+    met: f64,
+) -> (f64, Measure, f64, Measure) {
+    let Err(MeasureError::ErrorNotReached(mut best)) = call(under) else {
+        panic!("{under} should fail");
+    };
+    let mut measured = call(met).unwrap_or_else(|e| panic!("target {met}: {e:?}"));
+    let sum = best.error();
+    let mut guesses = [sum, sum.next_down(), sum.next_up()].into_iter();
     let (mut under, mut met) = (under, met);
     while under.next_up() < met {
-        let mid = under + (met - under) / 2.0;
-        if call(mid).is_ok() {
-            met = mid;
-        } else {
-            under = mid;
+        let at = guesses
+            .find(|&guess| under < guess && guess < met)
+            .unwrap_or(under + (met - under) / 2.0);
+        match call(at) {
+            Ok(found) => (met, measured) = (at, found),
+            Err(MeasureError::ErrorNotReached(found)) => (under, best) = (at, found),
+            Err(other) => panic!("target {at}: {other:?}"),
         }
     }
-    (under, met)
+    (under, best, met, measured)
 }
 
 fn assert_flip(call: impl Fn(f64) -> Result<Measure, MeasureError>, exact: f64) {
@@ -733,11 +745,8 @@ fn assert_flip_between(
     failing: f64,
     meeting: f64,
 ) {
-    let (under, met) = flip(&call, failing, meeting);
-    assert_met(call(met), exact, met);
-    let Err(MeasureError::ErrorNotReached(best)) = call(under) else {
-        panic!("{under} should fail");
-    };
+    let (under, best, met, measured) = flip(call, failing, meeting);
+    assert_met(Ok(measured), exact, met);
     assert!(best.error() > under, "payload {} at {under}", best.error());
 }
 

@@ -46,8 +46,8 @@ impl Body {
     /// edge shares the curve and copies the tolerance. Each edge's own
     /// halfedge is on the side it was and runs the way it did: the edge whose
     /// own halfedge was across from `keep` now has `keep`'s new twin as its
-    /// own, and the new edge has the halfedge across. No p-curve changes, so
-    /// the cut takes no geometry.
+    /// own, and the new edge has the halfedge across. No p-curve and no
+    /// collapsed-side marker changes, so the cut takes no geometry.
     ///
     /// A vertex splits only where the cut leaves its halfedges in more than
     /// one part, each new vertex copying its position and stored tolerance:

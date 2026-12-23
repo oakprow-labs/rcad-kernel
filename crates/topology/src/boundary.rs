@@ -27,7 +27,9 @@ impl Body {
     /// 5. [`TopologyError::EdgeWouldBeWire`] if the other side of an edge of
     ///    the loop is free or on this face (a seam or a spur);
     /// 6. [`TopologyError::PinchedBoundary`] if a vertex of the loop already
-    ///    starts a free halfedge, or the loop starts at it twice.
+    ///    starts a free halfedge, or the loop starts at it twice;
+    /// 7. [`TopologyError::CornerHasMarker`] if a halfedge of the loop has a
+    ///    marker.
     pub fn remove_face(&mut self, face: Handle<Face>) -> Result<Handle<HalfEdge>, TopologyError> {
         let face_data = self.faces.get(face)?;
         let (outer, shell) = (face_data.outer, face_data.shell);
@@ -57,6 +59,7 @@ impl Body {
                 return Err(TopologyError::PinchedBoundary);
             }
         }
+        self.refuse_markers(&cycle)?;
 
         for &handle in &cycle {
             self.halfedges.get_mut(handle)?.side = HalfEdgeSide::Free;
@@ -146,7 +149,8 @@ impl Body {
     /// Fails, with the body as it was, with [`TopologyError::StaleHandle`]
     /// for the first stale handle in `faces`,
     /// [`TopologyError::PinchedBoundary`] if two free halfedges would start
-    /// at one vertex, or [`TopologyError::ArenaFull`] or
+    /// at one vertex, [`TopologyError::CornerHasMarker`] if a halfedge on one of
+    /// the faces has a marker, or [`TopologyError::ArenaFull`] or
     /// [`TopologyError::IdsExhausted`] if there is no room for the new shells.
     pub fn remove_faces(&mut self, faces: &[Handle<Face>]) -> Result<(), TopologyError> {
         for &face in faces {
@@ -195,10 +199,12 @@ impl Body {
         let mut first_at: HashMap<Handle<Vertex>, Handle<HalfEdge>> = HashMap::new();
         let mut free_at: HashMap<Handle<Vertex>, Handle<HalfEdge>> = HashMap::new();
         let mut pinched = false;
+        let mut marked = false;
         let mut joins = Vec::new();
         for (handle, halfedge) in self.halfedges.iter() {
             let own = face_of(halfedge)?;
             let twin = face_of(self.halfedges.get(halfedge.twin)?)?;
+            marked |= is_gone(own) && halfedge.collapsed_side().is_some();
             let survives = match own {
                 Some(_) if is_gone(own) => twin.is_some() && !is_gone(twin),
                 Some(_) => true,
@@ -223,6 +229,9 @@ impl Body {
         }
         if pinched {
             return Err(TopologyError::PinchedBoundary);
+        }
+        if marked {
+            return Err(TopologyError::CornerHasMarker);
         }
         let mut relinks = Vec::with_capacity(free.len());
         for &handle in &free {

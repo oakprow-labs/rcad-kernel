@@ -79,6 +79,22 @@ impl CollapsedSideMarker {
     pub fn is_reversed(&self) -> bool {
         self.reversed
     }
+
+    /// The p-curve's parameters where the loop enters the path and where it
+    /// leaves it.
+    pub(crate) fn entry_and_exit(&self) -> (f64, f64) {
+        let domain = self.pcurve.domain();
+        if self.reversed {
+            (domain.end(), domain.start())
+        } else {
+            (domain.start(), domain.end())
+        }
+    }
+
+    /// The same path, run the other way.
+    pub(crate) fn flipped(&self) -> Self {
+        Self::new(self.pcurve.clone(), !self.reversed)
+    }
 }
 
 impl std::fmt::Debug for CollapsedSideMarker {

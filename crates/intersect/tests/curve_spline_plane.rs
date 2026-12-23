@@ -1,4 +1,4 @@
-//! Splines that cross a plane. Each is a graph over the x axis whose heights
+//! Splines that meet a plane. Each is a graph over the x axis whose heights
 //! are chosen, so that its distance from the plane `z = 0` is a polynomial
 //! with known roots, or a quotient of one and a positive weight.
 
@@ -8,7 +8,7 @@ use crate::curve_roots::{
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use geometry::{GeometryError, Plane, Point3, Surface};
 use intersect::Contact::{Tangent, Transversal};
-use intersect::{IntersectError, intersect_curve_surface};
+use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
 
@@ -76,6 +76,11 @@ fn expect_crossings(curve: &NurbsCurve, tolerance: Tolerance, at: &[f64]) {
     let expected: Vec<_> = at.iter().map(|&t| (t, Transversal)).collect();
     let result = solve(curve, &floor(), tolerance);
     expect_points(curve, &floor(), &result, tolerance, &expected);
+}
+
+fn expect_touch(curve: &NurbsCurve, at: f64) {
+    let result = solve(curve, &floor(), binary_tol());
+    expect_points(curve, &floor(), &result, binary_tol(), &[(at, Tangent)]);
 }
 
 fn refusal(curve: &NurbsCurve, tolerance: Tolerance) -> IntersectError {
@@ -317,14 +322,12 @@ fn a_rational_dip_to_exactly_the_tolerance_is_outside_the_band() {
 }
 
 #[test]
-fn a_rational_dip_that_ends_inside_the_band_is_one_touch_at_its_lowest_point() {
+fn a_rational_dip_with_its_lowest_point_inside_the_band() {
     for (lowest, r) in [(JUST_UNDER, 0.25), (0.75 * T, 0.3)] {
         for lowest in [lowest, -lowest] {
             for weights in UNEVEN {
                 for curve in both_sides(&rational_dip(lowest, r, weights)) {
-                    let result = solve(&curve, &floor(), binary_tol());
-                    let expected = [(r, Tangent)];
-                    expect_points(&curve, &floor(), &result, binary_tol(), &expected);
+                    expect_touch(&curve, r);
                 }
             }
         }
@@ -354,9 +357,43 @@ fn an_end_at_exactly_the_tolerance_is_outside_the_band() {
     expect_crossings(&graph(&[], &[T, -T]), binary_tol(), &[0.5]);
 }
 
-/// It waits for the next part of P5-17, which replaces this test.
 #[test]
-fn a_cylinder_is_not_solved_yet() {
+fn a_dip_to_just_inside_the_near_side_of_the_band() {
+    expect_touch(&dip(JUST_UNDER), 0.5);
+}
+
+#[test]
+fn a_dip_to_exactly_the_plane() {
+    expect_touch(&dip(0.0), 0.5);
+}
+
+#[test]
+fn a_dip_to_just_inside_the_far_side_of_the_band() {
+    expect_touch(&dip(-JUST_UNDER), 0.5);
+}
+
+#[test]
+fn a_spline_that_starts_just_inside_the_band() {
+    expect_touch(&graph(&[], &[JUST_UNDER, 1.0]), 0.0);
+}
+
+#[test]
+fn a_spline_that_ends_exactly_on_the_plane() {
+    expect_crossings(&graph(&[], &[-1.0, 0.0]), binary_tol(), &[1.0]);
+}
+
+#[test]
+fn a_spline_that_stays_just_inside_the_band() {
+    let result = solve(&graph(&[], &[JUST_UNDER; 3]), &floor(), binary_tol());
+    let CurveSurfaceIntersection::LiesIn { deviation, .. } = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(deviation, JUST_UNDER);
+}
+
+/// `UnsupportedCurve` stands here until a later part of P5-17 solves cylinders.
+#[test]
+fn a_spline_through_the_side_of_a_cylinder() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let post = cylinder(f, 0.5, geometry::ParameterRange::FULL_TURN, (-10.0, 10.0));
     let result = intersect_curve_surface(&dip(-0.5), &post, tol());

@@ -586,24 +586,31 @@ fn measured_on(shape: Shape, hides: bool, sides: &[Pcurve]) -> ([u64; 4], usize)
     (all.map(f64::to_bits), probe.calls.load(Ordering::Relaxed))
 }
 
+/// How a face bounded by `sides` measures on a surface with a `u` break at
+/// `at`, and on one that does not tell of it.
+fn told_and_hidden(at: f64, sides: &[Pcurve]) -> [([u64; 4], usize); 2] {
+    let shape = bent(&Pieces::linear(&[[at, 0.7]]));
+    [false, true].map(|hides| measured_on(shape.clone(), hides, sides))
+}
+
 #[test]
 fn a_break_that_no_side_crosses_changes_no_bit_and_costs_nothing() {
     // The long side starts at `u = 1 / 2`.
     let sides = polygon(&[[0.0, 0.0], [0.5, 0.0], [0.0, 1.0]]);
-    for (at, crossed) in around(0.5)
-        .into_iter()
-        .chain([0.75])
-        .zip([true, false, false, false])
-    {
-        let shape = || bent(&Pieces::linear(&[[at, 0.7]]));
-        let told = measured_on(shape(), false, &sides);
-        let hidden = measured_on(shape(), true, &sides);
-        if crossed {
-            assert!(told.1 > hidden.1, "break at {at}: {told:?}, {hidden:?}");
-        } else {
-            assert_eq!(told, hidden, "break at {at}");
-        }
+    let [under, at, over] = around(0.5);
+    for out_of_reach in [at, over, 0.75] {
+        let [told, hidden] = told_and_hidden(out_of_reach, &sides);
+        assert_eq!(told, hidden, "break at {out_of_reach}");
     }
+    let [told, hidden] = told_and_hidden(under, &sides);
+    assert!(told.1 > hidden.1, "{told:?}, {hidden:?}");
+}
+
+#[test]
+fn a_straight_side_along_the_break_is_not_cut() {
+    let sides = left_of(path([0.25, 0.0], [0.25, 1.0]));
+    let [told, hidden] = told_and_hidden(0.25, &sides);
+    assert_eq!(told, hidden);
 }
 
 /// Only the two upright sides are integrated along, with 4 points and then 8,

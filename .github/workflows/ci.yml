@@ -201,12 +201,14 @@ jobs:
   # builds only its own crates' test binaries. The check job fails if a
   # workspace crate is in no group of some platform.
   #
-  # macOS and Windows are not part of the gate that gpullela/dev requires: they
-  # run on every PR and merge group, but only main's ruleset requires them
-  # (gate-main).
+  # macOS and Windows are not part of the gate that gpullela/dev requires: only
+  # main's ruleset requires them (gate-main). Windows runs on every PR and merge
+  # group. macOS runners are in high demand and short supply, so macOS runs only
+  # for a change going into main: a PR into main, main's merge group, or a push
+  # to main.
   test-macos:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.code == 'true' && (github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main' || github.ref == 'refs/heads/main')
     name: test (${{ matrix.os }}, ${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -229,7 +231,7 @@ jobs:
       - name: Doctests
         run: cargo test --doc --all-features ${{ matrix.crates }}
 
-  # Not part of the dev gate, as for macOS: main requires it (gate-main).
+  # Not part of the dev gate: main requires it (gate-main).
   test-windows:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
@@ -417,19 +419,24 @@ jobs:
           exit $bad
 
   # What main requires, on top of check and deny: the dev gate, plus macOS,
-  # Windows and the build-only targets, shown as "main gate" ("push main gate"
-  # on a push). The same rule as gate: success, or skipped as docs-only; fails
-  # closed. On a pull request into main it also needs a green nightly on this
-  # exact commit: a nightly-good-* tag (made by nightly.yml only when every
-  # sweep, golden and mutation job passed) must point at the PR's head SHA.
-  # Other events (pull requests into dev, merge groups, pushes to main) are not
-  # that merge, so the tag check is skipped for them.
+  # Windows and the build-only targets, shown as "main gate". The same rule as
+  # gate: success, or skipped as docs-only; fails closed. It runs only for a
+  # change going into main (the same condition as test-macos). On a pull request
+  # into main it also needs a green nightly on this exact commit: a
+  # nightly-good-* tag (made by nightly.yml only when every sweep, golden and
+  # mutation job passed) must point at the PR's head SHA.
+  #
+  # Only a PR into main and main's merge group may leave a check named "main
+  # gate": a dev merge group's commit becomes the head of the next PR into main,
+  # and GitHub counts a skipped check as passed. So a push to main is "push main
+  # gate", and every other event is "not main gate" (a skipped job may show its
+  # name unevaluated, which does not match either).
   gate-main:
-    name: ${{ github.event_name == 'push' && 'push main gate' || 'main gate' }}
+    name: ${{ github.event_name == 'push' && 'push main gate' || (github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main') && 'main gate' || 'not main gate' }}
     needs: [changes, gate, test-macos, test-windows, build]
     permissions:
       contents: read
-    if: ${{ always() && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
+    if: ${{ always() && (github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - name: Gate, macOS, Windows and the build jobs passed, or were skipped as docs-only
@@ -469,7 +476,7 @@ jobs:
 
       # Fails closed: a failed lookup, or no tag on exactly this commit, fails.
       - name: A nightly-good tag points at the PR head commit
-        if: ${{ always() && github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        if: ${{ always() && github.event_name == 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

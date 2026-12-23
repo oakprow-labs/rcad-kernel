@@ -12,7 +12,7 @@
 //! sides that cancel or add as the loop says.
 
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
-use geometry::{Curve2, GeometryError, Surface};
+use geometry::{Curve2, GeometryError, Point2, Surface};
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -384,19 +384,19 @@ impl Body {
         let LoopBoundary::HalfEdges(first) = self.loops.get(bound)?.boundary else {
             return Ok(LoopPlan::default());
         };
-        let v_breaks = surface.v_breaks();
+        let (u_breaks, v_breaks) = (surface.u_breaks(), surface.v_breaks());
         let mut plan = LoopPlan::default();
         let mut at = first;
         loop {
             let halfedge = self.halfedges.get(at)?;
             if let Some(marker) = halfedge.collapsed_side() {
                 let forward = !marker.is_reversed();
-                let path = Piece::new(marker.pcurve(), forward, &v_breaks)?;
+                let path = Piece::new(marker.pcurve(), forward, &u_breaks, &v_breaks)?;
                 plan.pieces.push(path);
             }
             let pcurve = halfedge.pcurve().ok_or(TopologyError::FreeHalfEdge)?;
             let forward = self.edges.get(halfedge.edge)?.halfedge == at;
-            let side = Piece::new(pcurve, forward, &v_breaks)?;
+            let side = Piece::new(pcurve, forward, &u_breaks, &v_breaks)?;
             if at == first {
                 plan.origin = side.start()?.u;
             }
@@ -548,8 +548,8 @@ impl LoopPlan<'_> {
     }
 }
 
-/// One side of a loop: a p-curve or a marker's path, split where it or the
-/// surface breaks.
+/// One side of a loop: a p-curve or a marker's path, split where it breaks and
+/// where it crosses a `u` or a `v` break of the surface. `F` bends at both.
 struct Piece<'a> {
     pcurve: &'a (dyn Curve2 + Send + Sync),
     /// `-1` for a halfedge running against the p-curve's parameter.
@@ -561,6 +561,7 @@ impl<'a> Piece<'a> {
     fn new(
         pcurve: &'a (dyn Curve2 + Send + Sync),
         forward: bool,
+        u_breaks: &[f64],
         v_breaks: &[f64],
     ) -> Result<Self> {
         let domain = pcurve.domain();
@@ -575,8 +576,11 @@ impl<'a> Piece<'a> {
         let mut ranges = Vec::new();
         for pair in cuts.windows(2) {
             let mut at = vec![pair[0]];
+            for &level in u_breaks {
+                at.extend(crossings(pcurve, pair[0], pair[1], |p| p.u - level)?);
+            }
             for &level in v_breaks {
-                at.extend(crossings(pcurve, pair[0], pair[1], level)?);
+                at.extend(crossings(pcurve, pair[0], pair[1], |p| p.v - level)?);
             }
             at.push(pair[1]);
             at.sort_by(f64::total_cmp);
@@ -590,7 +594,7 @@ impl<'a> Piece<'a> {
     }
 
     /// Where a halfedge on this piece starts in (u, v).
-    fn start(&self) -> Result<geometry::Point2> {
+    fn start(&self) -> Result<Point2> {
         let domain = self.pcurve.domain();
         let at = if self.sign > 0.0 {
             domain.start()
@@ -601,14 +605,20 @@ impl<'a> Piece<'a> {
     }
 }
 
-/// The parameters in `[from, to]` where the p-curve's `v` crosses `level` or
-/// is on it, looked for in 16 equal steps: by bisection in each whose ends are
-/// on opposite sides, and at each end that is exactly on it. A second crossing
-/// inside one step is not found. A p-curve on `level` at every end is taken to
-/// lie along it, and is not cut.
-fn crossings(pcurve: &dyn Curve2, from: f64, to: f64, level: f64) -> Result<Vec<f64>> {
+/// The parameters in `[from, to]` where the p-curve crosses a break or is on
+/// it, with `off` how far a point is over the break. They are looked for in 16
+/// equal steps: by bisection in each whose ends are on opposite sides, and at
+/// each end that is exactly on it. A second crossing inside one step is not
+/// found. A p-curve on the break at every end is taken to lie along it, and is
+/// not cut.
+fn crossings(
+    pcurve: &dyn Curve2,
+    from: f64,
+    to: f64,
+    off: impl Fn(Point2) -> f64,
+) -> Result<Vec<f64>> {
     const STEPS: usize = 16;
-    let side = |t: f64| -> Result<f64> { Ok(pcurve.evaluate(t)?.v - level) };
+    let side = |t: f64| -> Result<f64> { Ok(off(pcurve.evaluate(t)?)) };
     let mut ends = Vec::with_capacity(STEPS + 1);
     for step in 0..STEPS {
         let t = from + (to - from) * step as f64 / STEPS as f64;

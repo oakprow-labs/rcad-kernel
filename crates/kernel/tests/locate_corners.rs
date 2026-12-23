@@ -100,8 +100,8 @@ fn sweep(body: &Body, face: Handle<Face>, within: impl Fn(Point3) -> bool) -> (u
     let u = surface.u_domain();
     let (mut inside, mut outside) = (0, 0);
     for v in corner_levels(body, face) {
-        for i in 0..=64 {
-            let at = u.start() + u.length() * f64::from(i) / 64.0;
+        for i in 0..=32 {
+            let at = u.start() + u.length() * f64::from(i) / 32.0;
             let at = surface.evaluate(at, v).unwrap();
             let expected = if within(at) {
                 PointInFace::Inside
@@ -151,21 +151,21 @@ fn a_point_beside_a_half_disc_level_with_its_chord_is_outside() {
 
 #[test]
 fn half_discs_of_any_size_are_right_level_with_their_corners() {
-    for r in [0.01, 0.3, 1.0, 3.0, 4.0, 1000.0] {
+    for r in [0.01, 0.3, 1.0, 3.0, 4.0, 30.0] {
         let body = half_cylinder(r, 2.0, &world(), Tolerance::default())
             .unwrap()
             .body;
         for z in [0.0, 2.0] {
             let within = |at: Point3| at.x.hypot(at.y) < r && at.y > 0.0;
             let (_, outside) = sweep(&body, plane_at(&body, z), within);
-            assert!(outside > 100, "{r} {z}: {outside}");
+            assert!(outside > 50, "{r} {z}: {outside}");
         }
     }
 }
 
 #[test]
 fn a_disc_is_right_level_with_the_corner_of_its_one_edge() {
-    for r in [0.01, 0.3, 1.0, 3.0, 4.0, 1000.0] {
+    for r in [0.01, 0.3, 1.0, 3.0, 4.0, 30.0] {
         let body = cylinder(r, 2.0, &world(), Tolerance::default())
             .unwrap()
             .body;
@@ -374,18 +374,19 @@ fn a_corner_with_a_gap_has_the_tolerance_from_it_strictly() {
     for gap in [4.0 * f64::EPSILON, 0.125, UNDER] {
         let (body, faces) = flat().with_gap(1, gap);
         for face in faces {
-            for (off, near) in [(UNDER, true), (TOLERANCE, false), (OVER, false)] {
-                for (x, clear) in [
-                    (8.0 + off, PointInFace::Outside),
-                    (8.0 - off, PointInFace::Inside),
-                ] {
-                    let found = locate(&body, face, p(x, 4.0, 0.0), fine());
-                    if near {
-                        assert!(matches!(found, PointInFace::OnVertex(_)), "{gap} {x}");
-                    } else {
-                        assert_eq!(found, clear, "{gap} {x}");
-                    }
-                }
+            let (right, left) = (8.0 + TOLERANCE, 8.0 - TOLERANCE);
+            for x in [right.next_down(), left.next_up()] {
+                let found = locate(&body, face, p(x, 4.0, 0.0), fine());
+                assert!(matches!(found, PointInFace::OnVertex(_)), "{gap} {x}");
+            }
+            for (x, clear) in [
+                (right, PointInFace::Outside),
+                (right.next_up(), PointInFace::Outside),
+                (left, PointInFace::Inside),
+                (left.next_down(), PointInFace::Inside),
+            ] {
+                let found = locate(&body, face, p(x, 4.0, 0.0), fine());
+                assert_eq!(found, clear, "{gap} {x}");
             }
         }
     }

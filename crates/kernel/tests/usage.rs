@@ -1,7 +1,7 @@
 //! docs/usage.md is doctested from the `topology` crate, which does not
-//! depend on `kernel`, so its "Change reports" and "Extruded bodies" examples
-//! are `text` blocks there and run as doctests in this crate's `//!` docs
-//! instead. This keeps the two copies of each the same.
+//! depend on `kernel`, so its "Change reports", "Extruded bodies" and
+//! "Revolved bodies" examples are `text` blocks there and run as doctests in
+//! this crate's `//!` docs instead. This keeps the two copies of each the same.
 
 const USAGE: &str = include_str!("../../../docs/usage.md");
 const LIB: &str = include_str!("../src/lib.rs");
@@ -44,5 +44,16 @@ fn the_guides_extrusion_example_is_the_crates_doctest() {
     assert!(
         docs.windows(example.len()).any(|w| w == example.as_slice()),
         "docs/usage.md's Extruded bodies example differs from the doctest in crates/kernel/src/lib.rs"
+    );
+}
+
+#[test]
+fn the_guides_revolution_example_is_the_crates_doctest() {
+    let example = guide_example("\n## Revolved bodies\n");
+    assert!(example.len() > 10);
+    let docs = crate_docs();
+    assert!(
+        docs.windows(example.len()).any(|w| w == example.as_slice()),
+        "docs/usage.md's Revolved bodies example differs from the doctest in crates/kernel/src/lib.rs"
     );
 }

@@ -2366,6 +2366,63 @@ with no change to the API.
 
 **Source.** PR #171.
 
+### A stack of layers that folds back passes every check
+
+**Limit.** `build_layered` takes its rings in the order given. If a ring lies
+back past an earlier one (at heights 0, 5 and 3, say), the layers overlap, and
+neither the builder, `Body::validate` nor `Body::validate_geometry` finds it.
+The volume can still be positive: here it is 3 times the outline's area. In
+the same way, a sheet on a ring of two straight edges between the same two
+points is two faces back to back, and it passes too.
+
+**When it matters.** When a caller gives sections out of order, or a sweep's
+path turns back on itself within the width of its profile.
+
+**Options**
+
+1. **Each caller puts its rings in order**, and refuses the input it cannot
+   order. Recommended, since only the caller knows which way its stack goes.
+2. **A check that a body does not cross itself.** It finds the other causes
+   too, but needs phase 5's intersection code (S3 in plan.md leaves it out
+   for that reason).
+
+**Cost.** Option 1 is a comparison of heights or parameters in each operation.
+Option 2 is a task of its own.
+
+**Source.** P4-21, the PR that adds `LayeredGeometry::with_layer`
+(`a_stack_that_folds_back_passes_the_checks` in
+`crates/kernel/tests/layered_stack.rs`). A sheet passes too, and has no volume
+to look at (`a_sheet_that_folds_back_passes_the_checks` in
+`crates/kernel/tests/layered_sheet.rs`).
+
+### A layered sheet is always a closed band
+
+**Limit.** The rings of `build_layered` close: the last edge runs back to point
+0. So a sheet made with `LayeredGeometry::sheet` is a tube with two open ends,
+and one from open sections, such as a ruled patch between two arcs, cannot be
+built. A list with one more point than edges is refused with
+`LayeredError::WrongCount`.
+
+**When it matters.** For a loft of open sections, whose surfaces `loft` in
+`construct` already makes. P4-28 does not say whether its bodies include them.
+
+**Options**
+
+1. **A second constructor for a ring that does not close**, with `n + 1` points
+   and `n + 1` uprights for `n` edges. Recommended when an operation needs it:
+   it breaks no caller. One layer after another, the sheet has
+   `V = (n + 1)(m + 1)`, `E = n(m + 1) + (n + 1)m`, `F = nm` and `2n + 2m` free
+   halfedges, in one cycle.
+2. **Leave it to the caller**, which removes one side of each layer from a
+   closed band with `Body::remove_faces`. It has to make up those sides first,
+   and to take their entries out of the report.
+
+**Cost.** Option 1 is a second order of operators beside the one there, with
+its own tests, about 100 lines.
+
+**Source.** P4-21, the PR that adds `LayeredGeometry::sheet`
+(`crates/kernel/src/layered.rs`).
+
 ## CI
 
 **Limit.** Two parts of CI rest on lists kept by hand. The docs-only skip in the `changes` job treats every file under `docs/` except `docs/usage.md`, and every top-level `*.md` except `README.md`, as prose that no build or test reads. The crate groups that split the macOS, i686 and Windows jobs are written out in `.github/workflows/ci.yml`. A prose file that a test starts to read, or a crate left out of a group, is not noticed by the skip; the group list is checked by the `check` job.
@@ -2534,6 +2591,45 @@ loses the bit-for-bit equality of the shared row unless both sides are
 reduced together.
 
 **Source.** Task P4-14, part 1.
+
+### A layered ring that stays at one point is refused only at a solid's cap
+
+**Limit.** `build_layered` takes a ring whose edges all stay at one point, such
+as a `NurbsCurve` with equal control points. `Body::validate` refuses it only at
+the start or end of a solid, where the cap has no area (`Fault::LoopTooThin`).
+Everywhere else it passes `validate` and `validate_geometry`:
+
+- **Between two layers, in a solid as in a sheet.** Two cones tip to tip pass as
+  one solid, pinched to a point in the middle, and its volume is that of both.
+- **At either end of a sheet**, where a cone's apex should be.
+
+The loop of each side there is still a rectangle in (u, v), so nothing shows
+that its edge has no length.
+
+**When it matters.** For a loft or a revolution whose sections or profile shrink
+to a point (P4-28, P4-24), closed solids included, until the marked point ends
+of P4-26 and P4-29 are built. A valid result does not show that no inner section
+was a point. `Circle` and `Line` refuse to be that small, so it takes a spline.
+
+**Options**
+
+1. **Each caller refuses a ring at one point by name**, inner rings as well as
+   the ends. Recommended: it knows its tolerance, which the builder is not
+   given. A section given as a point is known already: `loft_sections` refuses
+   an inner one (`InnerPointSection`), and `LoftPiece::collapsed` tells of one at
+   an end. Neither sees a curve section that is a point in disguise (the next
+   entry), whose control points the caller has to compare.
+2. **The geometric check refuses an edge that stays within the tolerance of one
+   point.** It finds one in any body, but the check samples edges, so it needs a
+   rule for a short edge between its samples.
+
+**Cost.** Option 1 is a comparison in each operation. Option 2 is one more pass
+in `crates/topology/src/geometric.rs`, with its boundary tests.
+
+**Source.** P4-21, the PR that adds rings of one and two edges
+(`a_ring_that_stays_at_one_point_passes_inside_a_solid` and
+`a_ring_that_stays_at_one_point_is_refused_only_at_a_cap` in
+`crates/kernel/tests/layered_small.rs`).
 
 ### A curve section that is a point in disguise is not seen as collapsed
 
@@ -3179,11 +3275,11 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 ## A spline edge that is a circle gives no foot at its centre, and a spline face's flattening bound is coarse
 
 **What.** `locate_in_face` places a point on faces on a `NurbsSurface` and with edges on a `NurbsCurve` (PR #340), with the nearest points of PR #338 and #339. Three limits remain.
-1. Where a spline edge's nearest point is ambiguous (two feet more than the tolerance apart, whose distances differ by the tolerance or less), the edge is halved up to six times and the nearer foot of the pieces is used, which settles a point on the axis of symmetry of an arc. A tie that survives is returned as `LocateError::Geometry(AmbiguousNearest)`: the centre of a spline circle, where every point is as near. The centre of an analytic `Circle` is not an error (its start is used). A piece of a rational spline can also give `Geometry(Overflow)` from `NurbsCurve::nearest_point`, as for a point on the axis of a spline cylinder, whose edges are spline circles.
+1. Where a spline edge's nearest point is ambiguous (two feet more than the tolerance apart, whose distances differ by the tolerance or less), the edge is halved up to six times and the nearer foot of the pieces is used, which settles a point on the axis of symmetry of an arc. A tie that survives is returned as `LocateError::Geometry(AmbiguousNearest)`: the centre of a spline circle, where every point is as near. The centre of an analytic `Circle` is not an error (its start is used). A piece of a rational spline can also give `Geometry(Overflow)` from `NurbsCurve::nearest_point`, as for a point on the axis of a spline cylinder, whose edges are spline circles. That is not a number too large: a piece whose ends are within the tolerance of each other is taken as closed, and then neither end need be a foot. It also happens for a point well clear of a short arc from which every point of a piece is as near to within the tolerance: 15 mm from the face, on a spline torus patch with tube radius 100 mm whose arc is 57 mm long, at a tolerance of 1 mm (freeze checks for release 0.7.0).
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
-3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. The marker of a collapsed side is not read, which matters only at constant `u` (the entry below).
+3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces.
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a side collapsed at constant `u`. P5-18 stays unticked until the marker loops are judged.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a caller that reads the foot, which none can today.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -3197,19 +3293,34 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## Nearest point on a spline surface can miss a narrow minimum and costs a grid per cell
 
-**What.** `NurbsSurface::nearest_point` samples the distance on `3 * (degree + 1)` steps per parameter in every knot-span cell and descends from each sampled local minimum. There is no pruning by the control-point hull, so the cost grows with the number of cells and with the degree, whether or not the point is near them. A minimum narrower than one sample step, such as the tip of a sharp dent that a far point faces, is not seeded and is missed. A direction is taken as closed if its two edges agree within the linear tolerance at the knots and the middles of the spans of the other parameter; a surface that touches itself there by chance only at those samples is taken as closed. At a corner of two closed directions the foot is checked across each seam separately, not across the diagonal.
+**What.** `NurbsSurface::nearest_point` samples the distance on `3 * (degree + 1)` steps per parameter in every knot-span cell and descends from each sampled local minimum. There is no pruning by the control-point hull, so the cost grows with the number of cells and with the degree, whether or not the point is near them. A minimum narrower than one sample step, such as the tip of a sharp dent that a far point faces, is not seeded and is missed. In the freeze checks for release 0.7.0, 86 of 207,990 points on 2,311 random surfaces got a foot too far away, 76 of them on free-form rational surfaces. 13 of the 86 were on the surface itself. In the 5 traced, the right foot was never among the feet found. Four of those were on surfaces whose largest weight is about 600 to 3,300 times the smallest (0.65 mm away instead of 0, on a surface about 100 mm in size), and one was on a surface without weights whose knot spans differ in width by more than ten times (0.44 mm away, on one about 1 mm in size). A direction is taken as closed if its two edges agree within the linear tolerance at the knots and the middles of the spans of the other parameter; a surface that touches itself there by chance only at those samples is taken as closed. At a corner of two closed directions the foot is checked across each seam separately, not across the diagonal.
 
-**When it matters.** For surfaces with many spans or high degree (the cost), for a point near a feature narrower than a sample step (a missed foot, hence a wrong nearest), and for a point whose nearest foot is a pole or a collapsed side, which answers `UndefinedNormal` although the foot is well defined.
+**When it matters.** For surfaces with many spans or high degree (the cost), for a point near a feature narrower than a sample step or on a surface with weights far apart (a missed foot, hence a wrong nearest), and for a point whose nearest foot is a pole or a collapsed side, which answers `UndefinedNormal` although the foot is well defined.
 
 **Options**
-1. **Leave it** until a body shows one of these. Recommended: the kernel's spline faces are few, and a miss needs a feature narrower than a third of a span for a cubic.
+1. **Leave it** until a body shows one of these. Recommended: the kernel's spline faces are few, and a miss needs a feature narrower than a sample step, or weights or spans of very different size.
 2. **Prune cells by their control-point hull**: skip a cell whose hull is farther from `p` than the best foot so far, and order cells by that distance. Cuts the cost to the cells near `p`.
 3. **Seed from the Bezier hull's minima** and refine, or raise the samples per cell near high curvature, for the missed minima.
 4. **Return a pole or collapsed-side foot** as a foot, by the limit of the normal, instead of `UndefinedNormal`.
 
 **Cost.** Option 2: one distance bound per cell and a sort, in `nearest_point_surface.rs`. Option 3: a sample count that follows the curvature, same file. Option 4: a new result shape or error (public, so GP-only).
 
-**Source.** PR #339, `crates/nurbs/src/nearest_point_surface.rs`.
+**Source.** PR #339, `crates/nurbs/src/nearest_point_surface.rs`; the measured misses are from PR #366.
+
+## Nearest point on a spline surface can lose a foot on a knot line where the parameter's rounding is large
+
+**What.** `NurbsSurface::nearest_point` keeps a foot on a knot line only if the distance does not fall on the other side, with an allowance for the rounding of the coordinates (PR #366). It does not allow for the rounding of the parameters. One float of the knot's parameter times the speed of the surface is a length, and where that is more than the allowance, both cells can refuse the foot. If no other foot is found, the answer is `Overflow`, although no number is too large; if a farther one is, that would be the answer (not seen). In the freeze checks for release 0.7.0 this gave `Overflow` at 7 of 207,990 points. Three were traced: a free-form surface whose `u` domain starts at 10,000 and is 1 wide, one whose `u` domain starts at 100 and is 1 wide, and a surface of revolution whose `u` domain starts at -1 and is 0.001 wide.
+
+**When it matters.** For a point whose foot is on a knot line of a surface whose parameters are large compared with the width of the domain, as an imported file may have.
+
+**Options**
+1. **Leave it** until a body shows it. Recommended: it is rare, it is an error and not a wrong answer in every case seen, and a caller may avoid it by a domain that starts at 0.
+2. **Add the parameter's rounding to the allowance**: the speed times one float of the parameter. Such a foot is only used where no sure one is as near, so a wider allowance cannot disturb a sure answer that is as near. Tried with four floats: the three traced points are then right. The effect on other points was not measured.
+3. **Move the parameters to start at 0 and be 1 wide** inside the search, and move the answer back. The knots are then rounded once more. Not tried.
+
+**Cost.** Option 2: one term in `accept`, in `crates/nurbs/src/nearest_point_surface.rs`, and a test on a domain far from 0.
+
+**Source.** PR #366, from the freeze checks for release 0.7.0.
 
 ## Nearest point on a spline curve can miss a minimum closer to another than one sample step
 
@@ -3254,19 +3365,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
 
-## A loop with a side collapsed at constant `u` can be judged wrong
+## A loop that winds round a periodic surface is not closed when a point is placed
 
-**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. The ray it counts crossings along runs in `u`, so a path at constant `v` crosses nothing and those loops are judged right without it. A side collapsed at constant `u` can be crossed, and the count is then wrong. No builder makes such a body today; one can be built by hand.
+**What.** `locate_in_face` closes each corner of a loop in `(u, v)`, but not where the loop comes back to its start after a turn, such as a ring round a tube with no seam edge. It tells the two apart by a step longer than half the surface's domain in `u` or `v`. Such a ring is counted by its own crossings. That is right for a band between two rings of constant `u`, except within rounding of the `v` where a ring starts, and wrong for rings of constant `v`, which the ray never crosses.
 
-**When it matters.** When a builder or an import makes a side collapsed at constant `u`.
+**When it matters.** For a body that `validate_geometry` refuses with `PcurvesApart`, since it wants a seam there. Also for a valid face on a surface whose domain is narrower than two tolerances: a gap at a corner that `validate_geometry` accepts can then be longer than half the domain, is taken for a turn, and a point level with it can be placed on the wrong side. At the default tolerance that is a domain about 2e-6 wide.
 
 **Options**
-1. **Add the marker's path as one more piece of its loop in `segments_of`.** Recommended; it is the rule S8 states.
-2. **Refuse a face whose loop has a marker** until P5-18 is revisited.
+1. **Leave it.** Recommended: outside that narrow case a valid body has a seam, and its loops close.
+2. **Take a step for a turn only where it is longer than the tolerance in space**, and never on a `Plane`, which settles the narrow domain.
+3. **Refuse such a loop** with a new `LocateError`, once a caller asks about bodies it has not checked.
 
-**Cost.** Option 1 is a few lines in `crates/kernel/src/locate.rs` and an oracle on a hand-built cone and sphere.
+**Cost.** Option 2 is a few lines in `winds`; option 3 is one variant and a few lines in `crates/kernel/src/locate.rs`.
 
-**Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
+**Source.** The fix for finding FP-1 of the release 0.7.0 freeze checks (`crates/kernel/src/locate.rs`, `winds`).
 
 ## The boolean's size check measures vertices, and its guard band looks at vertices of one operand
 
@@ -3392,3 +3504,19 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 3. **Leave it.**
 
 **Source.** PR #354 (task P5-21).
+
+## A macOS-only fault shows first on the PR into `main`
+
+**Limit.** The macOS jobs run only for changes going into `main`, so a PR into `gpullela/dev` is not tested on macOS.
+
+**When it matters.** When a change breaks a test on macOS only. It is seen on the PR into `main`, where finding the dev PR that caused it takes longer and the fix holds up the release.
+
+**Options**
+
+1. **Leave it.** Recommended while such faults are rare: macOS runners are in short supply.
+2. **Run the macOS jobs nightly** on `gpullela/dev`, which finds a fault within a day.
+3. **Run them on dev's PRs again**, at the cost of the wait for runners.
+
+**Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
+
+**Source.** PR #367.

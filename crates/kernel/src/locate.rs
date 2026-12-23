@@ -97,10 +97,12 @@ impl From<GeometryError> for LocateError {
 /// Distances are in space, in millimetres, since `(u, v)` has mixed units.
 /// The region is found in `(u, v)` by counting how many times a ray from the
 /// point crosses the loops: odd is inside, so the outer loop and the holes
-/// need no orientation. Each crossing of a straight p-curve is decided
-/// exactly. A curved p-curve is replaced by a polyline that stays within half
-/// the tolerance of it, judged at its midpoint and quarter points, which is
-/// sound for a point at least the tolerance from every edge.
+/// need no orientation. Where the p-curves at a corner do not quite meet, the
+/// step from one to the other counts as a part of the loop, so a ray that
+/// passes between their ends is counted right. Each crossing of a straight
+/// p-curve is decided exactly. A curved p-curve is replaced by a polyline that
+/// stays within half the tolerance of it, judged at its midpoint and quarter
+/// points, which is sound for a point at least the tolerance from every edge.
 ///
 /// The face must be on a [`Plane`], a [`Cylinder`], a [`Cone`], a [`Sphere`], a
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
@@ -113,8 +115,9 @@ impl From<GeometryError> for LocateError {
 /// spline surface) or whose nearest point is where a spline surface has no
 /// normal (a pole or a collapsed side) is `Outside` unless a vertex or an edge
 /// is near it, so a point at the apex of a cone or the pole of a sphere is on
-/// the face only as a vertex of it. A loop that follows a collapsed side (a
-/// pole or an apex) is not judged: its marker is not read yet. A foot on the seam
+/// the face only as a vertex of it. A loop with a marker is closed straight across
+/// the collapsed side, from the end of one p-curve to the start of the next. A
+/// collapsed side without its marker may not be. A foot on the seam
 /// of a closed spline surface is given at the start of the domain, as for the
 /// analytic surfaces.
 ///
@@ -141,7 +144,8 @@ pub fn locate_in_face(
     if apart(point, surface.evaluate(u, v)?, tolerance)? {
         return Ok(PointInFace::Outside);
     }
-    let segments = segments_of(body, &boundary.halfedges, uv_deviation(tolerance, speed))?;
+    let deviation = uv_deviation(tolerance, speed);
+    let segments = segments_of(body, surface, &boundary.halfedges, deviation)?;
     if crosses_oddly(&segments, Point2::new(u, v))? {
         Ok(PointInFace::Inside)
     } else {
@@ -350,24 +354,66 @@ fn foot_on(
 }
 
 /// The p-curves of every halfedge as straight segments, none of them more than
-/// `deviation` from the curve in `(u, v)`.
+/// `deviation` from the curve in `(u, v)`, and between them the step from the
+/// end of each to the start of the next.
+///
+/// Two p-curves meet at a corner only to within the tolerance
+/// ([`Body::validate_geometry`]). Without the step, a ray that passes between
+/// their ends misses a crossing, or counts one twice. The p-curves themselves
+/// are not moved, so a straight one stays exact. At a corner with a
+/// marker the step is the side collapsed there, however long. It stands for the
+/// marker's path, which has the same ends and stays at the vertex.
 fn segments_of(
     body: &Body,
+    surface: &(dyn Surface + Send + Sync),
     halfedges: &[Handle<HalfEdge>],
     deviation: f64,
 ) -> Result<Vec<(Point2, Point2)>, LocateError> {
     let mut segments = Vec::new();
     for &handle in halfedges {
-        let pcurve = body
-            .halfedges()
-            .get(handle)?
-            .pcurve()
-            .ok_or(TopologyError::FreeHalfEdge)?;
         let mut points = Vec::new();
-        flatten(pcurve, deviation, &mut points)?;
+        flatten(pcurve_of(body, handle)?, deviation, &mut points)?;
         segments.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
+
+        let next = body.halfedges().get(handle)?.next();
+        let (_, end) = ends_of(body, handle)?;
+        let (start, _) = ends_of(body, next)?;
+        let marked = body.halfedges().get(next)?.collapsed_side().is_some();
+        if marked || !winds(surface, end, start) {
+            segments.push((end, start));
+        }
     }
     Ok(segments)
+}
+
+fn pcurve_of(body: &Body, handle: Handle<HalfEdge>) -> Result<&dyn Curve2, LocateError> {
+    let pcurve = body.halfedges().get(handle)?.pcurve();
+    Ok(pcurve.ok_or(TopologyError::FreeHalfEdge)?)
+}
+
+/// Where the halfedge's p-curve starts and ends, the way its loop runs.
+fn ends_of(body: &Body, handle: Handle<HalfEdge>) -> Result<(Point2, Point2), LocateError> {
+    let pcurve = pcurve_of(body, handle)?;
+    let domain = pcurve.domain();
+    let (start, end) = (
+        pcurve.evaluate(domain.start())?,
+        pcurve.evaluate(domain.end())?,
+    );
+    let edge = body.halfedges().get(handle)?.edge();
+    if body.edges().get(edge)?.halfedge() == handle {
+        Ok((start, end))
+    } else {
+        Ok((end, start))
+    }
+}
+
+/// Whether the step from `a` to `b` is a loop coming back to its start after a
+/// turn round the surface, and not a gap at a corner: it is then longer than
+/// half the domain in `u` or `v`. Such a loop is not closed in `(u, v)`, and a
+/// step back across the face would undo its crossings.
+fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
+    2.0 * (b.u - a.u).abs() > surface.u_domain().length()
+        || 2.0 * (b.v - a.v).abs() > surface.v_domain().length()
 }
 
 /// How many times a piece is halved at most.
@@ -572,6 +618,29 @@ mod tests {
                 .map(|w| distance_to_segment(on, w[0], w[1]))
                 .fold(f64::INFINITY, f64::min);
             assert!(nearest <= 0.05, "{nearest} at {i}");
+        }
+    }
+
+    #[test]
+    fn a_step_longer_than_half_the_domain_in_u_or_v_is_a_turn_and_one_of_half_is_a_gap() {
+        let frame = geometry::Frame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            geometry::Vector3::new(0.0, 0.0, 1.0),
+            geometry::Vector3::new(1.0, 0.0, 0.0),
+            Tolerance::default(),
+        )
+        .unwrap();
+        let domain = |length: f64| ParameterRange::new(1.0, 1.0 + length).unwrap();
+        let plane = Plane::new(frame, domain(4.0), domain(16.0), Tolerance::default()).unwrap();
+        for way in [1.0, -1.0] {
+            let turns = |u: f64, v: f64| {
+                winds(&plane, Point2::new(0.0, 0.0), Point2::new(way * u, way * v))
+            };
+            assert!(!turns(0.0, 0.0));
+            assert!(!turns(2.0_f64.next_down(), 8.0_f64.next_down()));
+            assert!(!turns(2.0, 8.0));
+            assert!(turns(2.0_f64.next_up(), 0.0));
+            assert!(turns(0.0, 8.0_f64.next_up()));
         }
     }
 

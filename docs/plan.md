@@ -1396,7 +1396,7 @@ holds.
   _Depends on: B1, B2, B3 (free halfedges, and the operators that know them),
   S1 (invert a body)._
 
-- [ ] **P4-19. Markers in the checks and records.** _Decision._
+- [x] **P4-19. Markers in the checks and records.** _Decision._
   - The winding check follows the marker: its start in `(u, v)` is one more
     corner of the polygon, and its p-curve must be a `Line2`, like the rest, for
     the loop to be judged.
@@ -1436,7 +1436,7 @@ holds.
 
 ### `kernel`
 
-- [ ] **P4-21. The crate, and a builder for layered bodies.** _Decision._
+- [x] **P4-21. The crate, and a builder for layered bodies.** _Decision._
   - In `kernel`, which S0 creates, over `topology`, `construct` and what they
     use.
   - One routine makes every extruded, lofted and swept body: rings of `n` edges,

@@ -821,3 +821,29 @@ In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_
 ## A circle with a cylinder is solved, so its "not solved yet" test goes (P5-16, part 2) — 2026-12-17
 
 `a_circle_with_a_cylinder_is_not_solved_yet` in `crates/intersect/tests/curve_surface_types.rs` (from #322) asserted `UnsupportedCurve` for a pair this PR now solves, so it is removed, with the `Circle` and `Cylinder` imports only it used. It was a placeholder for the missing case, not a check of behaviour that stays. `a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported` still covers `UnsupportedCurve`, and the new `crates/intersect/tests/curve_conic_cylinder.rs` covers the solved pair. No other test changed.
+
+## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
+
+The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.
+
+## The layered builder's test helpers build sheets too (P4-21, part 3) — 2026-12-22
+
+In `crates/kernel/tests/layered.rs`, `Parts` gains `build_sheet`, which leaves out the caps. `check_report` passes over free halfedges when it looks for the vertices round a face, and looks for the caps on a solid only. It and some helpers there and in `crates/kernel/tests/layered_stack.rs` become `pub` for the new `crates/kernel/tests/layered_sheet.rs`. `check` still asserts that the solids it is given are solids, so nothing is checked less. No `#[test]` function changed, and no expected value.
+
+## A marked body is saved with its marker (P4-19) — 2026-12-22
+
+`a_marked_body_is_not_saved_without_its_marker` in `crates/topology/tests/collapsed_side.rs` expected `record()` to refuse a body with a collapsed-side marker, with `NoGeometryRecord`, because the record had no place for one (P4-18, PR #351). P4-19 adds the place, so the expectation is reversed and the test is now `a_marked_body_is_saved_with_its_marker`: the record is the unmarked body's with the marker on that halfedge and nothing else changed. The check that taking the marker off gives the unmarked record back stays. That a marker is never dropped silently is still tested: a marker whose p-curve has no record is `NoGeometryRecord` in `a_path_without_a_record_cannot_be_saved` in `collapsed_side_records.rs`.
+
+`HalfEdgeRecord` has a new field, `collapsed_side`, so every test that builds one with a struct literal gains `collapsed_side: None`: three literals in `crates/topology/tests/body_kind.rs`, and one each in `body_kind_boundaries.rs`, `free_halfedges.rs` and `invert_free.rs`. Additions only. The comment of `links` in `collapsed_side_invert.rs` said that a cone has no record; it now says so of a sphere only.
+
+## The layered builder takes rings of one and two edges (P4-21, part 4) — 2026-12-22
+
+`fewer_than_three_segments_are_refused`, in `crates/kernel/tests/layered.rs` and in `crates/kernel/tests/layered_sheet.rs`, asserted that rings of 0, 1 and 2 segments are refused, with the message "ring has N segments, expected at least 3". It held the place of rings of one and two edges until they were built, as the decisions of #350 say, and they are built now. Each is renamed `a_ring_without_points_is_refused` and keeps the case of 0 segments, whose message now ends "at least 1". The new `crates/kernel/tests/layered_small.rs` builds the other two, as solids and sheets.
+
+The helpers in `layered.rs` check more. `check` and `check_report` take the new trait `Stack`, which `Prism` implements, so that they serve the circles of `layered_small.rs`. `Parts::build` and `build_sheet` run the report's checker on every body they build, so the checks no longer repeat it. `check_report` also compares the faces on the two sides of every edge, since with one or two segments the vertices round a side do not tell it from the others. No other `#[test]` function changed, and no other expected value.
+
+## The volume flip tests find the flip from the failing call's own sum (freeze fix) — 2026-12-23
+
+In `crates/topology/tests/volume.rs`, `a_volume_target_flips_from_failing_to_met_where_the_sum_meets_it` and `an_inverted_volume_target_flips_from_failing_to_met_where_the_sum_meets_it` found the flip by bisecting down to neighbouring floats, about 50 volume computations a flip. At opt-level 0 they took 621 s and 392 s on the development box. In the unmutated baseline of nightly run 51035001796 the first went over nextest's 600 s limit, and the second took 529 s. The helper `flip` now tries the summed error that the failing call carries as the target, then the floats beside it, and bisects only if the flip is at none of them: 4 computations a flip, 42 s and 25 s. It also returns what the call gave at both targets, so `assert_flip_between` does not compute them again.
+
+Nothing asserted changed: the same brackets fail and meet, the two targets are neighbouring floats, the upper one is met with a value that brackets the exact volume, and the lower one fails with a payload error above it. No number is hardcoded. With `missed && total.error >= target` in `total()`, and with a sum that fails whenever a face missed its share, the old and new tests both fail. With the summed error replaced by the worst face's, both old and new flip tests pass; three other tests in the file fail.

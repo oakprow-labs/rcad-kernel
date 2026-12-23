@@ -385,10 +385,11 @@ fn finish(
         // not the other, so both sides of the seam are measured from the end
         // that is within it, on across the seam.
         let turns = period.map_or(vec![0.0], |turn| vec![0.0, -turn, turn]);
+        // The other end of a closed curve is the same point: a turn on, rounding
+        // could put it a step past `near`, out of the tolerance.
         let stands_for = |root: &Root| {
-            turns
-                .iter()
-                .any(|turn| in_band(near, root.parameter + turn))
+            let mut reached = turns.iter().map(|turn| root.parameter + turn);
+            end.contains(&root.parameter) || reached.any(|t| in_band(near, t))
         };
         let (replaced, kept): (Vec<_>, Vec<_>) = roots.into_iter().partition(stands_for);
         roots = kept;

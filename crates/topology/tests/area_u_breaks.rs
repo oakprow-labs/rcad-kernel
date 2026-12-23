@@ -23,7 +23,7 @@ use topology::{
 /// contribution is `HEIGHT / 3` of its area.
 pub const HEIGHT: f64 = 3.0;
 
-type Shape = Arc<dyn Surface + Send + Sync>;
+pub type Shape = Arc<dyn Surface + Send + Sync>;
 
 /// A continuous function on `[0, 1]`, of one degree between its `breaks`. The
 /// values are the Bézier ones of each piece, which shares its last with the
@@ -36,7 +36,7 @@ pub struct Pieces {
 
 impl Pieces {
     /// Linear from `(0, 0)` to `(1, 1)` through each of `bends`.
-    fn linear(bends: &[[f64; 2]]) -> Self {
+    pub fn linear(bends: &[[f64; 2]]) -> Self {
         let inner = bends.iter().map(|b| b[1]);
         Self {
             degree: 1,
@@ -46,7 +46,7 @@ impl Pieces {
     }
 
     /// `f`, which is a polynomial of degree 2 at most between the breaks.
-    fn quadratic(breaks: &[f64], f: impl Fn(f64) -> f64) -> Self {
+    pub fn quadratic(breaks: &[f64], f: impl Fn(f64) -> f64) -> Self {
         let mut values = vec![f(0.0)];
         for [a, b] in pieces(breaks) {
             let middle = 2.0 * f((a + b) / 2.0) - (f(a) + f(b)) / 2.0;
@@ -60,7 +60,7 @@ impl Pieces {
     }
 
     /// The value at `t` of a linear one.
-    fn at(&self, t: f64) -> f64 {
+    pub fn at(&self, t: f64) -> f64 {
         let i = self.breaks.iter().filter(|&&b| b < t).count();
         let [a, b] = pieces(&self.breaks)[i];
         self.values[i] + (self.values[i + 1] - self.values[i]) * (t - a) / (b - a)
@@ -207,7 +207,7 @@ fn triangle() -> Vec<Pcurve> {
     polygon(&[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
 }
 
-fn spline(degree: usize, interior: &[f64], points: &[[f64; 2]]) -> Pcurve {
+pub fn spline(degree: usize, interior: &[f64], points: &[[f64; 2]]) -> Pcurve {
     let points: Vec<_> = points.iter().map(|&[u, v]| Point2::new(u, v)).collect();
     let weights = vec![1.0; points.len()];
     Arc::new(NurbsCurve2::new(clamped(degree, interior), points, weights).unwrap())
@@ -266,7 +266,7 @@ fn assert_sound(body: &Body) {
 }
 
 /// `x`, the number just under it and the one just over.
-fn around(x: f64) -> [f64; 3] {
+pub fn around(x: f64) -> [f64; 3] {
     [x.next_down(), x, x.next_up()]
 }
 
@@ -509,7 +509,7 @@ fn a_face_round_a_tube_with_a_slanted_seam_has_its_area() {
 }
 
 /// A surface that counts how often it is differentiated, and that does not
-/// tell of its `u` breaks if `hides` says so.
+/// tell of its breaks if `hides` says so.
 struct Probe {
     shape: Shape,
     hides: bool,
@@ -552,7 +552,11 @@ impl Surface for Probe {
     }
 
     fn v_breaks(&self) -> Vec<f64> {
-        self.shape.v_breaks()
+        if self.hides {
+            Vec::new()
+        } else {
+            self.shape.v_breaks()
+        }
     }
 
     fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
@@ -570,7 +574,7 @@ impl Surface for Probe {
 
 /// The bits of the area and the volume contribution with their errors, and
 /// how often the surface was differentiated for them.
-fn measured_on(shape: Shape, hides: bool, sides: &[Pcurve]) -> ([u64; 4], usize) {
+pub fn measured_on(shape: Shape, hides: bool, sides: &[Pcurve]) -> ([u64; 4], usize) {
     let probe = Arc::new(Probe {
         shape,
         hides,

@@ -1,6 +1,7 @@
+use crate::entities::HalfEdgeSide;
 use crate::{
-    Edge, Entities, Entity, Face, HalfEdge, Handle, IdSource, Loop, Shell, StableId, TopologyError,
-    Vertex,
+    CollapsedSideMarker, Edge, Entities, Entity, Face, HalfEdge, Handle, IdSource, Loop, Shell,
+    StableId, TopologyError, Vertex,
 };
 
 /// Whether a body is meant to enclose a volume. It is stated when the body is
@@ -212,6 +213,52 @@ impl Body {
         self.faces.get_mut(face)?.same_sense = same_sense;
         Ok(())
     }
+
+    /// Marks the corner just before `halfedge` starts as a collapsed side of
+    /// its face, replacing any marker there. No geometry is checked.
+    ///
+    /// An Euler operator that would attach at, remove or move to another
+    /// surface a marked corner fails with [`TopologyError::CornerHasMarker`]:
+    /// take the marker off first with
+    /// [`remove_collapsed_side`](Self::remove_collapsed_side).
+    /// [`invert`](Self::invert) keeps it at its corner.
+    /// [`validate`](Self::validate) follows its path when it judges which way
+    /// the loop winds, and [`validate_geometry`](Self::validate_geometry)
+    /// checks that the path meets the p-curves on either side of it and that the
+    /// surface stays at the vertex along it.
+    /// [`record`](Self::record) saves the marker with the body.
+    ///
+    /// Fails, changing nothing, with [`TopologyError::StaleHandle`] if
+    /// `halfedge` is not in this body, or with
+    /// [`TopologyError::FreeHalfEdge`] if it is on no face.
+    pub fn set_collapsed_side(
+        &mut self,
+        halfedge: Handle<HalfEdge>,
+        marker: CollapsedSideMarker,
+    ) -> Result<(), TopologyError> {
+        match &mut self.halfedges.get_mut(halfedge)?.side {
+            HalfEdgeSide::OnFace { collapsed, .. } => {
+                *collapsed = Some(marker);
+                Ok(())
+            }
+            HalfEdgeSide::Free => Err(TopologyError::FreeHalfEdge),
+        }
+    }
+
+    /// Takes the marker off the corner just before `halfedge` starts, and
+    /// returns it, or `None` if there was none.
+    ///
+    /// Fails with [`TopologyError::StaleHandle`] if `halfedge` is not in this
+    /// body.
+    pub fn remove_collapsed_side(
+        &mut self,
+        halfedge: Handle<HalfEdge>,
+    ) -> Result<Option<CollapsedSideMarker>, TopologyError> {
+        Ok(match &mut self.halfedges.get_mut(halfedge)?.side {
+            HalfEdgeSide::OnFace { collapsed, .. } => collapsed.take(),
+            HalfEdgeSide::Free => None,
+        })
+    }
 }
 
 // Inline because only this crate can link entities. Shows that the types can
@@ -339,6 +386,7 @@ mod tests {
             side: HalfEdgeSide::OnFace {
                 parent_loop: outer,
                 pcurve: pcurve.clone(),
+                collapsed: None,
             },
         };
         // The first is its own twin until the second exists.
@@ -415,6 +463,7 @@ mod tests {
                 pcurve: Arc::new(
                     Line2::new(Point2::new(u, 0.0), Vector2::new(0.0, 1.0), height).unwrap(),
                 ),
+                collapsed: None,
             },
         };
         let up = body.halfedges.next_handle().unwrap();

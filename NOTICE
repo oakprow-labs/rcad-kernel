@@ -1,5 +1,13 @@
-rcad
-Copyright 2026 Gourav Pullela
+Required Notice: Copyright 2026 Gourav Pullela
 
-This product is licensed under the Apache License, Version 2.0.
-See the LICENSE file for the full license text.
+rcad
+
+Oakprow and Tiphys Labs are trademarks of Gourav Pullela.
+
+rcad is source available under the PolyForm Shield License 1.0.0, unmodified:
+LICENSE, https://polyformproject.org/licenses/shield/1.0.0
+
+Earlier commits and releases keep the licence they were published under: the
+Apache License 2.0, and later the Apache License 2.0 with Anti-Hypocrite
+Exclusion, whose text is at
+https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE

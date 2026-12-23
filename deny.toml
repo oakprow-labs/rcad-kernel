@@ -1,6 +1,6 @@
 # cargo-deny configuration.
-# Keeps the dependency tree permissively licensed so the kernel can ship
-# under MIT/Apache-2.0 later without a relicensing problem.
+# Keeps the dependency tree permissively licensed, so that no dependency puts
+# copyleft terms on the kernel or on those who use it.
 
 [licenses]
 allow = [

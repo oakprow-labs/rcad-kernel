@@ -45,7 +45,9 @@ impl Body {
     /// 5. [`TopologyError::SameFace`] if `into` is that face;
     /// 6. [`TopologyError::DifferentShells`] if `into` is in another shell;
     /// 7. [`TopologyError::WrongPcurveCount`] unless `pcurves` is `None` or
-    ///    has one p-curve for each halfedge of the loop.
+    ///    has one p-curve for each halfedge of the loop;
+    /// 8. [`TopologyError::CornerHasMarker`] if `pcurves` is given and a
+    ///    halfedge of the loop has a marker. With `None` the markers stay.
     ///
     /// Returns the loop.
     pub fn kill_face_make_handle(
@@ -72,6 +74,9 @@ impl Body {
         let cycle = self.next_cycle(halfedge)?;
         if pcurves.as_ref().is_some_and(|p| p.len() != cycle.len()) {
             return Err(TopologyError::WrongPcurveCount);
+        }
+        if pcurves.is_some() {
+            self.refuse_markers(&cycle)?;
         }
 
         self.replace_pcurves(&cycle, hole, pcurves)?;
@@ -106,7 +111,9 @@ impl Body {
     /// 5. [`TopologyError::ShellWouldSplit`] if, once the loop was a face of
     ///    its own, the shell would not be one part: two faces are joined when
     ///    an edge has one on each side, and a free side joins nothing;
-    /// 6. [`TopologyError::ArenaFull`] or [`TopologyError::IdsExhausted`] if
+    /// 6. [`TopologyError::CornerHasMarker`] if `face` is given and a halfedge
+    ///    of the loop has a marker. With `None` the markers stay;
+    /// 7. [`TopologyError::ArenaFull`] or [`TopologyError::IdsExhausted`] if
     ///    the face cannot be made (one ID is needed).
     ///
     /// Returns the new face.
@@ -131,6 +138,9 @@ impl Body {
         }
         if !self.stays_connected(hole, old)? {
             return Err(TopologyError::ShellWouldSplit);
+        }
+        if face.is_some() {
+            self.refuse_markers(&cycle)?;
         }
 
         let (surface, pcurves) = match face {
@@ -164,6 +174,7 @@ impl Body {
             self.halfedges.get_mut(halfedge)?.side = HalfEdgeSide::OnFace {
                 parent_loop,
                 pcurve,
+                collapsed: None,
             };
         }
         Ok(())

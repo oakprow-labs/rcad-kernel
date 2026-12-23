@@ -2,8 +2,13 @@
 name = "records"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Plain data records that name a shape, for saving and loading rcad geometry"
+keywords = ["cad", "geometry", "serialization", "records", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]

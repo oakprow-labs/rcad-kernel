@@ -2,8 +2,13 @@
 name = "nurbs"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "B-spline and NURBS curves and surfaces for the rcad CAD kernel: knot vectors, de Boor evaluation, rational derivatives"
+keywords = ["cad", "nurbs", "spline", "geometry", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]

@@ -2,8 +2,13 @@
 name = "intersect"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Curve and surface intersections and the booleans built on them, for the rcad CAD kernel"
+keywords = ["cad", "intersection", "boolean", "geometry", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]

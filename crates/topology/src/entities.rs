@@ -39,9 +39,70 @@ pub(crate) enum HalfEdgeSide {
     OnFace {
         parent_loop: Handle<Loop>,
         pcurve: Arc<dyn Curve2 + Send + Sync>,
+        collapsed: Option<CollapsedSideMarker>,
     },
     /// Nothing: the halfedge is on an open boundary.
     Free,
+}
+
+/// The loop's path in (u, v) along a side of its face that has collapsed to a
+/// point, such as a cone's apex or a sphere's pole.
+///
+/// It sits on the halfedge that starts at that point, and covers the corner
+/// just before it, the one [`Corner::Before`](crate::Corner::Before) names. It
+/// is not an edge: it has no twin and no 3D curve, and no count includes it.
+///
+/// The path goes from where the previous halfedge ends in (u, v) to where this
+/// halfedge starts. If [`is_reversed`](Self::is_reversed) is `false`, the
+/// first of those is the start of the p-curve's domain and the second its end;
+/// if `true`, the other way round.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct CollapsedSideMarker {
+    pcurve: Arc<dyn Curve2 + Send + Sync>,
+    reversed: bool,
+}
+
+impl CollapsedSideMarker {
+    /// The path along `pcurve`, run from the end of its domain to the start if
+    /// `reversed`. Nothing is checked.
+    pub fn new(pcurve: Arc<dyn Curve2 + Send + Sync>, reversed: bool) -> Self {
+        Self { pcurve, reversed }
+    }
+
+    pub fn pcurve(&self) -> &(dyn Curve2 + Send + Sync) {
+        &*self.pcurve
+    }
+
+    /// Whether the loop runs from the end of the p-curve's domain to its
+    /// start.
+    pub fn is_reversed(&self) -> bool {
+        self.reversed
+    }
+
+    /// The p-curve's parameters where the loop enters the path and where it
+    /// leaves it.
+    pub(crate) fn entry_and_exit(&self) -> (f64, f64) {
+        let domain = self.pcurve.domain();
+        if self.reversed {
+            (domain.end(), domain.start())
+        } else {
+            (domain.start(), domain.end())
+        }
+    }
+
+    /// The same path, run the other way.
+    pub(crate) fn flipped(&self) -> Self {
+        Self::new(self.pcurve.clone(), !self.reversed)
+    }
+}
+
+impl std::fmt::Debug for CollapsedSideMarker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CollapsedSideMarker")
+            .field("reversed", &self.reversed)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One side of an edge. It runs along the boundary of one loop, or, if it is
@@ -104,6 +165,17 @@ impl HalfEdge {
     pub fn pcurve(&self) -> Option<&(dyn Curve2 + Send + Sync)> {
         match &self.side {
             HalfEdgeSide::OnFace { pcurve, .. } => Some(&**pcurve),
+            HalfEdgeSide::Free => None,
+        }
+    }
+
+    /// The path along the collapsed side just before this halfedge starts, if
+    /// one was set with
+    /// [`Body::set_collapsed_side`](crate::Body::set_collapsed_side). A free
+    /// halfedge has none.
+    pub fn collapsed_side(&self) -> Option<&CollapsedSideMarker> {
+        match &self.side {
+            HalfEdgeSide::OnFace { collapsed, .. } => collapsed.as_ref(),
             HalfEdgeSide::Free => None,
         }
     }

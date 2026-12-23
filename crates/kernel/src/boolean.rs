@@ -329,7 +329,7 @@ impl fmt::Debug for BooleanError {
 
 impl std::error::Error for BooleanError {}
 
-fn counts(body: &Body) -> String {
+pub(crate) fn counts(body: &Body) -> String {
     format!(
         "{} vertices, {} edges, {} faces",
         body.vertices().len(),

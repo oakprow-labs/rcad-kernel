@@ -179,6 +179,7 @@ impl Table {
                     edge: e(edge_of(i)),
                     parent_loop: loop_of[i].map(l),
                     pcurve: loop_of[i].map(|_| pcurve(i)),
+                    collapsed_side: None,
                 })
                 .collect(),
             edges: (0..count)
@@ -318,6 +319,7 @@ fn disc() -> BodyRecord {
                     winding: Winding::CounterClockwise,
                     domain: turn,
                 }),
+                collapsed_side: None,
             },
             HalfEdgeRecord {
                 id: h(1),
@@ -328,6 +330,7 @@ fn disc() -> BodyRecord {
                 edge: e(0),
                 parent_loop: None,
                 pcurve: None,
+                collapsed_side: None,
             },
         ],
         edges: vec![EdgeRecord {

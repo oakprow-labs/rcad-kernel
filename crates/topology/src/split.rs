@@ -51,7 +51,9 @@ impl Body {
     ///
     /// Fails, with the body as it was, with
     /// [`TopologyError::NonFinitePosition`] if `position` is not finite,
-    /// [`TopologyError::StaleHandle`] if `edge` is not in this body, or
+    /// [`TopologyError::StaleHandle`] if `edge` is not in this body,
+    /// [`TopologyError::CornerHasMarker`] if a corner at either end of the edge
+    /// has a marker, or
     /// [`TopologyError::ArenaFull`] or [`TopologyError::IdsExhausted`] if the
     /// vertex, the two edges and their four halfedges cannot all be made
     /// (seven IDs; those used before the failure are not given back).
@@ -73,6 +75,7 @@ impl Body {
         let back = self.halfedges.get(t)?;
         let (end, t_next, t_prev) = (back.origin, back.next, back.prev);
         let t_loop = back.parent_loop();
+        self.refuse_markers_at_ends(h)?;
 
         let mut made = Made::default();
         let halves = (|| {
@@ -160,7 +163,9 @@ impl Body {
     /// 3. [`TopologyError::VertexHasOneEdge`] if only one edge ends there;
     /// 4. [`TopologyError::VertexHasOtherEdges`] if more than two edge ends
     ///    are there;
-    /// 5. [`TopologyError::ArenaFull`] or [`TopologyError::IdsExhausted`] if
+    /// 5. [`TopologyError::CornerHasMarker`] if a corner at either end of
+    ///    either edge has a marker;
+    /// 6. [`TopologyError::ArenaFull`] or [`TopologyError::IdsExhausted`] if
     ///    the edge and its two halfedges cannot all be made (three IDs; those
     ///    used before the failure are not given back).
     pub fn join_edges_kill_vertex(
@@ -187,6 +192,8 @@ impl Body {
         if self.halfedges.get(t1)?.prev != t2 {
             return Err(TopologyError::VertexHasOtherEdges);
         }
+        self.refuse_markers_at_ends(h1)?;
+        self.refuse_markers_at_ends(h2)?;
         let tolerance = match (self.edges.get(e1)?.tolerance, self.edges.get(e2)?.tolerance) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
@@ -324,6 +331,7 @@ fn side(parent_loop: Option<Handle<Loop>>, pcurve: Arc<dyn Curve2 + Send + Sync>
         Some(parent_loop) => HalfEdgeSide::OnFace {
             parent_loop,
             pcurve,
+            collapsed: None,
         },
         None => HalfEdgeSide::Free,
     }

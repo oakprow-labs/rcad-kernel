@@ -225,6 +225,7 @@ fn realize_hole(body: &mut Body) {
                 body.halfedges.get_mut(halfedge).unwrap().side = HalfEdgeSide::OnFace {
                     parent_loop: bound,
                     pcurve,
+                    collapsed: None,
                 };
             }
         }

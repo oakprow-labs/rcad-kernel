@@ -10,8 +10,8 @@
 use crate::body::check_tolerance;
 use crate::entities::HalfEdgeSide;
 use crate::{
-    Body, BodyKind, Edge, Entities, Entity, Face, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
-    Shell, StableId, TopologyError, ValidationError, Vertex,
+    Body, BodyKind, CollapsedSideMarker, Edge, Entities, Entity, Face, HalfEdge, Handle, IdSource,
+    Loop, LoopBoundary, Shell, StableId, TopologyError, ValidationError, Vertex,
 };
 use geometry::Point3;
 use numeric::Tolerance;
@@ -95,6 +95,39 @@ pub struct HalfEdgeRecord {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub pcurve: Option<Curve2Record>,
+    /// The path along the collapsed side just before this halfedge starts, or
+    /// `None` if there is no marker there. Always `None` for a free halfedge.
+    /// Left out of JSON when `None`, and `None` when left out.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub collapsed_side: Option<CollapsedSideRecord>,
+}
+
+/// A saved [`CollapsedSideMarker`]. JSON must have both fields.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CollapsedSideRecord {
+    pub pcurve: Curve2Record,
+    /// Whether the loop runs from the end of the p-curve's domain to its
+    /// start.
+    pub reversed: bool,
+}
+
+impl CollapsedSideRecord {
+    /// The record of `marker`, or `None` if its p-curve has none.
+    fn of(marker: &CollapsedSideMarker) -> Option<Self> {
+        Some(Self {
+            pcurve: Curve2Record::of(marker.pcurve())?,
+            reversed: marker.is_reversed(),
+        })
+    }
+
+    fn build(&self, tolerance: Tolerance) -> Result<CollapsedSideMarker, RecordError> {
+        let pcurve = self.pcurve.build(tolerance)?;
+        Ok(CollapsedSideMarker::new(pcurve, self.reversed))
+    }
 }
 
 /// A saved [`Edge`].
@@ -188,7 +221,8 @@ pub enum LoadError {
     InvalidTolerance(StableId),
     /// A halfedge has a loop and no p-curve. Carries the halfedge's ID.
     LoopWithoutPcurve(StableId),
-    /// A halfedge has a p-curve and no loop. Carries the halfedge's ID.
+    /// A halfedge has a p-curve, its own or that of a collapsed side, and no
+    /// loop. Carries the halfedge's ID.
     PcurveWithoutLoop(StableId),
     /// The entities link up into a body that does not pass
     /// [`validate_structure`](Body::validate_structure).
@@ -282,7 +316,9 @@ impl Body {
     /// is of a kind the `records` crate cannot rebuild, or with
     /// [`TopologyError::StaleHandle`] if a link is dangling. A free halfedge
     /// has no loop and no p-curve in its record. The body's [kind](Self::kind)
-    /// is saved too.
+    /// is saved too, and so is the marker of each
+    /// [collapsed side](crate::HalfEdge::collapsed_side), whose p-curve needs a
+    /// record like any other.
     pub fn record(&self) -> Result<BodyRecord, TopologyError> {
         let no_record = TopologyError::NoGeometryRecord;
         Ok(BodyRecord {
@@ -311,6 +347,10 @@ impl Body {
                     pcurve: halfedge
                         .pcurve()
                         .map(|pcurve| Curve2Record::of(pcurve).ok_or(no_record))
+                        .transpose()?,
+                    collapsed_side: halfedge
+                        .collapsed_side()
+                        .map(|marker| CollapsedSideRecord::of(marker).ok_or(no_record))
                         .transpose()?,
                 })
             })?,
@@ -393,6 +433,11 @@ impl Body {
     /// [`Fault::ToleranceTooLoose`](crate::Fault::ToleranceTooLoose), after the
     /// link checks and before coincidence.
     ///
+    /// The marker of a collapsed side is loaded as it is: call
+    /// [`validate_geometry`](Self::validate_geometry) to check that it fits. One
+    /// on a free halfedge is refused with [`LoadError::PcurveWithoutLoop`], and
+    /// one whose p-curve cannot be built with [`LoadError::Geometry`].
+    ///
     /// A record's parents are loaded as they are, and may name IDs that are
     /// not in the record. An entry for an ID that no entity has is refused with
     /// [`LoadError::UnknownId`], and two entries for one ID with
@@ -446,14 +491,18 @@ impl Body {
                 next: unlinked(),
                 prev: unlinked(),
                 edge: unlinked(),
-                side: match (r.parent_loop, &r.pcurve) {
-                    (Some(_), Some(pcurve)) => HalfEdgeSide::OnFace {
+                side: match (r.parent_loop, &r.pcurve, &r.collapsed_side) {
+                    (Some(_), Some(pcurve), collapsed) => HalfEdgeSide::OnFace {
                         parent_loop: unlinked(),
                         pcurve: pcurve.build(tolerance)?,
+                        collapsed: match collapsed {
+                            Some(marker) => Some(marker.build(tolerance)?),
+                            None => None,
+                        },
                     },
-                    (None, None) => HalfEdgeSide::Free,
-                    (Some(_), None) => return Err(LoadError::LoopWithoutPcurve(r.id)),
-                    (None, Some(_)) => return Err(LoadError::PcurveWithoutLoop(r.id)),
+                    (None, None, None) => HalfEdgeSide::Free,
+                    (Some(_), None, _) => return Err(LoadError::LoopWithoutPcurve(r.id)),
+                    (None, ..) => return Err(LoadError::PcurveWithoutLoop(r.id)),
                 },
             };
             body.halfedges.insert_with_id(halfedge, r.id)?;

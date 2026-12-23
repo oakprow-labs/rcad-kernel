@@ -2,8 +2,13 @@
 name = "topology"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Topology layer of the rcad CAD kernel: how vertices, edges and faces connect, independent of the geometry they lie on"
+keywords = ["cad", "topology", "brep", "geometry", "kernel"]
+categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]
@@ -18,10 +23,10 @@ serde = ["dep:serde", "geometry/serde", "records/serde"]
 
 [dev-dependencies]
 # For the examples in docs/usage.md, which run as doctests of this crate.
-construct = { path = "../construct", version = "0.6.0" }
-fit = { path = "../fit", version = "0.6.0" }
+construct = { path = "../construct", version = "0.7.0" }
+fit = { path = "../fit", version = "0.7.0" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-test-bodies = { path = "../test-bodies", version = "0.6.0" }
+test-bodies = { path = "../test-bodies", version = "0.7.0" }
 
 [[example]]
 name = "make_bodies"

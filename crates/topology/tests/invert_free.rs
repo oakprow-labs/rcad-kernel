@@ -135,6 +135,7 @@ impl Table {
                     edge: e(edge_of(i)),
                     parent_loop: loop_of[i].map(l),
                     pcurve: loop_of[i].map(|_| pcurve.clone()),
+                    collapsed_side: None,
                 })
                 .collect(),
             edges: (0..count)

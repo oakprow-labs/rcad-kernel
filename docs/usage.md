@@ -1241,6 +1241,46 @@ assert!(cylinder.curve_at_u(1.5).is_err());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+### Bounding the partial derivatives
+
+`partial_bounds()` does for a surface what `derivative_bounds()` does for a
+curve ([above](#bounding-the-derivatives)). Entry `[0][0]` is at least the
+surface's distance from the origin, and entry `[i][j]` at least the length of
+the partial taken `i` times in `u` and `j` times in `v`, for `i` and `j` from 0
+to 4 each. They hold over the whole domain and on every side of a break.
+
+Uneven weights loosen them more than they do on a curve. On an octant of a
+sphere, as one patch, the bounds on `S_u` and `S_v` are 2.7 times the largest,
+and those on the fourth partials 29 to 74 times. A mixed partial that is 0 can
+have a bound above 0.
+
+```rust
+use geometry::Point3;
+use nurbs::{KnotVector, NurbsSurface};
+
+// (u, v, u v) over [0, 2] by [0, 1].
+let surface = NurbsSurface::new(
+    KnotVector::new(1, vec![0.0, 0.0, 2.0, 2.0])?,
+    KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0])?,
+    vec![
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::new(2.0, 0.0, 0.0),
+        Point3::new(2.0, 1.0, 2.0),
+    ],
+    vec![1.0; 4],
+)?;
+let bounds = surface.partial_bounds()?;
+assert_eq!((bounds[1][1], bounds[2][0]), (1.0, 0.0));
+
+// A step in (u, v) moves the point by at most the step in each parameter times
+// the bound on the partial in it.
+let (from, to) = (surface.point_at(1.0, 0.5)?, surface.point_at(1.25, 0.75)?);
+let reach = 0.25 * bounds[1][0] + 0.25 * bounds[0][1];
+assert!((to - from).length() <= reach);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ## Fitting
 
 `interpolate_curve` gives the curve of a chosen degree through every point, with

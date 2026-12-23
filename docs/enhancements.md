@@ -1552,9 +1552,23 @@ order. Measured against the largest sampled derivative of orders 1, 2, 3 and 4:
 A curve with one tight turn has the same trouble with equal weights: every span
 pays for the tightest.
 
+`partial_bounds` does the same for a whole surface, and two parameters make it
+looser. The mean ratio over the partials of total order 1, 2, 3 and 4 that are
+not 0:
+
+| Surface | Whole surface |
+| --- | --- |
+| an octant of a sphere, one patch | 2.7, 6.2, 16, 47 |
+| 100 random bicubics of 3 by 3 spans, equal weights | 1.1, 1.1, 1.1, 1.0 |
+| the same, weights 0.5 to 2 | 5.9, 17, 57, 206 |
+
+A mixed partial that is 0 can have a bound that is not: `S_uv` of a cylinder is
+0, and on a quarter of one of radius 1 and height 2 its bound is 4.
+
 **When it matters.** When a caller chooses a step from a bound, as the p-curve
 fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
-fits have equal weights.
+fits have equal weights. The surfaces it fits them on may not, such as a revolved
+spline.
 
 **Options**
 
@@ -1565,10 +1579,10 @@ fits have equal weights.
 2. **Split inside a span** as well, until halving a piece no longer improves the
    bound. Tighter, and slower.
 
-**Cost.** Option 1 is a range of control points in `crates/nurbs/src/bounds.rs`
-and a second method.
+**Cost.** Option 1 is a range of control points, or a part of the net, in
+`crates/nurbs/src/bounds.rs`, and a second method on each type.
 
-**Source.** Task S7, slice 1.
+**Source.** Task S7, slices 1 and 2.
 
 ### Breaks at removable knots
 

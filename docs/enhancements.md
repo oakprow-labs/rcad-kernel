@@ -6,7 +6,7 @@ covers it. An item becomes a task only when the owner adds it to
 [plan.md](plan.md), and one that changes the design needs a
 [design.md](design.md) change first.
 
-The [decisions log](decisions/) records why each choice was made, and its
+The [decisions log](adr/) records why each choice was made, and its
 `Revisit:` lines say what would change it. This file collects the
 improvements in one place, with the options weighed against each other.
 
@@ -1594,7 +1594,7 @@ it does not use the polar-form route.
    `insert.rs` moved into a shared helper, and its 31 tests were checked against
    exact fractions from two unrelated routes. It changes the route the plan
    names, so the plan's P4-4 entry needs the owner's edit. The rejection of
-   it for now is in docs/decisions/ under the P4-4 pull request.
+   it for now is in docs/adr/ under the P4-4 pull request.
 2. **Do nothing; the caller reads the bound.** Today's behaviour, and enough
    while no caller raises curves above about degree 8.
 
@@ -1943,7 +1943,7 @@ use to a loft.
 
 **Options**
 
-1. **Cap the degree P4-10 elevates to**, and record the cap in the PR's file in `docs/decisions/`.
+1. **Cap the degree P4-10 elevates to**, and record the cap in the PR's file in `docs/adr/`.
    Recommended while no task needs a higher degree.
 2. **Use a better-conditioned removal formulation**, for example one that
    solves for the removed control points from the nearer side of the knot, so
@@ -3518,3 +3518,16 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
 
 **Source.** PR #367.
+
+## Nothing checks the numbers and names in `docs/adr/`
+
+**Limit.** Two decision files can share a number, because their names can differ, and a name that does not fit the pattern is not noticed.
+
+**When it matters.** When two branches use the same number by mistake. A mention of `PR-<number>.md` then leads to two files.
+
+**Options**
+
+1. **A small test that reads the folder.** Recommended: it fails on a repeated number or a name that does not fit.
+2. **Leave it.** The number is the pull request's own, so a clash needs a typing error.
+
+**Source.** PR #372.

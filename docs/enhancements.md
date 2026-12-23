@@ -3502,4 +3502,4 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
 
-**Source.** PR #PRNUM.
+**Source.** PR #367.

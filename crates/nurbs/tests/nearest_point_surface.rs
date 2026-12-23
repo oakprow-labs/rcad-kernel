@@ -842,6 +842,35 @@ fn a_point_just_past_a_ridge_far_from_the_origin_gets_a_foot_past_it() {
 }
 
 #[test]
+fn a_foot_that_only_rounding_lets_through_is_not_a_tie_with_the_right_one() {
+    // The parabola `y = x^2 / 2` with a knot at `x = u = 0`, in a sheet so far
+    // up the z axis that rounding there is more than the slope at the knot. The
+    // point is beside the centre of curvature at the knot: the distance falls
+    // by 1e-12 from there to the foot, 1.2e-3 away.
+    let far = (1_u64 << 20) as f64;
+    let mut points = Vec::new();
+    for (x, y) in [(-1.0, 0.5), (-0.5, 0.0), (0.5, 0.0), (1.0, 0.5)] {
+        for z in [0.0, 2.0] {
+            points.push(p3(x, y, far + z));
+        }
+    }
+    let s = NurbsSurface::new(
+        knots(2, &[-1.0, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0]),
+        knots(1, &[0.0, 0.0, 2.0, 2.0]),
+        points,
+        vec![1.0; 8],
+    )
+    .unwrap();
+    let off = 1e-9_f64;
+    let foot = (2.0 * off).cbrt();
+    for side in [-1.0, 1.0] {
+        let p = p3(side * off, 1.0, far + 1.0);
+        let found = s.nearest_point(p, tol(1e-5)).unwrap();
+        assert!((found.u - side * foot).abs() <= 1e-5, "{found:?}");
+    }
+}
+
+#[test]
 fn two_edges_exactly_the_tolerance_apart_are_closed() {
     // `plane` is 2 wide in `u`: closed at a tolerance of 2 (`<=`), where the
     // end of the domain is a seam and a foot past it is no foot; open just

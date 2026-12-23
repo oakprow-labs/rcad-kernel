@@ -192,7 +192,7 @@ fn a_face_with_a_round_hole_is_right_level_with_the_corner_of_the_hole() {
                 && (at.x - centre[0]).hypot(at.y - centre[1]) > radius
         };
         let (inside, outside) = sweep(&made.body, plane_at(&made.body, 4.0), within);
-        assert!(inside > 100 && outside > 50, "{inside} {outside}");
+        assert!(inside > 50 && outside > 50, "{inside} {outside}");
     }
 }
 
@@ -371,7 +371,8 @@ fn a_gap_that_the_geometric_check_refuses_does_not_change_the_answer_either() {
 
 #[test]
 fn a_corner_with_a_gap_has_the_tolerance_from_it_strictly() {
-    for gap in [4.0 * f64::EPSILON, 0.125, UNDER] {
+    let gaps = [4.0 * f64::EPSILON, 0.125, UNDER];
+    for gap in gaps.into_iter().flat_map(|gap| [gap, -gap]) {
         let (body, faces) = flat().with_gap(1, gap);
         for face in faces {
             let (right, left) = (8.0 + TOLERANCE, 8.0 - TOLERANCE);

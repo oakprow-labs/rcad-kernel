@@ -25,9 +25,22 @@ use crate::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
 /// One more than the highest order bounded: how many there are, with 0.
 const ORDERS: usize = 5;
 
-impl<P: Coords<N>, const N: usize> Core<P, N> {
-    fn derivative_bounds(&self) -> Result<[f64; ORDERS], NurbsError> {
-        let mut a: Vec<[f64; N]> = self.points().iter().map(|p| p.to_array()).collect();
+/// The control points of `A` and `W` as above, with every weight divided by the
+/// largest.
+struct Homogeneous<const N: usize> {
+    a: Vec<[f64; N]>,
+    w: Vec<[f64; 1]>,
+    /// The smallest of `w`. The largest is 1, as is each where they are equal.
+    smallest: f64,
+    /// `b_0`: the largest distance of a control point from `c`.
+    radius: f64,
+    /// The largest distance of a control point from the origin.
+    position: f64,
+}
+
+impl<const N: usize> Homogeneous<N> {
+    fn new<P: Coords<N>>(points: &[P], weights: &[f64]) -> Result<Self, NurbsError> {
+        let mut a: Vec<[f64; N]> = points.iter().map(|p| p.to_array()).collect();
         let position = longest(&a)?;
         let centre = box_centre(&a);
         for point in &mut a {
@@ -36,24 +49,42 @@ impl<P: Coords<N>, const N: usize> Core<P, N> {
             }
         }
         let radius = longest(&a)?;
-        if radius == 0.0 {
-            // The curve is one point, even where a weight below is rounded to 0.
-            return Ok([position, 0.0, 0.0, 0.0, 0.0]);
-        }
 
-        // Over their largest, the weights are at most 1 and equal ones are 1.
-        let largest = self.weights().iter().fold(0.0, |m: f64, &w| m.max(w));
-        let mut w: Vec<[f64; 1]> = self.weights().iter().map(|w| [w / largest]).collect();
+        let largest = weights.iter().fold(0.0, |m: f64, &w| m.max(w));
+        let w: Vec<[f64; 1]> = weights.iter().map(|w| [w / largest]).collect();
         let smallest = w.iter().fold(1.0, |m: f64, &[w]| m.min(w));
         for (point, &[w]) in a.iter_mut().zip(&w) {
             *point = point.map(|x| w * x);
+        }
+        Ok(Self {
+            a,
+            w,
+            smallest,
+            radius,
+            position,
+        })
+    }
+}
+
+impl<P: Coords<N>, const N: usize> Core<P, N> {
+    fn derivative_bounds(&self) -> Result<[f64; ORDERS], NurbsError> {
+        let Homogeneous {
+            mut a,
+            mut w,
+            smallest,
+            radius,
+            position,
+        } = Homogeneous::new(self.points(), self.weights())?;
+        if radius == 0.0 {
+            // The curve is one point, even where a weight is rounded to 0.
+            return Ok([position, 0.0, 0.0, 0.0, 0.0]);
         }
 
         let mut b = [radius, 0.0, 0.0, 0.0, 0.0];
         let mut omega = [0.0; ORDERS];
         for k in 1..ORDERS {
-            differentiate(self.knots(), &mut a, k);
-            differentiate(self.knots(), &mut w, k);
+            differentiate(self.knots(), &mut a, 1, k);
+            differentiate(self.knots(), &mut w, 1, k);
             omega[k] = longest(&w)?;
             let mut sum = longest(&a)?;
             for i in 1..=k {
@@ -81,29 +112,36 @@ fn box_centre<const N: usize>(points: &[[f64; N]]) -> [f64; N] {
     })
 }
 
-/// Turns the control points of the derivative of order `k - 1` of a polynomial
-/// spline on `knots` into those of order `k`, or into none if `k` is above the
-/// degree, where the derivative is 0.
+/// Turns the control points of the derivative of order `k - 1` of polynomial
+/// splines on `knots` into those of order `k`, or into none if `k` is above the
+/// degree, where the derivative is 0. There are `lines` splines side by side:
+/// control point `i` of the `j`-th is at index `i * lines + j`.
 ///
 /// A control point whose knots all coincide belongs to a basis function that is
 /// 0 everywhere, so it is left out by making it 0.
-fn differentiate<const M: usize>(knots: &KnotVector, points: &mut Vec<[f64; M]>, k: usize) {
+fn differentiate<const M: usize>(
+    knots: &KnotVector,
+    points: &mut Vec<[f64; M]>,
+    lines: usize,
+    k: usize,
+) {
     let (p, t) = (knots.degree(), knots.as_slice());
     if k > p {
         points.clear();
         return;
     }
     let factor = (p - k + 1) as f64;
-    for i in 1..points.len() {
-        let (from, to) = (points[i - 1], points[i]);
+    for at in lines..points.len() {
+        let (from, to) = (points[at - lines], points[at]);
+        let i = at / lines;
         let span = t[i + p] - t[i + k - 1];
-        points[i - 1] = if span == 0.0 {
+        points[at - lines] = if span == 0.0 {
             [0.0; M]
         } else {
             std::array::from_fn(|c| factor * (to[c] - from[c]) / span)
         };
     }
-    points.pop();
+    points.truncate(points.len().saturating_sub(lines));
 }
 
 /// The length of the longest of `points`, or 0 if there are none. Fails if a

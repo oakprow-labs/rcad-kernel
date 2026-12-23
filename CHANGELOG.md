@@ -32,7 +32,7 @@ Version 0.7.0.
 - #352 — P5-31: a save and load round trip as a test helper; tests only.
 - #351 — P4-18, first part: `CollapsedSideMarker` on a halfedge, with `HalfEdge::collapsed_side`, `Body::set_collapsed_side` and `Body::remove_collapsed_side`. Provisional until GP approves.
 - #350 — P4-21, part 1: `kernel::build_layered` builds a capped solid of one layer with its change report, with `LayeredGeometry`, `LayeredRing`, `LayeredSides`, `LayeredSurface`, `LayeredBody`, `LayeredRole`, `LayeredPart` and `LayeredError`. Provisional until GP approves.
-- #349 — a workflow closes pull requests from outside the organisation: outside contributions are not open yet; `CONTRIBUTING.md` says so.
+- #349 — a workflow meant to close pull requests from outside the organisation: outside contributions are not open yet, as `CONTRIBUTING.md` says. GitHub blocks its trigger, `pull_request_target`, on public repositories by default, so it does not run yet.
 - #348 — crate metadata (description, keywords, categories, readme, repository); nothing is published.
 - #347 — the licence became Apache 2.0 with Anti-Hypocrite Exclusion; replaced by #361 before any release carried it.
 - #346 — sync of `main` (Release 6, #344) back into `gpullela/dev`; no code change.

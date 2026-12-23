@@ -9,11 +9,12 @@ use crate::curve_roots::{
 use crate::curve_spline_plane::{both_sides, dip, floor, graph, graph_over, with_roots};
 use crate::fixtures::{frame, plane, range, tol};
 use crate::splines::shifted;
-use geometry::{Circle, Plane};
+use geometry::{Circle, Curve, Plane};
 use intersect::Contact::{self, Tangent, Transversal};
 use intersect::CurveSurfaceIntersection;
 use numeric::Tolerance;
-use nurbs::NurbsCurve;
+use nurbs::{KnotVector, NurbsCurve};
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 const T: f64 = BINARY;
 /// 2^-40.
@@ -94,6 +95,26 @@ fn a_dip_is_judged_at_exactly_the_tolerance_on_both_sides_of_the_plane() {
     for over in [T, T + TINY, JUST_OVER] {
         expect_all_ways(&dip(over), &[]);
         expect_all_ways(&dip(-over), &crossings(-over));
+    }
+}
+
+/// Rounding decides between one touch and two crossings here, but the curve
+/// passes the plane either way. The lowest point is at no binary fraction.
+#[test]
+fn a_dip_to_within_rounding_of_the_far_edge_of_the_band_is_never_a_miss() {
+    for i in 1..=200 {
+        let (from, to) = (1.0, 1.0 + 0.37 * f64::from(i));
+        let depth = ((from + T) * (to + T)).sqrt();
+        for by in -8..=8 {
+            let middle = -T - depth + f64::from(by) * f64::EPSILON;
+            let curve = graph(&[], &[from, middle, to]);
+            for (curve, _) in all_ways(&curve, &[]) {
+                let result = solve(&curve, &floor(), binary_tol());
+                let contacts: Vec<_> = result.points().iter().map(|p| p.contact).collect();
+                let either = contacts == [Tangent] || contacts == [Transversal; 2];
+                assert!(either, "{result:?} for {curve:?}");
+            }
+        }
     }
 }
 
@@ -312,7 +333,7 @@ fn an_end_off_the_patch_leaves_its_stretch_a_point_of_its_own() {
 /// `sin t`.
 fn upright(start: f64) -> NurbsCurve {
     let f = frame([0.0; 3], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
-    let turn = range(start, start + std::f64::consts::TAU);
+    let turn = range(start, start + TAU);
     NurbsCurve::from_circle(&Circle::new(f, 1.0, turn, tol()).unwrap()).unwrap()
 }
 
@@ -329,7 +350,7 @@ fn the_ends_of_a_closed_spline_are_one_point_with_the_contact_of_the_whole_stret
         assert!(points.iter().all(|p| p.contact == Transversal));
         assert!((points[1].point - point([-across.cos(), 0.0, across.sin()])).length() < 1e-9);
     }
-    let top = std::f64::consts::FRAC_PI_2;
+    let top = FRAC_PI_2;
     for reach in [0.0, 5e-6, -5e-6] {
         for before in [0.0, 1e-4, -1e-4] {
             let level = level_plane(1.0 - reach, 10.0);
@@ -342,12 +363,241 @@ fn the_ends_of_a_closed_spline_are_one_point_with_the_contact_of_the_whole_stret
     }
 }
 
+/// A closed polygon but for its ends, which are less than the tolerance apart
+/// in height.
+fn closed(heights: &[f64]) -> NurbsCurve {
+    closed_over([0.0, 1.0], heights)
+}
+
+fn closed_over([start, end]: [f64; 2], heights: &[f64]) -> NurbsCurve {
+    let spans = heights.len() - 1;
+    let knot = |i: usize| start + (end - start) * i as f64 / spans as f64;
+    let inner: Vec<f64> = (1..spans).map(knot).collect();
+    let open = graph_over([start, end], &inner, heights, &vec![1.0; heights.len()]);
+    let points = open.control_points().iter().enumerate();
+    let points = points.map(|(i, p)| point([(i % spans) as f64, 0.0, p.z]));
+    let weights = open.weights().to_vec();
+    NurbsCurve::new(open.knots().clone(), points.collect(), weights).unwrap()
+}
+
+#[test]
+fn a_seam_with_one_end_in_the_band_is_one_point_on_the_whole_stretch() {
+    let one = [(0.0, Transversal), (0.625, Transversal)];
+    for (start, next, end) in [
+        (0.5, 0.875, 1.25),
+        (0.5, 0.375, 1.25),
+        (0.25, 0.75, 1.125),
+        (0.875, 0.875, 1.0),
+    ] {
+        expect_all_ways(&closed(&[start * T, next * T, -1.0, 1.0, end * T]), &one);
+    }
+    let touch = [(0.0, Tangent)];
+    for end in [1.0, 1.25] {
+        let heights = [0.5 * T, 1.0, 2.0, 1.0, end * T];
+        expect_all_ways(&closed(&heights), &touch);
+    }
+    let all_but_the_end = [0.5 * T, 0.25 * T, -0.5 * T, 0.0, T];
+    expect_all_ways(&closed(&all_but_the_end), &touch);
+    for end in [1.0, 1.25] {
+        let past = closed(&[-0.5 * T, 1.0, 2.0, 1.0, -end * T]);
+        let before = 0.75 + 0.25 / (1.0 + end * T);
+        expect_all_ways(&past, &[(0.0, Transversal), (before, Transversal)]);
+    }
+    let back_over_the_edge = closed(&[1.25 * T, -1.0, 1.0, 2.0, 0.75 * T]);
+    let after = 0.25 * 1.25 * T / (1.0 + 1.25 * T);
+    let apart = [(after, Transversal), (0.375, Transversal), (1.0, Tangent)];
+    expect_all_ways(&back_over_the_edge, &apart);
+}
+
+/// From 0.1 to 1.1 the end less the domain's length is not the start but a
+/// little after it, where the curve is no longer in the band.
+#[test]
+fn a_corner_at_the_seam_that_just_reaches_the_band_is_one_point() {
+    for domain in [[0.0, 1.0], [0.1, 0.7], [0.1, 1.1]] {
+        let corner = closed_over(domain, &[below(T), 1.0, 2.0, 1.0, below(T)]);
+        for (curve, _) in all_ways(&corner, &[]) {
+            let result = solve(&curve, &floor(), binary_tol());
+            let seam = [(domain[0], Tangent)];
+            expect_points(&curve, &floor(), &result, binary_tol(), &seam);
+        }
+    }
+}
+
+/// The end is off the patch, so the stretch has a point of its own.
+#[test]
+fn a_seam_with_one_end_in_the_band_off_the_patch_leaves_the_stretch_its_point() {
+    let away = closed(&[0.5 * T, 1.0, 2.0, 1.0, 1.25 * T]);
+    let turn = closed(&[0.5 * T, 0.25 * T, 1.0, 2.0, 1.25 * T]);
+    let all_but_the_end = closed(&[0.5 * T, 0.25 * T, 0.375 * T, 0.5 * T, T]);
+    for (curve, at) in [
+        (&away, vec![]),
+        (&turn, vec![(0.25, Tangent)]),
+        (&all_but_the_end, vec![(0.25, Tangent)]),
+    ] {
+        for (curve, at) in all_ways(curve, &at) {
+            let result = solve(&curve, &floor_from(0.5), binary_tol());
+            if at.is_empty() {
+                assert!(result.is_empty(), "{result:?}");
+            } else {
+                expect_points(&curve, &floor_from(0.5), &result, binary_tol(), &at);
+            }
+        }
+    }
+}
+
+/// A circle of radius 1 in a plane of constant y, a whole turn from the angle
+/// `start`, and the same as a spline.
+fn upright_twin(centre: f64, start: f64) -> (Circle, NurbsCurve) {
+    let f = frame([centre; 3], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+    let turn = range(start, start + TAU);
+    let circle = Circle::new(f, 1.0, turn, binary_tol()).unwrap();
+    let spline = NurbsCurve::from_circle(&circle).unwrap();
+    (circle, spline)
+}
+
+fn contacts(curve: &dyn Curve, level: f64) -> Vec<Contact> {
+    let result = solve(curve, &level_plane(level, 2e3), binary_tol());
+    result.points().iter().map(|p| p.contact).collect()
+}
+
+/// The contacts of `curve` with the plane at `level`, and those of its mirror
+/// image with the plane at `-level`, each from both ends.
+fn contacts_all_ways(curve: &NurbsCurve, level: f64) -> [Vec<Contact>; 4] {
+    let [side, mirrored] = both_sides(curve);
+    let back = |curve: &NurbsCurve, level: f64| {
+        let mut found = contacts(&curve.reversed().unwrap(), level);
+        found.reverse();
+        found
+    };
+    [
+        back(&side, level),
+        back(&mirrored, -level),
+        contacts(&side, level),
+        contacts(&mirrored, -level),
+    ]
+}
+
+/// Where the centre is, and what the angles of the seam are near. The two ends
+/// of a whole turn as a spline differ by the rounding of its points, which
+/// grows with the first, and by that of the angle, which grows with the second.
+/// The rounded turn is too long near 4e3 and too short near -8e3.
+const PLACES: [(f64, f64); 4] = [(0.0, 0.0), (1e3, 0.0), (0.0, 4e3), (0.0, -8e3)];
+
+/// The two ends of the spline differ by rounding, which may put one of them in
+/// the band and not the other.
+#[test]
+fn a_seam_at_exactly_the_tolerance_gives_the_contacts_of_the_circle() {
+    for (centre, near) in PLACES {
+        let mut only_one = 0;
+        let angles = (0..250).map(|i| 0.0246 * f64::from(i) - 3.0);
+        for start in angles.chain([-0.15444607941826272]) {
+            let (circle, spline) = upright_twin(centre, near + start);
+            let points = spline.control_points();
+            let ends = [points[0].z, points[points.len() - 1].z];
+            for level in ends.into_iter().flat_map(|z| [z - T, z + T]) {
+                let is_in = ends.map(|z| (z - level).abs() < T);
+                only_one += usize::from(is_in[0] != is_in[1]);
+                let exact = contacts(&circle, level);
+                for found in contacts_all_ways(&spline, level) {
+                    assert_eq!(found, exact, "{centre}, from {near} + {start}, at {level}");
+                }
+            }
+        }
+        assert!(only_one > 0, "at {centre}, from {near}");
+    }
+}
+
+/// Rounding decides here between a touch and a miss, or a touch and two
+/// crossings, and nothing else is right.
+#[test]
+fn a_seam_at_exactly_the_tolerance_where_the_curve_turns_back_adds_no_point() {
+    for (centre, near) in PLACES {
+        let turns = (near / TAU).round() * TAU;
+        for i in -100..=100 {
+            let start = FRAC_PI_2 + turns + 1e-8 * f64::from(i);
+            let (_, spline) = upright_twin(centre, start);
+            let top = spline.control_points()[0].z;
+            for (level, other) in [(top - T, vec![Transversal; 2]), (top + T, vec![])] {
+                for found in contacts_all_ways(&spline, level) {
+                    let either = found == [Tangent] || found == other;
+                    assert!(either, "{found:?} at {centre}, from {start}, at {level}");
+                }
+            }
+        }
+    }
+}
+
+/// A polygon that starts exactly the tolerance over the plane `z = 0` and ends
+/// less than that over it by `gap`. It comes to the seam from above and leaves
+/// it below. The start falls by 1 for each 1 of the parameter, the end is level,
+/// and the point furthest from `x = away` is 64 from it, on the plane.
+fn ends_apart(away: f64, start: f64, gap: f64) -> NurbsCurve {
+    let end = T - gap;
+    let points = [
+        [0.0, 0.0, T],
+        [1.0, 0.0, T - 1.0],
+        [64.0, 0.0, 0.0],
+        [1.0, 0.0, 1.0],
+        [0.0, 1.0, end],
+        [0.0, 0.0, end],
+    ];
+    let points = points.map(|[x, y, z]| point([away + x, y, z])).to_vec();
+    let knots = [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0].map(|k| start + k);
+    let knots = KnotVector::new(1, knots.to_vec()).unwrap();
+    NurbsCurve::new(knots, points, vec![1.0; 6]).unwrap()
+}
+
+/// The rounding is the epsilon of an `f64` times 16 times the distance of the
+/// furthest point from the origin, plus the parameter times the slope at an end.
+#[test]
+fn ends_that_differ_by_exactly_the_rounding_are_one_point() {
+    for (away, start, steps) in [
+        (0.0, 0.0, 16.0 * 64.0),
+        (960.0, 0.0, 16.0 * 1024.0),
+        (0.0, -1024.0, 16.0 * 64.0 + 1024.0),
+    ] {
+        let rounding = steps * f64::EPSILON;
+        let just_over = T - (T - rounding).next_down();
+        let one = [(start + 2.0, Transversal), (start + 5.0, Transversal)];
+        let two = [
+            (start + T, Transversal),
+            (start + 2.0, Transversal),
+            (start + 5.0, Tangent),
+        ];
+        let flat = frame([away, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let on = plane(flat, (-100.0, 100.0), (-100.0, 100.0));
+        for (gap, expected) in [
+            (0.5 * rounding, &one[..]),
+            (rounding, &one),
+            (just_over, &two),
+            (2.0 * rounding, &two),
+        ] {
+            for curve in both_sides(&ends_apart(away, start, gap)) {
+                let result = solve(&curve, &on, binary_tol());
+                expect_points(&curve, &on, &result, binary_tol(), expected);
+            }
+        }
+    }
+}
+
+/// The curve passes the plane and just reaches the far edge of the band at the
+/// seam: the end is past the edge by 2^-40, and the start short of it by as
+/// much. That is rounding a metre from the origin.
+#[test]
+fn a_seam_that_rounding_puts_past_the_far_edge_of_the_band_is_one_touch() {
+    let peak = closed(&[T - TINY, -1.0, -2.0, -1.0, T + TINY]);
+    let far = shifted(&peak, [1e3, 0.0, 0.0]);
+    let flat = frame([1e3, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let on = plane(flat, (-10.0, 10.0), (-10.0, 10.0));
+    expect_on(&on, &far, binary_tol(), &[(0.0, Tangent)]);
+}
+
 /// The seam is on the stretch but off the patch, which ends between it and the
 /// stretch's own point.
 #[test]
 fn a_closed_spline_whose_seam_is_off_the_patch_keeps_the_point_across_it() {
     let f = frame([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let top = std::f64::consts::FRAC_PI_2;
+    let top = FRAC_PI_2;
     for before in [2e-3, -2e-3] {
         let curve = upright(top - before);
         let side = if before > 0.0 {

@@ -775,6 +775,55 @@ fn a_point_on_the_surface_at_a_knot_line_is_its_own_foot() {
     assert_eq!(n.distance, 0.0);
 }
 
+/// `s` with every control point shifted by `by`.
+fn shifted(s: &NurbsSurface, by: Point3) -> NurbsSurface {
+    let points = s.control_points().iter();
+    let points = points.map(|q| p3(q.x + by.x, q.y + by.y, q.z + by.z));
+    let (ku, kv) = (s.u_knots().clone(), s.v_knots().clone());
+    NurbsSurface::new(ku, kv, points.collect(), s.weights().to_vec()).unwrap()
+}
+
+/// Asks about points of the surface on every knot line, each coordinate up to
+/// two floats off as another way to the same point would leave it, and checks
+/// that they come back at no distance.
+fn assert_points_on_the_knot_lines_are_their_own_feet(s: &NurbsSurface) {
+    let mut random = Lcg(7);
+    let (ud, vd) = (s.u_domain(), s.v_domain());
+    let mut lines: Vec<(bool, f64)> = Vec::new();
+    lines.extend(s.u_knots().as_slice().iter().map(|&u| (true, u)));
+    lines.extend(s.v_knots().as_slice().iter().map(|&v| (false, v)));
+    lines.dedup();
+    for (of_u, knot) in lines {
+        for _ in 0..60 {
+            let t = random.next();
+            let (u, v) = if of_u {
+                (knot, vd.start() + vd.length() * t)
+            } else {
+                (ud.start() + ud.length() * t, knot)
+            };
+            let mut nudge = |x: f64| x * (1.0 + (random.next() * 4.0 - 2.0) * f64::EPSILON);
+            let on = s.point_at(u, v).unwrap();
+            let p = p3(nudge(on.x), nudge(on.y), nudge(on.z));
+            let found = s.nearest_point(p, tol(1e-5)).unwrap();
+            assert!(
+                found.distance <= 1e-10,
+                "({u}, {v}) at {p:?} came back as {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_point_on_a_curved_surface_at_a_knot_line_is_its_own_foot() {
+    // What is left of the distance is rounding, of the size of the coordinates
+    // and not of the distance, so it can point either way across the knot.
+    for s in [torus(3.0, 1.0), torus(597.7, 221.3), freeform(true)] {
+        assert_points_on_the_knot_lines_are_their_own_feet(&s);
+        let by = p3(4.0, 4000.0, -40.0);
+        assert_points_on_the_knot_lines_are_their_own_feet(&shifted(&s, by));
+    }
+}
+
 #[test]
 fn two_edges_exactly_the_tolerance_apart_are_closed() {
     // `plane` is 2 wide in `u`: closed at a tolerance of 2 (`<=`), where the

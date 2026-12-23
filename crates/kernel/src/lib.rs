@@ -1,11 +1,12 @@
 //! Operations that build and change whole bodies.
 //!
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
-//! then booleans and the feature tree. Every operation returns its body with
-//! one shared kind of change report, a [`Report`]: what became of each entity
-//! of the operands, and where each entity of the result came from.
-//! [`Report::check`] proves one complete, and [`Report::join`] makes one report
-//! of two steps.
+//! then booleans and the feature tree. So far [`extrude_solid`] and
+//! [`extrude_sheet`] push a profile without holes along a vector. Every
+//! operation returns its body with one shared kind of change report, a
+//! [`Report`]: what became of each entity of the operands, and where each
+//! entity of the result came from. [`Report::check`] proves one complete, and
+//! [`Report::join`] makes one report of two steps.
 //!
 //! # Example
 //!
@@ -51,6 +52,43 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # Example: an extruded solid
+//!
+//! The [`Profile`](construct::Profile) finds its own plane, and the vector may
+//! lean.
+//!
+//! ```
+//! use construct::{Profile, ProfileCurve};
+//! use geometry::{Line, Point3, Vector3};
+//! use kernel::{Entry, LayeredRole, extrude_solid};
+//! use numeric::Tolerance;
+//! use topology::{IdSource, MeasureOptions};
+//!
+//! let tolerance = Tolerance::default();
+//! let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
+//! let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+//! let mut outline = Vec::new();
+//! for i in 0..4 {
+//!     let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
+//!     outline.push(ProfileCurve::Line(edge));
+//! }
+//! let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+//!
+//! // Down and to one side. The volume is the area times the height, 5 mm.
+//! let vector = Vector3::new(1.0, 0.0, -5.0);
+//! let made = extrude_solid(&profile, vector, tolerance, IdSource::new())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 60.0).abs() < 1e-9);
+//!
+//! // The report has a side for each edge of the profile.
+//! let is_side = |entry: &Entry<LayeredRole>| {
+//!     matches!(entry, Entry::Made { role: LayeredRole::Side { .. }, .. })
+//! };
+//! let sides = made.report().entries().filter(|(_, entry)| is_side(entry));
+//! assert_eq!(sides.count(), 4);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The crate is above [`topology`], which stores and checks a body and has the
 //! Euler operators that these operations are made of. Mathematics on bare
 //! curves and surfaces belongs in the crates below, so that it can be tested
@@ -58,6 +96,7 @@
 
 mod boolean;
 mod check;
+mod extrude;
 // Nothing calls this yet; new vertices (P5-22) do.
 #[cfg_attr(not(test), expect(dead_code))]
 mod face_pairs;
@@ -73,6 +112,7 @@ pub use boolean::{
     Operation,
 };
 pub use check::{Inventory, ReportError};
+pub use extrude::{ExtrudeError, extrude_sheet, extrude_solid};
 pub use join::JoinError;
 pub use layered::{
     LayeredBody, LayeredError, LayeredGeometry, LayeredPart, LayeredRing, LayeredRole,

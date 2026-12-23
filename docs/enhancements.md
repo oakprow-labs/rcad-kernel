@@ -3383,3 +3383,17 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 2 adds a second search to `touch` in `crates/intersect/src/curve_surface/spline.rs`.
 
 **Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A closed spline whose ends are on either side of the tolerance can give a touch beside a crossing
+
+**What.** A spline whose ends are less than the tolerance apart counts as closed, so one end can be less than the tolerance from a plane and the other not. The stretch then ends at the seam. A curve that comes down to 0.75 tolerances over the plane at its end, starts again at 1.25 tolerances and goes on through the plane gives a `Tangent` at the end and a `Transversal` just after the start, though it passes the plane once there. Ends whose heights differ by rounding only are taken for one point, so a circle or an ellipse written as a spline does not do this.
+
+**When it matters.** When P5-22 cuts a closed edge whose curve closes only roughly, as in a file written with few digits, and its seam is about one tolerance from the plane. It reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **Leave it.** Recommended: both points are there, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+2. **Take the ends for one point however far apart they are.** An end that is past the tolerance is then not seen: a curve that is that far off the plane there could be said to lie in it, and two crossings to be a touch.
+
+**Cost.** Option 2 drops the comparison with the rounding in `join_ends` in `crates/intersect/src/curve_surface/spline.rs`, and measures `LiesIn` before the ends are joined.
+
+**Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).

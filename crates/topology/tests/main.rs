@@ -7,6 +7,7 @@
 mod area;
 mod area_collapsed_sides;
 mod area_far_from_origin;
+mod area_surface_breaks;
 mod arena;
 mod body;
 mod body_kind;

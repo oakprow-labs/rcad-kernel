@@ -2858,19 +2858,24 @@ one `ConstructError` variant.
 
 ## Area error is an estimate, and surface breaks inside a p-curve can be missed
 
-**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The surface's `v` breaks are found along each p-curve by bisection in 16 steps: two crossings of one break within one step, or a touch, are missed, and the error then reports poor convergence. So is a break exactly at the end of a step, such as one at 0.25 of a straight p-curve over `[0, 1]`: a flat face of area 1 with a crease there gave 0.997 with an error of 0.006 at 128 points, and `1 + 1.3e-15` with the crease at 0.3. There the error can also be 2 to 3 times too small and the result still accepted: with knots at 0.25 and 0.5 and at most 128 points, 9 of 80 results were off by more than their error, 5 of them returned as `Ok`. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
+**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The surface's `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, and by bisection in a step whose ends are on opposite sides of it. Two crossings of one break within one step are missed, also when one of them is at the step's end. A touch is no trouble, since the p-curve stays on one side.
 
-**When it matters.** A NURBS face whose p-curve crosses a knot line twice within one sixteenth of a piece, or an integrand with a sharp feature that two successive counts of points agree on by chance.
+P-curves are not split at the surface's `u` breaks at all. The inner integral over `u` is split there, but the outer one along the p-curve is not, so where a p-curve crosses a `u` break while `v` changes, a bend stays inside a piece. **The area can then be wrong and still be returned as `Ok`.** Measured: a flat triangle with (u, v) corners (0, 0), (1, 0) and (0, 1), on a surface with `y = v` and `x` linear in `u` between 0 at `u = 0`, 0.05 at 0.5, 0.95625 at 0.5625 and 1 at 1. Its area is 0.471875. `face_area` gives `Ok(0.5)` with an error of 3.0e-15, 6% off, at targets of 1e-3, 1e-6 and 1e-12, though the body passes `validate` and `validate_geometry`. `face_volume` is wrong in the same way.
+
+When two crossings of a `v` break are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. On a flat face with a crease at `v = 0.25`, bounded by a parabola that crosses it at 0.26 and 0.30, the area was off by 2.0e-5 and returned as `Ok` with an error of 2.2e-15. With the crossings at 0.25 and 0.30 it was off by 1.1e-4 with an error of 2.2e-5, not accepted at a target of 1e-6; at a target of 1e-3 it was accepted, off by 4.2e-4 with an error of 3.8e-4, so slightly more than the error says (all with at most 128 points). The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
+
+**When it matters.** A NURBS face with a side that crosses a knot line of constant `u` at a slant, above all where the surface bends or changes speed sharply there: this needs no unusual p-curve, a straight side is enough. Also a NURBS face whose p-curve crosses a knot line of constant `v` twice within one sixteenth of a piece, or an integrand with a sharp feature that two successive counts of points agree on by chance.
 
 **Options**
-1. **Keep the estimate and document it.** Recommended, apart from the case option 4 fixes.
-2. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
-3. **Split p-curves at the knots the surface's own curves give,** in the surface's `v_breaks`, with exact crossings from the intersection phase.
-4. **Take a step's end that is exactly on a break as a crossing,** in `crossings` (crates/topology/src/measure.rs). A small fix for that case, recommended soon and in a PR of its own: it changes the last bits of results that are right today.
+1. **Split p-curves at the surface's `u` breaks the way they are split at its `v` breaks,** in `Piece::new` (crates/topology/src/measure.rs). Recommended, and first, since the wrong area looks right; a follow-up branch is being built.
+2. **Also look for a turn of `v` inside a step,** where its derivative changes sign, and search each side of it, in `crossings` (same file). Recommended next: small, and it finds both crossings unless `v` turns twice within the step. With option 1, the same goes for `u`.
+3. **Keep the estimate and document it.**
+4. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
+5. **Split p-curves at the knots the surface's own curves give,** in the surface's `v_breaks`, with exact crossings from the intersection phase.
 
-**Cost.** Option 2 is a bound on `|S_u x S_v|` derivatives for each surface type; option 3 waits for phase 5.
+**Cost.** Option 1 is one more search per `u` break and piece, and more pieces where a break is crossed; a face whose p-curves cross no `u` break keeps its result. Option 2 is one more bisection in `crossings`, and changes no result where `v` does not turn inside a step. Option 4 is a bound on `|S_u x S_v|` derivatives for each surface type; option 5 waits for phase 5.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263).
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases are from PR #373, which fixed a `v` break exactly at the end of a step; the `u` breaks were found in its review and were missed before it too.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

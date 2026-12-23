@@ -601,18 +601,27 @@ impl<'a> Piece<'a> {
     }
 }
 
-/// The parameters in `[from, to]` where the p-curve's `v` crosses `level`,
-/// found by bisection in each of 16 equal steps whose ends are on opposite
-/// sides. A crossing pair inside one step, or a touch, is not found.
+/// The parameters in `[from, to]` where the p-curve's `v` crosses `level` or
+/// is on it, looked for in 16 equal steps: by bisection in each whose ends are
+/// on opposite sides, and at each end that is exactly on it. A second crossing
+/// inside one step is not found. A p-curve on `level` at every end is taken to
+/// lie along it, and is not cut.
 fn crossings(pcurve: &dyn Curve2, from: f64, to: f64, level: f64) -> Result<Vec<f64>> {
     const STEPS: usize = 16;
     let side = |t: f64| -> Result<f64> { Ok(pcurve.evaluate(t)?.v - level) };
+    let mut ends = Vec::with_capacity(STEPS + 1);
+    for step in 0..STEPS {
+        let t = from + (to - from) * step as f64 / STEPS as f64;
+        ends.push((t, side(t)?));
+    }
+    // Not by the formula, which rounding can take past the domain.
+    ends.push((to, side(to)?));
     let mut found = Vec::new();
-    let mut a = from;
-    let mut fa = side(a)?;
-    for step in 1..=STEPS {
-        let b = from + (to - from) * step as f64 / STEPS as f64;
-        let fb = side(b)?;
+    if ends.iter().all(|&(_, off)| off == 0.0) {
+        return Ok(found);
+    }
+    for pair in ends.windows(2) {
+        let [(a, fa), (b, fb)] = [pair[0], pair[1]];
         if fa * fb < 0.0 {
             let (mut lo, mut hi) = (a, b);
             for _ in 0..60 {
@@ -624,9 +633,9 @@ fn crossings(pcurve: &dyn Curve2, from: f64, to: f64, level: f64) -> Result<Vec<
                 }
             }
             found.push(0.5 * (lo + hi));
+        } else if fb == 0.0 {
+            found.push(b);
         }
-        a = b;
-        fa = fb;
     }
     Ok(found)
 }

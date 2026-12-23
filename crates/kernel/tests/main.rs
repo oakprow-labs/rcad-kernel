@@ -5,6 +5,8 @@
 //! does not run: CI checks that every file is.
 
 mod boolean_contract;
+mod extrude;
+mod extrude_boundaries;
 mod hard_cases;
 mod layered;
 mod layered_sheet;

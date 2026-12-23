@@ -298,6 +298,10 @@ build jobs. CI also builds for `wasm32-unknown-unknown`,
 `aarch64-unknown-linux-gnu` and `aarch64-apple-ios`, and runs `cargo deny` on
 licences, bans and sources.
 
+Once a week, [OpenSSF Scorecard](https://github.com/ossf/scorecard) checks how
+the repository on `main` is run: pinned actions, token permissions, branch
+rules and the like. Its results stay on GitHub, with the run.
+
 ## Contributing and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md).

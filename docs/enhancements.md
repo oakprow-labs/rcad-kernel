@@ -3352,13 +3352,14 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** `locate_in_face` closes each corner of a loop in `(u, v)`, but not where the loop comes back to its start after a turn, such as a ring round a tube with no seam edge. It tells the two apart by a step longer than half the surface's domain in `u` or `v`. Such a ring is counted by its own crossings. That is right for a band between two rings of constant `u`, except within rounding of the `v` where a ring starts, and wrong for rings of constant `v`, which the ray never crosses.
 
-**When it matters.** Only for a body that `validate_geometry` refuses with `PcurvesApart`, since it wants a seam there.
+**When it matters.** For a body that `validate_geometry` refuses with `PcurvesApart`, since it wants a seam there. Also for a valid face on a surface whose domain is narrower than two tolerances: a gap at a corner that `validate_geometry` accepts can then be longer than half the domain, is taken for a turn, and a point level with it can be placed on the wrong side. At the default tolerance that is a domain about 2e-6 wide.
 
 **Options**
-1. **Leave it.** Recommended: a valid body has a seam, and its loops close.
-2. **Refuse such a loop** with a new `LocateError`, once a caller asks about bodies it has not checked.
+1. **Leave it.** Recommended: outside that narrow case a valid body has a seam, and its loops close.
+2. **Take a step for a turn only where it is longer than the tolerance in space**, and never on a `Plane`, which settles the narrow domain.
+3. **Refuse such a loop** with a new `LocateError`, once a caller asks about bodies it has not checked.
 
-**Cost.** Option 2 is one variant and a few lines in `crates/kernel/src/locate.rs`.
+**Cost.** Option 2 is a few lines in `winds`; option 3 is one variant and a few lines in `crates/kernel/src/locate.rs`.
 
 **Source.** The fix for finding FP-1 of the release 0.7.0 freeze checks (`crates/kernel/src/locate.rs`, `winds`).
 

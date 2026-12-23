@@ -2875,7 +2875,7 @@ When two crossings of a `v` break are missed, the error may not show it: the fir
 
 **Cost.** Option 1 is one more search per `u` break and piece, and more pieces where a break is crossed; a face whose p-curves cross no `u` break keeps its result. Option 2 is one more bisection in `crossings`, and changes no result where `v` does not turn inside a step. Option 4 is a bound on `|S_u x S_v|` derivatives for each surface type; option 5 waits for phase 5.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases are from PR #PRNUM, which fixed a `v` break exactly at the end of a step; the `u` breaks were found in its review and were missed before it too.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases are from PR #373, which fixed a `v` break exactly at the end of a step; the `u` breaks were found in its review and were missed before it too.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

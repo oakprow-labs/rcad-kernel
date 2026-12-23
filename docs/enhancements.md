@@ -3502,3 +3502,19 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 3. **Leave it.**
 
 **Source.** PR #354 (task P5-21).
+
+## A macOS-only fault shows first on the PR into `main`
+
+**Limit.** The macOS jobs run only for changes going into `main`, so a PR into `gpullela/dev` is not tested on macOS.
+
+**When it matters.** When a change breaks a test on macOS only. It is seen on the PR into `main`, where finding the dev PR that caused it takes longer and the fix holds up the release.
+
+**Options**
+
+1. **Leave it.** Recommended while such faults are rare: macOS runners are in short supply.
+2. **Run the macOS jobs nightly** on `gpullela/dev`, which finds a fault within a day.
+3. **Run them on dev's PRs again**, at the cost of the wait for runners.
+
+**Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
+
+**Source.** PR #367.

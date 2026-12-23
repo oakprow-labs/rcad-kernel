@@ -2443,7 +2443,7 @@ its own tests, about 100 lines.
 
 **Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file. The experimental `SBOM` and `Webhooks` checks are off by default and cannot be turned on with SARIF: the policy file does not list them, and the action stops with an error on a check it does not list.
 
-**When it matters.** If that image is ever replaced: the job's `GITHUB_TOKEN` can write code scanning alerts and nothing else, and `cache-mode: none` keeps the job out of the caches CI restores. And if someone wants the full score, or needs to know that a check was skipped rather than passed.
+**When it matters.** If that image is ever replaced or removed (it was unavailable for some hours on 2026-11-24, [issue 1752](https://github.com/ossf/scorecard-action/issues/1752)): a removed image only fails the run; with a replaced one, the job's `GITHUB_TOKEN` can write code scanning alerts and nothing else, and `cache-mode: none` keeps the job out of the caches CI restores. And if someone wants the full score, or needs to know that a check was skipped rather than passed.
 
 **Options**
 
@@ -2453,7 +2453,7 @@ its own tests, about 100 lines.
 
 **Cost.** Each is a few lines in the workflow, a protected file, so it needs the owner's OK.
 
-**Source.** The PR that adds `.github/workflows/scorecard.yml`; [action.yaml](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/action.yaml) and [the policy file](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/policies/template.yml) at v2.6.0; [sarif.go](https://github.com/ossf/scorecard/blob/v5.7.0/pkg/scorecard/sarif.go) at v5.7.0.
+**Source.** PR #374 (`.github/workflows/scorecard.yml`); [action.yaml](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/action.yaml) and [the policy file](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/policies/template.yml) at v2.6.0; [sarif.go](https://github.com/ossf/scorecard/blob/v5.7.0/pkg/scorecard/sarif.go) at v5.7.0.
 
 ### Errors from `make_compatible` inside a loft name the section, not the segment
 

@@ -11,7 +11,8 @@
 use crate::support::Random;
 use fit::pcurve_error_bound;
 use geometry::{
-    Circle, Curve, Cylinder, Frame, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3,
+    Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Plane, Point2, Point3, Surface,
+    Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
@@ -382,18 +383,22 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
     close(found, 5.0 + 7.0 + 2.0 + 10.0 + 4.0);
 
     // A cylinder of radius 4 with its centre 12 below the origin: v is up to
-    // 14. Its ruling at u = 0, from (4, 0, 0), with a parameter of up to 2.
-    let line = Line::new(at(4.0, 0.0, 0.0), z, range(0.0, 2.0), tol()).unwrap();
+    // 14, and u is multiplied by the radius. Its ruling at u, from a point 4
+    // away from the origin, with a parameter of up to 2.
     let cylinder = Cylinder::new(
         unturned(at(0.0, 0.0, -12.0)),
         4.0,
-        range(0.0, 1.0),
+        range(0.0, 4.0),
         range(0.0, 20.0),
         tol(),
     )
     .unwrap();
-    let found = allowance(&line, &cylinder, &[(0.0, 12.0), (0.0, 14.0)]);
-    close(found, 12.0 + 4.0 + 14.0 + 4.0 + 2.0);
+    for u in [0.0, 3.0] {
+        let foot = cylinder.evaluate(u, 12.0).unwrap();
+        let line = Line::new(foot, z, range(0.0, 2.0), tol()).unwrap();
+        let found = allowance(&line, &cylinder, &[(u, 12.0), (u, 14.0)]);
+        close(found, 12.0 + 4.0 + 4.0 * u + 14.0 + 4.0 + 2.0);
+    }
 
     // The patch (2u, 3v, 0) over [4, 8] in both: its farthest control point is
     // (16, 24, 0), u is up to 8 at speed 2 and v is 4 at speed 3. The curve's
@@ -421,16 +426,26 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
 }
 
 #[test]
-fn a_circle_is_allowed_for_its_centre_and_its_radius() {
-    // 1 mm of a circle of radius 2^20 through the origin, along y. The error
-    // that is sampled is below 1e-9, a hundredth of the allowance.
+fn a_circle_and_an_ellipse_are_allowed_for_the_centre_and_the_larger_radius() {
+    // At most 1 mm of a curve through the origin, along y, whose radii are `a`
+    // and `b` times 2^20 and whose centre is `a` times that away. The error that
+    // is sampled is below 1e-9, a hundredth of the allowance.
     let size = 2.0_f64.powi(20);
     let origin = Point3::new(0.0, 0.0, 0.0);
     let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
-    let centre = Frame::new(origin + x * -size, z, x, tol()).unwrap();
-    let circle = Circle::new(centre, size, range(0.0, 1.0 / size), tol()).unwrap();
-    let flat = plane(Frame::new(origin, z, x, tol()).unwrap());
-    let path = [(0.0, 0.0), (0.0, 0.5), (-0.5 / size, 1.0)];
-    let terms = allowance(&circle, &flat, &path) / size;
-    assert!((2.0..2.1).contains(&terms), "{terms}");
+    let from = |a: f64| Frame::new(origin + x * (-a * size), z, x, tol()).unwrap();
+    let on = range(0.0, 1.0 / size);
+    let circle = Circle::new(from(1.0), size, on, tol()).unwrap();
+    let ellipse = |a, b| Ellipse::new(from(a), a * size, b * size, on, tol()).unwrap();
+    let shapes: [(&dyn Curve, f64, f64); 3] = [
+        (&circle, 1.0, 1.0),
+        (&ellipse(1.0, 0.5), 1.0, 0.5),
+        (&ellipse(0.5, 1.0), 0.5, 1.0),
+    ];
+    let flat = plane(from(0.0));
+    for (curve, a, b) in shapes {
+        let path = [(0.0, 0.0), (0.0, 0.5 * b), (-0.5 * a / size, b)];
+        let over = allowance(curve, &flat, &path) / size - (a + a.max(b));
+        assert!((0.0..0.1).contains(&over), "radii {a} and {b}: {over}");
+    }
 }

@@ -11,8 +11,8 @@
 
 use fit::{FitError, pcurve_error_bound};
 use geometry::{
-    BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange, Plane,
-    Point2, Point3, RigidTransform, Surface, SurfaceDerivatives, Vector3,
+    BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange,
+    Plane, Point2, Point3, RigidTransform, Surface, SurfaceDerivatives, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError, NurbsSurface};
@@ -599,6 +599,46 @@ fn a_bound_too_large_for_an_f64_is_an_overflow() {
     assert_eq!(
         pcurve_error_bound(&curve, &surface, &fast, &[]),
         Err(FitError::Overflow)
+    );
+}
+
+/// The intervals are judged in turn, each once both its ends are evaluated, so
+/// of an overflow and a sample outside the surface the first along the domain is
+/// returned. `u` runs over `[-speed, speed]`, and `v` from 0 to 20, which is
+/// outside the surface at the end only.
+#[test]
+fn an_overflow_and_a_sample_that_fails_are_returned_in_the_order_they_are_met() {
+    let curve = x_line(A, B);
+    let surface = plane((-1e91, 1e91), (-15.0, 15.0));
+    let bound = |speed: f64, parameters: &[f64]| {
+        let path = straight(A, B, (-speed, 0.0), (speed, 20.0));
+        pcurve_error_bound(&curve, &surface, &path, parameters)
+    };
+    let middle = [(A + B) / 2.0];
+    let outside = Err(FitError::Geometry(GeometryError::ParameterOutOfDomain {
+        parameter: 20.0,
+        domain: range(-15.0, 15.0),
+    }));
+    // The first interval ends inside the surface, and overflows or does not.
+    assert_eq!(bound(1e90, &middle), Err(FitError::Overflow));
+    assert_eq!(bound(1.0, &middle), outside);
+    // The only interval would overflow, but its end is evaluated first.
+    assert_eq!(bound(1e90, &[]), outside);
+}
+
+/// At the first sample the circle is too far out for an `f64`, and the p-curve
+/// is outside the surface.
+#[test]
+fn at_one_sample_the_curve_is_evaluated_before_the_surface() {
+    let axes = xy_frame();
+    let centre = Point3::new(1.5e308, 0.0, 0.0);
+    let frame = Frame::new(centre, axes.z_axis(), axes.x_axis(), tol()).unwrap();
+    let circle = Circle::new(frame, 1e308, range(A, B), tol()).unwrap();
+    let surface = plane((-15.0, 15.0), (-15.0, 15.0));
+    let outside = straight(A, B, (0.0, 20.0), (1.0, 20.0));
+    assert_eq!(
+        pcurve_error_bound(&circle, &surface, &outside, &[]),
+        Err(FitError::Geometry(GeometryError::Overflow))
     );
 }
 

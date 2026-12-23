@@ -419,7 +419,8 @@ fn bezier(degree: usize) -> KnotVector {
 fn between_two_samples_the_bound_is_the_ends_and_the_chain_rule_and_no_more() {
     // A patch of degree 4 by 4, a p-curve and a curve of degree 4, all with
     // random control points, so that every partial and derivative of order up
-    // to 4 counts. With the two ends alone as samples, h = 1 and the bound is
+    // to 4 counts. The p-curve has random weights too, which its bounds must
+    // not leave out. With the two ends alone as samples, h = 1 and the bound is
     // max |e| + (max |e''| + M4 / 8) / 8, maxima over the ends.
     let mut random = Random::new(20_261_223);
     for case in 0..25 {
@@ -432,10 +433,11 @@ fn between_two_samples_the_bound_is_the_ends_and_the_chain_rule_and_no_more() {
         let path: Vec<Point2> = (0..5)
             .map(|_| Point2::new(random.between(0.0, 1.0), random.between(0.0, 1.0)))
             .collect();
+        let weights: Vec<f64> = (0..5).map(|_| random.between(0.5, 2.0)).collect();
         let surface = NurbsSurface::new(bezier(4), bezier(4), net, vec![1.0; 25]).unwrap();
         let curve = NurbsCurve::new(bezier(4), along, vec![1.0; 5]).unwrap();
         let spline =
-            |points: Vec<Point2>| NurbsCurve2::new(bezier(4), points, vec![1.0; 5]).unwrap();
+            |points: Vec<Point2>| NurbsCurve2::new(bezier(4), points, weights.clone()).unwrap();
         let p = spline(path.clone());
 
         let partials = surface.partial_bounds().unwrap();
@@ -468,6 +470,31 @@ fn between_two_samples_the_bound_is_the_ends_and_the_chain_rule_and_no_more() {
             "case {case}: {bound} against {expected}"
         );
     }
+}
+
+#[test]
+fn every_derivative_of_a_cylinder_in_u_counts() {
+    // u = t^4 and v = 5 t^4 on a cylinder of radius r = 4, against the chord. The
+    // derivatives of t^4 are largest at t = 1: 4, 12, 24 and 24. Each partial of S
+    // in u is r long, so by hand
+    // M4 = r (4^4 + 6 * 4^2 * 12 + 3 * 12^2 + 4 * 4 * 24 + 24) + 5 * 24 = 9112,
+    // where S_uuuu, S_uuu, S_uu (twice), S_u and S_v come in that order. At t = 1,
+    // e'' = S_uu 4^2 + S_u 12 + S_v 60 is hypot(64, 48, 60) = 100 long, and at 0 it
+    // is 0. The error is 0 at both ends, h = 1.
+    let (r, rise) = (4.0, 5.0);
+    let path = [0.0, 0.0, 0.0, 0.0, 1.0].map(|u| Point2::new(u, rise * u));
+    let p = NurbsCurve2::new(bezier(4), path.to_vec(), vec![1.0; 5]).unwrap();
+    let ends = [0.0, 1.0].map(|u| {
+        let [x, y, z] = cylinder_point(r, u, rise * u);
+        Point3::new(x, y, z)
+    });
+    let chord = NurbsCurve::new(bezier(1), ends.to_vec(), vec![1.0; 2]).unwrap();
+    let expected = (100.0 + 9112.0 / 8.0) / 8.0;
+    let bound = pcurve_error_bound(&chord, &cylinder(r, 1.0), &p, &[]).unwrap();
+    assert!(
+        relative(bound, expected) < 1e-12,
+        "{bound} against {expected}"
+    );
 }
 
 #[test]
@@ -622,6 +649,34 @@ fn across_a_surface_break_the_bound_is_first_order_and_halves_with_h() {
             );
         }
         last = bound;
+    }
+}
+
+#[test]
+fn beside_a_break_the_speed_of_a_line_a_circle_and_an_ellipse_counts() {
+    // The p-curve stays at one point of the hat's ridge, so M1 is the speed of the
+    // curve alone: 1 for a line, and the larger radius for the others.
+    let (from, to) = (0.25, 1.75);
+    let on = range(from, to);
+    let ellipse = |a, b| Ellipse::new(identity(), a, b, on, tol()).unwrap();
+    let along = Vector3::new(0.0, 1.0, 0.0);
+    let line = Line::new(Point3::new(0.0, 0.0, 0.0), along, on, tol()).unwrap();
+    let circle = Circle::new(identity(), 3.0, on, tol()).unwrap();
+    let shapes: [(&str, &dyn Curve, f64); 4] = [
+        ("line", &line, 1.0),
+        ("circle", &circle, 3.0),
+        ("ellipse", &ellipse(2.0, 5.0), 5.0),
+        ("ellipse", &ellipse(5.0, 2.0), 5.0),
+    ];
+    let still = pcurve(1, &[from, from, to, to], &[[0.5, 0.5]; 2], &[1.0; 2]);
+    for (name, curve, speed) in shapes {
+        let error = [from, to].map(|t| dist([0.5, 0.5, 0.4], curve.evaluate(t).unwrap()));
+        let expected = error[0].max(error[1]) + (to - from) / 2.0 * speed;
+        let bound = pcurve_error_bound(curve, &hat_surface(), &still, &[]).unwrap();
+        assert!(
+            relative(bound, expected) < 1e-12,
+            "{name}: {bound} against {expected}"
+        );
     }
 }
 

@@ -137,7 +137,7 @@ impl Axis {
         }
     }
 
-    fn moved(self, to: &RigidTransform) -> Self {
+    pub fn moved(self, to: &RigidTransform) -> Self {
         Self {
             origin: to.apply_point(self.origin).unwrap(),
             direction: to.apply_vector(self.direction).unwrap(),

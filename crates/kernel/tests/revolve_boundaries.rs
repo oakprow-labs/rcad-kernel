@@ -3,10 +3,11 @@
 use crate::extrude::{at, disc, parabola, polygon, profile};
 use crate::revolve::{upright, washer};
 use construct::{ConstructError, Profile, ProfileCurve, revolve_line};
-use geometry::{Cylinder, GeometryError, Line, ParameterRange, Point3, Vector3};
+use geometry::{Cylinder, GeometryError, Line, ParameterRange, Point3, RigidTransform, Vector3};
 use kernel::{LayeredBody, RevolveError, revolve_solid};
 use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use test_bodies::placements::Placements;
 use topology::{GeometricError, IdSource, MisfitKind};
 
 /// Turned about the y axis.
@@ -158,6 +159,99 @@ fn an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
     ));
     let further = PI / 3.0 * (1.0 + 1e-6);
     assert!(revolve(&rectangle(limit, 3.0), further, Tolerance::default()).is_ok());
+}
+
+/// `side` is refused for being `<` the linear tolerance from the axis at one end
+/// only.
+fn assert_one_end_on_axis(error: &RevolveError, side: usize, radius: f64) {
+    let RevolveError::Side { segment, error, .. } = error else {
+        panic!("{error:?}")
+    };
+    let extent = GeometryError::ExtentBelowTolerance { extent: radius };
+    assert_eq!((*segment, error), (side, &extent.into()));
+}
+
+/// Side 3 is near the axis and leans, so each of its ends is at, under or over
+/// the linear tolerance from the axis on its own. Whichever end is on the axis,
+/// the error names that side.
+#[test]
+fn an_edge_with_one_end_as_far_from_the_axis_as_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    let loose = Tolerance::new(limit, 1e-3).unwrap();
+    let leaning = |end: f64, start: f64| {
+        let corners = [[end, 0.0], [3.0, 0.0], [3.0, 2.0], [start, 2.0]];
+        revolve(&upright().profile(&corners), 2.0, loose)
+    };
+    for off in [limit, limit.next_up(), 1.5 * limit] {
+        for on in [limit.next_down(), 0.6 * limit] {
+            assert_one_end_on_axis(&leaning(on, off).unwrap_err(), 3, on);
+            assert_one_end_on_axis(&leaning(off, on).unwrap_err(), 3, on);
+        }
+        for other in [limit, limit.next_up()] {
+            assert!(leaning(other, off).is_ok(), "{other} {off}");
+            assert!(leaning(off, other).is_ok(), "{off} {other}");
+        }
+    }
+    assert_on_axis(&leaning(limit.next_down(), 0.6 * limit).unwrap_err(), 3);
+}
+
+/// Sides 4 and 0 are both across the axis within a loose angular tolerance and
+/// meet at corner 0, so no side along the axis is there to be named.
+#[test]
+fn sides_across_the_axis_that_meet_as_near_as_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    let loose = Tolerance::new(limit, 1e-3).unwrap();
+    let wedge = |tip: f64| {
+        let corners = [
+            [tip, 0.0],
+            [3.0, 0.0],
+            [3.0, 2.0],
+            [2.0, 2.0],
+            [2.0, 0.9 * limit],
+        ];
+        revolve(&upright().profile(&corners), 2.0, loose)
+    };
+    for tip in [0.0, 0.5 * limit, limit.next_down()] {
+        assert_one_end_on_axis(&wedge(tip).unwrap_err(), 0, tip);
+    }
+    for tip in [limit, limit.next_up()] {
+        assert!(wedge(tip).is_ok(), "{tip}");
+    }
+}
+
+/// On a tilted axis, rounding puts each end of an edge at the linear tolerance
+/// on either side of it. The edge is built or named, never anything else.
+#[test]
+fn an_edge_at_the_linear_tolerance_from_a_tilted_axis() {
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let limit = Tolerance::default().linear();
+    let mut places = Placements::new(24, 10.0, fine).unwrap();
+    let (mut built, mut one_end) = (0, 0);
+    for _ in 0..300 {
+        let axis = upright().moved(&RigidTransform::new(places.general()));
+        let profile = axis.profile(&[[limit, 0.0], [3.0, 0.0], [3.0, 2.0], [limit, 2.0]]);
+        let near = profile
+            .outer()
+            .sources()
+            .iter()
+            .position(|&source| source == 3);
+        let (tolerance, ids) = (Tolerance::default(), IdSource::new());
+        match revolve_solid(&profile, axis.origin, axis.direction, 2.0, tolerance, ids) {
+            Ok(_) => built += 1,
+            Err(RevolveError::Side { segment, error, .. }) if Some(segment) == near => {
+                match error {
+                    ConstructError::ProfileOnAxis => {}
+                    ConstructError::Geometry(GeometryError::ExtentBelowTolerance { extent }) => {
+                        assert!((extent / limit - 1.0).abs() < 1e-6, "{extent}");
+                        one_end += 1;
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+    assert!(built > 0 && one_end > 0, "{built} {one_end}");
 }
 
 /// The radii of the cylinders, smallest first.

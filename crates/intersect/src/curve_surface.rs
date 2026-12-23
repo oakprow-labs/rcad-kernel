@@ -149,12 +149,18 @@ impl CurveSurfaceIntersection {
 /// if it does not turn back, the part has no point but the end. The seam of a
 /// closed curve cuts nothing short.
 ///
-/// Nothing is known of a spline past its ends, so there the way it heads
+/// Nothing is known of an open spline past its ends, so there the way it heads
 /// decides. Its end is `Transversal` if the curve is on the carrier there, or
 /// past it, seen from the side on which the stretch leaves the tolerance, and
 /// first moves towards that side. Otherwise it is `Tangent`, and so is the
 /// stretch's own point: where the curve is furthest towards the carrier or
 /// past it, or none if that is the end itself.
+///
+/// A spline whose ends are less than the tolerance apart is closed. If one of
+/// them is less than the tolerance from the carrier and the other is not, the
+/// stretch ends at the seam, and the side the other end is on is the side on
+/// which it leaves there. Ends whose distances from the carrier differ by
+/// rounding only are taken for one point.
 ///
 /// The point of a stretch is chosen without regard to the patch: if it is off
 /// the patch the stretch has none, even if the curve crosses the patch

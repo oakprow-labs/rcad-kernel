@@ -36,7 +36,10 @@ pub(super) fn plane(
     plane: &Plane,
     tolerance: Tolerance,
 ) -> Result<Found<'static>, IntersectError> {
-    let height = Height::new(curve, plane, tolerance)?;
+    let mut height = Height::new(curve, plane, tolerance)?;
+    if closed {
+        height.join_ends(curve)?;
+    }
     let pieces = height.pieces()?;
     let mut budget = Budget(HALVINGS * curve.degree() * pieces.len());
     let parts = height.scan(pieces.clone(), &mut budget)?;
@@ -134,6 +137,44 @@ impl Height {
         })
     }
 
+    /// Moves one end of the closed `curve` onto the other, the one nearer to
+    /// the plane, if their heights differ by rounding only (`<=`). They are one
+    /// point then, and must not be on two sides of an edge of the band.
+    ///
+    /// The control point is moved, not only the height at the end, so that the
+    /// pieces beside the seam agree with it.
+    ///
+    /// The rounding is that of `curve`'s own control points, which grows with
+    /// their distance from the world's origin, and one step of the parameter:
+    /// the end of a whole turn is a rounded sum of the start and the turn.
+    fn join_ends(&mut self, curve: &NurbsCurve) -> Result<(), IntersectError> {
+        let domain = self.local.domain();
+        let [start, end] = [self.node(domain.start())?, self.node(domain.end())?];
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let distances = curve
+            .control_points()
+            .iter()
+            .map(|&p| (p - origin).length());
+        let farthest = distances.fold(self.size, f64::max);
+        let moves = [start, end].map(|n| (n.parameter * self.slope(n.parameter)).abs());
+        let steepest = moves.into_iter().fold(0.0, f64::max);
+        let rounding = f64::EPSILON * (16.0 * farthest + steepest);
+        if (start.height - end.height).abs() > rounding {
+            return Ok(());
+        }
+        let mut points = self.local.control_points().to_vec();
+        let last = points.len() - 1;
+        if start.height.abs() <= end.height.abs() {
+            points[last] = points[0];
+        } else {
+            points[0] = points[last];
+        }
+        let weights = self.local.weights().to_vec();
+        let joined = NurbsCurve::new(self.local.knots().clone(), points, weights);
+        self.local = joined.map_err(overflow)?;
+        Ok(())
+    }
+
     fn at(&self, parameter: f64) -> Result<f64, IntersectError> {
         let point = self.local.point_at(parameter).map_err(overflow)?;
         Ok(self.of(point))
@@ -141,6 +182,14 @@ impl Height {
 
     fn of(&self, point: Point3) -> f64 {
         (point - Point3::new(0.0, 0.0, 0.0)).dot(self.normal)
+    }
+
+    /// How fast the height grows with the parameter; NaN if that does not fit
+    /// an `f64`.
+    fn slope(&self, parameter: f64) -> f64 {
+        let derivatives = self.local.derivatives(parameter, 1).ok();
+        let first = derivatives.and_then(|d| d.get(1));
+        first.map_or(f64::NAN, |d| d.dot(self.normal))
     }
 
     fn node(&self, parameter: f64) -> Result<Node, IntersectError> {
@@ -229,6 +278,10 @@ impl Height {
     /// One root for each stretch inside the band, or jump over it, of a curve
     /// of these simple `parts` that is not wholly inside. `finish` puts the ends
     /// in place of those of their stretches.
+    ///
+    /// The two ends of a closed curve follow each other. If only one is in the
+    /// band, the other is what its stretch comes to across the seam, and tells
+    /// its side.
     fn roots(
         &self,
         closed: bool,
@@ -251,7 +304,7 @@ impl Height {
                 roots.push(self.touch(&parts[from..to], side, budget)?);
             }
         }
-        if closed && first > 0 && last < end {
+        if closed && (first > 0 || last < end) {
             if opposite(nodes[last], nodes[first]) {
                 let around = [&nodes[last..], &nodes[..=first]].concat();
                 roots.push(transversal(self.crossing(&around)?));
@@ -371,10 +424,7 @@ impl Height {
     /// as it is.
     fn polish(&self, lowest: Node, seen: &[Node], side: f64) -> Result<Node, IntersectError> {
         let at = lowest.parameter;
-        let slope = |t: f64| {
-            let first = self.local.derivatives(t, 1).ok().and_then(|d| d.get(1));
-            first.map_or(f64::NAN, |d| side * d.dot(self.normal))
-        };
+        let slope = |t: f64| side * self.slope(t);
         if slope(at) == 0.0 || self.local.knots().as_slice().contains(&at) {
             return Ok(lowest);
         }

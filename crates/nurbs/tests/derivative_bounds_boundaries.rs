@@ -62,22 +62,26 @@ fn assert_finite_or_overflow(bounds: Result<[f64; 5], NurbsError>, what: &str) {
 
 /// Threshold: order `k` against the degree `p`, for equal weights. The bound
 /// is positive for `k <= p` and exactly 0 for `k > p`. Equal weights other than
-/// 1 count too: over their largest, each is exactly 1.
+/// 1, down to the smallest there is, give the same bits: over their largest,
+/// each is exactly 1.
 #[test]
 fn equal_weights_make_the_orders_above_the_degree_exactly_zero() {
     for degree in DEGREES {
-        for w in [1.0, 2.5, 1e-3, 1e6, SUB, f64::MAX] {
-            let bounds = bezier(degree, &vec![w; degree + 1])
+        let with = |w: f64| {
+            bezier(degree, &vec![w; degree + 1])
                 .derivative_bounds()
-                .unwrap();
-            for (k, &bound) in bounds.iter().enumerate().skip(1) {
-                assert_eq!(
-                    bound > 0.0,
-                    k <= degree,
-                    "degree {degree}, weight {w:e}, order {k}: {bound}"
-                );
-                assert!(bound >= 0.0);
+                .unwrap()
+        };
+        let bounds = with(1.0);
+        for (k, &bound) in bounds.iter().enumerate().skip(1) {
+            if k <= degree {
+                assert!(bound > 0.0, "degree {degree}, order {k}: {bound}");
+            } else {
+                assert_eq!(bound, 0.0, "degree {degree}, order {k}");
             }
+        }
+        for w in [2.5, 1e-3, 1e6, SUB, f64::MAX] {
+            assert_eq!(with(w), bounds, "degree {degree}, weight {w:e}");
         }
     }
 }
@@ -359,6 +363,22 @@ fn the_bound_of_a_line_at_the_largest_f64() {
         assert_eq!(line(x), Ok([x, 2.0 * x, 0.0, 0.0, 0.0]));
     }
     assert_eq!(line(half.next_up()), Err(NurbsError::Overflow));
+}
+
+/// Entry 0 is a bound too. A point at `(x, x, 0)` is `sqrt(2) x` from the
+/// origin, which no `f64` holds for `x = MAX`, though the curve stays there and
+/// has no derivative. At half that it does.
+#[test]
+fn a_curve_too_far_from_the_origin_is_an_overflow() {
+    let at = |x: f64| {
+        NurbsCurve::new(bezier_knots(1), points(&[[x, x, 0.0]; 2]), vec![1.0; 2])
+            .unwrap()
+            .derivative_bounds()
+    };
+    assert_eq!(at(f64::MAX), Err(NurbsError::Overflow));
+    let bounds = at(f64::MAX / 2.0).unwrap();
+    assert!(bounds[0].is_finite() && bounds[0] > f64::MAX / 2.0);
+    assert_eq!(bounds[1..], [0.0; 4]);
 }
 
 /// Coordinates of `f64::MAX / 4` and of `f64::MAX`, of both signs: the answer

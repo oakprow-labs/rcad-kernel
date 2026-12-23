@@ -104,6 +104,7 @@ mod join;
 mod layered;
 mod locate;
 mod locate_spline;
+mod moved_profile;
 mod operands;
 mod report;
 

@@ -775,6 +775,196 @@ fn a_point_on_the_surface_at_a_knot_line_is_its_own_foot() {
     assert_eq!(n.distance, 0.0);
 }
 
+/// `s` with every control point shifted by `by`.
+fn shifted(s: &NurbsSurface, by: Point3) -> NurbsSurface {
+    let points = s.control_points().iter();
+    let points = points.map(|q| p3(q.x + by.x, q.y + by.y, q.z + by.z));
+    let (ku, kv) = (s.u_knots().clone(), s.v_knots().clone());
+    NurbsSurface::new(ku, kv, points.collect(), s.weights().to_vec()).unwrap()
+}
+
+/// Asks about points of the surface on every knot line, each coordinate up to
+/// two floats off as another way to the same point would leave it, and checks
+/// that they come back at no distance.
+fn assert_points_on_the_knot_lines_are_their_own_feet(s: &NurbsSurface) {
+    let mut random = Lcg(7);
+    let (ud, vd) = (s.u_domain(), s.v_domain());
+    let mut lines: Vec<(bool, f64)> = Vec::new();
+    lines.extend(s.u_knots().as_slice().iter().map(|&u| (true, u)));
+    lines.extend(s.v_knots().as_slice().iter().map(|&v| (false, v)));
+    lines.dedup();
+    for (of_u, knot) in lines {
+        for _ in 0..12 {
+            let t = random.next();
+            let (u, v) = if of_u {
+                (knot, vd.start() + vd.length() * t)
+            } else {
+                (ud.start() + ud.length() * t, knot)
+            };
+            let mut nudge = |x: f64| x * (1.0 + (random.next() * 4.0 - 2.0) * f64::EPSILON);
+            let on = s.point_at(u, v).unwrap();
+            let p = p3(nudge(on.x), nudge(on.y), nudge(on.z));
+            let found = s.nearest_point(p, tol(1e-5)).unwrap();
+            assert!(
+                found.distance <= 1e-10,
+                "({u}, {v}) at {p:?} came back as {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_point_on_a_curved_surface_at_a_knot_line_is_its_own_foot() {
+    // What is left of the distance is rounding, of the size of the coordinates
+    // and not of the distance, so it can point either way across the knot.
+    for s in [torus(3.0, 1.0), torus(597.7, 221.3), freeform(true)] {
+        assert_points_on_the_knot_lines_are_their_own_feet(&s);
+        let by = p3(4.0, 4000.0, -40.0);
+        assert_points_on_the_knot_lines_are_their_own_feet(&shifted(&s, by));
+    }
+}
+
+#[test]
+fn a_point_just_past_a_ridge_far_from_the_origin_gets_a_foot_past_it() {
+    // One float of the coordinates and up, on either wall and under the ridge.
+    let s = shifted(&groove(), p3(1024.0, 1024.0, 0.0));
+    let step = 1024.0 * f64::EPSILON;
+    for off in [1.0, 2.0, 16.0, 1024.0].map(|n| n * step) {
+        for side in [-1.0, 1.0] {
+            let on = p3(1024.0 + side * off, 1024.0 + off, 1.5);
+            let found = s.nearest_point(on, tol(1e-5)).unwrap();
+            let error = (found.u - (1.0 + side * off)).abs();
+            assert!(error <= 2.0 * step, "{side} {off} {found:?}");
+        }
+        let under = p3(1024.0, 1024.0 - off, 1.5);
+        assert_eq!(s.nearest_point(under, tol(1e-5)).unwrap().u, 1.0);
+    }
+}
+
+#[test]
+fn a_foot_that_only_rounding_lets_through_is_not_a_tie_with_the_right_one() {
+    // The parabola `y = x^2 / 2` with a knot at `x = u = 0`, in a sheet so far
+    // up the z axis that rounding there is more than the slope at the knot. The
+    // point is beside the centre of curvature at the knot: the distance falls
+    // by 1e-12 from there to the foot, 1.2e-3 away.
+    let far = (1_u64 << 20) as f64;
+    let mut points = Vec::new();
+    for (x, y) in [(-1.0, 0.5), (-0.5, 0.0), (0.5, 0.0), (1.0, 0.5)] {
+        for z in [0.0, 2.0] {
+            points.push(p3(x, y, far + z));
+        }
+    }
+    let s = NurbsSurface::new(
+        knots(2, &[-1.0, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0]),
+        knots(1, &[0.0, 0.0, 2.0, 2.0]),
+        points,
+        vec![1.0; 8],
+    )
+    .unwrap();
+    let off = 1e-9_f64;
+    let foot = (2.0 * off).cbrt();
+    for side in [-1.0, 1.0] {
+        let p = p3(side * off, 1.0, far + 1.0);
+        let found = s.nearest_point(p, tol(1e-5)).unwrap();
+        assert!((found.u - side * foot).abs() <= 1e-5, "{found:?}");
+    }
+}
+
+#[test]
+fn a_foot_that_only_rounding_lets_through_must_be_nearer_by_more_than_the_tolerance() {
+    // Three quarters of a torus. From a point of the circle along its top, on
+    // the knot line `v = 0.25`, the end at `u = 0.75` is a foot as well. The
+    // foot at the point itself is one only up to rounding for some points: the
+    // tolerance of 5, less than the 5.7 between the ends, then gives the end.
+    let whole = shifted(&torus(3.0, 1.0), p3(4.0, 4000.0, -40.0));
+    let (s, _) = whole.split_at_u(0.75).unwrap();
+    let mut checked = 0;
+    for i in 1..60 {
+        let on = s.point_at(0.25 * f64::from(i) / 60.0, 0.25).unwrap();
+        let at = |linear: f64| s.nearest_point(on, tol(linear)).unwrap();
+        let (near, end) = (at(1e-5), at(5.0));
+        assert!(near.distance <= 1e-10, "{near:?}");
+        if end.u == 0.75 {
+            let nearer_by = end.distance - near.distance;
+            assert_eq!(at(nearer_by), end);
+            assert_eq!(at(nearer_by.next_down()), near);
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+/// How much higher the sheets of `creased_sheets` are at the crease than one
+/// away from it.
+const CREASE: f64 = 1.0 / (1_u64 << 36) as f64;
+
+/// Two sheets, `y = h` over `x` in `[-4, 1]` and `y = -h` over `[-1, 1]`, with
+/// `z` in `[0, 3]`, joined by a wall at `x = 1`. Each has a knot line at
+/// `x = 0`, `u = 1` and `u = 4`, creased away from the other by `CREASE`.
+fn creased_sheets(h: f64) -> NurbsSurface {
+    let mut points = Vec::new();
+    let low = h - CREASE;
+    let row = [
+        (-4.0, low),
+        (0.0, h),
+        (1.0, low),
+        (1.0, -low),
+        (0.0, -h),
+        (-1.0, -low),
+    ];
+    for (x, y) in row {
+        for z in [0.0, 3.0] {
+            points.push(p3(x, y, z));
+        }
+    }
+    NurbsSurface::new(
+        knots(1, &[0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0]),
+        knots(1, &[0.0, 0.0, 3.0, 3.0]),
+        points,
+        vec![1.0; 12],
+    )
+    .unwrap()
+}
+
+#[test]
+fn two_feet_that_only_rounding_lets_through_can_be_a_tie() {
+    // The point is between the creases, six tolerances apart. From either one
+    // the distance falls across the knot line, by a slope over the bound of a
+    // sure foot (1e-12) but less than rounding could leave. The only sure foot
+    // is on the wall, at a distance of 1.
+    let linear = 2.0_f64.powi(-17);
+    let h = 3.0 * linear;
+    let s = creased_sheets(h);
+    let midway = p3(0.0, 0.0, 1.5);
+    assert_eq!(
+        s.nearest_point(midway, tol(linear)).unwrap_err(),
+        GeometryError::AmbiguousNearest { point: midway }
+    );
+
+    // The wall wins once the creases are not nearer by more than the
+    // tolerance, which a sure foot there would not allow.
+    let wall = s.nearest_point(midway, tol(1.0)).unwrap();
+    assert_eq!((wall.u, wall.distance), (2.5, 1.0));
+
+    // The distances differ by twice the height: a tie at exactly the
+    // tolerance (`<=`), and none over it.
+    let at = |y: f64| s.nearest_point(p3(0.0, y, 1.5), tol(linear));
+    let half = linear / 2.0;
+    for side in [-1.0, 1.0] {
+        for tied in [half.next_down(), half] {
+            let found = at(side * tied);
+            assert!(
+                matches!(found, Err(GeometryError::AmbiguousNearest { .. })),
+                "{side} {tied} {found:?}"
+            );
+        }
+        let over = half * (1.0 + 2.0_f64.powi(-20));
+        let found = at(side * over).unwrap();
+        assert_eq!(found.u, if side > 0.0 { 1.0 } else { 4.0 });
+        assert_eq!(found.distance, h - over);
+    }
+}
+
 #[test]
 fn two_edges_exactly_the_tolerance_apart_are_closed() {
     // `plane` is 2 wide in `u`: closed at a tolerance of 2 (`<=`), where the

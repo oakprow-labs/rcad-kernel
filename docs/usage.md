@@ -14,12 +14,13 @@ marked `text` here, and run as doctests of `kernel` instead.
 |---|---|
 | `numeric` | `Tolerance`, the linear and angular tolerances every comparison uses, and the exact predicates `orient2d`, `orient3d` and `coincident`, and `compare_dot_sums`, which orders two sums of dot products exactly. |
 | `geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
-| `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry` and the splines in `nurbs` have one. |
+| `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry`, except `Sphere`, and the splines in `nurbs` have one. |
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point and `least_squares_curve` near them on given knots, `approximate_curve` within a tolerance of them, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
+| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle` or `Ellipse` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it, and where a `NurbsCurve` crosses a `Plane`. A spline that touches the plane, has an end less than the tolerance from it or lies in it is not solved yet: it gives an `IntersectError`, as other kinds of curve or surface do. Also the result types for surface-surface intersection, which is not written yet. |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a capped solid of one layer, with 3 or more segments, from geometry given to it, and returns its report. See [Change reports](#change-reports). |
+| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. See [Change reports](#change-reports). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -2599,7 +2600,10 @@ assert!(ends.second.is_some());
 Apart from `invert` (see [Turning a body inside out](#turning-a-body-inside-out))
 and `transform` (see [Moving a body](#moving-a-body)), a body changes only
 through its Euler operators. Each one checks its input
-and either succeeds or leaves the body as it was. The operators are:
+and either succeeds or leaves the body as it was. One that would attach at,
+remove or move to another surface a corner marked with `set_collapsed_side` fails
+with `TopologyError::CornerHasMarker`: take the marker off first with
+`remove_collapsed_side`. The operators are:
 
 | Operator | Method | Does |
 |---|---|---|
@@ -3248,7 +3252,11 @@ area with a bound on rounding: an area no larger than its bound fails with
 `Fault::LoopTooThin`, so a loop that cannot be certified is refused, never judged the wrong way. A
 spline whose area cannot be had (overflow, or weights too far apart) counts as
 too thin. A loop with any other p-curve (or one with no record) and a loop with
-no edges are skipped, not failed. It does not check
+no edges are skipped, not failed. Where a side of the face is collapsed to a
+point, as at a cone's apex or a sphere's pole, the loop follows the path of the
+marker set there with `set_collapsed_side`. The path must be a `Line2`, or the
+loop is skipped. A whole sphere without its markers encloses no area in (u, v)
+and fails with `Fault::DegenerateLoop`. It does not check
 that edges lie on their faces' surfaces; `validate_geometry` does (see
 [Geometric validity](#geometric-validity)).
 
@@ -3294,6 +3302,15 @@ before the next, and returns the first fault as a `GeometricError::Misfit`:
    not taken in space: on a cylinder, two points a whole turn apart in `u`
    are one point in space, and the loop does not close. A seam is no such
    gap, as each side of the loop meets the seam's p-curve on its own side.
+   At a collapsed side the first derivatives hide any gap, so there it is
+   scaled at every sample of the p-curves too: the p-curves before and after a
+   marker must meet the two ends of its path. A marker that is missing or the
+   wrong way round is `PcurvesApart`;
+6. the path of each marker stays in the surface's domain
+   (`MisfitKind::PcurveOutsideSurface`), and the surface along it stays at the
+   vertex (`MisfitKind::CollapsedSideOffVertex`): all of it strictly within the
+   vertex's own tolerance. A looser edge beside it does not count. The entity is
+   the halfedge the marker is on, and the parameter is where it starts.
 
 A `Misfit` has the same fields for every kind: the `entity` where it was
 noticed, the `distance` (in millimetres, or in parameter units for the first
@@ -3305,10 +3322,14 @@ domain have no tolerance. Check 4 allows for rounding on top of the edge's
 tolerance: `64 * f64::EPSILON` times the largest coordinate of the curve's
 point, taken as at least 1, so about `1.4e-14` mm near the origin and `1.4e-8`
 mm at 1 km. An edge storing the next `f64` above a distance worked out another
-way, as an import stores it, then passes at the kernel's tolerance. Checks 3
-and 5 have no allowance. Checks 2 and 4 sample each smooth piece of the edge
-at `Body::GEOMETRY_SAMPLES_PER_PIECE` (16) equal steps, so a bump between two
-samples is missed. A stored tolerance over the growth limit is found by
+way, as an import stores it, then passes at the kernel's tolerance. Checks 3,
+5 and 6 have no allowance. Checks 2 and 4, and check 5 at a collapsed side,
+sample each smooth piece of the edge at `Body::GEOMETRY_SAMPLES_PER_PIECE` (16)
+equal steps, so a bump between two samples is missed. Check 6 misses none on a
+straight path at constant `u` or `v`, which every pole and apex has: the farthest
+point of a circle has a closed form, and a spline side is bounded from its
+control points, so one too close to the tolerance to be decided is refused. Any
+other path is sampled. A stored tolerance over the growth limit is found by
 `validate`, so it comes back as `GeometricError::Structure` with
 `Fault::ToleranceTooLoose`. A face that crosses itself or another is not found:
 that is for phase 5.
@@ -3330,8 +3351,10 @@ sense flips and every loop, free cycles included, runs the other way. Each
 halfedge stays on its face with its p-curve, but it now starts where its twin
 started, and its `next` and `prev` are exchanged. An edge's own halfedge and a
 vertex's outgoing halfedge become their twins. Curves, surfaces and p-curves
-are not touched, and every entity keeps its handle and its ID. Inverting twice
-gives the body back, bit for bit in its record.
+are not touched, and every entity keeps its handle and its ID. A marker set with
+`set_collapsed_side` stays at its corner: it moves to the halfedge that now
+starts there, and its direction is flipped. Inverting twice gives the body back,
+bit for bit in its record.
 
 Only a whole body can be inverted. Flipping the senses with `set_face_sense`
 alone leaves the loops as they were, and `validate()` then fails with
@@ -3433,10 +3456,13 @@ assert_eq!(body.record()?, record);
 mm², as a `Measure`: `value()` and `error()`, the most the exact area can be
 from it. The area is an integral on the exact surfaces, not a sum over a mesh:
 Green's theorem turns the integral of `|S_u × S_v|` over a face's region in
-`(u, v)` into one along its loops, taken as they are. A seam, or a side
-collapsed at a pole or an apex, needs no special case. A sheet or an open shell
-has an area. A face whose loops wind the other way for its sense has a negative
-one.
+`(u, v)` into one along its loops, taken as they are. A seam needs no special
+case. A side collapsed to a point is followed along the path of its marker
+(`set_collapsed_side`). At constant `v`, as at the pole of a sphere or the apex
+of a cone, the path adds nothing and the result is the same without a marker. At
+constant `u` the marker is needed: without it the result can be wrong and the
+error does not show it. A sheet or an open shell has an area. A face whose loops
+wind the other way for its sense has a negative one.
 
 `MeasureOptions` has `Default` and setters. `with_error(e)` is the largest
 error to accept, in mm²: a result whose error is `<=` it is returned. A shell
@@ -3749,6 +3775,15 @@ A free halfedge has no loop and no p-curve in its record. A halfedge record
 with one and not the other fails to load with `LoadError::LoopWithoutPcurve` or
 `LoadError::PcurveWithoutLoop`.
 
+The marker of a collapsed side (see [Checking a body](#checking-a-body)) is
+saved with its halfedge, as `HalfEdgeRecord::collapsed_side`: a
+`CollapsedSideRecord` with the path's p-curve and the `reversed` flag. A marker
+on a free halfedge fails to load with `LoadError::PcurveWithoutLoop`. Whether it
+fits its corner is not checked on loading; `validate_geometry` does that. In
+JSON a halfedge without a marker has no `collapsed_side`, so files from before
+markers load, and a body without markers is written as before. A marker in JSON
+must have both `pcurve` and `reversed`.
+
 With the `serde` feature, records serialize with serde. JSON is meant for
 debugging and tests. Enable `serde_json`'s `float_roundtrip` feature, or
 coordinates can come back one bit off. A free halfedge's loop and p-curve are
@@ -3759,11 +3794,12 @@ through the constructor. Lines and frames normalize their directions there,
 so one that is not along an axis can come back with its last bit changed,
 and again on each reload. Compare such geometry within tolerance.
 
-Only `Line`, `Circle`, `Plane`, `Cylinder`, `Line2`, `Circle2`, `NurbsCurve`,
-`NurbsCurve2` and `NurbsSurface` have records: `records` recognises a shape by downcasting it
-through `as_any()`, and a shape it does not know has none. A body that uses
-another `Curve`, `Curve2` or `Surface` cannot be saved, and `record()` fails
-with `TopologyError::NoGeometryRecord`.
+Only `Line`, `Circle`, `Ellipse`, `NurbsCurve`, `Line2`, `Circle2`, `Ellipse2`,
+`NurbsCurve2`, `Plane`, `Cylinder`, `Cone`, `Torus` and `NurbsSurface` have
+records, so a body on a `Sphere` cannot be saved yet: `records` recognises a
+shape by downcasting it through `as_any()`, and a shape it does not know has
+none. A body that uses another `Curve`, `Curve2` or `Surface` cannot be saved,
+and `record()` fails with `TopologyError::NoGeometryRecord`.
 
 A spline comes back bit for bit: its degree, knots, points and weights are
 stored as given and rebuilt by the same constructor. `build` fails with a

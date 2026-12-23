@@ -58,6 +58,9 @@
 
 mod boolean;
 mod check;
+// Nothing calls this yet; new vertices (P5-22) do.
+#[cfg_attr(not(test), expect(dead_code))]
+mod face_pairs;
 mod join;
 mod layered;
 mod locate;

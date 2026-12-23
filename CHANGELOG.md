@@ -11,6 +11,37 @@ Earlier history is in `docs/decisions/` and the git log.
 
 ## Unreleased
 
+## Release 7 — 2026-12-23
+
+Version 0.7.0.
+
+- **Breaking** (#361, after #347): the licence changes. rcad is now source available under the PolyForm Shield License 1.0.0 (`LICENSE`, with a `Required Notice:` line in `NOTICE`): you may use, change and share it for any purpose except to provide a product that competes with rcad, or with a product the licensor or its affiliates provide using it; the licence text decides. Earlier commits and releases keep the licence they were published under. The crates name the file (`license-file`) in place of `license = "Apache-2.0"`.
+- **Breaking** (#362): `HalfEdgeRecord` gains `collapsed_side`, so code that builds one with a struct literal must add it. JSON without a marker is byte for byte as before and older JSON loads; an older build reading a body with a marker drops the marker without saying so.
+- **Behaviour change** (#358, #359): `Body::validate_geometry` is stricter: a collapsed side with no marker where the surface has no normal, a marker the wrong way round, or a marker whose path leaves its vertex or the surface's domain is now a fault.
+- #368 — tests: the two volume tests that look for the smallest target met take a few volume computations instead of about 50, so the nightly's baseline stays under its time limit.
+- #366 — fix: `NurbsSurface::nearest_point` could return a far point, or `Overflow`, for a point on a curved spline surface at a knot line, so `locate_in_face` could place a point inside such a face `Outside`. Found by this release's freeze checks; older than this release.
+- #365 — fix: `locate_in_face` could place a point on the wrong side of a face when it was level, along `u`, with a corner where two p-curves do not meet exactly (a point one radius outside a half cylinder's cap was `Inside`). Whole cylinder caps and faces with a round hole had it too. A face with a side collapsed at constant `u` no longer reports its inside points as `Outside`. Found by this release's freeze checks; the fault is in 0.6.0 as well.
+- #364 — this release's version, changelog, `docs/STATUS.md` and README, and the licence wording of `docs/design.md` and of the header comment of `deny.toml`.
+- #363 — P4-21, last part: `build_layered` takes rings of one closed edge and of two edges; `LayeredError::TooFewSegments` is now only for a start ring with no points.
+- #362 — P4-19, part 3: a body with a collapsed-side marker saves and loads, with new `CollapsedSideRecord` and `HalfEdgeRecord::collapsed_side`. A body on an analytic `Sphere` still cannot be saved.
+- #361 — the licence is PolyForm Shield 1.0.0 (above).
+- #360 — fix: `face_area` and `face_volume`, and the shell and body measures, read collapsed-side markers; a flat triangle collapsed at constant `u` measured 0 with an error of 0.
+- #359 — P4-19, part 2: `validate_geometry` checks that the surface stays at the vertex along a marker's path; new `MisfitKind::CollapsedSideOffVertex`.
+- #358 — P4-19, part 1: `validate()` and `validate_geometry()` follow the marker of a collapsed side; a whole sphere or a half ball with its markers now passes `validate()`.
+- #357 — P4-21, part 2: `LayeredGeometry::with_layer`, a capped solid of several layers.
+- #356 — P4-21, part 3: `LayeredGeometry::sheet`, a body of layers without caps.
+- #355 — P4-18, last part: the Euler operators that would lose or misplace a marker fail with the new `TopologyError::CornerHasMarker`, and `invert` moves markers.
+- #354 — P5-21: which faces of two bodies can meet (planes and cylinders), used inside `kernel` only; no public API change.
+- #353 — P5-16, part 2: `intersect_curve_surface` answers for a circle or an ellipse with a cylinder, which was `UnsupportedCurve`; no new public name.
+- #352 — P5-31: a save and load round trip as a test helper; tests only.
+- #351 — P4-18, first part: `CollapsedSideMarker` on a halfedge, with `HalfEdge::collapsed_side`, `Body::set_collapsed_side` and `Body::remove_collapsed_side`.
+- #350 — P4-21, part 1: `kernel::build_layered` builds a capped solid of one layer with its change report, with `LayeredGeometry`, `LayeredRing`, `LayeredSides`, `LayeredSurface`, `LayeredBody`, `LayeredRole`, `LayeredPart` and `LayeredError`.
+- #349 — a workflow meant to close pull requests from outside the organisation: outside contributions are not open yet, as `CONTRIBUTING.md` says. GitHub blocks its trigger, `pull_request_target`, on public repositories by default, so it does not run yet.
+- #348 — crate metadata (description, keywords, categories, readme, repository); nothing is published.
+- #347 — the licence became Apache 2.0 with Anti-Hypocrite Exclusion; replaced by #361 before any release carried it.
+- #346 — sync of `main` (Release 6, #344) back into `gpullela/dev`; no code change.
+- #345 — nightly 2026-12-20, carrying #343: the Oakprow and Tiphys Labs attribution, `TRADEMARKS.md` and the tagline; docs only.
+
 ## Release 6 — 2026-12-20
 
 - #341 — nightly 2026-12-19, the night's one integration PR into `gpullela/dev`, carrying #333 to #340. P5-19 (#333): `kernel::check_operands(first, second, options)` checks the preconditions of a boolean (solids, validity and geometric validity at the tolerance, the growth limit, shared IDs, the model's size, the guard band) and hands both bodies back in the `BooleanError`; `numeric::within_or_at`, and `Tolerance::DYNAMIC_RANGE`, `GUARD_BAND`, `max_extent` and `guard_band`. P5-20 (#334): the hard-case corpus of a boolean (`crates/kernel/tests/hard_cases.rs`), tests only. P5-4, second half (#336, #338, #339): `nearest_point` on `Cone`, `Sphere`, `Torus`, `NurbsCurve` and `NurbsSurface`, with `CurveNearest::new` and `SurfaceNearest::new` so that `nurbs` can build the non-exhaustive results. P5-18 (#335, #337, #340): `kernel::locate_in_face`, `PointInFace` (`Inside`, `Outside`, `OnEdge`, `OnVertex`) and `LocateError` (non-exhaustive, with `UnsupportedSurface` and `UnsupportedCurve` whose Display text names the spline), for faces on a plane, cylinder, cone, sphere, torus or spline surface; `kernel` now depends on `geometry` and `nurbs`; its box in plan.md stays open. Provisional until GP approves: every new public name above. Two tests in `crates/kernel/tests/locate.rs` changed their setup, not their expected value (docs/test-changes.md).

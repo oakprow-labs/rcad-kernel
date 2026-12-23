@@ -2,9 +2,12 @@
 
 use geometry::{Curve2, Line2, ParameterRange, Point2, Vector2};
 use numeric::Tolerance;
+use records::Curve2Record;
 use std::sync::Arc;
 use test_bodies::{block, cylinder, world};
-use topology::{Body, CollapsedSideMarker, Face, HalfEdge, Handle, IdSource, TopologyError};
+use topology::{
+    Body, CollapsedSideMarker, CollapsedSideRecord, Face, HalfEdge, Handle, IdSource, TopologyError,
+};
 
 fn drum() -> Body {
     cylinder(2.0, 3.0, &world(), Tolerance::default())
@@ -162,13 +165,20 @@ fn a_copied_body_keeps_the_marker() {
 }
 
 #[test]
-fn a_marked_body_is_not_saved_without_its_marker() {
+fn a_marked_body_is_saved_with_its_marker() {
     let mut body = drum();
     let unmarked = body.record().unwrap();
     let halfedge = halfedges(&body)[0];
     body.set_collapsed_side(halfedge, CollapsedSideMarker::new(path(), false))
         .unwrap();
-    assert_eq!(body.record(), Err(TopologyError::NoGeometryRecord));
+    let id = body.halfedges().id(halfedge).unwrap();
+    let mut expected = unmarked.clone();
+    let saved = expected.halfedges.iter_mut().find(|h| h.id == id).unwrap();
+    saved.collapsed_side = Some(CollapsedSideRecord {
+        pcurve: Curve2Record::of(&*path()).unwrap(),
+        reversed: false,
+    });
+    assert_eq!(body.record(), Ok(expected));
     body.remove_collapsed_side(halfedge).unwrap();
     assert_eq!(body.record(), Ok(unmarked));
 }

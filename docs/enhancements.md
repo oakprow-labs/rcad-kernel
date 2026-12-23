@@ -725,8 +725,16 @@ push, not the distance, so callers use the returned `ParameterMap`. A
 cylinder with a direction within the angular tolerance of its axis is a
 cylinder, with the sideways error returned as `deviation`.
 
+An extruded body (P4-22) meets the same rule. A side that is a spline bent by a
+little more than the linear tolerance is accepted for a push square to the
+profile's plane, and refused for one at a low angle, with
+`ExtrudeError::Side` and `DirectionInProfilePlane`, though the vector is not in
+the plane.
+
 **When it matters.** A thin surface reaches `validate()`, which sees it. Code
-that assumes `v` is the distance for a plane is wrong for oblique pushes.
+that assumes `v` is the distance for a plane is wrong for oblique pushes. An
+almost straight spline in a profile that is pushed at an angle cannot be
+extruded; a `Line` in its place can.
 
 **Options**
 
@@ -736,7 +744,8 @@ that assumes `v` is the distance for a plane is wrong for oblique pushes.
 
 **Cost.** Small for option 2, now that P4-9 has the plane.
 
-**Source.** P4-7 design, 2026-12-13.
+**Source.** P4-7 design, 2026-12-13. The refused side: P4-22, `a_side_that_cannot_be_made`
+in `crates/kernel/tests/extrude_boundaries.rs`.
 
 ### Cone: bounding box, and the normal near the apex
 

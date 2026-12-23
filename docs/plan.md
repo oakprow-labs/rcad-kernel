@@ -1458,7 +1458,7 @@ holds.
   (invert a body), S2 (test builders), S3 (geometric validity check), P6-1 (the change
   report)._
 
-- [ ] **P4-22. Extruded bodies.**
+- [x] **P4-22. Extruded bodies.**
   - A profile without holes and a vector, as a solid or a sheet. Direction may
     be at an angle to the plane. `same_sense` is set so that normals point out.
   - **Oracles:** a rectangle gives six `Plane` faces and the box of task 12; a

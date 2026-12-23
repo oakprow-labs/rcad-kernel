@@ -500,8 +500,11 @@ impl LoopPlan<'_> {
         for piece in &self.pieces {
             for &(from, to) in &piece.ranges {
                 let part = rule.integrate(from, to, |t| {
-                    let at = piece.pcurve.evaluate(t)?;
                     let dv = piece.pcurve.derivatives(t, 1)?.get(1).map_or(0.0, |d| d.v);
+                    if dv == 0.0 {
+                        return Ok(Sum::default());
+                    }
+                    let at = piece.pcurve.evaluate(t)?;
                     let (u, v) = clamp(surface, at.u, at.v);
                     let inner = self.inner(surface, &u_breaks, rule, integrand, (u, v))?;
                     Ok(Sum {

@@ -11,6 +11,7 @@ mod layered_sheet;
 mod layered_small;
 mod layered_stack;
 mod locate;
+mod locate_corners;
 mod locate_curved;
 mod locate_spline;
 mod operands;

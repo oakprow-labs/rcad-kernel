@@ -653,7 +653,7 @@ fn a_torus_point_on_the_axis_or_the_tube_centre_circle_is_a_tie() {
 fn torus_points_agree_with_the_sampler() {
     let s = torus(3.0, 1.0);
     let mut rng = Lcg(9);
-    for _ in 0..12 {
+    for _ in 0..60 {
         let p = p3(
             -6.0 + 12.0 * rng.next(),
             -6.0 + 12.0 * rng.next(),
@@ -868,6 +868,30 @@ fn a_foot_that_only_rounding_lets_through_is_not_a_tie_with_the_right_one() {
         let found = s.nearest_point(p, tol(1e-5)).unwrap();
         assert!((found.u - side * foot).abs() <= 1e-5, "{found:?}");
     }
+}
+
+#[test]
+fn a_foot_that_only_rounding_lets_through_must_be_nearer_by_more_than_the_tolerance() {
+    // Three quarters of a torus. From a point of the circle along its top, on
+    // the knot line `v = 0.25`, the end at `u = 0.75` is a foot as well. The
+    // foot at the point itself is one only up to rounding for some points: the
+    // tolerance of 5, less than the 5.7 between the ends, then gives the end.
+    let whole = shifted(&torus(3.0, 1.0), p3(4.0, 4000.0, -40.0));
+    let (s, _) = whole.split_at_u(0.75).unwrap();
+    let mut checked = 0;
+    for i in 1..60 {
+        let on = s.point_at(0.25 * f64::from(i) / 60.0, 0.25).unwrap();
+        let at = |linear: f64| s.nearest_point(on, tol(linear)).unwrap();
+        let (near, end) = (at(1e-5), at(5.0));
+        assert!(near.distance <= 1e-10, "{near:?}");
+        if end.u == 0.75 {
+            let nearer_by = end.distance - near.distance;
+            assert_eq!(at(nearer_by), end);
+            assert_eq!(at(nearer_by.next_down()), near);
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
 }
 
 #[test]

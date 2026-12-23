@@ -224,7 +224,7 @@ fn left_of(right: Pcurve) -> Vec<Pcurve> {
     ]
 }
 
-fn options(target: f64) -> MeasureOptions {
+pub fn options(target: f64) -> MeasureOptions {
     MeasureOptions::default()
         .with_error(target)
         .with_max_points(128)

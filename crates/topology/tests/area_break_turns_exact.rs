@@ -7,10 +7,15 @@
 //! of `x(u(t)) y'(t)`, is one of polynomials with rational coefficients
 //! between rational ends.
 
-use crate::area_u_breaks::{HEIGHT, Pieces, assert_measures, flat, sheet, spline};
+use crate::area_u_breaks::{HEIGHT, Pieces, flat, options, sheet, spline};
 use crate::area_u_breaks_exact::{Fraction, Piece, exact_pieces, rising};
 use crate::collapsed_bodies::path;
 use test_bodies::placements::Rng;
+
+/// What a few roundings in evaluating the side and the surface can add, which
+/// a measure's error does not cover and which shows next to an area of 0.005.
+/// Far less than a missed turn: the first one here left the area off by 1e-10.
+const EVALUATION: f64 = 4.0 * f64::EPSILON;
 
 /// A polynomial, its coefficients from the constant one up.
 type Polynomial = Vec<Fraction>;
@@ -164,8 +169,20 @@ fn a_side_that_turns_back_at_a_break_leaves_its_exact_area() {
                 x.values, y.breaks, y.values
             );
             let (body, _) = sheet(&surface, &sides);
-            for target in [1e-3, 1e-11] {
-                assert_measures(&body, target, [area, area * HEIGHT / 3.0], &what);
+            let (face, _) = body.faces().iter().next().unwrap();
+            for target in [1e-3, 1e-12] {
+                let options = options(target);
+                for (measured, exact) in [
+                    (body.face_area(face, &options), area),
+                    (body.face_volume(face, &options), area * HEIGHT / 3.0),
+                ] {
+                    let measured = measured.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    let off = (measured.value() - exact).abs();
+                    assert!(
+                        off <= measured.error() + EVALUATION,
+                        "{what}: off by {off}, {measured:?}"
+                    );
+                }
             }
         }
     }

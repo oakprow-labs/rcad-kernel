@@ -191,9 +191,10 @@ fn a_side_that_crosses_a_break_at_the_end_of_a_step_and_inside_it_has_its_area()
 
 #[test]
 fn a_side_that_turns_on_the_break_or_beside_it_has_its_area() {
-    // The middle of a step, two places inside one, and the end of one.
-    for turn in [0.28125, 0.27, 0.3, 0.25] {
-        for by in [0.5, -0.25] {
+    // The middle of a step, two places inside one, the end of one, and either
+    // end of the side, which is then level there with no turn inside a step.
+    for turn in [0.28125, 0.27, 0.3, 0.25, 0.0, 1.0] {
+        for by in [0.5, -0.1875] {
             let p = product(by, &[turn, turn]);
             for at in around(0.25) {
                 let x = Pieces::linear(&[[at, 0.6]]);

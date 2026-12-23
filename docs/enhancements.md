@@ -3216,7 +3216,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A ray that starts within the tolerance of a face gets a point at its start
 
-**What.** An end of a curve that is less than the tolerance from the surface's patch is reported as a point at the end's own parameter. It replaces the point of the stretch of the curve from that end that stays within the tolerance of the carrier, and takes its contact; it is `Tangent` if there is none. A ray cast from a point that is on a face, to within the tolerance, therefore gets a point at `t` = 0 for that face: `Transversal` if it starts exactly on the face or crosses it on that stretch, and `Tangent` if not.
+**What.** An end of a curve that is less than the tolerance from the surface's patch is reported as a point at the end's own parameter. It replaces the point of the stretch of the curve from that end that stays within the tolerance of the carrier, and takes its contact; it is `Tangent` if there is none. A ray cast from a point that is on a face, to within the tolerance, therefore gets a point at `t` = 0 for that face: `Transversal` if it crosses the carrier once on that stretch, even exactly at its start, and `Tangent` if not, as for a ray that grazes a cylinder, even one that starts exactly on the wall.
 
 **When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop the rays that get a `Tangent` at their start, and count a crossing there for the others, so the answer could depend on the ray.
 

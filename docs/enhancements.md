@@ -3275,9 +3275,9 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **What.** `locate_in_face` places a point on faces on a `NurbsSurface` and with edges on a `NurbsCurve` (PR #340), with the nearest points of PR #338 and #339. Three limits remain.
 1. Where a spline edge's nearest point is ambiguous (two feet more than the tolerance apart, whose distances differ by the tolerance or less), the edge is halved up to six times and the nearer foot of the pieces is used, which settles a point on the axis of symmetry of an arc. A tie that survives is returned as `LocateError::Geometry(AmbiguousNearest)`: the centre of a spline circle, where every point is as near. The centre of an analytic `Circle` is not an error (its start is used). A piece of a rational spline can also give `Geometry(Overflow)` from `NurbsCurve::nearest_point`, as for a point on the axis of a spline cylinder, whose edges are spline circles.
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
-3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces. The marker of a collapsed side is not read, which matters only at constant `u` (the entry below).
+3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces.
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a side collapsed at constant `u`. P5-18 stays unticked until the marker loops are judged.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a caller that reads the foot, which none can today.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -3361,20 +3361,6 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 2 is one variant and a few lines in `crates/kernel/src/locate.rs`.
 
 **Source.** The fix for finding FP-1 of the release 0.7.0 freeze checks (`crates/kernel/src/locate.rs`, `winds`).
-
-## A loop with a side collapsed at constant `u` can be judged wrong
-
-**What.** A cone's apex or a sphere's pole has a collapsed side whose path in `(u, v)` is the marker of P4-18, which `locate.rs` does not read. The ray it counts crossings along runs in `u`, so a path at constant `v` crosses nothing and those loops are judged right without it. A side collapsed at constant `u` can be crossed, and the count is then wrong. No builder makes such a body today; one can be built by hand.
-
-**When it matters.** When a builder or an import makes a side collapsed at constant `u`.
-
-**Options**
-1. **Add the marker's path as one more piece of its loop in `segments_of`.** Recommended; it is the rule S8 states.
-2. **Refuse a face whose loop has a marker** until P5-18 is revisited.
-
-**Cost.** Option 1 is a few lines in `crates/kernel/src/locate.rs` and an oracle on a hand-built cone and sphere.
-
-**Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
 
 ## The boolean's size check measures vertices, and its guard band looks at vertices of one operand
 

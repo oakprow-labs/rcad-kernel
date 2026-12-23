@@ -115,8 +115,9 @@ impl From<GeometryError> for LocateError {
 /// spline surface) or whose nearest point is where a spline surface has no
 /// normal (a pole or a collapsed side) is `Outside` unless a vertex or an edge
 /// is near it, so a point at the apex of a cone or the pole of a sphere is on
-/// the face only as a vertex of it. A loop that follows a collapsed side (a
-/// pole or an apex) is not judged: its marker is not read yet. A foot on the seam
+/// the face only as a vertex of it. A loop with a marker is closed straight across
+/// the collapsed side, from the end of one p-curve to the start of the next. A
+/// collapsed side without its marker may not be. A foot on the seam
 /// of a closed spline surface is given at the start of the domain, as for the
 /// analytic surfaces.
 ///
@@ -359,8 +360,9 @@ fn foot_on(
 /// Two p-curves meet at a corner only to within the tolerance
 /// ([`Body::validate_geometry`]). Without the step, a ray that passes between
 /// their ends misses a crossing, or counts one twice. The p-curves themselves
-/// are not moved, so a straight one stays exact. A corner with a marker gets
-/// no step: the loop goes along the marker's path there, which is not read yet.
+/// are not moved, so a straight one stays exact. At a corner with a
+/// marker the step is the side collapsed there, however long. It stands for the
+/// marker's path, which has the same ends and stays at the vertex.
 fn segments_of(
     body: &Body,
     surface: &(dyn Surface + Send + Sync),
@@ -377,7 +379,7 @@ fn segments_of(
         let (_, end) = ends_of(body, handle)?;
         let (start, _) = ends_of(body, next)?;
         let marked = body.halfedges().get(next)?.collapsed_side().is_some();
-        if !marked && !winds(surface, end, start) {
+        if marked || !winds(surface, end, start) {
             segments.push((end, start));
         }
     }

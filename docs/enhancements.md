@@ -3214,11 +3214,11 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface.rs`).
 
-## A ray that starts within the tolerance of a face gets a `Tangent` point at its start
+## A ray that starts within the tolerance of a face gets a point at its start
 
-**What.** An end of a curve that is less than the tolerance from the surface is reported as a point at the end's own parameter, and replaces every root on the stretch of the curve from that end that stays within the tolerance. It is `Transversal` if it replaces one root, and `Tangent` if it replaces none or several. A ray cast from a point that is on a face, to within the tolerance, therefore gets a `Tangent` point at `t` = 0 for that face.
+**What.** An end of a curve that is less than the tolerance from the surface's patch is reported as a point at the end's own parameter. It replaces the point of the stretch of the curve from that end that stays within the tolerance of the carrier, and takes its contact; it is `Tangent` if there is none. A ray cast from a point that is on a face, to within the tolerance, therefore gets a point at `t` = 0 for that face: `Transversal` if it starts exactly on the face or crosses it on that stretch, and `Tangent` if not.
 
-**When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop every ray and end in `BudgetExceeded`.
+**When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop the rays that get a `Tangent` at their start, and count a crossing there for the others, so the answer could depend on the ray.
 
 **Options**
 1. **P5-27 tests "on" a face with P5-18 before it casts a ray.** Recommended: "on" is an answer on its own, and rays are needed only for points that are on no face.

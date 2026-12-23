@@ -90,10 +90,10 @@ impl From<LayeredError> for ExtrudeError {
 /// angular tolerance counts as along it, unless that would put the `Cylinder` off
 /// by the linear tolerance or more.
 ///
-/// The report's roles are those of [`build_layered`], with one layer. Their
-/// request index is the position in `profile.outer().edges()`, also when the
-/// profile turned the caller's loop round. `profile.outer().sources()` gives the
-/// caller's curve for it.
+/// The report's roles are those of [`build_layered`](crate::build_layered), with
+/// one layer. Their request index is the position in `profile.outer().edges()`,
+/// also when the profile turned the caller's loop round.
+/// `profile.outer().sources()` gives the caller's curve for it.
 ///
 /// # Errors
 ///

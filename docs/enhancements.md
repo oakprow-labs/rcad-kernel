@@ -1510,6 +1510,96 @@ first. It stays banded.
 
 **Source.** PR #140, case S2 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
+### The bound on a p-curve's error knows planes, cylinders and splines only
+
+**Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
+to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
+`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`.
+
+**When it matters.** When an edge on one of them has a fitted p-curve: an oblique
+ellipse on a cone, or most circles on a sphere or a torus.
+
+**Options**
+
+1. **An arm for each in `surface_bounds`**, in closed form. Recommended. A cone's
+   and a torus's depend on `v`, so take the largest over the surface's domain.
+2. **A method on `geometry::Surface`**, which a new surface could not forget. It
+   changes a public trait for one caller.
+
+**Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
+a test against sampled partials.
+
+**Source.** Task S7, slice 3.
+
+### The bound on a p-curve's error is of first order beside a break of the surface
+
+**Limit.** On an interval whose `(u, v)` box holds a break of the surface, the
+bound adds `h/2` times a bound on `|e'|`, whose terms are added and not
+cancelled. Halving the interval only halves that. For an edge 10 mm long,
+meeting 1e-5 mm along a break takes about a million samples. The
+box is padded for how far the p-curve can stray, so an interval near a break can
+count as beside it.
+
+**When it matters.** An edge that runs along a join of a revolved or lofted
+spline surface. One that only crosses a join pays for a few intervals.
+
+**Options**
+
+1. **Use the smoothness that the surface has there.** Recommended when an edge
+   needs it. Along a line of constant `u` or `v` at a break the partials along
+   the break are the same on both sides, and a p-curve that stays on it needs
+   no others.
+2. **Bounds from each side in turn**, for a surface that is smooth on both: the
+   larger of the two, with the term for the jump added.
+3. **Split the p-curve where it crosses**, which needs its roots against the
+   break.
+
+**Cost.** Option 1 is a case in `ErrorBound::interval`.
+
+**Source.** Task S7, slice 3.
+
+### A p-curve is checked against the surface's domain only at the samples
+
+**Limit.** `pcurve_error_bound` refuses a p-curve that is outside the surface's
+domain at a sample. Between two samples it may leave, and the bound then speaks
+of a surface that is not there.
+
+**When it matters.** An edge along the boundary of its surface's domain.
+
+**Options**
+
+1. **Check the control points** of the p-curve against the domain, which holds
+   the whole curve since the weights are positive. Recommended, as a fast answer
+   for most: a p-curve can stay inside though a control point does not, so only
+   a failure needs the samples.
+2. **Leave it to the geometric check** of the body, which samples too.
+
+**Cost.** Option 1 is a few lines, and a decision on what to return when neither
+answers.
+
+**Source.** Task S7, slice 3.
+
+### The bound on a p-curve's error could use the slopes at the samples
+
+**Limit.** Between two samples `pcurve_error_bound` adds `h^4/64` times a bound on
+the fourth derivative of the error, from the error and its second derivative at
+the ends. The first derivatives are worked out too and not used.
+
+**When it matters.** Where many samples are taken only to bring that term down:
+a tight request on a long edge.
+
+**Options**
+
+1. **A cubic through the ends and slopes**, with `h^4/384`. Recommended if it is
+   measured to matter: the same samples and order of bounds, and about 1.6 times
+   fewer intervals. The largest value of a cubic in space has to be bounded.
+2. **A quintic**, with `h^6/46080`. It needs bounds of order 6.
+
+**Cost.** Either replaces the formula that plan.md states for S7, `h^2/8` times a
+bound on the second derivative.
+
+**Source.** Task S7, slice 3.
+
 ## NURBS
 
 ### A tighter box for NURBS curves and surfaces

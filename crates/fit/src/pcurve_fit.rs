@@ -116,9 +116,11 @@ pub struct PcurveFit {
 ///   more than 65,536 are added to the samples, and none between two `f64`s next
 ///   to each other. That happens beside a break of the surface, where the bound
 ///   comes down slowly: for a p-curve that runs along one, or that crosses one at
-///   a parameter so large that its `f64`s are far apart. It also happens for a
-///   spline with uneven weights and one span far shorter than the others, whose
-///   derivatives have bounds that are far too large.
+///   a parameter so large that its `f64`s are far apart. It also happens where the
+///   derivatives have bounds that are far too large for most of the domain: for a
+///   tight tolerance where the curve or the map has a break, since the p-curve's
+///   knots are very close together there, and for a spline with uneven weights and one
+///   span far shorter than the others.
 ///
 /// # How it works
 ///
@@ -128,9 +130,10 @@ pub struct PcurveFit {
 /// over 4 times a bound on `|S_u| + |S_v|`, which is a distance in `(u, v)`. Then
 /// the bound is taken over the samples, and intervals are cut in two for the bound
 /// alone, without another fit, until it is as close as above. If it is over the
-/// tolerance, the intervals between samples that hold a part over it are cut in
-/// two for the next round. If a fit stops for want of samples, or the p-curve leaves
-/// the surface between them, all of them are.
+/// tolerance, some intervals between samples are cut in two for the next round: those
+/// whose own error is over half the tolerance, or if there are none, those whose bound
+/// is over it. If a fit stops for want of samples, or the p-curve leaves the surface
+/// between them, all of them are.
 ///
 /// # Errors
 ///
@@ -215,13 +218,7 @@ pub fn fit_pcurve(
             }
             parts => parts?,
         };
-        // The largest bound inside each interval between samples.
-        let mut worst = vec![0.0_f64; samples.len() - 1];
-        for part in parts {
-            let interval = samples.partition_point(|&t| t <= part.from) - 1;
-            worst[interval] = worst[interval].max(part.bound);
-        }
-        let bound = worst.iter().copied().fold(0.0, f64::max);
+        let bound = parts.iter().map(|part| part.bound).fold(0.0, f64::max);
         if bound <= tolerance {
             return Ok(PcurveFit {
                 curve: pcurve,
@@ -234,8 +231,8 @@ pub fn fit_pcurve(
             tolerance,
             samples: samples.len(),
         };
-        let over = |interval: usize| worst[interval] > tolerance;
-        samples = halved(&samples, over, limits.max_samples).ok_or(not_met)?;
+        let far = too_far(&samples, &parts, tolerance, error_bound.allowance);
+        samples = halved(&samples, |i| far[i], limits.max_samples).ok_or(not_met)?;
     }
 }
 
@@ -282,6 +279,28 @@ fn wants_samples(error: &FitError) -> bool {
             ..
         }
     )
+}
+
+/// Which intervals between `samples` get another, given the `parts` that they were
+/// cut into: each whose own error is too large for a bound of `tolerance` to be
+/// [close](is_close) to it. The parts are cut only as far as the largest error of the
+/// whole p-curve asks, so elsewhere a bound over the tolerance may be nothing but too
+/// few points. If no error is that large, the bound is only rounding, or the points
+/// ran out. Then it is each interval whose bound is over the tolerance.
+fn too_far(samples: &[f64], parts: &[Interval], tolerance: f64, allowance: f64) -> Vec<bool> {
+    let holding = |over: &dyn Fn(&Interval) -> bool| {
+        let mut held = vec![false; samples.len() - 1];
+        for part in parts.iter().filter(|part| over(part)) {
+            held[samples.partition_point(|&t| t <= part.from) - 1] = true;
+        }
+        held
+    };
+    let by_error = holding(&|part| largest_close(part.error(), allowance) > tolerance);
+    if by_error.contains(&true) {
+        by_error
+    } else {
+        holding(&|part| part.bound > tolerance)
+    }
 }
 
 /// `samples` with the middle of each interval that is `over`. `None` if that is
@@ -336,10 +355,15 @@ fn cut_until_close(
 
 /// Whether `bound` is at most [`FACTOR`] times the true error, given the `largest`
 /// error found, or else at most [`FLOOR`] times the `allowance` (`<=`, both).
-/// Rounding may have added up to the allowance to the error found, so that is taken
-/// off.
 fn is_close(bound: f64, largest: f64, allowance: f64) -> bool {
-    bound <= FACTOR * (largest - allowance) || bound <= FLOOR * allowance
+    bound <= largest_close(largest, allowance) || bound <= FLOOR * allowance
+}
+
+/// The largest bound that is sure to be at most [`FACTOR`] times the true error, given
+/// the error `found`. Rounding may have added up to the `allowance` to that, so it is
+/// taken off.
+fn largest_close(found: f64, allowance: f64) -> f64 {
+    FACTOR * (found - allowance)
 }
 
 #[cfg(test)]
@@ -347,7 +371,7 @@ mod tests {
     use super::*;
     use geometry::{Circle, Cylinder, Frame, ParameterRange, Point3, Vector3};
     use numeric::Tolerance;
-    use nurbs::KnotVector;
+    use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 
     #[test]
     fn a_bound_at_either_limit_is_close_and_one_above_both_is_not() {
@@ -432,5 +456,37 @@ mod tests {
                 assert_eq!(cut.len(), count, "at most {most}");
             }
         });
+    }
+
+    /// The documented cap, just under it, at it and just over. The p-curve runs along a
+    /// break of the surface, so its bound is far over the floor with each interval, and
+    /// all of them are cut at once. A whole fit adds its points in bigger steps, so it
+    /// would not tell the cap from one more.
+    #[test]
+    fn no_more_than_65_536_points_are_added_to_one_fit() {
+        let knots = |knots: &[f64]| KnotVector::new(1, knots.to_vec()).unwrap();
+        let net = [0.0, 0.5, 1.0].map(|x| [0.0, 1.0].map(|y| Point3::new(x, y, 0.0)));
+        let surface = NurbsSurface::new(
+            knots(&[0.0, 0.0, 0.5, 1.0, 1.0]),
+            knots(&[0.0, 0.0, 1.0, 1.0]),
+            net.concat(),
+            vec![1.0; 6],
+        )
+        .unwrap();
+        let ends = [0.0, 1.0];
+        let edge = ends.map(|t| Point3::new(0.5, t, 0.0)).to_vec();
+        let edge = NurbsCurve::new(knots(&[0.0, 0.0, 1.0, 1.0]), edge, vec![1.0; 2]).unwrap();
+        let path = ends.map(|t| Point2::new(0.5, t)).to_vec();
+        let path = NurbsCurve2::new(edge.knots().clone(), path, vec![1.0; 2]).unwrap();
+        let c = curve_bounds(&edge).unwrap();
+        let s = surface_bounds(&surface).unwrap();
+        let bound = ErrorBound::new(&edge, &surface, &path, &c, &s).unwrap();
+        for (count, cut) in [(65_535, 131_070), (65_536, 131_072), (65_537, 65_537)] {
+            let samples: Vec<f64> = (0..=count).map(|i| i as f64 / count as f64).collect();
+            let first = intervals(&bound, &samples);
+            assert_eq!(first.len(), count);
+            let parts = cut_until_close(&bound, first, MAX_ADDED_POINTS).unwrap();
+            assert_eq!(parts.len(), cut);
+        }
     }
 }

@@ -584,9 +584,9 @@ impl TwoArcs {
 }
 
 /// The p-curve has no knot repeated at the jump, so its error is largest there, and
-/// only the intervals beside it need more samples. If those with a bound over the
-/// request get them too, that is nearly every interval in each round: 5,140 samples
-/// for the first case, and over 10,000 for the next two.
+/// only the intervals beside it need more samples. If every interval whose bound is
+/// over the request got them, that would be nearly all in each round: 5,140 samples
+/// for the first case, and more than the 10,000 allowed for the next two.
 #[test]
 fn a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is() {
     for (slower, request) in [

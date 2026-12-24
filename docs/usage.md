@@ -1551,7 +1551,9 @@ corner or a jump in the curve's speed if the tolerance is tight.
 10,000 samples. `with_degree`, `with_max_interior_knots` and `with_max_samples`
 change that. If the bound is still over the tolerance at the last round allowed,
 the error is `FitError::PcurveBoundNotMet`, with that bound, or
-`FitError::ToleranceNotMet` if the fit itself ran out of knots or samples.
+`FitError::ToleranceNotMet` if the fit itself ran out of knots or samples. An edge that is
+itself off the surface is best given a tolerance of more than twice that distance.
+Between once and twice, the fit takes more samples, and may be refused.
 
 ### How far a p-curve is from its curve
 

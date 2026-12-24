@@ -1773,8 +1773,9 @@ oblique cut.
 
 **Limit.** `fit_pcurve` fits the map to all the samples again in each round, and
 each fit starts with no interior knots and adds them one at a time. The slowest of
-6,200 random fits took up to about half a minute in a release build: curves with
-corners, for tolerances near 1e-8 of their size, with 7,000 to 10,000 samples.
+6,000 random fits took 47 seconds in a release build, and 14 took over 10. Nearly all
+of those are flat splines with corners, for tolerances of 1e-8 to 3e-7 of their size, with
+4,000 to 10,000 samples.
 
 **When it matters.** A tight request on a long curve, or on one that is not smooth.
 
@@ -1810,25 +1811,31 @@ cylinder, written as a spline of two arcs of 1.5 radians, the second one slower:
 | Slower by | Tightest request met | Samples | Refused |
 |---|---|---|---|
 | 1 | 1e-7 mm | 161 | nothing down to 1e-7 mm |
-| 1.25 | 1e-6 mm | 191 | 1e-7 mm |
-| 2 | 1e-5 mm | 547 | 1e-6 mm |
-| 4 | 1e-4 mm | 211 | 1e-5 mm |
-| 10 | 1e-4 mm | 193 | 1e-5 mm |
+| 1.25 | 1e-6 mm | 190 | 1e-7 mm |
+| 2 | 1e-5 mm | 545 | 1e-6 mm |
+| 4 | 1e-4 mm | 209 | 1e-5 mm |
+| 10 | 1e-4 mm | 191 | 1e-5 mm |
 
 With 100,000 samples allowed, only one of those four refusals was met.
 
 These are the shares of random cubic fits that were met, by the request over the size
-of the shape:
+of the shape. No edge or map in them was off (the next entry is about those). The arcs
+span 0.3 to 1.6 radians each. The speed of each, its angle for a unit of the parameter,
+was drawn between 1 and 10, or 1 and 100, evenly in its logarithm. So the speeds of two
+neighbours differ by up to that factor.
 
-| Edge | 1e-5 to 1e-4 | 1e-6 to 1e-5 | 1e-8 to 1e-6 |
-|---|---|---|---|
-| 1 to 4 arcs on a cylinder, with corners or jumps in speed | 295 of 296 | 252 of 313 | 168 of 513 |
-| Circle on a revolved spline, uneven arcs | 242 of 243 | 184 of 229 | 160 of 424 |
-| Circle on a revolved spline, even arcs | 153 of 153 | 144 of 144 | 248 of 271 |
-| Flat spline of 1 to 4 pieces, with corners | 192 of 196 | 214 of 217 | 374 of 395 |
+| Edge | Speeds | 1e-4 to 1e-3 | 1e-5 to 1e-4 | 1e-6 to 1e-5 | 1e-8 to 1e-6 |
+|---|---|---|---|---|---|
+| 1 to 4 arcs on a cylinder, with corners or jumps in speed | to 10 | 86 of 86 | 92 of 92 | 81 of 92 | 81 of 196 |
+| The same | to 100 | 83 of 83 | 83 of 91 | 52 of 90 | 69 of 191 |
+| Circle on a revolved spline, uneven arcs | to 10 | 73 of 73 | 72 of 72 | 48 of 49 | 45 of 114 |
+| The same | to 100 | 66 of 66 | 52 of 59 | 33 of 64 | 42 of 134 |
+| Circle on a revolved spline, 1 to 4 even arcs | the same | 63 of 63 | 48 of 48 | 70 of 70 | 125 of 125 |
+| Flat spline of 1 to 4 pieces, with corners | knot spans to 100 | 61 of 61 | 73 of 75 | 61 of 63 | 117 of 127 |
+| Ellipse on a cylinder, which is smooth | | 68 of 68 | 46 of 46 | 80 of 80 | 122 of 122 |
 
-A higher degree does worse. Of 1,015 fits of degree 4 to 10 to the shapes of the first,
-second and last rows, 710 ended in `FitError::ToleranceNotMet`.
+A higher degree does worse. Of 1,031 fits of degree 4 to 10 to the shapes with corners,
+jumps in speed or uneven arcs, 717 ended in `FitError::ToleranceNotMet`.
 
 **When it matters.** A tight tolerance on an edge with a corner or a jump in speed, or
 on a revolved spline with uneven arcs. An edge whose speed is the same on both sides
@@ -1848,6 +1855,48 @@ of each join does far better.
 **Cost.** Option 1 needs `approximate_curve_2d` to start from given knots, as the
 entry above does, and a setter on `PcurveLimits` for the breaks of the map. Option 2
 is in `crates/fit/src/pcurve_bound.rs`, and nothing public changes but the values.
+
+**Source.** PR #PRNUM (task S7, slice 4).
+
+### A tolerance less than twice the distance that an edge is off is hard for a p-curve fit
+
+**Limit.** `fit_pcurve` brings the bound for a p-curve down only to twice the largest
+error found. So a p-curve whose error is within the tolerance, but over half of it, is
+not always accepted. It gets more samples instead, where the bound is over the tolerance.
+An edge that is itself off its surface by over half the tolerance is always in that case,
+and so is one whose map is, since no sample brings that distance down.
+
+A smooth one mostly just takes more samples. For the ellipse that a plane at 45 degrees cuts from
+a cylinder of radius 10 mm, with tolerances from 1e-3 to 1e-6 mm, that is 34 to 515 where
+the edge or the map is off by 0.5 to 0.95 of the tolerance, and up to 1,365 at 0.99. At
+0.999 the edge is still met, and the map is refused. Where there are breaks, more of the
+fits are refused than of those that are not off. These are shares of random cubic fits:
+
+| Edge or map off by | Ellipses, and circles on even arcs | With corners, jumps in speed or uneven arcs, for tolerances over 1e-6 of the size |
+|---|---|---|
+| nothing | 622 of 622 | 1,016 of 1,116 |
+| up to half the tolerance | 237 of 237 | 335 of 385 |
+| 0.5 to 0.9 of it | 167 of 173 | 206 of 328 |
+| 0.9 to 1 of it | 40 of 41 | 40 of 89 |
+
+It can also happen to an edge that is not off, if the error of a fit falls between half
+the tolerance and all of it: a circle over 5.5 radians on a revolved cone took 2,079
+samples at 1e-7 mm.
+
+**When it matters.** An edge from an intersection, which is normally off its surfaces by a
+share of its tolerance.
+
+**Options**
+
+1. **Go on cutting intervals for the bound until it meets the tolerance**, where the error
+   found does. Recommended: it takes points, not samples. In a trial it met 114 more of
+   6,000 random fits and lost none, and took 313 samples for the circle above. The bound of a
+   p-curve would then depend on the tolerance asked for, which it does not now.
+2. **Ask for more than twice the distance that the edge is off**, where the caller knows
+   it.
+
+**Cost.** Option 1 is a few lines beside `cut_until_close`. Nothing public changes but the
+values.
 
 **Source.** PR #PRNUM (task S7, slice 4).
 

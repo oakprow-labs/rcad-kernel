@@ -2784,6 +2784,22 @@ its own tests, about 100 lines.
 
 **Source.** PR #195.
 
+### Merge queue runs save caches that no later run can read
+
+**Limit.** Every CI job saves its cargo cache when it finishes. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
+
+**When it matters.** Over the limit, GitHub deletes the caches that were read longest ago. That can remove one of `main`'s, which every PR and queue run restores from. The macOS ones are read least often, because the macOS jobs run only for changes going into `main`. A job without a cache still passes: it builds the third-party crates again.
+
+**Options**
+
+1. **Save no cache on queue runs**, with `save-if: ${{ github.event_name != 'merge_group' }}` on every `rust-cache` step. Recommended. It frees close to half the space, and saves a second or two per job.
+2. **Save only on `main`.** That frees the most, but a second push to a PR would no longer find the cache of the first.
+3. **Leave it.** Nothing fails today.
+
+**Cost.** Option 1 is one line on each of the seven cache steps in `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK.
+
+**Source.** PR #PRNUM.
+
 ### The Scorecard action's container is pinned by tag, and its report leaves out some checks
 
 **Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file. The experimental `SBOM` and `Webhooks` checks are off by default and cannot be turned on with SARIF: the policy file does not list them, and the action stops with an error on a check it does not list.

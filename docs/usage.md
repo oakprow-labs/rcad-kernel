@@ -4100,13 +4100,13 @@ An `ExtrudeError` is one of:
   the tolerance is accepted;
 - `Side`: the surface of one side was refused, with the position of its edge,
   counted as in the report. A side that is a spline cannot be longer than
-  `nurbs::MAX_KNOT`, 2^20 mm or about 1.049 km. A curved side, a circle's included, is refused with
-  `DirectionInProfilePlane` if the push is at so low an angle to the plane that
-  the curve's control points, seen along it, are all less than the linear
-  tolerance from the line through the first control point and the one farthest
-  from it. So is a straight spline pushed almost along itself, when its control
-  points, seen along the push, are all that close to the first one. A side made
-  from a `Line` has no such limit;
+  `nurbs::MAX_KNOT`, 2^20 mm or about 1.049 km. A curved side, a circle's
+  included, is refused with `DirectionInProfilePlane` if the push is at so low
+  an angle to the plane that the curve's control points, seen along it, are all
+  less than the linear tolerance from the line through the first control point
+  and the one farthest from it. So is a straight spline pushed almost along
+  itself, when its control points, seen along the push, are all that close to
+  the first one. A side made from a `Line` has no such limit;
 - `Layered`: the faces could not be put together;
 - `Invalid`: the finished body failed `validate_geometry`, which every extrusion
   runs. A profile made with a looser tolerance than the one given here can do

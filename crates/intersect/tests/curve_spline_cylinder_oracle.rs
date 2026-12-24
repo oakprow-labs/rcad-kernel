@@ -197,7 +197,7 @@ fn ellipses_flat_against_a_cylinder_meet_it_as_splines_as_they_do_themselves() {
     assert!(points.iter().all(|&count| count > 200), "{points:?}");
 }
 
-/// Circles up to 1000 km round that pass a cylinder of radius 1 mm at its
+/// Circles of 1 m to 1 km in radius that pass a cylinder of radius 1 mm at its
 /// wall, seen along the axis or askew.
 #[test]
 fn a_circle_far_larger_than_the_cylinder_touches_it_or_misses_it_as_a_spline_too() {

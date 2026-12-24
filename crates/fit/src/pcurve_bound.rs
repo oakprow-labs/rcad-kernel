@@ -544,6 +544,7 @@ fn check_parameters(domain: ParameterRange, parameters: &[f64]) -> Result<(), Fi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nurbs::KnotVector;
 
     /// The middle of two neighbours rounds to the even one, which is the first of
     /// `1` and `1 + eps` and the second of the next two.
@@ -555,5 +556,101 @@ mod tests {
         assert_eq!(between(first, second), None);
         assert_eq!(between(second, third), None);
         assert_eq!(between(first, third), Some(second));
+    }
+
+    /// `S(u, v) = (2 u, 3 v, 0)`, so that a step in `u` counts double in space and one in
+    /// `v` three times.
+    fn stretched(u: (f64, f64), v: (f64, f64)) -> NurbsSurface {
+        let knots = |(a, b)| KnotVector::new(1, vec![a, a, b, b]).unwrap();
+        let corner = |u: f64, v: f64| Point3::new(2.0 * u, 3.0 * v, 0.0);
+        let net = [(u.0, v.0), (u.0, v.1), (u.1, v.0), (u.1, v.1)].map(|(u, v)| corner(u, v));
+        NurbsSurface::new(knots(u), knots(v), net.to_vec(), vec![1.0; 4]).unwrap()
+    }
+
+    /// The bound of a straight p-curve on [`stretched`] over eight equal steps, with the
+    /// samples outside by rounding only taken on the edge. In one coordinate, `u` if
+    /// `across_u` and else `v`, its ends are at `mapped` and those of its curve at `edge`. In
+    /// the other both go from 0 to 8. Nothing rounds where a coordinate has a few digits to
+    /// spare.
+    fn bound_past(
+        across_u: bool,
+        domain: (f64, f64),
+        edge: [f64; 2],
+        mapped: [f64; 2],
+    ) -> Result<f64, FitError> {
+        let ends = |across: [f64; 2]| match across_u {
+            true => [Point2::new(across[0], 0.0), Point2::new(across[1], 8.0)],
+            false => [Point2::new(0.0, across[0]), Point2::new(8.0, across[1])],
+        };
+        let whole = (0.0, 8.0);
+        let surface = match across_u {
+            true => stretched(domain, whole),
+            false => stretched(whole, domain),
+        };
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 8.0, 8.0]).unwrap();
+        let points = ends(edge).map(|p| Point3::new(2.0 * p.u, 3.0 * p.v, 0.0));
+        let curve = NurbsCurve::new(knots.clone(), points.to_vec(), vec![1.0; 2]).unwrap();
+        let pcurve = NurbsCurve2::new(knots, ends(mapped).to_vec(), vec![1.0; 2]).unwrap();
+        let (c, s) = (curve_bounds(&curve)?, surface_bounds(&surface)?);
+        let bound = ErrorBound::new(&curve, &surface, &pcurve, &c, &s)?.with_edge_slack();
+        let samples: Vec<f64> = (0..=8).map(f64::from).collect();
+        let mut largest = 0.0_f64;
+        bound.each_interval(&samples, |part| largest = largest.max(part.bound))?;
+        Ok(largest)
+    }
+
+    /// The end of the domain that is farther from 0 is 4, or -4, in each of these, so
+    /// `64 eps` of it is `2^-44`, which is also exact beside 4. A sample that far out is
+    /// taken on the edge, and one ulp further out it is an error (`<=`).
+    #[test]
+    fn a_sample_past_the_edge_is_taken_on_it_up_to_64_ulps() {
+        let most = 2.0_f64.powi(-44);
+        for (domain, edge) in [
+            ((-1.0, 4.0), 4.0),
+            ((0.0, 4.0), 0.0),
+            ((-4.0, 1.0), -4.0),
+            ((-4.0, 0.0), 0.0),
+            ((-2.0, 4.0), -2.0),
+        ] {
+            let (past, under, over): (f64, f64, f64) = if edge == domain.1 {
+                let past: f64 = edge + most;
+                (past, past.next_down(), past.next_up())
+            } else {
+                let past: f64 = edge - most;
+                (past, past.next_up(), past.next_down())
+            };
+            for (across_u, rate) in [(true, 2.0), (false, 3.0)] {
+                let bound = |mapped| bound_past(across_u, domain, [edge; 2], [mapped; 2]);
+                for mapped in [under, past] {
+                    // The bound counts the way from the edge, at the surface's speed.
+                    let raised = bound(mapped).unwrap() - bound(edge).unwrap();
+                    let expected = rate * (mapped - edge).abs();
+                    assert!(
+                        (raised / expected - 1.0).abs() < 1e-3,
+                        "{edge} of {domain:?}: raised by {raised:e}, not {expected:e}"
+                    );
+                }
+                let error = GeometryError::ParameterOutOfDomain {
+                    parameter: over,
+                    domain: ParameterRange::new(domain.0, domain.1).unwrap(),
+                };
+                assert_eq!(bound(over), Err(FitError::Geometry(error)));
+            }
+        }
+    }
+
+    /// The curve ends at the edge at 4 and comes from 3, or the other way round, and the
+    /// p-curve is `2^-44` past the edge at that end only. It is 7/8 as far off its curve at
+    /// the next sample, and no less is missed at the end itself.
+    #[test]
+    fn a_sample_past_the_edge_at_one_end_raises_the_bound_there() {
+        let past = 4.0 + 2.0_f64.powi(-44);
+        for (edge, mapped) in [([3.0, 4.0], [3.0, past]), ([4.0, 3.0], [past, 3.0])] {
+            for (across_u, rate) in [(true, 2.0), (false, 3.0)] {
+                let bound = |mapped| bound_past(across_u, (0.0, 4.0), edge, mapped).unwrap();
+                let raised = (bound(mapped) - bound(edge)) / (rate * (past - 4.0));
+                assert!((raised - 1.0).abs() < 1e-2, "{edge:?}: {raised}");
+            }
+        }
     }
 }

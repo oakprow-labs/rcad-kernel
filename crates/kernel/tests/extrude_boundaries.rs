@@ -226,7 +226,7 @@ fn is_flat(curves: Vec<ProfileCurve>, vector: Vector3, side: usize) -> bool {
 /// Seen along the push, the parabola's middle pole is `width` from the line
 /// through the other two. `<` the linear tolerance is refused. The parabola is
 /// bent by 6 mm in its own plane. Here and in the next two tests every number
-/// that is compared is exact.
+/// at the limit is exact.
 #[test]
 fn a_bent_side_seen_as_a_line_at_the_linear_tolerance() {
     let limit = Tolerance::default().linear();

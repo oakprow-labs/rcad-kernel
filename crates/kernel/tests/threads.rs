@@ -3,7 +3,10 @@
 
 use crate::extrude::{arch, disc, profile, rectangle, solid, up};
 use construct::Profile;
-use kernel::{BooleanError, BooleanOptions, BooleanResult, LayeredBody, LayeredGeometry};
+use kernel::{
+    BooleanError, BooleanOptions, BooleanResult, ExtrudeError, LayeredBody, LayeredGeometry,
+    RevolveError,
+};
 use std::thread;
 use topology::{Body, BodyRecord, IdSource};
 
@@ -21,6 +24,8 @@ fn bodies_and_the_input_and_results_of_operations_cross_threads() {
     crosses_threads::<BooleanOptions>();
     crosses_threads::<BooleanResult>();
     crosses_threads::<BooleanError>();
+    crosses_threads::<ExtrudeError>();
+    crosses_threads::<RevolveError>();
 }
 
 /// Each operation has its own source of IDs. With a shared one, the numbers

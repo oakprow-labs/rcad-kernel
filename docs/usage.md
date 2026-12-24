@@ -3934,7 +3934,8 @@ circle or an arc pushed along its axis a `Cylinder`, and anything else a
 edges as well, since a spline side does not have the angle as its parameter. So
 does one whose `Cylinder` would be off by the linear tolerance or more because
 the vector is not quite along the axis. With the default tolerance that takes a
-push of more than 1 km.
+push of more than 1 km, and above about 1.049 km such a push is refused, as for
+any spline side.
 
 In the report, a side, a ring edge, an upright and a vertex each carry the
 position of their edge in `profile.outer().edges()`. That is the order after the
@@ -3948,7 +3949,12 @@ An `ExtrudeError` is one of:
   to the profile's plane (`DirectionInProfilePlane`), or leaves the caps less
   than the linear tolerance apart (`ExtentBelowTolerance`). A height equal to
   the tolerance is accepted;
-- `Side`: the surface of one side was refused, with the position of its edge;
+- `Side`: the surface of one side was refused, with the position of its edge. A
+  side that is a spline cannot be longer than `nurbs::MAX_KNOT`, 2^20 mm or about
+  1.049 km. A curved side, a circle's included, is refused with
+  `DirectionInProfilePlane` if the push is at so low an angle to the plane that
+  the curve's control points, seen along it, are less than the linear tolerance
+  from a line;
 - `Layered`: the faces could not be put together;
 - `Invalid`: the finished body failed `validate_geometry`, which every extrusion
   runs. A profile made with a looser tolerance than the one given here can do

@@ -48,6 +48,7 @@
 //!   tests;
 //! - a quadratic cost for a mutually coincident cluster: `speed_*`.
 
+use crate::growth::{SIZES, assert_quadratic};
 use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
@@ -577,24 +578,13 @@ fn time_to_validate(body: &Body, t: Tolerance) -> Duration {
 
 #[test]
 fn speed_a_mutually_coincident_cluster_is_not_worse_than_quadratic_by_much() {
-    // The pairs of the cluster are n^2 / 2; 4 times the vertices is 16 times
-    // the pairs. A cost with another factor of the vertex count (a cubic
-    // check, or a rescan per vertex) would be 64 times and more. The bound,
-    // 32, leaves room for the machine; the best of four alternating runs
-    // takes out its noise.
+    // The pairs of the cluster are n^2 / 2. A cubic check, or a rescan per
+    // vertex, costs another factor of the vertex count.
     let t = Tolerance::default();
-    let small = cluster(500);
-    let large = cluster(2000);
-    let mut best_small = Duration::MAX;
-    let mut best_large = Duration::MAX;
-    for _ in 0..4 {
-        best_small = best_small.min(time_to_validate(&small, t));
-        best_large = best_large.min(time_to_validate(&large, t));
-    }
-    let ratio = best_large.as_secs_f64() / best_small.as_secs_f64().max(1e-9);
-    assert!(
-        ratio < 32.0,
-        "500 vertices {best_small:?}, 2000 vertices {best_large:?}, ratio {ratio:.1}"
+    let [small, large] = SIZES.map(cluster);
+    assert_quadratic(
+        || time_to_validate(&small, t),
+        || time_to_validate(&large, t),
     );
 }
 

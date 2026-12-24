@@ -860,6 +860,57 @@ fn a_break_of_the_curve_after_one_of_the_p_curve_leaves_both_breaks() {
     assert!((dense - highest).abs() < 1e-6, "{dense}");
 }
 
+/// The control points of a cubic over `[0, 2]` with a triple knot at 1: `(t, 0)`
+/// on one side of the knot, and `(t, s^3 - s)` on the other with `s` the
+/// distance from the end there. Its second derivative at the knot is 6 seen from
+/// the side that bends and 0 from the other, as at both ends.
+fn bent(before: bool) -> [[f64; 2]; 7] {
+    let mut y = [0.0, -1.0 / 3.0, -2.0 / 3.0, 0.0, 0.0, 0.0, 0.0];
+    if !before {
+        y.reverse();
+    }
+    std::array::from_fn(|i| [i as f64 / 3.0, y[i]])
+}
+
+const BENT_KNOTS: [f64; 11] = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+
+/// Between the samples 0, 1 and 2 the bound is `1/8 * 6`, all of it from the
+/// second derivative at the knot on the side that bends. Taken from the other
+/// side it would be 0, and the true error is `2 / (3 sqrt 3)`.
+fn check_bent(name: &str, curve: &dyn Curve, path: &NurbsCurve2) {
+    let bound = pcurve_error_bound(curve, &plane_at([0.0; 3]), path, &[]).unwrap();
+    assert!((bound - 0.75).abs() < 1e-12, "{name}: {bound}");
+    let dense = true_error(curve, path, |u, v| [u, v, 0.0], 5000);
+    let highest = 2.0 / 27.0_f64.sqrt();
+    assert!((dense - highest).abs() < 1e-6, "{name}: {dense}");
+}
+
+#[test]
+fn a_bend_of_the_p_curve_counts_on_either_side_of_its_knot() {
+    let line = Line::new(
+        Point3::new(0.0, 0.0, 0.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        range(0.0, 2.0),
+        tol(),
+    )
+    .unwrap();
+    for (name, before) in [("before", true), ("after", false)] {
+        let path = pcurve(3, &BENT_KNOTS, &bent(before), &[1.0; 7]);
+        check_bent(name, &line, &path);
+    }
+}
+
+#[test]
+fn a_bend_of_the_curve_counts_on_either_side_of_its_knot() {
+    let path = pcurve(1, &[0.0, 0.0, 2.0, 2.0], &[[0.0; 2], [2.0, 0.0]], &[1.0; 2]);
+    for (name, before) in [("before", true), ("after", false)] {
+        let points = bent(before).map(|[x, y]| Point3::new(x, y, 0.0)).to_vec();
+        let knots = KnotVector::new(3, BENT_KNOTS.to_vec()).unwrap();
+        let curve = NurbsCurve::new(knots, points, vec![1.0; 7]).unwrap();
+        check_bent(name, &curve, &path);
+    }
+}
+
 // ---- symmetry and invariance ----
 
 /// A radius-10 quarter circle in the plane z = 0, exact, over `[0, 1]`.

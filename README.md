@@ -65,11 +65,11 @@ section.
 rcad is experimental. What works today, checked against independent
 references: bodies built and checked through Euler operators, exact
 orientation and coincidence, analytic and NURBS geometry, fitting splines to
-points, surfaces from curves, and extruded bodies from a profile without
-holes. Coded but checked only against rcad itself: saving and loading. STEP
-support has been removed and is not on the current roadmap. Not yet: booleans,
-profiles with holes, revolved, lofted and swept bodies, a feature tree and
-tessellation.
+points, surfaces from curves, extruded bodies from a profile without holes,
+and simple part turns of one. Coded but checked only against rcad itself:
+saving and loading. STEP support has been removed and is not on the current
+roadmap. Not yet: booleans, profiles with holes, other revolved bodies, lofted
+and swept bodies, a feature tree and tessellation.
 
 Current focus: phase 5, booleans, starting with the `intersect` crate and the
 groundwork it needs, alongside the shared tracks that feed phases 4 and 5.
@@ -206,7 +206,7 @@ flowchart LR
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
-    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered and extruded bodies"]
+    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded and revolved bodies"]
     intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>result types"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]
@@ -242,7 +242,7 @@ joins two crates, a direct one is left out.
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
 | [`intersect`](crates/intersect) 🚧 | Where a line, circle or ellipse meets a plane or a cylinder, and the result types for surface-surface intersection, which is not written yet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
-| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile without holes into a solid or a sheet, turns one by less than a full turn if its sides are planes and cylinders, and builds layered solids and sheets from rings of given geometry. It has the change report that each operation returns, with its checker and a join of two steps |
+| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile without holes into a solid or a sheet, turns one that is clear of the axis by less than a full turn if its sides are planes and cylinders, and builds layered solids and sheets from rings of given geometry. It has the change report that each operation returns, with its checker and a join of two steps |
 
 Every crate sets `publish = false`; none is released. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
 

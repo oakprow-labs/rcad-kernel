@@ -4164,27 +4164,39 @@ anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. For a full turn it can also be one closed
-spline, which sweeps a `NurbsSurface`. Other curves, slanted lines and holes are
-errors for now.
+square to it, which sweep a `Plane`. For a full turn it can also have splines, which
+sweep a `NurbsSurface`, if it has an edge on the axis or is one closed spline. A
+spline can be next to another or to a line square to the axis, but not yet to one
+along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
+line given as a spline is not.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
 is the angle. A full turn has no caps. Its cylinders have their seam where the
-profile was, and its planes have no seam.
+profile was, and so do the sides of its splines. Its planes have no seam. A corner
+at the end of a spline goes round on a spline as well, whose parameter is not the
+angle: at `u` it is where both sides have their own `u`.
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed
 spline makes one face with two seams: the spline itself, and the circle where it
 closes, which is a spline as well. It may have a corner where it closes, but not
-elsewhere: `Profile::new` cuts a spline at its creases, and several pieces are an
-error for now. Far from the origin, rounding alone can look like a crease at the
+elsewhere: `Profile::new` cuts a spline at its creases, and several pieces with none
+on the axis are an error for now. Far from the origin, rounding alone can look like a crease at the
 angular tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
 
 An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
 full turn it is gone, and a plane that reaches the axis is a disc with one edge.
 The profile need not be exact there: the solid has such an edge on the axis itself.
+
+Where a spline side reaches the axis next to such an edge it has a pole: one vertex,
+with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that point.
+Half a circle given as a spline makes a ball with one face, one edge and two poles. An
+end less than the linear tolerance from the axis goes on to the axis itself, and with
+it the control points next to it that are as near, up to as many as the spline's
+degree. All others have to stay the tolerance or more away, so a side cannot touch the
+axis at its middle.
 
 The report has the same roles and positions as an extrusion's, with the circles as
 its uprights. What the two ends of a turn share is in ring 0, and so are the seams
@@ -4193,8 +4205,9 @@ and the vertices of a full turn.
 A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
-- `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
-  position. One closed spline gives it for any angle but a full turn;
+- `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
+  a circle or a slanted line, and a spline next to a line that sweeps a `Cylinder`,
+  in a part turn, or among several edges with none on the axis;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts;
@@ -4213,7 +4226,7 @@ A `RevolveError` is one of:
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
   is that short. A spline gives it for a control point less than the tolerance from
-  the axis, with that distance;
+  the axis that does not go on to it with an end, with that distance;
 - `Layered` and `Invalid`, as for an extrusion.
 
 `ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of
@@ -4223,9 +4236,10 @@ A profile that crosses itself is not found.
 
 ```text
 use construct::{Profile, ProfileCurve};
-use geometry::{GeometryError, Line, Point3, Vector3};
+use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
 use kernel::revolve_solid;
 use numeric::Tolerance;
+use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{IdSource, MeasureOptions};
 
@@ -4258,6 +4272,21 @@ let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?
 let volume = made.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
 assert_eq!(made.body().faces().len(), 3);
+
+// Half a circle of radius 3 as a spline, with its ends on the axis, makes a ball. It
+// has one face, a pole at each end and the seam between them.
+let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+let half_turn = ParameterRange::new(-FRAC_PI_2, FRAC_PI_2)?;
+let half = Circle::new(Frame::new(origin, z, x, tolerance)?, 3.0, half_turn, tolerance)?;
+let half = ProfileCurve::Spline(NurbsCurve::from_circle(&half)?);
+let ends = [3.0, -3.0].map(|y| Point3::new(0.0, y, 0.0));
+let back = Line::between(ends[0], ends[1], tolerance)?;
+let edges = vec![half, ProfileCurve::Line(back)];
+let profile = Profile::new(edges, vec![], tolerance.angular(), tolerance)?;
+let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 36.0 * PI).abs() < 1e-9);
+assert_eq!([made.body().vertices().len(), made.body().edges().len()], [2, 1]);
 ```
 
 ## Examples

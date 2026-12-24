@@ -759,8 +759,9 @@ straight spline that the push almost follows. A `Line` in the spline's place can
 
 **Cost.** Small for option 2, now that P4-9 has the plane.
 
-**Source.** P4-7 design, 2026-12-13. The refused sides: P4-22, `a_side_that_cannot_be_made`
-and `a_circle_pushed_at_a_low_angle` in `crates/kernel/tests/extrude_boundaries.rs`.
+**Source.** P4-7 design, 2026-12-13. The refused sides: P4-22, `a_side_that_cannot_be_made`,
+`a_straight_side_pushed_along_itself_at_the_linear_tolerance` and
+`a_circle_pushed_at_a_low_angle` in `crates/kernel/tests/extrude_boundaries.rs`.
 
 ### Cone: bounding box, and the normal near the apex
 
@@ -2958,6 +2959,47 @@ its own tests, about 100 lines.
 
 **Source.** P4-21, the PR that adds `LayeredGeometry::sheet`
 (`crates/kernel/src/layered.rs`).
+
+### Each operation runs on one thread
+
+**Limit.** The kernel starts no thread, and no operation has an option to use
+more than one core. The tests fill every core only because the test runner runs
+many of them at once. Separate operations can run side by side on a caller's own
+threads: bodies, profiles, curves, surfaces, ID sources, options, results and
+errors are `Send` and `Sync`. Of the public types only `PathFrames` and
+`BoundarySide` are not, since they borrow a `&dyn Curve` or `&dyn Surface`; each
+thread makes its own.
+Operations that share an `IdSource` get IDs that differ, but which numbers they
+get depends on the timing.
+
+**When it matters.** When one operation is large: a boolean between bodies with
+many faces, meshing many faces, or many fits.
+
+**Options**
+
+1. **`std::thread::scope` over independent pieces**, such as pairs of faces, in
+   the operations that a measurement shows to be slow. The caller gives the
+   number of threads, and the default stays 1. Recommended: no dependency, and
+   it can borrow the bodies. It starts its threads on every call, so it pays
+   only for long work, and sharing out uneven pieces is ours to write.
+2. **`rayon`** (MIT or Apache-2.0, which the licence rule allows). It shares out
+   uneven and nested work well and keeps its threads. It brings five more crates,
+   and its default pool is one for the whole process, which design.md's rule
+   against global state rules out, so the kernel would have to make its own.
+3. **Leave it to the caller**, as today. That never makes one operation faster.
+
+With option 1 or 2 the result has to be the same bit by bit for every number of
+threads: the pieces are put back in a fixed order before anything is added up or
+gets an ID, and of several errors the first in that order is returned. The owner
+has agreed that this comes later, once the booleans of phase 5 are in.
+
+**Cost.** Option 1 is a helper of its own, a setter on the options of each
+operation that uses it, and tests that compare one thread with several.
+
+**Source.** The PR that adds `crates/kernel/tests/threads.rs`, which checks that
+the types cross threads and that extrusions side by side give the same bodies.
+[rayon 1.12.0](https://crates.io/crates/rayon/1.12.0) and its
+[global pool](https://docs.rs/rayon/1.12.0/rayon/struct.ThreadPoolBuilder.html).
 
 ## CI
 

@@ -3465,10 +3465,11 @@ error does not show it. A sheet or an open shell has an area. A face whose loops
 wind the other way for its sense has a negative one.
 
 On a surface with breaks, such as a spline's knot lines, each p-curve is cut
-where it crosses one, also where it turns back past one. A p-curve that turns
-back twice within a sixteenth of a piece, as only a spline of degree 3 or more
-can, may be left uncut there, and the error may then not show how far off the
-result is.
+where it crosses one, also where it turns back past one. Two kinds of spline
+p-curve may be left uncut within a sixteenth of a piece, and the error may then
+not show how far off the result is: one of degree 3 or more that turns back
+twice there, and one of degree 4 or more that turns back once there and is level
+in `u` or `v` at both ends of that sixteenth.
 
 `MeasureOptions` has `Default` and setters. `with_error(e)` is the largest
 error to accept, in mm²: a result whose error is `<=` it is returned. A shell

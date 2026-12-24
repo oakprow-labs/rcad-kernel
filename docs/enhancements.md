@@ -2860,24 +2860,30 @@ one `ConstructError` variant.
 
 **What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off: on an area of 0.032 the result was off by 3.8e-16 with an error of 1.9e-16.
 
-The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, by bisection in a step whose ends are on opposite sides of it, and on both sides of a turn inside a step, where the coordinate goes back past the break. A turn is looked for where the derivative has different signs at the ends of the step, so where the coordinate turns twice within one step, crossings of a break can be missed. A line, an arc of a circle or an ellipse, and a spline of degree 2 cannot turn twice within a step. A spline of degree 3 or more can.
+The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, by bisection in a step whose ends are on opposite sides of it, and on both sides of a turn inside a step, where the coordinate goes back past the break. A turn is looked for where the derivative has different signs at the ends of the step, or is zero at one of them, but not where it is zero at both. So crossings of a break can be missed in two cases:
 
-When crossings are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. On a flat face with a crease at `u = 0.25`, bounded by the cubic `u = 0.25 + 2 (t - 0.251)(t - 0.28)(t - 0.312)`, which crosses it three times within one step, the area was off by 7.1e-7 and returned as `Ok` with an error of 4.3e-15 (at most 128 points).
+- The coordinate turns twice within one step, which only a spline of degree 3 or more can do.
+- The coordinate is level at both ends of a step and turns once between them, which only a spline of degree 4 or more can do.
+
+When crossings are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. Both cases were measured on the surface `(x(u), v, 3)`, where `x` goes straight from 0 at `u = 0` to 0.6 at `u = 0.25`, and straight on to 1 at `u = 1`. The face is the part to the left of a side `v = t`, `t` from 0 to 1, with at most 128 points:
+
+- The cubic `u = 0.25 + 2 (t - 0.251)(t - 0.28)(t - 0.312)` crosses the break three times within one step. The area was off by 7.1e-7 and returned as `Ok` with an error of 4.2e-15.
+- The quartic `u = 0.25 + 1.5 ((t - 1/4)^2 (t - 5/16)^2 - 225/2^28)` is level at both ends of the step from 1/4 to 5/16 and crosses the break inside it at 9/32 ± 1/128. The area was off by 3.3e-9 and returned as `Ok` with an error of 3.9e-15.
 
 A p-curve that lies along a break, but that rounding puts now on one side of it and now on the other, is cut at most of the 16 steps. The result is right, and costs more: a cubic spline p-curve at `u = 0.3`, on a break there, took 5.8 times the evaluations of the surface that it took before p-curves were split at `u` breaks. A straight p-curve at constant `u` is exact and is not cut.
 
-**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves.
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves.
 
 **Options**
-1. **Keep the estimate and document it.** Recommended until a real face turns twice within a step.
+1. **Keep the estimate and document it.** Recommended until a real face has one of the two cases.
 2. **Find every turn of a spline p-curve,** by halving each piece until the control values of its derivative change sign at most once: the derivative changes sign no more often than they do. Complete for splines, and needs the control points of the p-curve, which `Curve2` does not give.
 3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
 4. **Split p-curves at the knots the surface's own curves give,** in the surface's `u_breaks` and `v_breaks`, with exact crossings from the intersection phase.
 5. **Do not cut a step whose ends are both within a few roundings of the break,** for the cost alone. Needs a bound on the rounding of `evaluate`, which grows with the degree of the p-curve.
 
-**Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where nothing turns twice inside a step. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
+**Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where neither case occurs. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373, `u` breaks in the branch after it (crates/topology/tests/area_u_breaks.rs), which measured the cost along a break, and a turn inside a step in the one after that (crates/topology/tests/area_break_turns.rs), which measured the cubic.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373, `u` breaks in the branch after it (crates/topology/tests/area_u_breaks.rs), which measured the cost along a break, and a turn inside a step in the one after that (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

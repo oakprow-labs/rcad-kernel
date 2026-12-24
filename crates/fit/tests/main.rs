@@ -10,6 +10,7 @@ pub mod support;
 mod approximation;
 mod corpus_hard_inputs;
 mod grid_parameters;
+mod grid_pole;
 mod grid_surface;
 mod interpolation;
 mod least_squares;

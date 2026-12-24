@@ -2784,6 +2784,22 @@ its own tests, about 100 lines.
 
 **Source.** PR #195.
 
+### The nightly run repeats the tests on 64-bit Linux only
+
+**Limit.** To find flaky tests, the nightly run repeats the whole suite ten times, on 64-bit Linux and without optimising for release. A test that is flaky only on Windows, macOS or 32-bit Linux, or only in release mode, is not repeated there. Doctests are not repeated either, because nextest does not run them. Ten rounds also miss rare failures: a test that fails once in 100 runs shows in about one night in ten.
+
+**When it matters.** When a test fails now and then on one of the other systems, or in CI after quiet nights.
+
+**Options**
+
+1. **Leave it.** Recommended until such a test shows up.
+2. **Repeat the suite on Windows and 32-bit Linux too**, split by crate group as in CI.
+3. **Run more rounds** on Linux. Each one adds about a minute.
+
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. Option 2 adds several jobs to each night.
+
+**Source.** PR #PRNUM.
+
 ### The merge queue trusts a record that a collaborator could fake
 
 **Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.

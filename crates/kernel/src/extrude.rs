@@ -22,6 +22,10 @@ type SharedCurve = Arc<dyn Curve + Send + Sync>;
 type SharedCurve2 = Arc<dyn Curve2 + Send + Sync>;
 
 /// Why a profile was not extruded.
+///
+/// A variant that a later task lifts stays defined and is no longer returned.
+/// Matching on a variant with named fields needs `..`, so that fields can be
+/// added.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ExtrudeError {
@@ -43,7 +47,8 @@ pub enum ExtrudeError {
     /// error names was in that body, which is gone.
     ///
     /// [`Body::validate_geometry`]: topology::Body::validate_geometry
-    Invalid(GeometricError),
+    #[non_exhaustive]
+    Invalid { error: GeometricError },
 }
 
 impl fmt::Display for ExtrudeError {
@@ -55,7 +60,7 @@ impl fmt::Display for ExtrudeError {
             Self::Construct(error) => error.fmt(f),
             Self::Side { segment, error } => write!(f, "side {segment}: {error}"),
             Self::Layered(error) => error.fmt(f),
-            Self::Invalid(error) => write!(f, "the extruded body is not valid: {error}"),
+            Self::Invalid { error } => write!(f, "the extruded body is not valid: {error}"),
         }
     }
 }
@@ -309,7 +314,7 @@ impl Push {
             built.invert()?;
         }
         let checked = built.body().validate_geometry(self.tolerance);
-        checked.map_err(ExtrudeError::Invalid)?;
+        checked.map_err(|error| ExtrudeError::Invalid { error })?;
         Ok(built)
     }
 }

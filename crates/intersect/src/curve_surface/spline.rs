@@ -38,7 +38,7 @@ pub(super) fn plane(
 ) -> Result<Found<'static>, IntersectError> {
     let mut height = Height::new(curve, plane, tolerance)?;
     if closed {
-        height.join_ends(curve)?;
+        height.join_ends()?;
     }
     let pieces = height.pieces()?;
     let mut budget = Budget(HALVINGS * curve.degree() * pieces.len());
@@ -94,6 +94,9 @@ struct Height {
     normal: Vector3,
     /// The largest distance of a control point from the plane's origin.
     size: f64,
+    /// The same from the world's origin, or `size` if that is larger. The
+    /// control points were rounded at this distance.
+    farthest: f64,
     tolerance: Tolerance,
 }
 
@@ -129,36 +132,28 @@ impl Height {
         let points = offsets.clone().map(|d| Point3::new(d.x, d.y, d.z));
         let weights = curve.weights().to_vec();
         let local = NurbsCurve::new(curve.knots().clone(), points.collect(), weights);
+        let size = finite(offsets.map(Vector3::length).fold(0.0, f64::max))?;
+        let world = Point3::new(0.0, 0.0, 0.0);
+        let distances = curve.control_points().iter().map(|&p| (p - world).length());
         Ok(Self {
             local: local.map_err(overflow)?,
             normal: plane.frame().z_axis(),
-            size: finite(offsets.map(Vector3::length).fold(0.0, f64::max))?,
+            size,
+            farthest: distances.fold(size, f64::max),
             tolerance,
         })
     }
 
-    /// Moves one end of the closed `curve` onto the other, the one nearer to
-    /// the plane, if their heights differ by rounding only (`<=`). They are one
+    /// Moves one end of the closed curve onto the other, the one nearer to the
+    /// plane, if their heights differ by rounding only (`<=`). They are one
     /// point then, and must not be on two sides of an edge of the band.
     ///
     /// The control point is moved, not only the height at the end, so that the
     /// pieces beside the seam agree with it.
-    ///
-    /// The rounding is that of `curve`'s own control points, which grows with
-    /// their distance from the world's origin, and one step of the parameter:
-    /// the end of a whole turn is a rounded sum of the start and the turn.
-    fn join_ends(&mut self, curve: &NurbsCurve) -> Result<(), IntersectError> {
+    fn join_ends(&mut self) -> Result<(), IntersectError> {
         let domain = self.local.domain();
         let [start, end] = [self.node(domain.start())?, self.node(domain.end())?];
-        let origin = Point3::new(0.0, 0.0, 0.0);
-        let distances = curve
-            .control_points()
-            .iter()
-            .map(|&p| (p - origin).length());
-        let farthest = distances.fold(self.size, f64::max);
-        let moves = [start, end].map(|n| (n.parameter * self.slope(n.parameter)).abs());
-        let steepest = moves.into_iter().fold(0.0, f64::max);
-        let rounding = f64::EPSILON * (16.0 * farthest + steepest);
+        let rounding = self.end_rounding(start).max(self.end_rounding(end));
         if (start.height - end.height).abs() > rounding {
             return Ok(());
         }
@@ -248,6 +243,21 @@ impl Height {
         0.5 * f64::EPSILON * steps as f64 * self.size
     }
 
+    /// A bound on the rounding of the difference in height of two of the curve's
+    /// own points, before the curve came here. It grows with their distance from
+    /// the world's origin, not from the plane's.
+    fn point_rounding(&self) -> f64 {
+        16.0 * f64::EPSILON * self.farthest
+    }
+
+    /// As `point_rounding`, for an end of the domain, with one step of its
+    /// parameter: the end of a whole turn is a rounded sum of the start and the
+    /// turn.
+    fn end_rounding(&self, end: Node) -> f64 {
+        let step = (end.parameter * self.slope(end.parameter)).abs();
+        self.point_rounding() + f64::EPSILON * step.max(0.0)
+    }
+
     /// The two halves of `piece`, or `None` if its ends are neighbouring
     /// parameters.
     fn halve(
@@ -322,7 +332,8 @@ impl Height {
                 End::Finish => (part[part.len() - 1], part[0]),
             };
             let side = far.height.signum();
-            let is_past = side * near.height <= self.rounding(0);
+            let rounding = self.rounding(0) + self.end_rounding(near);
+            let is_past = side * near.height <= rounding;
             if !(is_past && self.heads_for(side, at, pieces)?) {
                 roots.push(self.touch(&parts[stretch], side, budget)?);
             } else if side * near.height < 0.0 {
@@ -353,9 +364,10 @@ impl Height {
             End::Finish => domain.end(),
         };
         let end_point = self.local.point_at(end).map_err(overflow)?;
+        let rounding = 2.0 * self.rounding(0) + self.point_rounding();
         for i in 0..count {
             let piece = &pieces[if at == End::Start { i } else { count - 1 - i }];
-            if let Some(answer) = piece.heads_for(side, at, end, 2.0 * self.rounding(0)) {
+            if let Some(answer) = piece.heads_for(side, at, end, rounding) {
                 return Ok(answer);
             }
             let [start, end] = piece.ends.map(|n| n.parameter);
@@ -533,11 +545,18 @@ impl Piece {
     /// or after it for `End::Finish`, moves away from there to `side`; `None`
     /// if it is too flat to tell.
     ///
-    /// `rounding` is that of a height, which the extension magnifies. Along
-    /// `t^k` the first control point to move is lower than the last by the
+    /// `rounding` is that of a move in height, which the extension magnifies.
+    /// Along `t^k` the first control point to move is lower than the last by the
     /// binomial of the degree over `k`, so the largest move has to be `2^degree`
     /// times the rounding. If not, the first ones may be lost in it, and with
     /// them whether `k` is odd.
+    ///
+    /// The parameter `end` is rounded too, by up to 16 steps as in `within`: a
+    /// curve that is level a step beside its end has a slope there. If the steps
+    /// are a share `s` of the piece, a control point is off by up to `s * degree`
+    /// times the move of the next. Along `t^k` that move is at most `degree` times
+    /// the one before, so `s * degree^2` of a move may be lost, and only the rest
+    /// counts against the rounding.
     fn heads_for(&self, side: f64, at: End, end: f64, rounding: f64) -> Option<bool> {
         let (mut heights, mut weights) = (self.heights.clone(), self.weights.clone());
         let [mut near, mut far] = self.ends.map(|n| n.parameter);
@@ -551,13 +570,19 @@ impl Piece {
         let start = (weights[0] > 0.0).then(|| heights[0] / weights[0])?;
         let degree = heights.len() as i32 - 1;
         let rounding = rounding * (1.0 + 2.0 * by).powi(degree);
+        let slip = f64::from(degree) * 16.0 * f64::EPSILON * (end / (far - end)).abs();
         let moves = heights.iter().zip(&weights).skip(1);
         let moves: Vec<_> = moves.map(|(h, w)| (h - start * w, w.abs())).collect();
-        let is_over = |least: f64| move |&(by, w): &(f64, f64)| by.abs() > least * w;
-        if !moves.iter().any(is_over(rounding * 2f64.powi(degree))) {
+        let least = rounding * 2f64.powi(degree);
+        let rest = 1.0 - slip * f64::from(degree);
+        if moves.iter().all(|(by, w)| by.abs() * rest <= least * w) {
             return None;
         }
-        let first = moves.iter().position(is_over(rounding))?;
+        let next = moves.iter().skip(1).map(|(by, _)| by.abs()).chain([0.0]);
+        let first = moves
+            .iter()
+            .zip(next)
+            .position(|((by, w), next)| by.abs() > rounding * w + slip * next)?;
         Some(first % 2 == 0 && moves[first].0 * side > 0.0)
     }
 }

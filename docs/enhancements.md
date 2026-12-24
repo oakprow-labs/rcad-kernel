@@ -2858,24 +2858,26 @@ one `ConstructError` variant.
 
 ## Area error is an estimate, and surface breaks inside a p-curve can be missed
 
-**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, and by bisection in a step whose ends are on opposite sides of it. Two crossings of one break within one step are missed, also when one of them is at the step's end. A touch is no trouble, since the p-curve stays on one side.
+**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off: on an area of 0.032 the result was off by 3.8e-16 with an error of 1.9e-16.
 
-When two crossings of a break are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. On a flat face with a crease at `v = 0.25`, bounded by a parabola that crosses it at 0.26 and 0.30, the area was off by 2.0e-5 and returned as `Ok` with an error of 2.2e-15. With the crossings at 0.25 and 0.30 it was off by 1.1e-4 with an error of 2.2e-5, not accepted at a target of 1e-6; at a target of 1e-3 it was accepted, off by 4.2e-4 with an error of 3.8e-4, so slightly more than the error says (all with at most 128 points). The same goes for `u`: a parabola that crosses a `u` break at 0.26 and 0.30 left the area off by 2.0e-5, returned as `Ok` with an error of 4.4e-15. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
+The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, by bisection in a step whose ends are on opposite sides of it, and on both sides of a turn inside a step, where the coordinate goes back past the break. A turn is looked for where the derivative has different signs at the ends of the step, so where the coordinate turns twice within one step, crossings of a break can be missed. A line, an arc of a circle or an ellipse, and a spline of degree 2 cannot turn twice within a step. A spline of degree 3 or more can.
+
+When crossings are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. On a flat face with a crease at `u = 0.25`, bounded by the cubic `u = 0.25 + 2 (t - 0.251)(t - 0.28)(t - 0.312)`, which crosses it three times within one step, the area was off by 7.1e-7 and returned as `Ok` with an error of 4.3e-15 (at most 128 points).
 
 A p-curve that lies along a break, but that rounding puts now on one side of it and now on the other, is cut at most of the 16 steps. The result is right, and costs more: a cubic spline p-curve at `u = 0.3`, on a break there, took 5.8 times the evaluations of the surface that it took before p-curves were split at `u` breaks. A straight p-curve at constant `u` is exact and is not cut.
 
-**When it matters.** A NURBS face whose p-curve crosses a knot line twice within one sixteenth of a piece, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves.
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves.
 
 **Options**
-1. **Also look for a turn of `u` and of `v` inside a step,** where its derivative changes sign, and search each side of it, in `crossings` (crates/topology/src/measure.rs). Recommended: small, and it finds both crossings unless the coordinate turns twice within the step.
-2. **Keep the estimate and document it.**
+1. **Keep the estimate and document it.** Recommended until a real face turns twice within a step.
+2. **Find every turn of a spline p-curve,** by halving each piece until the control values of its derivative change sign at most once: the derivative changes sign no more often than they do. Complete for splines, and needs the control points of the p-curve, which `Curve2` does not give.
 3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
 4. **Split p-curves at the knots the surface's own curves give,** in the surface's `u_breaks` and `v_breaks`, with exact crossings from the intersection phase.
 5. **Do not cut a step whose ends are both within a few roundings of the break,** for the cost alone. Needs a bound on the rounding of `evaluate`, which grows with the degree of the p-curve.
 
-**Cost.** Option 1 is one more bisection in `crossings`, and changes no result where the coordinate does not turn inside a step. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
+**Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where nothing turns twice inside a step. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases in `v` are from PR #PRNUM, which fixed a `v` break exactly at the end of a step. P-curves were not split at `u` breaks at all until the branch after it (crates/topology/tests/area_u_breaks.rs), which measured the cost along a break.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373, `u` breaks in the branch after it (crates/topology/tests/area_u_breaks.rs), which measured the cost along a break, and a turn inside a step in the one after that (crates/topology/tests/area_break_turns.rs), which measured the cubic.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

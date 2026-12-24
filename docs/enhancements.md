@@ -1558,9 +1558,10 @@ than the rest, so the arithmetic mean is much larger: 119 instead of 18 at order
 A curve with one tight turn has the same trouble with equal weights: every span
 pays for the tightest.
 
-`partial_bounds` does the same for a whole surface, and two parameters make it
-looser. The table gives the bound divided by the largest sampled partial, as a
-geometric mean over the partials of total order 1, 2, 3 and 4 that are not 0:
+On a surface, `derivative_bounds` does the same for the whole of it, and two
+parameters make it looser. The table gives the bound divided by the largest
+sampled partial, as a geometric mean over the partials of total order 1, 2, 3
+and 4 that are not 0:
 
 | Surface | Whole surface |
 | --- | --- |

@@ -1,4 +1,4 @@
-//! `partial_bounds`: numbers at least as large as the length of every partial
+//! `derivative_bounds`: numbers at least as large as the length of every partial
 //! derivative up to order 4 in each parameter, from the control net alone.
 //!
 //! The oracles share nothing with the code under test:
@@ -114,7 +114,7 @@ fn lengths(s: &NurbsSurface, (u, us): (f64, Side), (v, vs): (f64, Side)) -> Leng
 /// Fails if a partial on an even grid of `n + 1` by `n + 1`, or at a break from
 /// any side, is longer than its bound.
 fn check(s: &NurbsSurface, n: u32, what: &str) {
-    let bounds = s.partial_bounds().unwrap();
+    let bounds = s.derivative_bounds().unwrap();
     for u in places(s.u_knots(), s.u_breaks(), n) {
         for v in places(s.v_knots(), s.v_breaks(), n) {
             let lengths = lengths(s, u, v);
@@ -207,7 +207,7 @@ fn a_polynomial_patch_has_its_longest_derivative_control_points() {
     let in_u = [19.0_f64, 304.0, 6048.0, 57024.0, 152640.0].map(f64::sqrt);
     let in_v = [3.0, 15.0, 100.0, 600.0, 2160.0];
     let expected = in_u.map(|x| in_v.map(|y| x * y));
-    let bounds = s.unwrap().partial_bounds().unwrap();
+    let bounds = s.unwrap().derivative_bounds().unwrap();
     assert_near(bounds, expected, SLACK, "patch");
 }
 
@@ -219,7 +219,7 @@ fn a_polynomial_patch_has_its_longest_derivative_control_points() {
 #[test]
 fn a_saddle_has_its_largest_partials() {
     for (p, q) in [(1, 1), (1, 4), (5, 2), (3, 3), (4, 5)] {
-        let bounds = saddle(p, q).partial_bounds().unwrap();
+        let bounds = saddle(p, q).derivative_bounds().unwrap();
         for (i, j) in entries() {
             let want = match (i, j) {
                 (0, 0) => 15.25_f64.sqrt(),
@@ -275,7 +275,7 @@ fn the_bounds_are_the_formula_worked_in_fractions() {
         ("net", net(1.0, 1.0), NET),
         ("polynomial net", polynomial_net(), POLYNOMIAL_NET),
     ] {
-        assert_near(s.partial_bounds().unwrap(), expected, SLACK, name);
+        assert_near(s.derivative_bounds().unwrap(), expected, SLACK, name);
     }
 }
 
@@ -295,9 +295,9 @@ fn a_surface_that_is_a_curve_has_the_bounds_of_the_curve() {
     let s = NurbsSurface::new(across, along, points.repeat(4), weights.repeat(4)).unwrap();
 
     let expected = curve.derivative_bounds().unwrap();
-    let in_v = s.partial_bounds().unwrap();
+    let in_v = s.derivative_bounds().unwrap();
     assert_eq!(in_v, [expected, [0.0; 5], [0.0; 5], [0.0; 5], [0.0; 5]]);
-    let in_u = swapped(&s).partial_bounds().unwrap();
+    let in_u = swapped(&s).derivative_bounds().unwrap();
     assert_eq!(in_u, expected.map(|b| [b, 0.0, 0.0, 0.0, 0.0]));
 }
 
@@ -374,8 +374,8 @@ fn the_bounds_hold_for_random_surfaces_of_degree_one_to_five() {
 #[test]
 fn exchanging_u_and_v_exchanges_the_indices() {
     for (name, s) in shapes() {
-        let bounds = s.partial_bounds().unwrap();
-        let other = swapped(&s).partial_bounds().unwrap();
+        let bounds = s.derivative_bounds().unwrap();
+        let other = swapped(&s).derivative_bounds().unwrap();
         for (i, j) in entries() {
             let (a, b) = (bounds[i][j], other[j][i]);
             // The saddle's partials that are 0 are so to rounding only.
@@ -403,7 +403,7 @@ fn stretching_a_parameter_divides_its_partials() {
             expected[i][j] /= f64::powi(a, i as i32) * f64::powi(b, j as i32);
         }
         let what = format!("u by {a}, v by {b}");
-        assert_near(s.partial_bounds().unwrap(), expected, SLACK, &what);
+        assert_near(s.derivative_bounds().unwrap(), expected, SLACK, &what);
     }
 }
 
@@ -413,8 +413,8 @@ fn stretching_a_parameter_divides_its_partials() {
 fn moving_a_surface_leaves_its_partial_bounds_alone() {
     let by = [1_048_576.0, -262_144.0, 524_288.0];
     for s in [net(1.0, 1.0), polynomial_net(), reciprocal()] {
-        let here = s.partial_bounds().unwrap();
-        let mut there = moved(&s, by).partial_bounds().unwrap();
+        let here = s.derivative_bounds().unwrap();
+        let mut there = moved(&s, by).derivative_bounds().unwrap();
         // Entry (0, 0) is a distance from the origin, which does change.
         assert!(there[0][0] > 1.0e6);
         there[0][0] = here[0][0];
@@ -435,8 +435,8 @@ fn a_small_surface_far_from_the_origin_keeps_its_bounds() {
         // The move rounds the points, so compare with the surface as it was
         // stored, moved back exactly.
         let near = moved(&far, shift.map(|x| -x));
-        let mut far = far.partial_bounds().unwrap();
-        let near = near.partial_bounds().unwrap();
+        let mut far = far.derivative_bounds().unwrap();
+        let near = near.derivative_bounds().unwrap();
         far[0][0] = near[0][0];
         assert_near(far, near, slack, "far");
     }
@@ -451,7 +451,7 @@ fn scaling_the_points_scales_every_entry() {
             (reciprocal(), RECIPROCAL),
         ] {
             let expected = expected.map(|row| row.map(|b| b * by.abs()));
-            let bounds = scaled(&s, by).partial_bounds().unwrap();
+            let bounds = scaled(&s, by).derivative_bounds().unwrap();
             assert_near(bounds, expected, SLACK, &format!("by {by:e}"));
         }
     }

@@ -1243,11 +1243,11 @@ assert!(cylinder.curve_at_u(1.5).is_err());
 
 ### Bounding the partial derivatives
 
-`partial_bounds()` does for a surface what `derivative_bounds()` does for a
-curve ([above](#bounding-the-derivatives)). Entry `[0][0]` is at least the
-surface's distance from the origin, and entry `[i][j]` at least the length of
-the partial taken `i` times in `u` and `j` times in `v`, for `i` and `j` from 0
-to 4 each. They hold over the whole domain and on every side of a break.
+`derivative_bounds()` does for a surface what it does for a curve
+([above](#bounding-the-derivatives)). Entry `[0][0]` is at least the surface's
+distance from the origin, and entry `[i][j]` at least the length of the partial
+taken `i` times in `u` and `j` times in `v`, for `i` and `j` from 0 to 4 each.
+They hold over the whole domain and on every side of a break.
 
 Uneven weights loosen them more than they do on a curve. On an octant of a
 sphere, as one patch, the bounds on `S_u` and `S_v` are 2.7 times the largest,
@@ -1270,7 +1270,7 @@ let surface = NurbsSurface::new(
     ],
     vec![1.0; 4],
 )?;
-let bounds = surface.partial_bounds()?;
+let bounds = surface.derivative_bounds()?;
 assert_eq!((bounds[1][1], bounds[2][0]), (1.0, 0.0));
 
 // A step in (u, v) moves the point by at most the step in each parameter times

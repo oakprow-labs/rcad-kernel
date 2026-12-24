@@ -4174,8 +4174,8 @@ A part turn has two caps: one on the profile's plane, and one on that plane turn
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
 is the angle. A full turn has no caps. Its cylinders have their seam where the
 profile was, and so do the sides of its splines. Its planes have no seam. A corner
-at the end of a spline goes round on a spline as well, whose parameter is not the
-angle: at `u` it is where both sides have their own `u`.
+at the end of a spline goes round on a spline as well, whose parameter is the `u` of
+that side's surface and not the angle, so every p-curve on both of its sides is exact.
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed
@@ -4194,9 +4194,9 @@ Where a spline side reaches the axis next to such an edge it has a pole: one ver
 with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that point.
 Half a circle given as a spline makes a ball with one face, one edge and two poles. An
 end less than the linear tolerance from the axis goes on to the axis itself, and with
-it the control points next to it that are as near, up to as many as the spline's
-degree. All others have to stay the tolerance or more away, so a side cannot touch the
-axis at its middle.
+it the control points next to it that are as near, of which there can be at most one
+fewer than the spline's degree. All others have to stay the tolerance or more away, so
+a side cannot touch the axis at its middle.
 
 The report has the same roles and positions as an extrusion's, with the circles as
 its uprights. What the two ends of a turn share is in ring 0, and so are the seams

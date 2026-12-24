@@ -18,6 +18,7 @@ mod parameters_from_distances;
 mod parameters_from_distances_boundaries;
 mod pcurve_bound;
 mod pcurve_boundaries;
+mod pcurve_domain_edge;
 mod pcurve_fit;
 mod pcurve_fit_boundaries;
 mod pcurve_rounding;

@@ -2772,11 +2772,12 @@ its own tests, about 100 lines.
 ### Each operation runs on one thread
 
 **Limit.** The kernel starts no thread, and no operation has an option to use
-more than one core. The tests fill every core only because the test runner
-starts many processes. Separate operations can run side by side on a caller's
-own threads: bodies, profiles, curves, surfaces, ID sources, options, results
-and errors are `Send` and `Sync`. Only `PathFrames` and `BoundarySide` are not,
-since they borrow a `&dyn Curve` or `&dyn Surface`; each thread makes its own.
+more than one core. The tests fill every core only because the test runner runs
+many of them at once. Separate operations can run side by side on a caller's own
+threads: bodies, profiles, curves, surfaces, ID sources, options, results and
+errors are `Send` and `Sync`. Of the public types only `PathFrames` and
+`BoundarySide` are not, since they borrow a `&dyn Curve` or `&dyn Surface`; each
+thread makes its own.
 Operations that share an `IdSource` get IDs that differ, but which numbers they
 get depends on the timing.
 

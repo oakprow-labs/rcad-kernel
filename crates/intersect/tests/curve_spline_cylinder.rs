@@ -7,9 +7,9 @@ use crate::curve_roots::{
     BINARY, JUST_OVER, JUST_UNDER, below, binary_tol, domain, expect_points, point, solve, vector,
 };
 use crate::curve_spline_plane::graph_over;
-use crate::fixtures::{cylinder, frame, range, tol};
+use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::splines::Twin;
-use geometry::{Circle, Cylinder, GeometryError, Line, ParameterRange};
+use geometry::{Circle, Cylinder, GeometryError, Line, ParameterRange, Surface};
 use intersect::Contact::{self, Tangent, Transversal};
 use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
@@ -344,14 +344,16 @@ fn a_piece_along_the_wall_is_one_point_of_the_way_the_curve_goes_on() {
     }
 }
 
+/// The control point `i` of `t^power` at `degree`.
+fn along(i: usize, power: usize, degree: usize) -> f64 {
+    let choose = |n: usize| (0..power).fold(1.0, |all, j| all * (n as f64 - j as f64));
+    choose(i) / choose(degree)
+}
+
 /// The curve of `degree` that leaves the wall of radius 1 at its start, where
 /// its distance from the axis grows like the parameter to `power`.
 fn leaving(power: i32, degree: usize) -> NurbsCurve {
-    // The control points of `t^k`.
-    let along = |i: usize, k: usize| {
-        let choose = |n: usize| (0..k).fold(1.0, |all, j| all * (n as f64 - j as f64));
-        choose(i) / choose(degree)
-    };
+    let along = |i: usize, k: usize| along(i, k, degree);
     let points = (0..=degree).map(|i| {
         let [t, square] = [1, 2].map(|k| along(i, k));
         match power {
@@ -395,6 +397,87 @@ fn an_end_beside_the_wall_crosses_it_if_the_curve_is_past_it_or_goes_through() {
     for (from, to) in [(1.0 + T, 2.0), (1.0 - T, 0.5)] {
         let line = spline(&[], &[[from, 0.0, 0.0], [to, 0.0, 0.0]]);
         expect(&line, &wall, binary_tol(), &[]);
+    }
+}
+
+/// A curve of `degree` that starts half a tolerance inside a wall of radius 10,
+/// `up` mm up its axis, and goes 1 mm further up. The control point `i` is
+/// `out(i)` further from the axis than the first.
+fn from_inside(degree: usize, up: f64, out: impl Fn(usize) -> f64) -> NurbsCurve {
+    let start = 10.0 - 0.5 * tol().linear();
+    let points = (0..=degree).map(|i| [start + out(i), 0.0, up + along(i, 1, degree)]);
+    spline(&[], &points.collect::<Vec<_>>())
+}
+
+/// Checks that `curve`, from `from_inside`, has one point, at the end where it
+/// starts: with the wall, and with the plane that touches the wall there.
+fn expect_at_the_start(curve: &NurbsCurve, contact: Contact, about: &str) {
+    let axis = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let wall = cylinder(axis, 10.0, ParameterRange::FULL_TURN, (-2e6, 2e6));
+    let beside = frame([10.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let beside = plane(beside, (-2e6, 2e6), (-1.0, 1.0));
+    let surfaces: [(&dyn Surface, _); 2] = [(&wall, "wall"), (&beside, "plane")];
+    let back = curve.reversed().unwrap();
+    let ends = [(curve, 0.0), (&back, 1.0)];
+    for ((on, name), (curve, end)) in surfaces.into_iter().flat_map(|s| ends.map(|e| (s, e))) {
+        let result = solve(curve, on, tol());
+        let [found] = result.points() else {
+            panic!("{name}, {about}: {result:?}");
+        };
+        let found = (found.contact, found.parameter);
+        assert_eq!(found, (contact, end), "{name}, {about}");
+    }
+}
+
+/// The first control point moves by the length over the degree, which is as
+/// far over its rounding as it is at degree 1, or nearly.
+#[test]
+fn a_line_written_at_any_degree_crosses_a_wall_it_starts_just_past() {
+    for degree in 1..=25 {
+        for up in [0.0, 1e2, 1e3, 1e4, 1e5, 1e6] {
+            for by in [1.6, 2.0, 5.0, 10.0, 60.0, 600.0, 1e5] {
+                let out = |i| by * tol().linear() * along(i, 1, degree);
+                let line = from_inside(degree, up, out);
+                let about = format!("degree {degree}, {up} up, {by} out");
+                expect_at_the_start(&line, Transversal, &about);
+            }
+        }
+    }
+}
+
+/// `t^8` moves the point after its first by nine times as much, which may be over
+/// the rounding when that of the first is not.
+#[test]
+fn a_curve_level_just_past_a_wall_crosses_it_there_only_if_it_leaves_like_an_odd_power() {
+    let check = |power: usize, degree: usize, by: f64| {
+        let out = |i| by * tol().linear() * along(i, power, degree);
+        let contact = [Tangent, Transversal][power % 2];
+        let about = format!("t^{power} at degree {degree}, {by} out");
+        expect_at_the_start(&from_inside(degree, 1e3, out), contact, &about);
+    };
+    for power in 2..=8 {
+        for degree in power..=25 {
+            check(power, degree, 500.0);
+        }
+    }
+    for degree in 3..=25 {
+        check(3, degree, 10.0);
+    }
+}
+
+/// On a short first piece the slope can be less than the rounding when the bend is
+/// not. The next piece shows both.
+#[test]
+fn a_slope_lost_in_the_rounding_of_a_short_first_piece_is_found_on_the_next() {
+    for degree in [2, 3, 5, 8, 13] {
+        let out = |i| 0.001 * along(i, 1, degree) + along(i, 2, degree);
+        let whole = from_inside(degree, 1e6, out);
+        for k in 0..80 {
+            let knot = 0.5 * 1.3f64.powi(-k);
+            let cut = whole.insert_knot(knot, degree).unwrap();
+            let about = format!("degree {degree}, a knot at {knot}");
+            expect_at_the_start(&cut, Transversal, &about);
+        }
     }
 }
 

@@ -781,25 +781,60 @@ mod tests {
         let heads = |end: f64, rounding| {
             piece([0.0, 0.25, 0.5]).heads_for(1.0, End::Start, end, rounding, None)
         };
-        assert_eq!(heads(0.0, 0.125f64.next_down()), Some(true));
-        assert_eq!(heads(0.0, 0.125), None);
+        assert_eq!(heads(0.0, 0.25f64.next_down()), Some(true));
+        assert_eq!(heads(0.0, 0.25), None);
         assert_eq!(heads(-0.5, 0.01), Some(true));
     }
 
-    /// Extended by half its length, the piece moves by 0.75, and its rounding is
-    /// `2^degree` times as large.
+    /// The cubic `3 t^3`, over a piece from `start` of these many steps.
+    fn level(start: f64, steps: f64) -> Piece {
+        let node = |parameter, height| Node { parameter, height };
+        let end = start + steps * f64::EPSILON;
+        Piece {
+            ends: [node(start, 0.0), node(end, 3.0)],
+            rows: vec![vec![0.0, 0.0, 0.0, 1.5]],
+            weights: vec![0.5; 4],
+            ..piece([0.0; 3])
+        }
+    }
+
+    /// A slope that is lost in the rounding could move the last point by 3 times that.
+    /// To say no takes 8 times as much, because a longer piece may still say yes.
+    #[test]
+    fn a_level_piece_says_where_it_heads_if_no_lost_slope_moves_it_as_far() {
+        let heads = |side: f64, rounding: f64| {
+            level(0.0, 1.0).heads_for(side, End::Start, 0.0, rounding, None)
+        };
+        for (side, least) in [(1.0, 1.0), (-1.0, 0.125)] {
+            assert_eq!(heads(side, least), None);
+            assert_eq!(heads(side, least.next_down()), Some(side > 0.0));
+        }
+    }
+
+    /// 16 steps of the parameter are a sixteenth of the piece, so nine sixteenths of
+    /// its move may be lost to them.
+    #[test]
+    fn a_level_piece_of_few_parameters_counts_for_less() {
+        let heads = |rounding| level(1.0, 256.0).heads_for(1.0, End::Start, 1.0, rounding, None);
+        let least = 1.0 - 9.0 / 16.0;
+        assert_eq!(heads(least), None);
+        assert_eq!(heads(f64::next_down(least)), Some(true));
+    }
+
+    /// Extended by half its length, the piece first moves by 0.375, and its
+    /// rounding is `2^degree` times as large.
     #[test]
     fn extending_a_piece_magnifies_its_rounding() {
         let mut later = piece([0.0, 0.25, 0.5]);
         (later.ends[0].parameter, later.ends[1].parameter) = (1.0, 3.0);
         let heads = |rounding| later.heads_for(1.0, End::Start, 0.0, rounding, None);
-        let least = 0.75 / 4.0 / 4.0;
+        let least = 0.375 / 4.0;
         assert_eq!(heads(least), None);
         assert_eq!(heads(f64::next_down(least)), Some(true));
     }
 
-    /// 16 steps of the parameter are a sixteenth of this piece, so a quarter of its
-    /// move may be lost to them, and the rest has to be more than 4 times the
+    /// 16 steps of the parameter are a sixteenth of this piece, so an eighth of its
+    /// second move may be lost from its first, and the rest has to be more than the
     /// rounding.
     #[test]
     fn a_piece_of_few_parameters_moves_by_less_than_it_seems_to() {
@@ -808,9 +843,23 @@ mod tests {
         let end = start + 256.0 * f64::EPSILON;
         (short.ends[0].parameter, short.ends[1].parameter) = (start, end);
         let heads = |rounding| short.heads_for(1.0, End::Start, start, rounding, None);
-        let least = 0.75 * 0.5 / 4.0;
+        let least = 0.25 - 0.5 / 8.0;
         assert_eq!(heads(least), None);
         assert_eq!(heads(f64::next_down(least)), Some(true));
+    }
+
+    /// 16 steps of the parameter are a quarter of a piece of 64, and times the square of
+    /// the degree they are all of it.
+    #[test]
+    fn a_piece_of_too_few_parameters_does_not_say_where_it_heads() {
+        let heads = |steps: f64| {
+            let mut short = piece([0.0, 0.25, 0.25]);
+            let end = 1.0 + steps * f64::EPSILON;
+            (short.ends[0].parameter, short.ends[1].parameter) = (1.0, end);
+            short.heads_for(1.0, End::Start, 1.0, 1e-9, None)
+        };
+        assert_eq!(heads(64.0), None);
+        assert_eq!(heads(65.0), Some(true));
     }
 
     /// The piece is 2^-10 long, from 1 on, so the 16 steps are 2^-38 of it and move
@@ -827,6 +876,13 @@ mod tests {
         assert_eq!(heads(f64::next_up(off)), Some(false));
         assert_eq!(heads(-off), Some(true));
         assert_eq!(heads(f64::next_down(-off)), Some(false));
+    }
+
+    #[test]
+    fn a_flat_piece_that_misses_the_end_leaves_the_answer_to_the_next() {
+        let flat = piece([T; 3]);
+        let heads = |through| flat.heads_for(1.0, End::Start, 0.0, 0.5 * T, through);
+        assert_eq!([None, Some(0.0)].map(heads), [None; 2]);
     }
 
     /// Weights 1, 1, 3 are 1 + 2t^2, which is positive everywhere, and
@@ -873,18 +929,58 @@ mod tests {
         }
     }
 
-    /// `2^degree` of the squared distance, but no more than `2^25`.
+    /// The first control point of a line's squared distance moves by the length
+    /// over the degree, whatever the degree is.
     #[test]
     fn a_piece_that_leaves_a_wall_says_so_if_it_moves_enough() {
         let far = 1.0 / 1024.0;
-        for (degree, power) in [(1, 2), (12, 24), (13, 25), (25, 25)] {
+        for degree in [1, 12, 13, 25] {
             let along = (0..=degree).map(|i| 1.0 + far * f64::from(i) / f64::from(degree));
             let along: Vec<f64> = along.collect();
             let out = out_from_the_axis(&along, &vec![1.0; along.len()]);
             let heads = |rounding| out.heads_for(1.0, End::Start, 0.0, rounding, None);
-            let least = far / 2f64.powi(power);
+            let least = far / f64::from(2 * degree);
             assert_eq!(heads(least), None, "{degree}");
-            assert_eq!(heads(least * (1.0 - far)), Some(true), "{degree}");
+            assert_eq!(heads(least * (1.0 - 2.0 * far)), Some(true), "{degree}");
+        }
+    }
+
+    /// The first control point to move along `t^power` is the one at `power`. If that
+    /// move is lost in the rounding, the next one says that the power is `power + 1`:
+    /// it is higher, but may be over the rounding. Squares of distances near 1 are
+    /// themselves rounded, by less than 1e-14.
+    #[test]
+    fn a_power_whose_first_move_is_lost_in_rounding_is_not_taken_for_the_next() {
+        let far = 1.0 / 256.0;
+        for (degree, power) in (1..=25).flat_map(|n| (1..=n).map(move |k| (n, k))) {
+            let choose = |n: usize| (0..power).fold(1.0, |all, j| all * (n as f64 - j as f64));
+            let along: Vec<f64> = (0..=degree).map(|i| choose(i) / choose(degree)).collect();
+            let level = Piece {
+                rows: vec![along.clone()],
+                weights: vec![1.0; along.len()],
+                ..piece([0.0, 0.5, 1.0])
+            };
+            let out: Vec<f64> = along.iter().map(|h| 1.0 + far * h).collect();
+            let out = out_from_the_axis(&out, &level.weights);
+            for (piece, whole) in [(level, 1.0), (out, far)] {
+                let degree = piece.carrier.quotient_degree(degree);
+                let first = whole * choose(power) / choose(degree);
+                let heads = |rounding| piece.heads_for(1.0, End::Start, 0.0, rounding, None);
+                let about = format!("t^{power} at degree {degree}");
+                for half in 0..20 {
+                    let share = 1.01 * 2f64.powf(0.5 * f64::from(half));
+                    if first * share > 1e-14 {
+                        assert_eq!(heads(first * share), None, "{about}, {share}");
+                    }
+                    if first / share > 1e-14 {
+                        let answer = heads(first / share);
+                        let is_right = answer.is_none_or(|heads| heads == (power % 2 == 1));
+                        assert!(is_right, "{about}, 1 / {share}");
+                        let is_clear = share > 8.0 && 2 * power <= degree;
+                        assert!(answer.is_some() || !is_clear, "{about}, 1 / {share}");
+                    }
+                }
+            }
         }
     }
 

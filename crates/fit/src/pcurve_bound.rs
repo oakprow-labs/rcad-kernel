@@ -53,18 +53,13 @@ pub(crate) type CurveBounds = [f64; 5];
 /// surface.
 pub(crate) type SurfaceBounds = [[f64; 5]; 5];
 
-/// Whether `value` is within `slack` of `end`, an end of `domain`, for each unit of
-/// the end that is farther from 0 (`<=`). Rounding goes with the numbers that a value
-/// was worked out from, so there is some at an end that is 0 too.
-pub(crate) fn is_at(domain: ParameterRange, end: f64, value: f64, slack: f64) -> bool {
-    let size = domain.start().abs().max(domain.end().abs());
-    (value - end).abs() <= slack * size
-}
-
-/// `value`, or the end of `domain` that it is past if it [is at](is_at) that.
+/// `value`, or the end of `domain` that it is past if that is by at most `slack` for each
+/// unit of the end that is farther from 0 (`<=`). Rounding goes with the numbers that a
+/// value was worked out from, so there is some at an end that is 0 too.
 pub(crate) fn onto_edge(domain: ParameterRange, value: f64, slack: f64) -> f64 {
     let nearest = value.clamp(domain.start(), domain.end());
-    if is_at(domain, nearest, value, slack) {
+    let size = domain.start().abs().max(domain.end().abs());
+    if (value - nearest).abs() <= slack * size {
         nearest
     } else {
         value

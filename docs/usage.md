@@ -3426,9 +3426,10 @@ of the face beside it. Nothing checks where a free halfedge lies.
 ### Geometric validity
 
 `validate_geometry(tolerance)` asks what `validate` leaves out: whether the
-shapes of a body fit one another. It runs `validate` first, and returns its
-error as `GeometricError::Structure`. Then it checks, each over the whole body
-before the next, and returns the first fault as a `GeometricError::Misfit`:
+shapes of a body fit one another, and whether a solid is the right way out. It
+runs `validate` first, and returns its error as `GeometricError::Structure`.
+Then it checks, each over the whole body before the next, and returns the first
+fault, for checks 1 to 6 as a `GeometricError::Misfit`:
 
 1. each p-curve has exactly its edge's parameter range
    (`MisfitKind::PcurveRange`);
@@ -3453,7 +3454,16 @@ before the next, and returns the first fault as a `GeometricError::Misfit`:
    (`MisfitKind::PcurveOutsideSurface`), and the surface along it stays at the
    vertex (`MisfitKind::CollapsedSideOffVertex`): all of it strictly within the
    vertex's own tolerance. A looser edge beside it does not count. The entity is
-   the halfedge the marker is on, and the parameter is where it starts.
+   the halfedge the marker is on, and the parameter is where it starts;
+7. every shell of a solid has a positive volume, as `signed_shell_volume` gives
+   it (see [Which way out a shell is](#which-way-out-a-shell-is)). A negative
+   one is `GeometricError::ShellInsideOut`, with the shell and its volume. One
+   that is no larger than its error, or that cannot be measured, is
+   `GeometricError::ShellUndecided`, with the shell and the reason: neither
+   valid nor inside out. A sheet is not judged. Until cavities are modelled
+   every shell is taken for an outer one, so the wall of a cavity is
+   `ShellInsideOut`. Two shells that cross, or one inside another that faces
+   outward, are not found.
 
 A `Misfit` has the same fields for every kind: the `entity` where it was
 noticed, the `distance` (in millimetres, or in parameter units for the first
@@ -3501,9 +3511,11 @@ bit for bit in its record.
 
 Only a whole body can be inverted. Flipping the senses with `set_face_sense`
 alone leaves the loops as they were, and `validate()` then fails with
-`Fault::WrongLoopWinding`. An inverted solid describes the space outside it.
-It passes `validate()`, which does not say which side is outside, so it is a
-step inside an operation, not a result. `invert` fails only with
+`Fault::WrongLoopWinding`. An inverted solid describes the space outside it, so
+it is a step inside an operation, not a result. It passes `validate()`, which
+does not say which side is outside. `validate_geometry` does, and refuses it with
+`GeometricError::ShellInsideOut` (before release 8 it passed). `invert` fails
+only with
 `TopologyError::StaleHandle`, when a link it follows is not in the body, and
 then changes nothing.
 
@@ -3665,6 +3677,60 @@ use topology::MeasureOptions;
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let volume = made.body.volume(&MeasureOptions::default().with_error(1e-9))?;
 assert!((volume.value() - 6.0).abs() <= volume.error());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+#### Which way out a shell is
+
+`body.signed_shell_volume(shell)` gives the volume of a shell only as accurately
+as its sign needs: positive if its faces point out of it, negative if they point
+in, as for the wall of a cavity. It takes no options. It adds points until the
+error is at most an eighth of the volume it finds, or until more points do not
+help, so a thin plate is measured as finely as it needs and a cube is quick. The
+error of a result is always less than its size. A volume no larger than its error
+has no known sign and is `MeasureError::ErrorNotReached`, with that measure.
+
+It measures about a vertex of the shell, not about the origin of the model, so it
+is as good far from the origin as the shape's own coordinates are. The error does
+not cover p-curves that are off their edges by less than the tolerance. They
+cannot turn the sign of a convex shell, but they can that of a thin ring: one of
+radius 100 mm and width 1 mm, if it is thinner than about 0.0013 mm and all its
+p-curves are off the wrong way by the default tolerance.
+
+`validate_geometry` calls it last, and a volume means nothing for a body that
+fails the checks before that. Call it directly to tell a cavity from a solid that
+is inside out:
+
+```rust
+use geometry::{Frame, Point3, Vector3};
+use numeric::Tolerance;
+use test_bodies::{block, world};
+use topology::GeometricError;
+
+let t = Tolerance::default();
+let mut body = block([10.0; 3], &world(), t)?.body;
+let inside = Frame::new(
+    Point3::new(3.0, 3.0, 3.0),
+    Vector3::new(0.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 0.0),
+    t,
+)?;
+let mut cavity = block([4.0; 3], &inside, t)?.body;
+cavity.invert()?;
+body.copy_from_with_new_ids(&cavity)?;
+
+let mut inward = Vec::new();
+for (shell, _) in body.shells().iter() {
+    if body.signed_shell_volume(shell)?.value() < 0.0 {
+        inward.push(shell);
+    }
+}
+assert_eq!(inward.len(), 1);
+let found = body.validate_geometry(t);
+assert!(matches!(
+    found,
+    Err(GeometricError::ShellInsideOut { shell, .. }) if shell == inward[0]
+));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

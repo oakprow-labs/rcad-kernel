@@ -126,7 +126,8 @@ solids that must be inverted alone, cannot be repaired by it.
 
 **When it matters.** When import repair finds one shell of a body wound the
 wrong way round, for example a hollow solid whose inner void shell comes in
-facing outward.
+facing outward. `validate_geometry` names a shell that faces inward (S9), and
+`signed_shell_volume` gives the sign of each.
 
 **Options**
 
@@ -3313,6 +3314,54 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 
 **Source.** M1 part 2 (volume), PR #263. The small-body case from the release-4 stress run, PR #271.
 
+**Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the distance: a flat plate is undecided when it is thinner than about 5 roundings (`2^-53`) of its distance from the origin, 6e-13 mm at 1 m and 6e-10 mm at 1 km. `volume`, `shell_volume` and `face_volume` are as they were.
+
+
+## Slack p-curves can turn the sign of a thin ring
+
+**Limit.** `signed_shell_volume` and check 7 of `validate_geometry` integrate over each face as its p-curves bound it. A p-curve may be off its edge by just less than the edge's tolerance, so faces that meet at an edge need not quite meet in space. The error has no term for that.
+
+A convex shell keeps its sign whatever the slack. The volume is measured about one of its vertices, which is on the inner side of every face, so each face adds its area times a distance that is never negative, and `validate` has already seen that its area has the right sign. On a shell with a hole or a bend, some faces look towards that vertex and the parts cancel. Take a flat ring of radius `R`, width `w` and thickness `t`, with its outer wall drawn `s` too short at the top and at the bottom and its inner wall as much too tall. The volume comes out short by `8 / 3 pi s R^2` of `2 pi R w t`, and so negative for `t` under `4 / 3 s R / w`. That is worked out, not met on a body.
+
+**When it matters.** For a thin ring or a thin tube whose p-curves are all off the same way by about the tolerance. At the default tolerance, a ring of radius 100 mm and width 1 mm would have to be thinner than about 0.0013 mm. The bodies that the kernel builds have p-curves off by rounding only. Edges that phase 5 fits will not.
+
+**Options**
+
+1. **Add what is between each p-curve and its edge.** The strip between the two is a row of thin quadrilaterals between the samples that check 4 already takes, and closes the shell. Its part of the volume can be added, or its size added to the error. Recommended once a boolean gives fitted edges (P5-30).
+2. **A term in the error of every measure,** as option 1 of "A loop that does not close in (u, v) is measured as given". That is a decision about all public measures.
+3. **Leave it.**
+
+**Cost.** Option 1 is a sum over the halfedges of a shell in crates/topology/src/measure.rs, with no change to the API.
+
+**Source.** S9. `slack_p_curves_do_not_turn_a_plate_inside_out` in crates/topology/tests/right_way_out_boundaries.rs has the convex case.
+
+
+## The sign of a shell's volume costs more on splines with many knots
+
+**What.** Check 7 of `validate_geometry` looks at each surface in a grid of points for each side of each face: 4 by 4 and 8 by 8 for each smooth piece of a side and each `u` interval of the surface between two breaks. Timed in a release build, the whole of `validate_geometry` takes about three times as long as it did on planes and cylinders, and up to nine times as long on splines:
+
+| Body | Before S9 | With S9 |
+|---|---|---|
+| Block | 28 us | 79 us |
+| Cylinder | 9 us | 34 us |
+| Prism of 1000 sides | 7.2 ms | 21 ms |
+| Sphere of one spline face | 0.13 ms | 0.83 ms |
+| Extruded spline of 10 spans | 0.13 ms | 1.1 ms |
+| Extruded spline of 100 spans | 1.1 ms | 10 ms |
+
+**When it matters.** For bodies of many spline faces with many knots each, checked after every operation, and for the operands of a boolean, which are checked in full.
+
+**Options**
+
+1. **Leave it** until a real model shows it. Recommended.
+2. **Start from the largest faces,** and stop once the rest cannot change the sign. It needs a bound on a face's part from its box.
+3. **Integrate polynomial pieces exactly,** with the count of points that their degree needs, once. Needs the degree from `Surface`.
+4. **Take the volume from the operation that built the body,** where it knows it. The check then no longer looks at the body itself.
+
+**Cost.** Options 2 and 3 are inside crates/topology/src/measure.rs, with no change to the API.
+
+**Source.** S9.
+
 
 ## The area's error does not cover a few ulps of evaluation
 
@@ -3353,6 +3402,8 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Source.** M1a (issue #279), found while tracing finding VA-1 of the release-4 stress run.
 
 **Update (S3b).** `Body::validate_geometry` now compares each p-curve's end with the next one's start, scaled to millimetres by the surface's speed, and refuses a join at or over the tolerance (`MisfitKind::PcurvesApart`). That is option 2's check in the geometric level rather than in `validate()`, with the scaling in place of a parameter-space tolerance. Joins open by less than the tolerance still pass, so the measure's error still has no term for them, and this decision stays open.
+
+**Update (S9).** `validate_geometry` now takes the sign of each shell's volume, so what such p-curves add matters for a thin wall. See "Slack p-curves can turn the sign of a thin ring".
 
 
 ## Nearest point on an ellipse can miss a pair of stationary points near a cusp
@@ -3848,7 +3899,7 @@ A very small curve that only touches the plane can give the error too, though a 
 
 ## The boolean's size check measures vertices, and its guard band looks at vertices of one operand
 
-**What.** `check_operands` takes the model's size from the box around every vertex of both operands, and the longest side of it. A curved face or edge can reach past its vertices (a cylinder bulges beyond the box of its end vertices), and such a body can be larger than the check says. The guard band is checked between the vertices within each operand, as Q3 asks, and not between an edge and a vertex, two edges, a face and a vertex, or the two operands: those are met where the operation finds them close, in P5-22 to P5-43. A cavity is not looked for: `VoidOperand` is P5-48's.
+**What.** `check_operands` takes the model's size from the box around every vertex of both operands, and the longest side of it. A curved face or edge can reach past its vertices (a cylinder bulges beyond the box of its end vertices), and such a body can be larger than the check says. The guard band is checked between the vertices within each operand, as Q3 asks, and not between an edge and a vertex, two edges, a face and a vertex, or the two operands: those are met where the operation finds them close, in P5-22 to P5-43. An operand with a cavity is refused, but as `InvalidOperandCause::Invalid`, since `validate_geometry` calls the cavity's wall inside out (S9). `VoidOperand`, which names it for what it is, is P5-48's.
 
 **When it matters.** A body whose faces extend past its vertices by a large share of 1e11 tolerances, or an operand whose vertex is within 100 tolerances of the other operand's face, passes here and fails or goes wrong later.
 

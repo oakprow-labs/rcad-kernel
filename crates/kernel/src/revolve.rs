@@ -37,7 +37,7 @@ pub enum RevolveError {
     #[non_exhaustive]
     CapsTooClose { corner: usize, distance: f64 },
     /// The side that edge `segment` of the profile's outer loop sweeps could not
-    /// be made.
+    /// be made, such as for an edge on the axis or with one end on it.
     #[non_exhaustive]
     Side {
         segment: usize,
@@ -141,6 +141,8 @@ impl From<LayeredError> for RevolveError {
 ///   [`ConstructError::ProfileOnAxis`] for an edge less than the linear tolerance
 ///   from the axis (`<`), and [`RevolveError::UnsupportedSide`] for a line that
 ///   is neither along the axis nor square to it;
+/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge with
+///   only one end that near the axis;
 /// - [`RevolveError::Layered`] if the body has no IDs left;
 /// - [`RevolveError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.
@@ -164,6 +166,7 @@ pub fn revolve_solid(
         let swept = swept.map_err(|error| RevolveError::Side { segment, error })?;
         surfaces.push(swept.ok_or(RevolveError::UnsupportedSide { segment })?);
     }
+    turn.check_corners(&lines, &surfaces)?;
     let mut segments = Vec::with_capacity(lines.len());
     for (segment, ((line, on_cap), surface)) in lines.iter().zip(surfaces).enumerate() {
         let made = turn.segment(line, on_cap, surface);
@@ -310,6 +313,30 @@ impl Turn {
             RevolvedSurface::Cylinder(cylinder) => Some(Swept::Round(cylinder)),
             RevolvedSurface::Spline(_) => None,
         })
+    }
+
+    /// Refuses a corner on the axis (`<` the linear tolerance), which has no circle
+    /// to go round on. [`revolve_line`] already refuses an edge that lies on the
+    /// axis and a wall that starts there, so the side at fault is the wall that
+    /// ends there or, without one, the edge that starts there.
+    fn check_corners(
+        &self,
+        lines: &[(Line, Line2)],
+        surfaces: &[Swept],
+    ) -> Result<(), RevolveError> {
+        for (corner, (line, _)) in lines.iter().enumerate() {
+            let (_, arm) = self.axis.arm(line.evaluate(line.domain().start())?);
+            let extent = arm.length();
+            if self.motion.tolerance.is_zero(extent) {
+                let before = corner.checked_sub(1).unwrap_or(lines.len() - 1);
+                let wall_ends_here = matches!(surfaces[before], Swept::Round(_));
+                return Err(RevolveError::Side {
+                    segment: if wall_ends_here { before } else { corner },
+                    error: GeometryError::ExtentBelowTolerance { extent }.into(),
+                });
+            }
+        }
+        Ok(())
     }
 
     fn segment(

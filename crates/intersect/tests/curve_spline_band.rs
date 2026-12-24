@@ -341,6 +341,17 @@ fn a_curve_that_runs_level_for_exactly_the_tolerance_and_turns_off_touches() {
     }
 }
 
+/// Rounding the parameter by 16 steps may hide a share of a move: for a parabola
+/// 64 steps over the length of the domain, so all of it if that is 64 steps.
+#[test]
+fn an_end_touches_if_the_whole_domain_is_too_short_to_say_where_it_heads() {
+    for (steps, contact) in [(63.0, Tangent), (64.0, Tangent), (65.0, Transversal)] {
+        let domain = [1.0, 1.0 + steps * f64::EPSILON];
+        let rising = graph_over(domain, &[], &[0.0, 0.5, 1.0], &[1.0; 3]);
+        expect_all_ways(&rising, &[(1.0, contact)]);
+    }
+}
+
 #[test]
 fn an_end_replaces_the_roots_of_its_stretch_and_no_other() {
     let knots = [0.25, 0.5, 0.75];
@@ -553,6 +564,18 @@ fn a_crossing_just_before_the_seam_is_the_one_point_at_the_start() {
             let at = [(domain[0], Transversal), (middle, Transversal)];
             expect_points(&curve, &floor(), &result, binary_tol(), &at);
         }
+    }
+}
+
+/// The curve starts over the plane and ends under it, and has no root beside the
+/// seam.
+#[test]
+fn a_closed_spline_that_crosses_in_the_gap_between_its_ends_crosses_at_the_seam() {
+    let curve = closed(&[0.25 * T, 1.0, -1.0, -0.5 * T]);
+    for (curve, _) in all_ways(&curve, &[]) {
+        let result = solve(&curve, &floor(), binary_tol());
+        let at = [(0.0, Transversal), (0.5, Transversal)];
+        expect_points(&curve, &floor(), &result, binary_tol(), &at);
     }
 }
 

@@ -66,7 +66,9 @@ pub enum NurbsError {
     },
     /// A result was not finite although every input was: a point or derivative,
     /// or the rounding error of the terms it is summed from, is too large for
-    /// an `f64`. Weights of any positive finite size work.
+    /// an `f64`. Weights of any positive finite size work there. A bound on a
+    /// derivative can be too large where the derivative is not, if the weights
+    /// are far apart.
     Overflow,
     /// Two neighbouring knots of an input curve, `first` below `second`, are
     /// so close that rounding their new values loses their order. Merging

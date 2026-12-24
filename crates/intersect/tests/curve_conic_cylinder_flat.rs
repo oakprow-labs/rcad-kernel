@@ -34,7 +34,7 @@ fn level_ellipse(
 }
 
 /// The centre of curvature of the ellipse `(a cos t, b sin t)` at `t`.
-fn centre_of_curvature(a: f64, b: f64, t: f64) -> [f64; 2] {
+pub fn centre_of_curvature(a: f64, b: f64, t: f64) -> [f64; 2] {
     let e = a * a - b * b;
     [e / a * t.cos().powi(3), -e / b * t.sin().powi(3)]
 }
@@ -326,7 +326,7 @@ fn a_whole_ellipse_that_starts_in_an_osculating_band_keeps_its_crossing_at_the_s
 }
 
 /// A random rigid placement: where the frame's x, y and z axes go.
-fn placement(random: &mut Stream) -> Frame {
+pub fn placement(random: &mut Stream) -> Frame {
     loop {
         let origin = Point3::new(0.0, 0.0, 0.0) + random.vector() * 20.0;
         if let Ok(f) = Frame::new(origin, random.vector(), random.vector(), tol()) {
@@ -338,7 +338,7 @@ fn placement(random: &mut Stream) -> Frame {
 /// The ellipse `(a cos t, b sin t)`, tilted about its x axis so that it has
 /// those semi-axes as seen along the z axis of `f`, from `start`, and the
 /// cylinder of `radius` parallel to that axis about `(at[0], at[1])`.
-fn placed_pair(
+pub fn placed_pair(
     f: &Frame,
     (a, b): (f64, f64),
     (tilt, start): (f64, f64),
@@ -357,7 +357,7 @@ fn placed_pair(
 
 /// Zero for half the calls, else up to `10^-3` with a random exponent down to
 /// `10^-16`, of either sign.
-fn nudge(random: &mut Stream) -> f64 {
+pub fn nudge(random: &mut Stream) -> f64 {
     if random.next() > 0.0 {
         return 0.0;
     }

@@ -30,6 +30,9 @@
 //! knots too, adding them in the direction that needs them until the surface is
 //! within a [`FitTolerance`] of every point.
 //!
+//! For a p-curve that has been fitted or given, [`pcurve_error_bound`] bounds
+//! how far it is, in space, from the curve that it stands for.
+//!
 //! [`interpolate_control_points`], [`least_squares_control_points`] and
 //! [`least_squares_surface_control_points`] do the same for rows of any number
 //! of coordinates, such as weighted points.
@@ -90,6 +93,7 @@ mod grid;
 mod interpolation;
 mod least_squares;
 mod parameters;
+mod pcurve_bound;
 mod sag;
 mod schoenberg_whitney;
 mod shared_knots;
@@ -114,6 +118,7 @@ pub use least_squares::{
     EndCondition, least_squares_control_points, least_squares_curve, least_squares_curve_2d,
 };
 pub use parameters::Parameterization;
+pub use pcurve_bound::pcurve_error_bound;
 pub use sag::{curve_sag_bound, curve_sag_bound_2d};
 pub use schoenberg_whitney::check_schoenberg_whitney;
 pub use shared_knots::{

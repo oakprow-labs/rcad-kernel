@@ -1578,6 +1578,11 @@ arithmetic means are larger: 129 instead of 40 and 287 instead of 89 at order 4.
 A mixed partial that is 0 can have a bound that is not: `S_uv` of a cylinder is
 0, and on a quarter of one of radius 1 and height 2 its bound is 4.
 
+Weights far apart give `NurbsError::Overflow`, on a surface sooner than on a
+curve: entry `[4][4]` grows as the eighth power of their ratio, and if it does
+not fit in an `f64` the whole table is refused, also where the entries of total
+order 4 or less would fit.
+
 **When it matters.** When a caller chooses a step from a bound, as the p-curve
 fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
 fits have equal weights. The surfaces it fits them on may not, such as a revolved
@@ -1591,9 +1596,12 @@ spline.
    columns of the curve table were measured.
 2. **Split inside a span** as well, until halving a piece no longer improves the
    bound. Tighter, and slower.
+3. **A method on a surface that takes a total order** and works out no entry
+   above it. For the overflow only.
 
 **Cost.** Option 1 is a range of control points, or a part of the net, in
-`crates/nurbs/src/bounds.rs`, and a second method on each type.
+`crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
+more method on `NurbsSurface`.
 
 **Source.** Task S7, slice 1, and PR #PRNUM (task S7, slice 2).
 

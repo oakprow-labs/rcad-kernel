@@ -725,16 +725,24 @@ push, not the distance, so callers use the returned `ParameterMap`. A
 cylinder with a direction within the angular tolerance of its axis is a
 cylinder, with the sideways error returned as `deviation`.
 
-An extruded body (P4-22) meets the same rule. A side that is a spline bent by a
-little more than the linear tolerance is accepted for a push square to the
-profile's plane, and refused for one at a low angle, with
-`ExtrudeError::Side` and `DirectionInProfilePlane`, though the vector is not in
-the plane.
+An extruded body (P4-22) meets the same rule for every curved side, circles and
+arcs included. The side is refused if the curve's control points, seen along the
+push, are less than the linear tolerance from a line. At a low angle to the
+profile's plane that happens to any curve: what counts is its bend times the sine
+of the angle. The error is `ExtrudeError::Side` with `DirectionInProfilePlane`,
+though the vector is not in the plane and the caps can be many tolerances apart.
+A disc of radius 2 mm pushed 1 m sideways needs a height of 0.00125 to 0.0028 mm,
+depending on the direction.
+
+Straight sides have no such limit. A 4 by 3 mm rectangle pushed 1 km along its
+longer side and 1e-5 mm up is accepted as a valid solid, with two walls 4e-11 mm
+apart, since `validate_geometry` does not look for walls that close.
 
 **When it matters.** A thin surface reaches `validate()`, which sees it. Code
-that assumes `v` is the distance for a plane is wrong for oblique pushes. An
-almost straight spline in a profile that is pushed at an angle cannot be
-extruded; a `Line` in its place can.
+that assumes `v` is the distance for a plane is wrong for oblique pushes. A
+profile with a curved side cannot be extruded at a very low angle, and one with
+an almost straight spline not at a moderate one either; a `Line` in the spline's
+place can.
 
 **Options**
 
@@ -744,8 +752,8 @@ extruded; a `Line` in its place can.
 
 **Cost.** Small for option 2, now that P4-9 has the plane.
 
-**Source.** P4-7 design, 2026-12-13. The refused side: P4-22, `a_side_that_cannot_be_made`
-in `crates/kernel/tests/extrude_boundaries.rs`.
+**Source.** P4-7 design, 2026-12-13. The refused sides: P4-22, `a_side_that_cannot_be_made`
+and `a_circle_pushed_at_a_low_angle` in `crates/kernel/tests/extrude_boundaries.rs`.
 
 ### Cone: bounding box, and the normal near the apex
 

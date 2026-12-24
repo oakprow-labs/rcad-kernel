@@ -98,7 +98,7 @@ impl From<LayeredError> for ExtrudeError {
 /// for a circle whose side is a spline. Its edges are then splines too, so that
 /// every p-curve is exact. A vector that is off a circle's axis by less than the
 /// angular tolerance counts as along it, unless that would put the `Cylinder` off
-/// by the linear tolerance or more.
+/// by the linear tolerance or more. The side is then a spline.
 ///
 /// The report's roles are those of [`build_layered`], with one layer. Their
 /// request index is the position in `profile.outer().edges()`, also when the
@@ -116,8 +116,11 @@ impl From<LayeredError> for ExtrudeError {
 ///   tolerance apart, measured square to them (`<`, so a height equal to it is
 ///   accepted, up to rounding);
 /// - [`ExtrudeError::Side`] with what [`extrude_line`], [`extrude_circle`] or
-///   [`extrude_spline`] refuses, such as a length over `nurbs::MAX_KNOT` for a
-///   spline;
+///   [`extrude_spline`] refuses. A side that is a spline cannot be longer than
+///   `nurbs::MAX_KNOT`, about 1.049 km. A curved side, a circle's included, gives
+///   [`ConstructError::DirectionInProfilePlane`] for a push at so low an angle to
+///   the plane that the curve's control points, seen along it, are less than the
+///   linear tolerance from a line;
 /// - [`ExtrudeError::Layered`] if the body has no IDs left;
 /// - [`ExtrudeError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.

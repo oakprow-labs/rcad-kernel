@@ -29,7 +29,7 @@ const CHECK_STEPS: u8 = 16;
 
 /// How many times a p-curve is moved inside its surface's domain before it is fitted to
 /// more samples instead. Beside a break very close to an end, one move can leave it just
-/// outside by rounding. Three were enough for each of some 200,000 straight edges tried.
+/// outside by rounding, and very rarely three do.
 const MOST_MOVES: usize = 3;
 
 /// How close [`fit_pcurve`] must come, and what it may use.
@@ -145,8 +145,8 @@ pub struct PcurveFit {
 ///
 /// The geometric check of a body evaluates the surface at an edge's p-curve, and one
 /// `f64` outside the surface's domain is a fault. A p-curve that is returned is inside at
-/// every point that the check takes, the two ends included. If it cannot be, the error is
-/// [`FitError::Geometry`].
+/// every point that the check takes, the two ends included. If none is found, it is an
+/// error, such as [`FitError::Geometry`].
 ///
 /// Where the path runs along the edge of the domain, rounding puts points of a p-curve
 /// outside. Where it only touches the edge, the error of the fit does. So the p-curve is
@@ -167,7 +167,8 @@ pub struct PcurveFit {
 ///
 /// A p-curve that is still outside at a point of the check is moved again, up to 3 times in
 /// all, and then fitted again to more samples. That may not mend one that is outside
-/// because the map is, and it is an error once the samples run out.
+/// because the map is, and it is an error once the samples run out. One that is outside by
+/// more than rounding at a sample is an error at once.
 ///
 /// Between those points the p-curve is not held. It can be outside there by rounding, very
 /// close to an end that is on the edge, or by a part of the error of the fit, where the

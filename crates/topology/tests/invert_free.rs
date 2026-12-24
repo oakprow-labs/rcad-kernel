@@ -2,7 +2,7 @@
 //! boundaries: halfedge tables written by hand, loaded with `from_record`.
 //! The `Table` helper and the tables are copies of B2's
 //! (`tests/free_halfedges.rs`): moving them to a shared module would edit that
-//! file (docs/decisions/PR-220.md; revisit when B3's `tests/support` lands).
+//! file (docs/adr/0220-invert-test-keeps-own-table-helper.md; revisit when B3's `tests/support` lands).
 //!
 //! The expected links were worked out twice, by the rule `origin' = origin
 //! of twin, next' = prev, prev' = next` and by reversing each cycle list, and

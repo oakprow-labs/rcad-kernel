@@ -266,9 +266,9 @@ tracks are in progress (🚧): phase 4 has all its tasks planned, with its
 surfaces from curves (including lofts and sweeps), planar profiles, path
 frames, extruded bodies without holes and the operator that makes a hole
 through a solid done, revolved bodies started with part turns, and no lofted or
-swept body built yet. Phase 5 has started (🚧) with its groundwork: nearest points, where a line, circle or
-ellipse meets a plane or a cylinder, and a measure of a body for tests; the
-boolean itself is not written.
+swept body built yet. Phase 5 has started (🚧) with its groundwork: nearest
+points, where a line, circle or ellipse meets a plane or a cylinder, and a
+measure of a body for tests; the boolean itself is not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing

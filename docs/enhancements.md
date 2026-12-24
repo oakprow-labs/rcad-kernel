@@ -1592,18 +1592,30 @@ p-curve can still be outside where the edge meets the edge of the domain:
 
 - by a few ulps, very close to an end that is on the edge, since the first and the last
   control point are the map's;
-- by a part of the error of the fit, where the path only touches the edge.
+- by a part of the error of the fit, where the path only touches the edge;
+- by more, if the map is outside there itself.
 
-The bound takes more points. If one of those is outside by more than rounding, the fit
-starts again with more samples. It can run out of them, and the error is then
-`FitError::Geometry`, or `FitError::ToleranceNotMet` if the fit itself stopped. Of 2,000
-random splines on a plane that is just the box of their path, which they touch on all four
-sides, 127 were refused. On a larger plane 65 of the same were. Of 26,800 oblique ellipses
-on a cylinder that ends where they turn, none was refused.
+The bound takes more points. If the p-curve is outside by more than rounding at one of
+those, or still is at one of the check's, the fit starts again with more samples. It can
+run out of them, and the error is then `FitError::Geometry`, or
+`FitError::ToleranceNotMet` if the fit itself stopped. Of 2,000 random splines on a plane
+that is just the box of their path, which they touch on all four sides, 127 were refused.
+On a larger plane 65 of the same were. Of 26,800 oblique ellipses on a cylinder that ends
+where they turn, none was refused.
+
+A break of the curve very close to an end that is on the edge is harder. The check takes
+points between the two, where the p-curve hardly moves with its control points. So the
+control points must move far to make up for one ulp, and the bound goes up by that. For
+straight cubics of about 1 m along an edge at 500 mm to 1500 mm, the bound went up to
+about 3e-8 mm with a break at 0.1 mm from the start, and to 3e-7 mm with one at 0.01 mm.
+With one at 0.001 mm, 22 of 200 were refused for a request of 1e-6 mm, and with one at
+0.0001 mm 137 were. The error is `FitError::PcurveBoundNotMet`, and no p-curve that came
+back was outside.
 
 **When it matters.** A spline on a surface whose domain was worked out from the box of its
-edges in `(u, v)`. Also other code that evaluates a p-curve between the points of the
-check, and takes one ulp outside for an error.
+edges in `(u, v)`. A curve with a sliver of a span at its end, along the edge of a domain.
+Also other code that evaluates a p-curve between the points of the check, and takes one
+ulp outside for an error.
 
 **Options**
 
@@ -1613,8 +1625,8 @@ check, and takes one ulp outside for an error.
 2. **Hold the p-curve inside at its farthest points too**, which are where its derivative
    in `u` or in `v` is 0.
 3. **Keep the result of de Boor's step between the two values it blends.** Nothing would
-   then round past the edge along it, for any spline. It changes the last bits of many
-   points, for every caller.
+   then round past the edge along it, for any spline, with a break close to an end or
+   not. It changes the last bits of many points, for every caller.
 
 **Cost.** Option 1 is none here. Option 2 needs the roots of those derivatives in
 `checked_at`, `crates/fit/src/pcurve_fit.rs`.

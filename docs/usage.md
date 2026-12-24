@@ -1557,8 +1557,13 @@ points of the p-curve outside, where the check of a body refuses them. So `fit_p
 moves the control points away from that edge until the p-curve is inside wherever the
 check looks. The first and the last stay as the function gave them, so it must not be
 outside at the two ends. A straight p-curve of degree 1 along the edge gets a knot in the
-middle for this, so `with_max_interior_knots(0)` rules that out. A function that is
-outside by more than rounding is `FitError::Geometry`.
+middle for this, so `with_max_interior_knots(0)` rules that out.
+
+Where the function itself is outside by more than rounding, nothing is moved. If the
+p-curve is then outside at a point that the check takes, it is fitted again with more
+samples, and the error is `FitError::Geometry` if they run out or if one of them is
+outside. A function that is outside only between those points can still give a p-curve,
+which is then outside there too.
 
 A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
 Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:

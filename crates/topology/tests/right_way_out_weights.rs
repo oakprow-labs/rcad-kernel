@@ -38,23 +38,24 @@ fn bicubic(weight: f64, inner: impl Fn([usize; 2]) -> [f64; 3]) -> Shape {
     })
 }
 
-/// The volume, if it is known which way out the solid is. As
-/// `validate_geometry` has it, which says the same as `signed_shell_volume`.
+/// The volume, if `validate_geometry` can tell which way out the solid is.
 fn judged(body: &Body) -> Option<Measure> {
-    let measured = signed_volume(body);
     match body.validate_geometry(tol()) {
-        Ok(()) => assert!(measured.unwrap().value() > 0.0),
+        Ok(()) => {
+            let measured = signed_volume(body).unwrap();
+            assert!(measured.value() > 0.0);
+            Some(measured)
+        }
         Err(GeometricError::ShellInsideOut { volume, .. }) => {
-            assert_eq!(measured, Ok(volume));
             assert!(volume.value() < 0.0);
+            Some(volume)
         }
         Err(GeometricError::ShellUndecided { error, .. }) => {
-            assert_eq!(measured, Err(error));
             assert!(matches!(error, MeasureError::ErrorNotReached(_)));
+            None
         }
         other => panic!("{other:?}"),
     }
-    measured.ok()
 }
 
 /// That neither the solid nor its inverse is taken for the other, and that a

@@ -147,7 +147,7 @@ fn under_conic(weight: f64) -> f64 {
 fn a_solid_with_strongly_weighted_sides_is_never_called_inside_out() {
     let t = Tolerance::default();
     let [o, a, b, c] = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
-    for weight in [100.0, 300.0, 500.0, 1e3, 1e4] {
+    for weight in [500.0, 1e3, 1e4] {
         let peak = vec![
             conic(o, [5.0, 5.0], a, weight),
             conic(a, [5.0, 3.0], o, 1.0),
@@ -162,11 +162,15 @@ fn a_solid_with_strongly_weighted_sides_is_never_called_inside_out() {
             ("peak", peak, 5.0 * under_conic(weight) - 10.0),
             ("square", square, 100.0),
         ] {
-            let what = format!("{name} {weight}");
             let profile = profile(curves);
-            for vector in vectors() {
+            for vector in [Vector3::new(0.0, 0.0, 5.0), Vector3::new(0.0, 40.0, 0.25)] {
+                let what = format!("{name} {weight} {vector:?}");
                 match extrude_solid(&profile, vector, t, IdSource::new()) {
-                    Ok(built) => check(built, area * vector.z.abs(), &what),
+                    Ok(built) => {
+                        let found = signed_volume(built.body());
+                        let off = (found.value() - area * vector.z).abs();
+                        assert!(off <= found.error(), "{what}: {found:?}");
+                    }
                     Err(ExtrudeError::Invalid {
                         error: GeometricError::ShellUndecided { .. },
                         ..

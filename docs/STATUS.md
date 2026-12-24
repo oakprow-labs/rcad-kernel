@@ -221,7 +221,7 @@ stands is in [usage.md](usage.md).
   `validate()` against free edges, records and JSON, the callers that make or
   change a body, and 11 mutants of the B4 code, all killed. No fault. Confirmed
   and already recorded: a record round trip can move the last bit of a direction
-  (records hold constructor inputs; docs/decisions/PR-33.md). Confirmed and fixed
+  (records hold constructor inputs; docs/adr/0033-geometry-saved-as-enum-records.md). Confirmed and fixed
   in #227: usage.md named too few of the `kind` values that load. The full suite
   passed in release and debug.
 - Freeze stress test on 2cd10a7 (G7 part 4, B3 parts 2 and 3, S1; the freeze

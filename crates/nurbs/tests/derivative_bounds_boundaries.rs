@@ -48,6 +48,14 @@ fn bezier(degree: usize, weights: &[f64]) -> NurbsCurve {
     NurbsCurve::new(bezier_knots(degree), points(polygon), weights.to_vec()).unwrap()
 }
 
+/// The bounds of the line from `(from, 0, 0)` to `(to, 0, 0)`.
+fn line_along_x(from: f64, to: f64) -> Result<[f64; 5], NurbsError> {
+    let ends = points(&[[from, 0.0, 0.0], [to, 0.0, 0.0]]);
+    NurbsCurve::new(bezier_knots(1), ends, vec![1.0; 2])
+        .unwrap()
+        .derivative_bounds()
+}
+
 fn assert_finite_or_overflow(bounds: Result<[f64; 5], NurbsError>, what: &str) {
     match bounds {
         Ok(bounds) => assert!(
@@ -301,6 +309,21 @@ fn a_curve_at_one_point_has_zero_derivatives() {
     }
 }
 
+/// Threshold: the size of the curve against 0, where the derivatives vanish.
+/// Just over it, from the smallest `f64` there is, they do not, and neither do
+/// they for a line of one ulp away from the origin.
+#[test]
+fn a_curve_of_any_size_above_zero_has_a_derivative() {
+    for x in [SUB, f64::MIN_POSITIVE, 1e-300, 1e-12, 1e-9] {
+        assert_eq!(line_along_x(0.0, x), Ok([x, x, 0.0, 0.0, 0.0]), "{x:e}");
+    }
+    let next = 1.0_f64.next_up();
+    assert_eq!(
+        line_along_x(1.0, next),
+        Ok([next, f64::EPSILON, 0.0, 0.0, 0.0])
+    );
+}
+
 // ---- knots ----
 
 /// Two knots one ulp apart: the derivative over that span is huge but has a
@@ -349,20 +372,33 @@ fn a_subnormal_span_overflows_only_if_the_curve_moves_over_it() {
 /// `2x` long, an `f64` for `x <= MAX / 2`. Just over that no `f64` is a bound.
 #[test]
 fn the_bound_of_a_line_at_the_largest_f64() {
-    let line = |x: f64| {
-        NurbsCurve::new(
-            bezier_knots(1),
-            points(&[[-x, 0.0, 0.0], [x, 0.0, 0.0]]),
-            vec![1.0; 2],
-        )
-        .unwrap()
-        .derivative_bounds()
-    };
     let half = f64::MAX / 2.0;
     for x in [half.next_down(), half] {
-        assert_eq!(line(x), Ok([x, 2.0 * x, 0.0, 0.0, 0.0]));
+        assert_eq!(line_along_x(-x, x), Ok([x, 2.0 * x, 0.0, 0.0, 0.0]));
     }
-    assert_eq!(line(half.next_up()), Err(NurbsError::Overflow));
+    let x = half.next_up();
+    assert_eq!(line_along_x(-x, x), Err(NurbsError::Overflow));
+}
+
+/// Threshold: two ends whose sum is `f64::MAX`. Over that the sum is no `f64`,
+/// but the middle between the ends and all the bounds still are.
+#[test]
+fn a_line_on_one_side_near_the_largest_f64_has_bounds() {
+    let half = f64::MAX / 2.0;
+    for sign in [1.0, -1.0] {
+        for x in [half.next_down(), half, half.next_up(), f64::MAX] {
+            assert_eq!(
+                line_along_x(sign * x, sign * x),
+                Ok([x, 0.0, 0.0, 0.0, 0.0])
+            );
+        }
+        let from = f64::MAX / 1.2;
+        let length = f64::MAX - from;
+        let bounds = line_along_x(sign * from, sign * f64::MAX).unwrap();
+        assert_eq!(bounds[0], f64::MAX);
+        assert!((bounds[1] - length).abs() <= SLACK * length, "{bounds:?}");
+        assert_eq!(bounds[2..], [0.0; 3]);
+    }
 }
 
 /// Entry 0 is a bound too. A point at `(x, x, 0)` is `sqrt(2) x` from the

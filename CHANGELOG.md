@@ -2,12 +2,12 @@
 
 What landed on `gpullela/dev`, newest first: one line per merged PR, written
 once per release from the merged PRs. The reasons behind a change, what was
-rejected and what would reverse it, are in `docs/decisions/PR-<number>.md`
-under the same PR number (earlier entries too). Breaking changes are marked
+rejected and what would reverse it, are in the file in `docs/adr/` that starts
+with the same PR number (earlier entries too). Breaking changes are marked
 **Breaking**.
 
 PRs into `gpullela/dev` do not touch this file: the release's docs PR writes it.
-Earlier history is in `docs/decisions/` and the git log.
+Earlier history is in `docs/adr/` and the git log.
 
 ## Unreleased
 
@@ -112,7 +112,7 @@ Version 0.7.0.
 - #262 — README links point at `oakprow-labs`.
 - #261 — P4-17 part 2: `sweep` refuses a swept surface that would fold, with new `ConstructError::SweepFolds { parameter, extent_ratio }`; P4-17 ticked. Two test fixtures in `sweep_boundaries.rs` scaled down.
 - #260 — tests only: hand-typed attribute order of the four STEP spline entities (`export_spline_entities.rs`).
-- #259 — S4 (**experimental**: not yet verified against the published ISO 10303-242; use at your own risk): `export_body` writes splines (`B_SPLINE_CURVE_WITH_KNOTS`, `B_SPLINE_SURFACE_WITH_KNOTS`, rational combined instances); no public name changes. Three tests that expected the refusal now expect the body to be written. The entity order is confirmed against STEPcode's copy of the AP242 schema (docs/decisions/PR-259.md).
+- #259 — S4 (**experimental**: not yet verified against the published ISO 10303-242; use at your own risk): `export_body` writes splines (`B_SPLINE_CURVE_WITH_KNOTS`, `B_SPLINE_SURFACE_WITH_KNOTS`, rational combined instances); no public name changes. Three tests that expected the refusal now expect the body to be written. The entity order is confirmed against STEPcode's copy of the AP242 schema (docs/adr/0259-step-export-rational-only-if-weights-differ.md).
 - #258 — P5-4: `nearest_point` on `Line`, `Plane`, `Circle`, `Ellipse` and `Cylinder`, with `CurveNearest` and `SurfaceNearest` (`#[non_exhaustive]`). **Breaking** for an exhaustive `match`: `GeometryError::AmbiguousNearest { point }` (the enum is not `#[non_exhaustive]`).
 - #257 — V2: STEP several pieces, both ways: several solids or surface models in one representation import as one body, and export writes one item per shell. `ExportError::MultipleShells` is no longer returned (kept); `ImportError::MultipleShells` reads "lists a shell more than once". `a_body_with_two_shells_is_refused` now expects `SolidWithoutVolume`.
 - #256 — decisions: the 173 earlier entries moved from `docs/decisions.md` into `docs/decisions/` (one file each); `CLAUDE.md` and `CONTRIBUTING.md` updated (owner rule files); comments that cited `decisions.md` cite the entry's file.

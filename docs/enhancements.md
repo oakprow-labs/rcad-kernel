@@ -398,15 +398,16 @@ import repair sews a seam of many edges.
 ### No test body has a hole right through it
 
 **Limit.** `test-bodies` builds a block with a blind hole, not a through hole.
-Every Euler operator but one keeps a shell's genus, and a through hole has
-genus 1.
+Tests of `kernel` get a solid of any genus from `extrude_solid` (P4-23). Tests of
+the crates below it cannot use that, since `kernel` is above them.
 
-**When it matters.** When a test needs a solid of genus 1 built by operators.
+**When it matters.** When a test of `topology` or `intersect` needs a solid of
+genus 1, or a test of `kernel` needs one that `extrude_solid` did not make.
 
-**Option.** The genus operator now exists (`kill_face_make_handle`, P4-20), so
-the body can be built. P4-23 takes it up.
+**Option.** The genus operator exists (`kill_face_make_handle`, P4-20), so
+`test-bodies` can build one as it builds the blind hole, with one more step.
 
-**Source.** Task S2.
+**Source.** Task S2, and P4-23.
 
 ### A free side of a split edge still takes a p-curve
 
@@ -911,6 +912,32 @@ No task in docs/plan.md asks for one.
 **Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
 
 **Source.** PR #385, task P4-24 part 1.
+
+### No revolved profile with holes
+
+**Limit.** `revolve_solid` refuses a profile with holes (`RevolveError::Holes`).
+`extrude_solid` makes a tunnel of each. PR #385 left the holes of a revolution to
+P4-23, whose text in docs/plan.md is about extrusions only, and no other task has
+them.
+
+**When it matters.** For a part turn with a channel through it, such as a bend of a
+rectangular pipe. While the sides can only be planes and cylinders, that is a hole
+of lines along the axis and square to it.
+
+**Options**
+
+1. **Part turns, through the layered builder.** Recommended, with P4-26 or once a
+   caller asks. `Motion::with_hole` in `crates/kernel/src/moved_profile.rs`
+   already adds a hole to any stack of one layer. What is left is in
+   `crates/kernel/src/revolve.rs`: the corners of each hole need their own radii,
+   and one near the axis has to be refused.
+2. **Full turns as well.** Each hole is then a cavity in the shape of a ring, which
+   is a second shell of genus 1. That waits for the same things as "A full turn
+   that encloses a cavity" below.
+
+**Cost.** Option 1 breaks no caller: a part turn that was refused is built.
+
+**Source.** P4-23.
 
 ### A full turn that encloses a cavity
 
@@ -2306,7 +2333,10 @@ P4-4).
 in one plane. It does not check that a loop avoids crossing itself, that the
 holes avoid the outer loop and each other, or that each hole lies inside the
 outer loop. Such a profile is accepted, and its signed area, orientation and
-every later step that relies on a simple region are then wrong.
+every later step that relies on a simple region are then wrong. `extrude_solid`
+and `extrude_sheet` build a body from it that crosses itself, and
+`validate_geometry` does not look for that. Only a hole that leaves the box round
+the outer loop is refused, as `ExtrudeError::Invalid`, and only for a solid.
 
 **When it matters.** As soon as a profile comes from imported or sketched
 curves, rather than from a caller who built them to be simple.
@@ -2321,7 +2351,8 @@ curves, rather than from a caller who built them to be simple.
 2. **Leave it to the caller.** Cheapest; a bad profile is found only when a
    boolean fails.
 
-**Source.** PR #183, task P4-9 part 1 (the plan says it is not checked).
+**Source.** PR #183, task P4-9 part 1 (the plan says it is not checked), and
+P4-23 for the bodies.
 
 ### Planarity is tested at control points
 
@@ -2739,6 +2770,23 @@ Option 2 is a task of its own.
 `crates/kernel/tests/layered_stack.rs`). A sheet passes too, and has no volume
 to look at (`a_sheet_that_folds_back_passes_the_checks` in
 `crates/kernel/tests/layered_sheet.rs`).
+
+### Only the crate itself can give a layered body holes
+
+**Limit.** `LayeredGeometry::with_hole` is private to `kernel`. A caller of
+`build_layered` outside it cannot make a body with a tunnel, though `extrude_solid`
+does. A list of the wrong length in a hole is a `LayeredError::WrongCount` that
+does not say which hole.
+
+**When it matters.** When a caller builds its own rings and wants holes in them. No
+task asks for it: P4-30, which sweeps profiles with holes, is inside the crate.
+
+**Option.** Make `with_hole` public, with a public type for the rings and sides of a
+hole or a list of layers as it takes now, and give `WrongCount` and
+`TooFewSegments` a field for the hole. Both variants are `#[non_exhaustive]`, so
+all of that adds to the API and breaks nobody.
+
+**Source.** P4-23.
 
 ### A layered sheet is always a closed band
 

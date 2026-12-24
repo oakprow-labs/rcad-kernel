@@ -353,9 +353,10 @@ impl Height {
     /// height then moves away like an odd power. If it is an even one, the
     /// curve would turn back at the end.
     ///
-    /// A first piece much shorter than the tolerance may be flat to rounding,
-    /// or nearly so, whatever the curve does. The next piece, extended back to
-    /// the end, is asked then.
+    /// A short first piece may be flat to rounding, or nearly so, whatever the
+    /// curve does. The next piece, extended back to the end, is asked then. Once
+    /// the pieces so far reach the tolerance or more from the end, it has to pass
+    /// through the end: if not, the curve runs level and then turns off.
     fn heads_for(&self, side: f64, at: End, pieces: &[Piece]) -> Result<bool, IntersectError> {
         let count = pieces.len();
         let domain = self.local.domain();
@@ -365,9 +366,10 @@ impl Height {
         };
         let end_point = self.local.point_at(end).map_err(overflow)?;
         let rounding = 2.0 * self.rounding(0) + self.point_rounding();
+        let mut through = None;
         for i in 0..count {
             let piece = &pieces[if at == End::Start { i } else { count - 1 - i }];
-            if let Some(answer) = piece.heads_for(side, at, end, rounding) {
+            if let Some(answer) = piece.heads_for(side, at, end, rounding, through) {
                 return Ok(answer);
             }
             let [start, end] = piece.ends.map(|n| n.parameter);
@@ -375,7 +377,7 @@ impl Height {
             let part = part.map_err(overflow)?;
             let mut points = part.control_points().iter();
             if !points.all(|p| p.coincides_with(end_point, self.tolerance)) {
-                return Ok(false);
+                through = Some(self.of(end_point));
             }
         }
         Ok(false)
@@ -543,7 +545,8 @@ impl Piece {
 
     /// Whether the piece, extended to the parameter `end` that is before it,
     /// or after it for `End::Finish`, moves away from there to `side`; `None`
-    /// if it is too flat to tell.
+    /// if it is too flat to tell. It does not if it is not at the height
+    /// `through` there, if one is given.
     ///
     /// `rounding` is that of a move in height, which the extension magnifies.
     /// Along `t^k` the first control point to move is lower than the last by the
@@ -557,7 +560,14 @@ impl Piece {
     /// times the move of the next. Along `t^k` that move is at most `degree` times
     /// the one before, so `s * degree^2` of a move may be lost, and only the rest
     /// counts against the rounding.
-    fn heads_for(&self, side: f64, at: End, end: f64, rounding: f64) -> Option<bool> {
+    fn heads_for(
+        &self,
+        side: f64,
+        at: End,
+        end: f64,
+        rounding: f64,
+        through: Option<f64>,
+    ) -> Option<bool> {
         let (mut heights, mut weights) = (self.heights.clone(), self.weights.clone());
         let [mut near, mut far] = self.ends.map(|n| n.parameter);
         if at == End::Finish {
@@ -577,6 +587,10 @@ impl Piece {
         let rest = 1.0 - slip * f64::from(degree);
         if moves.iter().all(|(by, w)| by.abs() * rest <= least * w) {
             return None;
+        }
+        let off = (rounding + slip * moves[0].0.abs()) / weights[0];
+        if through.is_some_and(|height| (start - height).abs() > off) {
+            return Some(false);
         }
         let next = moves.iter().skip(1).map(|(by, _)| by.abs()).chain([0.0]);
         let first = moves
@@ -669,8 +683,9 @@ mod tests {
 
     #[test]
     fn a_piece_flat_to_rounding_does_not_say_where_it_heads() {
-        let heads =
-            |end: f64, rounding| piece([0.0, 0.25, 0.5]).heads_for(1.0, End::Start, end, rounding);
+        let heads = |end: f64, rounding| {
+            piece([0.0, 0.25, 0.5]).heads_for(1.0, End::Start, end, rounding, None)
+        };
         assert_eq!(heads(0.0, 0.125f64.next_down()), Some(true));
         assert_eq!(heads(0.0, 0.125), None);
         assert_eq!(heads(-0.5, 0.01), Some(true));
@@ -683,7 +698,7 @@ mod tests {
         let weighted = |weights: [f64; 3]| {
             let mut piece = piece([0.0, 0.25, 0.5]);
             piece.weights = weights.to_vec();
-            piece.heads_for(1.0, End::Start, -0.5, 1e-9)
+            piece.heads_for(1.0, End::Start, -0.5, 1e-9, None)
         };
         assert!(weighted([1.0, 1.0, 3.0]).is_some());
         assert_eq!(weighted([1.0, 3.0, 5.0]), None);

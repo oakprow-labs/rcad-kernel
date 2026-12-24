@@ -1620,7 +1620,7 @@ first. It stays banded.
 
 ### A fitted surface has free boundaries
 
-**Limit.** `least_squares_surface` fixes no corner, edge or tangent. The surface is near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
+**Limit.** `least_squares_surface` fixes no corner, edge or tangent, except a side of the grid that is one point, which it keeps. The surface is otherwise near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
 
 **When it matters.** When a fitted surface has to meet another face, or pass through its corners.
 
@@ -1669,18 +1669,31 @@ first. It stays banded.
 
 **Source.** PR #140, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
-### A fitted surface does not keep a pole
+### A fitted surface is not smooth at its pole
 
-**Limit.** Where one side of a grid is one point, the fit leaves the control points of that side a little apart. On three quarters of a cap they differ by 1.8e-3, the surface misses the data by 0.036, and it runs just past the pole, so the normal there is defined and points into the sphere.
+**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.50 degrees with no knots at all. With three or more knots in longitude that is 1.36 with no knot in latitude, 0.40 with one and 0.035 with three, so it is the knots in latitude that matter. That is for points on the sphere. With noise of up to 1e-3 in each coordinate of every point but the pole, and seven knots in longitude, knots in latitude no longer help. Over 6000 samples the median is 1.7 degrees with none, 1.7 with one and 4.0 with three, and one sample in twenty is over 2.4, 3.5 and 8.4. Beside the tip of a cone the normal turns with the cone, which is right.
 
-**When it matters.** For any grid with a pole or a tip, once a face is built on the surface.
+**When it matters.** Where the normal beside a pole is used as it is: shading, an offset, or a fillet that runs over the pole.
 
 **Options**
 
-1. **Leave it** until phase 4 decides how a collapsed side is represented. Recommended.
-2. **Hold the side at the point** when all its points are equal, which is a fixed boundary.
+1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it. Over 60,000 samples made in the same way, `approximate_surface` gives a median of 0.8 degrees at 5e-3 and 1.8 at 2e-3. At 2e-3 one sample in twenty is over 4.4 and about one in a thousand over 30, and in rare cases the normal beside the pole points into the sphere. Recommended.
+2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
 
-**Source.** PR #140, case S2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #390.
+
+### A pole spread by more than rounding is not held
+
+**Limit.** A side of a grid is held as one point only if its points differ from the first by at most 16 EPSILON times the largest coordinate of the grid. A pole that was measured, read from a file with few digits, or worked out from numbers ten or more times as large as the grid's own coordinates, as when it was moved far out and back, can be spread by more. The fit is then free there, as it is at any side, and the normal at the pole can point inwards.
+
+**When it matters.** For grids that do not come straight from a formula.
+
+**Options**
+
+1. **The caller sets the points of the side to one point** before the fit. It knows the side is a pole and how good its data is. Recommended.
+2. **A helper that does so for every side within the model's linear tolerance,** which would have to live in a crate that knows that tolerance.
+
+**Source.** PR #390.
 
 ### The bound on a p-curve's error knows planes, cylinders and splines only
 

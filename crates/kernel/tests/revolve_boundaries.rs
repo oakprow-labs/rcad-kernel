@@ -1,7 +1,8 @@
 //! What a revolution refuses, and each limit at, just under and just over.
 
-use crate::extrude::{at, disc, parabola, polygon, profile};
+use crate::extrude::{at, counts, disc, parabola, polygon, profile};
 use crate::revolve::{upright, washer};
+use crate::revolve_on_axis::rod;
 use construct::{ConstructError, Profile, ProfileCurve, revolve_line};
 use geometry::{Cylinder, GeometryError, Line, ParameterRange, Point3, RigidTransform, Vector3};
 use kernel::{LayeredBody, RevolveError, revolve_solid};
@@ -29,15 +30,6 @@ fn refused(profile: &Profile, angle: f64) -> RevolveError {
 /// the axis, and corners 0 and 3 are its ends.
 fn rectangle(near: f64, far: f64) -> Profile {
     upright().profile(&[[near, 0.0], [far, 0.0], [far, 2.0], [near, 2.0]])
-}
-
-fn assert_on_axis(error: &RevolveError, side: usize) {
-    let on_axis = matches!(
-        error,
-        RevolveError::Side { segment, error: ConstructError::ProfileOnAxis, .. }
-            if *segment == side
-    );
-    assert!(on_axis, "{error:?}");
 }
 
 fn assert_unsupported(error: &RevolveError, side: usize) {
@@ -137,17 +129,45 @@ fn an_axis_that_is_none_is_refused() {
     }
 }
 
-/// An edge `<` the linear tolerance from the axis is on it, which is not built
-/// yet. At the tolerance it sweeps a thin wall.
+/// A corner on the axis does not move, so it does not hold the caps together:
+/// here corner 1, 3 mm out, is the first that decides.
+#[test]
+fn caps_that_share_an_edge_are_apart_elsewhere() {
+    let profile = upright().profile(&rod().corners);
+    let limit = Tolerance::default().linear() / 3.0;
+    for turn in [|gap: f64| gap, |gap: f64| TAU - gap] {
+        let error = refused(&profile, turn(limit * (1.0 - 1e-6)));
+        assert!(
+            matches!(error, RevolveError::CapsTooClose { corner: 1, .. }),
+            "{error:?}"
+        );
+        assert!(revolve(&profile, turn(limit * (1.0 + 1e-6)), Tolerance::default()).is_ok());
+    }
+}
+
+/// A part turn whose caps share edge 3 of a rectangle: what is left is the outer
+/// wall. The shared edge is on the axis itself, wherever the profile had it.
+fn assert_shares_an_edge(built: &LayeredBody) {
+    assert_eq!(counts(built.body()), [6, 9, 5, 5, 1]);
+    assert_eq!(radii(built), [3.0]);
+    let vertices = built.body().vertices().iter().map(|(_, v)| v.position());
+    let on_axis = vertices.filter(|p| p.x == 0.0 && p.z == 0.0);
+    assert_eq!(on_axis.count(), 2);
+}
+
+/// An edge `<` the linear tolerance from the axis is on it, and the caps share
+/// it. At the tolerance it sweeps a thin wall.
 #[test]
 fn an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
     let limit = Tolerance::default().linear();
     for angle in [FRAC_PI_2, PI, 1.5 * PI] {
         for near in [0.0, limit / 2.0, limit.next_down()] {
-            assert_on_axis(&refused(&rectangle(near, 3.0), angle), 3);
+            let built = revolve(&rectangle(near, 3.0), angle, Tolerance::default());
+            assert_shares_an_edge(&built.unwrap());
         }
         for near in [limit, limit.next_up()] {
             let built = revolve(&rectangle(near, 3.0), angle, Tolerance::default()).unwrap();
+            assert_eq!(counts(built.body()), [8, 12, 6, 6, 1]);
             assert_eq!(radii(&built), [near, 3.0]);
         }
     }
@@ -171,17 +191,20 @@ fn assert_one_end_on_axis(error: &RevolveError, side: usize, radius: f64) {
     assert_eq!((*segment, error), (side, &extent.into()));
 }
 
+/// Side 3 runs from one distance from the axis to another. The angular tolerance
+/// is loose enough for it to be along the axis.
+fn leaning(end: f64, start: f64) -> Result<LayeredBody, RevolveError> {
+    let loose = Tolerance::new(Tolerance::default().linear(), 1e-3).unwrap();
+    let corners = [[end, 0.0], [3.0, 0.0], [3.0, 2.0], [start, 2.0]];
+    revolve(&upright().profile(&corners), 2.0, loose)
+}
+
 /// Side 3 is near the axis and leans, so each of its ends is at, under or over
 /// the linear tolerance from the axis on its own. Whichever end is on the axis,
-/// the error names that side.
+/// the error names that side. With both ends there, the caps share it.
 #[test]
 fn an_edge_with_one_end_as_far_from_the_axis_as_the_linear_tolerance() {
     let limit = Tolerance::default().linear();
-    let loose = Tolerance::new(limit, 1e-3).unwrap();
-    let leaning = |end: f64, start: f64| {
-        let corners = [[end, 0.0], [3.0, 0.0], [3.0, 2.0], [start, 2.0]];
-        revolve(&upright().profile(&corners), 2.0, loose)
-    };
     for off in [limit, limit.next_up(), 1.5 * limit] {
         for on in [limit.next_down(), 0.6 * limit] {
             assert_one_end_on_axis(&leaning(on, off).unwrap_err(), 3, on);
@@ -192,7 +215,52 @@ fn an_edge_with_one_end_as_far_from_the_axis_as_the_linear_tolerance() {
             assert!(leaning(off, other).is_ok(), "{off} {other}");
         }
     }
-    assert_on_axis(&leaning(limit.next_down(), 0.6 * limit).unwrap_err(), 3);
+    assert_shares_an_edge(&leaning(limit.next_down(), 0.6 * limit).unwrap());
+}
+
+/// The same with an edge on the axis next to the one that leans away from it.
+#[test]
+fn an_edge_that_leaves_the_axis_beside_one_that_is_on_it() {
+    let limit = Tolerance::default().linear();
+    let loose = Tolerance::new(limit, 1e-3).unwrap();
+    let by = |corners: [[f64; 2]; 5]| revolve(&upright().profile(&corners), 2.0, loose);
+    let [foot, rim, top] = [[3.0, 0.0], [3.0, 2.0], [0.0, 2.0]];
+    for off in [limit, 1.5 * limit] {
+        let away = by([[off, 0.0], foot, rim, top, [0.6 * limit, 1.0]]);
+        assert_one_end_on_axis(&away.unwrap_err(), 4, 0.6 * limit);
+        let back = by([[0.0, 0.0], foot, rim, [off, 2.0], [0.6 * limit, 1.0]]);
+        assert_one_end_on_axis(&back.unwrap_err(), 3, 0.6 * limit);
+    }
+    let on = by([[limit.next_down(), 0.0], foot, rim, top, [0.6 * limit, 1.0]]);
+    assert_eq!(counts(on.unwrap().body()), [7, 10, 5, 5, 1]);
+}
+
+/// An edge from one side of the tolerance to the axis can be long enough for a
+/// profile and still have its ends closer along the axis than the linear
+/// tolerance (`<`), which is what is left of it.
+#[test]
+fn an_edge_on_the_axis_as_long_as_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    let edge_4_of = |length: f64| {
+        let corners = [
+            [0.9 * limit, 0.0],
+            [3.0, 0.0],
+            [3.0, 2.0],
+            [0.0, 2.0],
+            [0.0, length],
+        ];
+        revolve(&upright().profile(&corners), 2.0, Tolerance::default())
+    };
+    let under = limit.next_down();
+    let too_short = GeometryError::ExtentBelowTolerance { extent: under };
+    let error = edge_4_of(under).unwrap_err();
+    let RevolveError::Side { segment, error, .. } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!((segment, error), (4, too_short.into()));
+    for length in [limit, limit.next_up()] {
+        assert_eq!(counts(edge_4_of(length).unwrap().body()), [7, 10, 5, 5, 1]);
+    }
 }
 
 /// Sides 4 and 0 are both across the axis within a loose angular tolerance and
@@ -239,19 +307,38 @@ fn an_edge_at_the_linear_tolerance_from_a_tilted_axis() {
         match revolve_solid(&profile, axis.origin, axis.direction, 2.0, tolerance, ids) {
             Ok(_) => built += 1,
             Err(RevolveError::Side { segment, error, .. }) if Some(segment) == near => {
-                match error {
-                    ConstructError::ProfileOnAxis => {}
-                    ConstructError::Geometry(GeometryError::ExtentBelowTolerance { extent }) => {
-                        assert!((extent / limit - 1.0).abs() < 1e-6, "{extent}");
-                        one_end += 1;
-                    }
-                    other => panic!("{other:?}"),
-                }
+                let ConstructError::Geometry(GeometryError::ExtentBelowTolerance { extent }) =
+                    error
+                else {
+                    panic!("{error:?}")
+                };
+                assert!((extent / limit - 1.0).abs() < 1e-6, "{extent}");
+                one_end += 1;
             }
             Err(other) => panic!("{other:?}"),
         }
     }
     assert!(built > 0 && one_end > 0, "{built} {one_end}");
+}
+
+/// The caps share an edge that is less than the tolerance from a tilted axis,
+/// however little less, though its two places are up to twice that apart.
+#[test]
+fn an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis() {
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let limit = Tolerance::default().linear();
+    let mut places = Placements::new(24, 10.0, fine).unwrap();
+    for _ in 0..100 {
+        let axis = upright().moved(&RigidTransform::new(places.general()));
+        for share in [0.5, 0.99, 1.0 - 1e-6, -0.99] {
+            let near = share * limit;
+            let profile = axis.profile(&[[near, 0.0], [3.0, 0.0], [3.0, 2.0], [near, 2.0]]);
+            for angle in [0.5, PI, 6.0] {
+                let built = axis.solid(&profile, angle);
+                assert_eq!(counts(built.body()), [6, 9, 5, 5, 1], "{share} {angle}");
+            }
+        }
+    }
 }
 
 /// The radii of the cylinders, smallest first.
@@ -294,7 +381,8 @@ fn a_profile_across_the_axis_is_refused() {
     for near in [-1.0, (-limit).next_down(), -limit] {
         assert_eq!(refused(&rectangle(near, 3.0), 1.0), crosses);
     }
-    assert_on_axis(&refused(&rectangle(-limit * (1.0 - 1e-9), 3.0), 1.0), 3);
+    let within = rectangle(-limit * (1.0 - 1e-9), 3.0);
+    assert_shares_an_edge(&revolve(&within, 1.0, Tolerance::default()).unwrap());
 
     // No single edge of this one crosses: two of them stop at the axis.
     let corners = [
@@ -443,8 +531,8 @@ fn errors_say_what_is_wrong() {
     assert_eq!(said(TAU), "a full turn is not supported yet");
     let close = said(1e-6);
     assert!(close.contains("corner 0"), "{close}");
-    let on_axis = refused(&rectangle(0.0, 3.0), 1.0).to_string();
-    assert!(on_axis.starts_with("side 3: "), "{on_axis}");
+    let one_end = leaning(6e-6, 1.5e-5).unwrap_err().to_string();
+    assert!(one_end.starts_with("side 3: "), "{one_end}");
     let slanted = upright().profile(&[[1.0, 0.0], [3.0, 0.0], [2.0, 2.0], [1.0, 2.0]]);
     let slanted = refused(&slanted, 1.0).to_string();
     assert!(slanted.starts_with("side 1 "), "{slanted}");

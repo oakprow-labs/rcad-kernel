@@ -943,7 +943,8 @@ bottle.
 tolerance from it. A line along the axis with one end just inside that and the
 other at it or just outside is refused by `revolve_solid`, as
 `RevolveError::Side` on a part turn, or `RevolveError::CapsTooClose` on a small
-one, and `RevolveError::TouchesAxis` on a full one.
+one. A full turn gives `RevolveError::TouchesAxis`, or `RevolveError::Side` if an
+edge on the axis meets the end that is on it.
 
 An edge drawn within rounding of the linear tolerance from the axis can be built
 or refused, as rounding decides, about any axis. A refusal is one of the errors

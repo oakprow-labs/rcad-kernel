@@ -111,17 +111,23 @@ fn a_corner_of_a_spline_as_far_from_the_axis_as_the_linear_tolerance() {
 
 /// From 3 mm out to a stretch that lies `near` from the axis, and back.
 fn flat_sided(near: f64) -> Profile {
-    let poles = [
-        [3.0, 0.0],
-        [3.0, 2.0],
-        [near, 2.0],
-        [near, 0.0],
-        [near, -2.0],
-        [3.0, -2.0],
-        [3.0, 0.0],
+    flat_sided_off(near, 0.0)
+}
+
+/// As [`flat_sided`], with the control points of the near stretch `off` the plane of
+/// the others.
+fn flat_sided_off(near: f64, off: f64) -> Profile {
+    let near = |y: f64| Point3::new(near, y, off);
+    let poles = vec![
+        at(3.0, 0.0),
+        at(3.0, 2.0),
+        near(2.0),
+        near(0.0),
+        near(-2.0),
+        at(3.0, -2.0),
+        at(3.0, 0.0),
     ];
     let knots = vec![0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0, 5.0];
-    let poles = poles.map(|[x, y]| at(x, y)).to_vec();
     profile(vec![spline(2, knots, poles)])
 }
 
@@ -149,6 +155,9 @@ fn a_spline_as_far_from_the_axis_as_the_linear_tolerance() {
     for near in [0.0, limit / 2.0, limit.next_down(), -0.9 * limit] {
         assert_short(&refused(&flat_sided(near), TAU), 0, near.abs());
     }
+    // More than the tolerance from the axis, but less in the profile's plane.
+    let near = 0.9 * limit;
+    assert_short(&refused(&flat_sided_off(near, near), TAU), 0, near);
     for near in [limit, limit.next_up(), 1.0] {
         let profile = flat_sided(near);
         let built = revolve(&profile, TAU, Tolerance::default()).unwrap();

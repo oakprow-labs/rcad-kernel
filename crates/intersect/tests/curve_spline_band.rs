@@ -290,6 +290,47 @@ fn a_corner_behind_a_short_first_span_heads_where_the_curve_does() {
     }
 }
 
+/// The height is `t^power` from 0 to 1, and stays that however the knots cut it:
+/// also if the first piece is longer than the tolerance and flat to rounding.
+#[test]
+fn knots_near_an_end_do_not_change_its_contact() {
+    let wide = level_plane(0.0, 2e3);
+    for power in 1..=4 {
+        let contact = [Tangent, Transversal][power % 2];
+        for degree in power..=7 {
+            let mut heights = vec![0.0; power];
+            let binomial = |n: usize| (0..power).fold(1.0, |b, i| b * (n - i) as f64);
+            heights.extend((power..=degree).map(|i| binomial(i) / binomial(degree)));
+            let whole = shifted(&graph(&[], &heights), [1e3, 0.0, 0.0]);
+            for k in 1..=12 {
+                let knot = 10f64.powi(-k);
+                let cut = whole.insert_knot(knot, 1).unwrap();
+                let cut = cut.insert_knot(4.0 * knot, degree).unwrap();
+                for (curve, at) in all_ways(&cut, &[(0.0, contact)]) {
+                    let result = solve(&curve, &wide, binary_tol());
+                    expect_points(&curve, &wide, &result, binary_tol(), &at);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_curve_that_runs_level_for_exactly_the_tolerance_and_turns_off_touches() {
+    for (level, contact) in [
+        (below(T), Transversal),
+        (T, Tangent),
+        (T.next_up(), Tangent),
+    ] {
+        let corner = graph(&[level], &[0.0, 0.0, 1.0]);
+        for curve in both_sides(&corner) {
+            let result = solve(&curve, &floor(), binary_tol());
+            let at = [(0.0, contact)];
+            expect_points(&curve, &floor(), &result, binary_tol(), &at);
+        }
+    }
+}
+
 #[test]
 fn an_end_replaces_the_roots_of_its_stretch_and_no_other() {
     let knots = [0.25, 0.5, 0.75];

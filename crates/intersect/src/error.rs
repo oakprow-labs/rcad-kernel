@@ -12,10 +12,17 @@ use std::fmt;
 pub enum IntersectError {
     /// The curve is not of a kind this pairing is solved for, or, for the
     /// curve and surface pairs not yet solved, the curve is not solved with
-    /// this surface.
+    /// this surface. For now it is also a spline that only touches a plane,
+    /// has an end less than the tolerance from it or lies in it.
     UnsupportedCurve,
     /// The surface is not of a kind the function is solved for.
     UnsupportedSurface,
+    /// The search for the points stopped without an answer: it used up its
+    /// steps, or the curve moves by the tolerance or more between two
+    /// neighbouring `f64` parameters, so that none is found near enough to a
+    /// crossing. More steps would not help in the second case.
+    #[non_exhaustive]
+    BudgetExceeded {},
     /// Evaluating a curve or a surface failed.
     Geometry(GeometryError),
 }
@@ -25,6 +32,9 @@ impl fmt::Display for IntersectError {
         match self {
             Self::UnsupportedCurve => write!(f, "this curve is not supported with this surface"),
             Self::UnsupportedSurface => write!(f, "this surface is not supported"),
+            Self::BudgetExceeded {} => {
+                write!(f, "no answer within the step budget or parameter precision")
+            }
             Self::Geometry(error) => write!(f, "geometry failed: {error}"),
         }
     }

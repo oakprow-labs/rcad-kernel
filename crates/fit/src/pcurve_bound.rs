@@ -21,8 +21,9 @@
 
 use crate::FitError;
 use geometry::{
-    Circle, Curve, Curve2, Curve2Derivatives, CurveDerivatives, Cylinder, Ellipse, GeometryError,
-    Line, ParameterRange, Plane, Point2, Point3, Side, Surface, SurfaceDerivatives, Vector3,
+    BoundingBox, Circle, Curve, Curve2, Curve2Derivatives, CurveDerivatives, Cylinder, Ellipse,
+    GeometryError, Line, ParameterRange, Plane, Point2, Point3, Side, Surface, SurfaceDerivatives,
+    Vector3,
 };
 use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
 
@@ -30,9 +31,10 @@ use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
 /// added up.
 const ROUNDING: f64 = 32.0 * f64::EPSILON;
 
-/// How many steps of de Boor's algorithm [`ROUNDING`] is enough for. A step that
-/// blends equal points moves them by at most `3/2 f64::EPSILON` of their size, and
-/// this allows it 2.
+/// How many steps of de Boor's algorithm [`ROUNDING`] is enough for, so that each
+/// is allowed `2 f64::EPSILON`. A step that blends equal points moves them by at
+/// most `3/2 f64::EPSILON` of their size, and one gets the place of `t` between its
+/// two knots wrong by at most `5/4 f64::EPSILON` of their distance.
 const STEPS: f64 = 16.0;
 
 /// Bounds on the derivatives of a curve of order 1 to 4. Entry 0 is instead at
@@ -49,11 +51,29 @@ fn from_origin(point: Point3) -> f64 {
     (point - Point3::new(0.0, 0.0, 0.0)).length()
 }
 
-/// What a point of a spline counts as in the allowance: `size`, how far its
-/// farthest control point is, or in proportion more if it takes over [`STEPS`]
-/// steps.
-fn added_up(size: f64, steps: usize) -> f64 {
-    size * (steps as f64 / STEPS).max(1.0)
+/// What a point of a spline counts as in the allowance, if its farthest control
+/// point is `size` from the origin and they are all in `hull`.
+///
+/// Each step rounds the point, which counts as `size`, or in proportion more if
+/// there are over [`STEPS`] steps. Each also rounds the place of `t` between two
+/// knots, and so the shares of the two points that it blends. That moves the
+/// result by up to their distance times the ratio of the largest weight to the
+/// smallest, however far from the origin they are.
+fn added_up(size: f64, steps: usize, weights: &[f64], hull: BoundingBox) -> f64 {
+    let least = weights.iter().fold(f64::INFINITY, |m, &w| m.min(w));
+    let most = weights.iter().fold(0.0_f64, |m, &w| m.max(w));
+    let shares = most / least * (hull.max() - hull.min()).length();
+    let steps = steps as f64 / STEPS;
+    // Where all the points are one, the ratio can be infinite. `f64::max` then
+    // makes 0 of the NaN.
+    size * steps.max(1.0) + steps * shares.max(0.0)
+}
+
+fn spline_bounds(spline: &NurbsCurve) -> Result<CurveBounds, FitError> {
+    let mut bounds = spline.derivative_bounds()?;
+    let (steps, hull) = (spline.degree(), spline.bounding_box()?);
+    bounds[0] = added_up(bounds[0], steps, spline.weights(), hull);
+    Ok(bounds)
 }
 
 fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
@@ -68,9 +88,7 @@ fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
         let radius = ellipse.x_radius().max(ellipse.y_radius());
         Ok(turning(ellipse.frame().origin(), radius))
     } else if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
-        let mut bounds = spline.derivative_bounds()?;
-        bounds[0] = added_up(bounds[0], spline.knots().degree());
-        Ok(bounds)
+        spline_bounds(spline)
     } else {
         Err(FitError::UnsupportedCurve)
     }
@@ -98,8 +116,11 @@ fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
         bounds[0][1] = 1.0;
     } else if let Some(spline) = any.downcast_ref::<NurbsSurface>() {
         bounds = spline.partial_bounds()?;
-        let steps = spline.u_knots().degree() + spline.v_knots().degree();
-        bounds[0][0] = added_up(bounds[0][0], steps);
+        let (steps, hull) = (
+            spline.u_degree() + spline.v_degree(),
+            spline.bounding_box()?,
+        );
+        bounds[0][0] = added_up(bounds[0][0], steps, spline.weights(), hull);
     } else {
         return Err(FitError::UnsupportedSurface);
     }
@@ -112,17 +133,13 @@ fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
 /// a cylinder one bound for both would multiply `S_uuuu` by the fourth power of
 /// the speed of `v`, though only that of `u` belongs there.
 fn coordinate_bounds(pcurve: &NurbsCurve2) -> Result<[[f64; 5]; 2], FitError> {
-    let along = |coordinate: fn(&Point2) -> Point2| {
-        let points = pcurve.control_points().iter().map(coordinate).collect();
-        let spline = NurbsCurve2::new(pcurve.knots().clone(), points, pcurve.weights().to_vec())?;
-        let mut bounds = spline.derivative_bounds()?;
-        bounds[0] = added_up(bounds[0], pcurve.knots().degree());
-        Ok::<_, FitError>(bounds)
+    let along = |coordinate: fn(&Point2) -> f64| {
+        let on_axis = |p| Point3::new(coordinate(p), 0.0, 0.0);
+        let points = pcurve.control_points().iter().map(on_axis).collect();
+        let weights = pcurve.weights().to_vec();
+        spline_bounds(&NurbsCurve::new(pcurve.knots().clone(), points, weights)?)
     };
-    Ok([
-        along(|p| Point2::new(p.u, 0.0))?,
-        along(|p| Point2::new(0.0, p.v))?,
-    ])
+    Ok([along(|p| p.u)?, along(|p| p.v)?])
 }
 
 /// A bound on the fourth derivative of `S(u(t), v(t))`: the chain rule with
@@ -330,15 +347,17 @@ fn second_derivative(
 /// a spline surface whose two degrees add up to more than that, it is `2 *
 /// f64::EPSILON` for each degree instead. The terms can be far larger than the
 /// points: on a plane whose frame is 1e6 mm away, the bound is not under about
-/// 1e-8 mm. The factors are chosen with room to spare, not proved.
+/// 1e-8 mm.
 ///
-/// The bound is for the exact error. An evaluation in `f64` finds that error with
-/// rounding of its own, which the bound covers as well, but not for every spline
-/// with uneven weights. Those round by more, in proportion to the ratio of the
-/// largest weight to the smallest, and the allowance leaves the weights out. In
-/// trials with 65,536 even intervals or fewer, the error found was at most about
-/// 0.6 of the bound. With 262,144 or more it was up to 3.7 times the bound for some
-/// splines, though over it by less than 1e-12 for control points 1 from the origin.
+/// Beside a knot a spline rounds by more, the more uneven its weights are. So each
+/// spline adds `2 * f64::EPSILON` for each degree, times the diagonal of the box of
+/// its control points, times the ratio of its largest weight to its smallest. That
+/// is small unless the weights are far apart: for a bicubic patch of 100 mm by
+/// 100 mm it is about 4e-13 mm with equal weights, and 4e-10 mm at 1000 to 1.
+///
+/// The factors are chosen with room to spare, not proved. The bound is for the
+/// exact error. An evaluation in `f64` finds that error with rounding of its own,
+/// which the bound also covered wherever it was tried.
 ///
 /// The bound holds where `p(t)` stays inside the surface's domain. That is checked
 /// at the samples, exactly, and not between them.

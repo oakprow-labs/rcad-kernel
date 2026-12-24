@@ -358,6 +358,13 @@ fn allowance(curve: &dyn Curve, surface: &dyn Surface, path: &[(f64, f64)]) -> f
     pcurve_error_bound(curve, surface, &p, &[]).unwrap() / (32.0 * f64::EPSILON)
 }
 
+/// What a spline of at most 16 steps counts as: how far its farthest control point
+/// is, and 1/16 for each step of the diagonal of the box of its control points,
+/// times the ratio of its largest weight to its smallest.
+fn spline(farthest: f64, steps: i32, ratio: f64, diagonal: f64) -> f64 {
+    farthest + f64::from(steps) / 16.0 * ratio * diagonal
+}
+
 #[test]
 fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
     // Every number is exact in binary, so the sampled errors are 0, and no
@@ -372,7 +379,7 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
         );
     };
 
-    // A plane at (3, 4, 0), 5 away: u is up to 7 and v is 2. A line from
+    // A plane at (3, 4, 0), 5 away: u goes from 1 to 7 and v is 2. A line from
     // (8, 6, 0), 10 away, with a parameter of up to 4.
     let line = Line::new(at(8.0, 6.0, 0.0), x, range(-4.0, 2.0), tol()).unwrap();
     let found = allowance(
@@ -380,10 +387,10 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
         &plane(unturned(at(3.0, 4.0, 0.0))),
         &[(1.0, 2.0), (7.0, 2.0)],
     );
-    close(found, 5.0 + 7.0 + 2.0 + 10.0 + 4.0);
+    close(found, 5.0 + spline(7.0, 1, 1.0, 6.0) + 2.0 + 10.0 + 4.0);
 
-    // A cylinder of radius 4 with its centre 12 below the origin: v is up to
-    // 14, and u is multiplied by the radius. Its ruling at u, from a point 4
+    // A cylinder of radius 4 with its centre 12 below the origin: v goes from
+    // 12 to 14, and u is multiplied by the radius. Its ruling at u, from a point 4
     // away from the origin, with a parameter of up to 2.
     let cylinder = Cylinder::new(
         unturned(at(0.0, 0.0, -12.0)),
@@ -397,12 +404,15 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
         let foot = cylinder.evaluate(u, 12.0).unwrap();
         let line = Line::new(foot, z, range(0.0, 2.0), tol()).unwrap();
         let found = allowance(&line, &cylinder, &[(u, 12.0), (u, 14.0)]);
-        close(found, 12.0 + 4.0 + 4.0 * u + 14.0 + 4.0 + 2.0);
+        close(
+            found,
+            12.0 + 4.0 + 4.0 * u + spline(14.0, 1, 1.0, 2.0) + 4.0 + 2.0,
+        );
     }
 
-    // The patch (2u, 3v, 0) over [4, 8] in both: its farthest control point is
-    // (16, 24, 0), u is up to 8 at speed 2 and v is 4 at speed 3. The curve's
-    // farthest is (16, 12, 0), 20 away.
+    // The patch (2u, 3v, 0) over [4, 8] in both: its control points go from
+    // (8, 12, 0) to (16, 24, 0), u from 4 to 8 at speed 2, and v is 4 at speed 3.
+    // The curve goes from (8, 12, 0) to (16, 12, 0), 20 away.
     let knots = |a: f64, b: f64| KnotVector::new(1, vec![a, a, b, b]).unwrap();
     let corners = [(4.0, 4.0), (4.0, 8.0), (8.0, 4.0), (8.0, 8.0)];
     let net = corners.map(|(u, v)| at(2.0 * u, 3.0 * v, 0.0)).to_vec();
@@ -410,7 +420,11 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
     let ends = vec![at(8.0, 12.0, 0.0), at(16.0, 12.0, 0.0)];
     let curve = NurbsCurve::new(knots(0.0, 1.0), ends, vec![1.0; 2]).unwrap();
     let found = allowance(&curve, &patch, &[(4.0, 4.0), (8.0, 4.0)]);
-    close(found, 16.0_f64.hypot(24.0) + 16.0 + 12.0 + 20.0);
+    let surface = spline(16.0_f64.hypot(24.0), 2, 1.0, 8.0_f64.hypot(12.0));
+    close(
+        found,
+        surface + 2.0 * spline(8.0, 1, 1.0, 4.0) + 12.0 + spline(20.0, 1, 1.0, 8.0),
+    );
 
     // The parabola (t, t^2) on a plane at the origin, h = 1. S_v v'' and C''
     // are 2 each and cancel, and h^2/8 of their sizes is allowed as well.
@@ -422,7 +436,12 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
     )
     .unwrap();
     let found = allowance(&curve, &plane(unturned(at(0.0, 0.0, 0.0))), &bent);
-    close(found, 1.0 + 1.0 + 2.0_f64.sqrt() + (2.0 + 2.0) / 8.0);
+    let side = spline(1.0, 2, 1.0, 1.0);
+    let diagonal = 2.0_f64.sqrt();
+    close(
+        found,
+        side + side + spline(diagonal, 2, 1.0, diagonal) + (2.0 + 2.0) / 8.0,
+    );
 }
 
 /// Bezier knots of degree `p` on `[0, 1]`.
@@ -444,7 +463,8 @@ fn still_patch(p: usize, q: usize, point: Point3) -> NurbsSurface {
 /// A spline is evaluated in as many steps as its degree, a surface in as many as
 /// both of its degrees, and each step rounds. 16 steps are allowed for by the
 /// same `32 * f64::EPSILON` as any other shape (`<=`), and more of them by `2 *
-/// f64::EPSILON` each. Nothing moves here, so the bound is the allowance alone.
+/// f64::EPSILON` each. Nothing moves here, so the bound is the allowance alone,
+/// and none of it is for the shares of points that are apart.
 #[test]
 fn a_spline_of_more_than_16_steps_is_allowed_more() {
     let close = |found: f64, terms: f64, steps: usize| {
@@ -511,6 +531,102 @@ fn the_bound_covers_the_rounding_of_splines_of_the_highest_degree() {
     let found = found.length();
     assert!(found > 1e-14, "the point is still a hard one: {found}");
     assert!(found <= bound, "{found} over the bound {bound}");
+}
+
+/// Uneven weights in `u`, and an isoline just before the end of the span. There
+/// `1 - alpha` has lost digits, and the point moves by that times the ratio of
+/// the weights. Only the allowance covers it, however many samples there are,
+/// since an isoline of a bilinear patch has no fourth derivative. Each `u` was
+/// searched for.
+#[test]
+fn the_bound_covers_the_rounding_of_a_surface_with_uneven_weights() {
+    let at = |x: f64, y: f64| Point3::new(x, y, 0.0);
+    for (ratio, u, least) in [
+        (1e2, -4.1219074773623875e-4, 3e-14),
+        (1e3, -4.518873255288228e-5, 3e-13),
+        (1e4, -5.180028480269139e-6, 3e-12),
+    ] {
+        let patch = NurbsSurface::new(
+            KnotVector::new(1, vec![-1.1, -1.1, 0.0, 0.0]).unwrap(),
+            whole(1),
+            vec![at(-1.0, 0.0), at(-1.0, 0.0), at(1.0, 0.0), at(1.0, 1.0)],
+            vec![ratio, ratio, 1.0, 1.0],
+        )
+        .unwrap();
+        let ends = [0.0, 1.0].map(|v| patch.evaluate(u, v).unwrap());
+        let curve = NurbsCurve::new(whole(1), ends.to_vec(), vec![1.0; 2]).unwrap();
+        let path = bezier(0.0, 1.0, vec![Point2::new(u, 0.0), Point2::new(u, 1.0)]);
+
+        // The share of the row at -1.1, from no difference that cancels, so to
+        // about 1e-16. Both sides are straight, so the error is largest at an end.
+        let first = u / -1.1;
+        let share = first * ratio / (first * ratio + (1.0 - first));
+        let exact = [0.0, 1.0].map(|v| at(1.0 - 2.0 * share, (1.0 - share) * v));
+        let [a, b] = [0, 1].map(|k| (exact[k] - ends[k]).length());
+        let error = a.max(b);
+        assert!(error > least, "{ratio}: still a hard parameter: {error}");
+
+        for samples in [vec![], (0..=64).map(|k| f64::from(k) / 64.0).collect()] {
+            let bound = pcurve_error_bound(&curve, &patch, &path, &samples).unwrap();
+            assert!(error <= bound, "{ratio}: {error} over the bound {bound}");
+        }
+    }
+}
+
+/// The ratio of the weights multiplies what each step is allowed for the shares of
+/// the points it blends, on the surface, the p-curve and the curve. By hand.
+#[test]
+fn uneven_weights_are_allowed_for_by_their_ratio_and_the_size_of_the_spline() {
+    let at = |(x, y): (f64, f64)| Point3::new(x, y, 0.0);
+    let close = |found: f64, terms: f64, within: f64| {
+        assert!(
+            (found - terms).abs() < within * terms,
+            "{found} against {terms}"
+        );
+    };
+
+    // A patch of 3 by 4 with a ratio of 3. S_v is at most 3 times 4, and the
+    // isoline u = 0, on which v goes from 0 to 1, is exact.
+    let net = [(0.0, 0.0), (0.0, 4.0), (3.0, 0.0), (3.0, 4.0)].map(at);
+    let weights = vec![3.0, 3.0, 1.0, 1.0];
+    let patch = NurbsSurface::new(whole(1), whole(1), net.to_vec(), weights).unwrap();
+    let curve = NurbsCurve::new(whole(1), net[..2].to_vec(), vec![1.0; 2]).unwrap();
+    let found = allowance(&curve, &patch, &[(0.0, 0.0), (0.0, 1.0)]);
+    let terms =
+        spline(5.0, 2, 3.0, 5.0) + 3.0 * 4.0 * spline(1.0, 1, 1.0, 1.0) + spline(4.0, 1, 1.0, 4.0);
+    close(found, terms, 1e-9);
+
+    // One path as the curve and as the p-curve on a plane at the origin, which
+    // round alike. This many samples leave next to nothing else.
+    let path = [(0.0, 0.0), (3.0, 0.0), (3.0, 4.0)];
+    let weights = vec![1.0, 3.0, 2.0];
+    let curve = NurbsCurve::new(whole(2), path.map(at).to_vec(), weights.clone()).unwrap();
+    let points = path.map(|(u, v)| Point2::new(u, v)).to_vec();
+    let p = NurbsCurve2::new(whole(2), points, weights).unwrap();
+    let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+    let flat = plane(Frame::new(at((0.0, 0.0)), z, x, tol()).unwrap());
+    let samples: Vec<f64> = (0..=65_536).map(|k| f64::from(k) / 65_536.0).collect();
+    let bound = pcurve_error_bound(&curve, &flat, &p, &samples).unwrap();
+    let terms = [3.0, 4.0, 5.0].map(|size| spline(size, 2, 3.0, size));
+    close(
+        bound / (32.0 * f64::EPSILON),
+        terms.iter().sum::<f64>(),
+        0.01,
+    );
+}
+
+/// The ratio of these weights is infinite as an `f64`, and still adds nothing: a
+/// step between equal points gives that point whatever its shares are.
+#[test]
+fn weights_do_not_count_where_a_spline_stands_still() {
+    let away = Point3::new(6.0, 8.0, 0.0);
+    let weights = |count: usize| (0..count).map(|i| [1e-300, 1e300][i % 2]).collect();
+    let curve = NurbsCurve::new(whole(3), vec![away; 4], weights(4)).unwrap();
+    let patch = NurbsSurface::new(whole(1), whole(2), vec![away; 6], weights(6)).unwrap();
+    let still = NurbsCurve2::new(whole(3), vec![Point2::new(0.5, 0.25); 4], weights(4)).unwrap();
+    let bound = pcurve_error_bound(&curve, &patch, &still, &[]).unwrap();
+    let found = bound / (32.0 * f64::EPSILON);
+    assert!((20.0..20.5).contains(&found), "{found}");
 }
 
 #[test]

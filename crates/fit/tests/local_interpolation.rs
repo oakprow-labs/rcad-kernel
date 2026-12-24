@@ -67,7 +67,7 @@ fn velocity(points: &[Point3], index: usize) -> Vector3 {
 }
 
 /// Checks what the curve promises, to a rounding error of the whole length.
-fn assert_promises(points: &[Point3]) {
+pub fn assert_promises(points: &[Point3]) {
     assert_promises_within(points, 1e-15 * length(points));
 }
 

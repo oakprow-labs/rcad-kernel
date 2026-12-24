@@ -132,15 +132,18 @@ jobs:
           bad = 0
           for job in ("test-macos", "test-windows", "test-i686"):
               seen = collections.defaultdict(set)
-              # A group counts only if a step of the job runs it.
-              run = " ".join(s.get("run", "") for s in jobs[job]["steps"])
-              keys = [k for k in ("crates", "alone") if "matrix." + k in run]
+              # A group counts only if the job has a test step and a doctest
+              # step for it.
+              runs = [s.get("run", "") for s in jobs[job]["steps"]]
+              keys = [k for k in ("crates", "alone")
+                      if all(any(cmd in r and "matrix." + k in r for r in runs)
+                             for cmd in ("cargo nextest run", "cargo test --doc"))]
               for e in jobs[job]["strategy"]["matrix"]["include"]:
                   groups = " ".join(e.get(k, "") for k in keys)
                   seen[e.get("os", job)].update(groups.replace("-p ", "").split())
               for os_, got in seen.items():
                   for c in sorted(crates - got):
-                      print(f"::error::crate {c} is in no {job} group for {os_}"); bad = 1
+                      print(f"::error::crate {c} is in no {job} group for {os_} with a test and a doctest step"); bad = 1
           sys.exit(bad)
           '
 

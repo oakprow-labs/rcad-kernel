@@ -2786,7 +2786,7 @@ its own tests, about 100 lines.
 
 ### Merge queue runs save caches that no later run can read
 
-**Limit.** Every CI job saves its cargo cache when it finishes. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
+**Limit.** Each CI job with a `rust-cache` step saves its cargo cache when it finishes, unless it started from an exact match. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
 
 **When it matters.** Over the limit, GitHub deletes the caches that were read longest ago. That can remove one of `main`'s, which every PR and queue run restores from. The macOS ones are read least often, because the macOS jobs run only for changes going into `main`. A job without a cache still passes: it builds the third-party crates again.
 

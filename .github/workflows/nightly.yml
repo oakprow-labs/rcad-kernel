@@ -151,7 +151,8 @@ jobs:
   # the tag. By that job's times of 2026-12-24 it takes about 13 minutes: under
   # 2 to build, then 1 for each round. The mutation checks mostly take far
   # longer, so splitting it would not end the night sooner. It has no cache
-  # step, because the build took no longer without a cache.
+  # step: two builds without a cache took 100 and 104 seconds, and those with
+  # one about 85 on average.
   repeats:
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'

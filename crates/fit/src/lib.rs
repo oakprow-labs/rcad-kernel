@@ -28,14 +28,15 @@
 //! both directions, and [`least_squares_surface`] gives the surface on given
 //! knots that is nearest to the points. [`approximate_surface`] chooses the
 //! knots too, adding them in the direction that needs them until the surface is
-//! within a [`FitTolerance`] of every point.
+//! within a [`FitTolerance`] of every point. Both keep a side of the grid that is
+//! one point, such as a pole.
 //!
 //! For a p-curve that has been fitted or given, [`pcurve_error_bound`] bounds
 //! how far it is, in space, from the curve that it stands for.
 //!
 //! [`interpolate_control_points`], [`least_squares_control_points`] and
 //! [`least_squares_surface_control_points`] do the same for rows of any number
-//! of coordinates, such as weighted points.
+//! of coordinates, such as weighted points. The last keeps no side.
 //! Beneath them are:
 //!
 //! - [`BandedLeastSquares`] solves the banded least-squares systems a fit

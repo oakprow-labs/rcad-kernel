@@ -904,6 +904,10 @@ In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrus
 
 In `crates/kernel/tests/usage.rs`, `the_guides_revolution_example_is_the_crates_doctest` is new and the others are unchanged.
 
+## Helpers of the p-curve boundary tests are shared (S7, part 4) — 2026-12-24
+
+In `crates/fit/tests/pcurve_boundaries.rs`, the helpers `tol`, `range`, `xy_frame`, `plane` and `x_line`, and the types `OpaqueCurve` and `OpaqueSurface`, are `pub(crate)`, for the new `pcurve_fit_boundaries.rs`. Every test there asserts what it did before.
+
 ## Revolved profiles with an edge on the axis are built now (P4-24, part 2) — 2026-12-23
 
 Part 1 refused an edge less than the linear tolerance from the axis, and every full turn. A profile with an edge that near is built now, on a part turn and on a full one, so the first three of these tests in `crates/kernel/tests/revolve_boundaries.rs` expect a body where they expected an error, and the last two expect another error or message:
@@ -915,7 +919,3 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 - `errors_say_what_is_wrong`: the message for that error says that it is about a profile clear of the axis. The example of a `Side` error is an edge with one end on the axis, since one with both ends there is no longer an error.
 
 `an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.
-
-## Helpers of the p-curve boundary tests are shared (S7, part 4) — 2026-12-24
-
-In `crates/fit/tests/pcurve_boundaries.rs`, the helpers `tol`, `range`, `xy_frame`, `plane` and `x_line`, and the types `OpaqueCurve` and `OpaqueSurface`, are `pub(crate)`, for the new `pcurve_fit_boundaries.rs`. Every test there asserts what it did before.

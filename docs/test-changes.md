@@ -961,9 +961,9 @@ The first now also checks which line has the largest miss, and that the surface 
 - `s1_a_tolerance_is_met_at_the_grid_lines_and_not_between_them`: `approximate_surface` on the same data.
 - `s3_over_the_limit_rounding_in_the_data_still_moves_a_control_point`: a closed form for how far.
 - `s3_a_tolerance_is_met_where_no_knot_goes_between_the_lines_or_at_degree_1`: two ways past near lines.
-- `s3_a_step_between_near_lines_makes_the_surface_swing_with_no_error`: a closed form for how far, where the fit stops, and the two lines merged.
+- `s3_a_step_between_near_lines_makes_the_surface_swing_with_no_error`: a closed form for how far, where the fit stops and why, and the two lines merged.
 - `s3_two_near_lines_that_agree_can_still_stop_the_fit_and_one_line_does_not`: equal heights on both lines at degree 2.
-- `s3_two_near_lines_that_agree_can_make_the_surface_swing_at_degree_3`: the same at degree 3.
+- `s3_two_near_lines_that_agree_can_make_the_surface_swing_at_degree_3`: the same at degree 3, and the gap from which on the rank check stops it.
 - `s4_one_more_knot_each_way_lowers_the_sum_of_squares_and_raises_the_largest`: all 64 ways to add a knot in each direction.
 - `s4_thirteen_knots_each_way_go_through_every_point`: a budget of 12 and of 13.
 

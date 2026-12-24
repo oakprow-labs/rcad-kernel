@@ -3217,7 +3217,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Option 2 changes `scan` and `is_simple` in `crates/intersect/src/curve_surface/spline.rs`, and the tests at the tolerance.
 
-**Source.** PR #PRNUM (P5-17, part 1).
+**Source.** PR #376 (P5-17, part 1).
 
 ## No test needs the part of a spline's rounding bound that grows with the halvings
 
@@ -3231,7 +3231,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Option 1 is a random search and one test, if such a curve exists.
 
-**Source.** PR #PRNUM (P5-17, part 1).
+**Source.** PR #376 (P5-17, part 1).
 
 ## A steep spline at large knots gives `BudgetExceeded` with legal input
 
@@ -3246,7 +3246,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Cost.** Option 2 adds a field to a public type. Option 3 is work in the importer.
 
-**Source.** PR #PRNUM (P5-17, part 1).
+**Source.** PR #376 (P5-17, part 1).
 
 ## A curve and surface point does not say which side the curve enters
 

@@ -44,4 +44,4 @@ Revisit: a real face that crosses a break twice inside one step, or the next cha
 - Tests: crates/topology/tests/area_surface_breaks.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-24): PR #PRNUM splits p-curves at the `u` breaks too, by the same rule, so the flat triangle above now comes out as 0.471875. Two crossings of one break inside one step are still missed, in `u` and `v`.
+Edit (2026-12-24): PR #377 splits p-curves at the `u` breaks too, by the same rule, so the flat triangle above now comes out as 0.471875. Two crossings of one break inside one step are still missed, in `u` and `v`.

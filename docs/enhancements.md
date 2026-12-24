@@ -2897,7 +2897,7 @@ A slanted side is cut at each `u` and each `v` break it crosses, so its cost gro
 
 **Cost.** Option 1 is one more bisection in `crossings`, and changes no result where the coordinate does not turn inside a step. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases in `v` are from PR #373, which fixed a `v` break exactly at the end of a step. P-curves were not split at `u` breaks at all until PR #PRNUM (crates/topology/tests/area_u_breaks.rs), which measured the cost.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases in `v` are from PR #373, which fixed a `v` break exactly at the end of a step. P-curves were not split at `u` breaks at all until PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

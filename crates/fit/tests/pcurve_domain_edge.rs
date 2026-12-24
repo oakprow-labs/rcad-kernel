@@ -470,6 +470,60 @@ fn a_map_that_passes_the_edge_where_it_should_touch_it_is_still_an_error() {
     }
 }
 
+/// The fit of an oblique ellipse from `before` its lowest point to `after` it, on a
+/// cylinder that starts `past` above that point. The map is outside for a short way, and
+/// the p-curve is not moved there. If one comes back, the check of a body takes it, and
+/// if not, that is for a point outside the domain.
+fn fit_cut_past_the_edge(
+    (before, after): (f64, f64),
+    past: f64,
+    degree: usize,
+) -> Result<PcurveFit, FitError> {
+    let domain = range(PI - before, PI + after);
+    let edge = Oblique::new(10.0, 45.0, domain);
+    let map = |t: f64| edge.path(t);
+    let heights = range(map(PI).v + past, 20.0);
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let surface = Cylinder::new(upright(0.0), 10.0, domain, heights, fine).unwrap();
+    let limits = limits(1e-3).with_degree(degree);
+    let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits);
+    let what = format!("{past:e} past over {domain:?}, degree {degree}");
+    match &fit {
+        Ok(fit) => assert_stays_on(&what, &edge.ellipse, &surface, &map, fit),
+        Err(error) => assert!(
+            matches!(
+                error,
+                FitError::Geometry(GeometryError::ParameterOutOfDomain { .. })
+            ),
+            "{what}: {error}"
+        ),
+    }
+    fit
+}
+
+#[test]
+fn a_map_past_the_edge_between_samples_gives_no_p_curve_that_the_check_refuses() {
+    let mut random = Random::new(0xfa57);
+    for _ in 0..20 {
+        let around = (random.between(0.1, 3.1), random.between(0.1, 3.1));
+        for past in [1e-6, 1e-4] {
+            for degree in [2, 3, 5] {
+                let _ = fit_cut_past_the_edge(around, past, degree);
+            }
+        }
+    }
+}
+
+/// Both would come back outside at a point that the check takes, which is no sample. More
+/// samples put the first inside, but not the second.
+#[test]
+fn a_p_curve_outside_where_the_map_is_too_is_fitted_to_more_samples_or_refused() {
+    let mended = fit_cut_past_the_edge((1.8, 2.9), 1e-4, 5);
+    assert!(mended.is_ok(), "{mended:?}");
+    let refused = fit_cut_past_the_edge((2.0, 1.7), 1e-4, 2);
+    assert!(refused.is_err(), "{refused:?}");
+}
+
 // ---- past the edge ----
 
 /// `S(u, v) = (2 u, 3 v, 0)`, so that a step in `u` counts double in space and one in

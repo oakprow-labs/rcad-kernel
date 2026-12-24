@@ -4,8 +4,9 @@ name: Nightly
 # found once by the prepare job. Three jobs test it: the sweeps in release
 # mode, the whole suite ten times over (repeats), and the mutation checks.
 #
-# GitHub takes the schedule and the workflow file from the default branch
-# (main), so a change to this file starts to count after the next release.
+# GitHub runs the schedule with the file on the default branch (main), so a
+# change here counts from the next release on. To try one before that, run it by
+# hand from its branch: gh workflow run nightly.yml --ref <branch>.
 # Only scheduled runs on the default branch make tags; a manual run (a
 # workflow_dispatch, for a try-out or a rerun) never tags and never closes the
 # issue, so a dispatch cannot satisfy the nightly-good-* tag that main's gate
@@ -180,6 +181,7 @@ jobs:
           failed=$(sed -nE 's/^ *[A-Z][A-Z0-9 +-]* \[ *[0-9.]+s\] \[ *([0-9]+)\/10\] (\([^)]*\) )?/\1 /p' "$log" \
             | sort -u | cut -d' ' -f2- | sort | uniq -c | sort -rn)
           if [ -z "$failed" ]; then exit "$code"; fi
+          # The report job reads these lines.
           while read -r times test; do
             echo "::error::Failed $times of 10 times: $test"
           done <<<"$failed"
@@ -311,7 +313,12 @@ jobs:
           survived=0
           while IFS=$'\t' read -r id name conclusion url; do
             log=$(gh api "repos/$repo/actions/jobs/$id/logs" 2>/dev/null | clean || true)
-            tests=$(printf '%s\n' "$log" | grep -E '^ *(FAIL|TIMEOUT|SIGABRT|SIGSEGV|SIGBUS|SIGILL|SIGFPE|ABORT) +\[' | sort -u | head -40 | esc || true)
+            # The repeats job counts its failures; without the count (it timed
+            # out), and for the other jobs, nextest's own lines.
+            tests=$(printf '%s\n' "$log" | sed -nE 's/^##\[error\](Failed [0-9]+ of [0-9]+ times: )/\1/p' | head -40 | esc || true)
+            if [ -z "$tests" ]; then
+              tests=$(printf '%s\n' "$log" | grep -E '^ *(FAIL|TIMEOUT|SIGABRT|SIGSEGV|SIGBUS|SIGILL|SIGFPE|ABORT) +\[' | sort -u | head -40 | esc || true)
+            fi
             survivors=$(printf '%s\n' "$log" | sed -n 's/^SURVIVED //p' | sort -u | head -60 | esc || true)
             if [ -n "$survivors" ]; then survived=1; fi
             if [ "$conclusion" = success ] || [ "$conclusion" = skipped ]; then
@@ -365,6 +372,7 @@ jobs:
             echo "### Reproduce"
             echo
             echo "A sweep: \`RCAD_SWEEP_SEED=${SEED:-?} RCAD_SWEEP_SCALE=${SCALE:-?} cargo nextest run --release --all-features -p <crate> <test name>\`"
+            echo "A repeated test: \`cargo nextest run --workspace --all-features --profile ci --stress-count 10 -E 'test(=<test name>)'\`, with the \`CARGO_PROFILE_*\` settings of ci.yml"
             echo "Mutants: \`git diff ${MUT_BASE:-origin/main}...${SHA:-HEAD} -- 'crates/*/src/**/*.rs' > nightly.diff\`, then \`cargo mutants --in-diff nightly.diff --test-tool=nextest --all-features\`"
             echo
             echo "### Merged into $DEV since the last good night"

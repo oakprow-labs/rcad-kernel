@@ -505,6 +505,35 @@ class Nightly(unittest.TestCase):
         self.assertNotIn("::error::", done.stdout)
         self.assertEqual(self.repeats("error: could not compile\n", 101).returncode, 101)
 
+    def report(self, log):
+        """The comment on the night's issue when a job with this log failed."""
+        stamp = "2026-12-24T03:40:00.0000000Z "
+        (self.dir / "log").write_text("".join(f"{stamp}{line}\n" for line in log))
+        summary = self.dir / "summary"
+        summary.write_text("")
+        done = self.bash(
+            self.JOBS["report"]["steps"][-1]["run"], "gh",
+            f"""case "$*" in
+            *"/jobs?"*) printf '1\\trepeats\\tfailure\\thttps://example.com\\n' ;;
+            *"/logs"*) cat "{self.dir}/log" ;;
+            "issue view"*) echo OPEN ;;
+            esac\n""",
+            ISSUE="1", SHA="", RUN_ID="7", EVENT="schedule", GITHUB_REPOSITORY=REPO,
+            GITHUB_SERVER_URL="https://github.com", GITHUB_STEP_SUMMARY=str(summary),
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return summary.read_text()
+
+    def test_the_report_names_a_repeated_test_once_with_its_count(self):
+        counted = "Failed 3 of 10 times: nurbs::main surface::ends_meet"
+        comment = self.report([*FAILED_ROUNDS.splitlines(), f"##[error]{counted}"])
+        self.assertEqual(comment.count(counted), 1)
+        self.assertNotIn("FAIL [", comment)
+
+    def test_the_report_lists_the_failures_so_far_when_the_count_is_missing(self):
+        line = FAILED_ROUNDS.splitlines()[1]
+        self.assertIn(line.strip(), self.report([line]))
+
 
 if __name__ == "__main__":
     unittest.main()

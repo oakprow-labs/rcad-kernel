@@ -908,6 +908,10 @@ In `crates/kernel/tests/usage.rs`, `the_guides_revolution_example_is_the_crates_
 
 In `crates/fit/tests/pcurve_boundaries.rs`, the helpers `tol`, `range`, `xy_frame`, `plane` and `x_line`, and the types `OpaqueCurve` and `OpaqueSurface`, are `pub(crate)`, for the new `pcurve_fit_boundaries.rs`. Every test there asserts what it did before.
 
+## The count of fit rounds leaves out the runs that hold a p-curve inside (S7, part 5) — 2026-12-24
+
+In `crates/fit/tests/pcurve_fit.rs`, the helper `rounds`, which splits what a fit asks its map for into rounds, keeps only the runs of 9 or more parameters, the fewest that a round asks for. `fit_pcurve` now asks the map again where a p-curve is at an edge of its surface's domain, to hold it inside, and `rounds` counted those short runs as rounds, so `a_p_curve_that_leaves_the_surface_between_samples_is_given_more` failed. The assertions and expected values of the tests that use the helper are as before. Some helpers and types there are `pub(crate)`, for the new `pcurve_domain_edge.rs`.
+
 ## Revolved profiles with an edge on the axis are built now (P4-24, part 2) — 2026-12-23
 
 Part 1 refused an edge less than the linear tolerance from the axis, and every full turn. A profile with an edge that near is built now, on a part turn and on a full one, so the first three of these tests in `crates/kernel/tests/revolve_boundaries.rs` expect a body where they expected an error, and the last two expect another error or message:

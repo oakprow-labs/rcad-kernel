@@ -16,7 +16,7 @@ extruded bodies are marked `text` here, and run as doctests of `kernel` instead.
 | `geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
 | `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry`, except `Sphere`, and the splines in `nurbs` have one. |
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
-| `fit` | Fitting splines to points: `interpolate_curve` through every point and `least_squares_curve` near them on given knots, `approximate_curve` within a tolerance of them, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
+| `fit` | Fitting splines to points: `interpolate_curve` through every point and `least_squares_curve` near them on given knots, `approximate_curve` within a tolerance of them, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `pcurve_error_bound` for how far a p-curve is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Other kinds of curve or surface give an `IntersectError`. Also the result types for surface-surface intersection, which is not written yet. |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
@@ -1034,6 +1034,42 @@ assert!(elevation.bound < 1e-12);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+### Bounding the derivatives
+
+`derivative_bounds()`, on a curve or a p-curve, gives five numbers: entry 0 is
+at least the curve's distance from the origin, and entry `k` at least the length
+of its `k`-th derivative, for `k` from 1 to 4. They hold over the whole domain,
+on both sides of a break, and come from the control points, so nothing is
+sampled. With them, a few samples can prove something about every point between
+them.
+
+With equal weights the bounds are usually close to the largest derivatives. With
+uneven weights they are looser, and more so at each order: on a quarter circle
+the second is 3.3 times the largest second derivative, and the fourth 9.5 times.
+They hold to rounding. Weights so far apart that a bound is above `f64::MAX`
+give `NurbsError::Overflow`.
+
+```rust
+use geometry::Point2;
+use nurbs::{KnotVector, NurbsCurve2};
+
+let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
+let pcurve = NurbsCurve2::new(
+    knots,
+    vec![Point2::new(0.0, 0.0), Point2::new(1.0, 2.0), Point2::new(2.0, 0.0)],
+    vec![1.0; 3],
+)?;
+let [_, first, second, third, _] = pcurve.derivative_bounds()?;
+assert!((first - 20.0_f64.sqrt()).abs() < 1e-12);
+assert_eq!((second, third), (8.0, 0.0));
+
+// Over a step h, a curve is within h^2/8 times its second derivative of the
+// chord. The chord from t = 0 to t = 1 is on v = 0, and the curve reaches v = 1.
+let step = 1.0;
+assert_eq!(step * step / 8.0 * second, pcurve.point_at(0.5)?.v);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ### Creases
 
 `find_creases(&curve, crease_angle, tolerance)` lists the breaks of a curve,
@@ -1202,6 +1238,46 @@ assert_eq!(side.control_points(), &cylinder.control_points()[..2]);
 // A knot cannot go in at an end, and a curve cannot be outside.
 assert!(cylinder.insert_knot_u(0.0, 1).is_err());
 assert!(cylinder.curve_at_u(1.5).is_err());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Bounding the partial derivatives
+
+`derivative_bounds()` does for a surface what it does for a curve
+([above](#bounding-the-derivatives)). Entry `[0][0]` is at least the surface's
+distance from the origin, and entry `[i][j]` at least the length of the partial
+taken `i` times in `u` and `j` times in `v`, for `i` and `j` from 0 to 4 each.
+They hold over the whole domain and on every side of a break.
+
+Uneven weights loosen them more than they do on a curve. On an octant of a
+sphere, as one patch, the bounds on `S_u` and `S_v` are 2.7 times the largest,
+and those on the fourth partials 29 to 74 times. A mixed partial that is 0 can
+have a bound above 0.
+
+```rust
+use geometry::Point3;
+use nurbs::{KnotVector, NurbsSurface};
+
+// (u, v, u v) over [0, 2] by [0, 1].
+let surface = NurbsSurface::new(
+    KnotVector::new(1, vec![0.0, 0.0, 2.0, 2.0])?,
+    KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0])?,
+    vec![
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::new(2.0, 0.0, 0.0),
+        Point3::new(2.0, 1.0, 2.0),
+    ],
+    vec![1.0; 4],
+)?;
+let bounds = surface.derivative_bounds()?;
+assert_eq!((bounds[1][1], bounds[2][0]), (1.0, 0.0));
+
+// A step in (u, v) moves the point by at most the step in each parameter times
+// the bound on the partial in it.
+let (from, to) = (surface.point_at(1.0, 0.5)?, surface.point_at(1.25, 0.75)?);
+let reach = 0.25 * bounds[1][0] + 0.25 * bounds[0][1];
+assert!((to - from).length() <= reach);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -1421,6 +1497,66 @@ for (p, &t) in points.iter().zip(&params) {
 `FitTolerance` is how far a fit may lie from its data. It is its own type, not
 `numeric::Tolerance`, since fitting closely and deciding that two points are
 one are different questions.
+
+### How far a p-curve is from its curve
+
+A p-curve shares its curve's parameter, so what counts is the distance in space
+between `S(p(t))` and `C(t)` at the same `t`. `pcurve_error_bound` gives a bound
+on it over the whole domain, not the largest distance at the samples, which says
+nothing about the points between them. The parameters it is given are its
+samples, along with the ends of the domain and the knots of both curves. More of
+them bring the bound down towards the largest error.
+
+The curve may be a line, a circle, an ellipse or a spline, and the surface a
+plane, a cylinder or a spline surface. Any other is `FitError::UnsupportedCurve`
+or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
+down more slowly, so a p-curve that runs along one needs many samples.
+
+```rust
+use fit::{
+    ApproximationLimits, EndCondition, FitTolerance, approximate_curve_2d, pcurve_error_bound,
+};
+use geometry::{Cylinder, Ellipse, Frame, ParameterRange, Point2, Point3, Vector3};
+use numeric::Tolerance;
+use std::f64::consts::PI;
+
+// A cylinder of radius 10 cut by a plane at 45 degrees: half of an ellipse.
+let tolerance = Tolerance::default();
+let origin = Point3::new(0.0, 0.0, 0.0);
+let up = Vector3::new(0.0, 0.0, 1.0);
+let upright = Frame::new(origin, up, Vector3::new(1.0, 0.0, 0.0), tolerance)?;
+let tilted = Frame::new(
+    origin,
+    Vector3::new(-1.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 1.0),
+    tolerance,
+)?;
+let (half, heights) = (ParameterRange::new(0.0, PI)?, ParameterRange::new(-20.0, 20.0)?);
+let cylinder = Cylinder::new(upright, 10.0, half, heights, tolerance)?;
+let ellipse = Ellipse::new(tilted, 200.0_f64.sqrt(), 10.0, half, tolerance)?;
+
+// Its path in (u, v) is (t, 10 cos t), which no spline is exactly.
+let samples: Vec<f64> = (0..=64).map(|i| PI * (f64::from(i) / 64.0)).collect();
+let path: Vec<Point2> = samples.iter().map(|&t| Point2::new(t, 10.0 * t.cos())).collect();
+let [start, end] = [path[0], path[64]].map(|position| EndCondition::Fixed {
+    position,
+    derivatives: &[],
+});
+let limits = ApproximationLimits {
+    tolerance: FitTolerance::new(1e-4)?,
+    max_interior_knots: 60,
+};
+let pcurve = approximate_curve_2d(3, &samples, &path, start, end, limits)?.curve;
+
+let bound = pcurve_error_bound(&ellipse, &cylinder, &pcurve, &samples)?;
+assert!(bound < 2e-4);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The bound includes an allowance for rounding. It is tiny, unless a frame, a
+centre or a parameter is far from zero, or the weights of a spline are far apart:
+it is about 1e-8 mm at 1e6 mm from the origin, and about 4e-10 mm for a bicubic
+patch of 100 mm by 100 mm with weights of 1000 to 1.
 
 ### Surfaces from a grid of points
 

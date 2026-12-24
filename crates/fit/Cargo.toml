@@ -15,6 +15,9 @@ autotests = false
 geometry.workspace = true
 nurbs.workspace = true
 
+[dev-dependencies]
+numeric.workspace = true
+
 [[test]]
 name = "fit_tests"
 path = "tests/main.rs"

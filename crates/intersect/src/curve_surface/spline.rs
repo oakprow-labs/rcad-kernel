@@ -235,8 +235,9 @@ impl Height {
     }
 
     /// A bound on the rounding of a control point's height after `depth`
-    /// halvings. It only stops the halving of a part that is flat to within
-    /// it, and never moves the tolerance.
+    /// halvings. Heights that differ by no more are not told apart: in halving,
+    /// in the search for a lowest point, and where an end is judged to be on
+    /// the plane or level there. It never moves the tolerance.
     fn rounding(&self, depth: usize) -> f64 {
         let degree = self.local.degree();
         let steps = 8 + 4 * degree + degree * depth;

@@ -1536,6 +1536,46 @@ searches, which phase 3 does not yet do.
 
 **Source.** PR #88 (task 25).
 
+### Derivative bounds are loose with uneven weights
+
+**Limit.** `derivative_bounds` gives one bound for the whole curve, dividing by
+its smallest weight once for each order. With equal weights that is close to the
+largest derivative. With uneven weights it is not, and it gets worse with the
+order. The table gives the largest bound over the pieces, divided by the largest
+sampled derivative of the whole curve, for orders 1, 2, 3 and 4:
+
+| Curve | Whole curve | Span by span | Quarters of a span |
+| --- | --- | --- | --- |
+| a circle, in four arcs | 2.0, 3.5, 5.9, 10 | 1.8, 3.3, 5.5, 9.5 | 1.1, 1.9, 2.6, 3.8 |
+| random cubics, weights 0.5 to 2, geometric mean | 2.5, 4.7, 9.5, 18 | 1.6, 2.5, 4.2, 6.9 | 1.1, 1.4, 1.9, 2.6 |
+| random cubics, weights 0.2 to 5, geometric mean | 4.9, 16, 52, 167 | 2.2, 4.7, 10, 22 | 1.1, 1.5, 2.1, 3.0 |
+
+Each random row is 10,000 cubics of five equal spans, with control points uniform
+in a cube and weights uniform between the two limits. A few curves are far worse
+than the rest, so the arithmetic mean is much larger: 119 instead of 18 at order
+4 for the whole curve and weights 0.5 to 2.
+
+A curve with one tight turn has the same trouble with equal weights: every span
+pays for the tightest.
+
+**When it matters.** When a caller chooses a step from a bound, as the p-curve
+fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
+fits have equal weights.
+
+**Options**
+
+1. **Bounds over a range**, from the control points that act on it. Recommended:
+   the caller asks for the interval it is working on. Until then a caller can
+   `restrict` the curve to the range and bound that, which is how the last two
+   columns were measured.
+2. **Split inside a span** as well, until halving a piece no longer improves the
+   bound. Tighter, and slower.
+
+**Cost.** Option 1 is a range of control points in `crates/nurbs/src/bounds.rs`
+and a second method.
+
+**Source.** PR #380 (task S7, slice 1).
+
 ### Breaks at removable knots
 
 **Limit.** Every distinct interior knot is listed as a break, even where the

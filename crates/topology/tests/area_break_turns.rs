@@ -242,6 +242,32 @@ fn a_turn_is_cut_round_only_if_it_is_past_the_break() {
     }
 }
 
+/// The side is above the break, under it and above it again, so in three
+/// parts, whether its turn is in the step of one crossing or of both. Each
+/// part takes 4 points and then 8, with as many for each integral along `u`,
+/// and twice that where the integral goes through the break.
+#[test]
+fn a_side_that_turns_back_is_cut_only_where_it_crosses() {
+    for roots in [
+        [0.26, 0.30],
+        [0.26, 0.34],
+        [0.22, 0.30],
+        [0.255, 0.355],
+        [0.20, 0.31],
+        [0.2, 0.7],
+    ] {
+        let x = Pieces::linear(&[[0.25, 0.6]]);
+        let faces = left_of_spline(&x, &[], &bezier(0.25, &product(0.5, &roots)));
+        // In `u`, that is 2 + 1 + 2 and 1 for the side at `u = 0`. In `v`, 3
+        // and 2 for each of the two sides that go straight through the break.
+        for ((surface, sides), parts) in faces.into_iter().zip([6, 7]) {
+            let (_, calls) = measured_on(surface, false, &sides);
+            let each = parts * (4 * 4 + 8 * 8);
+            assert_eq!(calls, 2 * each, "{roots:?}, an area and a volume");
+        }
+    }
+}
+
 /// Down through one break and then a second, and back through both.
 #[test]
 fn a_turn_past_two_breaks_inside_a_step_is_cut_round_at_both() {

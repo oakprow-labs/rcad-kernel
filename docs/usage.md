@@ -5,8 +5,9 @@ its API will change. [STATUS.md](STATUS.md) says how far it
 has got, and [design.md](design.md) says where it is going.
 
 The Rust code below runs as a doctest of the `topology` crate, so `cargo test`
-fails if this guide stops matching the API. The examples for change reports are
-marked `text` here, and run as doctests of `kernel` instead.
+fails if this guide stops matching the API. The examples for change reports,
+extruded bodies and revolved bodies are marked `text` here, and run as doctests of
+`kernel` instead.
 
 ## The crates
 
@@ -18,9 +19,9 @@ marked `text` here, and run as doctests of `kernel` instead.
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point and `least_squares_curve` near them on given knots, `approximate_curve` within a tolerance of them, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle` or `Ellipse` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it, and where a `NurbsCurve` crosses a `Plane`. A spline that touches the plane, has an end less than the tolerance from it or lies in it is not solved yet: it gives an `IntersectError`, as a spline with a `Cylinder` and other kinds of curve or surface do. Also the result types for surface-surface intersection, which is not written yet. |
+| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Other kinds of curve or surface give an `IntersectError`. Also the result types for surface-surface intersection, which is not written yet. |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. See [Change reports](#change-reports). |
+| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies) and [Revolved bodies](#revolved-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -1543,13 +1544,16 @@ the samples, and it is measured against the curve, so a function that is off sho
 in it. It is at most the tolerance (`<=`), and at most twice the true error. There
 are two exceptions to the second. The bound of a p-curve that is already exact is
 8 times what is allowed for rounding, or less. And the bound can be far above the
-error where it comes down slowly, as it does along a join of the surface.
+error where it comes down slowly, as it does along a join of the surface, and at a
+corner or a jump in the curve's speed if the tolerance is tight.
 
 `PcurveLimits::new` allows a cubic with up to 1,000 interior knots, fitted to up to
 10,000 samples. `with_degree`, `with_max_interior_knots` and `with_max_samples`
 change that. If the bound is still over the tolerance at the last round allowed,
 the error is `FitError::PcurveBoundNotMet`, with that bound, or
-`FitError::ToleranceNotMet` if the fit itself ran out of knots or samples.
+`FitError::ToleranceNotMet` if the fit itself ran out of knots or samples. An edge that is
+itself off the surface is best given a tolerance of more than twice that distance.
+Between once and twice, the fit takes more samples, and may be refused.
 
 An edge can run along the edge of its surface's domain, as the rim of a revolved
 spline does, or touch it on the way. Rounding, or the error of the fit, would then put
@@ -1761,6 +1765,9 @@ distance that was left and the knots in each direction.
 
 ## Extruding a curve
 
+This gives one surface. For a whole body from a profile, see
+[Extruded bodies](#extruded-bodies).
+
 `extrude_line`, `extrude_circle` and `extrude_spline` take the profile, a
 `direction` (its own length is ignored), a `length` in millimetres and the
 tolerance. Each gives an `Extrusion`: the surface, the `ParameterMap`, and a
@@ -1792,9 +1799,9 @@ spline's parameter, not the angle (see `AngleMap`), and whose map is
 A direction along or against a line, within the angular tolerance of a
 circle's plane, or along a spline's control points seen along the direction,
 gives `ConstructError::DirectionInProfilePlane`: the surface would have no
-area. A straight spline pushed across the direction is a strip, not an error.
-A bad direction is refused first, then a bad length, then this. A spline
-surface is refused for a length over `nurbs::MAX_KNOT`, 2^20 mm.
+area. A straight spline gets this error only if it is pushed along itself, and
+gives a strip otherwise. A bad direction is refused first, then a bad length, then
+this. A spline surface is refused for a length over `nurbs::MAX_KNOT`, 2^20 mm.
 
 ```rust
 use construct::{ExtrudedSurface, extrude_circle, extrude_line};
@@ -1921,6 +1928,9 @@ assert!(!profile.outer().reversed());
 ```
 
 ## Revolving a curve
+
+This gives one surface. For a whole body from a profile, see
+[Revolved bodies](#revolved-bodies).
 
 `revolve_line`, `revolve_circle` and `revolve_spline` take the profile, a point
 on the axis, the axis's direction (its own length is ignored), an `angle` in
@@ -4163,6 +4173,175 @@ let both = Report::join(&first, &second)?;
 both.check(&[inventory(&[1, 2])], &inventory(&[2, 3, 5]), 0)?;
 assert_eq!(both.entry(face(3)), Some(&Entry::Piece(face(1))));
 assert_eq!(both.fates()[&face(1)], [Fate::InPieces].into());
+```
+
+## Extruded bodies
+
+`extrude_solid(profile, vector, tolerance, ids)` pushes a `Profile` (see
+[Planar profiles](#planar-profiles)) along a vector, whose length counts, and
+gives a solid. `extrude_sheet` takes the same and gives the sides without the
+caps, open at both ends. Both are in `kernel` and return a `LayeredBody`: the
+body and its report.
+
+The vector may point to either side of the profile's plane, and at an angle to
+it. The start cap is always the one on the profile's plane, and every normal,
+with its face's sense, points out. On a sheet, whose front is what the sense
+gives, that is the side that would be outside the solid.
+
+Each edge of the profile's outer loop sweeps one side. A line gives a `Plane`, a
+circle or an arc pushed along its axis a `Cylinder`, and anything else a
+`NurbsSurface`. An arc pushed at an angle to its axis has splines for its two
+edges as well, since a spline side does not have the angle as its parameter. So
+does one whose `Cylinder` would be off by the linear tolerance or more because
+the vector is not quite along the axis. With the default tolerance that takes a
+push of more than 1 km, and above about 1.049 km such a push is refused, as for
+any spline side.
+
+In the report, a side, a ring edge, an upright and a vertex each carry the
+position of their edge in `profile.outer().edges()`. That is the order after the
+profile has turned a clockwise loop round and cut splines at their creases;
+`profile.outer().sources()` gives the caller's curve for each.
+
+An `ExtrudeError` is one of:
+
+- `Holes`: the profile has holes, which are not built yet;
+- `Construct`: the vector has no direction, is at less than the angular tolerance
+  to the profile's plane (`DirectionInProfilePlane`), or leaves the caps less
+  than the linear tolerance apart (`ExtentBelowTolerance`). A height equal to
+  the tolerance is accepted;
+- `Side`: the surface of one side was refused, with the position of its edge. A
+  side that is a spline cannot be longer than `nurbs::MAX_KNOT`, 2^20 mm or about
+  1.049 km. A curved side, a circle's included, is refused with
+  `DirectionInProfilePlane` if the push is at so low an angle to the plane that
+  the curve's control points, seen along it, are all less than the linear
+  tolerance from the line through the first control point and the one farthest
+  from it. So is a straight spline pushed almost along itself, when its control
+  points, seen along the push, are all that close to the first one. A side made
+  from a `Line` has no such limit;
+- `Layered`: the faces could not be put together;
+- `Invalid`: the finished body failed `validate_geometry`, which every extrusion
+  runs. A profile made with a looser tolerance than the one given here can do
+  that.
+
+A profile that crosses itself is not found.
+
+```text
+use construct::{Profile, ProfileCurve};
+use geometry::{Line, Point3, Vector3};
+use kernel::{Entry, LayeredRole, extrude_solid};
+use numeric::Tolerance;
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
+let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+let mut outline = Vec::new();
+for i in 0..4 {
+    let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
+    outline.push(ProfileCurve::Line(edge));
+}
+let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+
+// Down and to one side. The volume is the area times the height, 5 mm.
+let vector = Vector3::new(1.0, 0.0, -5.0);
+let made = extrude_solid(&profile, vector, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 60.0).abs() < 1e-9);
+
+// The report has a side for each edge of the profile.
+let is_side = |entry: &Entry<LayeredRole>| {
+    matches!(entry, Entry::Made { role: LayeredRole::Side { .. }, .. })
+};
+let sides = made.report().entries().filter(|(_, entry)| is_side(entry));
+assert_eq!(sides.count(), 4);
+```
+
+## Revolved bodies
+
+`revolve_solid(profile, axis_origin, axis_direction, angle, tolerance, ids)` turns
+a `Profile` (see [Planar profiles](#planar-profiles)) about an axis in its plane
+and gives a solid, as a `LayeredBody`. The angle is in radians, and the turn is
+anticlockwise seen against the axis's direction. For the other way, reverse the
+direction. For a full turn, pass exactly `TAU`.
+
+The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
+square to it, which sweep a `Plane`. Other curves, slanted lines and holes are
+errors for now, and so is a full turn of a profile that is clear of the axis,
+which would be a ring.
+
+A part turn has two caps: one on the profile's plane, and one on that plane turned
+by the angle. Each corner of the profile goes round on a `Circle` whose parameter
+is the angle. A full turn has no caps. Its cylinders have their seam where the
+profile was, and its planes have no seam.
+
+An edge of the profile is on the axis if both its ends are less than the linear
+tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
+full turn it is gone, and a plane that reaches the axis is a disc with one edge.
+The profile need not be exact there: the solid has such an edge on the axis itself.
+
+The report has the same roles and positions as an extrusion's, with the circles as
+its uprights. What the two ends of a turn share is in ring 0, and so are the seams
+and the vertices of a full turn.
+
+A `RevolveError` is one of:
+
+- `Holes`: the profile has holes;
+- `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
+  position;
+- `Construct`: the axis has no direction, the angle is not above 0 or is over a
+  full turn, or the profile is not in a plane that holds the axis or reaches
+  across it;
+- `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
+  from where it started, with its position and the distance. A very small turn
+  does that, and so does one just short of a full turn;
+- `ClearOfAxis`: a full turn of a profile that is clear of the axis;
+- `TouchesAxis`: a full turn of a profile with a corner on the axis and no edge
+  along it there, with its position. The solid would meet itself at that point;
+- `Cavity`: a full turn of a profile with edges on the axis that do not follow one
+  another. What is between them would be a cavity inside the solid. It has the
+  position of the edge that leaves the axis the second time;
+- `Side`: the surface of one side was refused, with the position of its edge. A
+  line along the axis with only one end less than the linear tolerance from it
+  gives `Geometry(ExtentBelowTolerance)` here, with the distance of that end. An
+  edge on the axis whose ends are less than the tolerance apart along it gives
+  that error with that length. So does a line along the axis and clear of it that
+  is itself shorter than the tolerance; only a line made with a finer tolerance
+  is that short;
+- `Layered` and `Invalid`, as for an extrusion.
+
+A profile that crosses itself is not found.
+
+```text
+use construct::{Profile, ProfileCurve};
+use geometry::{GeometryError, Line, Point3, Vector3};
+use kernel::revolve_solid;
+use numeric::Tolerance;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+// 2 mm high, and from `near` to 3 mm away from the y axis.
+let rectangle = |near: f64| -> Result<Vec<ProfileCurve>, GeometryError> {
+    let corners = [(near, 0.0), (3.0, 0.0), (3.0, 2.0), (near, 2.0)];
+    let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+    let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+    (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+};
+let (origin, up) = (Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
+
+// A quarter turn about the y axis. By Pappus's theorem the volume is the area,
+// 4 mm², times the way of its centre, which is 2 mm from the axis.
+let profile = Profile::new(rectangle(1.0)?, vec![], tolerance.angular(), tolerance)?;
+let made = revolve_solid(&profile, origin, up, FRAC_PI_2, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
+
+// With an edge on the axis it can go all the way, and makes a cylinder.
+let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
+let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
+assert_eq!(made.body().faces().len(), 3);
 ```
 
 ## Examples

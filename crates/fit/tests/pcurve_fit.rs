@@ -13,6 +13,8 @@
 //!   point at `v` turned by the angle of `u`, which the half-angle formula gives.
 //!   Its exact p-curve is that angle's inverse, which is only once
 //!   differentiable where two arcs of the surface meet;
+//! - a level circle on a cylinder, written as a spline of two arcs. The half-angle
+//!   formula gives its angle, which is its exact `u`;
 //! - a plane's point, worked out from its frame.
 //!
 //! The true error of a fit is the largest of 201 samples between each two of its
@@ -21,13 +23,16 @@
 //!
 //! The limits, the thresholds and the errors are in `pcurve_fit_boundaries.rs`.
 
-use fit::{FitError, FitTolerance, PcurveFit, PcurveLimits, fit_pcurve, pcurve_error_bound};
+use fit::{
+    FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason, fit_pcurve, pcurve_error_bound,
+};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, ParameterRange, Plane, Point2, Point3,
     Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsSurface};
+use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
 
 // ---- helpers ----
@@ -207,20 +212,101 @@ fn the_promise_holds_across_sizes_tilts_and_part_arcs() {
     }
 }
 
-/// In an early round of each of these the fit has no sample left where it needs a
-/// knot, or too few for the next knot at degree 11.
+/// The parameters that `fit` asks its map for, round by round. Each round starts at
+/// the start of the domain and asks for its samples, at least 9. The map is also asked
+/// where a p-curve is at an edge of the domain, to hold it inside. Those runs are
+/// shorter here, and are left out.
+fn rounds(
+    map: impl Fn(f64) -> Point2,
+    fit: impl FnOnce(&dyn Fn(f64) -> Point2) -> Result<PcurveFit, FitError>,
+) -> (Vec<Vec<f64>>, Result<PcurveFit, FitError>) {
+    let asked = RefCell::new(Vec::new());
+    let fit = fit(&|t| {
+        asked.borrow_mut().push(t);
+        map(t)
+    });
+    let mut rounds: Vec<Vec<f64>> = Vec::new();
+    for t in asked.into_inner() {
+        match rounds.last_mut() {
+            Some(round) if t > round[0] => round.push(t),
+            _ => rounds.push(vec![t]),
+        }
+    }
+    rounds.retain(|round| round.len() > 8);
+    (rounds, fit)
+}
+
+/// `samples` and the middle of each two next to each other.
+fn with_middles(samples: &[f64]) -> Vec<f64> {
+    let mut finer = vec![samples[0]];
+    for pair in samples.windows(2) {
+        finer.extend([pair[0] + (pair[1] - pair[0]) / 2.0, pair[1]]);
+    }
+    finer
+}
+
+/// Checks the round after each one that has no fit, which has no bound to say which
+/// intervals need more samples: every one of them is cut in two. A limit of the
+/// samples of one round makes that the last, so that the error is its reason. Gives
+/// those reasons, and what the fit came to with up to 1,000 samples.
+fn check_the_rounds_without_a_fit(
+    edge: &Oblique,
+    map: &dyn Fn(f64) -> Point2,
+    limits: PcurveLimits,
+) -> (Vec<StopReason>, Result<PcurveFit, FitError>) {
+    let fit = |max_samples| {
+        let limits = limits.with_max_samples(max_samples);
+        rounds(map, |map| {
+            fit_pcurve(&edge.ellipse, &cylinder(edge.r), Some(map), limits)
+        })
+    };
+    let (rounds, last) = fit(1_000);
+    let mut reasons = Vec::new();
+    for two in rounds.windows(2) {
+        if let Err(FitError::ToleranceNotMet { reason, .. }) = fit(two[0].len()).1 {
+            assert_eq!(two[1], with_middles(&two[0]), "{limits:?}");
+            reasons.push(reason);
+        }
+    }
+    (reasons, last)
+}
+
+/// In some round of each of these the fit has no sample left where it needs a knot.
 #[test]
-fn a_fit_that_runs_out_of_samples_early_is_given_more() {
+fn every_interval_is_cut_after_a_fit_that_stalls() {
     for (degree, degrees, request) in [
         (2, 30.0, 1e-3),
         (2, 60.0, 1e-3),
-        (4, 30.0, 1e-5),
-        (11, 45.0, 1e-7),
+        (4, 30.0, 1e-3),
+        (6, 30.0, 1e-7),
     ] {
-        let edge = Oblique::new(10.0, degrees, ParameterRange::FULL_TURN);
         let what = format!("degree {degree}, {degrees} degrees, {request:e}");
-        edge.check(&what, limits(request).with_degree(degree));
+        let edge = Oblique::new(10.0, degrees, ParameterRange::FULL_TURN);
+        let limits = limits(request).with_degree(degree);
+        let (reasons, met) = check_the_rounds_without_a_fit(&edge, &|t| edge.path(t), limits);
+        assert!(reasons.contains(&StopReason::Stalled), "{what}");
+        let met = met.unwrap();
+        assert_promise(&what, request, &met, edge.true_error(&met));
     }
+}
+
+/// At degree 11 and 89 equally spaced samples there are too few for the next knot. The
+/// map is off by 1e-3, so that every interval needs samples in every round, and they
+/// stay equally spaced.
+#[test]
+fn every_interval_is_cut_after_a_fit_without_enough_samples_for_its_knots() {
+    let edge = Oblique::new(10.0, 45.0, ParameterRange::FULL_TURN);
+    let off = |t: f64| Point2::new(t, edge.path(t).v + 1e-3);
+    let limits = limits(1e-7).with_degree(11);
+    let (reasons, refused) = check_the_rounds_without_a_fit(&edge, &off, limits);
+    assert!(
+        matches!(reasons[..], [StopReason::RankDeficient { .. }, ..]),
+        "{reasons:?}"
+    );
+    assert!(
+        matches!(refused, Err(FitError::PcurveBoundNotMet { .. })),
+        "{refused:?}"
+    );
 }
 
 /// The samples are not doubled past the limit, and there is no bound to return.
@@ -236,8 +322,8 @@ fn a_fit_that_runs_out_of_samples_at_the_limit_says_so() {
 
 /// A p-curve of a high degree through equally spaced samples swings out between
 /// them. On a whole turn this one leaves the surface near the start of `u`, though
-/// the map does not. Nothing can be said of the bound there, and more samples hold
-/// the p-curve in.
+/// the map does not. Nothing can be said of the bound there, so every interval is
+/// cut in two, and more samples hold the p-curve in.
 #[test]
 fn a_p_curve_that_leaves_the_surface_between_samples_is_given_more() {
     let revolved = Revolved {
@@ -250,15 +336,18 @@ fn a_p_curve_that_leaves_the_surface_between_samples_is_given_more() {
         let limits = limits(request)
             .with_degree(12)
             .with_max_samples(max_samples);
-        revolved.fit_circle(limits)
+        rounds(|t| revolved.path(t), |map| revolved.fit(map, limits))
     };
+    let (only, left) = fit(13);
     assert!(matches!(
-        fit(13),
+        left,
         Err(FitError::Geometry(
             GeometryError::ParameterOutOfDomain { .. }
         ))
     ));
-    let met = fit(10_000).unwrap();
+    let (rounds, met) = fit(10_000);
+    assert_eq!(rounds[..2], [only[0].clone(), with_middles(&only[0])]);
+    let met = met.unwrap();
     assert!(met.samples > 13);
     assert_promise("degree 12", request, &met, revolved.true_error(&met));
 }
@@ -365,11 +454,17 @@ impl Revolved<'_> {
         AngleMap::from_circle(&self.circle()).joins().len() - 1
     }
 
-    fn fit_circle(&self, limits: PcurveLimits) -> Result<PcurveFit, FitError> {
-        let circle = self.circle();
-        let angles = AngleMap::from_circle(&circle);
-        let map = |t: f64| Point2::new(angles.parameter_at(t).unwrap(), 0.5);
-        fit_pcurve(&circle, &self.surface(), Some(&map), limits)
+    fn path(&self, t: f64) -> Point2 {
+        let angles = AngleMap::from_circle(&self.circle());
+        Point2::new(angles.parameter_at(t).unwrap(), 0.5)
+    }
+
+    fn fit(
+        &self,
+        map: &dyn Fn(f64) -> Point2,
+        limits: PcurveLimits,
+    ) -> Result<PcurveFit, FitError> {
+        fit_pcurve(&self.circle(), &self.surface(), Some(map), limits)
     }
 
     fn true_error(&self, fit: &PcurveFit) -> f64 {
@@ -446,9 +541,72 @@ fn a_circle_on_a_revolved_spline_keeps_the_promise() {
         assert_eq!(revolved.circle().radius(), 10.0);
         assert_eq!(revolved.arcs(), arcs);
         let fit = revolved
-            .fit_circle(limits(request))
+            .fit(&|t| revolved.path(t), limits(request))
             .unwrap_or_else(|error| panic!("{what}: {error}"));
         let error = revolved.true_error(&fit);
+        assert_promise(&what, request, &fit, error);
+    }
+}
+
+// ---- a curve whose speed jumps ----
+
+/// The circle of radius 10 at height 0, as a spline of two arcs of 1.5 radians,
+/// over `[0, 1]` and `[1, 1 + slower]`: its speed drops by that factor at 1.
+struct TwoArcs {
+    slower: f64,
+}
+
+impl TwoArcs {
+    fn curve(&self) -> NurbsCurve {
+        let end = 1.0 + self.slower;
+        let knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, end, end, end];
+        let half = 0.75_f64;
+        let corner = 10.0 / half.cos();
+        let points = [(0.0, 10.0), (1.0, corner), (2.0, 10.0), (3.0, corner)];
+        let points = points.into_iter().chain([(4.0, 10.0)]);
+        NurbsCurve::new(
+            KnotVector::new(2, knots).unwrap(),
+            points
+                .map(|(i, r)| Point3::new(r * (i * half).cos(), r * (i * half).sin(), 0.0))
+                .collect(),
+            vec![1.0, half.cos(), 1.0, half.cos(), 1.0],
+        )
+        .unwrap()
+    }
+
+    /// With `x` from -1 to 1 along an arc of `a` radians, the angle from its
+    /// middle is `2 atan(x tan(a / 4))`.
+    fn angle(&self, t: f64) -> f64 {
+        let (middle, along) = if t < 1.0 {
+            (0.75, t)
+        } else {
+            (2.25, (t - 1.0) / self.slower)
+        };
+        middle + 2.0 * ((2.0 * along - 1.0) * 0.375_f64.tan()).atan()
+    }
+}
+
+/// The p-curve has no knot repeated at the jump, so its error is largest there, and
+/// only the intervals beside it need more samples. If every interval whose bound is
+/// over the request got them, that would be nearly all in each round: 5,140 samples
+/// for the first case, and more than the 10,000 allowed for the next two.
+#[test]
+fn a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is() {
+    for (slower, request) in [
+        (1.25, 1e-5),
+        (1.25, 1e-6),
+        (2.0, 1e-5),
+        (4.0, 1e-4),
+        (10.0, 1e-4),
+    ] {
+        let what = format!("{slower} times slower at {request:e}");
+        let arcs = TwoArcs { slower };
+        let map = |t: f64| Point2::new(arcs.angle(t), 0.0);
+        let fit = fit_pcurve(&arcs.curve(), &cylinder(10.0), Some(&map), limits(request))
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
+        assert!(fit.samples < 1_000, "{what}: {} samples", fit.samples);
+        let on_cylinder = |u: f64, v: f64| [10.0 * u.cos(), 10.0 * u.sin(), v];
+        let error = true_error(&fit, |t| on_cylinder(arcs.angle(t), 0.0), on_cylinder);
         assert_promise(&what, request, &fit, error);
     }
 }
@@ -577,4 +735,37 @@ fn a_map_that_is_off_shows_in_the_bound() {
     let error = edge.true_error(&met);
     assert!(error > 0.9 * off);
     assert_promise("off by 1e-3", 1e-2, &met, error);
+}
+
+/// An edge is normally off its surface by a share of its tolerance, and more samples
+/// do not bring that down, only the bound over it. Over half the request, twice the
+/// error is over it, so an interval must stop getting samples once its bound is not.
+#[test]
+fn an_edge_or_a_map_that_is_off_by_a_share_of_the_request_is_met() {
+    let (r, whole) = (10.0, ParameterRange::FULL_TURN);
+    let edge = Oblique::new(r, 45.0, whole);
+    let on_cylinder = |u: f64, v: f64| [r * u.cos(), r * u.sin(), v];
+    for request in [1e-3, 1e-4] {
+        for share in [0.5, 0.6, 0.8, 0.95] {
+            let off = share * request;
+            let limits = limits(request).with_max_samples(300);
+            let map = |t: f64| Point2::new(t, edge.path(t).v + off);
+            let fit = fit_pcurve(&edge.ellipse, &cylinder(r), Some(&map), limits);
+            let what = format!("a map off by {off:e}");
+            let fit = fit.unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_promise(&what, request, &fit, edge.true_error(&fit));
+
+            // The smaller radius is too large, so the edge is off where it meets that axis.
+            let frame = *edge.ellipse.frame();
+            let ellipse =
+                Ellipse::new(frame, edge.ellipse.x_radius(), r + off, whole, tol()).unwrap();
+            let fit = fit_pcurve(&ellipse, &cylinder(r), Some(&|t| edge.path(t)), limits);
+            let what = format!("an edge off by {off:e}");
+            let fit = fit.unwrap_or_else(|error| panic!("{what}: {error}"));
+            let curve = |t: f64| [r * t.cos(), (r + off) * t.sin(), edge.path(t).v];
+            let error = true_error(&fit, curve, on_cylinder);
+            assert!(error > 0.99 * off, "{what}: {error:e}");
+            assert_promise(&what, request, &fit, error);
+        }
+    }
 }

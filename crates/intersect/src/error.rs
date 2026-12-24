@@ -10,10 +10,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum IntersectError {
-    /// The curve is not of a kind this pairing is solved for, or, for the
-    /// curve and surface pairs not yet solved, the curve is not solved with
-    /// this surface. For now it is also a spline that only touches a plane,
-    /// has an end less than the tolerance from it or lies in it.
+    /// The curve is not of a kind the function is solved for.
     UnsupportedCurve,
     /// The surface is not of a kind the function is solved for.
     UnsupportedSurface,

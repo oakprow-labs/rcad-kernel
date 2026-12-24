@@ -5,6 +5,8 @@
 //! does not run: CI checks that every file is.
 
 mod boolean_contract;
+mod extrude;
+mod extrude_boundaries;
 mod hard_cases;
 mod layered;
 mod layered_sheet;
@@ -18,5 +20,9 @@ mod operands;
 mod report_bodies;
 mod report_check;
 mod report_join;
+mod revolve;
+mod revolve_boundaries;
+mod revolve_on_axis;
 mod round_trip;
+mod threads;
 mod usage;

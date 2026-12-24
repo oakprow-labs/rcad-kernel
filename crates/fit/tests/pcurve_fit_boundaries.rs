@@ -159,44 +159,87 @@ fn a_budget_of_the_first_round_or_less_allows_no_other() {
 
 // ---- an interval against the request ----
 
-/// The line `(t, 0, 0)` over `[0, 8]` with the map `(t, t / 8)`, which leaves it
-/// by `t / 8`. Of degree 1 and without interior knots, the p-curve is that map in
-/// every round. The samples are eighths of whole numbers, so nothing rounds, and
-/// neither shape bends. The bound over `[a, b]` is therefore `b / 8` and the
-/// allowance for rounding.
+/// The line `(t, 0, 0)` over `[0, 8]` with the map `(t, slope t)`, which leaves it
+/// by `slope t`. Of degree 1 and without interior knots, the p-curve is that map in
+/// every round. The samples are eighths of whole numbers and `slope` is a power of
+/// two, so nothing rounds, and neither shape bends. The largest error over `[a, b]`
+/// is therefore `slope b`, and the bound that and the allowance for rounding.
 ///
-/// That is one number for the whole call, `32 eps` times what the points are added
-/// up from. For `u` that is its largest value, 8, and `1/16` of its extent, 8,
-/// since a spline of degree 1 takes one step of the 16 that 32 is for. For `v` it
-/// is 1 and `1/16`, and for the line 8: `32 (8.5 + 1.0625 + 8) eps = 562 eps`.
-fn fit_drifting_line(request: f64, max_samples: usize) -> Result<PcurveFit, FitError> {
-    let map = |t: f64| Point2::new(t, t / 8.0);
+/// The allowance is one number for the whole call, `32 eps` times what the points
+/// are added up from. For `u` that is its largest value, 8, and `1/16` of its
+/// extent, 8, since a spline of degree 1 takes one step of the 16 that 32 is for.
+/// For `v` it is `slope` times the same, and for the line 8.
+fn refused_drift(slope: f64, request: f64, max_samples: usize) -> (f64, usize) {
+    let map = |t: f64| Point2::new(t, slope * t);
     let limits = limits(request)
         .with_degree(1)
         .with_max_interior_knots(0)
         .with_max_samples(max_samples);
-    fit_pcurve(&x_line(0.0, 8.0), &unit_plane(), Some(&map), limits)
-}
-
-/// Only an interval whose bound is over the request (`>`) is cut in two and
-/// counts against the budget. The request is the bound of the last interval but
-/// one, `[6, 7]`, and the budget is the first round and one more. At the request
-/// only `[7, 8]` is cut, and its two halves are then too many. One ulp under it,
-/// two intervals are too many at once.
-#[test]
-fn an_interval_exactly_at_the_request_is_not_cut() {
-    let allowance = 562.0 * f64::EPSILON;
-    let refused = |request: f64, budget: usize| match fit_drifting_line(request, budget) {
+    match fit_pcurve(&x_line(0.0, 8.0), &unit_plane(), Some(&map), limits) {
         Err(FitError::PcurveBoundNotMet { bound, samples, .. }) => (bound, samples),
         other => panic!("{other:?}"),
-    };
-    assert_eq!(refused(0.5, 0), (1.0 + allowance, INITIAL));
+    }
+}
 
-    let at = 0.875 + allowance;
-    let budget = INITIAL + 1;
-    assert_eq!(refused(at, budget).1, INITIAL + 1);
-    assert_eq!(refused(at.next_up(), budget).1, INITIAL + 1);
-    assert_eq!(refused(at.next_down(), budget).1, INITIAL);
+/// An interval whose bound is the request needs no more samples, however large its own
+/// error is (`>`). The bound of `[6, 7]` is `7 slope` and the allowance. At that request
+/// only `[7, 8]` is cut. The budget is the first round and one more, so the two halves
+/// are then too many. One ulp under it, two intervals are too many at once.
+///
+/// The second slope makes errors of at most `eps / 32`, under the allowance, so that
+/// twice the error is not over the request anywhere. Then the bound alone decides.
+#[test]
+fn an_interval_whose_bound_is_exactly_the_request_is_not_cut() {
+    // 32 (8.5 + 8.5 / 8 + 8), and 32 (8.5 + 8) where the share of `v` rounds away.
+    for (slope, allowance) in [(0.125, 562.0), (f64::EPSILON / 256.0, 528.0)] {
+        let allowance = allowance * f64::EPSILON;
+        let bound = 8.0 * slope + allowance;
+        let at = 7.0 * slope + allowance;
+        let budget = INITIAL + 1;
+        assert_eq!(refused_drift(slope, at, 0), (bound, INITIAL));
+        assert_eq!(refused_drift(slope, at, budget).1, INITIAL + 1);
+        assert_eq!(refused_drift(slope, at.next_up(), budget).1, INITIAL + 1);
+        assert_eq!(refused_drift(slope, at.next_down(), budget).1, INITIAL);
+    }
+}
+
+/// An interval whose bound is over the request gets no sample while twice its own error
+/// less the allowance is not (`>`), if there is another where it is.
+///
+/// The edge is the parabola of the control points `(0, 6)`, `(4, 0)` and `(8, 6)`, over
+/// `[0, 8]`, and the p-curve a straight line that is off it by
+/// `3/16 (t - 3.5)^2 - 1/64`. All of it is dyadic, so nothing rounds. Over `[3, 4]` the
+/// error found is 1/32, and the bound adds `1/8` of the second derivative, 3/8, to it.
+/// That is over the request, here twice the error, at which the other 7 intervals are
+/// cut. The budget is the first round and those 7. One ulp under it, 8 are too many.
+#[test]
+fn an_interval_whose_error_is_exactly_half_the_request_is_not_cut() {
+    let edge = NurbsCurve::new(
+        KnotVector::new(2, vec![0.0, 0.0, 0.0, 8.0, 8.0, 8.0]).unwrap(),
+        [(0.0, 6.0), (4.0, 0.0), (8.0, 6.0)]
+            .map(|(x, y)| Point3::new(x, y, 0.0))
+            .to_vec(),
+        vec![1.0; 3],
+    )
+    .unwrap();
+    let map = |t: f64| Point2::new(t, 3.71875 - 0.1875 * t);
+    let budget = INITIAL + 7;
+    let samples = |request| {
+        let limits = limits(request)
+            .with_degree(1)
+            .with_max_interior_knots(0)
+            .with_max_samples(budget);
+        match fit_pcurve(&edge, &unit_plane(), Some(&map), limits) {
+            Err(FitError::PcurveBoundNotMet { samples, .. }) => samples,
+            other => panic!("{other:?}"),
+        }
+    };
+    // 32 times 8.5 for `u`, 3.71875 + 1.5 / 16 for `v`, and 10 + 10 / 8 for the edge.
+    let allowance = 754.0 * f64::EPSILON;
+    let at = 2.0 * (0.03125 - allowance);
+    assert_eq!(samples(at), budget);
+    assert_eq!(samples(at.next_up()), budget);
+    assert_eq!(samples(at.next_down()), INITIAL);
 }
 
 // ---- the target of each fit ----
@@ -337,7 +380,7 @@ fn along(t: f64) -> Point2 {
 
 #[test]
 fn degrees_from_1_to_the_most_a_spline_may_have_are_accepted() {
-    for degree in [1, 2, 9, MAX_DEGREE] {
+    for degree in [1, 2, 7, 8, 9, MAX_DEGREE] {
         let fit = fit_line((true, true), degree, Some(&along)).unwrap();
         assert_eq!(fit.curve.degree(), degree);
         // 8 intervals, or as many as the degree if that is more.

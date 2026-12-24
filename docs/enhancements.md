@@ -850,7 +850,7 @@ refused.
 **Cost.** Option 2 is a second condition in `revolve_line`
 (`crates/construct/src/revolve.rs`), with its boundary tests.
 
-**Source.** P4-24, part 1. The rule is P4-8's (PR #185).
+**Source.** PR #PRNUM, task P4-24 part 1. The rule is P4-8's (PR #185).
 
 ### No revolved sheet
 
@@ -871,7 +871,7 @@ No task in docs/plan.md asks for one.
 
 **Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
 
-**Source.** P4-24, part 1.
+**Source.** PR #PRNUM, task P4-24 part 1.
 
 ### A closed path's frames do not close
 

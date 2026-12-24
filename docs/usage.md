@@ -4016,9 +4016,11 @@ A `RevolveError` is one of:
   across it;
 - `CapsTooClose`: a corner ends up less than the linear tolerance from where it
   started, with its position and the distance. A very small turn does that, and
-  so does one just short of a full turn. For a full turn, pass exactly `TAU`;
+  so does one just short of a full turn. For a full turn, pass exactly `TAU` once
+  that is supported;
 - `Side`: the surface of one side was refused, with the position of its edge. An
-  edge less than the linear tolerance from the axis gives `ProfileOnAxis` here;
+  edge less than the linear tolerance from the axis gives `ProfileOnAxis` here, and
+  one with only one end that near gives `Geometry(ExtentBelowTolerance)`;
 - `Layered` and `Invalid`, as for an extrusion.
 
 A profile that crosses itself is not found.

@@ -993,10 +993,20 @@ fn s3_a_step_between_near_lines_makes_the_surface_swing_with_no_error() {
         }
     }
     // At a gap of 4e-13 the fit's own rounding, about 6e-8, is over a tolerance of
-    // 1e-9. Closer still, the rank check refuses the knot, and without it the
-    // step is missed by half.
-    for (tolerance, gap) in [(1e-9, 4e-13), (1e-9, 3e-13), (1e-6, 3e-13), (1e-6, 1e-13)] {
-        stop(run(tolerance, gap).2.unwrap_err());
+    // 1e-9, and four lines are too few for a second knot. Closer still, the rank
+    // check refuses the first knot, and without it the step is missed by half.
+    let reason = |tolerance, gap| stop_reason(run(tolerance, gap).2.unwrap_err());
+    let rounding = reason(1e-9, 4e-13);
+    assert!(
+        matches!(rounding, StopReason::SchoenbergWhitney { .. }),
+        "{rounding:?}"
+    );
+    for (tolerance, gap) in [(1e-9, 3e-13), (1e-6, 3e-13), (1e-6, 1e-13)] {
+        let refused = reason(tolerance, gap);
+        assert!(
+            matches!(refused, StopReason::RankDeficient { .. }),
+            "{tolerance} {gap}: {refused:?}"
+        );
     }
     // The way round: one line instead of the two, half way between them.
     let merged = lines_within(1e-9, 2, &[0.0, 0.5, 1.0], &[0.0, 0.25 + 5e-4, 1.0 + step]).1;
@@ -1091,6 +1101,13 @@ fn stop(e: FitError) -> (f64, usize, usize) {
             v_interior_knots,
             ..
         } => (achieved, u_interior_knots, v_interior_knots),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn stop_reason(e: FitError) -> StopReason {
+    match e {
+        FitError::SurfaceToleranceNotMet { reason, .. } => reason,
         other => panic!("{other:?}"),
     }
 }

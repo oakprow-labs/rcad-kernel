@@ -14,6 +14,10 @@ autotests = false
 [dependencies]
 geometry.workspace = true
 numeric.workspace = true
+nurbs.workspace = true
+
+[dev-dependencies]
+fit.workspace = true
 
 [[test]]
 name = "intersect_tests"

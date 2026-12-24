@@ -6,6 +6,7 @@
 // The checker for results, and the cases the tests build for it.
 pub mod curve_roots;
 pub mod fixtures;
+pub mod splines;
 pub mod support;
 
 mod accepted;
@@ -16,6 +17,12 @@ mod curve_conic_cylinder;
 mod curve_conic_cylinder_flat;
 mod curve_cylinder;
 mod curve_plane;
+mod curve_spline_band;
+mod curve_spline_cylinder;
+mod curve_spline_cylinder_oracle;
+mod curve_spline_fitted;
+mod curve_spline_oracle;
+mod curve_spline_plane;
 mod curve_surface_types;
 mod damaged;
 mod damaged_parts;

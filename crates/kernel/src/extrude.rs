@@ -114,8 +114,11 @@ impl From<LayeredError> for ExtrudeError {
 ///   [`extrude_spline`] refuses. A side that is a spline cannot be longer than
 ///   `nurbs::MAX_KNOT`, about 1.049 km. A curved side, a circle's included, gives
 ///   [`ConstructError::DirectionInProfilePlane`] for a push at so low an angle to
-///   the plane that the curve's control points, seen along it, are less than the
-///   linear tolerance from a line;
+///   the plane that the curve's control points, seen along it, are all less than
+///   the linear tolerance from the line through the first control point and the
+///   one farthest from it. So does a straight spline pushed almost along itself,
+///   when its control points, seen along the push, are all that close to the
+///   first one. A side made from a `Line` has no such limit;
 /// - [`ExtrudeError::Layered`] if the body has no IDs left;
 /// - [`ExtrudeError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.

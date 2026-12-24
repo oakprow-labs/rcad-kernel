@@ -49,7 +49,7 @@ parametric feature history, then speed.
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
 | 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile without holes, and solids turned by less than a full turn from a profile clear of the axis whose sides are planes and cylinders. No other revolved body, and no lofted or swept one, is built yet | Phase 4 |
-| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle or ellipse meets a plane or a cylinder, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
+| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle, ellipse or spline meets a plane or a cylinder, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -68,8 +68,8 @@ orientation and coincidence, analytic and NURBS geometry, fitting splines to
 points, surfaces from curves, extruded bodies from a profile without holes,
 and simple part turns of one. Coded but checked only against rcad itself:
 saving and loading. STEP support has been removed and is not on the current
-roadmap. Not yet: booleans, profiles with holes, other revolved bodies, lofted
-and swept bodies, a feature tree and tessellation.
+roadmap. Not yet: booleans, bodies from profiles with holes, other revolved
+bodies, lofted and swept bodies, a feature tree and tessellation.
 
 Current focus: phase 5, booleans, starting with the `intersect` crate and the
 groundwork it needs, alongside the shared tracks that feed phases 4 and 5.
@@ -214,8 +214,8 @@ flowchart LR
     geometry --> nurbs --> fit
     nurbs --> records
     geometry --> fit
-    geometry --> intersect
-    nurbs --> construct
+    nurbs --> intersect
+    fit --> construct
     topology --> kernel
     construct --> kernel
     geometry --> checks
@@ -240,7 +240,7 @@ joins two crates, a direct one is left out.
 | [`construct`](crates/construct) 🚧 | Surfaces from curves. A line, circle or spline pushed along a direction gives a plane, a cylinder or a spline surface, with the map from the profile's parameter and distance to the surface's `(u, v)`. A line, circle or spline turned about an axis, up to a full turn, gives a surface of revolution. Frames along a path, rotation-minimising or Frenet, from samples fixed by the path and the tolerance. Planar profiles: an outer loop and holes in one plane, each curve with its p-curve, turned the right way round |
 | [`shape-checks`](crates/shape-checks) | Test support: checks that a curve or surface keeps its contract. Used by other crates' tests |
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
-| [`intersect`](crates/intersect) 🚧 | Where a line, circle or ellipse meets a plane or a cylinder, and the result types for surface-surface intersection, which is not written yet |
+| [`intersect`](crates/intersect) 🚧 | Where a line, circle, ellipse or spline meets a plane or a cylinder, and the result types for surface-surface intersection, which is not written yet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
 | [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile without holes into a solid or a sheet, turns one that is clear of the axis by less than a full turn if its sides are planes and cylinders, and builds layered solids and sheets from rings of given geometry. It has the change report that each operation returns, with its checker and a join of two steps |
 
@@ -267,8 +267,8 @@ surfaces from curves (including lofts and sweeps), planar profiles, path
 frames, extruded bodies without holes and the operator that makes a hole
 through a solid done, revolved bodies started with part turns, and no lofted or
 swept body built yet. Phase 5 has started (🚧) with its groundwork: nearest
-points, where a line, circle or ellipse meets a plane or a cylinder, and a
-measure of a body for tests; the boolean itself is not written.
+points, where a line, circle, ellipse or spline meets a plane or a cylinder,
+and a measure of a body for tests; the boolean itself is not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing
@@ -300,6 +300,10 @@ its crates' tests. The macOS jobs run only for changes going into `main`. A
 change that only touches prose docs skips the test and build jobs. CI also
 builds for `wasm32-unknown-unknown`, `aarch64-unknown-linux-gnu` and
 `aarch64-apple-ios`, and runs `cargo deny` on licences, bans and sources.
+
+Once a week, [OpenSSF Scorecard](https://github.com/ossf/scorecard) checks how
+the repository on `main` is run: pinned actions, token permissions, branch
+rules and the like. Its results stay on GitHub, with the run.
 
 ## Contributing and licence
 

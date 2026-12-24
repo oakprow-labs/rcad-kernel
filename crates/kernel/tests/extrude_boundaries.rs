@@ -209,10 +209,11 @@ fn a_side_that_cannot_be_made() {
     ));
 }
 
-/// Seen along the push, a curved side has to be bent by the linear tolerance or
-/// more, however far apart the caps are. That holds for a circle too. Seen along
-/// a push in x, the disc's control points are 8 mm times the sine of the angle
-/// off a line. Exactly at the limit, rounding decides.
+/// Seen along the push, a control point of a curved side has to be the linear
+/// tolerance or more from the line through the first control point and the one
+/// farthest from it, however far apart the caps are. That holds for a circle too.
+/// For a push in x, the disc's largest such distance is 8 mm times the sine of
+/// the angle. Exactly at the limit, rounding decides.
 #[test]
 fn a_circle_pushed_at_a_low_angle() {
     let limit = Tolerance::default().linear() / 8.0 * 1000.0;

@@ -575,6 +575,6 @@ jobs:
           if printf '%s\n' "$tags" | grep -q "^$HEAD_SHA "; then
             echo "Nightly green on $HEAD_SHA: $(printf '%s\n' "$tags" | grep "^$HEAD_SHA " | cut -d' ' -f2 | tr '\n' ' ')"
           else
-            echo "::error::no nightly-good-* tag points at $HEAD_SHA. Only a scheduled Nightly run on main's workflow tags a commit, and a manual run never does: wait for the next night (03:23 UTC) to test this commit, then rerun this check."
+            echo "::error::no nightly-good-* tag points at $HEAD_SHA. Only the first attempt of a scheduled Nightly run on main's workflow tags a commit, never a re-run or a manual run: wait for the next night (03:23 UTC) to test this commit, then rerun this check."
             exit 1
           fi

@@ -8,9 +8,10 @@ name: Nightly
 # change here counts from the next release on. To try one before that, run it by
 # hand from its branch: gh workflow run nightly.yml --ref <branch>.
 # Only scheduled runs on the default branch make tags; a manual run (a
-# workflow_dispatch, for a try-out or a rerun) never tags and never closes the
-# issue, so a dispatch cannot satisfy the nightly-good-* tag that main's gate
-# requires.
+# workflow_dispatch, for a try-out) never tags and never closes the issue, so a
+# dispatch cannot satisfy the nightly-good-* tag that main's gate requires. Nor
+# can a re-run of a scheduled run: that tag needs every job to pass on the
+# first attempt, because a flaky test can pass on the second.
 #
 # Actions are pinned to full commit SHAs. The two tag jobs run no action at
 # all: plain git with the GITHUB_TOKEN, the only jobs with contents: write.
@@ -256,7 +257,8 @@ jobs:
   # failure, or when mutants survived, it edits the one status comment (found
   # by its hidden <!-- nightly-status --> marker, written by github-actions)
   # instead of adding a comment each night, and reopens the issue if closed.
-  # On a fully green night it posts "green at <SHA>" and closes the issue.
+  # On a fully green night that got its tag it posts "green at <SHA>" and closes
+  # the issue.
   report:
     needs: [prepare, sweeps, repeats, mutants, tag, mark-scanned]
     if: ${{ !cancelled() && needs.prepare.outputs.skip != 'true' }}
@@ -283,7 +285,7 @@ jobs:
           PR_BASE: ${{ needs.prepare.outputs.pr_base }}
           MUT_BASE: ${{ needs.prepare.outputs.mut_base }}
           RUN_ID: ${{ github.run_id }}
-          EVENT: ${{ github.event_name }}
+          TAG: ${{ needs.tag.result }}
         run: |
           set -u
           if [ -z "$ISSUE" ]; then
@@ -337,8 +339,8 @@ jobs:
           done < "$jobs"
 
           if [ "$failed" -eq 0 ] && [ "$survived" -eq 0 ]; then
-            if [ "$EVENT" != schedule ]; then
-              echo "green at $SHA (manual run, not tagged)" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$TAG" != success ]; then
+              echo "green at $SHA (a manual run or a re-run, not tagged)" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             echo "green at $SHA" >> "$GITHUB_STEP_SUMMARY"
@@ -362,6 +364,7 @@ jobs:
             fi
             echo
             echo "- seed: \`${SEED:-none}\`, scale: \`${SCALE:-none}\` (until the tests read them, the sweeps run at fixed seeds and counts)"
+            echo "- \`nightly-good\` tag: $([ "$TAG" = success ] && echo made || echo not made)"
             echo "- last good night: \`${LAST_GOOD:-none}\`"
             echo "- mutation scope: \`${MUT_BASE:-none}...${SHA:-unknown}\`"
             echo
@@ -419,14 +422,14 @@ jobs:
           state=$(gh issue view "$ISSUE" --repo "$repo" --json state --jq .state)
           if [ "$state" = CLOSED ]; then gh issue reopen "$ISSUE" --repo "$repo"; fi
 
-  # All green: mark the commit that was tested. Only a scheduled run on the
-  # default branch tags; a manual run never does. This job and mark-scanned run
+  # All green: mark the commit that was tested. Only the first attempt of a
+  # scheduled run on the default branch tags. This job and mark-scanned run
   # no action, only git with the GITHUB_TOKEN. A tag is made, never moved: a
   # second one on the same day gets -HHMM, and one already on the same commit
   # is left. main's gate needs a tag of this kind on the PR head commit.
   tag:
     needs: [prepare, sweeps, repeats, mutants]
-    if: ${{ needs.prepare.outputs.skip != 'true' && github.event_name == 'schedule' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.sweeps.result == 'success' && needs.repeats.result == 'success' && needs.mutants.result == 'success' }}
+    if: ${{ needs.prepare.outputs.skip != 'true' && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.sweeps.result == 'success' && needs.repeats.result == 'success' && needs.mutants.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

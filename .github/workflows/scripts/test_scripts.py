@@ -451,6 +451,7 @@ class Nightly(unittest.TestCase):
         values = {
             "needs.prepare.outputs.skip": "false",
             "github.event_name": "schedule",
+            "github.run_attempt": 1,
             "github.ref": "refs/heads/main",
             "github.event.repository.default_branch": "main",
             **{f"needs.{job}.result": "success" for job in self.TESTS},
@@ -462,12 +463,14 @@ class Nightly(unittest.TestCase):
         return eval(condition.replace("&&", "and").replace("||", "or"),
                     {"__builtins__": {}, "format": str.format})
 
-    def test_a_night_is_good_only_when_every_job_passed(self):
+    def test_a_night_is_good_only_when_every_job_passed_on_the_first_try(self):
         self.assertTrue(self.tagged())
         for job in self.TESTS:
             for result in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, result=result):
                     self.assertFalse(self.tagged(**{f"needs.{job}.result": result}))
+        # A re-run keeps the event and the branch of the scheduled run.
+        self.assertFalse(self.tagged(**{"github.run_attempt": 2}))
         self.assertFalse(self.tagged(**{"github.event_name": "workflow_dispatch"}))
         self.assertFalse(self.tagged(**{"github.ref": "refs/heads/other"}))
         self.assertFalse(self.tagged(**{"needs.prepare.outputs.skip": "true"}))
@@ -505,20 +508,21 @@ class Nightly(unittest.TestCase):
         self.assertNotIn("::error::", done.stdout)
         self.assertEqual(self.repeats("error: could not compile\n", 101).returncode, 101)
 
-    def report(self, log):
-        """The comment on the night's issue when a job with this log failed."""
+    def report(self, log, conclusion="failure", tag="skipped"):
+        """What the report says when a job with this log ended so."""
         stamp = "2026-12-24T03:40:00.0000000Z "
         (self.dir / "log").write_text("".join(f"{stamp}{line}\n" for line in log))
         summary = self.dir / "summary"
         summary.write_text("")
         done = self.bash(
             self.JOBS["report"]["steps"][-1]["run"], "gh",
-            f"""case "$*" in
-            *"/jobs?"*) printf '1\\trepeats\\tfailure\\thttps://example.com\\n' ;;
+            f"""echo "$*" >>"{self.dir}/calls"
+            case "$*" in
+            *"/jobs?"*) printf '1\\trepeats\\t{conclusion}\\thttps://example.com\\n' ;;
             *"/logs"*) cat "{self.dir}/log" ;;
             "issue view"*) echo OPEN ;;
             esac\n""",
-            ISSUE="1", SHA="", RUN_ID="7", EVENT="schedule", GITHUB_REPOSITORY=REPO,
+            ISSUE="1", SHA="", RUN_ID="7", TAG=tag, GITHUB_REPOSITORY=REPO,
             GITHUB_SERVER_URL="https://github.com", GITHUB_STEP_SUMMARY=str(summary),
         )
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -533,6 +537,21 @@ class Nightly(unittest.TestCase):
     def test_the_report_lists_the_failures_so_far_when_the_count_is_missing(self):
         line = FAILED_ROUNDS.splitlines()[1]
         self.assertIn(line.strip(), self.report([line]))
+
+    def test_only_a_tagged_night_closes_the_issue(self):
+        self.assertEqual(self.JOBS["report"]["steps"][-1]["env"]["TAG"], "${{ needs.tag.result }}")
+        self.assertIn("not tagged", self.report([], conclusion="success"))
+        calls = self.dir / "calls"
+        self.assertNotIn("issue ", calls.read_text())
+        self.assertNotIn("not tagged", self.report([], conclusion="success", tag="success"))
+        self.assertIn("issue close 1 ", calls.read_text())
+
+    def test_the_report_says_whether_the_night_was_tagged(self):
+        survivor = ["SURVIVED missed crates/fit/src/lib.rs:1:1: replace f with ()"]
+        for tag, said in (("success", "made"), ("skipped", "not made")):
+            with self.subTest(tag=tag):
+                comment = self.report(survivor, conclusion="success", tag=tag)
+                self.assertIn(f"- `nightly-good` tag: {said}\n", comment)
 
 
 if __name__ == "__main__":

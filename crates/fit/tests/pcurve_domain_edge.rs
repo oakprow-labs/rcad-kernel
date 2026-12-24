@@ -269,6 +269,21 @@ fn a_break_very_close_to_an_end_leaves_no_degree_outside() {
     }
 }
 
+/// `64 eps` of 4 is `2^-44`. The path is straight along the edge, so one move of that much
+/// takes both of the inner control points away from it, and no second one follows.
+#[test]
+fn a_p_curve_that_one_move_puts_inside_is_not_moved_again() {
+    for across_u in [true, false] {
+        let (line, surface) = line_across(across_u, (1.0, 4.0), [4.0; 2]);
+        let map = |t: f64| place(across_u, 4.0, t);
+        let fit = fit_pcurve(&line, &surface, Some(&map), limits(1e-3)).unwrap();
+        let points = fit.curve.control_points().iter();
+        let across: Vec<f64> = points.map(|p| if across_u { p.u } else { p.v }).collect();
+        let held = 4.0 - 2.0_f64.powi(-44);
+        assert_eq!(across, [4.0, held, held, 4.0]);
+    }
+}
+
 /// After one move of its control points the first of these is still an ulp outside, and the
 /// others are after two. Three are made before the p-curve is fitted to more samples.
 #[test]
@@ -557,6 +572,32 @@ fn a_path_that_touches_the_edge_between_samples_stays_inside() {
         let surface = Cylinder::new(upright(0.0), r, domain, heights, fine).unwrap();
         for (degree, request) in [(2, 1e-2), (3, 1e-2), (4, 1e-3), (5, 1e-3)] {
             let what = format!("over {domain:?}, degree {degree}, {request:e}");
+            let limits = limits(request).with_degree(degree);
+            let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_stays_on(&what, &edge.ellipse, &surface, &map, &fit);
+            assert_promise(&what, request, &fit, edge.true_error(&fit));
+        }
+    }
+}
+
+/// Here the path touches the edge at one of the first samples of the fit. The check does
+/// not look there once the p-curve has knots, which move its steps. The p-curve is outside
+/// there by a part of the fit's error, and that is an error at a sample. So it is held
+/// inside at the samples too.
+#[test]
+fn a_path_that_touches_the_edge_at_a_sample_stays_inside() {
+    let (r, degrees, width) = (10.0, 45.0, 2.0);
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    for touch in 1..8 {
+        let start = PI - width * f64::from(touch) / 8.0;
+        let domain = range(start, start + width);
+        let edge = Oblique::new(r, degrees, domain);
+        let map = |t: f64| edge.path(t);
+        let heights = range(map(PI).v, 20.0);
+        let surface = Cylinder::new(upright(0.0), r, domain, heights, fine).unwrap();
+        for (degree, request) in [(3, 1e-1), (4, 1e-4), (5, 1e-2), (5, 1e-3), (6, 1e-4)] {
+            let what = format!("at {touch}/8, degree {degree}, {request:e}");
             let limits = limits(request).with_degree(degree);
             let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits)
                 .unwrap_or_else(|error| panic!("{what}: {error}"));

@@ -1554,7 +1554,9 @@ assert!(bound < 2e-4);
 ```
 
 The bound includes an allowance for rounding. It is tiny, unless a frame, a
-centre or a parameter is far from zero: at 1e6 mm it is about 1e-8 mm.
+centre or a parameter is far from zero, or the weights of a spline are far apart:
+it is about 1e-8 mm at 1e6 mm from the origin, and about 4e-10 mm for a bicubic
+patch of 100 mm by 100 mm with weights of 1000 to 1.
 
 ### Surfaces from a grid of points
 

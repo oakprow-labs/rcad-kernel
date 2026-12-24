@@ -953,8 +953,8 @@ without one, the licence is effectively frozen by the contributor set.
   compare. Exact formulas come first wherever a shape has them. A difference is
   looked into, not taken as rcad's fault, and agreement is not proof. The files and
   numbers are stored in this repository, with gangplank's commit and OCCT's version
-  beside them, so the tests run from it alone. Making the numbers again takes
-  gangplank and OCCT too. Nothing of OCCT's is copied.
+  beside them, so the tests run from this repository alone. Making the numbers again
+  takes gangplank and OCCT too. Nothing of OCCT's is copied.
 - **Corpus before algorithm.** Booleans and lofts get a corpus of hand-built
   hard cases and seeded generated families, recorded before the algorithm is
   written.

@@ -1097,7 +1097,7 @@ no draft.
   returned error plus an allowance for the tolerances stored in the file. K6 fixes the
   allowance, when OCCT's own error has been measured.
 - **Refusals.** What a task doesn't cover yet is a typed error that names it, never a
-  wrong body. Spheres wait for G6.
+  wrong body. Spheres wait for G6; a task for them is added here once it is done.
 
 - [ ] **K1. The crate, with a file's header and positions.**
   - `test-brep`, over `topology` and the crates below it. It takes the text of a file
@@ -1148,7 +1148,7 @@ no draft.
     returned error for sizes in whole millimetres; counts and free edges by hand;
     `validate()` and the geometric check (S3).
   - **Boundary:** no hole, one and two; a hole of the smallest radius that `Circle`
-    takes, and one step under.
+    takes, one step over and one step under.
   _Depends on: K4, B4, G4, S3 (the area measure is in: #249)._
 
 - [ ] **K6. Flat-sided bodies and the first comparison with OCCT.** _Decision._
@@ -1156,22 +1156,26 @@ no draft.
     through it, each upright, and turned and moved.
   - Each passes every check, `validate()` and the geometric one, before its numbers are
     compared. Then its volume, area and validity are compared with OCCT's.
-  - OCCT's own error is measured first, on shapes that have a formula.
+  - OCCT's own error is measured first, on every kind of shape in K6 to K9 that has a
+    formula, the curved ones too. That needs only OCCT's stored numbers.
   - **Decision:** the size of the allowance, from that measurement. Rejected: a round
     number chosen beforehand, which could hide a small fault or fail a good body.
   - **Oracle:** volume and area by formula, counts and genus by hand; then OCCT's
     numbers.
   - **Boundary:** a difference just under, at and just over the limit; a stored
-    tolerance at T2's growth limit, which passes, and one step above, which doesn't.
-  _Depends on: K5, T2 (the volume measure is in: #263)._
+    tolerance one step under T2's growth limit and at it, which pass, and one step
+    above, which doesn't.
+  _Depends on: K5, T2 (the volume measure is in: #263). Split off the measurement of
+  OCCT's error if large._
 
 - [ ] **K7. Cylinders and tori.**
   - Solids with `Cylinder` and `Torus` faces, seams included: a cylinder, half a
     cylinder, a plate with a round hole, and a whole torus.
   - **Oracle:** formulas, among them `πr²h`, `2π²Rr²` and `4π²Rr`; counts and genus by
     hand (`V=1, E=2, F=1` for the torus); then OCCT's numbers.
-  - **Boundary:** a full turn, and just under one; a torus whose two radii differ by
-    the linear tolerance, which is refused, and by one step more (G7).
+  - **Boundary:** a full turn, just under one, and just over one, which is refused; a
+    torus whose two radii differ by the linear tolerance, which is refused, and by one
+    step more (G7).
   _Depends on: K6, G7, G8._
 
 - [ ] **K8. Cones.**
@@ -1188,8 +1192,8 @@ no draft.
     formula, so OCCT's numbers matter most here.
   - **Oracle:** by formula, a spline profile pushed straight, and a cylinder written as
     splines against K7's; then OCCT's numbers, for bodies without a formula too.
-  - **Boundary:** an inner knot repeated as often as the degree, which is a crease, and
-    once less.
+  - **Boundary:** an inner knot repeated as often as the degree, which is a crease, once
+    less, and once more, which is refused.
   _Depends on: K7, 27, 28._
 
 ---

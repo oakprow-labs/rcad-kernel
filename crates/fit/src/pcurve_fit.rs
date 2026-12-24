@@ -1,10 +1,12 @@
 //! Fitting a p-curve at its edge's parameter.
 
-use crate::pcurve_bound::{ErrorBound, Interval, between, curve_bounds, surface_bounds};
+use crate::pcurve_bound::{
+    EDGE_SLACK, ErrorBound, Interval, between, curve_bounds, is_at, onto_edge, surface_bounds,
+};
 use crate::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, StopReason, approximate_curve_2d,
 };
-use geometry::{Curve, Point2, Surface};
+use geometry::{Curve, ParameterRange, Point2, Surface};
 use nurbs::{MAX_DEGREE, NurbsCurve2, NurbsError};
 
 /// The least number of intervals that each smooth piece of the curve is first cut
@@ -82,7 +84,9 @@ pub struct PcurveFit {
     pub curve: NurbsCurve2,
     /// A bound on the 3D error: `|S(p(t)) - C(t)|` is at most this at every `t` of
     /// the domain. It is what [`pcurve_error_bound`](crate::pcurve_error_bound)
-    /// gives over the samples and the points that were added between them.
+    /// gives over the samples and the points that were added between them. A point
+    /// that is outside the surface's domain by rounding only is an error there, and
+    /// not here.
     pub bound: f64,
     /// How many samples the p-curve was fitted to.
     pub samples: usize,
@@ -119,6 +123,37 @@ pub struct PcurveFit {
 ///   a parameter so large that its `f64`s are far apart. It also happens for a
 ///   spline with uneven weights and one span far shorter than the others, whose
 ///   derivatives have bounds that are far too large.
+///
+/// # Along the edge of the surface's domain
+///
+/// The geometric check of a body evaluates the surface at an edge's p-curve, and one
+/// `f64` outside the surface's domain is a fault. Rounding is enough to put a point
+/// there where the p-curve runs along the domain's own edge. By rounding only is up
+/// to `64 * f64::EPSILON` times the end of the domain that is farther from 0 (`<=`).
+///
+/// - A point of the map that is off the edge by rounding only, on either side, counts
+///   as on it.
+/// - The p-curve's control points there are moved inside, by `64 * f64::EPSILON`
+///   times the value of the edge. At 0 that is nothing, and nothing is needed.
+/// - The first and the last point stay as the map gave them. So the map must not be
+///   outside at the two ends, or the check fails there.
+/// - A point of the p-curve that is still outside by rounding only is taken on the
+///   edge. The bound then includes how far that may be from it in space.
+/// - Anything further out is [`FitError::Geometry`].
+///
+/// Closer than about 1/25 of its first or last span to an end that is on the edge, the
+/// p-curve is not far enough inside yet, and a point may still round to the outside.
+/// The check samples there only if the curve has a break inside that span.
+///
+/// # Across the seam of a cylinder
+///
+/// No turn is added to the map or taken off. A path that crosses the seam leaves the
+/// domain of a cylinder that ends there, and that is an error. Give a cylinder with
+/// the same frame and radius instead whose `u` starts where the path starts, and goes
+/// on for at most a turn. The p-curve then runs on past the seam. Whoever reads it on
+/// the other cylinder takes `u` modulo a turn. A body does not do that: the surface
+/// of a face must hold the p-curves of its edges, so there the edge is split at the
+/// seam, or the face is on the cylinder that starts with the path.
 ///
 /// # How it works
 ///
@@ -197,14 +232,15 @@ pub fn fit_pcurve(
     };
     let mut samples = first_samples(curve, degree);
     loop {
-        let pcurve = match fit_map(map, &samples, degree, approximation) {
+        let path = path_of(map, &samples, surface);
+        let pcurve = match fit_path(&path, &samples, degree, approximation) {
             Err(error) if wants_samples(&error) => {
                 samples = halved(&samples, |_| true, limits.max_samples).ok_or(error)?;
                 continue;
             }
-            fitted => fitted?,
+            fitted => held_inside(&fitted?, surface)?,
         };
-        let error_bound = ErrorBound::new(curve, surface, &pcurve, &c, &s)?;
+        let error_bound = ErrorBound::new(curve, surface, &pcurve, &c, &s)?.with_edge_slack();
         let mut parts = Vec::with_capacity(samples.len());
         error_bound.each_interval(&error_bound.samples(&samples), |part| parts.push(part))?;
         let parts = match cut_until_close(&error_bound, parts, MAX_ADDED_POINTS) {
@@ -256,20 +292,74 @@ fn first_samples(curve: &dyn Curve, degree: usize) -> Vec<f64> {
     samples
 }
 
-/// The p-curve through the map's points at the ends of `samples`, and within the
-/// tolerance of `limits` of those between.
-fn fit_map(
-    map: &dyn Fn(f64) -> Point2,
+/// The map's points at `samples`. Those between the first and the last are taken on
+/// the edge of the domain of `surface` if they are off it by rounding only. A fit of a
+/// high degree would make that some thousand times larger.
+fn path_of(map: &dyn Fn(f64) -> Point2, samples: &[f64], surface: &dyn Surface) -> Vec<Point2> {
+    let mut path: Vec<Point2> = samples.iter().map(|&t| map(t)).collect();
+    let (u, v) = (surface.u_domain(), surface.v_domain());
+    let last = path.len() - 1;
+    for p in &mut path[1..last] {
+        *p = Point2::new(without_rounding(u, p.u), without_rounding(v, p.v));
+    }
+    path
+}
+
+/// `value`, or the end of `domain` that it [is at](is_at), on either side of that.
+fn without_rounding(domain: ParameterRange, value: f64) -> f64 {
+    let ends = [domain.start(), domain.end()];
+    let end = ends
+        .into_iter()
+        .find(|&end| is_at(domain, end, value, EDGE_SLACK));
+    end.unwrap_or(value)
+}
+
+/// The p-curve through the ends of `path`, whose points are at `samples`, and within
+/// the tolerance of `limits` of those between.
+fn fit_path(
+    path: &[Point2],
     samples: &[f64],
     degree: usize,
     limits: ApproximationLimits,
 ) -> Result<NurbsCurve2, FitError> {
-    let path: Vec<Point2> = samples.iter().map(|&t| map(t)).collect();
     let [start, end] = [path[0], path[path.len() - 1]].map(|position| EndCondition::Fixed {
         position,
         derivatives: &[],
     });
-    Ok(approximate_curve_2d(degree, samples, &path, start, end, limits)?.curve)
+    Ok(approximate_curve_2d(degree, samples, path, start, end, limits)?.curve)
+}
+
+/// `pcurve` with each control point but the first and the last
+/// [just inside](just_inside) the domain of `surface`, where it was at the edge.
+fn held_inside(pcurve: &NurbsCurve2, surface: &dyn Surface) -> Result<NurbsCurve2, FitError> {
+    let (u, v) = (surface.u_domain(), surface.v_domain());
+    let mut points = pcurve.control_points().to_vec();
+    let last = points.len() - 1;
+    for p in &mut points[1..last] {
+        *p = Point2::new(just_inside(u, p.u), just_inside(v, p.v));
+    }
+    let weights = pcurve.weights().to_vec();
+    Ok(NurbsCurve2::new(pcurve.knots().clone(), points, weights)?)
+}
+
+/// `value`, or if it is closer than [`EDGE_SLACK`] to an end of `domain`, or past one
+/// by rounding only, the value that far inside it. That is for each unit of the end,
+/// since the p-curve's rounding goes with its value: at 0 there is none.
+///
+/// The geometric check samples a p-curve 1/16 of a span from its end. If that end is
+/// on the edge and its other control points are this far inside, a p-curve of degree
+/// `p` is `1 - (15/16)^p` of the way in there. For every degree that is more than its
+/// `p` steps can round by, at `3/2 f64::EPSILON` each.
+fn just_inside(domain: ParameterRange, value: f64) -> f64 {
+    let value = onto_edge(domain, value, EDGE_SLACK);
+    let least = domain.start() + EDGE_SLACK * domain.start().abs();
+    let most = domain.end() - EDGE_SLACK * domain.end().abs();
+    // A domain of a few `f64`s has no room.
+    if domain.check(value).is_ok() && least <= most {
+        value.clamp(least, most)
+    } else {
+        value
+    }
 }
 
 /// Whether a fit stopped for a reason that more samples can mend.
@@ -314,7 +404,9 @@ fn cut_until_close(
     let mut left = most;
     loop {
         let largest = intervals.iter().map(Interval::error).fold(0.0, f64::max);
-        let close = |interval: &Interval| is_close(interval.bound, largest, error_bound.allowance);
+        let moved = intervals.iter().map(Interval::moved).fold(0.0, f64::max);
+        let allowance = error_bound.allowance + moved;
+        let close = |interval: &Interval| is_close(interval.bound, largest, allowance);
         let over = intervals.iter().filter(|interval| !close(interval)).count();
         if over == 0 || over > left {
             return Ok(intervals);
@@ -345,7 +437,7 @@ fn is_close(bound: f64, largest: f64, allowance: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geometry::{Circle, Cylinder, Frame, ParameterRange, Point3, Vector3};
+    use geometry::{Circle, Cylinder, Frame, Line, Plane, Point3, Vector3};
     use numeric::Tolerance;
     use nurbs::KnotVector;
 
@@ -361,6 +453,102 @@ mod tests {
                 assert_eq!(is_close(bound, largest, 0.0625), close, "{bound}");
             }
         }
+    }
+
+    /// The domain is `[-2, 4]`. Rounding at either end is `2^-44`, which is `64 eps`
+    /// of 4, the end farther from 0. The room left inside is `64 eps` of the end
+    /// itself: `2^-44` at 4 and `2^-45` at -2. Both ends of each stretch are in it.
+    #[test]
+    fn a_value_at_the_edge_is_moved_inside_and_one_past_rounding_is_not() {
+        let domain = ParameterRange::new(-2.0, 4.0).unwrap();
+        let (slack, half) = (2.0_f64.powi(-44), 2.0_f64.powi(-45));
+        let (most, least) = (4.0 - slack, -2.0 + half);
+        let (over, under) = (4.0 + slack, -2.0 - slack);
+        for (value, expected) in [
+            (0.0, 0.0),
+            (most.next_down(), most.next_down()),
+            (most, most),
+            (most.next_up(), most),
+            (4.0, most),
+            (over, most),
+            (over.next_up(), over.next_up()),
+            (least.next_up(), least.next_up()),
+            (least, least),
+            (least.next_down(), least),
+            (-2.0, least),
+            (under, least),
+            (under.next_down(), under.next_down()),
+        ] {
+            assert_eq!(just_inside(domain, value), expected, "{value}");
+        }
+    }
+
+    /// Within `2^-44` of either end of `[-2, 4]`, inside it or past it (`<=`).
+    #[test]
+    fn a_point_of_the_map_is_on_the_edge_up_to_64_ulps_on_either_side() {
+        let domain = ParameterRange::new(-2.0, 4.0).unwrap();
+        let slack = 2.0_f64.powi(-44);
+        for end in [-2.0, 4.0] {
+            let (low, high): (f64, f64) = (end - slack, end + slack);
+            for (value, expected) in [
+                (low.next_down(), low.next_down()),
+                (low, end),
+                (low.next_up(), end),
+                (high.next_down(), end),
+                (high, end),
+                (high.next_up(), high.next_up()),
+            ] {
+                assert_eq!(without_rounding(domain, value), expected, "{value}");
+            }
+        }
+    }
+
+    /// There is no room to leave beside 0, and rounding there is that of the other
+    /// end of the domain.
+    #[test]
+    fn a_value_past_an_edge_at_zero_is_moved_to_it() {
+        let slack = 2.0_f64.powi(-44);
+        for sign in [1.0, -1.0] {
+            let far: f64 = 4.0 * sign;
+            let domain = ParameterRange::new(far.min(0.0), far.max(0.0)).unwrap();
+            for (value, expected) in [
+                (0.0, 0.0),
+                (f64::MIN_POSITIVE, f64::MIN_POSITIVE),
+                (-slack, 0.0),
+                (-slack.next_up(), -slack.next_up()),
+            ] {
+                assert_eq!(just_inside(domain, sign * value), sign * expected);
+            }
+        }
+    }
+
+    /// The room at the two ends would overlap, so a value is only put on the edge.
+    #[test]
+    fn a_domain_of_a_few_numbers_leaves_no_room() {
+        let end = 1.0 + 4.0 * f64::EPSILON;
+        let domain = ParameterRange::new(1.0, end).unwrap();
+        for (value, expected) in [(1.0, 1.0), (end, end), (end.next_up(), end), (0.5, 0.5)] {
+            assert_eq!(just_inside(domain, value), expected);
+        }
+    }
+
+    #[test]
+    fn the_ends_of_a_p_curve_stay_and_the_points_between_are_held_inside() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let [u, v] = [2.0, 4.0].map(|end| ParameterRange::new(0.0, end).unwrap());
+        let plane = Plane::new(frame, u, v, tolerance).unwrap();
+        let knots = KnotVector::new(3, [[0.0; 4], [1.0; 4]].concat()).unwrap();
+        let points = [(2.0, 4.0), (2.0, 1.0), (1.0, 4.0), (2.0, 4.0)];
+        let points = points.map(|(u, v)| Point2::new(u, v)).to_vec();
+        let pcurve = NurbsCurve2::new(knots, points, vec![1.0; 4]).unwrap();
+        let held = held_inside(&pcurve, &plane).unwrap();
+        let (u, v) = (2.0 - 2.0_f64.powi(-45), 4.0 - 2.0_f64.powi(-44));
+        let expected = [(2.0, 4.0), (u, 1.0), (1.0, v), (2.0, 4.0)];
+        let held: Vec<(f64, f64)> = held.control_points().iter().map(|p| (p.u, p.v)).collect();
+        assert_eq!(held, expected);
     }
 
     /// Calls `check` with the bound of a p-curve for the circle `v = 0` on a
@@ -432,5 +620,34 @@ mod tests {
                 assert_eq!(cut.len(), count, "at most {most}");
             }
         });
+    }
+
+    /// The line at the edge `v = 0` of a plane that goes on to 1000, with a p-curve
+    /// that is past the edge by all that counts as rounding, at one end or the other.
+    /// That is some 500 times the allowance, and no more points would bring it down.
+    #[test]
+    fn a_point_moved_to_the_edge_raises_the_allowance() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let frame = Frame::new(origin, up, x, tolerance).unwrap();
+        let [unit, far] = [1.0, 1000.0].map(|end| ParameterRange::new(0.0, end).unwrap());
+        let plane = Plane::new(frame, unit, far, tolerance).unwrap();
+        let line = Line::new(origin, x, unit, tolerance).unwrap();
+        let past = -1000.0 * EDGE_SLACK;
+        for v in [[past, 0.0], [0.0, past]] {
+            let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+            let points = vec![Point2::new(0.0, v[0]), Point2::new(1.0, v[1])];
+            let pcurve = NurbsCurve2::new(knots, points, vec![1.0; 2]).unwrap();
+            let c = curve_bounds(&line).unwrap();
+            let s = surface_bounds(&plane).unwrap();
+            let bound = ErrorBound::new(&line, &plane, &pcurve, &c, &s)
+                .unwrap()
+                .with_edge_slack();
+            let first = intervals(&bound, &[0.0, 1.0]);
+            assert!(first[0].bound > 500.0 * bound.allowance);
+            assert_eq!(cut_until_close(&bound, first, 100).unwrap().len(), 1);
+        }
     }
 }

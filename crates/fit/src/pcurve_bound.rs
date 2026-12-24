@@ -37,6 +37,12 @@ const ROUNDING: f64 = 32.0 * f64::EPSILON;
 /// between its two knots wrong, by at most `5/4 f64::EPSILON` of the interval.
 const STEPS: f64 = 16.0;
 
+/// How far past an end of the surface's domain, for each unit of its size, a value
+/// may be by rounding only. A p-curve takes up to [`MAX_DEGREE`](nurbs::MAX_DEGREE)
+/// steps, 25, and a step that blends equal values moves them by at most `3/2
+/// f64::EPSILON` of their size.
+pub(crate) const EDGE_SLACK: f64 = 64.0 * f64::EPSILON;
+
 /// Bounds on the derivatives of a curve of order 1 to 4. Entry 0 is instead at
 /// least the size of the terms that a point of it is added up from, which can be
 /// far larger than the point.
@@ -46,6 +52,24 @@ pub(crate) type CurveBounds = [f64; 5];
 /// in `v`. Entry `[0][0]` leaves out the terms `u S_u` and `v S_v` of an analytic
 /// surface.
 pub(crate) type SurfaceBounds = [[f64; 5]; 5];
+
+/// Whether `value` is within `slack` of `end`, an end of `domain`, for each unit of
+/// the end that is farther from 0 (`<=`). Rounding goes with the numbers that a value
+/// was worked out from, so there is some at an end that is 0 too.
+pub(crate) fn is_at(domain: ParameterRange, end: f64, value: f64, slack: f64) -> bool {
+    let size = domain.start().abs().max(domain.end().abs());
+    (value - end).abs() <= slack * size
+}
+
+/// `value`, or the end of `domain` that it is past if it [is at](is_at) that.
+pub(crate) fn onto_edge(domain: ParameterRange, value: f64, slack: f64) -> f64 {
+    let nearest = value.clamp(domain.start(), domain.end());
+    if is_at(domain, nearest, value, slack) {
+        nearest
+    } else {
+        value
+    }
+}
 
 fn from_origin(point: Point3) -> f64 {
     (point - Point3::new(0.0, 0.0, 0.0)).length()
@@ -167,6 +191,9 @@ fn fourth_derivative(s: &SurfaceBounds, u: &[f64; 5], v: &[f64; 5]) -> f64 {
 struct Sample {
     uv: Point2,
     error: f64,
+    /// How far in space `uv` may be from the p-curve's own point, if that was taken
+    /// on the edge of the surface's domain. It is 0 otherwise.
+    moved: f64,
     second: f64,
 }
 
@@ -186,6 +213,11 @@ impl Interval {
     pub(crate) fn error(&self) -> f64 {
         self.start.error.max(self.end.error)
     }
+
+    /// The larger of the distances that its ends were moved to the edge.
+    pub(crate) fn moved(&self) -> f64 {
+        self.start.moved.max(self.end.moved)
+    }
 }
 
 /// What the bound needs of the three shapes over the whole domain.
@@ -198,6 +230,11 @@ pub(crate) struct ErrorBound<'a> {
     fourth: f64,
     u_speed: f64,
     v_speed: f64,
+    /// Bounds on `|S_u|` and `|S_v|`.
+    rates: [f64; 2],
+    /// How far past the surface's domain a sample is taken on its edge, as for
+    /// [`onto_edge`].
+    slack: f64,
     /// How far rounding can move a sampled error.
     pub(crate) allowance: f64,
     /// Where a derivative of `C` or of `p` may jump.
@@ -231,11 +268,21 @@ impl<'a> ErrorBound<'a> {
             fourth: fourth_derivative(s, &u, &v) + c[4],
             u_speed: u[1],
             v_speed: v[1],
+            rates: [s[1][0], s[0][1]],
+            slack: 0.0,
             allowance: ROUNDING * size,
             breaks,
             u_breaks: surface.u_breaks(),
             v_breaks: surface.v_breaks(),
         })
+    }
+
+    /// Takes a sample that is outside the surface's domain by rounding only on the
+    /// edge of it, and adds how far that may move the point to the bound. Without
+    /// this any sample outside is an error.
+    pub(crate) fn with_edge_slack(mut self) -> Self {
+        self.slack = EDGE_SLACK;
+        self
     }
 
     /// `parameters`, the ends of the domain and the breaks, ascending and
@@ -287,7 +334,12 @@ impl<'a> ErrorBound<'a> {
     fn sample(&self, t: f64, side: Side) -> Result<Sample, FitError> {
         let c = self.curve.derivatives_from(t, 2, side)?;
         let p = self.pcurve.derivatives_from(t, 2, side)?;
-        let uv = p.point();
+        let found = p.point();
+        let uv = Point2::new(
+            onto_edge(self.surface.u_domain(), found.u, self.slack),
+            onto_edge(self.surface.v_domain(), found.v, self.slack),
+        );
+        let moved = (found.u - uv.u).abs() * self.rates[0] + (found.v - uv.v).abs() * self.rates[1];
         let s = self.surface.derivatives(uv.u, uv.v, 2)?;
         let missing = GeometryError::UnsupportedDerivativeOrder {
             requested: 2,
@@ -301,6 +353,7 @@ impl<'a> ErrorBound<'a> {
         Ok(Sample {
             uv,
             error: (s.point() - c.point()).length(),
+            moved,
             second,
         })
     }
@@ -321,7 +374,7 @@ impl<'a> ErrorBound<'a> {
             let factor = h * h / 8.0;
             factor * (a.second.max(b.second) + factor * self.fourth)
         };
-        let bound = a.error.max(b.error) + between + self.allowance;
+        let bound = (a.error + a.moved).max(b.error + b.moved) + between + self.allowance;
         if !bound.is_finite() {
             return Err(FitError::Overflow);
         }

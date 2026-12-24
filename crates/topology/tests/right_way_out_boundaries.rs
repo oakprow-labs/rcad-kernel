@@ -5,7 +5,7 @@
 
 use crate::collapsed_bodies::tol;
 use crate::right_way_out::{
-    Probe, between, lens, patch, placements, shells, signed_volume, undecided,
+    Probe, between, lens, looks, patch, placements, shells, signed_volume, undecided,
 };
 use geometry::{Frame, Point2, Point3, RigidTransform, Vector2, Vector3};
 use numeric::Tolerance;
@@ -101,7 +101,7 @@ fn measured_between_domes(thick: f64) -> (Measure, usize) {
 // eighth of the volume, though that of either face alone is not.
 #[test]
 fn points_are_added_until_the_volume_is_8_times_its_error() {
-    let two_counts = 2 * (4 * 4 + 8 * 8);
+    let two_counts = looks(&[4, 8]);
     let (mut thin, mut thick) = (0.0, 2000.0);
     assert_eq!(measured_between_domes(thick).1, two_counts);
     while thick - thin > 1e-9 {

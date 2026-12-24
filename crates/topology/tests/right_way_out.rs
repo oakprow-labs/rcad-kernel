@@ -18,7 +18,7 @@ use topology::{
     Measure, MeasureError, MisfitKind, Shell, TopologyError,
 };
 
-type Shape = Arc<dyn Surface + Send + Sync>;
+pub type Shape = Arc<dyn Surface + Send + Sync>;
 
 const X: Vector3 = Vector3::new(1.0, 0.0, 0.0);
 const Y: Vector3 = Vector3::new(0.0, 1.0, 0.0);
@@ -192,6 +192,12 @@ fn solids() -> Vec<(String, Body, f64)> {
             radius: 1.5,
             depth: 2.0,
         };
+        // Three quarters of the block, so that its rim counts for much.
+        let cup = BlindHole {
+            centre: [5.0, 5.0],
+            radius: 4.9,
+            depth: 5.9,
+        };
         for (name, made) in [
             ("block", block([3.0, 4.0, 5.0], frame, t)),
             ("cylinder", cylinder(2.0, 7.0, frame, t)),
@@ -199,6 +205,10 @@ fn solids() -> Vec<(String, Body, f64)> {
             (
                 "block with a blind hole",
                 block_with_blind_hole([10.0, 12.0, 6.0], hole, frame, t),
+            ),
+            (
+                "cup",
+                block_with_blind_hole([10.0, 10.0, 6.0], cup, frame, t),
             ),
         ] {
             let made = made.unwrap();
@@ -500,17 +510,45 @@ fn calls(under: Shape, over: Shape) -> usize {
     probe.calls()
 }
 
-// 4 by 4 and then 8 by 8 points for each of the two sides along `v`. The third
-// count, 16 by 16, is only for a volume that is not yet 8 times its error, and
-// not for one that more points do not change.
+/// What a face of `between` is asked in all for these counts of points: `n` by
+/// `n` for each of the two sides along `v`, and `n` along each of the four sides
+/// at every count but the first.
+pub fn looks(counts: &[usize]) -> usize {
+    let over: usize = counts.iter().map(|n| 2 * n * n).sum();
+    let along: usize = counts[1..].iter().map(|n| 4 * n).sum();
+    over + along
+}
+
+// The third count, 16, is only for a volume that is not yet 8 times its error,
+// and not for one that more points do not change.
 #[test]
 fn the_sign_costs_two_counts_of_points_where_they_are_enough() {
-    let two = 2 * (4 * 4 + 8 * 8);
-    let three = two + 2 * 16 * 16;
+    let (two, three) = (looks(&[4, 8]), looks(&[4, 8, 16]));
     assert_eq!(calls(patch(1, 0.0), patch(1, 0.0)), two);
     assert_eq!(calls(patch(9, 1.0), patch(9, 2.0)), two);
     assert_eq!(calls(patch(9, 1000.0), patch(9, 1000.001)), three);
     assert_eq!(calls(patch(9, 1000.0), patch(9, 1000.0)), three);
+}
+
+// The floor is flat and through the vertex that it is measured from, so at any
+// count its part of the volume is 0. But it goes fast over a small part of its
+// parameters. At 8 points the integrals that show whether it closes with its
+// loop are off by more than the volume over it, and at 16 they are exact.
+#[test]
+fn a_flat_face_gets_the_points_that_it_needs_to_close() {
+    const DEGREE: usize = 15;
+    let along = |i: usize| if i < 2 { 0.0 } else { 1.0 };
+    let net = (0..=DEGREE).flat_map(|i| (0..=DEGREE).map(move |j| (i, j)));
+    let net: Vec<_> = net
+        .map(|(i, j)| Point3::new(along(i), along(j), 0.0))
+        .collect();
+    let (knots, weights) = (clamped(DEGREE, &[]), vec![1.0; net.len()]);
+    let floor = NurbsSurface::new(knots.clone(), knots, net, weights);
+    let floor: Shape = Arc::new(floor.unwrap());
+    let thin = patch(3, 1e-4);
+    assert_eq!(calls(floor.clone(), thin.clone()), looks(&[4, 8, 16]));
+    let measured = signed_volume(&between(floor, thin)).unwrap();
+    assert!((measured.value() - 0.25e-4).abs() <= measured.error());
 }
 
 /// Over the unit square, with one point pulled up to 1: flat pieces that meet
@@ -531,8 +569,7 @@ fn tent() -> Shape {
 #[test]
 fn points_are_added_up_to_128_a_piece() {
     let hidden = Probe::new(tent(), 0.0..0.0);
-    let counts = [4, 8, 16, 32, 64, 128];
-    let all: usize = counts.iter().map(|n| 2 * n * n).sum();
+    let all = looks(&[4, 8, 16, 32, 64, 128]);
     assert_eq!(calls(tent(), hidden.clone()), all);
     let body = between(hidden.clone(), hidden);
     let best = undecided(&body, tol());

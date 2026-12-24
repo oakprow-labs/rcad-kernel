@@ -1049,7 +1049,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
     sign. Areas just above and just below the bound.
   _Depends on: G3. S8b on 28 as well._
 
-- [ ] **S9. A solid is the right way out.** _Decision._
+- [x] **S9. A solid is the right way out.** _Decision._
   - Checked in the code: nothing looks at this today. A box with every face
     reversed passes `validate()`.
   - **Shell by shell.** Each outer shell has a positive volume and each void a

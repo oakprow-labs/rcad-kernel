@@ -873,3 +873,9 @@ Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of
 | `a_spline_that_stays_just_inside_the_band` | `LiesIn`, with a deviation of the height itself | Every point is less than the tolerance from the plane |
 
 `a_spline_through_the_side_of_a_cylinder` still expects `UnsupportedCurve`, until part 3. No other expected value changed.
+
+## The placeholder test for a spline with a cylinder now expects the crossing (P5-17, part 3) — 2026-12-23
+
+`a_spline_through_the_side_of_a_cylinder` in `crates/intersect/tests/curve_spline_plane.rs` held the place of splines with a cylinder by expecting `UnsupportedCurve`. Part 3 solves them, so it now expects one `Transversal` point at 0.5, where the curve goes through the wall. The curve, the cylinder and the name of the test are the same.
+
+`judged` and `samples` in `curve_spline_oracle.rs` are now shared with the tests for cylinders. `samples` takes the function that measures a height, and `judged` the rounding of the heights, which is larger for a distance from an axis. For a plane both are what they were. Some helpers in `curve_conic_cylinder.rs` and `curve_conic_cylinder_flat.rs` become `pub` for the same reason. No other `#[test]` function changed, and no other expected value.

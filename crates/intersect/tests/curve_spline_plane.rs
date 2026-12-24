@@ -391,13 +391,13 @@ fn a_spline_that_stays_just_inside_the_band() {
     assert_eq!(deviation, JUST_UNDER);
 }
 
-/// `UnsupportedCurve` stands here until a later part of P5-17 solves cylinders.
 #[test]
 fn a_spline_through_the_side_of_a_cylinder() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let post = cylinder(f, 0.5, geometry::ParameterRange::FULL_TURN, (-10.0, 10.0));
-    let result = intersect_curve_surface(&dip(-0.5), &post, tol());
-    assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
+    let curve = dip(-0.5);
+    let result = solve(&curve, &post, tol());
+    expect_points(&curve, &post, &result, tol(), &[(0.5, Transversal)]);
 }
 
 #[test]

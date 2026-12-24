@@ -152,6 +152,7 @@ mod on_axis;
 mod operands;
 mod report;
 mod revolve;
+mod ring;
 
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,

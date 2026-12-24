@@ -55,12 +55,15 @@ pub(crate) fn share_still_edges(
 
 /// Turns a stack of rings of one circle into the solid of a full turn. Edge
 /// `round[0]` of the profile made the start cap, the last one the end cap, and
-/// each of the others a layer. The parts get the names that they have at the start
-/// of a part turn.
+/// each of the others a layer. In a ring, which [`close_to_ring`] closed, those two
+/// are the same edge and one side. The parts get the names that they have at the
+/// start of a part turn.
 ///
 /// For an edge whose side is flat, `hole_first` has whether the circle it starts
 /// from is the smaller one. That side gets a loop for each of its circles, and no
 /// seam.
+///
+/// [`close_to_ring`]: crate::ring::close_to_ring
 pub(crate) fn finish_full_turn(
     built: LayeredBody,
     round: &[usize],
@@ -96,7 +99,7 @@ pub(crate) fn finish_full_turn(
 }
 
 /// The edges that were made as `role`, each with its position in the request.
-fn edges(report: &Report<LayeredRole>, role: LayeredRole) -> Vec<(usize, StableId)> {
+pub(crate) fn edges(report: &Report<LayeredRole>, role: LayeredRole) -> Vec<(usize, StableId)> {
     let edges = report.entries().filter_map(|(entity, entry)| match entry {
         Entry::Made {
             role: made,
@@ -108,7 +111,7 @@ fn edges(report: &Report<LayeredRole>, role: LayeredRole) -> Vec<(usize, StableI
     edges.collect()
 }
 
-fn made(role: LayeredRole, segment: usize) -> Entry<LayeredRole> {
+pub(crate) fn made(role: LayeredRole, segment: usize) -> Entry<LayeredRole> {
     Entry::Made {
         role,
         from: Default::default(),

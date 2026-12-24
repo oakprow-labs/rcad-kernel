@@ -122,6 +122,10 @@ pub struct PcurveFit {
 ///   knots are very close together there, and for a spline with uneven weights and one
 ///   span far shorter than the others.
 ///
+/// The curve may itself be off the surface, and the map off the curve. No sample brings
+/// that distance down, so a tolerance under about twice it takes more samples, and one
+/// just over it may be refused, though the error is within it.
+///
 /// # How it works
 ///
 /// Each piece between two [breaks](Curve::breaks) of the curve is cut into 8 equal
@@ -130,10 +134,10 @@ pub struct PcurveFit {
 /// over 4 times a bound on `|S_u| + |S_v|`, which is a distance in `(u, v)`. Then
 /// the bound is taken over the samples, and intervals are cut in two for the bound
 /// alone, without another fit, until it is as close as above. If it is over the
-/// tolerance, some intervals between samples are cut in two for the next round: those
-/// whose own error is over half the tolerance, or if there are none, those whose bound
-/// is over it. If a fit stops for want of samples, or the p-curve leaves the surface
-/// between them, all of them are.
+/// tolerance, some intervals between samples are cut in two for the next round: of
+/// those whose bound is over it, the ones whose own error is over half of it, or if
+/// there are none, all of them. If a fit stops for want of samples, or the p-curve
+/// leaves the surface between them, every interval is.
 ///
 /// # Errors
 ///
@@ -282,25 +286,25 @@ fn wants_samples(error: &FitError) -> bool {
 }
 
 /// Which intervals between `samples` get another, given the `parts` that they were
-/// cut into: each whose own error is too large for a bound of `tolerance` to be
-/// [close](is_close) to it. The parts are cut only as far as the largest error of the
-/// whole p-curve asks, so elsewhere a bound over the tolerance may be nothing but too
-/// few points. If no error is that large, the bound is only rounding, or the points
-/// ran out. Then it is each interval whose bound is over the tolerance.
+/// cut into: each with a part that has a bound over `tolerance`, and an error of its
+/// own that is too large for a bound of `tolerance` to be [close](is_close) to it.
+///
+/// - The parts are cut only as far as the largest error of the whole p-curve asks. So
+///   where the error is small, a bound over the tolerance may be nothing but too few
+///   points.
+/// - An edge or a map that is off by over half the tolerance has such an error whatever
+///   the samples are. Once the bound there meets the tolerance, more of them are no use.
+///
+/// If there is no such part, it is each interval whose bound is over the tolerance.
 fn too_far(samples: &[f64], parts: &[Interval], tolerance: f64, allowance: f64) -> Vec<bool> {
-    let holding = |over: &dyn Fn(&Interval) -> bool| {
-        let mut held = vec![false; samples.len() - 1];
-        for part in parts.iter().filter(|part| over(part)) {
-            held[samples.partition_point(|&t| t <= part.from) - 1] = true;
-        }
-        held
-    };
-    let by_error = holding(&|part| largest_close(part.error(), allowance) > tolerance);
-    if by_error.contains(&true) {
-        by_error
-    } else {
-        holding(&|part| part.bound > tolerance)
+    let over: Vec<&Interval> = parts.iter().filter(|part| part.bound > tolerance).collect();
+    let far = |part: &&Interval| largest_close(part.error(), allowance) > tolerance;
+    let any_far = over.iter().any(far);
+    let mut held = vec![false; samples.len() - 1];
+    for part in over.iter().filter(|part| !any_far || far(part)) {
+        held[samples.partition_point(|&t| t <= part.from) - 1] = true;
     }
+    held
 }
 
 /// `samples` with the middle of each interval that is `over`. `None` if that is

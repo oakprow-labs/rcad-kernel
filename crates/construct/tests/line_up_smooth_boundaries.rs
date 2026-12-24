@@ -134,6 +134,72 @@ fn the_nearest_point_does_not_depend_on_the_tolerance() {
     }
 }
 
+// ---------------------------------------------------------------- a knot beside it: `< linear`
+// `plain_a` against the same rectangle with more points on its top leg. `T = (0, 1, 1)`, so a
+// point at `(side, 1, 1)` is about `|side|` from the nearest point.
+
+/// As `mover(2.0)`, with a knot at each `side` of the top leg, in order.
+fn mover_with_knots(sides: &[f64]) -> Section {
+    let mut points = vec![[2.0, 1.0, 1.0]];
+    points.extend(sides.iter().map(|&side| [side, 1.0, 1.0]));
+    points.extend([
+        [-4.0, 1.0, 1.0],
+        [-4.0, -1.0, 1.0],
+        [4.0, -1.0, 1.0],
+        [4.0, 1.0, 1.0],
+        [2.0, 1.0, 1.0],
+    ]);
+    polyline_segment(&points)
+}
+
+#[test]
+fn the_start_goes_to_a_knot_nearer_than_the_linear_tolerance() {
+    // `B(knot).distance(B(t1)) < linear` starts at the knot, before `t1` or after it.
+    for side in [pow2(-10), -pow2(-10)] {
+        let sections = vec![plain_a(), mover_with_knots(&[side])];
+        let b = &sections[1][0];
+        let t1 = parameter_of(&run_default(&sections).unwrap());
+        let knot = b.knots().as_slice()[2];
+        assert_eq!(t1 > knot, side > 0.0, "t1 = {t1}");
+        let d = dist(b.point_at(knot).unwrap(), b.point_at(t1).unwrap());
+        assert!((d - side.abs()).abs() < 1e-9, "{d}");
+        for (linear, start) in [(down(d), t1), (d, t1), (up(d), knot)] {
+            let lined = run(&sections, linear, ANGULAR).unwrap();
+            assert_eq!(lined.changes[1], moved_to(start), "{side} {linear:e}");
+        }
+    }
+}
+
+#[test]
+fn the_start_goes_to_the_nearer_of_two_knots() {
+    let (near, far) = (pow2(-12), pow2(-11));
+    for (sides, nearer) in [([far, -near], 1), ([near, -far], 0)] {
+        let sections = vec![plain_a(), mover_with_knots(&sides)];
+        let knots = &sections[1][0].knots().as_slice()[2..4];
+        let lined = run(&sections, pow2(-10), ANGULAR).unwrap();
+        assert_eq!(lined.changes[1], moved_to(knots[nearer]), "{sides:?}");
+    }
+}
+
+/// The ends of a curve that closes with a gap are not one place: the nearest point is 1.2
+/// tolerances from the start and 0.5 from the end, and the start moves to it.
+#[test]
+fn the_start_does_not_go_to_the_end_of_the_curve() {
+    let linear = pow2(-10);
+    let (start, end) = (-1.2 * linear, -0.5 * linear);
+    let gapped = polyline_segment(&[
+        [start, 1.0, 1.0],
+        [-4.0, 1.0, 1.0],
+        [-4.0, -1.0, 1.0],
+        [4.0, -1.0, 1.0],
+        [4.0, 1.0, 1.0],
+        [end, 1.0, 1.0],
+    ]);
+    let last = gapped[0].domain().end();
+    let t = parameter_of(&run(&[plain_a(), gapped], linear, ANGULAR).unwrap());
+    assert!(last - 1e-3 < t && t < last, "{t}");
+}
+
 // ---------------------------------------------------------------- the crease: `angle >= angular`
 // The closing joint of section 1 has a crease of `angle`. `with_start` refuses a crease when
 // `angle >= angular`; line_up_sections then leaves the section as it is (a crease fixes the

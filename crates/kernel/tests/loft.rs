@@ -11,6 +11,7 @@ use crate::round_trip::round_trip;
 use construct::{
     LineUpOptions, LoftOptions, LoftSection, MatchPoint, MatchPoints, split_sections_at,
 };
+use fit::Parameterization;
 use geometry::{Circle, Frame, ParameterRange, Point3, RigidTransform, Vector3};
 use kernel::{
     Inventory, Kind, LayeredBody, LayeredRole, LoftBodyOptions, LoftError, loft_sheet, loft_solid,
@@ -146,8 +147,19 @@ impl Case {
 
     /// The same case with other sections, built and checked.
     fn check(&self, sections: &[Section], kind: BodyKind, what: &str) -> LayeredBody {
+        self.check_lined_up(sections, sections, kind, what)
+    }
+
+    /// Built from the sections `given`, which line up as `sections`.
+    fn check_lined_up(
+        &self,
+        given: &[Section],
+        sections: &[Section],
+        kind: BodyKind,
+        what: &str,
+    ) -> LayeredBody {
         let what = format!("{} {kind:?} {what}", self.name);
-        let built = build(&row(sections), &self.options(), kind, Tolerance::default());
+        let built = build(&row(given), &self.options(), kind, Tolerance::default());
         let built = built.unwrap_or_else(|error| panic!("{what}: {error}"));
         // All the sections of a ruled loft have edges, and the ends of a smooth
         // one.
@@ -544,6 +556,26 @@ fn a_ruled_loft_has_a_layer_for_each_pair_of_sections() {
     }
 }
 
+/// Half way by count and not by distance, the side of the cross-section is
+/// 2 + 8 v - 8 v^2 and the height 3 v + 2 v^2.
+#[test]
+fn the_sections_can_be_spaced_another_way() {
+    let sections = [square(2.0, 0.0), square(4.0, 2.0), square(2.0, 5.0)];
+    let ends = [sections[0].clone(), sections[2].clone()];
+    let evenly = LoftOptions::default().with_parameterization(Parameterization::UNIFORM);
+    let evenly = LoftBodyOptions::default().with_fit(evenly);
+    let build = |options| {
+        let solid = BodyKind::Solid;
+        build(&row(&sections), &options, solid, Tolerance::default()).unwrap()
+    };
+    let even = build(evenly);
+    check(&even, &ends, BodyKind::Solid, "evenly");
+    check_volume(&even, 172.0 / 3.0, 1e-13, "evenly");
+    let by_distance = build(LoftBodyOptions::default());
+    let volume = by_distance.body().volume(&MeasureOptions::default());
+    assert!((volume.unwrap().value() - 172.0 / 3.0).abs() > 0.1);
+}
+
 /// Edge `i` of the body belongs to segment `i` of the first section, whatever
 /// order the others are in.
 #[test]
@@ -566,6 +598,26 @@ fn later_sections_are_lined_up_with_the_first() {
             let (given, plain) = (build(&shifted), build(&sections));
             check(&given, &rings, kind, "shifted");
             assert_eq!(side_normals(&given, layers), side_normals(&plain, layers));
+        }
+    }
+}
+
+/// Their arcs meet at the same places, so the start of one is a joint of the
+/// next.
+#[test]
+fn circles_that_start_whole_quarters_apart() {
+    for case in cases().filter(|case| case.sections[0].len() == 1) {
+        let slack = 1e-14 * case.volume;
+        let case = Case { slack, ..case };
+        for quarters in 1..4 {
+            let turn = f64::from(quarters) * PI / 2.0;
+            let given = case.sections.iter().enumerate();
+            let given = given.map(|(k, section)| turned(section, k as f64 * turn));
+            let given: Vec<_> = given.collect();
+            for kind in KINDS {
+                let what = format!("{quarters} quarters apart");
+                case.check_lined_up(&given, &case.sections, kind, &what);
+            }
         }
     }
 }

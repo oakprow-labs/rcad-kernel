@@ -6,8 +6,8 @@ has got, and [design.md](design.md) says where it is going.
 
 The Rust code below runs as a doctest of the `topology` crate, so `cargo test`
 fails if this guide stops matching the API. The examples for change reports,
-extruded bodies and revolved bodies are marked `text` here, and run as doctests of
-`kernel` instead.
+extruded bodies, revolved bodies and lofted bodies are marked `text` here, and run
+as doctests of `kernel` instead.
 
 ## The crates
 
@@ -21,7 +21,7 @@ extruded bodies and revolved bodies are marked `text` here, and run as doctests 
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Other kinds of curve or surface give an `IntersectError`. Also the result types for surface-surface intersection, which is not written yet. |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies) and [Revolved bodies](#revolved-bodies). |
+| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies) and [Lofted bodies](#lofted-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -2448,7 +2448,8 @@ sections as `LoftSection`s and mark that one `sharp()`:
 neighbours. Sharp sections at inner indices `k1 < k2 < ...` of `n` sections give
 the pieces `[0, k1]`, `[k1, k2]`, ..., `[km, n - 1]`; with none the `Loft` is one
 piece, equal bit for bit to what `loft` returns.
-`LoftSection::curves(segments)` is a section of curves, as `loft` takes them.
+`LoftSection::curves(segments)` is a section of curves, as `loft` takes them, and
+`segments()` and `is_sharp()` read a section back.
 
 A sharp section is the last section of one piece and the first of the next, and
 there the two surfaces share their boundary: the last row of control points of
@@ -4225,6 +4226,102 @@ let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?
 let volume = made.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
 assert_eq!(made.body().faces().len(), 3);
+```
+
+## Lofted bodies
+
+`loft_solid(&sections, options, tolerance, ids)` goes through a row of sections,
+from the first to the last, and gives a solid with a flat cap at each end, as a
+`LayeredBody`. `loft_sheet` takes the same and leaves out the caps, so its front
+is the outside of the solid.
+
+A section is a `LoftSection`, as in [Sharp sections](#sharp-sections): a closed row
+of spline curves, one per segment. `NurbsCurve::from_line` and `from_circle` make
+them. All sections have the same number of segments; `split_sections_at` cuts ones
+that do not at matching points. A section that is one closed curve, such as a full
+circle, gives one side with a seam.
+
+`LoftBodyOptions` has two parts:
+
+- `fit` is the `LoftOptions` of the surfaces. By default they are smooth across the
+  sections. `LoftBodyOptions::ruled()` goes straight from each section to the next.
+  It is short for degree 1;
+- `line_up` is what [lining up](#lining-up-sections) may do to the sections first.
+  By default it may turn a later section round or move its start, never the
+  first one. Call `line_up_sections` yourself to see what it does.
+
+A smooth loft has one layer of sides, however many sections it goes through, and
+only its end sections have edges. A ruled loft has a layer for each pair of
+neighbours, since each section between is a crease. Every side is a
+`NurbsSurface`. An edge between two sides is taken from one of them, and
+`validate_geometry` confirms the other. The report has the same roles as an
+extrusion's, with the segments of the first section as the positions.
+
+It does not matter which end comes first or which way round the sections go: the
+normals always point out.
+
+A `LoftError` is one of:
+
+- `SharpSection` and `PointSection`: a section is marked sharp or is a point. These
+  are not built yet;
+- `ShortSegment`: every control point of a segment is less than the linear tolerance
+  from its first;
+- `Construct`: the sections cannot be lined up or fitted, for example because they
+  have different numbers of segments or are too close together;
+- `OpenSections`: the sections are not closed;
+- `EndsCoincide`: the first and the last section are the same, which would make a
+  closed ring;
+- `CornersMeet`: a corner moves less than the linear tolerance from one end of a
+  layer to the other;
+- `Crease`: a side has a crease inside it, of the angular tolerance or more. A
+  section's own creases must be where two segments meet. So must a smooth joint
+  inside a segment, if the sections pass it at different speeds. Cut the sections
+  there with `split_sections_at`;
+- `Cap`: an end section is out of its plane by a tenth of the linear tolerance or
+  more, or bounds no area. Only for a solid: the end sections of a sheet, and any
+  section between, need not be flat;
+- `NoInside`: the volume is less than the area of the sides times the linear
+  tolerance, as when all sections are in one plane;
+- `Layered` and `Invalid`, as for an extrusion.
+
+A loft that crosses itself or folds back is not found.
+
+```text
+use construct::LoftSection;
+use geometry::{Line, Point3};
+use kernel::{LoftBodyOptions, loft_solid};
+use numeric::Tolerance;
+use nurbs::NurbsCurve;
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+// A square of 2 `half` by 2 `half`, `z` up: one segment for each side.
+let square = |half: f64, z: f64| -> Result<LoftSection, Box<dyn std::error::Error>> {
+    let corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
+    let corners = corners.map(|(x, y)| Point3::new(x, y, z));
+    let mut segments = Vec::new();
+    for i in 0..4 {
+        let side = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
+        segments.push(NurbsCurve::from_line(&side)?);
+    }
+    Ok(LoftSection::curves(segments))
+};
+let sections = [square(1.0, 0.0)?, square(2.0, 3.0)?, square(1.0, 6.0)?];
+
+// Straight between the sections: two frustums of 28 mm³, with a crease where they
+// meet. There are four sides to each, and two caps.
+let options = LoftBodyOptions::ruled();
+let ruled = loft_solid(&sections, options, tolerance, IdSource::new())?;
+assert_eq!(ruled.body().faces().len(), 10);
+let volume = ruled.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 56.0).abs() < 1e-9);
+
+// Smooth across the middle section, it has one side for each segment and bulges.
+let options = LoftBodyOptions::default();
+let smooth = loft_solid(&sections, options, tolerance, IdSource::new())?;
+assert_eq!(smooth.body().faces().len(), 6);
+let volume = smooth.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 68.8).abs() < 1e-9);
 ```
 
 ## Examples

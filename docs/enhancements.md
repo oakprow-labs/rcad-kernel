@@ -2523,7 +2523,9 @@ meant to be apart.
 **Options**
 
 1. **Leave it to the checks in P4-13 and P4-28** that sections are apart.
-   Recommended: those tasks hold the tolerance and the context.
+   Recommended: those tasks hold the tolerance and the context. `loft_sections`
+   refuses such sections (`SectionsTooClose`), and `loft_solid` a corner that two
+   of them share (`CornersMeet`).
 2. **Refuse in `ruled_surface`**, with a new `ConstructError` variant. The variant
    breaks no caller, since `ConstructError` is `#[non_exhaustive]`.
 
@@ -2721,6 +2723,12 @@ The volume can still be positive: here it is 3 times the outline's area. In
 the same way, a sheet on a ring of two straight edges between the same two
 points is two faces back to back, and it passes too.
 
+`loft_solid` and `loft_sheet` do not find it either. They take the sections in
+the order given and refuse only a loft with next to nothing inside
+(`NoInside`), so one that folds back, crosses itself, or ends on its own first
+section with the corners moved round is built, and its volume counts the parts
+that are turned the other way as negative.
+
 **When it matters.** When a caller gives sections out of order, or a sweep's
 path turns back on itself within the width of its profile.
 
@@ -2750,7 +2758,8 @@ built. A list with one more point than edges is refused with
 `LayeredError::WrongCount`.
 
 **When it matters.** For a loft of open sections, whose surfaces `loft` in
-`construct` already makes. P4-28 does not say whether its bodies include them.
+`construct` already makes. `loft_sheet` refuses them with
+`LoftError::OpenSections`.
 
 **Options**
 
@@ -2768,6 +2777,58 @@ its own tests, about 100 lines.
 
 **Source.** P4-21, the PR that adds `LayeredGeometry::sheet`
 (`crates/kernel/src/layered.rs`).
+
+### A loft whose sections are all in one plane is refused as a sheet too
+
+**Limit.** The front of a lofted sheet is the outside of the solid that its
+sections would make. A sheet between a small and a large square in one plane is a
+flat frame that has no outside, so `loft_sheet` refuses it with
+`LoftError::NoInside`, as `loft_solid` does. So does one whose volume is under the
+area of its sides times the linear tolerance.
+
+**When it matters.** For a flat face with a hole, made as a loft.
+
+**Options**
+
+1. **Leave it.** Recommended: a planar face with a hole is one `Plane` face, and
+   not a ring of spline sides.
+2. **Take the front of such a sheet from the direction of its first section.** It
+   can be added without breaking a caller, but then the front of a loft that is
+   almost flat follows another rule than that of one a little higher.
+
+**Cost.** Option 2 is a few lines in `crates/kernel/src/loft.rs` and a rule to
+explain.
+
+**Source.** Task P4-28, the PR that adds `loft_sheet`.
+
+### A smooth joint that sections pass at different speeds is refused as a crease
+
+**Limit.** A side of a loft is one face, so it may not have a crease inside. Where
+a segment is made of two smooth pieces that meet at one parameter, each section
+has a speed on either side of the joint. If the speeds are in another proportion
+in another section, and the tangents there differ, the surface between the
+sections has a crease along the joint, though every section is smooth.
+`loft_solid` and `loft_sheet` then return `LoftError::Crease`.
+
+**When it matters.** For sections made by joining curves, such as an arc and a line
+as one spline. Two sections from the same construction have the same proportions
+and pass.
+
+**Options**
+
+1. **The caller cuts the sections there** with `split_sections_at`, and gets an
+   edge along the crease. Recommended, and what the documentation says.
+2. **The loft cuts every section at such a joint itself.** The report then names
+   more segments than the caller gave, and needs a map back.
+3. **Change the parameters of the sections** so that the speeds agree. That raises
+   the degree, or makes the sections approximate.
+
+**Cost.** Option 2 is a call to `split_sections_at` with the parameters that
+`find_surface_creases` gives, and the map.
+
+**Source.** Task P4-28, the PR that adds `loft_solid`
+(`a_crease_between_smooth_sections_is_refused` in
+`crates/kernel/tests/loft_boundaries.rs`).
 
 ### Each operation runs on one thread
 
@@ -3010,9 +3071,10 @@ The loop of each side there is still a rectangle in (u, v), so nothing shows
 that its edge has no length.
 
 **When it matters.** For a loft or a revolution whose sections or profile shrink
-to a point (P4-28, P4-24), closed solids included, until the marked point ends
-of P4-26 and P4-29 are built. A valid result does not show that no inner section
-was a point. `Circle` and `Line` refuse to be that small, so it takes a spline.
+to a point, closed solids included, until the marked point ends
+of P4-26 and P4-29 are built. `loft_solid` and `loft_sheet` refuse one as option 1
+says, with `LoftError::ShortSegment`. A valid result of `build_layered` does not
+show that no inner section was a point. `Circle` and `Line` refuse to be that small, so it takes a spline.
 
 **Options**
 

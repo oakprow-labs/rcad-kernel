@@ -3309,18 +3309,24 @@ A slanted side is cut at each `u` and each `v` break it crosses, so its cost gro
 - In the same setting the strip (0, 0), (1, 0.03), (1, 0.06), (0, 0.03) took 8.5 times and the sliver (0, 0), (1, 0.03), (0, 0.01) 15 times. Their long sides cross every `u` break and no `v` break.
 - At tighter targets most faces cost less than before, since uncut sides needed far more points. With 1 to 15 breaks each way, 40 of the triangles and quads took 0.005 to 8.9 times at 1e-6. At 1e-9 they took 0.005 to 0.63 times, and nearly all missed that target before. Where the uncut sides met the target with few points, the cost is higher there too: on a flat surface of degree 1 the strip took 8.5 times at 1e-9 as well, since the bends of its two long sides cancel.
 
-**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
+The same can happen with no break at all, on a spline whose weights are far apart: most of the change is then in a very short part of `v`, and the first counts of points all miss it. Measured on a full turn, about the y axis, of the line from (0, 0) to (3, 0) and the cubic with control points (3, 0), (3, 1), (1, 2), (0, 2) and weights 1, w, w, 1, with a target of 1e-2:
+
+- For w = 1e3 and 1e4 the volume was right within its error.
+- For w = 1e5 it was returned as `Ok` with 20.954 and an error of 7.9e-3, where 41.886 is right.
+- For w = 1e6 it was returned as `Ok` with 20.945 and an error of 8.6e-4, where 41.888 is right. At a target of 1e-6, with at most 256 points, that is `ErrorNotReached` with the same two figures.
+
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 1e5 apart. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
 
 **Options**
-1. **Keep the estimate and document it.** Recommended until a real face has one of the two cases.
+1. **Keep the estimate and document it.** Recommended until a real face has one of these cases.
 2. **Find every turn of a spline p-curve,** by halving each piece until the control values of its derivative change sign at most once: the derivative changes sign no more often than they do. Complete for splines, and needs the control points of the p-curve, which `Curve2` does not give.
-3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
+3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface. The only one of these that finds the case of weights far apart.
 4. **Split p-curves at the knots the surface's own curves give,** in the surface's `u_breaks` and `v_breaks`, with exact crossings from the intersection phase.
 5. **Do not cut a step whose ends are both within a few roundings of the break,** for the cost alone. Needs a bound on the rounding of `evaluate`, which grows with the degree of the p-curve.
 
 **Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where neither case occurs. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Weights far apart were found with P4-26, part 1.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

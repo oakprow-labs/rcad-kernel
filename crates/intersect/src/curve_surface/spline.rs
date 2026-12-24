@@ -111,8 +111,7 @@ struct Height {
     /// world's origin.
     local: NurbsCurve,
     carrier: Carrier,
-    /// The largest distance of a control point from the carrier's origin, and
-    /// the radius of a cylinder.
+    /// The largest distance of a control point from the carrier's origin.
     size: f64,
     /// The largest distance of a control point from the world's origin, or `size`
     /// if that is larger. The control points were rounded at this distance.
@@ -157,9 +156,8 @@ impl Height {
         let points = offsets.clone().map(|d| Point3::new(d.x, d.y, d.z));
         let weights = curve.weights().to_vec();
         let local = NurbsCurve::new(curve.knots().clone(), points.collect(), weights);
-        let mut size = finite(offsets.map(Vector3::length).fold(0.0, f64::max))?;
-        if let Carrier::Cylinder(_, radius) = carrier {
-            size += radius;
+        let size = finite(offsets.map(Vector3::length).fold(0.0, f64::max))?;
+        if let Carrier::Cylinder(..) = carrier {
             finite(size * size)?;
         }
         let world = Point3::new(0.0, 0.0, 0.0);
@@ -609,15 +607,15 @@ impl Piece {
             if sign_changes(ends, &above[1..above.len() - 1]) <= most {
                 return true;
             }
-            let rounding = self.quotient_rounding(rounding, level);
+            let rounding = self.quotient_rounding(rounding);
             let mut sizes = above.iter().zip(&weights);
             sizes.all(|(a, w)| a.abs() <= rounding * w)
         })
     }
 
-    fn quotient_rounding(&self, rounding: f64, at: f64) -> f64 {
+    fn quotient_rounding(&self, rounding: f64) -> f64 {
         self.carrier
-            .quotient_rounding(rounding, &self.rows, &self.weights, at)
+            .quotient_rounding(rounding, &self.rows, &self.weights)
     }
 
     /// No point of the piece is further from `side` of the carrier than this.
@@ -671,7 +669,7 @@ impl Piece {
         let (values, squares) = self.carrier.quotient(&rows, &weights);
         let start = values[0] / squares[0];
         let degree = values.len() as i32 - 1;
-        let rounding = self.quotient_rounding(rounding, start) * (1.0 + 2.0 * by).powi(degree);
+        let rounding = self.quotient_rounding(rounding) * (1.0 + 2.0 * by).powi(degree);
         let weights = squares;
         let slip = f64::from(degree) * 16.0 * f64::EPSILON * (end / (far - end)).abs();
         let moves = values.iter().zip(&weights).skip(1);
@@ -868,9 +866,11 @@ mod tests {
     #[test]
     fn a_piece_within_the_rounding_of_a_wall_is_simple() {
         let e = 1.0 / 1048576.0;
-        let flat = out_from_the_axis(&[1.0 + e, 1.0 - e, 1.0 + e], &[1.0; 3]);
-        assert!(flat.is_simple(T, e));
-        assert!(!flat.is_simple(T, e * (1.0 - e)));
+        for weight in [1.0, 0.25] {
+            let flat = out_from_the_axis(&[1.0 + e, 1.0 - e, 1.0 + e], &[weight; 3]);
+            assert!(flat.is_simple(T, e));
+            assert!(!flat.is_simple(T, e * (1.0 - e)));
+        }
     }
 
     /// `2^degree` of the squared distance, but no more than `2^25`.
@@ -916,6 +916,26 @@ mod tests {
             let contacts: Vec<_> = roots.iter().map(|root| root.contact).collect();
             assert_eq!(contacts, [contact]);
         }
+    }
+
+    /// The steps for a line are 12, one more for each halving, and 5 for the
+    /// products of a cylinder.
+    #[test]
+    fn a_cylinder_allows_for_the_rounding_of_the_products_too() {
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let points = [0.0, 1.0].map(|x| Point3::new(x, 0.0, 0.0)).to_vec();
+        let line = NurbsCurve::new(knots, points, vec![1.0; 2]).unwrap();
+        let steps = |carrier, depth| {
+            let origin = Point3::new(0.0, 0.0, 0.0);
+            let height = Height::new(&line, carrier, origin, Tolerance::default()).unwrap();
+            height.rounding(depth) / (0.5 * f64::EPSILON)
+        };
+        assert_eq!(
+            [0, 3].map(|depth| steps(Carrier::Plane(ACROSS[0]), depth)),
+            [12.0, 15.0]
+        );
+        let wall = Carrier::Cylinder(ACROSS, 1.0);
+        assert_eq!([0, 3].map(|depth| steps(wall, depth)), [17.0, 20.0]);
     }
 
     /// The oblique ellipse in the cylinder of radius 10 as `count` cubics through

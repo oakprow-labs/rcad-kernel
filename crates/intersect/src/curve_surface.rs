@@ -178,9 +178,9 @@ impl CurveSurfaceIntersection {
 /// # Errors
 ///
 /// [`IntersectError::Geometry`] if a distance is too large for an `f64`, or its
-/// square for a spline with a cylinder, or a point cannot be evaluated or is on
-/// the axis of a cylinder, or if two weights of one Bezier piece of a spline are
-/// more than a factor of 2^500 apart.
+/// square for a spline with a cylinder, or a point cannot be evaluated or is no
+/// further than the tolerance from the axis of a cylinder, or if two weights of
+/// one Bezier piece of a spline are more than a factor of 2^500 apart.
 ///
 /// [`IntersectError::BudgetExceeded`], for a spline only, if the halving takes
 /// more steps in all than 64 times the degree times the number of Bezier

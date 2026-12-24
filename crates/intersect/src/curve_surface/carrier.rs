@@ -91,22 +91,16 @@ impl Carrier {
         }
     }
 
-    /// A bound on the rounding of the quotient's control points, and of the value
-    /// `at`, if the coordinates are off by `rounding`. A square is off by twice the
-    /// number times that.
-    pub fn quotient_rounding(
-        &self,
-        rounding: f64,
-        rows: &[Vec<f64>],
-        weights: &[f64],
-        at: f64,
-    ) -> f64 {
+    /// A bound on the rounding of the quotient's control points, if the
+    /// coordinates are off by `rounding`. A square is off by twice the number times
+    /// that.
+    pub fn quotient_rounding(&self, rounding: f64, rows: &[Vec<f64>], weights: &[f64]) -> f64 {
         match self {
             Self::Plane(_) => rounding,
             Self::Cylinder(..) => {
                 let points = rows[0].iter().zip(&rows[1]).zip(weights);
-                let distances = points.map(|((x, y), w)| x.hypot(*y) / w.abs());
-                2.0 * rounding * distances.fold(at.sqrt(), f64::max)
+                let distances = points.map(|((x, y), w)| x.hypot(*y) / w);
+                2.0 * rounding * distances.fold(0.0, f64::max)
             }
         }
     }

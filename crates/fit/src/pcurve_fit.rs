@@ -6,7 +6,7 @@ use crate::pcurve_bound::{
 use crate::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, StopReason, approximate_curve_2d,
 };
-use geometry::{Curve, Curve2, ParameterRange, Point2, Surface};
+use geometry::{Curve, Curve2, GeometryError, ParameterRange, Point2, Surface};
 use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve2, NurbsError};
 
 /// The least number of intervals that each smooth piece of the curve is first cut
@@ -157,7 +157,7 @@ pub struct PcurveFit {
 ///
 /// Between those points it is not held. It can be outside there by rounding, very close
 /// to an end that is on the edge, or by a part of the error of the fit, where the path
-/// touches it.
+/// touches it. It is also outside there if the map is.
 ///
 /// # Across the seam of a cylinder
 ///
@@ -248,7 +248,7 @@ pub fn fit_pcurve(
     let mut samples = first_samples(curve, degree);
     loop {
         let path: Vec<Point2> = samples.iter().map(|&t| map(t)).collect();
-        let pcurve = match fit_path(&path, &samples, degree, approximation) {
+        let (pcurve, times) = match fit_path(&path, &samples, degree, approximation) {
             Err(error) if wants_samples(&error) => {
                 samples = halved(&samples, |_| true, limits.max_samples).ok_or(error)?;
                 continue;
@@ -256,13 +256,15 @@ pub fn fit_pcurve(
             fitted => {
                 let fitted = with_inner_point(fitted?, surface, limits.max_interior_knots)?;
                 let times = checked_at(curve, &fitted, &samples);
-                held_inside(&fitted, surface, map, &times)?
+                (held_inside(&fitted, surface, map, &times)?, times)
             }
         };
         let error_bound = ErrorBound::new(curve, surface, &pcurve, &c, &s)?.with_edge_slack();
         let mut parts = Vec::with_capacity(samples.len());
         error_bound.each_interval(&error_bound.samples(&samples), |part| parts.push(part))?;
-        let parts = match cut_until_close(&error_bound, parts, MAX_ADDED_POINTS) {
+        let parts = check_inside(&pcurve, surface, &times)
+            .and_then(|()| cut_until_close(&error_bound, parts, MAX_ADDED_POINTS));
+        let parts = match parts {
             // The samples are on the surface, and the p-curve leaves it between them.
             Err(error @ FitError::Geometry(_)) => {
                 samples = halved(&samples, |_| true, limits.max_samples).ok_or(error)?;
@@ -386,10 +388,7 @@ fn held_inside(
     let held = |domain: ParameterRange, coordinate: fn(&Point2) -> f64| {
         let values = pcurve.control_points().iter().map(coordinate).collect();
         let found = times.iter().copied().zip(found.iter().map(coordinate));
-        let on_surface = |t| {
-            let mapped = onto_edge(domain, coordinate(&map(t)), EDGE_SLACK);
-            domain.check(mapped).is_ok()
-        };
+        let on_surface = |t| check_past_rounding(domain, coordinate(&map(t))).is_ok();
         pull_in(domain, pcurve.knots(), found, on_surface, values)
     };
     let u = held(surface.u_domain(), |p| p.u)?;
@@ -403,6 +402,26 @@ fn held_inside(
     )?)
 }
 
+/// Fails if `pcurve` is outside the domain of `surface` by more than rounding at one of
+/// `times`. [Holding it inside](held_inside) leaves it there if the map is.
+fn check_inside(
+    pcurve: &NurbsCurve2,
+    surface: &dyn Surface,
+    times: &[f64],
+) -> Result<(), FitError> {
+    for &t in times {
+        let p = pcurve.point_at(t)?;
+        check_past_rounding(surface.u_domain(), p.u)?;
+        check_past_rounding(surface.v_domain(), p.v)?;
+    }
+    Ok(())
+}
+
+/// Fails if `value` is outside `domain` by more than [`EDGE_SLACK`] allows.
+fn check_past_rounding(domain: ParameterRange, value: f64) -> Result<(), GeometryError> {
+    domain.check(onto_edge(domain, value, EDGE_SLACK))
+}
+
 /// How far `value` is past the start and past the end of `domain`: less than 0 if it is
 /// inside.
 fn past_ends(domain: ParameterRange, value: f64) -> [f64; 2] {
@@ -411,8 +430,8 @@ fn past_ends(domain: ParameterRange, value: f64) -> [f64; 2] {
 
 /// The control `values` of a spline with weights of 1, moved so that it stays inside
 /// `domain`. `found` is the spline's value at each `t` to look at. Those where
-/// `on_surface` does not hold are left out: there the map itself is outside, and the
-/// p-curve is to show it.
+/// `on_surface` does not hold are left out: there the map itself is outside, and
+/// [`check_inside`] is to find it.
 ///
 /// The spline is to be [`EDGE_SLACK`] inside for each unit of its largest control value,
 /// since rounding goes with that: at 0 there is none. If it is closer (`<`) to an end of
@@ -730,6 +749,36 @@ mod tests {
                 let inside = held_inside(&pcurve.unwrap(), &small_plane(), &map, &[0.5]).unwrap();
                 let u = if held { 4.0 - 2.0_f64.powi(-44) } else { 4.0 };
                 assert_eq!(inside.control_points()[1].u, sign * u, "{mapped}");
+            }
+        }
+    }
+
+    /// The p-curve is constant in the coordinate that is past the edge. `2^-44` past an end
+    /// at 4 and half that past one at 2 count as rounding (`<=`).
+    #[test]
+    fn a_p_curve_outside_by_more_than_rounding_at_one_place_fails_the_check() {
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        for (end, past) in [(4.0, 2.0_f64.powi(-44)), (2.0, 2.0_f64.powi(-45))] {
+            let most: f64 = end + past;
+            for (at, inside) in [
+                (most.next_down(), true),
+                (most, true),
+                (most.next_up(), false),
+            ] {
+                for at in [at, -at] {
+                    let points = [0.0, 1.0].map(|along| match end {
+                        4.0 => Point2::new(at, along),
+                        _ => Point2::new(along, at),
+                    });
+                    let pcurve = NurbsCurve2::new(knots.clone(), points.to_vec(), vec![1.0; 2]);
+                    let error = GeometryError::ParameterOutOfDomain {
+                        parameter: at,
+                        domain: ParameterRange::new(-end, end).unwrap(),
+                    };
+                    let expected = if inside { Ok(()) } else { Err(error.into()) };
+                    let checked = check_inside(&pcurve.unwrap(), &small_plane(), &[0.5]);
+                    assert_eq!(checked, expected);
+                }
             }
         }
     }

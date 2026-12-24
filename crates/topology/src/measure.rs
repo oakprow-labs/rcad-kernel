@@ -1,6 +1,7 @@
 //! Area and volume by integrals on the exact shapes. A face's area is the
 //! integral of `|S_u × S_v|` over its region of (u, v), and its contribution
-//! to the volume, by the divergence theorem, that of `S · (S_u × S_v) / 3`;
+//! to the volume, by the divergence theorem, that of `S · (S_u × S_v) / 3`
+//! (or of `(S - p) · (S_u × S_v) / 3` for a point `p`, over a closed shell);
 //! by Green's theorem either is a sum
 //! over the loops of the face, each an integral along its p-curves of
 //! `F(u, v) dv`, where `F` is the integral of the integrand along `u` from a
@@ -12,7 +13,7 @@
 //! sides that cancel or add as the loop says.
 
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
-use geometry::{Curve2, GeometryError, Point2, Side, Surface};
+use geometry::{Curve2, GeometryError, Point2, Point3, Side, Surface};
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -29,6 +30,20 @@ const EVALUATION_ROUNDOFFS: f64 = 8.0;
 /// The fewest points per piece that the first estimate uses. The count doubles
 /// until the target is met or [`MeasureOptions::max_points`] is passed.
 const FIRST_POINTS: usize = 4;
+
+/// How many times its error the volume of a shell is to be before
+/// [`Body::signed_shell_volume`] stops adding points. The sign needs no more
+/// than once; the rest is a margin, as the error is an estimate.
+const SIGN_MARGIN: f64 = 8.0;
+
+/// The most points per piece for a sign: 16 384 looks at the surface for each
+/// piece. On a smooth piece each doubling about squares the relative error, so
+/// that a face settles long before this, unless a break was missed.
+const SIGN_MAX_POINTS: usize = 128;
+
+/// The origin of the model, which every public volume is measured about but a
+/// shell's sign.
+const MODEL_ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
 
 /// A measured quantity and a bound on how far it can be from the exact one.
 ///
@@ -208,7 +223,7 @@ impl Body {
     /// [`face_area`](Self::face_area) does.
     pub fn face_volume(&self, face: Handle<Face>, options: &MeasureOptions) -> Result<Measure> {
         options.check()?;
-        self.face_measure(face, options, Integrand::Volume)
+        self.face_measure(face, options, Integrand::Volume(MODEL_ORIGIN))
     }
 
     /// The area of a shell: the sum of its faces', each to an equal share of
@@ -245,8 +260,75 @@ impl Body {
             faces.iter().copied(),
             faces.len(),
             options,
-            Integrand::Volume,
+            Integrand::Volume(MODEL_ORIGIN),
         )
+    }
+
+    /// The volume of a shell, in mm³, as accurately as its sign needs: positive
+    /// if its faces point out of it, and negative if they point in, as for a
+    /// shell turned inside out or the wall of a cavity.
+    /// [`validate_geometry`](Self::validate_geometry) judges a solid by it.
+    ///
+    /// Both signs are `Ok`, and a result's error is always strictly less than
+    /// its size, so `value() < 0.0` is all there is to ask. If the best volume
+    /// found is no larger than its error, the sign is not known, and the result
+    /// is [`MeasureError::ErrorNotReached`] with that measure.
+    ///
+    /// There is no target to give, because none is right for every shell: a
+    /// plate's volume goes to zero with its thickness, however large the plate.
+    /// Points are added until the error is at most an eighth of the volume
+    /// found, each face being held to an equal share of that, or until the
+    /// error is mostly rounding, or there are 128 a piece. Unlike
+    /// [`shell_volume`](Self::shell_volume) it measures about a vertex of the
+    /// shell, so that neither rounding nor p-curves that are off their edges by
+    /// less than the tolerance count for more the farther the shell is from the
+    /// origin of the model. The error does not cover such p-curves. They cannot
+    /// turn the sign of a convex shell, but they can that of a ring much thinner
+    /// than it is wide (see `docs/enhancements.md`).
+    ///
+    /// The volume means nothing for a body that fails
+    /// [`validate`](Self::validate) or the other checks of
+    /// [`validate_geometry`](Self::validate_geometry). Fails as
+    /// [`shell_volume`](Self::shell_volume) does otherwise.
+    pub fn signed_shell_volume(&self, shell: Handle<crate::Shell>) -> Result<Measure> {
+        let faces = self.shells.get(shell)?.faces();
+        if self.kind == BodyKind::Sheet || self.is_open(faces)? {
+            return Err(MeasureError::NoVolume);
+        }
+        let about = match self.halfedges_of(faces)?.first() {
+            Some(&halfedge) => {
+                let origin = self.halfedges.get(halfedge)?.origin;
+                self.vertices.get(origin)?.position
+            }
+            None => MODEL_ORIGIN,
+        };
+        let mut faces = faces
+            .iter()
+            .map(|&face| {
+                let mut integral = self.face_integral(face, Integrand::Volume(about))?;
+                Ok((integral.double()?, integral))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        loop {
+            let sum = total(faces.iter().map(|(measure, _)| Ok(*measure)), f64::INFINITY)?;
+            let target = sum.value.abs() / SIGN_MARGIN;
+            let share = target / faces.len() as f64;
+            let mut doubled = false;
+            if sum.error > target {
+                for (measure, integral) in &mut faces {
+                    if measure.error > share
+                        && !integral.settled
+                        && 2 * integral.points <= SIGN_MAX_POINTS
+                    {
+                        *measure = integral.double()?;
+                        doubled = true;
+                    }
+                }
+            }
+            if !doubled {
+                return with_a_sign(sum);
+            }
+        }
     }
 
     /// The area of a body: the sum of its faces', each to an equal share of
@@ -276,7 +358,12 @@ impl Body {
             return Err(MeasureError::NoVolume);
         }
         let faces = self.faces.iter().map(|(face, _)| face);
-        self.sum(faces, self.faces.len(), options, Integrand::Volume)
+        self.sum(
+            faces,
+            self.faces.len(),
+            options,
+            Integrand::Volume(MODEL_ORIGIN),
+        )
     }
 
     /// The halfedges in the loops of the faces.
@@ -335,6 +422,21 @@ impl Body {
         options: &MeasureOptions,
         integrand: Integrand,
     ) -> Result<Measure> {
+        let mut integral = self.face_integral(face, integrand)?;
+        let mut best = Measure::new(0.0, f64::INFINITY);
+        while 2 * integral.points <= options.max_points {
+            let measure = integral.double()?;
+            if measure.error <= options.error {
+                return Ok(measure);
+            }
+            if measure.error < best.error {
+                best = measure;
+            }
+        }
+        Err(MeasureError::ErrorNotReached(best))
+    }
+
+    fn face_integral(&self, face: Handle<Face>, integrand: Integrand) -> Result<FaceIntegral<'_>> {
         let face = self.faces.get(face)?;
         let plans = [face.outer]
             .into_iter()
@@ -345,38 +447,17 @@ impl Body {
             Integrand::Area if !face.same_sense => -1.0,
             _ => 1.0,
         };
-
-        let mut previous: Option<f64> = None;
-        let mut best = Measure::new(0.0, f64::INFINITY);
-        let mut points = FIRST_POINTS;
-        while points <= options.max_points {
-            let rule = Rule::new(points);
-            let (mut value, mut absolute, mut reach) = (0.0, 0.0, 0.0);
-            for plan in &plans {
-                let part = plan.integrate(face.surface(), &rule, integrand)?;
-                value += part.value;
-                absolute += part.absolute;
-                reach += part.reach;
-            }
-            value *= sense;
-            if let Some(coarse) = previous {
-                let rounding = (2 * points + 32) as f64 * UNIT_ROUNDOFF * absolute
-                    + EVALUATION_ROUNDOFFS * UNIT_ROUNDOFF * reach;
-                let error = (value - coarse).abs() + rounding;
-                if !value.is_finite() || !error.is_finite() {
-                    return Err(MeasureError::NonFinite);
-                }
-                if error <= options.error {
-                    return Ok(Measure::new(value, error));
-                }
-                if error < best.error {
-                    best = Measure::new(value, error);
-                }
-            }
-            previous = Some(value);
-            points *= 2;
-        }
-        Err(MeasureError::ErrorNotReached(best))
+        let mut integral = FaceIntegral {
+            surface: face.surface(),
+            plans,
+            integrand,
+            sense,
+            points: FIRST_POINTS,
+            value: 0.0,
+            settled: false,
+        };
+        integral.value = integral.at(FIRST_POINTS)?.value;
+        Ok(integral)
     }
 
     /// The pieces of one loop to integrate along.
@@ -407,6 +488,63 @@ impl Body {
             }
         }
         Ok(plan)
+    }
+}
+
+/// The measure, if it is strictly larger than its error, so that the exact value
+/// has its sign.
+fn with_a_sign(measure: Measure) -> Result<Measure> {
+    if measure.value.abs() > measure.error {
+        Ok(measure)
+    } else {
+        Err(MeasureError::ErrorNotReached(measure))
+    }
+}
+
+/// The integral over a face, at one count of points per piece after another.
+struct FaceIntegral<'a> {
+    surface: &'a dyn Surface,
+    plans: Vec<LoopPlan<'a>>,
+    integrand: Integrand,
+    sense: f64,
+    /// The count that gave `value`.
+    points: usize,
+    value: f64,
+    /// Whether the last doubling changed no more than rounding can, so that
+    /// another would not lower the error.
+    settled: bool,
+}
+
+impl FaceIntegral<'_> {
+    fn at(&self, points: usize) -> Result<Sum> {
+        let rule = Rule::new(points);
+        let mut sum = Sum::default();
+        for plan in &self.plans {
+            let part = plan.integrate(self.surface, &rule, self.integrand)?;
+            sum.value += part.value;
+            sum.absolute += part.absolute;
+            sum.reach += part.reach;
+        }
+        sum.value *= self.sense;
+        Ok(sum)
+    }
+
+    /// The measure with twice the points, whose error is the change from the
+    /// last count and a bound on rounding.
+    fn double(&mut self) -> Result<Measure> {
+        let points = 2 * self.points;
+        let sum = self.at(points)?;
+        let rounding = (2 * points + 32) as f64 * UNIT_ROUNDOFF * sum.absolute
+            + EVALUATION_ROUNDOFFS * UNIT_ROUNDOFF * sum.reach;
+        let change = (sum.value - self.value).abs();
+        let error = change + rounding;
+        if !sum.value.is_finite() || !error.is_finite() {
+            return Err(MeasureError::NonFinite);
+        }
+        self.points = points;
+        self.value = sum.value;
+        self.settled = change <= rounding;
+        Ok(Measure::new(sum.value, error))
     }
 }
 
@@ -442,8 +580,8 @@ fn total(faces: impl Iterator<Item = Result<Measure>>, target: f64) -> Result<Me
 enum Integrand {
     /// `|S_u × S_v|`.
     Area,
-    /// `S · (S_u × S_v) / 3`, about the origin of the model.
-    Volume,
+    /// `(S - p) · (S_u × S_v) / 3`, about this point `p`.
+    Volume(Point3),
 }
 
 impl Integrand {
@@ -459,9 +597,10 @@ impl Integrand {
                 absolute: normal.length(),
                 reach: 0.0,
             },
-            Self::Volume => {
+            Self::Volume(about) => {
                 let p = surface.evaluate(u, v)?;
-                let terms = [p.x * normal.x, p.y * normal.y, p.z * normal.z];
+                let from = p - about;
+                let terms = [from.x * normal.x, from.y * normal.y, from.z * normal.z];
                 Sum {
                     value: terms.iter().sum::<f64>() / 3.0,
                     absolute: terms.iter().map(|t| t.abs()).sum::<f64>() / 3.0,
@@ -802,6 +941,23 @@ mod tests {
             let faces = [missed(1.0, 1.0), Err(other), Ok(Measure::new(1.0, 0.0))];
             assert_eq!(total(faces.into_iter(), 1.0), Err(other));
         }
+    }
+
+    #[test]
+    fn a_sign_needs_more_than_the_error() {
+        for sign in [1.0, -1.0] {
+            let of = |size: f64| Measure::new(sign * size, 0.5);
+            for undecided in [0.0, 0.5_f64.next_down(), 0.5] {
+                let measure = of(undecided);
+                let missed = MeasureError::ErrorNotReached(measure);
+                assert_eq!(with_a_sign(measure), Err(missed));
+            }
+            let over = of(0.5_f64.next_up());
+            assert_eq!(with_a_sign(over), Ok(over));
+        }
+        let nothing = Measure::new(0.0, 0.0);
+        let missed = MeasureError::ErrorNotReached(nothing);
+        assert_eq!(with_a_sign(nothing), Err(missed));
     }
 
     #[test]

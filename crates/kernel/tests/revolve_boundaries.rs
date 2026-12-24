@@ -2,7 +2,7 @@
 
 use crate::extrude::{at, counts, disc, parabola, polygon, profile};
 use crate::revolve::{upright, washer};
-use crate::revolve_on_axis::rod;
+use crate::revolve_on_axis::{rod, two_arms};
 use construct::{ConstructError, Profile, ProfileCurve, revolve_line};
 use geometry::{Cylinder, GeometryError, Line, ParameterRange, Point3, RigidTransform, Vector3};
 use kernel::{LayeredBody, RevolveError, revolve_solid};
@@ -63,6 +63,102 @@ fn a_full_turn_and_one_ulp_either_side() {
         panic!("{error:?}")
     };
     assert!((1e-16..1e-14).contains(&distance), "{distance}");
+}
+
+/// With an edge on the axis the profile can go all the way, at a full turn
+/// exactly.
+#[test]
+fn a_full_turn_about_an_edge_and_one_ulp_either_side() {
+    let profile = upright().profile(&rod().corners);
+    let built = revolve(&profile, TAU, Tolerance::default()).unwrap();
+    assert_eq!(counts(built.body()), [2, 3, 3, 3, 1]);
+
+    let over = TAU.next_up();
+    let domain = ParameterRange::new(0.0, over).unwrap();
+    let exceeds = GeometryError::ExceedsFullTurn { domain };
+    assert_eq!(refused(&profile, over), construct_error(exceeds));
+
+    let error = refused(&profile, TAU.next_down());
+    assert!(
+        matches!(error, RevolveError::CapsTooClose { corner: 1, .. }),
+        "{error:?}"
+    );
+}
+
+/// An edge `<` the linear tolerance from the axis is gone after a full turn. At
+/// the tolerance the profile is clear of the axis.
+#[test]
+fn a_full_turn_of_an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    for near in [0.0, limit / 2.0, limit.next_down(), -0.9 * limit] {
+        let built = revolve(&rectangle(near, 3.0), TAU, Tolerance::default()).unwrap();
+        assert_eq!(counts(built.body()), [2, 3, 3, 3, 1]);
+        assert_eq!(radii(&built), [3.0]);
+    }
+    for near in [limit, limit.next_up()] {
+        assert_eq!(refused(&rectangle(near, 3.0), TAU), RevolveError::FullTurn);
+    }
+}
+
+fn assert_touches(error: &RevolveError, at: usize) {
+    let touches = matches!(error, RevolveError::TouchesAxis { corner, .. } if *corner == at);
+    assert!(touches, "{error:?}");
+}
+
+/// A corner `<` the linear tolerance from the axis, on no edge along it, would
+/// pinch the solid of a full turn to a point there.
+#[test]
+fn a_profile_that_meets_the_axis_at_one_point_has_no_full_turn() {
+    let limit = Tolerance::default().linear();
+    let tip = |x: f64| upright().profile(&[[x, 1.0], [3.0, 0.0], [3.0, 2.0]]);
+    for x in [0.0, limit / 2.0, limit.next_down()] {
+        assert_touches(&refused(&tip(x), TAU), 0);
+        // On a part turn it is the kind of the sides that is refused.
+        assert_unsupported(&refused(&tip(x), 1.0), 0);
+    }
+    for x in [limit, limit.next_up()] {
+        assert_eq!(refused(&tip(x), TAU), RevolveError::FullTurn);
+    }
+
+    // Beside an edge on the axis, from corner 5 to corner 0.
+    let corners = [
+        [0.0, 0.0],
+        [3.0, 0.0],
+        [3.0, 3.0],
+        [0.0, 3.0],
+        [1.0, 2.0],
+        [0.0, 1.0],
+    ];
+    assert_touches(&refused(&upright().profile(&corners), TAU), 3);
+
+    // An edge with one end on the axis meets it there and nowhere else.
+    let corners = [[0.6 * limit, 0.0], [3.0, 0.0], [3.0, 2.0], [limit, 2.0]];
+    assert_touches(&refused(&upright().profile(&corners), TAU), 0);
+}
+
+/// What is between two edges on the axis that do not meet would be a hollow
+/// inside. A part turn leaves it open.
+#[test]
+fn a_full_turn_round_a_cavity_is_refused() {
+    let profile = upright().profile(&two_arms().corners);
+    let error = refused(&profile, TAU);
+    assert!(
+        matches!(error, RevolveError::Cavity { segment: 4, .. }),
+        "{error:?}"
+    );
+    assert!(revolve(&profile, 6.0, Tolerance::default()).is_ok());
+}
+
+/// Two sides that are each square to the axis within the tolerance can meet away
+/// from it. There is no wall between them then: the discs share their one edge.
+#[test]
+fn two_flat_sides_without_a_wall() {
+    let loose = Tolerance::new(1e-2, 1e-2).unwrap();
+    let profile = upright().profile(&[[0.0, 0.0], [3.0, 0.0075], [0.0, 0.015]]);
+    let full = revolve(&profile, TAU, loose).unwrap();
+    assert_eq!(counts(full.body()), [1, 1, 2, 2, 1]);
+    let part = revolve(&profile, 2.0, loose).unwrap();
+    assert_eq!(counts(part.body()), [4, 6, 4, 4, 1]);
 }
 
 /// The nearest corner decides, by the distance between its two ends: `<` the
@@ -323,7 +419,8 @@ fn an_edge_at_the_linear_tolerance_from_a_tilted_axis() {
 }
 
 /// The caps share an edge that is less than the tolerance from a tilted axis,
-/// however little less, though its two places are up to twice that apart.
+/// however little less, though its two places are up to twice that apart. On a
+/// full turn it is gone.
 #[test]
 fn an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis() {
     let fine = Tolerance::new(1e-9, 1e-11).unwrap();
@@ -338,6 +435,8 @@ fn an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis() {
                 let built = axis.solid(&profile, angle);
                 assert_eq!(counts(built.body()), [6, 9, 5, 5, 1], "{share} {angle}");
             }
+            let built = axis.solid(&profile, TAU);
+            assert_eq!(counts(built.body()), [2, 3, 3, 3, 1], "{share}");
         }
     }
 }
@@ -550,7 +649,15 @@ fn errors_say_what_is_wrong() {
         said(0.0),
         ConstructError::InvalidAngle { angle: 0.0 }.to_string()
     );
-    assert_eq!(said(TAU), "a full turn is not supported yet");
+    assert_eq!(
+        said(TAU),
+        "a full turn of a profile clear of the axis is not supported yet"
+    );
+    let tip = upright().profile(&[[0.0, 1.0], [3.0, 0.0], [3.0, 2.0]]);
+    let touches = refused(&tip, TAU).to_string();
+    assert!(touches.contains("corner 0"), "{touches}");
+    let arms = refused(&upright().profile(&two_arms().corners), TAU).to_string();
+    assert!(arms.contains("edge 4"), "{arms}");
     let close = said(1e-6);
     assert!(close.contains("corner 0"), "{close}");
     let one_end = leaning(6e-6, 1.5e-5).unwrap_err().to_string();

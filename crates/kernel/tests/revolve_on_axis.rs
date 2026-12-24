@@ -1,20 +1,20 @@
 //! Revolved solids of a profile with edges on the axis (P4-24). On a part turn
-//! the two caps share those edges.
+//! the two caps share those edges, and on a full turn nothing is left of them.
 
 use crate::extrude::{
-    assert_at, assert_close, assert_volume, counts, edges_round, ends, get, normal_at, placed,
-    profile,
+    assert_at, assert_close, assert_same, assert_volume, counts, cylinders, edges_round, ends, get,
+    middle, normal_at, placed, profile,
 };
 use crate::revolve::{ANGLES, Axis, Section, starting_at, upright};
 use construct::Profile;
-use geometry::{Cylinder, Plane, Point3, RigidTransform, Vector3};
+use geometry::{Circle, Curve, Cylinder, Plane, Point3, RigidTransform, Vector3};
 use kernel::{Entry, Inventory, Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use std::collections::BTreeSet;
-use std::f64::consts::{FRAC_PI_2, PI};
-use test_bodies::measure;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::placements::{Placements, Rng};
-use topology::{BodyKind, Face, Handle, MeasureOptions, StableId};
+use test_bodies::{cylinder, measure, world};
+use topology::{BodyKind, Face, HalfEdge, Handle, MeasureOptions, StableId};
 
 /// Edge 3 is on the axis.
 pub fn rod() -> Section {
@@ -373,5 +373,147 @@ fn sections_on_the_axis_turned_any_way() {
         for angle in [0.5, 5.5] {
             check_part(axis, profile, angle, what);
         }
+    });
+}
+
+/// A full turn. The edges on the axis are gone, and what is left has the names
+/// that a part turn gives it at the start.
+fn check_full(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
+    let built = axis.solid(profile, TAU);
+    let body = built.body();
+    let sides = sides_of(axis, profile);
+    let n = sides.len();
+    let faces = sides.iter().filter(|side| !side.still()).count();
+    let circles = sides.iter().filter(|side| !side.on_axis[0]).count();
+    let walls = sides.iter().filter(|side| side.along && !side.still());
+    let rings = sides
+        .iter()
+        .filter(|side| !side.along && side.on_axis == [false; 2]);
+    let expected = [
+        circles,
+        circles + walls.count(),
+        faces,
+        faces + rings.count(),
+        1,
+    ];
+    assert_eq!(counts(body), expected, "{what}");
+    check_valid(&built, n);
+
+    let edge = |role, i: usize| named(&built, Kind::Edge, role, Some(i % n));
+    for (i, side) in sides.iter().enumerate() {
+        let vertex = LayeredRole::RingVertex { ring: 0 };
+        let vertex = named(&built, Kind::Vertex, vertex, Some(i));
+        let circle = edge(ROUND, i);
+        assert_eq!(vertex.is_none(), side.on_axis[0], "{what}");
+        assert_eq!(circle.is_none(), side.on_axis[0], "{what}");
+        if let (Some(vertex), Some(circle)) = (vertex, circle) {
+            assert_at(get(body.vertices(), vertex).position(), side.start, what);
+            let circle: &Circle = get(body.edges(), circle)
+                .curve()
+                .as_any()
+                .downcast_ref()
+                .unwrap();
+            for angle in [0.0, 1.0, PI, 5.0, TAU] {
+                let expected = axis.turn(side.start, angle);
+                assert_at(circle.evaluate(angle).unwrap(), expected, what);
+            }
+        }
+        let seam = edge(START, i);
+        assert_eq!(seam.is_some(), side.along && !side.still(), "{what}");
+        if let Some(seam) = seam {
+            check_ends(&built, seam, [side.start, side.end], what);
+        }
+        if side.still() {
+            assert_eq!(named(&built, Kind::Face, SIDE, Some(i)), None);
+            continue;
+        }
+
+        let face = face_named(&built, SIDE, Some(i));
+        check_kind(&built, face, side);
+        let circles: Vec<_> = circle.into_iter().chain(edge(ROUND, i + 1)).collect();
+        let round = circles.iter().copied().chain(seam);
+        assert_eq!(edges_round(body, face), round.collect(), "{what}");
+        for circle in circles {
+            let half_way = middle(get(body.edges(), circle).curve());
+            let normal = normal_at(body, face, circle);
+            let out = axis.turned(side.out, half_way);
+            assert!((normal - out).length() < 1e-9, "{what} {i}");
+        }
+        // The hole of a flat ring is the smaller circle.
+        let face = body.faces().get(face).unwrap();
+        for &hole in face.inner_loops() {
+            let on_hole = |h: &&HalfEdge| h.parent_loop() == Some(hole);
+            let mut halfedges = body.halfedges().iter().map(|(_, h)| h);
+            let origin = halfedges.find(on_hole).unwrap().origin();
+            let radius = |p: Point3| (p - axis.origin).cross(axis.direction).length();
+            let hole = radius(body.vertices().get(origin).unwrap().position());
+            let smaller = radius(side.start).min(radius(side.end));
+            assert_close(hole, smaller, what);
+        }
+    }
+    built
+}
+
+/// Turned about z from +x, a rectangle on the axis is the cylinder of the test
+/// bodies: the same corners, seam, surfaces and counts.
+#[test]
+fn a_rectangle_on_the_axis_makes_the_test_cylinder() {
+    let axis = Axis {
+        origin: Point3::new(0.0, 0.0, 0.0),
+        direction: Vector3::new(0.0, 0.0, 1.0),
+        out: Vector3::new(1.0, 0.0, 0.0),
+    };
+    let expected = cylinder(3.0, 2.0, &world(), Tolerance::default()).unwrap();
+    let built = check_full(&axis, &axis.profile(&rod().corners), "cylinder");
+    assert_eq!(counts(built.body()), [2, 3, 3, 3, 1]);
+    assert_same(built.body(), &expected);
+    assert_eq!(cylinders(built.body()), cylinders(&expected.body));
+    assert_eq!(cylinders(built.body()).len(), 1);
+}
+
+/// Worked by hand: a bore has a flat ring round it and a disc at its bottom.
+#[test]
+fn a_blind_bore_turned_all_the_way() {
+    let axis = upright();
+    let built = check_full(&axis, &axis.profile(&blind_bore().corners), "blind bore");
+    // Circles at 4 corners and the seams of 2 walls; the base, the wall, the
+    // ring, which has 2 loops, the bore and its bottom.
+    assert_eq!(counts(built.body()), [4, 6, 5, 6, 1]);
+    // A rod of radius 3 and height 3, less the bore of radius 1 and depth 2.
+    assert_volume(&built, 27.0 * PI - 2.0 * PI, "volume");
+    // Base and top of 9 pi in all but the shape, the wall and the bore's.
+    let area = 2.0 * 9.0 * PI + 6.0 * PI * 3.0 + 2.0 * PI * 2.0;
+    assert_close(measure::area(built.body()).unwrap(), area, "area");
+}
+
+#[test]
+fn every_section_on_the_axis_all_the_way() {
+    for section in sections() {
+        for axis in [upright(), upright().reversed()] {
+            let mut backwards = section.corners.clone();
+            backwards.reverse();
+            for corners in [&section.corners, &backwards] {
+                let what = format!("{} {axis:?}", section.name);
+                let built = check_full(&axis, &axis.profile(corners), &what);
+                assert_volume(&built, TAU * section.moment, &what);
+                let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+                assert_close(volume.value(), TAU * section.moment, &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn full_turns_on_the_axis_placed_any_way() {
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let near = Placements::new(24, 10.0, fine).unwrap();
+    each_placed(near, &sections(), |axis, profile, section, what| {
+        let built = check_full(axis, profile, what);
+        let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+        assert_close(volume.value(), TAU * section.moment, what);
+    });
+    let far = Placements::new(27, 100.0, Tolerance::default()).unwrap();
+    each_placed(far, &sections(), |axis, profile, _, what| {
+        check_full(axis, profile, what);
     });
 }

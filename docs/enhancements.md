@@ -3644,7 +3644,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 1 is nothing here. Option 2 changes the stretches in `crates/intersect/src/curve_surface/spline.rs`, `plane.rs` and `cylinder.rs`.
 
-**Source.** PR #379 (P5-17, part 2), and PR #PRNUM, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
 
 ## A stretch of a spline in a plane or a cylinder is one point, without its length
 
@@ -3658,7 +3658,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 1 adds the ends of the stretch to `Root` in `crates/intersect/src/curve_surface.rs`, and bisection for where the curve enters and leaves the band.
 
-**Source.** PR #379 (P5-17, part 2), and PR #PRNUM, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
 
 ## The contact of an end is judged without what is past it for a spline, and with it for a circle or an ellipse
 
@@ -3672,7 +3672,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 2 adds a second search to `touch` in `crates/intersect/src/curve_surface/spline.rs`.
 
-**Source.** PR #379 (P5-17, part 2), and PR #PRNUM, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
 
 ## Rounding decides the contact of an end that is exactly on a surface, and a circle and its spline can differ there
 
@@ -3688,7 +3688,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 2 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs`, and the same in `cylinder.rs`.
 
-**Source.** PR #379 (P5-17, part 2) and PR #PRNUM, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`), and P5-16's solver (`plane.rs`, `cylinder.rs`).
+**Source.** PR #379 (P5-17, part 2) and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`), and P5-16's solver (`plane.rs`, `cylinder.rs`).
 
 ## A spline that hardly moves on its first piece can get a touch at an end where it crosses
 
@@ -3705,7 +3705,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 2 changes `restrict` in `crates/nurbs` and `rounding` and `heads_for` in `crates/intersect/src/curve_surface/spline.rs`.
 
-**Source.** PR #PRNUM, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+**Source.** PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
 
 ## A spline that is level at its end can count as a crossing if a knot is very close to the end
 
@@ -3733,4 +3733,4 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 2 drops the comparison with the rounding in `join_ends` in `crates/intersect/src/curve_surface/spline.rs`, and measures `LiesIn` before the ends are joined.
 
-**Source.** PR #379 (P5-17, part 2), and PR #PRNUM, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).

@@ -643,7 +643,7 @@ fn crossings(
     let mut turns = Vec::with_capacity(STEPS);
     for pair in ends.windows(2) {
         let [(a, _, before), (b, _, after)] = [pair[0], pair[1]];
-        turns.push(turn([a, b], [before, after], &slope)?);
+        turns.push(turn([a, b], [before, after], slope)?);
     }
     for &level in breaks {
         if ends.iter().all(|&(_, at, _)| at - level == 0.0) {

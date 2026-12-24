@@ -1,4 +1,7 @@
-//! A spline with a plane.
+//! A spline with a plane or a cylinder.
+//!
+//! The height of a point is its signed distance from the surface's carrier:
+//! above a plane, or outside a cylinder.
 //!
 //! Each Bezier piece is halved until it is simple: the height crosses each of
 //! the tolerance, zero and minus the tolerance at most once in it, which the
@@ -10,23 +13,26 @@
 //! the control points, and an end inside the band is judged by the way the
 //! curve heads there.
 //!
-//! The heights are held times the weights. The sum of the weights is
-//! positive, so a rational curve is above a level exactly where the
-//! polynomial `heights - level * weights` is positive.
+//! The points are held times the weights. The height, or for a cylinder the
+//! squared distance from the axis, is a quotient of two polynomials then, of
+//! which the second is positive (see `Carrier`). So a rational curve is above a
+//! level exactly where `first - level * second` is positive.
 
 use super::bernstein::{extend, halve, sign_changes};
+use super::carrier::Carrier;
 use super::{Found, Root, finite};
 use crate::{Contact, IntersectError};
-use geometry::{Curve, GeometryError, ParameterRange, Plane, Point3, Vector3};
+use geometry::{Curve, Cylinder, GeometryError, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
-use nurbs::{NurbsCurve, NurbsError};
+use nurbs::{MAX_DEGREE, NurbsCurve, NurbsError};
 
 /// The smallest weight of a piece over its largest: 2^-500. Halves and
 /// products of two weights this far apart are still normal numbers.
 const WEIGHT_RATIO_MIN: f64 = f64::from_bits((1023 - 500) << 52);
 
-/// A call may halve this many times the degree times the number of Bezier
-/// pieces, in all. A few for each are enough unless roots nearly merge.
+/// A call may halve this many times the degree of the carrier's quotient times the
+/// number of Bezier pieces, in all. A few for each are enough unless roots nearly
+/// merge.
 const HALVINGS: usize = 64;
 
 /// Where `curve`, whose ends are one point if it is `closed`, meets `plane`.
@@ -36,23 +42,36 @@ pub(super) fn plane(
     plane: &Plane,
     tolerance: Tolerance,
 ) -> Result<Found<'static>, IntersectError> {
-    let mut height = Height::new(curve, plane, tolerance)?;
+    let frame = plane.frame();
+    let carrier = Carrier::Plane(frame.z_axis());
+    meet(
+        Height::new(curve, carrier, frame.origin(), tolerance)?,
+        closed,
+    )
+}
+
+/// Where `curve`, whose ends are one point if it is `closed`, meets `cylinder`.
+pub(super) fn cylinder(
+    curve: &NurbsCurve,
+    closed: bool,
+    cylinder: &Cylinder,
+    tolerance: Tolerance,
+) -> Result<Found<'static>, IntersectError> {
+    let frame = cylinder.frame();
+    let carrier = Carrier::Cylinder([frame.x_axis(), frame.y_axis()], cylinder.radius());
+    meet(
+        Height::new(curve, carrier, frame.origin(), tolerance)?,
+        closed,
+    )
+}
+
+fn meet(mut height: Height, closed: bool) -> Result<Found<'static>, IntersectError> {
     if closed {
         height.join_ends()?;
     }
     let pieces = height.pieces()?;
-    let mut budget = Budget(HALVINGS * curve.degree() * pieces.len());
-    let parts = height.scan(pieces.clone(), &mut budget)?;
-    let mut nodes = nodes(&parts);
-    let mut roots = Vec::new();
-    if nodes.iter().any(|n| !tolerance.is_zero(n.height)) {
-        roots = height.roots(closed, &pieces, &parts, &mut budget)?;
-    } else {
-        for side in [1.0, -1.0] {
-            nodes.push(height.lowest(&parts, side, &mut budget)?);
-        }
-    }
-    let domain = curve.domain();
+    let (nodes, roots) = height.solve(closed, &pieces, &mut height.budget(&pieces))?;
+    let domain = height.local.domain();
     let deviation = move |from: f64, to: f64| {
         // Past an end a closed curve goes on from the other.
         let wrapped = |t: f64| {
@@ -85,18 +104,22 @@ fn overflow(_: NurbsError) -> IntersectError {
     IntersectError::Geometry(GeometryError::Overflow)
 }
 
-/// The height of a curve above a plane.
+/// The height of a curve above a carrier.
 struct Height {
-    /// The curve seen from the plane's origin, so that rounding grows with
+    /// The curve seen from the carrier's origin, so that rounding grows with
     /// its size from there and not with the distance of both from the
     /// world's origin.
     local: NurbsCurve,
-    normal: Vector3,
-    /// The largest distance of a control point from the plane's origin.
+    carrier: Carrier,
+    /// The largest distance of a control point from the carrier's origin, and
+    /// the radius of a cylinder.
     size: f64,
-    /// The same from the world's origin, or `size` if that is larger. The
-    /// control points were rounded at this distance.
+    /// The largest distance of a control point from the world's origin, or `size`
+    /// if that is larger. The control points were rounded at this distance.
     farthest: f64,
+    /// The height at both ends of a closed curve, if they are one point: moving
+    /// one to the other leaves it a rounding error away.
+    seam: Option<f64>,
     tolerance: Tolerance,
 }
 
@@ -116,40 +139,74 @@ struct Piece {
     ends: [Node; 2],
     /// How many times it was halved.
     depth: usize,
-    /// The heights of the control points times their weights.
-    heights: Vec<f64>,
+    carrier: Carrier,
+    /// The carrier's coordinates of the control points times their weights, one
+    /// row for each coordinate.
+    rows: Vec<Vec<f64>>,
     weights: Vec<f64>,
 }
 
 impl Height {
     fn new(
         curve: &NurbsCurve,
-        plane: &Plane,
+        carrier: Carrier,
+        origin: Point3,
         tolerance: Tolerance,
     ) -> Result<Self, IntersectError> {
-        let origin = plane.frame().origin();
         let offsets = curve.control_points().iter().map(|&p| p - origin);
         let points = offsets.clone().map(|d| Point3::new(d.x, d.y, d.z));
         let weights = curve.weights().to_vec();
         let local = NurbsCurve::new(curve.knots().clone(), points.collect(), weights);
-        let size = finite(offsets.map(Vector3::length).fold(0.0, f64::max))?;
+        let mut size = finite(offsets.map(Vector3::length).fold(0.0, f64::max))?;
+        if let Carrier::Cylinder(_, radius) = carrier {
+            size += radius;
+            finite(size * size)?;
+        }
         let world = Point3::new(0.0, 0.0, 0.0);
         let distances = curve.control_points().iter().map(|&p| (p - world).length());
         Ok(Self {
             local: local.map_err(overflow)?,
-            normal: plane.frame().z_axis(),
+            carrier,
             size,
             farthest: distances.fold(size, f64::max),
+            seam: None,
             tolerance,
         })
     }
 
-    /// Moves one end of the closed curve onto the other, the one nearer to the
-    /// plane, if their heights differ by rounding only (`<=`). They are one
+    fn budget(&self, pieces: &[Piece]) -> Budget {
+        let degree = self.carrier.quotient_degree(self.local.degree());
+        Budget(HALVINGS * degree * pieces.len())
+    }
+
+    /// The curve's points between which it hides nothing, and the roots. If it
+    /// lies in the carrier there are none, and its highest and lowest points are
+    /// among the first.
+    fn solve(
+        &self,
+        closed: bool,
+        pieces: &[Piece],
+        budget: &mut Budget,
+    ) -> Result<(Vec<Node>, Vec<Root>), IntersectError> {
+        let parts = self.scan(pieces.to_vec(), budget)?;
+        let mut nodes = nodes(&parts);
+        if nodes.iter().any(|n| !self.tolerance.is_zero(n.height)) {
+            let roots = self.roots(closed, pieces, &parts, budget)?;
+            return Ok((nodes, roots));
+        }
+        for side in [1.0, -1.0] {
+            nodes.push(self.lowest(&parts, side, budget)?);
+        }
+        Ok((nodes, Vec::new()))
+    }
+
+    /// Moves one end of the closed curve to the height of the other, the one
+    /// nearer to the carrier, if they differ by rounding only (`<=`). They are one
     /// point then, and must not be on two sides of an edge of the band.
     ///
     /// The control point is moved, not only the height at the end, so that the
-    /// pieces beside the seam agree with it.
+    /// pieces beside the seam agree with it. It moves straight up or down: the
+    /// ends may be further apart along a cylinder.
     fn join_ends(&mut self) -> Result<(), IntersectError> {
         let domain = self.local.domain();
         let [start, end] = [self.node(domain.start())?, self.node(domain.end())?];
@@ -158,33 +215,37 @@ impl Height {
             return Ok(());
         }
         let mut points = self.local.control_points().to_vec();
-        let last = points.len() - 1;
-        if start.height.abs() <= end.height.abs() {
-            points[last] = points[0];
+        let (height, moved, by) = if start.height.abs() <= end.height.abs() {
+            let last = points.len() - 1;
+            (start.height, last, start.height - end.height)
         } else {
-            points[0] = points[last];
-        }
+            (end.height, 0, end.height - start.height)
+        };
+        points[moved] = points[moved] + self.carrier.up(points[moved]) * by;
         let weights = self.local.weights().to_vec();
         let joined = NurbsCurve::new(self.local.knots().clone(), points, weights);
         self.local = joined.map_err(overflow)?;
+        self.seam = Some(height);
         Ok(())
     }
 
     fn at(&self, parameter: f64) -> Result<f64, IntersectError> {
+        let domain = self.local.domain();
+        if let Some(height) = self.seam
+            && [domain.start(), domain.end()].contains(&parameter)
+        {
+            return Ok(height);
+        }
         let point = self.local.point_at(parameter).map_err(overflow)?;
-        Ok(self.of(point))
-    }
-
-    fn of(&self, point: Point3) -> f64 {
-        (point - Point3::new(0.0, 0.0, 0.0)).dot(self.normal)
+        Ok(self.carrier.height(point))
     }
 
     /// How fast the height grows with the parameter; NaN if that does not fit
-    /// an `f64`.
+    /// an `f64`, and zero on the axis of a cylinder.
     fn slope(&self, parameter: f64) -> f64 {
         let derivatives = self.local.derivatives(parameter, 1).ok();
-        let first = derivatives.and_then(|d| d.get(1));
-        first.map_or(f64::NAN, |d| d.dot(self.normal))
+        let slope = derivatives.and_then(|d| Some(d.get(1)?.dot(self.carrier.up(d.point()))));
+        slope.unwrap_or(f64::NAN)
     }
 
     fn node(&self, parameter: f64) -> Result<Node, IntersectError> {
@@ -208,11 +269,15 @@ impl Height {
         if weights.iter().any(|&w| w < WEIGHT_RATIO_MIN) {
             return Err(overflow(NurbsError::WeightsTooFarApart));
         }
-        let points = part.control_points().iter().zip(&weights);
+        let points = part.control_points().iter();
+        let from = points.map(|&p| p - Point3::new(0.0, 0.0, 0.0));
+        let from: Vec<_> = from.map(|v| self.carrier.coordinates(v)).collect();
+        let row = |i: usize| from.iter().zip(&weights).map(|(v, w)| w * v[i]).collect();
         Ok(Piece {
             ends: [self.node(start)?, self.node(end)?],
             depth: 0,
-            heights: points.map(|(&p, w)| w * self.of(p)).collect(),
+            carrier: self.carrier,
+            rows: (0..from[0].len()).map(row).collect(),
             weights,
         })
     }
@@ -235,17 +300,22 @@ impl Height {
     }
 
     /// A bound on the rounding of a control point's height after `depth`
-    /// halvings. It only stops the halving of a part that is flat to within
-    /// it, and never moves the tolerance.
+    /// halvings, and for a cylinder of the products of `degree + 1` terms in its
+    /// quotient. It only stops the halving of a part that is flat to within it,
+    /// and never moves the tolerance.
     fn rounding(&self, depth: usize) -> f64 {
         let degree = self.local.degree();
-        let steps = 8 + 4 * degree + degree * depth;
+        let products = match self.carrier {
+            Carrier::Plane(_) => 0,
+            Carrier::Cylinder(..) => degree + 4,
+        };
+        let steps = 8 + 4 * degree + degree * depth + products;
         0.5 * f64::EPSILON * steps as f64 * self.size
     }
 
     /// A bound on the rounding of the difference in height of two of the curve's
     /// own points, before the curve came here. It grows with their distance from
-    /// the world's origin, not from the plane's.
+    /// the world's origin, not from the carrier's.
     fn point_rounding(&self) -> f64 {
         16.0 * f64::EPSILON * self.farthest
     }
@@ -272,16 +342,18 @@ impl Height {
         let left = budget.0.checked_sub(1);
         budget.0 = left.ok_or(IntersectError::BudgetExceeded {})?;
         let middle = self.node(middle)?;
-        let (heights, weights) = (halve(&piece.heights), halve(&piece.weights));
-        let half = |ends, heights, weights| Piece {
+        let (first, second) = piece.rows.iter().map(|row| halve(row)).unzip();
+        let weights = halve(&piece.weights);
+        let half = |ends, rows, weights| Piece {
             ends,
             depth: piece.depth + 1,
-            heights,
+            carrier: piece.carrier,
+            rows,
             weights,
         };
         Ok(Some([
-            half([start, middle], heights.0, weights.0),
-            half([middle, end], heights.1, weights.1),
+            half([start, middle], first, weights.0),
+            half([middle, end], second, weights.1),
         ]))
     }
 
@@ -377,13 +449,13 @@ impl Height {
             let part = part.map_err(overflow)?;
             let mut points = part.control_points().iter();
             if !points.all(|p| p.coincides_with(end_point, self.tolerance)) {
-                through = Some(self.of(end_point));
+                through = Some(self.carrier.height(end_point));
             }
         }
         Ok(false)
     }
 
-    /// The touch of a curve that comes from `side` of the plane, on a stretch
+    /// The touch of a curve that comes from `side` of the carrier, on a stretch
     /// made of `parts`.
     fn touch(
         &self,
@@ -396,7 +468,7 @@ impl Height {
         Ok(Root { parameter, contact })
     }
 
-    /// Where the curve, on `parts`, is furthest from `side` of the plane, of
+    /// Where the curve, on `parts`, is furthest from `side` of the carrier, of
     /// the points inside the band, which hold at least one end of a part.
     ///
     /// Branch and bound: a part is dropped if its control points show that it
@@ -466,10 +538,10 @@ impl Height {
     }
 
     /// The middle one of the roots between `nodes`, the first and the last of
-    /// which are on opposite sides of the plane. The first node exactly on the
-    /// plane is taken as it is, so that a root at a knot is that knot. If the
-    /// nodes run over the seam of a closed curve and the plane is between its
-    /// two ends, the root is the nearer end.
+    /// which are on opposite sides of the carrier. The first node exactly on it
+    /// is taken as it is, so that a root at a knot is that knot. If the nodes run
+    /// over the seam of a closed curve and the carrier is between its two ends,
+    /// the root is the nearer end.
     fn crossing(&self, nodes: &[Node]) -> Result<f64, IntersectError> {
         let off: Vec<usize> = (0..nodes.len())
             .filter(|&i| nodes[i].height != 0.0)
@@ -483,8 +555,8 @@ impl Height {
         self.bisect(nodes[change[0]], nodes[change[1]])
     }
 
-    /// The parameter nearest to the plane of the two neighbouring ones that
-    /// the plane is between. An error if neither is within the tolerance.
+    /// The parameter nearest to the carrier of the two neighbouring ones that
+    /// it is between. An error if neither is within the tolerance.
     fn bisect(&self, mut from: Node, mut to: Node) -> Result<f64, IntersectError> {
         while let Some(middle) = midpoint(from, to) {
             let middle = self.node(middle)?;
@@ -515,9 +587,11 @@ impl Piece {
     /// The signs at the ends are those of the heights measured there. A
     /// height of exactly the tolerance is outside the band, so it counts as
     /// past that level, and the curve may still dip below it: heights `T, 0, T`
-    /// have two changes. An end exactly on the plane is a root already, so
-    /// there may be no other.
+    /// have two changes. An end exactly on the carrier is a root already, so
+    /// there may be no other. A cylinder thinner than the tolerance has nothing
+    /// at the last level.
     fn is_simple(&self, tolerance: f64, rounding: f64) -> bool {
+        let (values, weights) = self.carrier.quotient(&self.rows, &self.weights);
         let ends = self.ends.map(|end| end.height);
         let sign = |positive: bool| if positive { 1.0 } else { -1.0 };
         let at_root = ends.contains(&0.0);
@@ -526,20 +600,32 @@ impl Piece {
             (0.0, ends, usize::from(!at_root)),
             (-tolerance, ends.map(|h| sign(h > -tolerance)), 1),
         ];
-        levels.into_iter().all(|(level, ends, most)| {
-            let above = self.heights.iter().zip(&self.weights);
-            let above: Vec<f64> = above.map(|(h, w)| h - level * w).collect();
-            let mut sizes = above.iter().zip(&self.weights);
-            sign_changes(ends, &above[1..above.len() - 1]) <= most
-                || sizes.all(|(a, w)| a.abs() <= rounding * w)
+        levels.into_iter().all(|(height, ends, most)| {
+            let Some(level) = self.carrier.quotient_at(height) else {
+                return true;
+            };
+            let above = values.iter().zip(&weights);
+            let above: Vec<f64> = above.map(|(v, w)| v - level * w).collect();
+            if sign_changes(ends, &above[1..above.len() - 1]) <= most {
+                return true;
+            }
+            let rounding = self.quotient_rounding(rounding, level);
+            let mut sizes = above.iter().zip(&weights);
+            sizes.all(|(a, w)| a.abs() <= rounding * w)
         })
     }
 
-    /// No point of the piece is further from `side` of the plane than this.
+    fn quotient_rounding(&self, rounding: f64, at: f64) -> f64 {
+        self.carrier
+            .quotient_rounding(rounding, &self.rows, &self.weights, at)
+    }
+
+    /// No point of the piece is further from `side` of the carrier than this.
     fn lowest(&self, side: f64) -> f64 {
-        let points = self.heights.iter().zip(&self.weights);
+        let (values, weights) = self.carrier.quotient(&self.rows, &self.weights);
+        let points = values.iter().zip(&weights);
         points
-            .map(|(h, w)| side * h / w)
+            .map(|(v, w)| side * self.carrier.height_at(v / w))
             .fold(f64::INFINITY, f64::min)
     }
 
@@ -548,11 +634,14 @@ impl Piece {
     /// if it is too flat to tell. It does not if it is not at the height
     /// `through` there, if one is given.
     ///
+    /// The moves, and the degree, are those of the carrier's quotient.
     /// `rounding` is that of a move in height, which the extension magnifies.
     /// Along `t^k` the first control point to move is lower than the last by the
     /// binomial of the degree over `k`, so the largest move has to be `2^degree`
     /// times the rounding. If not, the first ones may be lost in it, and with
-    /// them whether `k` is odd.
+    /// them whether `k` is odd. For a cylinder the degree can be over `MAX_DEGREE`.
+    /// It is taken for that then, which is enough up to `k = 6`: no piece moves
+    /// `2^50` times its rounding.
     ///
     /// The parameter `end` is rounded too, by up to 16 steps as in `within`: a
     /// curve that is level a step beside its end has a slope there. If the steps
@@ -568,28 +657,33 @@ impl Piece {
         rounding: f64,
         through: Option<f64>,
     ) -> Option<bool> {
-        let (mut heights, mut weights) = (self.heights.clone(), self.weights.clone());
+        let (mut rows, mut weights) = (self.rows.clone(), self.weights.clone());
         let [mut near, mut far] = self.ends.map(|n| n.parameter);
         if at == End::Finish {
-            heights.reverse();
+            rows.iter_mut().for_each(|row| row.reverse());
             weights.reverse();
             (near, far) = (far, near);
         }
         let by = (end - near) / (near - far);
-        let (heights, weights) = (extend(&heights, by), extend(&weights, by));
-        let start = (weights[0] > 0.0).then(|| heights[0] / weights[0])?;
-        let degree = heights.len() as i32 - 1;
-        let rounding = rounding * (1.0 + 2.0 * by).powi(degree);
+        let rows: Vec<_> = rows.iter().map(|row| extend(row, by)).collect();
+        let weights = extend(&weights, by);
+        (weights[0] > 0.0).then_some(())?;
+        let (values, squares) = self.carrier.quotient(&rows, &weights);
+        let start = values[0] / squares[0];
+        let degree = values.len() as i32 - 1;
+        let rounding = self.quotient_rounding(rounding, start) * (1.0 + 2.0 * by).powi(degree);
+        let weights = squares;
         let slip = f64::from(degree) * 16.0 * f64::EPSILON * (end / (far - end)).abs();
-        let moves = heights.iter().zip(&weights).skip(1);
-        let moves: Vec<_> = moves.map(|(h, w)| (h - start * w, w.abs())).collect();
-        let least = rounding * 2f64.powi(degree);
+        let moves = values.iter().zip(&weights).skip(1);
+        let moves: Vec<_> = moves.map(|(v, w)| (v - start * w, w.abs())).collect();
+        let least = rounding * 2f64.powi(degree.min(MAX_DEGREE as i32));
         let rest = 1.0 - slip * f64::from(degree);
         if moves.iter().all(|(by, w)| by.abs() * rest <= least * w) {
             return None;
         }
         let off = (rounding + slip * moves[0].0.abs()) / weights[0];
-        if through.is_some_and(|height| (start - height).abs() > off) {
+        let through = through.and_then(|height| self.carrier.quotient_at(height));
+        if through.is_some_and(|value| (start - value).abs() > off) {
             return Some(false);
         }
         let next = moves.iter().skip(1).map(|(by, _)| by.abs()).chain([0.0]);
@@ -619,7 +713,7 @@ fn transversal(parameter: f64) -> Root {
     Root { parameter, contact }
 }
 
-/// Whether the plane is between two nodes, where one on it counts as below.
+/// Whether the carrier is between two nodes, where one on it counts as below.
 fn opposite(a: Node, b: Node) -> bool {
     (a.height > 0.0) != (b.height > 0.0)
 }
@@ -637,10 +731,12 @@ fn between(low: f64, high: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Budget, End, Height, IntersectError, Node, Piece, nodes};
-    use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
+    use super::{Budget, Carrier, End, Height, IntersectError, Node, Piece, nodes};
+    use crate::Contact::{Tangent, Transversal};
+    use geometry::{Point3, Vector3};
     use numeric::Tolerance;
     use nurbs::{KnotVector, NurbsCurve};
+    use std::f64::consts::TAU;
 
     const T: f64 = 1.0 / 1024.0;
 
@@ -649,7 +745,8 @@ mod tests {
         Piece {
             ends: [node(0.0, heights[0]), node(1.0, heights[2])],
             depth: 0,
-            heights: heights.to_vec(),
+            carrier: Carrier::Plane(Vector3::new(0.0, 0.0, 1.0)),
+            rows: vec![heights.to_vec()],
             weights: vec![1.0; 3],
         }
     }
@@ -747,19 +844,133 @@ mod tests {
         assert_eq!(weighted([1.0, 3.0, 5.0]), None);
     }
 
+    const ACROSS: [Vector3; 2] = [Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0)];
+
+    /// A piece in the plane `y = 0` with these distances from the axis, and a
+    /// cylinder of radius 1.
+    fn out_from_the_axis(distances: &[f64], weights: &[f64]) -> Piece {
+        let node = |parameter, distance: f64| Node {
+            parameter,
+            height: distance - 1.0,
+        };
+        let last = distances.len() - 1;
+        let row = distances.iter().zip(weights).map(|(d, w)| d * w);
+        Piece {
+            ends: [node(0.0, distances[0]), node(1.0, distances[last])],
+            depth: 0,
+            carrier: Carrier::Cylinder(ACROSS, 1.0),
+            rows: vec![row.collect(), vec![0.0; last + 1]],
+            weights: weights.to_vec(),
+        }
+    }
+
+    /// The square of a distance is off by twice the distance times its rounding.
+    #[test]
+    fn a_piece_within_the_rounding_of_a_wall_is_simple() {
+        let e = 1.0 / 1048576.0;
+        let flat = out_from_the_axis(&[1.0 + e, 1.0 - e, 1.0 + e], &[1.0; 3]);
+        assert!(flat.is_simple(T, e));
+        assert!(!flat.is_simple(T, e * (1.0 - e)));
+    }
+
+    /// `2^degree` of the squared distance, but no more than `2^25`.
+    #[test]
+    fn a_piece_that_leaves_a_wall_says_so_if_it_moves_enough() {
+        let far = 1.0 / 1024.0;
+        for (degree, power) in [(1, 2), (12, 24), (13, 25), (25, 25)] {
+            let along = (0..=degree).map(|i| 1.0 + far * f64::from(i) / f64::from(degree));
+            let along: Vec<f64> = along.collect();
+            let out = out_from_the_axis(&along, &vec![1.0; along.len()]);
+            let heads = |rounding| out.heads_for(1.0, End::Start, 0.0, rounding, None);
+            let least = far / 2f64.powi(power);
+            assert_eq!(heads(least), None, "{degree}");
+            assert_eq!(heads(least * (1.0 - far)), Some(true), "{degree}");
+        }
+    }
+
+    /// As for a plane, though the square of a negative weight is positive.
+    #[test]
+    fn a_piece_beside_a_wall_whose_weights_vanish_does_not_say_where_it_heads() {
+        let weighted = |weights: [f64; 3]| {
+            let piece = out_from_the_axis(&[1.0, 1.25, 1.5], &weights);
+            piece.heads_for(1.0, End::Start, -0.5, 1e-9, None)
+        };
+        assert!(weighted([1.0, 1.0, 3.0]).is_some());
+        assert_eq!(weighted([1.0, 3.0, 5.0]), None);
+    }
+
+    /// The start is nearer to the axis than the tolerance, inside a wall that is too.
+    #[test]
+    fn a_line_from_inside_a_thin_cylinder_crosses_it_if_it_is_on_its_way_out() {
+        let tolerance = Tolerance::new(T, 1e-11).unwrap();
+        let wall = Carrier::Cylinder(ACROSS, 0.75 * T);
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        for (from, contact) in [(-0.25 * T, Tangent), (0.25 * T, Transversal)] {
+            let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+            let points = [from, 1.0].map(|x| Point3::new(x, 0.25 * T, 0.0));
+            let line = NurbsCurve::new(knots, points.to_vec(), vec![1.0; 2]).unwrap();
+            let height = Height::new(&line, wall, origin, tolerance).unwrap();
+            let pieces = height.pieces().unwrap();
+            let mut budget = height.budget(&pieces);
+            let (_, roots) = height.solve(false, &pieces, &mut budget).unwrap();
+            let contacts: Vec<_> = roots.iter().map(|root| root.contact).collect();
+            assert_eq!(contacts, [contact]);
+        }
+    }
+
+    /// The oblique ellipse in the cylinder of radius 10 as `count` cubics through
+    /// its points, which leave the wall between them, with the axis moved by `by`.
+    fn fitted_edge(count: usize, by: f64) -> Height {
+        let (mut knots, mut points) = (vec![0.0; 2], Vec::new());
+        for i in 0..=count {
+            let at = TAU * i as f64 / count as f64;
+            let (sin, cos) = at.sin_cos();
+            let on = Point3::new(10.0 * cos, 10.0 * sin, 5.0 * sin);
+            let arm = Vector3::new(-10.0 * sin, 10.0 * cos, 5.0 * cos) * (TAU / count as f64 / 3.0);
+            points.extend([on - arm, on + arm]);
+            knots.extend([at; 2]);
+        }
+        knots.extend([TAU; 2]);
+        let last = points.len() - 1;
+        points[0] = Point3::new(10.0, 0.0, 0.0);
+        points[last] = points[0];
+        let knots = KnotVector::new(3, knots).unwrap();
+        let curve = NurbsCurve::new(knots, points, vec![1.0; last + 1]).unwrap();
+        let (carrier, origin) = (Carrier::Cylinder(ACROSS, 10.0), Point3::new(by, 0.0, 0.0));
+        Height::new(&curve, carrier, origin, Tolerance::default()).unwrap()
+    }
+
+    /// How many halvings `height` takes, of how many, for a closed curve.
+    fn halvings(mut height: Height) -> (usize, usize) {
+        height.join_ends().unwrap();
+        let pieces = height.pieces().unwrap();
+        let mut budget = height.budget(&pieces);
+        let whole = budget.0;
+        height.solve(true, &pieces, &mut budget).unwrap();
+        (whole - budget.0, whole)
+    }
+
+    #[test]
+    fn a_fitted_edge_takes_less_than_a_tenth_of_its_budget() {
+        for count in [16, 50, 64, 200] {
+            for by in [0.0, 0.01, 0.3, 0.999, 1.0, 1.001, 3.0, 100.0] {
+                let (used, whole) = halvings(fitted_edge(count, by * 1e-5));
+                assert_eq!(whole, 64 * 2 * 3 * count);
+                assert!(10 * used < whole, "{count} cubics, {by}: {used} of {whole}");
+            }
+        }
+    }
+
     /// The parabola from 1 down to 0 needs one halving, at its lowest point.
     #[test]
     fn a_scan_may_use_its_whole_budget_and_no_more() {
         let tolerance = Tolerance::new(T, 1e-11).unwrap();
-        let (up, along) = (Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0));
-        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, along, tolerance).unwrap();
-        let side = ParameterRange::new(-1.0, 1.0).unwrap();
-        let plane = Plane::new(frame, side, side, tolerance).unwrap();
+        let (up, origin) = (Vector3::new(0.0, 0.0, 1.0), Point3::new(0.0, 0.0, 0.0));
         let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
         let points = [(0.0, 1.0), (0.5, -1.0), (1.0, 1.0)];
         let points = points.map(|(x, z)| Point3::new(x, 0.0, z)).to_vec();
         let curve = NurbsCurve::new(knots, points, vec![1.0; 3]).unwrap();
-        let height = Height::new(&curve, &plane, tolerance).unwrap();
+        let height = Height::new(&curve, Carrier::Plane(up), origin, tolerance).unwrap();
         let scan = |budget| height.scan(height.pieces().unwrap(), &mut Budget(budget));
         let ends = nodes(&scan(1).unwrap());
         let ends: Vec<f64> = ends.iter().map(|n| n.parameter).collect();

@@ -238,6 +238,11 @@ jobs:
         run: cargo test --doc --all-features ${{ matrix.crates }}
 
   # Not part of the dev gate: main requires it (gate-main).
+  #
+  # A job spends about 30 s outside its tests, so small crates share one. The
+  # crates in `alone` get steps of their own, after the group's: built with the
+  # group, `fit` would get `geometry` with its `serde` feature on. The job keeps
+  # the name `nurbs` because the name is part of the cache key.
   test-windows:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
@@ -246,11 +251,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: nurbs, crates: "-p nurbs -p shape-checks -p test-bodies" }
+          - { os: windows-latest, name: nurbs, crates: "-p nurbs -p shape-checks -p test-bodies -p records -p numeric", alone: "-p fit" }
           - { os: windows-latest, name: construct, crates: "-p construct -p geometry -p kernel -p intersect" }
           - { os: windows-latest, name: topology, crates: "-p topology" }
-          - { os: windows-latest, name: fit, crates: "-p fit" }
-          - { os: windows-latest, name: records, crates: "-p records -p numeric" }
     runs-on: ${{ matrix.os }}
     steps:
       # The runner is thrown away after the job, so stopping Defender from
@@ -270,6 +273,13 @@ jobs:
         run: cargo nextest run --all-features --profile ci ${{ matrix.crates }}
       - name: Doctests
         run: cargo test --doc --all-features ${{ matrix.crates }}
+      # One command to a step: pwsh reports only the last one's exit code.
+      - name: Test (crates on their own)
+        if: ${{ !cancelled() && matrix.alone }}
+        run: cargo nextest run --all-features --profile ci ${{ matrix.alone }}
+      - name: Doctests (crates on their own)
+        if: ${{ !cancelled() && matrix.alone }}
+        run: cargo test --doc --all-features ${{ matrix.alone }}
 
   # 32-bit: catches code that assumes a 64-bit usize. Split as macOS is.
   test-i686:

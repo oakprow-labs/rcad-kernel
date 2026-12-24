@@ -103,8 +103,9 @@ jobs:
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
 
       # The link of the PR's own run, if that run passed on exactly the files
-      # of this merge. Any doubt, error or timeout gives no link, and then
-      # every test runs. Merges into main are always tested.
+      # of this merge and the queue has not tested them before. Any doubt,
+      # error or timeout gives no link, and then every test runs. Merges into
+      # main are always tested.
       - name: Already passed on the same files
         id: proof
         if: github.event.merge_group.base_ref == 'refs/heads/gpullela/dev'

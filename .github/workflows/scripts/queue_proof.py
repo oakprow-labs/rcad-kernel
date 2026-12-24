@@ -14,7 +14,8 @@ import os
 import subprocess
 
 RECORD = "tested tree "
-# A new stable Rust or runner image can change the result for the same files.
+# The same files can give another result with a new stable Rust, runner image or
+# dependency release (Cargo.lock is not in the repository).
 MAX_AGE = datetime.timedelta(hours=6)
 
 
@@ -27,12 +28,10 @@ def require(what, got, want):
         raise Doubt(f"{what}: {got!r}, not {want!r}")
 
 
-def proof(repo, head, tree, now, api):
+def proof(repo, head, tree, queue_run, now, api):
     """The link of the run that passed on `tree`; raises when in doubt."""
-    found = api(
-        f"repos/{repo}/actions/workflows/ci.yml/runs"
-        f"?event=pull_request&head_sha={head}&per_page=100"
-    )
+    runs = f"repos/{repo}/actions/workflows/ci.yml/runs"
+    found = api(f"{runs}?event=pull_request&head_sha={head}&per_page=100")
     require("pull request runs on this head commit", found["total_count"], 1)
     run = found["workflow_runs"][0]
     require("repository", run["repository"]["full_name"], repo)
@@ -57,6 +56,15 @@ def proof(repo, head, tree, now, api):
         if job["name"].startswith(RECORD)
     ]
     require("recorded files", records, [(RECORD + tree, "success")])
+
+    # An earlier queue run on these files may have failed on a flaky test. This
+    # looks at the last 100 queue runs.
+    queued = [
+        (run["id"], run["run_attempt"])
+        for run in api(f"{runs}?event=merge_group&per_page=100")["workflow_runs"]
+        if run["head_commit"]["tree_id"] == tree
+    ]
+    require("queue runs on these files, and their attempts", queued, [(queue_run, 1)])
     return f"https://github.com/{repo}/actions/runs/{number}"
 
 
@@ -73,6 +81,7 @@ def main():
         os.environ["GITHUB_REPOSITORY"],
         head,
         output_of("git", "rev-parse", "HEAD^{tree}").strip(),
+        int(os.environ["GITHUB_RUN_ID"]),
         datetime.datetime.now(datetime.timezone.utc),
         lambda path: json.loads(output_of("gh", "api", path)),
     )

@@ -43,30 +43,37 @@ RUN_JOBS = [
     {"name": "test (ubuntu-latest)", "conclusion": "success"},
     {"name": f"tested tree {TREE}", "conclusion": "success"},
 ]
+# The queue run that asks.
+QUEUE_RUN = {"id": 9, "run_attempt": 1, "head_commit": {"tree_id": TREE}}
 
 
-def answers(runs=(RUN,), jobs=RUN_JOBS, **changes):
-    """What GitHub answers: the runs of a head commit, and the jobs of a run."""
+def answers(runs=(RUN,), jobs=RUN_JOBS, queue=(QUEUE_RUN,), **changes):
+    """What GitHub answers: a head commit's runs, a run's jobs, the queue's runs."""
     runs = [{**copy.deepcopy(run), **changes} for run in runs]
     return {
         "runs": {"total_count": len(runs), "workflow_runs": runs},
         "jobs": {"total_count": len(jobs), "jobs": jobs},
+        "queue": {"total_count": len(queue), "workflow_runs": list(queue)},
     }
 
 
 def ask(found, now=NOW):
     def api(path):
-        answer = found["jobs" if "/jobs?" in path else "runs"]
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+        kind = "jobs" if "/jobs?" in path else "queue" if "merge_group" in path else "runs"
+        if isinstance(found[kind], Exception):
+            raise found[kind]
+        return found[kind]
 
-    return queue_proof.proof(REPO, HEAD, TREE, now, api)
+    return queue_proof.proof(REPO, HEAD, TREE, QUEUE_RUN["id"], now, api)
 
 
 class Proof(unittest.TestCase):
     def test_a_first_attempt_that_passed_on_these_files_is_proof(self):
         self.assertEqual(ask(answers()), LINK)
+
+    def test_a_queue_run_on_other_files_is_no_doubt(self):
+        other = {**QUEUE_RUN, "id": 8, "head_commit": {"tree_id": OTHER_TREE}}
+        self.assertEqual(ask(answers(queue=[QUEUE_RUN, other])), LINK)
 
     def test_a_run_counts_for_exactly_six_hours(self):
         created = datetime.datetime(2026, 12, 24, 11, 0, tzinfo=datetime.timezone.utc)
@@ -107,6 +114,10 @@ class Proof(unittest.TestCase):
                 jobs=[tested, {**tested, "name": f"tested tree {OTHER_TREE}"}]
             ),
             "job list cut short": cut,
+            "queued before on these files": answers(queue=[QUEUE_RUN, {**QUEUE_RUN, "id": 8}]),
+            "queue run started again": answers(queue=[{**QUEUE_RUN, "run_attempt": 2}]),
+            "only an earlier queue run listed": answers(queue=[{**QUEUE_RUN, "id": 8}]),
+            "no queue run listed": answers(queue=[]),
         }
         for name, found in doubts.items():
             with self.subTest(name), self.assertRaises(queue_proof.Doubt):
@@ -122,6 +133,9 @@ class Proof(unittest.TestCase):
             "jobs not listed": {**answers(), "jobs": {}},
             "error on the runs": {**answers(), "runs": OSError("502")},
             "error on the jobs": {**answers(), "jobs": OSError("502")},
+            "queue runs not listed": {**answers(), "queue": {"message": "Not Found"}},
+            "queue run without a commit": answers(queue=[{**QUEUE_RUN, "head_commit": None}]),
+            "error on the queue runs": {**answers(), "queue": OSError("502")},
         }
         for name, found in broken.items():
             with self.subTest(name), self.assertRaises(Exception):
@@ -172,16 +186,18 @@ class ProofStep(unittest.TestCase):
         created = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5)
         return answers(
             jobs=[{"name": f"tested tree {tree}", "conclusion": "success"}],
+            queue=[{**QUEUE_RUN, "head_commit": {"tree_id": tree}}],
             head_sha=self.git("rev-parse", "pull"),
             created_at=created.strftime("%Y-%m-%dT%H:%M:%SZ"),
             **changes,
         )
 
     def step(self, found, base="HEAD^1", gh=None):
-        for name in ("runs", "jobs"):
+        for name in ("runs", "jobs", "queue"):
             (self.dir / name).write_text(json.dumps(found[name]))
         fake = self.dir / "gh"
         fake.write_text(gh or f'#!/bin/sh\ncase "$*" in *"/jobs?"*) cat "{self.dir}/jobs" ;; '
+                              f'*merge_group*) cat "{self.dir}/queue" ;; '
                               f'*) cat "{self.dir}/runs" ;; esac\n')
         fake.chmod(0o755)
         output = self.dir / "output"
@@ -191,6 +207,7 @@ class ProofStep(unittest.TestCase):
             capture_output=True, check=True,
             env={**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}",
                  "GITHUB_REPOSITORY": REPO, "GITHUB_OUTPUT": str(output),
+                 "GITHUB_RUN_ID": str(QUEUE_RUN["id"]),
                  "BASE_SHA": self.git("rev-parse", base)},
         )
         return output.read_text(), done.stdout
@@ -201,10 +218,13 @@ class ProofStep(unittest.TestCase):
         self.assertEqual(output, f"proof={LINK}\n")
         self.assertIn(LINK, log)
 
+        twice = answers(queue=[{**QUEUE_RUN, "id": number, "head_commit": {"tree_id": tree}}
+                               for number in (9, 8)])
         full = {
             "other files": self.step(self.answer(OTHER_TREE)),
             "failed run": self.step(self.answer(tree, conclusion="failure")),
             "other base": self.step(self.answer(tree), base="pull"),
+            "queued before": self.step({**self.answer(tree), "queue": twice["queue"]}),
             "gh fails": self.step(self.answer(tree), gh="#!/bin/sh\necho HTTP 502 >&2\nexit 1\n"),
             "not JSON": self.step(self.answer(tree), gh="#!/bin/sh\necho '<html>'\n"),
         }

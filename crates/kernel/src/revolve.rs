@@ -18,6 +18,10 @@ use std::sync::Arc;
 use topology::{EdgeGeometry, GeometricError, IdSource};
 
 /// Why a profile was not revolved.
+///
+/// A variant that a later task lifts stays defined and is no longer returned.
+/// Matching on a variant with named fields needs `..`, so that fields can be
+/// added.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum RevolveError {
@@ -50,7 +54,8 @@ pub enum RevolveError {
     #[non_exhaustive]
     CapsTooClose { corner: usize, distance: f64 },
     /// The side that edge `segment` of the profile's outer loop sweeps could not
-    /// be made, such as for a line along the axis with only one end on it.
+    /// be made, such as for a line along the axis with only one end on it, or one
+    /// too short.
     #[non_exhaustive]
     Side {
         segment: usize,
@@ -62,7 +67,8 @@ pub enum RevolveError {
     /// error names was in that body, which is gone.
     ///
     /// [`Body::validate_geometry`]: topology::Body::validate_geometry
-    Invalid(GeometricError),
+    #[non_exhaustive]
+    Invalid { error: GeometricError },
 }
 
 impl fmt::Display for RevolveError {
@@ -97,7 +103,7 @@ impl fmt::Display for RevolveError {
             ),
             Self::Side { segment, error } => write!(f, "side {segment}: {error}"),
             Self::Layered(error) => error.fmt(f),
-            Self::Invalid(error) => write!(f, "the revolved body is not valid: {error}"),
+            Self::Invalid { error } => write!(f, "the revolved body is not valid: {error}"),
         }
     }
 }
@@ -176,13 +182,16 @@ impl From<LayeredError> for RevolveError {
 ///   no edge along it, [`RevolveError::FullTurn`] for a profile clear of the axis,
 ///   and [`RevolveError::Cavity`] for one with edges on the axis that do not
 ///   follow one another;
-/// - [`RevolveError::Side`] with what [`revolve_line`] refuses, and
+/// - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
+///   `Geometry(ExtentBelowTolerance)` with its length for a line along the axis
+///   and clear of it that is itself shorter than the linear tolerance (`<`), and
 ///   [`RevolveError::UnsupportedSide`] for a line that is neither along the axis
 ///   nor square to it;
-/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for a line along
-///   the axis with only one end on it, for a corner on the axis with no edge along
-///   it, and for an edge on the axis whose ends are less than the linear tolerance
-///   apart along it (`<`);
+/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the
+///   distance of that end, for a line along the axis with only one end on it and
+///   for a corner on the axis with no edge along it;
+/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge on
+///   the axis whose ends are less than the linear tolerance apart along it (`<`);
 /// - [`RevolveError::Layered`] if the body has no IDs left;
 /// - [`RevolveError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.
@@ -241,7 +250,7 @@ pub fn revolve_solid(
         built.invert()?;
     }
     let checked = built.body().validate_geometry(tolerance);
-    checked.map_err(RevolveError::Invalid)?;
+    checked.map_err(|error| RevolveError::Invalid { error })?;
     Ok(built)
 }
 

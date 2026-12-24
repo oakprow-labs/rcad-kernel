@@ -9,7 +9,7 @@
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
-[Usage guide](docs/usage.md) · [Status](docs/STATUS.md) · [Progress](docs/PROGRESS.md) · [Live progress](https://github.com/oakprow-labs/rcad-kernel/blob/gpullela/dev/docs/STATUS.md#progress) · [Plan](docs/plan.md) · [Design](docs/design.md) · [Decisions](docs/decisions/)
+[Usage guide](docs/usage.md) · [Status](docs/STATUS.md) · [Progress](docs/PROGRESS.md) · [Live progress](https://github.com/oakprow-labs/rcad-kernel/blob/gpullela/dev/docs/STATUS.md#progress) · [Plan](docs/plan.md) · [Design](docs/design.md) · [Decisions](docs/adr/)
 
 </div>
 
@@ -65,10 +65,11 @@ section.
 rcad is experimental. What works today, checked against independent
 references: bodies built and checked through Euler operators, exact
 orientation and coincidence, analytic and NURBS geometry, fitting splines to
-points, and surfaces from curves. Coded but checked only against rcad itself:
+points, surfaces from curves, extruded bodies from a profile without holes,
+and simple revolutions of one. Coded but checked only against rcad itself:
 saving and loading. STEP support has been removed and is not on the current
-roadmap. Not yet: booleans, bodies built from
-profiles, a feature tree and tessellation.
+roadmap. Not yet: booleans, profiles with holes, other revolved bodies, lofted
+and swept bodies, a feature tree and tessellation.
 
 Current focus: phase 5, booleans, starting with the `intersect` crate and the
 groundwork it needs, alongside the shared tracks that feed phases 4 and 5.
@@ -264,10 +265,10 @@ Phases 1, 2 and 3 are done (✅). Phase 4 and the shared
 tracks are in progress (🚧): phase 4 has all its tasks planned, with its
 surfaces from curves (including lofts and sweeps), planar profiles, path
 frames, extruded bodies without holes and the operator that makes a hole
-through a solid done, revolved bodies started with part turns and solids on the axis, and no lofted or
-swept body built yet. Phase 5 has started (🚧) with its groundwork: nearest points, where a line, circle or
-ellipse meets a plane or a cylinder, and a measure of a body for tests; the
-boolean itself is not written.
+through a solid done, revolved bodies started with part turns and solids on the
+axis, and no lofted or swept body built yet. Phase 5 has started (🚧) with its
+groundwork: nearest points, where a line, circle or ellipse meets a plane or a
+cylinder, and a measure of a body for tests; the boolean itself is not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing

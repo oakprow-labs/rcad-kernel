@@ -1,6 +1,6 @@
 ## PR #269 — 2026-12-15
 
-Task G1, part 2 (`Curve::moved`), following part 1's `RigidTransform` ([PR-202](PR-202.md)).
+Task G1, part 2 (`Curve::moved`), following part 1's `RigidTransform` ([PR-202](0202-rigid-transform-stored-as-frame.md)).
 - `moved` is a required trait method, as plan G1 decides. Rejected (plan G1): matching on records, which fails for a shape with no record; and a wrapper shape, which hides the concrete type that "is it a plane" style checks look for. Also rejected: a provided default that returns an error, the author's own option, because a new curve type could then stay unmovable without anyone noticing.
 - The moved curve is built from its own fields, not through the public constructor. Rejected: the constructor, which re-checks extents against a tolerance the curve does not store, so a valid curve moved far enough could be refused for no reason (author's own reasoning).
 - A line's direction is normalised again after each move, so that repeated moves cannot drift away from unit length.

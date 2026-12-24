@@ -10,7 +10,7 @@ can't be reviewed properly is worse than a task not done.
 
 Implement from `docs/design.md` and the papers it cites. Do not copy code
 or comments from other CAD kernels. Their design *rationale* is fair game
-and often valuable — restate it in your own words in `docs/decisions/`
+and often valuable — restate it in your own words in `docs/adr/`
 with attribution when it informs a choice here.
 
 ---
@@ -50,13 +50,13 @@ with attribution when it informs a choice here.
   The curved primitives. Cylinder introduces a **seam** (parameter space
   wraps in u) — decide and document in the PR whether seams are represented
   explicitly (OpenCascade-style) or avoided (ACIS-style). This decision
-  outlives the task, so record it in `docs/decisions/`.
+  outlives the task, so record it in `docs/adr/`.
   _Depends on: 4._
 
 - [x] **6. `topology`: arena storage and halfedge types.**
   Generational-index arenas (one per entity type) for `Vertex`, `HalfEdge`,
   `Edge`, `Loop`, `Face`, `Shell`. Two decisions to make explicitly and
-  record in `docs/decisions/`: whether `Edge` is a distinct arena type or
+  record in `docs/adr/`: whether `Edge` is a distinct arena type or
   folded into `HalfEdge.twin`, and whether p-curves live on `HalfEdge`
   directly or in a side table. No operations yet — structure only.
   _Depends on: 1._
@@ -67,7 +67,7 @@ with attribution when it informs a choice here.
   domain, evaluation and derivatives to at least order 2, and line and
   circle implementors: enough for every edge of the box and the cylinder
   (tasks 12 and 13). Decide whether a p-curve must share its 3D edge curve's
-  parameterization, and record it in `docs/decisions/`. Attach p-curves to
+  parameterization, and record it in `docs/adr/`. Attach p-curves to
   halfedges where task 6 decided they live. Tests check that p-curves mapped
   through `Plane` and `Cylinder` land on the matching 3D curves within
   tolerance, including both sides of the seam.
@@ -245,7 +245,7 @@ decided exactly from the coordinates, but it stays non-transitive, so
 
 - [x] **19. Audit the remaining `f64` comparisons.**
   List every comparison in `geometry` and `topology` that decides something,
-  and record in `docs/decisions/` which side of task 15's line each falls on:
+  and record in `docs/adr/` which side of task 15's line each falls on:
   exact predicate, or tolerant modeling and why. Fix any that should have
   moved. Docs plus small fixes; if a fix is large, split it out as its own
   task.
@@ -287,7 +287,7 @@ on that:
 
 Every task names an oracle that shares no code with the implementation. Papers
 and books cited by the research were recalled from memory, not opened, so check
-each against the text before it is cited in `docs/decisions/`.
+each against the text before it is cited in `docs/adr/`.
 
 Neither `nurbs` nor `fit` depends on `topology` or on phase 2. The owner
 allowed phase 3 to start before phase 2 finishes (2026-12-12).

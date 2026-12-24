@@ -68,22 +68,28 @@
 ## Decisions log
 
 - When you make a non-obvious design choice, reject an approach, or hit a
-  dead end, record an entry in its own file, docs/decisions/PR-<number>.md
-  (the earlier entries were moved there too). Add it in a follow-up
-  commit after opening the PR, so you can include the PR number.
-- Format: `## PR #N — YYYY-MM-DD`, then one or two lines: what was chosen,
-  what was rejected, why. Conclusions only — don't write out your reasoning.
+  dead end, record it in its own file, docs/adr/<number>-<plain-name>.md.
+  The number is the PR number, zero-padded to four digits. The name is a few
+  plain lower-case words, joined by hyphens, that say what was decided, for
+  example docs/adr/0059-own-filtered-exact-orientation.md. One file per PR.
+  Add it in a follow-up commit after opening the PR, so the number exists.
+- Format: `# <number>. <title>`, then `Status: accepted, YYYY-MM-DD.` (or
+  `proposed`, or `superseded by ADR <number>`), then `## Context`,
+  `## Decision`, `## Rejected` and `## Consequences`. Conclusions only —
+  don't write out your reasoning. Older files keep the heading and text they
+  were written with. Where they name `PR-59.md`, look for the file that
+  starts with `0059-`.
 - Where a choice could reasonably go the other way later, add a line
   `Revisit: <what would make us change it>; <where and how the change would
-  be made>`. A decision that is cheap to reverse says so; one that is not
-  names what it would cost.
-- To add to or correct the entry of an earlier PR, leave its text as it is and
-  append a paragraph to that entry: `Edit (YYYY-MM-DD): ...`.
+  be made>` under `## Consequences`. A decision that is cheap to reverse says
+  so; one that is not names what it would cost.
+- To add to or correct the file of an earlier PR, leave its text and name as
+  they are and append a paragraph: `Edit (YYYY-MM-DD): ...`.
 - Several tasks in docs/plan.md carry an explicit decision, not just code —
   seam representation, whether `Edge` is a distinct arena type, where
-  p-curves are stored. When a task names a decision, the entry must include
-  the alternative you rejected. A decision with no recorded alternative is
-  not a decision, it's a default.
+  p-curves are stored. When a task names a decision, `## Rejected` must
+  include the alternative you rejected. A decision with no recorded
+  alternative is not a decision, it's a default.
 
 - A known limit or a possible improvement that no task covers goes in
   docs/enhancements.md too, in the same PR: what the limit is, when it would

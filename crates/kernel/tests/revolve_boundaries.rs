@@ -32,6 +32,29 @@ fn rectangle(near: f64, far: f64) -> Profile {
     upright().profile(&[[near, 0.0], [far, 0.0], [far, 2.0], [near, 2.0]])
 }
 
+fn fine() -> Tolerance {
+    Tolerance::new(1e-9, 1e-11).unwrap()
+}
+
+/// A profile whose lines can be shorter than its `tolerance`.
+fn with_fine_lines(corners: &[[f64; 2]], tolerance: Tolerance) -> Profile {
+    let next = corners.iter().cycle().skip(1);
+    let outline = corners.iter().zip(next).map(|(a, b)| {
+        let [a, b] = [a, b].map(|&[x, y]| at(x, y));
+        ProfileCurve::Line(Line::between(a, b, fine()).unwrap())
+    });
+    Profile::new(outline.collect(), vec![], tolerance.angular(), tolerance).unwrap()
+}
+
+fn assert_on_axis(error: &RevolveError, side: usize) {
+    let on_axis = matches!(
+        error,
+        RevolveError::Side { segment, error: ConstructError::ProfileOnAxis, .. }
+            if *segment == side
+    );
+    assert!(on_axis, "{error:?}");
+}
+
 fn assert_unsupported(error: &RevolveError, side: usize) {
     let unsupported =
         matches!(error, RevolveError::UnsupportedSide { segment, .. } if *segment == side);
@@ -277,14 +300,14 @@ fn an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
     assert!(revolve(&rectangle(limit, 3.0), further, Tolerance::default()).is_ok());
 }
 
-/// `side` is refused for being `<` the linear tolerance from the axis at one end
-/// only.
-fn assert_one_end_on_axis(error: &RevolveError, side: usize, radius: f64) {
+/// `side` is refused for a length `<` the linear tolerance: its own, or the
+/// distance of its only end that near the axis.
+fn assert_short(error: &RevolveError, side: usize, extent: f64) {
     let RevolveError::Side { segment, error, .. } = error else {
         panic!("{error:?}")
     };
-    let extent = GeometryError::ExtentBelowTolerance { extent: radius };
-    assert_eq!((*segment, error), (side, &extent.into()));
+    let short = GeometryError::ExtentBelowTolerance { extent };
+    assert_eq!((*segment, error), (side, &short.into()));
 }
 
 /// Side 3 runs from one distance from the axis to another. The angular tolerance
@@ -303,8 +326,8 @@ fn an_edge_with_one_end_as_far_from_the_axis_as_the_linear_tolerance() {
     let limit = Tolerance::default().linear();
     for off in [limit, limit.next_up(), 1.5 * limit] {
         for on in [limit.next_down(), 0.6 * limit] {
-            assert_one_end_on_axis(&leaning(on, off).unwrap_err(), 3, on);
-            assert_one_end_on_axis(&leaning(off, on).unwrap_err(), 3, on);
+            assert_short(&leaning(on, off).unwrap_err(), 3, on);
+            assert_short(&leaning(off, on).unwrap_err(), 3, on);
         }
         for other in [limit, limit.next_up()] {
             assert!(leaning(other, off).is_ok(), "{other} {off}");
@@ -323,9 +346,9 @@ fn an_edge_that_leaves_the_axis_beside_one_that_is_on_it() {
     let [foot, rim, top] = [[3.0, 0.0], [3.0, 2.0], [0.0, 2.0]];
     for off in [limit, 1.5 * limit] {
         let away = by([[off, 0.0], foot, rim, top, [0.6 * limit, 1.0]]);
-        assert_one_end_on_axis(&away.unwrap_err(), 4, 0.6 * limit);
+        assert_short(&away.unwrap_err(), 4, 0.6 * limit);
         let back = by([[0.0, 0.0], foot, rim, [off, 2.0], [0.6 * limit, 1.0]]);
-        assert_one_end_on_axis(&back.unwrap_err(), 3, 0.6 * limit);
+        assert_short(&back.unwrap_err(), 3, 0.6 * limit);
     }
     let on = by([[limit.next_down(), 0.0], foot, rim, top, [0.6 * limit, 1.0]]);
     assert_eq!(counts(on.unwrap().body()), [7, 10, 5, 5, 1]);
@@ -376,7 +399,7 @@ fn sides_across_the_axis_that_meet_as_near_as_the_linear_tolerance() {
         revolve(&upright().profile(&corners), 2.0, loose)
     };
     for tip in [0.0, 0.5 * limit, limit.next_down()] {
-        assert_one_end_on_axis(&wedge(tip).unwrap_err(), 0, tip);
+        assert_short(&wedge(tip).unwrap_err(), 0, tip);
     }
     for tip in [limit, limit.next_up()] {
         assert!(wedge(tip).is_ok(), "{tip}");
@@ -387,9 +410,8 @@ fn sides_across_the_axis_that_meet_as_near_as_the_linear_tolerance() {
 /// on either side of it. The edge is built or named, never anything else.
 #[test]
 fn an_edge_at_the_linear_tolerance_from_a_tilted_axis() {
-    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
     let limit = Tolerance::default().linear();
-    let mut places = Placements::new(24, 10.0, fine).unwrap();
+    let mut places = Placements::new(24, 10.0, fine()).unwrap();
     let (mut built, mut one_end) = (0, 0);
     for _ in 0..300 {
         let axis = upright().moved(&RigidTransform::new(places.general()));
@@ -416,6 +438,36 @@ fn an_edge_at_the_linear_tolerance_from_a_tilted_axis() {
         }
     }
     assert!(built > 0 && one_end > 0, "{built} {one_end}");
+}
+
+/// An edge along the axis that is itself `<` the linear tolerance long is refused
+/// with its own length. It takes a line made with a finer tolerance.
+#[test]
+fn an_edge_as_long_as_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    // Side 1 is short and along the axis.
+    let step = |height: f64, tolerance: Tolerance| {
+        let corners = [
+            [1.0, 0.0],
+            [3.0, 0.0],
+            [3.0, height],
+            [2.0, height],
+            [2.0, 2.0],
+            [1.0, 2.0],
+        ];
+        with_fine_lines(&corners, tolerance)
+    };
+    for made_with in [fine(), Tolerance::default()] {
+        for height in [0.5 * limit, limit.next_down()] {
+            let profile = step(height, made_with);
+            assert_short(&refused(&profile, 2.0), 1, height);
+            assert!(revolve(&profile, 2.0, fine()).is_ok());
+        }
+        for height in [limit, limit.next_up()] {
+            let profile = step(height, made_with);
+            assert!(revolve(&profile, 2.0, Tolerance::default()).is_ok());
+        }
+    }
 }
 
 /// The caps share an edge that is less than the tolerance from a tilted axis,
@@ -505,6 +557,24 @@ fn an_edge_on_the_axis_from_out_of_the_plane() {
     }
 }
 
+/// Whether an edge is on the axis is judged where the edges start. One whose own
+/// two ends are there, while the next edge starts across a gap, at the linear
+/// tolerance, is left to `revolve_line`, which refuses it.
+#[test]
+fn a_gap_beside_an_edge_on_the_axis() {
+    let limit = Tolerance::default().linear();
+    let near = 0.5 * limit;
+    let corners = [[near, 0.0], [3.0, 0.0], [3.0, 2.0], [near, 2.0]];
+    let next_from = |start: f64| {
+        let mut outline = upright().outline(&corners);
+        let next = Line::between(at(start, 0.0), at(3.0, 0.0), Tolerance::default());
+        outline[0] = ProfileCurve::Line(next.unwrap());
+        revolve(&profile(outline), 2.0, Tolerance::default())
+    };
+    assert_on_axis(&next_from(limit).unwrap_err(), 3);
+    assert_shares_an_edge(&next_from(limit.next_down()).unwrap());
+}
+
 /// The radii of the cylinders, smallest first.
 fn radii(built: &LayeredBody) -> Vec<f64> {
     let faces = built.body().faces().iter();
@@ -517,23 +587,17 @@ fn radii(built: &LayeredBody) -> Vec<f64> {
 /// It takes a profile made with a finer tolerance to be on the axis as a whole.
 #[test]
 fn a_profile_within_the_tolerance_of_the_axis_is_refused() {
-    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
     let limit = Tolerance::default().linear();
     let up = upright();
     let thin = |far: f64| {
         let corners = [[1e-6, 0.0], [far, 0.0], [far, 2.0], [1e-6, 2.0]];
-        let next = corners.iter().cycle().skip(1);
-        let outline = corners.iter().zip(next).map(|(a, b)| {
-            let [a, b] = [a, b].map(|&[x, y]| at(x, y));
-            ProfileCurve::Line(Line::between(a, b, fine).unwrap())
-        });
-        Profile::new(outline.collect(), vec![], fine.angular(), fine).unwrap()
+        with_fine_lines(&corners, fine())
     };
     let on_axis = construct_error(ConstructError::ProfileOnAxis);
     assert_eq!(refused(&thin(limit.next_down()), 1.0), on_axis);
     assert_ne!(refused(&thin(limit), 1.0), on_axis);
     let ids = IdSource::new();
-    assert!(revolve_solid(&thin(limit), up.origin, up.direction, 1.0, fine, ids).is_ok());
+    assert!(revolve_solid(&thin(limit), up.origin, up.direction, 1.0, fine(), ids).is_ok());
 }
 
 /// `<=` minus the linear tolerance is across the axis. Closer, the edge is on it:
@@ -677,7 +741,7 @@ fn a_gap_in_the_profile() {
         let error = finer(gap * 0.999).unwrap_err();
         let off = matches!(
             error,
-            RevolveError::Invalid(GeometricError::Misfit(misfit))
+            RevolveError::Invalid { error: GeometricError::Misfit(misfit), .. }
                 if misfit.kind == MisfitKind::VertexOffCurve
         );
         assert!(off, "{error:?}");

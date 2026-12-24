@@ -17,6 +17,10 @@ use std::sync::Arc;
 use topology::{GeometricError, IdSource};
 
 /// Why a profile was not extruded.
+///
+/// A variant that a later task lifts stays defined and is no longer returned.
+/// Matching on a variant with named fields needs `..`, so that fields can be
+/// added.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ExtrudeError {
@@ -38,7 +42,8 @@ pub enum ExtrudeError {
     /// error names was in that body, which is gone.
     ///
     /// [`Body::validate_geometry`]: topology::Body::validate_geometry
-    Invalid(GeometricError),
+    #[non_exhaustive]
+    Invalid { error: GeometricError },
 }
 
 impl fmt::Display for ExtrudeError {
@@ -50,7 +55,7 @@ impl fmt::Display for ExtrudeError {
             Self::Construct(error) => error.fmt(f),
             Self::Side { segment, error } => write!(f, "side {segment}: {error}"),
             Self::Layered(error) => error.fmt(f),
-            Self::Invalid(error) => write!(f, "the extruded body is not valid: {error}"),
+            Self::Invalid { error } => write!(f, "the extruded body is not valid: {error}"),
         }
     }
 }
@@ -88,7 +93,7 @@ impl From<LayeredError> for ExtrudeError {
 /// for a circle whose side is a spline. Its edges are then splines too, so that
 /// every p-curve is exact. A vector that is off a circle's axis by less than the
 /// angular tolerance counts as along it, unless that would put the `Cylinder` off
-/// by the linear tolerance or more.
+/// by the linear tolerance or more. The side is then a spline.
 ///
 /// The report's roles are those of [`build_layered`](crate::build_layered), with
 /// one layer. Their request index is the position in `profile.outer().edges()`,
@@ -106,8 +111,11 @@ impl From<LayeredError> for ExtrudeError {
 ///   tolerance apart, measured square to them (`<`, so a height equal to it is
 ///   accepted, up to rounding);
 /// - [`ExtrudeError::Side`] with what [`extrude_line`], [`extrude_circle`] or
-///   [`extrude_spline`] refuses, such as a length over `nurbs::MAX_KNOT` for a
-///   spline;
+///   [`extrude_spline`] refuses. A side that is a spline cannot be longer than
+///   `nurbs::MAX_KNOT`, about 1.049 km. A curved side, a circle's included, gives
+///   [`ConstructError::DirectionInProfilePlane`] for a push at so low an angle to
+///   the plane that the curve's control points, seen along it, are less than the
+///   linear tolerance from a line;
 /// - [`ExtrudeError::Layered`] if the body has no IDs left;
 /// - [`ExtrudeError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.
@@ -255,7 +263,7 @@ impl Push {
     ) -> Result<LayeredBody, ExtrudeError> {
         let built = self.motion.build(geometry, ids)?;
         let checked = built.body().validate_geometry(self.motion.tolerance);
-        checked.map_err(ExtrudeError::Invalid)?;
+        checked.map_err(|error| ExtrudeError::Invalid { error })?;
         Ok(built)
     }
 }

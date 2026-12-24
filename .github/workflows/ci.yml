@@ -506,8 +506,8 @@ jobs:
   # gate: success, or skipped as docs-only; fails closed. It runs only for a
   # change going into main (the same condition as test-macos). On a pull request
   # into main it also needs a green nightly on this exact commit: a
-  # nightly-good-* tag (made by nightly.yml only when every sweep, golden and
-  # mutation job passed) must point at the PR's head SHA.
+  # nightly-good-* tag (made by nightly.yml only when every sweep, the suite run
+  # ten times and every mutation job passed) must point at the PR's head SHA.
   #
   # Only a PR into main and main's merge group may leave a check named "main
   # gate": a dev merge group's commit becomes the head of the next PR into main,

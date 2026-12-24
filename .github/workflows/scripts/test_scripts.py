@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,9 @@ HEAD, OTHER_HEAD, BASE = "a" * 40, "b" * 40, "c" * 40
 TREE, OTHER_TREE = "d" * 40, "e" * 40
 NOW = datetime.datetime(2026, 12, 24, 12, 0, tzinfo=datetime.timezone.utc)
 LINK = f"https://github.com/{REPO}/actions/runs/7"
-JOBS = yaml.safe_load((HERE.parent / "ci.yml").read_text())["jobs"]
+CI, NIGHTLY = (yaml.safe_load((HERE.parent / name).read_text())
+               for name in ("ci.yml", "nightly.yml"))
+JOBS = CI["jobs"]
 # The jobs that a proof lets the queue skip.
 SKIPPED_ON_PROOF = {"test", "test-windows", "test-i686", "test-release", "build"}
 
@@ -390,6 +393,117 @@ class Workflow(unittest.TestCase):
                              "${{ github.event_name != 'merge_group' }}")
             self.assertNotIn("if", step)
             self.assertNotIn("lookup-only", step["with"])
+
+
+# What nextest 0.9.152 prints for a repeated run, by its source and its own
+# tests: a failed test is named when it fails and again after the summary.
+FAILED_ROUNDS = """\
+ Stress test iteration 1/10 (00:00:00 elapsed so far, 10 iterations remaining)
+        FAIL [   0.005s] [ 1/10] (  12/5201) nurbs::main surface::ends_meet
+  stdout ───
+
+    thread panicked at crates/nurbs/tests/surface.rs:7:5
+ TERMINATING [>600.000s] [ 1/10] (─────────) fit loft::tests::holds
+     TIMEOUT [ 600.012s] [ 1/10] (5201/5201) fit loft::tests::holds
+ Stress test [ 601.000s] iteration 1/10: 5201 tests run: 5199 passed, 1 failed, 1 timed out
+     SIGSEGV [   0.005s] [ 2/10] (   3/5201) nurbs::main surface::ends_meet
+ FAIL + LEAK [   1.005s] [10/10] (   3/5201) nurbs::main surface::ends_meet
+────────────
+     Summary [1201.000s] 10/10 stress run iterations: 7 passed, 3 failed
+        FAIL [   0.005s] [ 1/10] (  12/5201) nurbs::main surface::ends_meet
+     TIMEOUT [ 600.012s] [ 1/10] (5201/5201) fit loft::tests::holds
+     SIGSEGV [   0.005s] [ 2/10] (   3/5201) nurbs::main surface::ends_meet
+ FAIL + LEAK [   1.005s] [10/10] (   3/5201) nurbs::main surface::ends_meet
+"""
+PASSED_ROUNDS = """\
+ Stress test iteration 1/10 (00:00:00 elapsed so far, 10 iterations remaining)
+ Stress test [  63.683s] iteration 1/10: 5201 tests run: 5201 passed, 0 skipped
+     Summary [ 640.000s] 10/10 stress run iterations: 10 passed
+"""
+
+
+class Nightly(unittest.TestCase):
+    JOBS = NIGHTLY["jobs"]
+    TESTS = {"sweeps", "repeats", "mutants"}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = pathlib.Path(folder.name)
+
+    def bash(self, script, tool, answer, **env):
+        """A step as CI runs it, with a made-up tool."""
+        fake = self.dir / tool
+        fake.write_text("#!/bin/sh\n" + answer)
+        fake.chmod(0o755)
+        return subprocess.run(
+            ["bash", "-e", "-c", script], capture_output=True, text=True,
+            env={**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}",
+                 "RUNNER_TEMP": str(self.dir), "DEV": NIGHTLY["env"]["DEV"], **env},
+        )
+
+    def test_every_job_that_tests_can_hold_back_the_tag_and_is_reported(self):
+        self.assertEqual(set(self.JOBS) - {"prepare", "tag", "mark-scanned", "report"}, self.TESTS)
+        self.assertEqual(set(self.JOBS["tag"]["needs"]), self.TESTS | {"prepare"})
+        self.assertEqual(set(self.JOBS["report"]["needs"]), set(self.JOBS) - {"report"})
+
+    def tagged(self, **changes):
+        values = {
+            "needs.prepare.outputs.skip": "false",
+            "github.event_name": "schedule",
+            "github.ref": "refs/heads/main",
+            "github.event.repository.default_branch": "main",
+            **{f"needs.{job}.result": "success" for job in self.TESTS},
+            **changes,
+        }
+        condition = re.sub(r"\b(?:needs|github)\.[\w.-]+", lambda name: repr(values[name[0]]),
+                           self.JOBS["tag"]["if"].strip("${} "))
+        # Only the operators and the function that the condition uses today.
+        return eval(condition.replace("&&", "and").replace("||", "or"),
+                    {"__builtins__": {}, "format": str.format})
+
+    def test_a_night_is_good_only_when_every_job_passed(self):
+        self.assertTrue(self.tagged())
+        for job in self.TESTS:
+            for result in ("failure", "cancelled", "skipped"):
+                with self.subTest(job=job, result=result):
+                    self.assertFalse(self.tagged(**{f"needs.{job}.result": result}))
+        self.assertFalse(self.tagged(**{"github.event_name": "workflow_dispatch"}))
+        self.assertFalse(self.tagged(**{"github.ref": "refs/heads/other"}))
+        self.assertFalse(self.tagged(**{"needs.prepare.outputs.skip": "true"}))
+
+    def test_the_repeats_are_the_suite_of_the_linux_job_ten_times(self):
+        job = self.JOBS["repeats"]
+        [checkout] = [s for s in job["steps"] if "actions/checkout" in s.get("uses", "")]
+        self.assertEqual(checkout["with"]["ref"], "${{ needs.prepare.outputs.sha }}")
+        [suite] = [s["run"] for s in JOBS["test"]["steps"] if s.get("name") == "Test"]
+        self.assertIn(f"{suite} --retries 0 --stress-count 10 ", job["steps"][-1]["run"])
+        self.assertEqual(
+            job["env"], {k: v for k, v in CI["env"].items() if k.startswith("CARGO_PROFILE_")}
+        )
+
+    def repeats(self, printed, code):
+        (self.dir / "printed").write_text(printed)
+        return self.bash(self.JOBS["repeats"]["steps"][-1]["run"], "cargo",
+                         f'cat "{self.dir}/printed" >&2\nexit {code}\n')
+
+    def test_the_repeats_name_each_failed_test_and_how_often_it_failed(self):
+        # Before 0.9.148 nextest gave 0 when the last round passed.
+        for code in (100, 0):
+            with self.subTest(code=code):
+                done = self.repeats(FAILED_ROUNDS, code)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(
+                    [line for line in done.stdout.splitlines() if line.startswith("::error::")],
+                    ["::error::Failed 3 of 10 times: nurbs::main surface::ends_meet",
+                     "::error::Failed 1 of 10 times: fit loft::tests::holds"],
+                )
+
+    def test_the_repeats_pass_only_when_nextest_passes(self):
+        done = self.repeats(PASSED_ROUNDS, 0)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("::error::", done.stdout)
+        self.assertEqual(self.repeats("error: could not compile\n", 101).returncode, 101)
 
 
 if __name__ == "__main__":

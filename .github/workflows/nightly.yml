@@ -1,14 +1,11 @@
 name: Nightly
 
 # Runs on gpullela/dev: it checks out and tests the head of gpullela/dev,
-# found once by the prepare job.
+# found once by the prepare job. Three jobs test it: the sweeps in release
+# mode, the whole suite ten times over (repeats), and the mutation checks.
 #
-# NOTE: nightly.yml is on neither main nor gpullela/dev yet, and GitHub runs a
-# schedule or a manual dispatch only from a workflow file on the default branch
-# (main). Before the release PR merges, the file can only be checked as a dry
-# run (actionlint, and a copy on a test branch if one is allowed). The first
-# real run is a dispatch from main after the release
-# (gh workflow run nightly.yml --ref main), or the first scheduled night.
+# GitHub takes the schedule and the workflow file from the default branch
+# (main), so a change to this file starts to count after the next release.
 # Only scheduled runs on the default branch make tags; a manual run (a
 # workflow_dispatch, for a try-out or a rerun) never tags and never closes the
 # issue, so a dispatch cannot satisfy the nightly-good-* tag that main's gate
@@ -68,7 +65,7 @@ jobs:
         run: |
           sha=$(git rev-parse HEAD)
           # Lightweight tags nightly-good-<date>[-HHMM]: the newest by name is the
-          # last good commit (every sweep, golden and mutation job passed).
+          # last good commit (every sweep, the repeats and every mutation job passed).
           tag=$(git tag -l 'nightly-good-*' | LC_ALL=C sort | tail -1)
           last=""
           if [ -n "$tag" ]; then last=$(git rev-parse "$tag^{commit}"); fi
@@ -147,6 +144,47 @@ jobs:
           echo "NIGHTLY seed=$RCAD_SWEEP_SEED scale=$RCAD_SWEEP_SCALE suite=${{ matrix.name }}"
           cargo nextest run --release --all-features --config-file "$RUNNER_TEMP/nextest.toml" ${{ matrix.crates }}
 
+  # Finds flaky tests: the whole suite ten times, built as the Linux job of
+  # ci.yml builds it, with no retries. One failure fails the job, and so blocks
+  # the tag. By that job's times of 2026-12-24 it takes about 13 minutes: under
+  # 2 to build, then 1 for each round. The mutation checks mostly take far
+  # longer, so splitting it would not end the night sooner. It has no cache
+  # step, because the build took no longer without a cache.
+  repeats:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-nextest
+      - name: The whole suite ten times
+        run: |
+          set -o pipefail
+          log=$RUNNER_TEMP/repeats.log
+          code=0
+          cargo nextest run --workspace --all-features --profile ci --retries 0 --stress-count 10 \
+            --status-level fail 2>&1 | tee "$log" || code=$?
+          # nextest names a failed test with its round, once when it fails and
+          # once at the end: "FAIL [   0.005s] [ 3/10] (  12/5201) crate test".
+          failed=$(sed -nE 's/^ *[A-Z][A-Z0-9 +-]* \[ *[0-9.]+s\] \[ *([0-9]+)\/10\] (\([^)]*\) )?/\1 /p' "$log" \
+            | sort -u | cut -d' ' -f2- | sort | uniq -c | sort -rn)
+          if [ -z "$failed" ]; then exit "$code"; fi
+          while read -r times test; do
+            echo "::error::Failed $times of 10 times: $test"
+          done <<<"$failed"
+          exit 1
+
   # cargo-mutants (MIT, version 27.1.0, MSRV 1.88) on the library code changed
   # since the last completed mutation run (the newest nightly-mutants-scanned-* tag),
   # in 3 shards. A run that finishes with surviving or timed-out mutants
@@ -218,7 +256,7 @@ jobs:
   # instead of adding a comment each night, and reopens the issue if closed.
   # On a fully green night it posts "green at <SHA>" and closes the issue.
   report:
-    needs: [prepare, sweeps, mutants, tag, mark-scanned]
+    needs: [prepare, sweeps, repeats, mutants, tag, mark-scanned]
     if: ${{ !cancelled() && needs.prepare.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -379,8 +417,8 @@ jobs:
   # second one on the same day gets -HHMM, and one already on the same commit
   # is left. main's gate needs a tag of this kind on the PR head commit.
   tag:
-    needs: [prepare, sweeps, mutants]
-    if: ${{ needs.prepare.outputs.skip != 'true' && github.event_name == 'schedule' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.sweeps.result == 'success' && needs.mutants.result == 'success' }}
+    needs: [prepare, sweeps, repeats, mutants]
+    if: ${{ needs.prepare.outputs.skip != 'true' && github.event_name == 'schedule' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.sweeps.result == 'success' && needs.repeats.result == 'success' && needs.mutants.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

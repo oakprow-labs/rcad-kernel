@@ -2862,7 +2862,9 @@ one `ConstructError` variant.
 
 When two crossings of a break are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. On a flat face with a crease at `v = 0.25`, bounded by a parabola that crosses it at 0.26 and 0.30, the area was off by 2.0e-5 and returned as `Ok` with an error of 2.2e-15. With the crossings at 0.25 and 0.30 it was off by 1.1e-4 with an error of 2.2e-5, not accepted at a target of 1e-6; at a target of 1e-3 it was accepted, off by 4.2e-4 with an error of 3.8e-4, so slightly more than the error says (all with at most 128 points). The same goes for `u`: a parabola that crosses a `u` break at 0.26 and 0.30 left the area off by 2.0e-5, returned as `Ok` with an error of 4.4e-15. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
 
-A p-curve that lies along a break, but that rounding puts now on one side of it and now on the other, is cut at most of the 16 steps. The result is right, and costs more: a cubic spline p-curve at `u = 0.3`, on a break there, took 5.8 times the evaluations of the surface that it took before p-curves were split at `u` breaks. A straight p-curve at constant `u` is exact and is not cut.
+A p-curve that lies along a break, but that rounding puts now on one side of it and now on the other, is cut at most of the 16 steps. The result is right, and costs more. The cost can grow with the knots of the p-curve, since each piece between two of them can be cut up to 16 times. Measured for the area of a face, at targets of 1e-3 to 1e-12 with at most 128 points: spline p-curves of degree 2, 3 and 5 along a break at `u` = 0.1, 0.3 or 0.7, with 0 to 16 interior knots, took 0.5 to 10.6 times the evaluations of the surface that they took before p-curves were split at `u` breaks. A straight p-curve at constant `u` is exact and is not cut.
+
+A slanted side is cut at each `u` and each `v` break it crosses. Slanted spline faces with 1 to 15 breaks each way took up to 2.0 times the evaluations at a target of 1e-3 (at most 128 points). At 1e-9 they took less than a hundredth: before, all but one missed that target.
 
 **When it matters.** A NURBS face whose p-curve crosses a knot line twice within one sixteenth of a piece, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves.
 
@@ -2875,7 +2877,7 @@ A p-curve that lies along a break, but that rounding puts now on one side of it 
 
 **Cost.** Option 1 is one more bisection in `crossings`, and changes no result where the coordinate does not turn inside a step. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases in `v` are from PR #PRNUM, which fixed a `v` break exactly at the end of a step. P-curves were not split at `u` breaks at all until the branch after it (crates/topology/tests/area_u_breaks.rs), which measured the cost along a break.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). The measured cases in `v` are from PR #373, which fixed a `v` break exactly at the end of a step. P-curves were not split at `u` breaks at all until PR #PRNUM (crates/topology/tests/area_u_breaks.rs), which measured the cost.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

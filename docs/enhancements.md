@@ -2804,7 +2804,7 @@ its own tests, about 100 lines.
 
 **Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.
 
-**When it matters.** When someone who is not trusted with CI can push branches. For the accounts that can push today it adds no new power: they can already edit the workflow in a pull request, or run a workflow of their own that is allowed to write checks and reports a passing `dev gate`.
+**When it matters.** When someone who is not trusted with CI can push branches. For the accounts that can push today it should add no new power: they can already edit the workflow in a pull request. By GitHub's docs they can also run a workflow of their own that is allowed to write checks and reports a passing `dev gate` (not tried).
 
 **Options**
 

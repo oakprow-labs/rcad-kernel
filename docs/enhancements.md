@@ -2439,6 +2439,22 @@ its own tests, about 100 lines.
 
 **Source.** PR #195.
 
+### The Scorecard action's container is pinned by tag, and its report leaves out some checks
+
+**Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file. The experimental `SBOM` and `Webhooks` checks are off by default and cannot be turned on with SARIF: the policy file does not list them, and the action stops with an error on a check it does not list.
+
+**When it matters.** If that image is ever replaced or removed (it was unavailable for some hours on 2026-11-24, [issue 1752](https://github.com/ossf/scorecard-action/issues/1752)): a removed image only fails the run; with a replaced one, the job's `GITHUB_TOKEN` can write code scanning alerts and nothing else, and `cache-mode: none` keeps the job out of the caches CI restores. And if someone wants the full score, or needs to know that a check was skipped rather than passed.
+
+**Options**
+
+1. **Leave it**, and move the pin with each Scorecard release. Recommended: it is the setup its authors publish.
+2. **Write JSON instead of SARIF**, which lists every check that ran, with its score, and also works with the two experimental checks. Code scanning takes only SARIF, so its alerts would go, or the action would run twice.
+3. **Run the container by its digest**, without the action. It pins the bytes, but the action's inputs have to be passed by hand.
+
+**Cost.** Each is a few lines in the workflow, a protected file, so it needs the owner's OK.
+
+**Source.** PR #374 (`.github/workflows/scorecard.yml`); [action.yaml](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/action.yaml) and [the policy file](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/policies/template.yml) at v2.6.0; [sarif.go](https://github.com/ossf/scorecard/blob/v5.7.0/pkg/scorecard/sarif.go) at v5.7.0.
+
 ### Errors from `make_compatible` inside a loft name the section, not the segment
 
 **Limit.** `loft` calls `make_compatible` on each segment's column of curves, so
@@ -3210,6 +3226,49 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 2 replaces the comparison on `reach` in `crates/intersect/src/curve_surface/plane.rs` and `cylinder.rs` with one on the distance between the roots; the boundary tests move with it.
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface/plane.rs`, `cylinder.rs`).
+
+## A spline that dips to exactly the tolerance can be judged either way
+
+**What.** A height of exactly the tolerance is outside the band. `intersect_curve_surface` finds the lowest point of a spline over a plane by halving, so it can miss that a dip reaches exactly the tolerance: the lowest point is rounded, or is not a parameter at which the halving measures the height. With weights 1, 4, 1 and a lowest point one tolerance past the plane, the dip is taken to be inside the band at t = 0.25 and past it at t = 0.5. With equal weights and the lowest point at t = 0.3 it is taken to be inside, though `point_at` gives exactly the tolerance there.
+
+**When it matters.** Only where a dip and the tolerance agree to within rounding. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Leave it.** Recommended: moving the plane by one rounding error changes the true answer too.
+2. **Find each lowest point and compare its height with an allowance for rounding.** It makes the answer repeatable, but moves the strict comparison.
+
+**Cost.** Option 2 changes `scan` and `is_simple` in `crates/intersect/src/curve_surface/spline.rs`, and the tests at the tolerance.
+
+**Source.** PR #376 (P5-17, part 1).
+
+## No test needs the part of a spline's rounding bound that grows with the halvings
+
+**What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested: without it all tests of `intersect` still pass.
+
+**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`. A test shows it if the whole bound is zero (`a_piece_flat_on_a_tilted_plane_to_rounding_is_one_crossing`), but none does if only the `degree * depth` term is missing, or only the rest.
+
+**Options**
+1. **Search for a curve that needs the term**, of high degree and flat to rounding far from the plane's origin, and add it as a test. Recommended.
+2. **Leave it.** The bound only stops the halving and never moves the tolerance.
+
+**Cost.** Option 1 is a random search and one test, if such a curve exists.
+
+**Source.** PR #376 (P5-17, part 1).
+
+## A steep spline at large knots gives `BudgetExceeded` with legal input
+
+**What.** `intersect_curve_surface` needs an `f64` parameter at which the spline is less than the tolerance from the plane. Where the spline's height changes by more than twice the tolerance between two neighbouring parameters, there may be none, and the answer is `BudgetExceeded`. Parameters just under 2^20, the largest knot, are 2^-33 apart. A 1 m line straight through the plane over a domain 2^-10 long moves 1.2e-4 mm in one such step, and about 830 of 999 positions of the plane gave the error at the default tolerance of 1e-5 mm. Over a domain 1/32 long there, or over [0, 2^-10], none did.
+
+**When it matters.** For an imported spline whose domain is short and far from 0.
+
+**Options**
+1. **Leave it.** Recommended: no parameter names the point to within the tolerance, so an error is the honest answer. A caller can avoid it with knots that start at 0.
+2. **Return the nearest parameter with its distance from the plane**, and let the caller decide. It weakens the promise that every point is within the tolerance.
+3. **Move the knots of such curves to start at 0 on import.** The p-curves of the edge must move with them.
+
+**Cost.** Option 2 adds a field to a public type. Option 3 is work in the importer.
+
+**Source.** PR #376 (P5-17, part 1).
 
 ## A curve and surface point does not say which side the curve enters
 

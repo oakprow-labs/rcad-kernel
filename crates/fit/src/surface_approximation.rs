@@ -73,9 +73,12 @@ struct Fit<const K: usize> {
 /// for in turn.
 ///
 /// The residual of a row is the distance from it to the surface at its
-/// parameters. It says nothing about the surface between them. No boundary is
-/// fixed, not even a side of equal rows, which need not be a point.
-/// [`approximate_surface`] keeps a side that is one point.
+/// parameters. It says nothing about the surface between them. Where two
+/// parameters are very close together that can swing far, with no error, so merge
+/// such lines of the grid first.
+///
+/// No boundary is fixed, not even a side of equal rows, which need not be a
+/// point. [`approximate_surface`] keeps a side that is one point.
 ///
 /// Fails, in this order, with:
 ///

@@ -513,8 +513,9 @@ class Nightly(unittest.TestCase):
         crates = (HERE.parents[2] / "crates").glob("*/Cargo.toml")
         self.assertEqual(sorted(swept), sorted(path.parent.name for path in crates))
 
-    def test_no_job_tries_a_failed_test_again(self):
-        self.assertNotIn("retries", str([self.JOBS["sweeps"], self.JOBS["mutants"]]))
+    def test_no_setting_repeats_a_failed_test_or_leaves_tests_out(self):
+        for setting in ("retries", "default-filter"):
+            self.assertNotIn(setting, str([self.JOBS["sweeps"], self.JOBS["mutants"]]))
 
     def test_a_mutation_run_passes_only_when_it_was_completed(self):
         shards = self.JOBS["mutants"]["strategy"]["matrix"]["shard"]
@@ -547,26 +548,35 @@ class Nightly(unittest.TestCase):
         self.assertNotEqual(diff("f" * 40, third).returncode, 0)
 
     def test_a_night_is_left_out_only_when_its_commit_has_the_last_tag(self):
-        checkout = self.JOBS["prepare"]["steps"][0]
-        self.assertEqual(checkout["with"], {"ref": "${{ env.DEV }}", "fetch-depth": 0})
+        prepare = self.JOBS["prepare"]
+        self.assertEqual(NIGHTLY["env"]["DEV"], "gpullela/dev")
+        self.assertEqual(prepare["steps"][0]["with"], {"ref": "${{ env.DEV }}", "fetch-depth": 0})
+        for name, value in prepare["outputs"].items():
+            self.assertEqual(value, f"${{{{ steps.p.outputs.{name} }}}}")
         repo = Repository(self)
 
-        def outputs(event):
+        def commit(name, *tags):
+            repo.commit(name, name)
+            for tag in tags:
+                repo.git("tag", "--no-sign", tag)
+            return repo.git("rev-parse", "HEAD")
+
+        def outputs(event="schedule"):
             done = self.step("prepare", cwd=repo.path, GITHUB_EVENT_NAME=event, GITHUB_RUN_ID="7")
             self.assertEqual(done.returncode, 0, done.stderr)
             found = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
             self.assertEqual(found["sha"], repo.git("rev-parse", "HEAD"))
-            return found["last_good"], found["skip"]
+            return found["last_good"], found["mut_base"], found["skip"]
 
-        repo.commit("one", "one")
-        self.assertEqual(outputs("schedule"), ("", "false"))
-        good = repo.git("rev-parse", "HEAD")
-        repo.git("tag", "--no-sign", "nightly-good-2026-12-24")
-        self.assertEqual(outputs("schedule"), (good, "true"))
-        self.assertEqual(outputs("workflow_dispatch"), (good, "false"))
-        repo.commit("two", "two")
-        repo.git("tag", "--no-sign", "nightly-mutants-scanned-2026-12-25")
-        self.assertEqual(outputs("schedule"), (good, "false"))
+        first = commit("one")
+        self.assertEqual(outputs(), ("", first, "false"))
+        good = commit("two", "nightly-good-2026-12-24")
+        self.assertEqual(outputs(), (good, first, "true"))
+        self.assertEqual(outputs("workflow_dispatch"), (good, first, "false"))
+        scanned = commit("three", "nightly-mutants-scanned-2026-12-25")
+        self.assertEqual(outputs(), (good, scanned, "false"))
+        commit("four")
+        self.assertEqual(outputs(), (good, scanned, "false"))
 
     def test_a_tag_marks_the_tested_commit_and_never_moves(self):
         repo = Repository(self)
@@ -627,6 +637,8 @@ class Nightly(unittest.TestCase):
 
     def test_the_repeats_are_the_suite_of_the_linux_job_ten_times(self):
         job = self.JOBS["repeats"]
+        # The count reads plain text.
+        self.assertEqual(NIGHTLY["env"]["CARGO_TERM_COLOR"], "never")
         [suite] = [s["run"] for s in JOBS["test"]["steps"] if s.get("name") == "Test"]
         self.assertIn(f"{suite} --retries 0 --stress-count 10 --status-level fail 2>&1",
                       job["steps"][-1]["run"].replace("\\\n  ", ""))
@@ -660,8 +672,9 @@ class Nightly(unittest.TestCase):
                commit="HEAD"):
         """What the report says when a job with this log ended so, on a commit with this tag."""
         repo = Repository(self)
-        repo.commit("one", "one")
-        repo.git("tag", "--no-sign", tag)
+        for name, mark in (("before", "nightly-good-2026-12-23"), ("now", tag)):
+            repo.commit(name, name)
+            repo.git("tag", "--no-sign", mark)
         sha = commit and repo.git("rev-parse", commit)
         stamp = "2026-12-24T03:40:00.0000000Z "
         (self.dir / "log").write_text("".join(f"{stamp}{line}\n" for line in log))

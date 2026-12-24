@@ -3,11 +3,11 @@
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
 //! then booleans and the feature tree. So far [`extrude_solid`] and
 //! [`extrude_sheet`] push a profile without holes along a vector, and
-//! [`revolve_solid`] turns one that is clear of the axis by less than a full
-//! turn. Every operation returns its body with one shared kind of change report, a
-//! [`Report`]: what became of each entity of the operands, and where each
-//! entity of the result came from. [`Report::check`] proves one complete, and
-//! [`Report::join`] makes one report of two steps.
+//! [`revolve_solid`] turns one about an axis in its plane, all the way only if it
+//! has an edge on that axis. Every operation returns its body with one shared
+//! kind of change report, a [`Report`]: what became of each entity of the
+//! operands, and where each entity of the result came from. [`Report::check`]
+//! proves one complete, and [`Report::join`] makes one report of two steps.
 //!
 //! # Example
 //!
@@ -94,29 +94,35 @@
 //!
 //! ```
 //! use construct::{Profile, ProfileCurve};
-//! use geometry::{Line, Point3, Vector3};
+//! use geometry::{GeometryError, Line, Point3, Vector3};
 //! use kernel::revolve_solid;
 //! use numeric::Tolerance;
-//! use std::f64::consts::{FRAC_PI_2, PI};
+//! use std::f64::consts::{FRAC_PI_2, PI, TAU};
 //! use topology::{IdSource, MeasureOptions};
 //!
 //! let tolerance = Tolerance::default();
-//! // From 1 mm to 3 mm away from the y axis, and 2 mm high.
-//! let corners = [(1.0, 0.0), (3.0, 0.0), (3.0, 2.0), (1.0, 2.0)];
-//! let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
-//! let mut outline = Vec::new();
-//! for i in 0..4 {
-//!     let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
-//!     outline.push(ProfileCurve::Line(edge));
-//! }
-//! let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+//! // 2 mm high, and from `near` to 3 mm away from the y axis.
+//! let rectangle = |near: f64| -> Result<Vec<ProfileCurve>, GeometryError> {
+//!     let corners = [(near, 0.0), (3.0, 0.0), (3.0, 2.0), (near, 2.0)];
+//!     let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+//!     let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+//!     (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+//! };
+//! let (origin, up) = (Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
 //!
 //! // A quarter turn about the y axis. By Pappus's theorem the volume is the area,
 //! // 4 mm², times the way of its centre, which is 2 mm from the axis.
-//! let (origin, up) = (Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
+//! let profile = Profile::new(rectangle(1.0)?, vec![], tolerance.angular(), tolerance)?;
 //! let made = revolve_solid(&profile, origin, up, FRAC_PI_2, tolerance, IdSource::new())?;
 //! let volume = made.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
+//!
+//! // With an edge on the axis it can go all the way, and makes a cylinder.
+//! let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
+//! let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
+//! assert_eq!(made.body().faces().len(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

@@ -1,8 +1,11 @@
 //! Revolved bodies: a planar profile turned about an axis in its plane.
 
-use crate::layered::{LayeredBody, LayeredError, LayeredSurface, build_layered};
+use crate::layered::{
+    LayeredBody, LayeredError, LayeredGeometry, LayeredRing, LayeredSides, LayeredSurface,
+    build_layered,
+};
 use crate::moved_profile::{Motion, Segment, SharedCurve, SharedCurve2, straight};
-use crate::on_axis::share_still_edges;
+use crate::on_axis::{finish_full_turn, share_still_edges};
 use construct::{ConstructError, Profile, ProfileEdge, RevolvedSurface, revolve_line};
 use geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Frame, GeometryError, Line, Line2, ParameterRange,
@@ -12,7 +15,7 @@ use numeric::Tolerance;
 use std::f64::consts::TAU;
 use std::fmt;
 use std::sync::Arc;
-use topology::{GeometricError, IdSource};
+use topology::{EdgeGeometry, GeometricError, IdSource};
 
 /// Why a profile was not revolved.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,10 +28,19 @@ pub enum RevolveError {
     /// `Cylinder`. Lifted by P4-26 and P4-27.
     #[non_exhaustive]
     UnsupportedSide { segment: usize },
-    /// The angle is a full turn, which is not built yet. Lifted by the rest of
-    /// P4-24 for a profile with an edge on the axis, and by P4-25 for one clear
-    /// of it.
+    /// The angle is a full turn and the profile is clear of the axis, which makes
+    /// a ring. Not built yet. Lifted by P4-25.
     FullTurn,
+    /// The angle is a full turn, and the start of edge `corner` of the profile's
+    /// outer loop is on the axis with no edge along it there. The solid would
+    /// meet itself at that point.
+    #[non_exhaustive]
+    TouchesAxis { corner: usize },
+    /// The angle is a full turn, and the profile leaves the axis again at edge
+    /// `segment` of its outer loop. The solid would have a cavity inside, which is
+    /// not supported.
+    #[non_exhaustive]
+    Cavity { segment: usize },
     /// The axis or the angle was refused, or the profile does not lie on one side
     /// of the axis in a plane that holds it.
     Construct(ConstructError),
@@ -38,7 +50,7 @@ pub enum RevolveError {
     #[non_exhaustive]
     CapsTooClose { corner: usize, distance: f64 },
     /// The side that edge `segment` of the profile's outer loop sweeps could not
-    /// be made, such as for an edge on the axis or with one end on it.
+    /// be made, such as for a line along the axis with only one end on it.
     #[non_exhaustive]
     Side {
         segment: usize,
@@ -63,7 +75,20 @@ impl fmt::Display for RevolveError {
                 f,
                 "side {segment} is neither a plane nor a cylinder, which is not supported yet"
             ),
-            Self::FullTurn => write!(f, "a full turn is not supported yet"),
+            Self::FullTurn => write!(
+                f,
+                "a full turn of a profile clear of the axis is not supported yet"
+            ),
+            Self::TouchesAxis { corner } => write!(
+                f,
+                "the profile meets the axis at corner {corner} alone, where a full turn \
+                 would make the solid meet itself"
+            ),
+            Self::Cavity { segment } => write!(
+                f,
+                "the profile leaves the axis again at edge {segment}: the cavity that a \
+                 full turn makes there is not supported"
+            ),
             Self::Construct(error) => error.fmt(f),
             Self::CapsTooClose { corner, distance } => write!(
                 f,
@@ -99,25 +124,35 @@ impl From<LayeredError> for RevolveError {
 
 /// Turns `profile` by `angle` radians about the line through `axis_origin` along
 /// `axis_direction`, whose own length is ignored, and gives the solid it sweeps,
-/// with IDs from `ids` and its change report. So far the angle must be less than
-/// a full turn and the profile clear of the axis.
+/// with IDs from `ids` and its change report.
 ///
 /// The turn is anticlockwise seen against the direction (right hand). A
-/// clockwise one is a turn about the reversed direction. The start cap is on the
-/// profile's plane, and the end cap on that plane turned by `angle`. Every
-/// face's normal, with its sense, points out of the solid.
+/// clockwise one is a turn about the reversed direction. Less than a full turn
+/// has two caps, one on the profile's plane and one on that plane turned by
+/// `angle`. A full turn, which is an angle of [`TAU`] exactly, has none, and so
+/// far needs a profile with an edge on the axis. Every face's normal, with its
+/// sense, points out of the solid.
 ///
 /// Each edge of the profile's outer loop sweeps one side: a line along the axis
 /// a `Cylinder`, and one square to it a `Plane`, each within the angular
 /// tolerance (`<`) if that puts no point of the side off by the linear tolerance
 /// or more. The edges of the start cap are the profile's own curves, and each of
-/// its corners goes round on a `Circle` whose parameter is the angle.
+/// its corners goes round on a `Circle` whose parameter is the angle. After a
+/// full turn a cylinder has its seam where the profile was, and a plane has no
+/// seam, but a loop for each of its circles.
 ///
-/// The report's roles are those of [`build_layered`](crate::build_layered), with
-/// one layer whose uprights are those circles. Their request index is the
-/// position in `profile.outer().edges()`, also when the profile turned the
-/// caller's loop round. `profile.outer().sources()` gives the caller's curve for
-/// it.
+/// An edge with both ends less than the linear tolerance from the axis (`<`) is on
+/// it, and sweeps nothing. The caps of a part turn share it, with one vertex at
+/// each of its ends. After a full turn it is gone, and a plane that reaches the
+/// axis there is a disc with one edge. The solid has such an edge, and the ends
+/// of the lines that meet it, on the axis itself.
+///
+/// The report's roles are those of [`build_layered`], with one layer whose
+/// uprights are the circles. Their request index is the position in
+/// `profile.outer().edges()`, also when the profile turned the caller's loop
+/// round. `profile.outer().sources()` gives the caller's curve for it. What the
+/// two ends of the turn share is in ring 0, and so are the vertices and the seams
+/// of a full turn.
 ///
 /// # Errors
 ///
@@ -129,21 +164,25 @@ impl From<LayeredError> for RevolveError {
 ///   an origin that is not finite, with [`ConstructError::InvalidAngle`] for an
 ///   angle that is not positive and finite, and with `Geometry(ExceedsFullTurn)`
 ///   for one over a full turn;
-/// - [`RevolveError::FullTurn`];
 /// - [`RevolveError::Construct`] with [`ConstructError::ProfileOnAxis`] if every
 ///   corner is less than the linear tolerance from the axis, with
-///   [`ConstructError::ProfileNotInAxisPlane`] if a corner is the linear tolerance or more from the plane through the axis
-///   and the corner farthest from it, and with
-///   [`ConstructError::ProfileCrossesAxis`] if one is that far or more past the
-///   axis;
+///   [`ConstructError::ProfileNotInAxisPlane`] if a corner is the linear tolerance
+///   or more from the plane through the axis and the corner farthest from it, and
+///   with [`ConstructError::ProfileCrossesAxis`] if one is that far or more past
+///   the axis;
 /// - [`RevolveError::CapsTooClose`] if a corner off the axis ends up less than
-///   the linear tolerance from where it was (`<`);
-/// - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
-///   [`ConstructError::ProfileOnAxis`] for an edge less than the linear tolerance
-///   from the axis (`<`), and [`RevolveError::UnsupportedSide`] for a line that
-///   is neither along the axis nor square to it;
-/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge with
-///   only one end that near the axis;
+///   the linear tolerance from where it was (`<`), on less than a full turn;
+/// - for a full turn, [`RevolveError::TouchesAxis`] for a corner on the axis with
+///   no edge along it, [`RevolveError::FullTurn`] for a profile clear of the axis,
+///   and [`RevolveError::Cavity`] for one with edges on the axis that do not
+///   follow one another;
+/// - [`RevolveError::Side`] with what [`revolve_line`] refuses, and
+///   [`RevolveError::UnsupportedSide`] for a line that is neither along the axis
+///   nor square to it;
+/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for a line along
+///   the axis with only one end on it, for a corner on the axis with no edge along
+///   it, and for an edge on the axis whose ends are less than the linear tolerance
+///   apart along it (`<`);
 /// - [`RevolveError::Layered`] if the body has no IDs left;
 /// - [`RevolveError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.
@@ -161,6 +200,11 @@ pub fn revolve_solid(
     let axis = Axis::new(axis_origin, axis_direction)?;
     let normal = profile.frame().z_axis();
     let turn = Turn::new(&lines, normal, axis, check_angle(angle)?, tolerance)?;
+    let round = if turn.full {
+        Some(turn.edges_off_axis()?)
+    } else {
+        None
+    };
     let mut surfaces = Vec::with_capacity(lines.len());
     for (segment, line) in lines.iter().enumerate() {
         let swept = turn.sweep(segment, line);
@@ -168,6 +212,11 @@ pub fn revolve_solid(
         surfaces.push(swept.ok_or(RevolveError::UnsupportedSide { segment })?);
     }
     turn.check_corners(&surfaces)?;
+    let flat = |segment: usize| matches!(surfaces[segment], Swept::Flat(_));
+    let outward = |segment: usize| turn.radii[segment] < turn.radii[turn.after(segment)];
+    let hole_first: Vec<_> = (0..lines.len())
+        .map(|segment| flat(segment).then(|| outward(segment)))
+        .collect();
     let caps = turn.motion.caps(profile)?;
     let mut segments = Vec::with_capacity(lines.len());
     for (segment, (line, surface)) in lines.iter().zip(surfaces).enumerate() {
@@ -177,10 +226,18 @@ pub fn revolve_solid(
             error: error.into(),
         })?);
     }
-    let arc = |corner| turn.arc(corner);
-    let geometry = turn.motion.solid(caps, &segments, arc)?;
-    let mut built = share_still_edges(build_layered(geometry, ids)?, &segments)?;
-    if turn.motion.against_normal {
+    let mut built = if let Some(round) = round {
+        let built = build_layered(turn.stack(&round, &segments)?, ids)?;
+        finish_full_turn(built, &round, &hole_first)?
+    } else {
+        let geometry = turn
+            .motion
+            .solid(caps, &segments, |foot| turn.upright(foot))?;
+        share_still_edges(build_layered(geometry, ids)?, &segments)?
+    };
+    // Seen from the end of a part turn the rings go round the profile, and in the
+    // stack of a full turn they go round the axis, which is the other way.
+    if turn.motion.against_normal != turn.full {
         built.invert()?;
     }
     let checked = built.body().validate_geometry(tolerance);
@@ -211,9 +268,6 @@ fn check_angle(angle: f64) -> Result<ParameterRange, RevolveError> {
     let domain = ParameterRange::new(0.0, angle)?;
     if angle > TAU {
         return Err(GeometryError::ExceedsFullTurn { domain }.into());
-    }
-    if angle == TAU {
-        return Err(RevolveError::FullTurn);
     }
     Ok(domain)
 }
@@ -246,6 +300,7 @@ struct Turn {
     axis: Axis,
     /// From 0 to the angle.
     range: ParameterRange,
+    full: bool,
     /// The way the profile sets off: a unit vector square to its plane.
     forward: Vector3,
     /// How far from the axis each edge of the profile starts.
@@ -285,10 +340,11 @@ impl Turn {
 
         let radii: Vec<f64> = arms.iter().map(|arm| arm.length()).collect();
         let angle = range.end();
+        let full = angle == TAU;
         let chord = 2.0 * (angle / 2.0).sin();
         for (corner, &radius) in radii.iter().enumerate() {
             let distance = radius * chord;
-            if !tolerance.is_zero(radius) && tolerance.is_zero(distance) {
+            if !full && !tolerance.is_zero(radius) && tolerance.is_zero(distance) {
                 return Err(RevolveError::CapsTooClose { corner, distance });
             }
         }
@@ -300,6 +356,7 @@ impl Turn {
         Ok(Self {
             axis,
             range,
+            full,
             forward,
             radii,
             motion: Motion {
@@ -310,17 +367,52 @@ impl Turn {
         })
     }
 
+    /// The edge, or corner, after `segment`.
+    fn after(&self, segment: usize) -> usize {
+        (segment + 1) % self.radii.len()
+    }
+
     /// Whether each end of edge `segment` is on the axis: `<` the linear tolerance
     /// from it.
     fn ends_on_axis(&self, segment: usize) -> [bool; 2] {
-        let after = (segment + 1) % self.radii.len();
-        [segment, after].map(|corner| self.motion.tolerance.is_zero(self.radii[corner]))
+        let corners = [segment, self.after(segment)];
+        corners.map(|corner| self.motion.tolerance.is_zero(self.radii[corner]))
+    }
+
+    fn on_axis(&self, segment: usize) -> bool {
+        self.ends_on_axis(segment) == [true, true]
+    }
+
+    /// The edges that a full turn has a side for, in order from the one that
+    /// leaves the axis to the one that comes back to it: at least two, since a
+    /// straight edge does not do both.
+    fn edges_off_axis(&self) -> Result<Vec<usize>, RevolveError> {
+        let count = self.radii.len();
+        // The edges that leave the axis: from the end of one along it, or not.
+        let leaving = |along: bool| {
+            (0..count).filter(move |&segment| {
+                let before = (segment + count - 1) % count;
+                self.ends_on_axis(segment) == [true, false] && self.on_axis(before) == along
+            })
+        };
+        if let Some(corner) = leaving(false).next() {
+            return Err(RevolveError::TouchesAxis { corner });
+        }
+        let mut leaving = leaving(true);
+        let first = leaving.next().ok_or(RevolveError::FullTurn)?;
+        if let Some(segment) = leaving.next() {
+            return Err(RevolveError::Cavity { segment });
+        }
+        let round = (first..first + count).map(|segment| segment % count);
+        Ok(round
+            .take_while(|&segment| !self.on_axis(segment))
+            .collect())
     }
 
     /// What edge `segment`, which is `line`, sweeps, or `None` if that is neither
     /// a plane nor a cylinder.
     fn sweep(&self, segment: usize, line: &Line) -> Result<Option<Swept>, ConstructError> {
-        if self.ends_on_axis(segment) == [true, true] {
+        if self.on_axis(segment) {
             return Ok(Some(Swept::Nothing));
         }
         let Axis { origin, direction } = self.axis;
@@ -486,16 +578,58 @@ impl Turn {
         LayeredSurface::new(Arc::new(surface), normal.dot(out) > 0.0)
     }
 
-    /// The way of a corner of the profile round the axis, or `None` for one on it.
-    fn arc(&self, corner: Point3) -> Result<Option<SharedCurve>, GeometryError> {
-        let tolerance = self.motion.tolerance;
-        let (foot, arm) = self.axis.arm(corner);
-        if tolerance.is_zero(arm.length()) {
+    /// A full turn as a stack of rings along the axis. Each ring is the circle of
+    /// one corner. The first and the last of the edges `round` sweep the caps, and
+    /// each of the others the side of one layer, whose seam it is.
+    fn stack(
+        &self,
+        round: &[usize],
+        segments: &[Segment],
+    ) -> Result<LayeredGeometry, GeometryError> {
+        let edges: Vec<&Segment> = round.iter().map(|&segment| &segments[segment]).collect();
+        // Between edge `k` and the next.
+        let ring = |k: usize| -> Result<LayeredRing, GeometryError> {
+            let (before, after) = (edges[k], edges[k + 1]);
+            let line = &after.curves[0];
+            let corner = line.evaluate(line.domain().start())?;
+            let circle = EdgeGeometry {
+                curve: self.arc(corner)?,
+                along: after.uprights[0].clone(),
+                against: before.uprights[1].clone(),
+            };
+            Ok(LayeredRing::new(vec![corner], vec![circle]))
+        };
+        let last = edges.len() - 1;
+        let layer = |k: usize| {
+            let seam = EdgeGeometry {
+                curve: edges[k].curves[0].clone(),
+                along: edges[k].on_side[1].clone(),
+                against: edges[k].on_side[0].clone(),
+            };
+            let sides = LayeredSides::new(vec![seam], vec![edges[k].side.turned_over()]);
+            Ok((sides, ring(k)?))
+        };
+        let layers: Result<_, GeometryError> = (1..last).map(layer).collect();
+        let caps = [edges[0], edges[last]].map(|edge| edge.side.turned_over());
+        Ok(LayeredGeometry::stack(ring(0)?, layers?, caps))
+    }
+
+    /// The path of a corner of the profile, or `None` if it is on the axis.
+    fn upright(&self, corner: Point3) -> Result<Option<SharedCurve>, GeometryError> {
+        let (_, arm) = self.axis.arm(corner);
+        if self.motion.tolerance.is_zero(arm.length()) {
             return Ok(None);
         }
+        self.arc(corner).map(Some)
+    }
+
+    /// The way of a corner of the profile round the axis.
+    fn arc(&self, corner: Point3) -> Result<SharedCurve, GeometryError> {
+        let tolerance = self.motion.tolerance;
+        let (foot, arm) = self.axis.arm(corner);
         let frame = Frame::new(foot, self.axis.direction, arm, tolerance)?;
         let circle = Circle::new(frame, arm.length(), self.range, tolerance)?;
-        Ok(Some(Arc::new(circle)))
+        Ok(Arc::new(circle))
     }
 }
 

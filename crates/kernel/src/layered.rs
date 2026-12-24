@@ -32,6 +32,14 @@ impl LayeredSurface {
             same_sense,
         }
     }
+
+    /// The same surface, facing the other way.
+    pub(crate) fn turned_over(&self) -> Self {
+        Self {
+            surface: self.surface.clone(),
+            same_sense: !self.same_sense,
+        }
+    }
 }
 
 /// The points and edges of one ring.
@@ -80,7 +88,8 @@ impl LayeredSides {
 #[non_exhaustive]
 pub struct LayeredGeometry {
     start: LayeredRing,
-    /// The sides of each layer, with the ring at its end. Never empty.
+    /// The sides of each layer, with the ring at its end. A sheet has at least
+    /// one. The caps of a solid with none share the start ring.
     layers: Vec<(LayeredSides, LayeredRing)>,
     /// At the start and at the end. A sheet has none.
     caps: Option<[LayeredSurface; 2]>,
@@ -100,6 +109,19 @@ impl LayeredGeometry {
             start,
             layers: vec![(sides, end)],
             caps: Some([start_cap, end_cap]),
+        }
+    }
+
+    /// A solid of any number of layers.
+    pub(crate) fn stack(
+        start: LayeredRing,
+        layers: Vec<(LayeredSides, LayeredRing)>,
+        caps: [LayeredSurface; 2],
+    ) -> Self {
+        Self {
+            start,
+            layers,
+            caps: Some(caps),
         }
     }
 

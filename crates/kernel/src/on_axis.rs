@@ -8,8 +8,11 @@ use crate::moved_profile::Segment;
 use crate::report::{EntityRef, Entry, Kind, Report};
 use topology::StableId;
 
+const START_VERTEX: LayeredRole = LayeredRole::RingVertex { ring: 0 };
+const START_EDGE: LayeredRole = LayeredRole::RingEdge { ring: 0 };
 const END_EDGE: LayeredRole = LayeredRole::RingEdge { ring: 1 };
 const UPRIGHT: LayeredRole = LayeredRole::Upright { layer: 0 };
+const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
 
 /// Makes the caps of a stack of one layer share each edge that stays where it is,
 /// with one vertex at each of its ends. The start's edges and vertices are the
@@ -48,6 +51,48 @@ pub(crate) fn share_still_edges(
     let left = Inventory::of(&body);
     report.retain(|entity| left.contains(entity));
     Ok(LayeredBody::from_parts(body, report))
+}
+
+/// Turns a stack of rings of one circle into the solid of a full turn. Edge
+/// `round[0]` of the profile made the start cap, the last one the end cap, and
+/// each of the others a layer. The parts get the names that they have at the start
+/// of a part turn.
+///
+/// For an edge whose side is flat, `hole_first` has whether the circle it starts
+/// from is the smaller one. That side gets a loop for each of its circles, and no
+/// seam.
+pub(crate) fn finish_full_turn(
+    built: LayeredBody,
+    round: &[usize],
+    hole_first: &[Option<bool>],
+) -> Result<LayeredBody, LayeredError> {
+    let (mut body, report) = built.into_parts();
+    let mut renamed = Report::new();
+    for (entity, entry) in report.entries() {
+        let Entry::Made { role, .. } = entry else {
+            continue;
+        };
+        let (role, at) = match *role {
+            LayeredRole::StartCap => (SIDE, 0),
+            LayeredRole::EndCap => (SIDE, round.len() - 1),
+            LayeredRole::Side { layer } => (SIDE, layer + 1),
+            LayeredRole::RingEdge { ring } => (UPRIGHT, ring + 1),
+            LayeredRole::RingVertex { ring } => (START_VERTEX, ring + 1),
+            LayeredRole::Upright { layer } => (START_EDGE, layer + 1),
+        };
+        let segment = round[at];
+        if let (START_EDGE, Some(hole_first)) = (role, hole_first[segment]) {
+            let seam = body.edges().get(body.edges().handle(entity.id)?)?;
+            let mut to_hole = seam.halfedge();
+            if hole_first {
+                to_hole = body.halfedges().get(to_hole)?.twin();
+            }
+            body.kill_edge_make_hole(to_hole)?;
+            continue;
+        }
+        renamed.set(entity, made(role, segment));
+    }
+    Ok(LayeredBody::from_parts(body, renamed))
 }
 
 /// The edges that were made as `role`, each with its position in the request.

@@ -247,8 +247,9 @@ jobs:
   # workspace crate is in no group of some platform.
   #
   # macOS and Windows are not part of the gate that gpullela/dev requires: only
-  # main's ruleset requires them (gate-main). Windows runs on every PR and merge
-  # group. macOS runners are in high demand and short supply, so macOS runs only
+  # main's ruleset requires them (gate-main). Windows runs on every PR, and on
+  # every merge group whose files a PR's run has not already passed on. macOS
+  # runners are in high demand and short supply, so macOS runs only
   # for a change going into main: a PR into main, main's merge group, or a push
   # to main.
   test-macos:

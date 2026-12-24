@@ -3,8 +3,8 @@
 //! and by Pappus's theorem, and areas by an integral along the profile.
 
 use crate::extrude::{
-    arc, assert_at, assert_close, assert_volume, at, counts, edges_round, ends, get, line, middle,
-    normal_at, placed, profile,
+    arc, assert_at, assert_close, at, counts, edges_round, ends, get, line, middle, normal_at,
+    placed, profile,
 };
 use crate::extrude_holes::genus;
 use crate::revolve::{Axis, upright};
@@ -12,14 +12,14 @@ use crate::revolve_on_axis::{check_valid_with, face_named, named};
 use crate::revolve_ring::{assert_area, assert_volume_and_error, swept_area};
 use crate::round_trip::round_trip_unmeasured;
 use construct::{Profile, ProfileCurve, ProfileEdge};
-use geometry::{Circle, Curve, Cylinder, Line, Plane, Point3, RigidTransform, Vector3};
+use geometry::{Circle, Cylinder, Plane, Point3, RigidTransform, Vector3};
 use kernel::{Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::measure;
 use test_bodies::placements::Placements;
-use topology::MeasureOptions;
+use topology::{Body, Face, MeasureOptions};
 
 const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
 const SEAM: LayeredRole = LayeredRole::RingEdge { ring: 0 };
@@ -380,6 +380,20 @@ fn check_markers(axis: &Axis, built: &LayeredBody, what: &str) {
     }
 }
 
+/// The volume by the test bodies' own measure, from a point off the axis.
+/// `measure::volume` measures from a vertex. A pole can be the only one, and from a
+/// point on the axis it takes a side for linear in the angle and does not finish.
+fn assert_flux(body: &Body, exact: f64, what: &str) {
+    let from = Point3::new(0.3, 0.2, 0.7);
+    let out = |(handle, face): (_, &Face)| {
+        let sense = if face.same_sense() { 1.0 } else { -1.0 };
+        let field = |p: Point3, normal: Vector3| sense * (p - from).dot(normal);
+        measure::face_integral(body, handle, &field).unwrap()
+    };
+    let flux: f64 = body.faces().iter().map(out).sum();
+    assert_close(flux / 3.0, exact, what);
+}
+
 /// Worked by hand: a ball of radius 2 about the origin.
 #[test]
 fn a_half_circle_as_a_spline_makes_a_sphere() {
@@ -407,11 +421,13 @@ fn a_half_circle_as_a_spline_makes_a_sphere() {
         assert_eq!((end.x, end.z), (0.0, 0.0));
     }
 
-    assert_volume(&built, 32.0 * PI / 3.0, "sphere");
+    assert_flux(body, 32.0 * PI / 3.0, "sphere");
     assert_volume_and_error(body, 32.0 * PI / 3.0, "sphere");
     assert_area(body, 16.0 * PI, "sphere");
+    // A quarter of its size or more from the surface, since near it the measure would
+    // need the markers.
     let inside = |x, y, z| measure::contains(body, &Point3::new(x, y, z)).unwrap();
-    assert!(inside(0.3, 0.2, -0.4) && !inside(1.5, 1.5, 0.3) && !inside(0.1, 2.5, 0.0));
+    assert!(inside(0.3, 0.2, -0.4) && !inside(3.0, 2.5, 1.0) && !inside(0.5, 3.5, 0.4));
 }
 
 /// Worked by hand: half a ball of radius 3 on a disc.
@@ -443,7 +459,7 @@ fn every_outline_with_poles_all_the_way() {
                 let what = format!("{} {axis:?}", outline.name);
                 let built = check_poles(&axis, &profile, &what);
                 let volume = TAU * outline.moment;
-                assert_volume(&built, volume, &what);
+                assert_flux(built.body(), volume, &what);
                 assert_volume_and_error(built.body(), volume, &what);
                 assert_area(built.body(), swept_area(&profile), &what);
             }
@@ -495,7 +511,7 @@ fn bodies_with_poles_are_saved_and_loaded() {
     for outline in outlines() {
         let built = axis.solid(&profile(outline.curves), TAU);
         let loaded = round_trip_unmeasured(built.body(), Tolerance::default());
-        let markers = |body: &topology::Body| {
+        let markers = |body: &Body| {
             let marked = body.halfedges().iter();
             let marked = marked.filter_map(|(h, halfedge)| {
                 let marker = halfedge.collapsed_side()?;

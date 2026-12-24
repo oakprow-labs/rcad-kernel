@@ -188,6 +188,29 @@ fn a_side_that_ends_along_the_axis() {
     assert_eq!(refused(&tip(-limit()), TAU), crosses);
 }
 
+/// A quadratic whose last three control points are `<` the linear tolerance from the
+/// axis is on it for all of its last piece. That is not a pole, and is refused.
+#[test]
+fn a_side_that_runs_along_the_axis_before_its_end() {
+    let side = |near: f64| {
+        let points = [[3.0, 0.0], [near, 1.0], [0.0, 2.0], [0.0, 3.0]];
+        let points = points.map(|[x, y]| at(x, y)).to_vec();
+        let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0]).unwrap();
+        let curve = NurbsCurve::new(knots, points, vec![1.0; 4]).unwrap();
+        let mut curves = spire().curves;
+        curves[1] = ProfileCurve::Spline(curve);
+        profile(curves)
+    };
+    for near in near_the_axis() {
+        assert_short(&refused(&side(near), TAU), 1, near.abs());
+    }
+    for near in [limit(), limit().next_up()] {
+        let tip = built(&side(near));
+        assert_eq!(counts(tip.body()), [2, 2, 2, 2, 1]);
+        assert_swept(&tip, &side(near), "tip");
+    }
+}
+
 /// The control points are what is measured, so one near the axis that is not next to
 /// the pole is refused, though the curve does not reach it.
 #[test]

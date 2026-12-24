@@ -12,7 +12,7 @@
 //! sides that cancel or add as the loop says.
 
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
-use geometry::{Curve2, GeometryError, Surface};
+use geometry::{Curve2, GeometryError, Point2, Side, Surface};
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -384,19 +384,19 @@ impl Body {
         let LoopBoundary::HalfEdges(first) = self.loops.get(bound)?.boundary else {
             return Ok(LoopPlan::default());
         };
-        let v_breaks = surface.v_breaks();
+        let (u_breaks, v_breaks) = (surface.u_breaks(), surface.v_breaks());
         let mut plan = LoopPlan::default();
         let mut at = first;
         loop {
             let halfedge = self.halfedges.get(at)?;
             if let Some(marker) = halfedge.collapsed_side() {
                 let forward = !marker.is_reversed();
-                let path = Piece::new(marker.pcurve(), forward, &v_breaks)?;
+                let path = Piece::new(marker.pcurve(), forward, &u_breaks, &v_breaks)?;
                 plan.pieces.push(path);
             }
             let pcurve = halfedge.pcurve().ok_or(TopologyError::FreeHalfEdge)?;
             let forward = self.edges.get(halfedge.edge)?.halfedge == at;
-            let side = Piece::new(pcurve, forward, &v_breaks)?;
+            let side = Piece::new(pcurve, forward, &u_breaks, &v_breaks)?;
             if at == first {
                 plan.origin = side.start()?.u;
             }
@@ -500,8 +500,11 @@ impl LoopPlan<'_> {
         for piece in &self.pieces {
             for &(from, to) in &piece.ranges {
                 let part = rule.integrate(from, to, |t| {
-                    let at = piece.pcurve.evaluate(t)?;
                     let dv = piece.pcurve.derivatives(t, 1)?.get(1).map_or(0.0, |d| d.v);
+                    if dv == 0.0 {
+                        return Ok(Sum::default());
+                    }
+                    let at = piece.pcurve.evaluate(t)?;
                     let (u, v) = clamp(surface, at.u, at.v);
                     let inner = self.inner(surface, &u_breaks, rule, integrand, (u, v))?;
                     Ok(Sum {
@@ -548,8 +551,8 @@ impl LoopPlan<'_> {
     }
 }
 
-/// One side of a loop: a p-curve or a marker's path, split where it or the
-/// surface breaks.
+/// One side of a loop: a p-curve or a marker's path, split where it breaks and
+/// where it crosses a `u` or a `v` break of the surface. `F` bends at both.
 struct Piece<'a> {
     pcurve: &'a (dyn Curve2 + Send + Sync),
     /// `-1` for a halfedge running against the p-curve's parameter.
@@ -561,6 +564,7 @@ impl<'a> Piece<'a> {
     fn new(
         pcurve: &'a (dyn Curve2 + Send + Sync),
         forward: bool,
+        u_breaks: &[f64],
         v_breaks: &[f64],
     ) -> Result<Self> {
         let domain = pcurve.domain();
@@ -575,9 +579,8 @@ impl<'a> Piece<'a> {
         let mut ranges = Vec::new();
         for pair in cuts.windows(2) {
             let mut at = vec![pair[0]];
-            for &level in v_breaks {
-                at.extend(crossings(pcurve, pair[0], pair[1], level)?);
-            }
+            at.extend(crossings(pcurve, pair[0], pair[1], u_breaks, |u, _| u)?);
+            at.extend(crossings(pcurve, pair[0], pair[1], v_breaks, |_, v| v)?);
             at.push(pair[1]);
             at.sort_by(f64::total_cmp);
             ranges.extend(at.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[0], w[1])));
@@ -590,7 +593,7 @@ impl<'a> Piece<'a> {
     }
 
     /// Where a halfedge on this piece starts in (u, v).
-    fn start(&self) -> Result<geometry::Point2> {
+    fn start(&self) -> Result<Point2> {
         let domain = self.pcurve.domain();
         let at = if self.sign > 0.0 {
             domain.start()
@@ -601,34 +604,106 @@ impl<'a> Piece<'a> {
     }
 }
 
-/// The parameters in `[from, to]` where the p-curve's `v` crosses `level`,
-/// found by bisection in each of 16 equal steps whose ends are on opposite
-/// sides. A crossing pair inside one step, or a touch, is not found.
-fn crossings(pcurve: &dyn Curve2, from: f64, to: f64, level: f64) -> Result<Vec<f64>> {
+/// The parameters in `[from, to]` where a coordinate of the p-curve, taken by
+/// `pick` from `u` and `v`, crosses one of the `breaks` or is on it. They are
+/// looked for in 16 equal steps: by bisection in each whose ends are on
+/// opposite sides, at each end that is exactly on the break, and on both sides
+/// of a turn that is past the break. A turn on the break is not a crossing.
+/// Of two turns inside one step at most one is found, so crossings beside them
+/// can be missed. A p-curve on the break at every end is taken to lie along it,
+/// and is not cut. `[from, to]` has no break of the p-curve inside it.
+fn crossings(
+    pcurve: &dyn Curve2,
+    from: f64,
+    to: f64,
+    breaks: &[f64],
+    pick: impl Fn(f64, f64) -> f64,
+) -> Result<Vec<f64>> {
     const STEPS: usize = 16;
-    let side = |t: f64| -> Result<f64> { Ok(pcurve.evaluate(t)?.v - level) };
     let mut found = Vec::new();
-    let mut a = from;
-    let mut fa = side(a)?;
-    for step in 1..=STEPS {
-        let b = from + (to - from) * step as f64 / STEPS as f64;
-        let fb = side(b)?;
-        if fa * fb < 0.0 {
-            let (mut lo, mut hi) = (a, b);
-            for _ in 0..60 {
-                let mid = 0.5 * (lo + hi);
-                if side(mid)? * fa > 0.0 {
-                    lo = mid;
-                } else {
-                    hi = mid;
+    if breaks.is_empty() {
+        return Ok(found);
+    }
+    let along = |t: f64| -> Result<f64> {
+        let at = pcurve.evaluate(t)?;
+        Ok(pick(at.u, at.v))
+    };
+    let slope = |t: f64| -> Result<f64> {
+        let side = if t < to { Side::After } else { Side::Before };
+        let derivatives = pcurve.derivatives_from(t, 1, side)?;
+        Ok(derivatives.get(1).map_or(0.0, |d| pick(d.u, d.v)))
+    };
+    let mut ends = Vec::with_capacity(STEPS + 1);
+    for step in 0..STEPS {
+        let t = from + (to - from) * step as f64 / STEPS as f64;
+        ends.push((t, along(t)?, slope(t)?));
+    }
+    // Not by the formula, which rounding can take past the domain.
+    ends.push((to, along(to)?, slope(to)?));
+    let mut turns = Vec::with_capacity(STEPS);
+    for pair in ends.windows(2) {
+        let [(a, _, before), (b, _, after)] = [pair[0], pair[1]];
+        turns.push(turn([a, b], [before, after], slope)?);
+    }
+    for &level in breaks {
+        if ends.iter().all(|&(_, at, _)| at - level == 0.0) {
+            continue;
+        }
+        let crossing = |a: f64, b: f64, fa: f64| -> Result<f64> {
+            let (lo, hi) = bisect(a, b, |t| Ok((along(t)? - level) * fa > 0.0))?;
+            Ok(0.5 * (lo + hi))
+        };
+        for (pair, turn) in ends.windows(2).zip(&turns) {
+            let [(a, fa), (b, fb)] = [pair[0], pair[1]].map(|(t, at, _)| (t, at - level));
+            if fa * fb < 0.0 {
+                found.push(crossing(a, b, fa)?);
+            } else if let Some(m) = *turn {
+                let fm = along(m)? - level;
+                if fa * fm < 0.0 {
+                    found.push(crossing(a, m, fa)?);
+                }
+                if fm * fb < 0.0 {
+                    found.push(crossing(m, b, fm)?);
                 }
             }
-            found.push(0.5 * (lo + hi));
+            if fb == 0.0 {
+                found.push(b);
+            }
         }
-        a = b;
-        fa = fb;
     }
     Ok(found)
+}
+
+/// Where in `[a, b]` a slope changes sign, which is `before` at `a` and `after`
+/// at `b`. A step that is level at one end can still have a turn inside it, and
+/// if it has none the turn is that end. One level at both is taken to have none.
+fn turn(
+    [a, b]: [f64; 2],
+    [before, after]: [f64; 2],
+    slope: impl Fn(f64) -> Result<f64>,
+) -> Result<Option<f64>> {
+    let first = if after == 0.0 { before } else { -after };
+    if first == 0.0 || before * after > 0.0 {
+        return Ok(None);
+    }
+    let (_, at) = bisect(a, b, |t| Ok(slope(t)? * first > 0.0))?;
+    Ok(Some(at))
+}
+
+/// The ends of an interval in `[a, b]` as short as rounding allows, with
+/// `is_first` true at the one and false at the other, if it is so at `a` and
+/// at `b`.
+fn bisect(a: f64, b: f64, is_first: impl Fn(f64) -> Result<bool>) -> Result<(f64, f64)> {
+    let (mut lo, mut hi) = (a, b);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if is_first(mid)? {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Ok((lo, hi))
 }
 
 /// The point clamped into the surface's domain: rounding can put the end of a

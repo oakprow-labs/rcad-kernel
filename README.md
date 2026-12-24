@@ -9,7 +9,7 @@
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
-[Usage guide](docs/usage.md) · [Status](docs/STATUS.md) · [Progress](docs/PROGRESS.md) · [Live progress](https://github.com/oakprow-labs/rcad-kernel/blob/gpullela/dev/docs/STATUS.md#progress) · [Plan](docs/plan.md) · [Design](docs/design.md) · [Decisions](docs/decisions/)
+[Usage guide](docs/usage.md) · [Status](docs/STATUS.md) · [Progress](docs/PROGRESS.md) · [Live progress](https://github.com/oakprow-labs/rcad-kernel/blob/gpullela/dev/docs/STATUS.md#progress) · [Plan](docs/plan.md) · [Design](docs/design.md) · [Decisions](docs/adr/)
 
 </div>
 
@@ -213,7 +213,7 @@ flowchart LR
     geometry --> nurbs --> fit
     nurbs --> records
     geometry --> fit
-    geometry --> intersect
+    nurbs --> intersect
     nurbs --> construct
     topology --> kernel
     geometry --> checks
@@ -298,6 +298,10 @@ its crates' tests. The macOS jobs run only for changes going into `main`. A
 change that only touches prose docs skips the test and build jobs. CI also
 builds for `wasm32-unknown-unknown`, `aarch64-unknown-linux-gnu` and
 `aarch64-apple-ios`, and runs `cargo deny` on licences, bans and sources.
+
+Once a week, [OpenSSF Scorecard](https://github.com/ossf/scorecard) checks how
+the repository on `main` is run: pinned actions, token permissions, branch
+rules and the like. Its results stay on GitHub, with the run.
 
 ## Contributing and licence
 

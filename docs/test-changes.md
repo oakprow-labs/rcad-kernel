@@ -858,6 +858,10 @@ The ratios here are what trials gave, not bounds. In these trials single rounds 
 
 CI's main test jobs build at opt-level 1 with debug assertions. With those settings 0 of 70 runs failed, and with the cubic check 5 of 5 failed.
 
+## A turn inside a step when p-curves are split at surface breaks — 2026-12-23
+
+The new `crates/topology/tests/area_break_turns.rs` and `area_break_turns_exact.rs` use helpers of `area_u_breaks.rs` and `area_u_breaks_exact.rs`, so those are now `pub`. The test surface `Probe` in `area_u_breaks.rs`, when told to hide its breaks, hides the `v` breaks as well as the `u` breaks, since the new tests measure with the break in either. The surfaces on which the older tests hide breaks have no `v` break, so those tests measure what they did before. `Fraction` in `area_u_breaks_exact.rs` now adds over a common denominator, so that the new exact areas do not overflow; its values are the same. No `#[test]` function changed, and no assertion or expected value.
+
 ## Placeholder tests for splines with a plane now expect the answers (P5-17, part 2) — 2026-12-23
 
 Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of the other cases, in `crates/intersect/tests/curve_spline_plane.rs`, held their place by expecting `UnsupportedCurve`. Part 2 solves these cases, so seven of the tests now expect the answer. The curves and the names of the tests are the same.

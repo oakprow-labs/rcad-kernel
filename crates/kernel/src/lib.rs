@@ -136,6 +136,7 @@ mod layered;
 mod locate;
 mod locate_spline;
 mod moved_profile;
+mod on_axis;
 mod operands;
 mod report;
 mod revolve;

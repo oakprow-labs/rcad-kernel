@@ -121,9 +121,8 @@ pub fn extrude_solid(
 ) -> Result<LayeredBody, ExtrudeError> {
     let push = Push::new(profile, vector, tolerance)?;
     let segments = push.segments(profile)?;
-    let geometry = push
-        .motion
-        .solid(profile, &segments, |foot| push.up(foot))?;
+    let caps = push.motion.caps(profile)?;
+    let geometry = push.motion.solid(caps, &segments, |foot| push.up(foot))?;
     push.finish(geometry, ids)
 }
 
@@ -239,13 +238,14 @@ impl Push {
             // unless its `v` runs against the push, as on a cylinder pushed
             // against its axis.
             side: LayeredSurface::new(shared(surface), scale > 0.0),
+            still: false,
         })
     }
 
     /// The upright from a corner of the profile.
-    fn up(&self, foot: Point3) -> Result<SharedCurve, GeometryError> {
+    fn up(&self, foot: Point3) -> Result<Option<SharedCurve>, GeometryError> {
         let line = Line::new(foot, self.direction, self.rise, self.motion.tolerance)?;
-        Ok(Arc::new(line))
+        Ok(Some(Arc::new(line)))
     }
 
     fn finish(

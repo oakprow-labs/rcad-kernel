@@ -253,6 +253,10 @@ pub struct LayeredBody {
 }
 
 impl LayeredBody {
+    pub(crate) fn from_parts(body: Body, report: Report<LayeredRole>) -> Self {
+        Self { body, report }
+    }
+
     pub fn body(&self) -> &Body {
         &self.body
     }

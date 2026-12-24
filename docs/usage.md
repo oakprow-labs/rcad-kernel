@@ -4026,7 +4026,10 @@ A `RevolveError` is one of:
   that is supported;
 - `Side`: the surface of one side was refused, with the position of its edge. An
   edge less than the linear tolerance from the axis gives `ProfileOnAxis` here, and
-  one with only one end that near gives `Geometry(ExtentBelowTolerance)`;
+  one with only one end that near gives `Geometry(ExtentBelowTolerance)` with the
+  distance of that end. An edge along the axis that is itself shorter than the
+  tolerance gives that error with its own length. Only a line made with a finer
+  tolerance is that short;
 - `Layered` and `Invalid`, as for an extrusion.
 
 A profile that crosses itself is not found.

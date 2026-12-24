@@ -860,6 +860,30 @@ refused.
 
 **Source.** PR #PRNUM, task P4-24 part 1. The rule is P4-8's (PR #185).
 
+### Revolutions: a very short edge square to the axis is built
+
+**Limit.** `revolve_solid` refuses an edge along the axis that is shorter than the
+linear tolerance, because `Cylinder::new` does. One square to the axis is built,
+because `revolve_line` widens its `Plane` by the tolerance on each side, so
+`Plane::new` never sees how short it is. The body then has corners closer together
+than the tolerance, and `validate_geometry` accepts it: a step of 1e-8 mm was
+built at the default tolerance of 1e-5 mm.
+
+**When it matters.** Only for lines made with a finer tolerance than the
+revolution's, and then for later steps that take such corners for one point.
+
+**Options**
+
+1. **Refuse it as a wall is,** with `RevolveError::Side` and
+   `Geometry(ExtentBelowTolerance)`. Recommended, and before a release carries
+   `revolve_solid`: refusing more later breaks callers.
+2. **Leave it,** and make lines with the tolerance that they are used with.
+
+**Cost.** Option 1 is a check of each line's length in
+`crates/kernel/src/revolve.rs`, with its boundary tests.
+
+**Source.** PR #PRNUM, task P4-24 part 1.
+
 ### No revolved sheet
 
 **Limit.** `revolve_solid` has no counterpart of `extrude_sheet`: the sides of a

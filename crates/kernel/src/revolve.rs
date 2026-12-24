@@ -41,7 +41,7 @@ pub enum RevolveError {
     #[non_exhaustive]
     CapsTooClose { corner: usize, distance: f64 },
     /// The side that edge `segment` of the profile's outer loop sweeps could not
-    /// be made, such as for an edge on the axis or with one end on it.
+    /// be made, such as for an edge on the axis, with one end on it, or too short.
     #[non_exhaustive]
     Side {
         segment: usize,
@@ -136,18 +136,20 @@ impl From<LayeredError> for RevolveError {
 /// - [`RevolveError::FullTurn`];
 /// - [`RevolveError::Construct`] with [`ConstructError::ProfileOnAxis`] if every
 ///   corner is less than the linear tolerance from the axis, with
-///   [`ConstructError::ProfileNotInAxisPlane`] if a corner is the linear tolerance or more from the plane through the axis
-///   and the corner farthest from it, and with
-///   [`ConstructError::ProfileCrossesAxis`] if one is that far or more past the
-///   axis;
+///   [`ConstructError::ProfileNotInAxisPlane`] if a corner is the linear
+///   tolerance or more from the plane through the axis and the corner farthest
+///   from it, and with [`ConstructError::ProfileCrossesAxis`] if one is that far
+///   or more past the axis;
 /// - [`RevolveError::CapsTooClose`] if a corner off the axis ends up less than
 ///   the linear tolerance from where it was (`<`);
 /// - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
 ///   [`ConstructError::ProfileOnAxis`] for an edge less than the linear tolerance
-///   from the axis (`<`), and [`RevolveError::UnsupportedSide`] for a line that
-///   is neither along the axis nor square to it;
-/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge with
-///   only one end that near the axis;
+///   from the axis (`<`), and `Geometry(ExtentBelowTolerance)` with its length
+///   for one along the axis that is itself shorter than that (`<`); and
+///   [`RevolveError::UnsupportedSide`] for a line that is neither along the axis
+///   nor square to it;
+/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the
+///   distance of that end, for an edge with only one end that near the axis;
 /// - [`RevolveError::Layered`] if the body has no IDs left;
 /// - [`RevolveError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.

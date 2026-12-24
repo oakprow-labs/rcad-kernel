@@ -315,10 +315,10 @@ impl fmt::Debug for LayeredBody {
 /// It guarantees the structure and not the geometry, as the operators do. That
 /// the curves, p-curves and surfaces meet, and that the rings agree with the
 /// face senses, is for the caller to check with [`Body::validate_geometry`].
-/// Neither it nor [`Body::validate`] finds a solid that is inside out as a
-/// whole, with rings and senses both turned: check that [`Body::volume`] is
-/// positive. Nor do they find a stack that folds back through itself, whose
-/// volume can be positive too: give the rings in their order along the stack.
+/// It also finds a solid that is inside out as a whole, with rings and senses
+/// both turned, which [`Body::validate`] does not. Neither finds a stack that
+/// folds back through itself, whose volume can still be positive: give the rings
+/// in their order along the stack.
 /// The rings of a sheet may go either way round: that says which side is its
 /// front, and [`Body::invert`] turns it over.
 ///

@@ -935,7 +935,7 @@ bottle.
 **Cost.** Option 2 is a second entry point to `build_layered`
 (`crates/kernel/src/layered.rs`), and a check that the shells do not meet.
 
-**Source.** PR #PRNUM, task P4-24 part 2.
+**Source.** PR #386, task P4-24 part 2.
 
 ### A line along the axis with one end on it
 
@@ -967,7 +967,7 @@ more often than a shape.
 **Cost.** Option 2 is a second limit in `Turn::ends_on_axis`
 (`crates/kernel/src/revolve.rs`), and a stored tolerance on the vertices moved.
 
-**Source.** PR #PRNUM, task P4-24 part 2.
+**Source.** PR #386, task P4-24 part 2.
 
 ### A closed path's frames do not close
 

@@ -447,6 +447,20 @@ class Nightly(unittest.TestCase):
         self.assertEqual(set(self.JOBS["tag"]["needs"]), self.TESTS | {"prepare"})
         self.assertEqual(set(self.JOBS["report"]["needs"]), set(self.JOBS) - {"report"})
 
+    def test_no_job_that_tests_can_pass_without_its_tests(self):
+        new_commit = "needs.prepare.outputs.skip != 'true'"
+        for name in self.TESTS:
+            job = self.JOBS[name]
+            with self.subTest(name):
+                self.assertEqual(job["if"], new_commit)
+                for part in (job, *job["steps"]):
+                    self.assertNotIn("continue-on-error", part)
+                self.assertEqual(
+                    [step["if"] for step in job["steps"] if "if" in step],
+                    ["steps.diff.outputs.run == 'true'"] if name == "mutants" else [],
+                )
+        self.assertEqual(self.JOBS["report"]["if"], f"${{{{ !cancelled() && {new_commit} }}}}")
+
     def tagged(self, **changes):
         values = {
             "needs.prepare.outputs.skip": "false",
@@ -480,7 +494,8 @@ class Nightly(unittest.TestCase):
         [checkout] = [s for s in job["steps"] if "actions/checkout" in s.get("uses", "")]
         self.assertEqual(checkout["with"]["ref"], "${{ needs.prepare.outputs.sha }}")
         [suite] = [s["run"] for s in JOBS["test"]["steps"] if s.get("name") == "Test"]
-        self.assertIn(f"{suite} --retries 0 --stress-count 10 ", job["steps"][-1]["run"])
+        self.assertIn(f"{suite} --retries 0 --stress-count 10 --status-level fail 2>&1",
+                      job["steps"][-1]["run"].replace("\\\n  ", ""))
         self.assertEqual(
             job["env"], {k: v for k, v in CI["env"].items() if k.startswith("CARGO_PROFILE_")}
         )

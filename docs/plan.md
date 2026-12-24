@@ -1458,7 +1458,7 @@ holds.
   (invert a body), S2 (test builders), S3 (geometric validity check), P6-1 (the change
   report)._
 
-- [ ] **P4-22. Extruded bodies.**
+- [x] **P4-22. Extruded bodies.**
   - A profile without holes and a vector, as a solid or a sheet. Direction may
     be at an angle to the plane. `same_sense` is set so that normals point out.
   - **Oracles:** a rectangle gives six `Plane` faces and the box of task 12; a
@@ -1477,7 +1477,7 @@ holds.
   - **Boundaries:** one and two holes.
   _Depends on: P4-20, P4-22._
 
-- [ ] **P4-24. Revolved bodies: part turns, and solids on the axis.**
+- [x] **P4-24. Revolved bodies: part turns, and solids on the axis.**
   - Profiles whose plane holds the axis, and whose sides come out as `Plane` and
     `Cylinder`. Other sides are a named error until P4-26 and 27. A part turn
     has two planar caps. On a full turn, an edge along the axis disappears; on a
@@ -1791,7 +1791,7 @@ holds.
   tolerance.
   _Depends on: P5-4, P5-11._
 
-- [ ] **P5-17. Fitted edge curve with a plane or cylinder.** A result of one
+- [x] **P5-17. Fitted edge curve with a plane or cylinder.** A result of one
   boolean has spline edges, so a second one needs this. Isolate roots with the
   convex hull of each Bézier piece, then refine. A step budget gives
   `BudgetExceeded`.

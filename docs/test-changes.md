@@ -861,3 +861,57 @@ CI's main test jobs build at opt-level 1 with debug assertions. With those setti
 ## A turn inside a step when p-curves are split at surface breaks — 2026-12-23
 
 The new `crates/topology/tests/area_break_turns.rs` and `area_break_turns_exact.rs` use helpers of `area_u_breaks.rs` and `area_u_breaks_exact.rs`, so those are now `pub`. The test surface `Probe` in `area_u_breaks.rs`, when told to hide its breaks, hides the `v` breaks as well as the `u` breaks, since the new tests measure with the break in either. The surfaces on which the older tests hide breaks have no `v` break, so those tests measure what they did before. `Fraction` in `area_u_breaks_exact.rs` now adds over a common denominator, so that the new exact areas do not overflow; its values are the same. No `#[test]` function changed, and no assertion or expected value.
+
+## Placeholder tests for splines with a plane now expect the answers (P5-17, part 2) — 2026-12-23
+
+Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of the other cases, in `crates/intersect/tests/curve_spline_plane.rs`, held their place by expecting `UnsupportedCurve`. Part 2 solves these cases, so seven of the tests now expect the answer. The curves and the names of the tests are the same.
+
+| Test | Expected now | Why |
+|---|---|---|
+| `a_rational_dip_with_its_lowest_point_inside_the_band` | One `Tangent` point at the lowest point | The curve comes within the tolerance and goes back to the side it came from |
+| `a_dip_to_just_inside_the_near_side_of_the_band` | One `Tangent` point at 0.5 | The same, with the lowest point just under the tolerance before the plane |
+| `a_dip_to_exactly_the_plane` | One `Tangent` point at 0.5 | The same, with the lowest point on the plane |
+| `a_dip_to_just_inside_the_far_side_of_the_band` | One `Tangent` point at 0.5 | The same, with the lowest point just under the tolerance past the plane |
+| `a_spline_that_starts_just_inside_the_band` | One `Tangent` point at 0, the start | The start is less than the tolerance from the plane, but the curve moves away without reaching it |
+| `a_spline_that_ends_exactly_on_the_plane` | One `Transversal` point at 1, the end | The end is on the plane, and the curve is still heading through it there |
+| `a_spline_that_stays_just_inside_the_band` | `LiesIn`, with a deviation of the height itself | Every point is less than the tolerance from the plane |
+
+`a_spline_through_the_side_of_a_cylinder` still expects `UnsupportedCurve`, until part 3. No other expected value changed.
+
+## The placeholder test for a spline with a cylinder now expects the crossing (P5-17, part 3) — 2026-12-23
+
+`a_spline_through_the_side_of_a_cylinder` in `crates/intersect/tests/curve_spline_plane.rs` held the place of splines with a cylinder by expecting `UnsupportedCurve`. Part 3 solves them, so it now expects one `Transversal` point at 0.5, where the curve goes through the wall. The curve, the cylinder and the name of the test are the same.
+
+`judged` and `samples` in `curve_spline_oracle.rs` are now shared with the tests for cylinders. `samples` takes the function that measures a height, and `judged` the rounding of the heights, which is larger for a distance from an axis. For a plane both are what they were. Some helpers in `curve_conic_cylinder.rs` and `curve_conic_cylinder_flat.rs` become `pub` for the same reason. No other integration test changed, and no other expected value there.
+
+## How far a piece has to move to say where a spline heads at its end (P5-17, part 3) — 2026-12-24
+
+Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2, check the rounding at which a Bezier piece no longer says on which side the curve leaves its end. Part 2 asked for a largest move of `2^degree` times the rounding. That gave a straight line written at a high degree a `Tangent` where it goes through the surface, so now a first control point that moves by more than the rounding is enough. The pieces, the answers on either side and the names of the tests are the same. The rounding at which the answer changes is not:
+
+| Test | It was | It is | Why |
+|---|---|---|---|
+| `a_piece_flat_to_rounding_does_not_say_where_it_heads` | 0.125 | 0.25 | The first control point moves by 0.25 |
+| `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
+| `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
+
+## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
+
+In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
+
+## The extrusion tests' checks take any move of the profile (P4-24) — 2026-12-23
+
+In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrusion. It now takes a `Move`, which says where a point and a direction of the profile end up and which way it sets off, so that the tests of revolved solids can use the same checks. The part of `check_solid` that looks at the caps is now `check_capped`, for the same reason, and some helpers are `pub`. For an extrusion the move adds the vector to a point and leaves a direction alone, so every extrusion test asserts what it did before, with the same expected values and limits.
+
+In `crates/kernel/tests/usage.rs`, `the_guides_revolution_example_is_the_crates_doctest` is new and the others are unchanged.
+
+## Revolved profiles with an edge on the axis are built now (P4-24, part 2) — 2026-12-23
+
+Part 1 refused an edge less than the linear tolerance from the axis, and every full turn. A profile with an edge that near is built now, on a part turn and on a full one, so the first three of these tests in `crates/kernel/tests/revolve_boundaries.rs` expect a body where they expected an error, and the last two expect another error or message:
+
+- `an_edge_as_far_from_the_axis_as_the_linear_tolerance`: just under the tolerance, and closer, the caps share the edge, with 6 vertices, 9 edges and 5 faces. At the tolerance and just over it, nothing changed.
+- `an_edge_with_one_end_as_far_from_the_axis_as_the_linear_tolerance`: its last case, with both ends under the tolerance, is that body too. The cases with one end under it are refused as before.
+- `a_profile_across_the_axis_is_refused`: an edge past the axis by a little less than the tolerance is on it, so the body is built. At the tolerance and beyond, it is refused as before.
+- `a_full_turn_and_one_ulp_either_side`: the error is `RevolveError::ClearOfAxis`, which replaces `FullTurn`, since full turns with an edge on the axis are built now.
+- `errors_say_what_is_wrong`: the message for that error says that it is about a profile clear of the axis. The example of a `Side` error is an edge with one end on the axis, since one with both ends there is no longer an error.
+
+`an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.

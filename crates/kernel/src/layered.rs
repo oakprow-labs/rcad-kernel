@@ -32,6 +32,14 @@ impl LayeredSurface {
             same_sense,
         }
     }
+
+    /// The same surface, facing the other way.
+    pub(crate) fn turned_over(&self) -> Self {
+        Self {
+            surface: self.surface.clone(),
+            same_sense: !self.same_sense,
+        }
+    }
 }
 
 /// The points and edges of one ring.
@@ -80,7 +88,8 @@ impl LayeredSides {
 #[non_exhaustive]
 pub struct LayeredGeometry {
     start: LayeredRing,
-    /// The sides of each layer, with the ring at its end. Never empty.
+    /// The sides of each layer, with the ring at its end. A sheet has at least
+    /// one. The caps of a solid with none share the start ring.
     layers: Vec<(LayeredSides, LayeredRing)>,
     /// At the start and at the end. A sheet has none.
     caps: Option<[LayeredSurface; 2]>,
@@ -100,6 +109,19 @@ impl LayeredGeometry {
             start,
             layers: vec![(sides, end)],
             caps: Some([start_cap, end_cap]),
+        }
+    }
+
+    /// A solid of any number of layers.
+    pub(crate) fn stack(
+        start: LayeredRing,
+        layers: Vec<(LayeredSides, LayeredRing)>,
+        caps: [LayeredSurface; 2],
+    ) -> Self {
+        Self {
+            start,
+            layers,
+            caps: Some(caps),
         }
     }
 
@@ -173,10 +195,12 @@ pub enum LayeredRole {
     EndCap,
     /// A side face.
     Side { layer: usize },
-    /// An edge of a ring.
+    /// An edge of a ring. After a full turn, which has ring 0 only, the seam of a
+    /// side.
     RingEdge { ring: usize },
-    /// An edge from one ring to the next. With one segment, the seam of the
-    /// layer's side.
+    /// An edge from one ring to the next, along the path of its point. With one
+    /// segment, the seam of the layer's side. After a full turn, the closed circle
+    /// of its point.
     Upright { layer: usize },
     /// A vertex of a ring.
     RingVertex { ring: usize },
@@ -253,6 +277,10 @@ pub struct LayeredBody {
 }
 
 impl LayeredBody {
+    pub(crate) fn from_parts(body: Body, report: Report<LayeredRole>) -> Self {
+        Self { body, report }
+    }
+
     pub fn body(&self) -> &Body {
         &self.body
     }
@@ -266,6 +294,12 @@ impl LayeredBody {
     /// The body and its report, by value.
     pub fn into_parts(self) -> (Body, Report<LayeredRole>) {
         (self.body, self.report)
+    }
+
+    /// Turns the body inside out. Every entity keeps its ID, so the report
+    /// stays true.
+    pub(crate) fn invert(&mut self) -> Result<(), LayeredError> {
+        Ok(self.body.invert()?)
     }
 }
 

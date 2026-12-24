@@ -23,6 +23,41 @@ pub(super) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (first, second)
 }
 
+/// The coefficients on the interval that starts earlier, by the share `by` of
+/// its length, and ends where it did.
+pub(super) fn extend(coefficients: &[f64], by: f64) -> Vec<f64> {
+    let mut row = coefficients.to_vec();
+    let mut extended = Vec::with_capacity(row.len());
+    while let Some(&end) = row.last() {
+        extended.push(end);
+        row = row.windows(2).map(|p| p[0] + by * (p[0] - p[1])).collect();
+    }
+    extended.reverse();
+    extended
+}
+
+/// The coefficients of the product of two polynomials.
+pub(super) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let (m, n) = (a.len() - 1, b.len() - 1);
+    let (of_a, of_b, of_both) = (binomials(m), binomials(n), binomials(m + n));
+    let coefficient = |k: usize| {
+        let pairs = (k.saturating_sub(n)..=k.min(m)).map(|i| (i, k - i));
+        let terms = pairs.map(|(i, j)| of_a[i] * of_b[j] / of_both[k] * a[i] * b[j]);
+        terms.sum()
+    };
+    (0..=m + n).map(coefficient).collect()
+}
+
+/// `n` choose `k` for each `k` from 0 to `n`. They are exact, and so is the
+/// product of two of them in `product`, for polynomials up to degree 25.
+pub(super) fn binomials(n: usize) -> Vec<f64> {
+    let mut all = vec![1.0];
+    for k in 0..n {
+        all.push(all[k] * (n - k) as f64 / (k + 1) as f64);
+    }
+    all
+}
+
 /// How often the sign changes along `ends[0]`, `inner` and `ends[1]`. An
 /// exact zero has no sign and is passed over.
 pub(super) fn sign_changes(ends: [f64; 2], inner: &[f64]) -> usize {
@@ -37,7 +72,7 @@ pub(super) fn sign_changes(ends: [f64; 2], inner: &[f64]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{halve, sign_changes};
+    use super::{extend, halve, product, sign_changes};
 
     #[test]
     fn halving_gives_the_exact_coefficients_of_each_half() {
@@ -52,6 +87,52 @@ mod tests {
     fn halving_the_largest_numbers_does_not_overflow() {
         let (first, second) = halve(&[f64::MAX, f64::MAX]);
         assert_eq!((first, second), (vec![f64::MAX; 2], vec![f64::MAX; 2]));
+    }
+
+    #[test]
+    fn extending_undoes_a_halving() {
+        let whole = [8.0, 0.0, -8.0, 16.0];
+        let (_, second) = halve(&whole);
+        assert_eq!(extend(&second, 1.0), whole);
+        assert_eq!(extend(&whole, 0.0), whole);
+        assert_eq!(extend(&[3.0], 5.0), [3.0]);
+    }
+
+    #[test]
+    fn a_product_of_powers_is_a_power() {
+        // The coefficients of `t^k` at degree `n`, in integers.
+        let choose = |n: u128, k: u128| (0..k).fold(1, |all, j| all * (n - j) / (j + 1));
+        let power = |k: u128, n: u128| -> Vec<f64> {
+            let of = |i| {
+                if i < k {
+                    0.0
+                } else {
+                    choose(i, k) as f64 / choose(n, k) as f64
+                }
+            };
+            (0..=n).map(of).collect()
+        };
+        for (m, n) in [(1, 1), (1, 2), (3, 2), (7, 7), (25, 1), (25, 25)] {
+            for (j, k) in [(0, 0), (0, 1), (1, 1), (m, 0), (m, n)] {
+                let found = product(&power(j, m), &power(k, n));
+                let exact = power(j + k, m + n);
+                assert_eq!(found.len(), exact.len());
+                for (a, b) in found.iter().zip(&exact) {
+                    let rounding = (m.min(n) + 4) as f64 * 0.5 * f64::EPSILON;
+                    assert!((a - b).abs() <= rounding * b, "{a} for {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_product_has_the_exact_coefficients() {
+        assert_eq!(product(&[3.0], &[2.0]), [6.0]);
+        assert_eq!(product(&[1.0, -1.0], &[1.0, -1.0]), [1.0, -1.0, 1.0]);
+        assert_eq!(product(&[2.0], &[1.0, 0.5, 4.0]), [2.0, 1.0, 8.0]);
+        let (line, cubic) = ([2.0, 6.0], [4.0, 8.0, 0.0, 4.0]);
+        assert_eq!(product(&line, &cubic), [8.0, 18.0, 24.0, 2.0, 24.0]);
+        assert_eq!(product(&cubic, &line), [8.0, 18.0, 24.0, 2.0, 24.0]);
     }
 
     #[test]

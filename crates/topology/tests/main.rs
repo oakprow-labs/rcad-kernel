@@ -5,9 +5,13 @@
 //! does not run: CI checks that every file is.
 
 mod area;
+mod area_break_turns;
+mod area_break_turns_exact;
 mod area_collapsed_sides;
 mod area_far_from_origin;
 mod area_surface_breaks;
+mod area_u_breaks;
+mod area_u_breaks_exact;
 mod arena;
 mod body;
 mod body_kind;

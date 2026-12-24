@@ -1773,9 +1773,9 @@ oblique cut.
 
 **Limit.** `fit_pcurve` fits the map to all the samples again in each round, and
 each fit starts with no interior knots and adds them one at a time. The slowest of
-6,000 random fits took 47 seconds in a release build, and 14 took over 10. Nearly all
-of those are flat splines with corners, for tolerances of 1e-8 to 3e-7 of their size, with
-4,000 to 10,000 samples.
+6,000 random fits took under a minute in a release build, and 14 took over 10 seconds.
+Nearly all of those are flat splines with corners, for tolerances of 1e-8 to 3e-7 of
+their size, with 4,000 to 10,000 samples.
 
 **When it matters.** A tight request on a long curve, or on one that is not smooth.
 

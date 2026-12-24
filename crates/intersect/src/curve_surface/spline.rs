@@ -18,13 +18,13 @@
 //! which the second is positive (see `Carrier`). So a rational curve is above a
 //! level exactly where `first - level * second` is positive.
 
-use super::bernstein::{extend, halve, sign_changes};
+use super::bernstein::{binomials, extend, halve, sign_changes};
 use super::carrier::Carrier;
 use super::{Found, Root, finite};
 use crate::{Contact, IntersectError};
 use geometry::{Curve, Cylinder, GeometryError, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
-use nurbs::{MAX_DEGREE, NurbsCurve, NurbsError};
+use nurbs::{NurbsCurve, NurbsError};
 
 /// The smallest weight of a piece over its largest: 2^-500. Halves and
 /// products of two weights this far apart are still normal numbers.
@@ -34,6 +34,11 @@ const WEIGHT_RATIO_MIN: f64 = f64::from_bits((1023 - 500) << 52);
 /// number of Bezier pieces, in all. A few for each are enough unless roots nearly
 /// merge.
 const HALVINGS: usize = 64;
+
+/// To say that a level curve does not head to a side, it has to move more than this
+/// many times as far as a slope that is lost in the rounding could have moved it. If
+/// it does not, a longer piece may still show the slope.
+const CLEARLY: f64 = 8.0;
 
 /// Where `curve`, whose ends are one point if it is `closed`, meets `plane`.
 pub(super) fn plane(
@@ -634,19 +639,20 @@ impl Piece {
     ///
     /// The moves, and the degree, are those of the carrier's quotient.
     /// `rounding` is that of a move in height, which the extension magnifies.
-    /// Along `t^k` the first control point to move is lower than the last by the
-    /// binomial of the degree over `k`, so the largest move has to be `2^degree`
-    /// times the rounding. If not, the first ones may be lost in it, and with
-    /// them whether `k` is odd. For a cylinder the degree can be over `MAX_DEGREE`.
-    /// It is taken for that then, which is enough up to `k = 6`: no piece moves
-    /// `2^50` times its rounding.
+    /// Along `t^k` the control point `k` is the first to move, and `i` moves as
+    /// many times as far as there are ways to choose `k` of `i`. So the first to
+    /// move by more than the rounding tells the power, unless the first move of a
+    /// lower one is lost in it. That is ruled out if some control point moves
+    /// further than the lower power could then have moved it, or `CLEARLY` times
+    /// further if the answer is no. If the very first moves, there is no lower
+    /// power: the curve has a slope, however little the others move.
     ///
     /// The parameter `end` is rounded too, by up to 16 steps as in `within`: a
     /// curve that is level a step beside its end has a slope there. If the steps
     /// are a share `s` of the piece, a control point is off by up to `s * degree`
     /// times the move of the next. Along `t^k` that move is at most `degree` times
     /// the one before, so `s * degree^2` of a move may be lost, and only the rest
-    /// counts against the rounding.
+    /// counts against the rounding. If that is all of it, the piece is too short.
     fn heads_for(
         &self,
         side: f64,
@@ -674,9 +680,20 @@ impl Piece {
         let slip = f64::from(degree) * 16.0 * f64::EPSILON * (end / (far - end)).abs();
         let moves = values.iter().zip(&weights).skip(1);
         let moves: Vec<_> = moves.map(|(v, w)| (v - start * w, w.abs())).collect();
-        let least = rounding * 2f64.powi(degree.min(MAX_DEGREE as i32));
+        let next = moves.iter().skip(1).map(|(by, _)| by.abs()).chain([0.0]);
+        let first = moves
+            .iter()
+            .zip(next)
+            .position(|((by, w), next)| by.abs() > rounding * w + slip * next)?;
         let rest = 1.0 - slip * f64::from(degree);
-        if moves.iter().all(|(by, w)| by.abs() * rest <= least * w) {
+        let ways: Vec<_> = (1..=moves.len()).map(binomials).collect();
+        let answer = first % 2 == 0 && moves[first].0 * side > 0.0;
+        let lost = if answer { rounding } else { CLEARLY * rounding };
+        let may_be_lost = |power: usize| {
+            let mut later = moves.iter().zip(&ways).skip(power);
+            later.all(|((by, w), ways)| by.abs() * rest <= lost * w * ways[power])
+        };
+        if rest <= 0.0 || (1..=first).any(may_be_lost) {
             return None;
         }
         let off = (rounding + slip * moves[0].0.abs()) / weights[0];
@@ -684,12 +701,7 @@ impl Piece {
         if through.is_some_and(|value| (start - value).abs() > off) {
             return Some(false);
         }
-        let next = moves.iter().skip(1).map(|(by, _)| by.abs()).chain([0.0]);
-        let first = moves
-            .iter()
-            .zip(next)
-            .position(|((by, w), next)| by.abs() > rounding * w + slip * next)?;
-        Some(first % 2 == 0 && moves[first].0 * side > 0.0)
+        Some(answer)
     }
 }
 

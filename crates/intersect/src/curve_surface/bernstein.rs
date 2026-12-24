@@ -50,7 +50,7 @@ pub(super) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
 
 /// `n` choose `k` for each `k` from 0 to `n`. They are exact, and so is the
 /// product of two of them in `product`, for polynomials up to degree 25.
-fn binomials(n: usize) -> Vec<f64> {
+pub(super) fn binomials(n: usize) -> Vec<f64> {
     let mut all = vec![1.0];
     for k in 0..n {
         all.push(all[k] * (n - k) as f64 / (k + 1) as f64);

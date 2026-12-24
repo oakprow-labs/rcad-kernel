@@ -425,21 +425,49 @@ PASSED_ROUNDS = """\
 class Nightly(unittest.TestCase):
     JOBS = NIGHTLY["jobs"]
     TESTS = {"sweeps", "repeats", "mutants"}
+    # What the expressions in the steps stand for, unless a test says otherwise.
+    VALUES = {
+        "github.token": "t",
+        "github.run_id": 7,
+        "vars.NIGHTLY_ISSUE": 1,
+        "inputs.seed": "",
+        "inputs.scale": "",
+        "needs.prepare.outputs.sha": "",
+        "needs.prepare.outputs.seed": 7,
+        "needs.prepare.outputs.scale": 20,
+        "needs.prepare.outputs.last_good": "",
+        "needs.prepare.outputs.pr_base": "",
+        "needs.prepare.outputs.mut_base": "",
+    }
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.dir = pathlib.Path(folder.name)
+        self.output = self.dir / "output"
 
-    def bash(self, script, tool, answer, **env):
-        """A step as CI runs it, with a made-up tool."""
-        fake = self.dir / tool
-        fake.write_text("#!/bin/sh\n" + answer)
-        fake.chmod(0o755)
+    def step(self, job, values=(), number=-1, tools=(), cwd=None, **env):
+        """A step as CI runs it, with made-up tools. An expression without a value is an error."""
+        for tool, script in dict(tools).items():
+            (self.dir / tool).write_text("#!/bin/sh\n" + script)
+            (self.dir / tool).chmod(0o755)
+        job = self.JOBS[job]
+        step = job["steps"][number]
+        self.output.write_text("")
+        values = {**self.VALUES, **dict(values)}
+
+        def fill(text):
+            return re.sub(r"\$\{\{ (.+?) \}\}", lambda found: str(values[found[1]]), str(text))
+
+        settings = {**NIGHTLY["env"], **job.get("env", {}), **step.get("env", {})}
         return subprocess.run(
-            ["bash", "-e", "-c", script], capture_output=True, text=True,
+            ["bash", "-e", "-c", fill(step["run"])], capture_output=True, text=True,
+            cwd=cwd or self.dir,
             env={**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}",
-                 "RUNNER_TEMP": str(self.dir), "DEV": NIGHTLY["env"]["DEV"], **env},
+                 "RUNNER_TEMP": str(self.dir), "GITHUB_OUTPUT": str(self.output),
+                 "GITHUB_REPOSITORY": REPO, "GITHUB_SERVER_URL": "https://github.com",
+                 "GIT_CONFIG_GLOBAL": os.devnull,
+                 **{name: fill(text) for name, text in settings.items()}, **env},
         )
 
     def test_every_job_that_tests_can_hold_back_the_tag_and_is_reported(self):
@@ -461,7 +489,106 @@ class Nightly(unittest.TestCase):
                 )
         self.assertEqual(self.JOBS["report"]["if"], f"${{{{ !cancelled() && {new_commit} }}}}")
 
-    def tagged(self, **changes):
+    def test_every_job_that_tests_checks_out_the_commit_that_gets_the_tag(self):
+        for name in self.TESTS:
+            with self.subTest(name):
+                [checkout] = [step for step in self.JOBS[name]["steps"]
+                              if "actions/checkout" in step.get("uses", "")]
+                self.assertEqual(checkout["with"]["ref"], "${{ needs.prepare.outputs.sha }}")
+
+    def test_the_sweeps_run_every_crate_and_fail_with_nextest(self):
+        swept = []
+        for entry in self.JOBS["sweeps"]["strategy"]["matrix"]["include"]:
+            values = {f"matrix.{name}": text for name, text in entry.items()}
+            for code in (0, 100):
+                done = self.step("sweeps", values,
+                                 tools={"cargo": f'echo "cargo $*"\nexit {code}\n'})
+                self.assertEqual(done.returncode, code)
+            self.assertEqual(
+                done.stdout.splitlines()[-1],
+                "cargo nextest run --release --all-features "
+                f"--config-file {self.dir}/nextest.toml {entry['crates']}",
+            )
+            swept += entry["crates"].replace("-p ", "").split()
+        crates = (HERE.parents[2] / "crates").glob("*/Cargo.toml")
+        self.assertEqual(sorted(swept), sorted(path.parent.name for path in crates))
+
+    def test_no_job_tries_a_failed_test_again(self):
+        self.assertNotIn("retries", str([self.JOBS["sweeps"], self.JOBS["mutants"]]))
+
+    def test_a_mutation_run_passes_only_when_it_was_completed(self):
+        shards = self.JOBS["mutants"]["strategy"]["matrix"]["shard"]
+        self.assertEqual(shards, list(range(len(shards))))
+        # By the exit codes of cargo-mutants 27.1.0: 0, 2 and 3 end a full run.
+        for code in (0, 1, 2, 3, 4, 5, 6, 70, 101):
+            with self.subTest(code=code):
+                done = self.step("mutants", {"matrix.shard": 1},
+                                 tools={"cargo": f'echo "cargo $*"\nexit {code}\n'})
+                self.assertEqual(done.returncode, 0 if code in (0, 2, 3) else 1)
+                self.assertIn(f"cargo mutants --in-diff {self.dir}/nightly.diff "
+                              f"--shard 1/{len(shards)} ", done.stdout)
+
+    def test_the_mutation_checks_are_left_out_only_without_a_change_to_library_code(self):
+        steps = self.JOBS["mutants"]["steps"]
+        [number] = [n for n, step in enumerate(steps) if step.get("id") == "diff"]
+        repo = Repository(self)
+        repo.commit("crates/fit/src/lib.rs", "one")
+        repo.commit("crates/fit/tests/new.rs", "two")
+        repo.commit("crates/fit/src/deep/in.rs", "three")
+        first, second, third = repo.git("rev-list", "--reverse", "HEAD").split()
+
+        def diff(base, sha):
+            return self.step("mutants", {"needs.prepare.outputs.mut_base": base,
+                                         "needs.prepare.outputs.sha": sha}, number, cwd=repo.path)
+
+        for base, sha, run in ((first, second, "false"), (second, third, "true")):
+            self.assertEqual(diff(base, sha).returncode, 0)
+            self.assertEqual(self.output.read_text(), f"run={run}\n")
+        self.assertNotEqual(diff("f" * 40, third).returncode, 0)
+
+    def test_a_night_is_left_out_only_when_its_commit_has_the_last_tag(self):
+        checkout = self.JOBS["prepare"]["steps"][0]
+        self.assertEqual(checkout["with"], {"ref": "${{ env.DEV }}", "fetch-depth": 0})
+        repo = Repository(self)
+
+        def outputs(event):
+            done = self.step("prepare", cwd=repo.path, GITHUB_EVENT_NAME=event, GITHUB_RUN_ID="7")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            found = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+            self.assertEqual(found["sha"], repo.git("rev-parse", "HEAD"))
+            return found["last_good"], found["skip"]
+
+        repo.commit("one", "one")
+        self.assertEqual(outputs("schedule"), ("", "false"))
+        good = repo.git("rev-parse", "HEAD")
+        repo.git("tag", "--no-sign", "nightly-good-2026-12-24")
+        self.assertEqual(outputs("schedule"), (good, "true"))
+        self.assertEqual(outputs("workflow_dispatch"), (good, "false"))
+        repo.commit("two", "two")
+        repo.git("tag", "--no-sign", "nightly-mutants-scanned-2026-12-25")
+        self.assertEqual(outputs("schedule"), (good, "false"))
+
+    def test_a_tag_marks_the_tested_commit_and_never_moves(self):
+        repo = Repository(self)
+        for name in ("one", "two", "three"):
+            repo.commit(name, name)
+        first, second, _ = repo.git("rev-list", "--reverse", "HEAD").split()
+        date = 'case "$*" in "-u +%F") echo 2026-12-24 ;; "-u +%H%M") echo 0340 ;; esac\n'
+        for job, prefix in (("tag", "nightly-good"), ("mark-scanned", "nightly-mutants-scanned")):
+            for sha in (first, first, second):
+                done = self.step(job, {"needs.prepare.outputs.sha": sha}, tools={"date": date},
+                                 cwd=tempfile.mkdtemp(dir=self.dir), GITHUB_REPOSITORY="repo",
+                                 GITHUB_SERVER_URL=f"file://{repo.dir}")
+                self.assertEqual(done.returncode, 0, done.stderr)
+            with self.subTest(job):
+                tags = repo.git("tag", "-l", f"{prefix}-*", "--format",
+                                "%(refname:short) %(objecttype) %(objectname)")
+                self.assertEqual(tags.splitlines(), [f"{prefix}-2026-12-24 commit {first}",
+                                                     f"{prefix}-2026-12-24-0340 commit {second}"])
+        self.assertEqual(len(repo.git("tag").split()), 4)
+
+    def runs(self, job, **changes):
+        """Whether a job that makes a tag runs, by its own condition."""
         values = {
             "needs.prepare.outputs.skip": "false",
             "github.event_name": "schedule",
@@ -472,27 +599,34 @@ class Nightly(unittest.TestCase):
             **changes,
         }
         condition = re.sub(r"\b(?:needs|github)\.[\w.-]+", lambda name: repr(values[name[0]]),
-                           self.JOBS["tag"]["if"].strip("${} "))
+                           self.JOBS[job]["if"].strip("${} "))
         # Only the operators and the function that the condition uses today.
         return eval(condition.replace("&&", "and").replace("||", "or"),
                     {"__builtins__": {}, "format": str.format})
 
     def test_a_night_is_good_only_when_every_job_passed_on_the_first_try(self):
-        self.assertTrue(self.tagged())
+        self.assertTrue(self.runs("tag"))
         for job in self.TESTS:
             for result in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, result=result):
-                    self.assertFalse(self.tagged(**{f"needs.{job}.result": result}))
+                    self.assertFalse(self.runs("tag", **{f"needs.{job}.result": result}))
         # A re-run keeps the event and the branch of the scheduled run.
-        self.assertFalse(self.tagged(**{"github.run_attempt": 2}))
-        self.assertFalse(self.tagged(**{"github.event_name": "workflow_dispatch"}))
-        self.assertFalse(self.tagged(**{"github.ref": "refs/heads/other"}))
-        self.assertFalse(self.tagged(**{"needs.prepare.outputs.skip": "true"}))
+        self.assertFalse(self.runs("tag", **{"github.run_attempt": 2}))
+        self.assertFalse(self.runs("tag", **{"github.event_name": "workflow_dispatch"}))
+        self.assertFalse(self.runs("tag", **{"github.ref": "refs/heads/other"}))
+        self.assertFalse(self.runs("tag", **{"needs.prepare.outputs.skip": "true"}))
+
+    def test_only_a_completed_mutation_run_of_a_night_moves_the_mutation_scope(self):
+        self.assertTrue(self.runs("mark-scanned"))
+        for change in ({"needs.mutants.result": "failure"}, {"needs.mutants.result": "cancelled"},
+                       {"needs.mutants.result": "skipped"}, {"github.ref": "refs/heads/other"},
+                       {"github.event_name": "workflow_dispatch"},
+                       {"needs.prepare.outputs.skip": "true"}):
+            with self.subTest(change):
+                self.assertFalse(self.runs("mark-scanned", **change))
 
     def test_the_repeats_are_the_suite_of_the_linux_job_ten_times(self):
         job = self.JOBS["repeats"]
-        [checkout] = [s for s in job["steps"] if "actions/checkout" in s.get("uses", "")]
-        self.assertEqual(checkout["with"]["ref"], "${{ needs.prepare.outputs.sha }}")
         [suite] = [s["run"] for s in JOBS["test"]["steps"] if s.get("name") == "Test"]
         self.assertIn(f"{suite} --retries 0 --stress-count 10 --status-level fail 2>&1",
                       job["steps"][-1]["run"].replace("\\\n  ", ""))
@@ -502,8 +636,7 @@ class Nightly(unittest.TestCase):
 
     def repeats(self, printed, code):
         (self.dir / "printed").write_text(printed)
-        return self.bash(self.JOBS["repeats"]["steps"][-1]["run"], "cargo",
-                         f'cat "{self.dir}/printed" >&2\nexit {code}\n')
+        return self.step("repeats", tools={"cargo": f'cat "{self.dir}/printed" >&2\nexit {code}\n'})
 
     def test_the_repeats_name_each_failed_test_and_how_often_it_failed(self):
         # Before 0.9.148 nextest gave 0 when the last round passed.
@@ -529,17 +662,14 @@ class Nightly(unittest.TestCase):
         (self.dir / "log").write_text("".join(f"{stamp}{line}\n" for line in log))
         summary = self.dir / "summary"
         summary.write_text("")
-        done = self.bash(
-            self.JOBS["report"]["steps"][-1]["run"], "gh",
-            f"""echo "$*" >>"{self.dir}/calls"
+        gh = f"""echo "$*" >>"{self.dir}/calls"
             case "$*" in
             *"/jobs?"*) printf '1\\trepeats\\t{conclusion}\\thttps://example.com\\n' ;;
             *"/logs"*) cat "{self.dir}/log" ;;
             "issue view"*) echo OPEN ;;
-            esac\n""",
-            ISSUE="1", SHA="", RUN_ID="7", TAG=tag, GITHUB_REPOSITORY=REPO,
-            GITHUB_SERVER_URL="https://github.com", GITHUB_STEP_SUMMARY=str(summary),
-        )
+            esac\n"""
+        done = self.step("report", {"needs.tag.result": tag}, tools={"gh": gh},
+                         GITHUB_STEP_SUMMARY=str(summary))
         self.assertEqual(done.returncode, 0, done.stderr)
         return summary.read_text()
 
@@ -554,7 +684,6 @@ class Nightly(unittest.TestCase):
         self.assertIn(line.strip(), self.report([line]))
 
     def test_only_a_tagged_night_closes_the_issue(self):
-        self.assertEqual(self.JOBS["report"]["steps"][-1]["env"]["TAG"], "${{ needs.tag.result }}")
         self.assertIn("not tagged", self.report([], conclusion="success"))
         calls = self.dir / "calls"
         self.assertNotIn("issue ", calls.read_text())

@@ -18,10 +18,10 @@ use topology::{Body, BodyKind, Entities, Face, HalfEdge, Handle, IdSource, Stabl
 
 /// Curves on z = 0 that go anticlockwise seen from above.
 pub struct Outline {
-    name: &'static str,
+    pub name: &'static str,
     pub curves: Vec<ProfileCurve>,
     /// Worked by hand.
-    area: f64,
+    pub area: f64,
 }
 
 pub fn at(x: f64, y: f64) -> Point3 {
@@ -153,7 +153,7 @@ fn l_shape() -> Outline {
     }
 }
 
-fn outlines() -> Vec<Outline> {
+pub fn outlines() -> Vec<Outline> {
     vec![
         rectangle(),
         disc(),
@@ -166,7 +166,7 @@ fn outlines() -> Vec<Outline> {
 }
 
 /// Along the normal and against it, straight and at an angle.
-fn vectors() -> [Vector3; 5] {
+pub fn vectors() -> [Vector3; 5] {
     [
         up(5.0),
         up(-5.0),
@@ -577,7 +577,7 @@ pub fn placed(curve: &ProfileCurve, to: &RigidTransform) -> ProfileCurve {
 /// The outlines turned any way and moved, each with its placement. Some of the
 /// profiles have their normal turned over, since it is always the one whose
 /// largest component is positive.
-fn placed_outlines(mut places: Placements) -> Vec<(RigidTransform, Outline, Profile)> {
+pub fn placed_outlines(mut places: Placements) -> Vec<(RigidTransform, Outline, Profile)> {
     let mut placed_outlines = Vec::new();
     let mut turned_over = 0;
     for _ in 0..3 {

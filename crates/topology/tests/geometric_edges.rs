@@ -299,7 +299,16 @@ mod fixtures {
             let text = std::fs::read_to_string(&path).unwrap();
             let record: BodyRecord = serde_json::from_str(&text).unwrap();
             let t = Tolerance::default();
-            let body = Body::from_record(&record, IdSource::new(), t).unwrap();
+            let mut body = Body::from_record(&record, IdSource::new(), t).unwrap();
+            // The same square from both sides, saved as a solid, encloses
+            // nothing (S9). As a sheet it passes.
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            if name.starts_with("two_sided") {
+                let found = body.validate_geometry(t);
+                let expected = matches!(found, Err(GeometricError::ShellUndecided { .. }));
+                assert!(expected, "{found:?}");
+                body.set_kind(topology::BodyKind::Sheet);
+            }
             assert_eq!(body.validate_geometry(t), Ok(()), "{}", path.display());
             seen += 1;
         }

@@ -1541,8 +1541,24 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 
 1. **Fit by least squares** with fewer control points. `approximate_curve` (task 32) chooses them, but it fits to a tolerance and does not interpolate.
 2. **Refine the solution** once, with the residual in higher precision.
+3. **Use `interpolate_curve_local`** where a jump in curvature at the points is allowed. It solves no system, so it is never refused for this.
 
 **Source.** Task 31.
+
+### The local curve's curvature jumps at each point, and it does not close smoothly
+
+**Limit.** `interpolate_curve_local` has a continuous tangent only. On smooth, evenly spaced points its error falls by about 8 for each doubling of the points, and that of `interpolate_curve` by 16 or more: with 128 steps along a sine it is 5.3e-6 against 4.6e-8. Points that come back to where they started get no special treatment, so the curve has a kink there. A tangent follows a short step beside a long one, so moving a point of a very short step a little can turn the curve a lot.
+
+**When it matters.** Where a surface is made from the curve and its curvature shows, or for a closed loop of uneven points.
+
+**Options**
+
+1. **Leave it,** and use `interpolate_curve` where smoothness counts. Recommended.
+2. **A version for closed loops,** which takes the tangent at the join from the points on both sides of it. Cheap, but it is another pair of public functions.
+3. **Degree 5 pieces** with a second derivative at each point, for continuous curvature. The quarter would have to be proved again.
+4. **Centripetal parameters.** They keep the same quarter without the limit at sharp turns, and a long piece beside a very short step bends far less. But on uneven points of a smooth curve the error then falls by about 4 for each doubling, not 8.
+
+**Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
 
 ### An end with a derivative but no position
 
@@ -1631,7 +1647,7 @@ first. It stays banded.
 
 ### A fitted surface has free boundaries
 
-**Limit.** `least_squares_surface` fixes no corner, edge or tangent. The surface is near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
+**Limit.** `least_squares_surface` fixes no corner, edge or tangent, except a side of the grid that is one point, which it keeps. The surface is otherwise near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
 
 **When it matters.** When a fitted surface has to meet another face, or pass through its corners.
 
@@ -1680,18 +1696,31 @@ first. It stays banded.
 
 **Source.** PR #140, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
-### A fitted surface does not keep a pole
+### A fitted surface is not smooth at its pole
 
-**Limit.** Where one side of a grid is one point, the fit leaves the control points of that side a little apart. On three quarters of a cap they differ by 1.8e-3, the surface misses the data by 0.036, and it runs just past the pole, so the normal there is defined and points into the sphere.
+**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.50 degrees with no knots at all. With three or more knots in longitude that is 1.36 with no knot in latitude, 0.40 with one and 0.035 with three, so it is the knots in latitude that matter. That is for points on the sphere. With noise of up to 1e-3 in each coordinate of every point but the pole, and seven knots in longitude, knots in latitude no longer help. Over 6000 samples the median is 1.7 degrees with none, 1.7 with one and 4.0 with three, and one sample in twenty is over 2.4, 3.5 and 8.4. Beside the tip of a cone the normal turns with the cone, which is right.
 
-**When it matters.** For any grid with a pole or a tip, once a face is built on the surface.
+**When it matters.** Where the normal beside a pole is used as it is: shading, an offset, or a fillet that runs over the pole.
 
 **Options**
 
-1. **Leave it** until phase 4 decides how a collapsed side is represented. Recommended.
-2. **Hold the side at the point** when all its points are equal, which is a fixed boundary.
+1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it. Over 60,000 samples made in the same way, `approximate_surface` gives a median of 0.8 degrees at 5e-3 and 1.8 at 2e-3. At 2e-3 one sample in twenty is over 4.4 and about one in a thousand over 30, and in rare cases the normal beside the pole points into the sphere. Recommended.
+2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
 
-**Source.** PR #140, case S2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #390.
+
+### A pole spread by more than rounding is not held
+
+**Limit.** A side of a grid is held as one point only if its points differ from the first by at most 16 EPSILON times the largest coordinate of the grid. A pole that was measured, read from a file with few digits, or worked out from numbers ten or more times as large as the grid's own coordinates, as when it was moved far out and back, can be spread by more. The fit is then free there, as it is at any side, and the normal at the pole can point inwards.
+
+**When it matters.** For grids that do not come straight from a formula.
+
+**Options**
+
+1. **The caller sets the points of the side to one point** before the fit. It knows the side is a pole and how good its data is. Recommended.
+2. **A helper that does so for every side within the model's linear tolerance,** which would have to live in a crate that knows that tolerance.
+
+**Source.** PR #390.
 
 ### The bound on a p-curve's error knows planes, cylinders and splines only
 
@@ -1723,6 +1752,11 @@ meeting 1e-5 mm along a break takes about a million samples. The
 box is padded for how far the p-curve can stray, so an interval near a break can
 count as beside it.
 
+`fit_pcurve` adds at most 65,536 points to the samples of a fit. Along a join it
+runs out of them, and its bound is then not within twice the error, as it is
+elsewhere: for an exact p-curve along a profile about 5 mm long it is 1.4e-4 mm. To
+meet less than that it needs more samples than its default limit.
+
 **When it matters.** An edge that runs along a join of a revolved or lofted
 spline surface. One that only crosses a join pays for a few intervals.
 
@@ -1739,7 +1773,7 @@ spline surface. One that only crosses a join pays for a few intervals.
 
 **Cost.** Option 1 is a case in `ErrorBound::interval`.
 
-**Source.** Task S7, slice 3.
+**Source.** PR #382 (task S7, slice 3), and PR #392 (task S7, slice 4).
 
 ### A p-curve is checked against the surface's domain only at the samples
 
@@ -1761,6 +1795,189 @@ of a surface that is not there.
 answers.
 
 **Source.** Task S7, slice 3.
+
+### A p-curve along the edge of its surface's domain is often refused
+
+**Limit.** `fit_pcurve` refuses a p-curve that is outside the surface's domain at a
+sample, by however little. Where the edge runs along the boundary of the domain,
+rounding is enough: a circle on the last row of a revolved spline whose `v` ends at
+3.7 is refused with `FitError::Geometry`, since `v` is 3.7000000000000006 at one
+sample. It is not where `v` ends at 0, 1 or 4, and mostly is at other values.
+
+An edge that only touches the boundary is refused too. An example is the ellipse
+that a plane at 45 degrees cuts from a cylinder of radius 10, over a whole turn, if
+the cylinder's heights end exactly at the ellipse's lowest and highest points: `v` is
+-10.0 at one sample, and the heights start at -9.999999999999998. With 1e-12 of room
+at both ends it fits.
+
+**When it matters.** The rim of a revolved or extruded spline, which normally is a
+boundary of its domain. P4-26a needs it. Also a cylinder trimmed to the height of an
+oblique cut.
+
+**Options**
+
+1. **Move the fitted control values that are over the boundary by rounding only to
+   just inside it**, keep the first and last as they are, and take a sample that is
+   out by rounding only on the boundary. Recommended, and planned as slice 5 of S7,
+   for an edge along the boundary and for one that touches it.
+2. **Clamp every value.** It hides a map that is wrong.
+
+**Cost.** Option 1 is a step after the fit and a case in `ErrorBound::sample`.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A p-curve fit starts again from scratch in each round
+
+**Limit.** `fit_pcurve` fits the map to all the samples again in each round, and
+each fit starts with no interior knots and adds them one at a time. The slowest of
+6,000 random fits took under a minute in a release build, and 14 took over 10 seconds.
+Nearly all of those are flat splines with corners, for tolerances of 1e-8 to 3e-7 of
+their size, with 4,000 to 10,000 samples.
+
+**When it matters.** A tight request on a long curve, or on one that is not smooth.
+
+**Options**
+
+1. **Start from the knots of the last round.** Recommended. A knot that a round
+   with fewer samples needed is needed again.
+2. **Add several knots at a time** in `approximate_curve_2d`, one for each span that
+   is over.
+3. **Fit only the intervals that changed**, which needs the pieces to be joined.
+
+**Cost.** Option 1 needs a way to give `approximate_curve_2d` its first knots.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A p-curve fit needs many samples where the edge or its map is not smooth
+
+**Limit.** The p-curve has no repeated knots, so where the curve or the map has a
+break, such as a corner or a jump in speed, it can follow it only with knots that are
+very close together. For a tight tolerance that ends in an error, in one of two ways:
+
+- **The points of the bound run out**, and the error is
+  `FitError::PcurveBoundNotMet`. The bound uses one limit on the fourth derivative
+  for the whole domain, and knots that close together make it huge. The bound in the
+  error can then be far over the true error.
+- **The fit stalls** for want of samples beside the break. `fit_pcurve` then cuts
+  every interval in two, not only those beside it. After a few times that is more
+  samples than are allowed, and the error is `FitError::ToleranceNotMet`.
+
+This is how far the default limits go for a level circle of radius 10 mm on its
+cylinder, written as a spline of two arcs of 1.5 radians, the second one slower:
+
+| Slower by | Tightest request met | Samples | Refused |
+|---|---|---|---|
+| 1 | 1e-7 mm | 161 | nothing down to 1e-7 mm |
+| 1.25 | 1e-6 mm | 190 | 1e-7 mm |
+| 2 | 1e-5 mm | 545 | 1e-6 mm |
+| 4 | 1e-4 mm | 209 | 1e-5 mm |
+| 10 | 1e-4 mm | 191 | 1e-5 mm |
+
+With 100,000 samples allowed, only one of those four refusals was met.
+
+These are the shares of random cubic fits that were met, by the request over the size
+of the shape. No edge or map in them was off (the next entry is about those). The arcs
+span 0.3 to 1.6 radians each. The speed of each, its angle for a unit of the parameter,
+was drawn between 1 and 10, or 1 and 100, evenly in its logarithm. So the speeds of two
+neighbours differ by up to that factor.
+
+| Edge | Speeds | 1e-4 to 1e-3 | 1e-5 to 1e-4 | 1e-6 to 1e-5 | 1e-8 to 1e-6 |
+|---|---|---|---|---|---|
+| 1 to 4 arcs on a cylinder, with corners or jumps in speed | to 10 | 86 of 86 | 92 of 92 | 81 of 92 | 81 of 196 |
+| The same | to 100 | 83 of 83 | 83 of 91 | 52 of 90 | 69 of 191 |
+| Circle on a revolved spline, uneven arcs | to 10 | 73 of 73 | 72 of 72 | 48 of 49 | 45 of 114 |
+| The same | to 100 | 66 of 66 | 52 of 59 | 33 of 64 | 42 of 134 |
+| Circle on a revolved spline, 1 to 4 even arcs | the same | 63 of 63 | 48 of 48 | 70 of 70 | 125 of 125 |
+| Flat spline of 1 to 4 pieces, with corners | knot spans to 100 | 61 of 61 | 73 of 75 | 61 of 63 | 117 of 127 |
+| Ellipse on a cylinder, which is smooth | | 68 of 68 | 46 of 46 | 80 of 80 | 122 of 122 |
+
+A higher degree does worse. Of 1,031 fits of degree 4 to 10 to the shapes with corners,
+jumps in speed or uneven arcs, 717 ended in `FitError::ToleranceNotMet`.
+
+**When it matters.** A tight tolerance on an edge with a corner or a jump in speed, or
+on a revolved spline with uneven arcs. An edge whose speed is the same on both sides
+of each join does far better.
+
+**Options**
+
+1. **Repeat the knot at each break** of the curve, and let the caller name those of
+   the map. Recommended: the pieces on both sides are smooth, and a few knots each
+   are enough. It mends both.
+2. **A limit on the fourth derivative for each span of the p-curve**, not one for the
+   whole domain. The points then go where the knots are close together. It mends the
+   first, and brings down the bounds of `pcurve_error_bound` too.
+3. **Cut only the intervals beside the samples that the fit missed.** It helps with
+   the second. `FitError` does not say which those are.
+
+**Cost.** Option 1 needs `approximate_curve_2d` to start from given knots, as the
+entry above does, and a setter on `PcurveLimits` for the breaks of the map. Option 2
+is in `crates/fit/src/pcurve_bound.rs`, and nothing public changes but the values.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A tolerance less than twice the distance that an edge is off is hard for a p-curve fit
+
+**Limit.** `fit_pcurve` brings the bound for a p-curve down only to twice the largest
+error found. So a p-curve whose error is within the tolerance, but over half of it, is
+not always accepted. It gets more samples instead, where the bound is over the tolerance.
+An edge that is itself off its surface by over half the tolerance is always in that case,
+and so is one whose map is, since no sample brings that distance down.
+
+A smooth one mostly just takes more samples. For the ellipse that a plane at 45 degrees cuts from
+a cylinder of radius 10 mm, with tolerances from 1e-3 to 1e-6 mm, that is 34 to 515 where
+the edge or the map is off by 0.5 to 0.95 of the tolerance, and up to 1,365 at 0.99. At
+0.999 the edge is still met, and the map is refused. Where there are breaks, more of the
+fits are refused than of those that are not off. These are shares of random cubic fits:
+
+| Edge or map off by | Ellipses, and circles on even arcs | With corners, jumps in speed or uneven arcs, for tolerances over 1e-6 of the size |
+|---|---|---|
+| nothing | 622 of 622 | 1,016 of 1,116 |
+| up to half the tolerance | 237 of 237 | 335 of 385 |
+| 0.5 to 0.9 of it | 167 of 173 | 206 of 328 |
+| 0.9 to 1 of it | 40 of 41 | 40 of 89 |
+
+It can also happen to an edge that is not off, if the error of a fit falls between half
+the tolerance and all of it: a circle over 5.5 radians on a revolved cone took 2,079
+samples at 1e-7 mm.
+
+**When it matters.** An edge from an intersection, which is normally off its surfaces by a
+share of its tolerance.
+
+**Options**
+
+1. **Go on cutting intervals for the bound until it meets the tolerance**, where the error
+   found does. Recommended: it takes points, not samples. In a trial it met 114 more of
+   6,000 random fits and lost none, and took 313 samples for the circle above. The bound of a
+   p-curve would then depend on the tolerance asked for, which it does not now.
+2. **Ask for more than twice the distance that the edge is off**, where the caller knows
+   it.
+
+**Cost.** Option 1 is a few lines beside `cut_until_close`. Nothing public changes but the
+values.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A p-curve fit aims at one distance for both coordinates
+
+**Limit.** `fit_pcurve` fits `(u, v)` to within the tolerance over 4 times a bound
+on `|S_u| + |S_v|`, in both. On a cylinder of radius 1000 mm a unit of `u` is
+1000 mm and one of `v` is 1 mm, so `v` is fitted about 1000 times closer than it has
+to be.
+
+**When it matters.** Where the coordinate in which the surface moves slowly is the
+one that is hard to fit, as `v` is for a steep cut through a large cylinder.
+
+**Options**
+
+1. **Fit `(|S_u| u, |S_v| v)`**, with the bounds for the two lengths, and divide the
+   control points after. Recommended: fewer knots for the same bound.
+2. **Fit in space** instead, with the derivatives of the surface at each sample. It
+   is the exact measure, and no longer a plain curve fit.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs`. The ends would
+have to be kept bit for bit.
+
+**Source.** PR #392 (task S7, slice 4).
 
 ### The bound on a p-curve's error could use the slopes at the samples
 
@@ -1888,9 +2105,11 @@ not fit in an `f64` the whole table is refused, also where the entries of total
 order 4 or less would fit.
 
 **When it matters.** When a caller chooses a step from a bound, as the p-curve
-fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
-fits have equal weights. The surfaces it fits them on may not, such as a revolved
-spline.
+fit, `fit_pcurve`, does: a loose bound costs samples, never correctness. The
+p-curves it fits have equal weights. The surfaces it fits them on may not, such as a
+revolved spline. If one span is far shorter than the others as well, `fit_pcurve`
+can run out of points: on a patch of 250 mm with uneven weights and a span of 0.16%
+of the domain, the bound of an exact p-curve stopped at 0.47 mm.
 
 **Options**
 
@@ -1907,7 +2126,8 @@ spline.
 `crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
 more method on `NurbsSurface`.
 
-**Source.** PR #380 (task S7, slice 1), and PR #381 (task S7, slice 2).
+**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and PR #392
+(task S7, slice 4).
 
 ### Breaks at removable knots
 
@@ -2874,6 +3094,22 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Source.** PR #195.
 
+### Merge queue runs save caches that no later run can read
+
+**Limit.** Each CI job with a `rust-cache` step saves its cargo cache when it finishes, unless it started from an exact match. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
+
+**When it matters.** Over the limit, GitHub deletes the caches that were read longest ago. That can remove one of `main`'s, which every PR and queue run restores from. The macOS ones are read least often, because the macOS jobs run only for changes going into `main`. A job without a cache still passes: it builds the third-party crates again.
+
+**Options**
+
+1. **Save no cache on queue runs**, with `save-if: ${{ github.event_name != 'merge_group' }}` on every `rust-cache` step. Recommended. It frees close to half the space, and saves a second or two per job.
+2. **Save only on `main`.** That frees the most, but a second push to a PR would no longer find the cache of the first.
+3. **Leave it.** Nothing fails today.
+
+**Cost.** Option 1 is one line on each of the seven cache steps in `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK.
+
+**Source.** PR #388.
+
 ### The Scorecard action's container is pinned by tag, and its report leaves out some checks
 
 **Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file. The experimental `SBOM` and `Webhooks` checks are off by default and cannot be turned on with SARIF: the policy file does not list them, and the action stops with an error on a check it does not list.
@@ -2932,6 +3168,19 @@ or two sections whose curves touch while their polygons do not.
 crates/construct/src/loft.rs.
 
 **Source.** Task P4-13, part b.
+
+### Lofts join their sections with the smooth curve
+
+**Limit.** `loft` interpolates across its sections as `interpolate_curve` does. Where the gaps between sections are very uneven the surface can bulge or turn back between two of them, as the curve does between uneven points.
+
+**When it matters.** Lofting a few sections close together and then one far away.
+
+**Options**
+
+1. **Leave it.** Recommended until a caller meets it: a section added in the long gap makes the spacing more even.
+2. **A choice in the loft's options** of the local curve that `interpolate_curve_local` gives, at the cost of jumps in curvature at the sections. The sections share one set of parameters, so the quarter would hold for the curve through a point of each section only as far as those parameters come from its own distances. Not tried on a loft.
+
+**Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
 
 ### A loft meets its sections but does not keep a rational scale across `v`
 

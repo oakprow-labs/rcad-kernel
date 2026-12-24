@@ -6,7 +6,7 @@
 //! Every surface is made of polynomial pieces, so every measure is in closed
 //! form.
 
-use crate::collapsed_bodies::{Pcurve, clamped, face, mark, next, path, tol, twin};
+use crate::collapsed_bodies::{Pcurve, clamped, face, line2, mark, next, path, tol, twin};
 use geometry::{
     BoundingBox, GeometryError, ParameterRange, Point2, Point3, RigidTransform, Surface,
     SurfaceDerivatives, Vector3,
@@ -109,14 +109,16 @@ fn bent(x: &Pieces) -> Shape {
 }
 
 /// The image of a straight side, in quadratic pieces between the surface's
-/// breaks. Of any other side only the ends are right, which is enough for the
-/// measures: they read the p-curves alone.
+/// breaks. Of any other side only the ends are right, and it is over `[0, 1]`
+/// however far the side's range goes. Both are enough for the measures: they
+/// read the p-curves alone.
 fn image(surface: &Shape, side: &Pcurve) -> NurbsCurve {
+    let end = side.domain().end();
     let on = |t: f64| {
-        let p = side.evaluate(t).unwrap();
+        let p = side.evaluate(end * t).unwrap();
         surface.evaluate(p.u, p.v).unwrap()
     };
-    let [a, b] = [0.0, 1.0].map(|t| side.evaluate(t).unwrap());
+    let [a, b] = [0.0, 1.0].map(|t| side.evaluate(end * t).unwrap());
     let at_u = surface.u_breaks().into_iter();
     let at_u = at_u.map(|level| (level - a.u) / (b.u - a.u));
     let at_v = surface.v_breaks().into_iter();
@@ -283,6 +285,21 @@ fn a_side_that_slants_across_a_steep_strip_has_its_area() {
         let exact = [0.471875, 0.471875 * HEIGHT / 3.0];
         assert_measures(&body, target, exact, &format!("target {target}"));
     }
+}
+
+/// `v` rises by 2^-60 for each unit of the long side's parameter, and a side is
+/// skipped only where `v` does not change at all.
+#[test]
+fn a_side_over_a_long_parameter_range_has_its_area() {
+    let long = 2.0f64.powi(60);
+    let range = ParameterRange::new(0.0, long).unwrap();
+    let sides = [
+        line2([0.0, 0.0], [1.0 / long, 0.0], range),
+        line2([1.0, 0.0], [-1.0 / long, 1.0 / long], range),
+        line2([0.0, 1.0], [0.0, -1.0 / long], range),
+    ];
+    let surface = bent(&Pieces::linear(&STEEP));
+    assert_flat(&surface, &sides, 0.471875, "long range");
 }
 
 #[test]

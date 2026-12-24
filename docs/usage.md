@@ -1543,7 +1543,8 @@ the samples, and it is measured against the curve, so a function that is off sho
 in it. It is at most the tolerance (`<=`), and at most twice the true error. There
 are two exceptions to the second. The bound of a p-curve that is already exact is
 8 times what is allowed for rounding, or less. And the bound can be far above the
-error where it comes down slowly, as it does along a join of the surface.
+error where it comes down slowly, as it does along a join of the surface, and at a
+corner or a jump in the curve's speed if the tolerance is tight.
 
 `PcurveLimits::new` allows a cubic with up to 1,000 interior knots, fitted to up to
 10,000 samples. `with_degree`, `with_max_interior_knots` and `with_max_samples`

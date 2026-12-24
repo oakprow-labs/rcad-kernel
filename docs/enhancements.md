@@ -1561,7 +1561,7 @@ spline surface. One that only crosses a join pays for a few intervals.
 
 **Cost.** Option 1 is a case in `ErrorBound::interval`.
 
-**Source.** Task S7, slices 3 and 4.
+**Source.** PR #382 (task S7, slice 3), and PR #PRNUM (task S7, slice 4).
 
 ### A p-curve is checked against the surface's domain only at the samples
 
@@ -1592,27 +1592,34 @@ rounding is enough: a circle on the last row of a revolved spline whose `v` ends
 3.7 is refused with `FitError::Geometry`, since `v` is 3.7000000000000006 at one
 sample. It is not where `v` ends at 0, 1 or 4, and mostly is at other values.
 
+An edge that only touches the boundary is refused too. An example is the ellipse
+that a plane at 45 degrees cuts from a cylinder of radius 10, over a whole turn, if
+the cylinder's heights end exactly at the ellipse's lowest and highest points: `v` is
+-10.0 at one sample, and the heights start at -9.999999999999998. With 1e-12 of room
+at both ends it fits.
+
 **When it matters.** The rim of a revolved or extruded spline, which normally is a
-boundary of its domain. P4-26a needs it.
+boundary of its domain. P4-26a needs it. Also a cylinder trimmed to the height of an
+oblique cut.
 
 **Options**
 
 1. **Move the fitted control values that are over the boundary by rounding only to
    just inside it**, keep the first and last as they are, and take a sample that is
-   out by rounding only on the boundary. Recommended, and planned as the next slice
-   of S7.
+   out by rounding only on the boundary. Recommended, and planned as slice 5 of S7,
+   for an edge along the boundary and for one that touches it.
 2. **Clamp every value.** It hides a map that is wrong.
 
 **Cost.** Option 1 is a step after the fit and a case in `ErrorBound::sample`.
 
-**Source.** Task S7, slice 4.
+**Source.** PR #PRNUM (task S7, slice 4).
 
 ### A p-curve fit starts again from scratch in each round
 
 **Limit.** `fit_pcurve` fits the map to all the samples again in each round, and
 each fit starts with no interior knots and adds them one at a time. The slowest of
-some 7,000 random fits took 10 s in a release build: a flat curve with four breaks,
-for a tolerance of 2.5e-8, with about 6,600 samples.
+6,200 random fits took up to about half a minute in a release build: flat curves
+with corners, for tolerances near 1e-8 of their size, with about 7,000 samples.
 
 **When it matters.** A tight request on a long curve, or on one that is not smooth.
 
@@ -1626,33 +1633,68 @@ for a tolerance of 2.5e-8, with about 6,600 samples.
 
 **Cost.** Option 1 needs a way to give `approximate_curve_2d` its first knots.
 
-**Source.** Task S7, slice 4.
+**Source.** PR #PRNUM (task S7, slice 4).
 
 ### A p-curve fit needs many samples where the edge or its map is not smooth
 
-**Limit.** The p-curve has no repeated knots, so at a break of the curve or of the
-map it follows a jump in the second derivative only by knots that are close
-together. If the fit runs out of samples there, `fit_pcurve` cuts every interval in
-two, not only those beside the break. At the default limits this ended in
-`FitError::ToleranceNotMet` for about one in seven random fits of degree 4 to 12, of
-a flat spline or of a circle on a revolved one, nearly all of them for tolerances
-under 1e-6 of the size. No cubic of about 440 did.
+**Limit.** The p-curve has no repeated knots, so where the curve or the map has a
+break, such as a corner or a jump in speed, it can follow it only with knots that are
+very close together. For a tight tolerance that ends in an error, in one of two ways:
 
-**When it matters.** Tight tolerances at a degree over 3, on splines with breaks or
-on revolved splines, whose angle map has a break at each join.
+- **The points of the bound run out**, and the error is
+  `FitError::PcurveBoundNotMet`. The bound uses one limit on the fourth derivative
+  for the whole domain, and knots that close together make it huge. The bound in the
+  error can then be far over the true error.
+- **The fit stalls** for want of samples beside the break. `fit_pcurve` then cuts
+  every interval in two, not only those beside it. After a few times that is more
+  samples than are allowed, and the error is `FitError::ToleranceNotMet`.
+
+This is how far the default limits go for a level circle of radius 10 mm on its
+cylinder, written as a spline of two arcs of 1.5 radians, the second one slower:
+
+| Slower by | Tightest request met | Samples | Refused |
+|---|---|---|---|
+| 1 | 1e-7 mm | 161 | nothing down to 1e-7 mm |
+| 1.25 | 1e-6 mm | 191 | 1e-7 mm |
+| 2 | 1e-5 mm | 547 | 1e-6 mm |
+| 4 | 1e-4 mm | 211 | 1e-5 mm |
+| 10 | 1e-4 mm | 193 | 1e-5 mm |
+
+With 100,000 samples allowed, only one of those four refusals was met.
+
+These are the shares of random cubic fits that were met, by the request over the size
+of the shape:
+
+| Edge | 1e-5 to 1e-4 | 1e-6 to 1e-5 | 1e-8 to 1e-6 |
+|---|---|---|---|
+| 1 to 4 arcs on a cylinder, with corners or jumps in speed | 295 of 296 | 252 of 313 | 168 of 513 |
+| Circle on a revolved spline, uneven arcs | 242 of 243 | 184 of 229 | 160 of 424 |
+| Circle on a revolved spline, even arcs | 153 of 153 | 144 of 144 | 248 of 271 |
+| Flat spline of 1 to 4 pieces, with corners | 192 of 196 | 214 of 217 | 374 of 395 |
+
+A higher degree does worse. Of 1,015 fits of degree 4 to 10 to the shapes of the first,
+second and last rows, 710 ended in `FitError::ToleranceNotMet`.
+
+**When it matters.** A tight tolerance on an edge with a corner or a jump in speed, or
+on a revolved spline with uneven arcs. An edge whose speed is the same on both sides
+of each join does far better.
 
 **Options**
 
 1. **Repeat the knot at each break** of the curve, and let the caller name those of
    the map. Recommended: the pieces on both sides are smooth, and a few knots each
-   are enough.
-2. **Cut only the intervals beside the samples that the fit missed.** `FitError`
-   does not say which those are.
+   are enough. It mends both.
+2. **A limit on the fourth derivative for each span of the p-curve**, not one for the
+   whole domain. The points then go where the knots are close together. It mends the
+   first, and brings down the bounds of `pcurve_error_bound` too.
+3. **Cut only the intervals beside the samples that the fit missed.** It helps with
+   the second. `FitError` does not say which those are.
 
 **Cost.** Option 1 needs `approximate_curve_2d` to start from given knots, as the
-entry above does, and a setter on `PcurveLimits` for the breaks of the map.
+entry above does, and a setter on `PcurveLimits` for the breaks of the map. Option 2
+is in `crates/fit/src/pcurve_bound.rs`, and nothing public changes but the values.
 
-**Source.** Task S7, slice 4.
+**Source.** PR #PRNUM (task S7, slice 4).
 
 ### A p-curve fit aims at one distance for both coordinates
 
@@ -1674,7 +1716,7 @@ one that is hard to fit, as `v` is for a steep cut through a large cylinder.
 **Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs`. The ends would
 have to be kept bit for bit.
 
-**Source.** Task S7, slice 4.
+**Source.** PR #PRNUM (task S7, slice 4).
 
 ### The bound on a p-curve's error could use the slopes at the samples
 
@@ -1823,8 +1865,8 @@ domain, the bound of an exact p-curve stopped at 0.47 mm.
 `crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
 more method on `NurbsSurface`.
 
-**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and task S7,
-slice 4.
+**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and PR #PRNUM
+(task S7, slice 4).
 
 ### Breaks at removable knots
 

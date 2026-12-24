@@ -1646,7 +1646,7 @@ first. It stays banded.
 
 ### Surface approximation makes two fits for each knot
 
-**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Asking again with the reported `achieved` as the tolerance finds an earlier fit that is as near, if there is one. Of 24,000 random grids that stopped, 46% then took fewer knots, 50% gave the same fit and 4.5% stopped again. Those were all met by asking up to three more times, at up to 5.5 times the first `achieved`. Where two choices tie exactly, rounding decides between them.
+**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Asking again with the reported `achieved` as the tolerance finds an earlier fit that is as near, if there is one. Of 24,000 random grids that stopped, 46% then took fewer knots, 49.5% gave the same fit and 4.5% stopped again. Those were all met by asking up to three more times, at up to 5.5 times the first `achieved`. Where two choices tie exactly, rounding decides between them.
 
 **When it matters.** For grids of hundreds of points each way that need many knots.
 
@@ -1684,7 +1684,7 @@ first. It stays banded.
 
 ### Two grid lines a hair apart
 
-**Limit.** Two lines of a grid with a knot at the first, a very small `gap` apart, hardly determine the surface. The error of a value on them comes out over `4 * gap`: at the smallest gap that is accepted, about 3.5e-13, one unit in the last place of a value of 3 moves a control point by 3e-4, and nothing reports it. Closer lines are refused as `RankDeficient`. `approximate_surface` gets past both if the two lines agree to its tolerance, since it then puts no knot there, or at degree 1. Otherwise, as with a step of 1e-3 between them at degree 2, it stops.
+**Limit.** Two lines of a grid with a knot at the first, a very small `gap` apart, hardly determine the surface. An error in a value on them is divided by `4 * gap`: at the smallest gap that is accepted, about 3.5e-13, one unit in the last place of a value of 3 comes to 3e-4 in a control point, and nothing reports it. Closer lines are refused as `RankDeficient`. `approximate_surface` gets past both if the two lines agree to its tolerance, since it then puts no knot between them, or at degree 1, where each knot has a line of its own. Otherwise, as with a step of 1e-3 between them at degree 2, it stops.
 
 **When it matters.** For grids put together from two pieces that both have the shared line, or from measurements.
 

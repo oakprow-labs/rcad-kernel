@@ -1738,7 +1738,7 @@ Most of these give no error, so check the result where it matters.
 | What you see | Why | What to do |
 |---|---|---|
 | A curve bulges or turns back between two points | The points are very unevenly spaced, or turn sharply. The smooth curve promises only to pass through them | Use `interpolate_curve_local`, which stays within a quarter of the gap |
-| A curve kinks or nearly stops where two points are a hair apart, or two such grid lines give `RankDeficient` | The direction from one to the other is noise | Merge what is closer than the model's tolerance before the fit. For grid lines, `approximate_surface` also gets past two that agree to its tolerance, or any two at degree 1 |
+| A curve kinks or nearly stops where two points are a hair apart, or two such grid lines give `RankDeficient` | What separates them is noise, and the fit makes it larger | Merge what is closer than the model's tolerance before the fit. For grid lines, `approximate_surface` also gets past two that agree to its tolerance, or any two at degree 1 |
 | A corner is cut | A fit repeats no knot, so it is within the tolerance at the points and not between them. `curve_sag_bound` shows it | Fit each side with the corner as its fixed end, and put them together with `NurbsCurve::join` |
 | A pole comes out as a small edge | Its points differ by more than rounding. A side that is one point to rounding is kept | Set the points of that side to one point before the fit |
 | `least_squares_surface` is far from its points | It gives the nearest surface for your knots and parameters, however far that is | Use the data's own parameters if you know them, or `approximate_surface`, which holds a tolerance at the points and says where the largest miss is |

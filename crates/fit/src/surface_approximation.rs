@@ -226,7 +226,8 @@ fn approximate<const K: usize>(
 /// hold here too. Where a side is held, a fit on the same knots can miss a point
 /// by more. It can then take more knots to meet the tolerance, and in rare
 /// cases [`FitError::SurfaceToleranceNotMet`] is the answer where rows of
-/// numbers would be fitted.
+/// numbers would be fitted. A tolerance smaller than the rounding that separates
+/// the points of a held side is never met.
 pub fn approximate_surface(
     u_degree: usize,
     v_degree: usize,

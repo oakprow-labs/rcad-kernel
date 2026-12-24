@@ -1667,7 +1667,7 @@ first. It stays banded.
 
 ### A pole spread by more than rounding is not held
 
-**Limit.** A side of a grid is held as one point only if its points differ from the first by at most 16 EPSILON times the largest coordinate of the grid. A pole that was measured, read from a file with few digits, or worked out from numbers much larger than the grid's own coordinates can be spread by more. The fit is then free there, as it is at any side, and the normal at the pole can point inwards.
+**Limit.** A side of a grid is held as one point only if its points differ from the first by at most 16 EPSILON times the largest coordinate of the grid. A pole that was measured, read from a file with few digits, or worked out from numbers ten or more times as large as the grid's own coordinates, as when it was moved far out and back, can be spread by more. The fit is then free there, as it is at any side, and the normal at the pole can point inwards.
 
 **When it matters.** For grids that do not come straight from a formula.
 

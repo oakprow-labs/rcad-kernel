@@ -261,8 +261,9 @@ pub(crate) fn check_finite<const K: usize>(rows: &[[f64; K]]) -> Result<(), FitE
 
 /// How far a point of a side may be from the first one, in each coordinate, as
 /// a share of the largest coordinate of the grid, for the side to be one point:
-/// at most this. The pole of a sphere that was turned and moved is spread by
-/// less than half of it.
+/// at most this. Rounding spreads the pole of a sphere that was turned and moved
+/// by less, unless numbers on the way were about ten times that coordinate or
+/// more.
 const ONE_POINT_SPREAD: f64 = 16.0 * f64::EPSILON;
 
 /// The point that every control point of a side is held at, for the sides at

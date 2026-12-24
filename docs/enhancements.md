@@ -1654,13 +1654,13 @@ first. It stays banded.
 
 ### A fitted surface is not smooth at its pole
 
-**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.50 degrees with no knots at all. With three or more knots in longitude that is 1.36 with no knot in latitude, 0.40 with one and 0.035 with three, so it is the knots in latitude that matter. That is for points on the sphere. With noise of up to 1e-3 in each coordinate and seven knots in longitude, knots in latitude no longer help. Over 6000 samples the median is 1.7 degrees with none, 1.7 with one and 4.0 with three, and one sample in twenty is over 2.4, 3.5 and 8.5. Beside the tip of a cone the normal turns with the cone, which is right.
+**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.50 degrees with no knots at all. With three or more knots in longitude that is 1.36 with no knot in latitude, 0.40 with one and 0.035 with three, so it is the knots in latitude that matter. That is for points on the sphere. With noise of up to 1e-3 in each coordinate of every point but the pole, and seven knots in longitude, knots in latitude no longer help. Over 6000 samples the median is 1.7 degrees with none, 1.7 with one and 4.0 with three, and one sample in twenty is over 2.4, 3.5 and 8.4. Beside the tip of a cone the normal turns with the cone, which is right.
 
 **When it matters.** Where the normal beside a pole is used as it is: shading, an offset, or a fillet that runs over the pole.
 
 **Options**
 
-1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it: on the samples above, `approximate_surface` gives a median of 0.8 degrees at 5e-3 and 1.8 at 2e-3, where the worst is 36. Recommended.
+1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it. Over 60,000 samples made in the same way, `approximate_surface` gives a median of 0.8 degrees at 5e-3 and 1.8 at 2e-3. At 2e-3 one sample in twenty is over 4.4 and about one in a thousand over 30, and in rare cases the normal beside the pole points into the sphere. Recommended.
 2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
 
 **Source.** PR #PRNUM.

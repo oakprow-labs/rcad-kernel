@@ -918,7 +918,7 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 
 ## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
 
-`least_squares_surface` now holds a side of the grid that is one point, so case S2 in `crates/fit/tests/corpus_hard_inputs.rs`, three quarters of a hemisphere, has new answers. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` recorded wrong ones. It becomes `s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards`:
+`least_squares_surface` now holds a side of the grid that is one point, so case S2 in `crates/fit/tests/corpus_hard_inputs.rs`, three quarters of a hemisphere, has new answers. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` recorded wrong ones. The new `s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards` has the right ones:
 
 | What | It was | It is |
 |---|---|---|
@@ -927,6 +927,6 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 | The normal at the pole | Defined, `z` = -0.99960 | `UndefinedNormal` |
 | The normal beside the pole | Not checked | At least 0.9996 along the outward one |
 
-The largest miss is a little larger because holding the side leaves the fit less to choose from. Both misses were worked in exact rationals, apart from the crate. The test also runs on the pole that `cos(pi / 2)` leaves spread by 6e-17, which only had its parameters checked before, and with three knots, where the miss is 5.199974971803874e-3.
+The largest miss is a little larger because holding the side leaves the fit less to choose from. Both misses were worked in exact rationals, apart from the crate. The new test also runs on the pole that `cos(pi / 2)` leaves spread by 6e-17, which only had its parameters checked before, and with three knots, where the miss is 5.199974971803874e-3.
 
-No old assertion is lost: the ones about the old answers, with the same values and tolerances, are now in `s2_a_pole_given_as_rows_is_not_kept_and_its_normal_points_inwards`, which makes the surface from `least_squares_surface_control_points`. That function still holds no side. No other existing test changed.
+No old assertion is lost. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` keeps its name and its checks of the old answers, with the same values and tolerances, but now makes the surface from `least_squares_surface_control_points`, which still holds no side. Its checks of the parameters are now in the new test. No other existing test changed.

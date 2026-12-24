@@ -364,7 +364,7 @@ fn s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards() {
 }
 
 #[test]
-fn s2_a_pole_given_as_rows_is_not_kept_and_its_normal_points_inwards() {
+fn s2_a_pole_is_not_kept_and_its_normal_points_inwards() {
     // The fit of rows of numbers holds no side, since a side of equal numbers
     // need not be a point. Its control points there differ by 1.8e-3 in x and
     // lie at z = 0.99929, and its surface misses the data by 0.03553, a little

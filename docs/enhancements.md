@@ -1717,7 +1717,7 @@ spline surface. One that only crosses a join pays for a few intervals.
 
 **Cost.** Option 1 is a case in `ErrorBound::interval`.
 
-**Source.** PR #382 (task S7, slice 3), and PR #PRNUM (task S7, slice 4).
+**Source.** PR #382 (task S7, slice 3), and PR #392 (task S7, slice 4).
 
 ### A p-curve is checked against the surface's domain only at the samples
 
@@ -1768,7 +1768,7 @@ oblique cut.
 
 **Cost.** Option 1 is a step after the fit and a case in `ErrorBound::sample`.
 
-**Source.** PR #PRNUM (task S7, slice 4).
+**Source.** PR #392 (task S7, slice 4).
 
 ### A p-curve fit starts again from scratch in each round
 
@@ -1790,7 +1790,7 @@ their size, with 4,000 to 10,000 samples.
 
 **Cost.** Option 1 needs a way to give `approximate_curve_2d` its first knots.
 
-**Source.** PR #PRNUM (task S7, slice 4).
+**Source.** PR #392 (task S7, slice 4).
 
 ### A p-curve fit needs many samples where the edge or its map is not smooth
 
@@ -1857,7 +1857,7 @@ of each join does far better.
 entry above does, and a setter on `PcurveLimits` for the breaks of the map. Option 2
 is in `crates/fit/src/pcurve_bound.rs`, and nothing public changes but the values.
 
-**Source.** PR #PRNUM (task S7, slice 4).
+**Source.** PR #392 (task S7, slice 4).
 
 ### A tolerance less than twice the distance that an edge is off is hard for a p-curve fit
 
@@ -1899,7 +1899,7 @@ share of its tolerance.
 **Cost.** Option 1 is a few lines beside `cut_until_close`. Nothing public changes but the
 values.
 
-**Source.** PR #PRNUM (task S7, slice 4).
+**Source.** PR #392 (task S7, slice 4).
 
 ### A p-curve fit aims at one distance for both coordinates
 
@@ -1921,7 +1921,7 @@ one that is hard to fit, as `v` is for a steep cut through a large cylinder.
 **Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs`. The ends would
 have to be kept bit for bit.
 
-**Source.** PR #PRNUM (task S7, slice 4).
+**Source.** PR #392 (task S7, slice 4).
 
 ### The bound on a p-curve's error could use the slopes at the samples
 
@@ -2070,7 +2070,7 @@ of the domain, the bound of an exact p-curve stopped at 0.47 mm.
 `crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
 more method on `NurbsSurface`.
 
-**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and PR #PRNUM
+**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and PR #392
 (task S7, slice 4).
 
 ### Breaks at removable knots

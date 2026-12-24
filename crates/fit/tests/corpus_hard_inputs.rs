@@ -1,13 +1,13 @@
 //! The hard-input corpus for fitting: uneven spacing, near-duplicates and
 //! near-cusps, in curves and in surfaces.
 //!
-//! Each case records what the fit does now, wrong answers included, so that a
-//! change to the algorithm shows up as a change here. Every case says what the
-//! right answer is, worked out from how the input was built and not from the
-//! fit, and checks it where the fit can meet it. The recorded numbers were
-//! worked again apart from this crate, in exact rationals or in decimals of 50
-//! digits, except the rank ratios. A number called a closed form was worked by
-//! hand. Where a number comes from sampling or from a cancellation, the
+//! Every case states its right answer, worked out from how the input was built
+//! and not from the fit, and checks it. Where a method has a documented limit,
+//! the case also records what the method does there, so that a change shows up
+//! here, and shows the way round the limit or says that there is none. Numbers
+//! were worked again apart from this crate, in exact rationals or in decimals of
+//! 50 digits, except rank ratios and counts of knots. One called a closed form
+//! was worked by hand. Where one comes from sampling or a cancellation, the
 //! tolerance of its check says so. A changed recorded answer is a finding to
 //! look at, not a test to loosen.
 
@@ -601,24 +601,40 @@ fn geometric_grid() -> (Vec<f64>, Vec<f64>, Vec<Point3>) {
     (u, v, points)
 }
 
-fn worst_miss(surface: &nurbs::NurbsSurface, u: &[f64], v: &[f64], points: &[Point3]) -> f64 {
-    let mut worst = 0.0f64;
-    for (q, p) in points.iter().enumerate() {
-        let s = surface.point_at(u[q / v.len()], v[q % v.len()]).unwrap();
-        let d = ((s.x - p.x).powi(2) + (s.y - p.y).powi(2) + (s.z - p.z).powi(2)).sqrt();
-        worst = worst.max(d);
+/// From each point of a grid to the surface at its parameters.
+fn misses(surface: &NurbsSurface, u: &[f64], v: &[f64], points: &[Point3]) -> Vec<Vector3> {
+    let at = |q: usize| surface.point_at(u[q / v.len()], v[q % v.len()]).unwrap();
+    points.iter().enumerate().map(|(q, p)| at(q) - *p).collect()
+}
+
+fn worst_miss(surface: &NurbsSurface, u: &[f64], v: &[f64], points: &[Point3]) -> f64 {
+    misses(surface, u, v, points)
+        .iter()
+        .fold(0.0, |worst, miss| worst.max(miss.length()))
+}
+
+fn surface_limits(tolerance: f64, max_interior_knots: usize) -> SurfaceLimits {
+    SurfaceLimits {
+        tolerance: FitTolerance::new(tolerance).unwrap(),
+        max_u_interior_knots: max_interior_knots,
+        max_v_interior_knots: max_interior_knots,
     }
-    worst
+}
+
+fn interior(knots: &KnotVector) -> &[f64] {
+    let end = knots.degree() + 1;
+    &knots.as_slice()[end..knots.as_slice().len() - end]
 }
 
 #[test]
 fn s1_geometric_spacing_is_exact_with_its_own_parameters_and_poor_with_centripetal_ones() {
-    // Right: the surface is a polynomial of degree 2 in `u` and 1 in `v`, so
-    // with parameters `u` and `v` themselves a (2, 2) fit with no interior
-    // knot is exact. Current: with the grid's centripetal parameters
-    // `x = u` is no longer a quadratic of the parameter and the fit misses a
-    // point by 0.065, with no warning, because a fit that misses is not an
-    // error. Only an approximation to a tolerance says so.
+    // Right: the nearest surface for the parameters it is given. The data is a
+    // polynomial of degree 2 in `u` and 1 in `v`, so with parameters `u` and `v`
+    // themselves a (2, 2) fit with no interior knot is exact. With the grid's
+    // centripetal parameters `x = u` is no longer a quadratic of the parameter,
+    // and the nearest surface misses all of line 23 by 0.065. A fit on given
+    // knots does not call that an error. A caller who needs a tolerance asks for
+    // one, as in the next test. Current: just that.
     let (u, v, points) = geometric_grid();
     let own = least_squares_surface(knots(2, &[]), knots(2, &[]), &u, &v, &points).unwrap();
     assert!(worst_miss(&own, &u, &v, &points) < 1e-11);
@@ -629,14 +645,74 @@ fn s1_geometric_spacing_is_exact_with_its_own_parameters_and_poor_with_centripet
     let fit = least_squares_surface(knots(2, &[]), knots(2, &[]), &t.u, &t.v, &points).unwrap();
     let miss = worst_miss(&fit, &t.u, &t.v, &points);
     assert!(close(miss, 6.530928420181432e-2, 1e-9), "{miss}");
+    let misses = misses(&fit, &t.u, &t.v, &points);
+    // The seven points of a line tie but for rounding.
+    let on_line = |k: usize| misses[7 * k].length();
+    assert!(
+        (0..25)
+            .filter(|&k| k != 23)
+            .all(|k| on_line(k) < 0.6 * miss)
+    );
+    assert!(close(on_line(23), miss, 1e-15));
 
-    let limits = SurfaceLimits {
-        tolerance: FitTolerance::new(1e-6).unwrap(),
-        max_u_interior_knots: 0,
-        max_v_interior_knots: 0,
-    };
-    let err = approximate_surface(2, 2, &t.u, &t.v, &points, limits).unwrap_err();
+    // That it is the nearest is seen without the solver: what is left over is
+    // orthogonal to every product of basis functions, here written out.
+    let bernstein = |t: f64| [(1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t];
+    for (i, j) in (0..9).map(|n| (n / 3, n % 3)) {
+        let mut sum = Vector3::new(0.0, 0.0, 0.0);
+        for (q, &miss) in misses.iter().enumerate() {
+            sum = sum + miss * (bernstein(t.u[q / 7])[i] * bernstein(t.v[q % 7])[j]);
+        }
+        assert!(sum.length() <= 1e-12, "{i} {j}: {sum:?}");
+    }
+
+    let err = approximate_surface(2, 2, &t.u, &t.v, &points, surface_limits(1e-6, 0)).unwrap_err();
     assert!(matches!(err, FitError::SurfaceToleranceNotMet { .. }));
+}
+
+#[test]
+fn s1_a_tolerance_is_met_at_the_grid_lines_and_not_between_them() {
+    // Right: within the tolerance at every point, which is what is asked for.
+    // Current: met with knots in `u` only, 10 with centripetal parameters and 6
+    // by chord length. The misses were worked in exact rationals on those knots.
+    // How many there are and where is a pin. Not every parameterization gets
+    // there: with uniform parameters the fit stops at 1.13e-6. Between the lines
+    // the surface is off by a thousand times the tolerance and more, measured as
+    // `z - x^2`. Nothing reports that, and only more lines there would help.
+    let (_, _, points) = geometric_grid();
+    let run = |by| {
+        let t = grid_parameters(&points, 25, 7, by).unwrap();
+        let fit = approximate_surface(2, 2, &t.u, &t.v, &points, surface_limits(1e-6, 60));
+        (t, fit)
+    };
+    for (by, lines, most, between) in [
+        (
+            Parameterization::CENTRIPETAL,
+            14..24,
+            7.294143980e-7,
+            1.0594e-3,
+        ),
+        (
+            Parameterization::CHORD_LENGTH,
+            18..24,
+            6.485116014e-7,
+            6.6864e-3,
+        ),
+    ] {
+        let (t, fit) = run(by);
+        let fit = fit.unwrap();
+        assert_eq!(interior(fit.surface.u_knots()), &t.u[lines]);
+        assert!(interior(fit.surface.v_knots()).is_empty());
+        let worst = worst_miss(&fit.surface, &t.u, &t.v, &points);
+        assert!(close(worst, most, 1e-13), "{worst}");
+        assert!(fit.max_residual <= 1e-6 && close(fit.max_residual, worst, 1e-15));
+        let off = places(&t.u)
+            .map(|u| fit.surface.point_at(u, 0.3).unwrap())
+            .fold(0.0f64, |off, p| off.max((p.z - p.x * p.x).abs()));
+        assert!(close(off, between, 1e-7), "{off}");
+    }
+    let (achieved, ..) = stop(run(Parameterization::UNIFORM).1.unwrap_err());
+    assert!(close(achieved, 1.1268474496e-6, 1e-13), "{achieved}");
 }
 
 // ---- S2: a pole ----
@@ -766,23 +842,28 @@ fn s2_a_pole_is_not_kept_and_its_normal_points_inwards() {
 
 // ---- S3: near-duplicate lines, surfaces ----
 
+/// Four lines along `v` with two points each, at u = 0, 1/2, 1/2 + `gap` and 1,
+/// and a knot at 1/2, on degrees (2, 1).
+fn two_near_lines(gap: f64, z: &[[f64; 1]; 8]) -> Result<Vec<[f64; 1]>, FitError> {
+    least_squares_surface_control_points(
+        &knots(2, &[0.5]),
+        &knots(1, &[]),
+        &[0.0, 0.5, 0.5 + gap, 1.0],
+        &[0.0, 1.0],
+        z,
+    )
+}
+
 #[test]
 fn s3_lines_a_hair_apart_across_a_knot_are_refused_by_the_rank_check() {
-    // Right: lines at u = 1/2 and 1/2 + gap, with a knot between them, are two
-    // different lines and determine the surface, but the less the gap the
-    // worse the system. Current: the ratio of the pivots is 2.83 times the
-    // gap, so 4e-13 is accepted (ratio 1.1e-12) and 3e-13 refused (8.5e-13,
-    // under RANK_RATIO_MIN = 1e-12), whatever the data, with the
-    // direction named. The check is on the parameters alone.
-    let run = |gap: f64| {
-        least_squares_surface_control_points(
-            &knots(2, &[0.5]),
-            &knots(1, &[]),
-            &[0.0, 0.5, 0.5 + gap, 1.0],
-            &[0.0, 1.0],
-            &[[0.0]; 8],
-        )
-    };
+    // Right: refused under the documented limit, with the direction named. Lines
+    // at u = 1/2 and 1/2 + gap, with a knot at 1/2, are two different lines and
+    // determine the surface, but so close together the rounding of the data
+    // decides it, as the next test shows. Current: just that. The ratio of the
+    // pivots is 2.83 times the gap, so 4e-13 is accepted (ratio 1.1e-12) and
+    // 3e-13 refused (8.5e-13, under RANK_RATIO_MIN = 1e-12), whatever the data.
+    // The check is on the parameters alone.
+    let run = |gap: f64| two_near_lines(gap, &[[0.0]; 8]);
     assert!(run(1e-3).is_ok() && run(1e-12).is_ok() && run(4e-13).is_ok());
     for gap in [3e-13, 1e-13] {
         let Err(FitError::GridParameters {
@@ -798,6 +879,74 @@ fn s3_lines_a_hair_apart_across_a_knot_are_refused_by_the_rank_check() {
             "{gap}: {ratio}"
         );
     }
+}
+
+#[test]
+fn s3_over_the_limit_rounding_in_the_data_still_moves_a_control_point() {
+    // The first control point is the value at 0 and the last the value at 1. The
+    // middle two, c1 and c2, have their mean at 1/2, and at 1/2 + gap, where
+    // s = 2 gap, the curve is (1 - s)^2 (c1 + c2) / 2 + 2 s (1 - s) c2 + s^2 c3.
+    // So a change d of the value there moves c2 by d / (2 s (1 - s)), and one at
+    // 1/2 moves them by as much: d / (4 gap) but for a share of about the gap.
+    // That is a closed form. At a gap of 4e-13, one unit in the last place of a
+    // value of 3 comes to 2.8e-4.
+    let ulp = 3.0f64.next_up() - 3.0;
+    let z = [0.0, 0.0, 3.0, 3.0, 3.0, 3.0, 1.0, 1.0].map(|z| [z]);
+    for gap in [4e-13, 1e-12, 1e-9] {
+        // The gap as it is stored.
+        let stored = (0.5 + gap) - 0.5;
+        let before = two_near_lines(gap, &z).unwrap();
+        for row in 2..6 {
+            // Rounding inside the fit counts for as much as one unit does, so
+            // the change is of 4096.
+            let mut changed = z;
+            changed[row][0] += 4096.0 * ulp;
+            let after = two_near_lines(gap, &changed).unwrap();
+            let moved = before
+                .iter()
+                .zip(&after)
+                .fold(0.0f64, |m, (a, b)| m.max((a[0] - b[0]).abs()));
+            let expected = 4096.0 * ulp / (4.0 * stored);
+            assert!(close(moved, expected, 1e-3 * expected), "{gap} {row}");
+        }
+    }
+    let one = ulp / (4.0 * 4e-13);
+    assert!(close(one, 2.8e-4, 1e-5), "{one}");
+}
+
+#[test]
+fn s3_a_tolerance_gets_past_near_lines_that_agree_or_are_merged() {
+    // Lines at u = 0, 1/2, 1/2 + gap and 1, and a tolerance of 1e-9. Right:
+    // within the tolerance, or an error. Current: the parabola u^2 needs no knot,
+    // and at degree 1 the ridge |u - 1/2| needs one, so both are met at every gap
+    // down to one unit in the last place. With a step of 1e-3 from the third line
+    // on, degree 2 needs a knot between the near lines. It is met at a gap of
+    // 1e-3 and not at the small ones. Two ways round that: degree 1, or one line
+    // instead of the two, half way between them.
+    type Height = fn(usize, f64) -> f64;
+    let parabola: Height = |_, u| u * u;
+    let ridge: Height = |_, u| (u - 0.5).abs();
+    let step: Height = |k, u| u * u + if k < 2 { 0.0 } else { 1e-3 };
+    let fit = |degree, u: &[f64], z: Height| {
+        let line = |(k, &x): (usize, &f64)| [0.0, 1.0].map(|y| Point3::new(x, y, z(k, x)));
+        let points: Vec<Point3> = u.iter().enumerate().flat_map(line).collect();
+        approximate_surface(degree, 1, u, &[0.0, 1.0], &points, surface_limits(1e-9, 9))
+            .map(|fit| interior(fit.surface.u_knots()).to_vec())
+    };
+    for gap in [1e-3, 4e-13, 3e-13, 1e-13, f64::EPSILON / 2.0] {
+        let near = 0.5 + gap;
+        let u = [0.0, 0.5, near, 1.0];
+        assert_eq!(fit(2, &u, parabola), Ok(vec![]), "{gap}");
+        assert_eq!(fit(1, &u, ridge), Ok(vec![0.5]), "{gap}");
+        assert_eq!(fit(1, &u, step), Ok(vec![0.5, near]), "{gap}");
+        match fit(2, &u, step) {
+            Ok(at) => assert!(gap == 1e-3 && at == [near], "{gap}: {at:?}"),
+            Err(FitError::SurfaceToleranceNotMet { .. }) => assert!(gap < 1e-3),
+            Err(other) => panic!("{gap}: {other:?}"),
+        }
+    }
+    let merged: Height = |k, u| u * u + [0.0, 5e-4, 1e-3][k];
+    assert_eq!(fit(2, &[0.0, 0.5, 1.0], merged), Ok(vec![]));
 }
 
 // ---- S4: a near-cusp, surfaces ----
@@ -826,11 +975,11 @@ fn stop(e: FitError) -> (f64, usize, usize) {
 
 #[test]
 fn s4_a_cone_tip_makes_the_residual_rise_with_more_knots() {
-    // z = distance from (1/2, 1/2) on 17 by 17, degree (3, 3), a tolerance no
-    // budget reaches. Right: the largest residual does not rise when knots are
-    // added. Current: only the sum of squares has that property. This falls
-    // from 7.3e-2 with one knot in each direction to 9.45e-4 with seven, and
-    // rises to 9.58e-4 with eight, with no warning.
+    // z = distance from (1/2, 1/2) on 17 by 17, degree (3, 3), and fewer knots
+    // than a tolerance of 1e-9 takes. Right: one more knot never raises the sum
+    // of the squared residuals. The largest one may rise, and the next test shows
+    // both. Current: the largest falls from 7.3e-2 with one knot in each
+    // direction to 9.45e-4 with seven, and is 9.58e-4 with eight.
     let (t, points) = cone();
     let recorded = [
         7.269748431298448e-2,
@@ -846,11 +995,7 @@ fn s4_a_cone_tip_makes_the_residual_rise_with_more_knots() {
     let mut rose = false;
     for (i, &expected) in recorded.iter().enumerate() {
         let budget = i + 1;
-        let limits = SurfaceLimits {
-            tolerance: FitTolerance::new(1e-9).unwrap(),
-            max_u_interior_knots: budget,
-            max_v_interior_knots: budget,
-        };
+        let limits = surface_limits(1e-9, budget);
         let (achieved, u, v) =
             stop(approximate_surface(3, 3, &t, &t, &points, limits).unwrap_err());
         assert_eq!((u, v), (budget, budget));
@@ -862,6 +1007,82 @@ fn s4_a_cone_tip_makes_the_residual_rise_with_more_knots() {
         last = achieved;
     }
     assert!(rose);
+    // What a caller can do after that stop: ask again, with what was reached as
+    // the tolerance. Here that gives the better fit with seven, a number and not
+    // a promise.
+    let limits = surface_limits(last, 8);
+    let again = approximate_surface(3, 3, &t, &t, &points, limits).unwrap();
+    assert_eq!(interior(again.surface.u_knots()).len(), 7);
+    assert_eq!(interior(again.surface.v_knots()).len(), 7);
+    assert!(close(again.max_residual, recorded[6], 1e-12));
+}
+
+#[test]
+fn s4_one_more_knot_each_way_lowers_the_sum_of_squares_and_raises_the_largest() {
+    // The fit with seven knots each way, and all 64 ways to add one more data
+    // parameter to `u` and one to `v`. Right: the sum of squares falls, since
+    // every surface on the old knots is one on the new knots too. Current: it
+    // falls to 0.9023 of what it was or less. The largest residual rises in every
+    // one, so the stop above had no better choice. Adding 5/16 to both gives what
+    // it reached with eight.
+    let (t, points) = cone();
+    let seven = approximate_surface(3, 3, &t, &t, &points, surface_limits(9.5e-4, 7)).unwrap();
+    assert!(close(seven.max_residual, 9.452022721849e-4, 1e-12));
+    let base = interior(seven.surface.u_knots());
+    assert_eq!(
+        base,
+        [4.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0].map(|k| k / 16.0)
+    );
+    assert_eq!(interior(seven.surface.v_knots()), base);
+
+    let z: Vec<[f64; 1]> = points.iter().map(|p| [p.z]).collect();
+    // The sum of squares and the largest residual.
+    let fit = |u: &[f64], v: &[f64]| {
+        let (u, v) = (knots(3, u), knots(3, v));
+        let net = least_squares_surface_control_points(&u, &v, &t, &t, &z).unwrap();
+        let net = net.iter().map(|c| Point3::new(0.0, 0.0, c[0])).collect();
+        let weights = vec![1.0; u.control_point_count() * v.control_point_count()];
+        let surface = NurbsSurface::new(u, v, net, weights).unwrap();
+        points.iter().fold((0.0, 0.0f64), |(sum, most), p| {
+            let miss = surface.point_at(p.x, p.y).unwrap().z - p.z;
+            (sum + miss * miss, most.max(miss.abs()))
+        })
+    };
+    let (sum, most) = fit(base, base);
+    assert!(close(sum, 9.670117589521598e-6, 1e-15), "{sum}");
+    let with = |knot: f64| {
+        let mut all = base.to_vec();
+        all.insert(all.partition_point(|&k| k < knot), knot);
+        all
+    };
+    let more = || t[1..16].iter().copied().filter(|k| !base.contains(k));
+    let pairs: Vec<(f64, f64)> = more().flat_map(|a| more().map(move |b| (a, b))).collect();
+    assert_eq!(pairs.len(), 64);
+    let mut highest = 0.0f64;
+    for (a, b) in pairs {
+        let (less, rises) = fit(&with(a), &with(b));
+        assert!(less < sum && rises > most, "{a} {b}: {less} {rises}");
+        highest = highest.max(less / sum);
+        if (a, b) == (0.3125, 0.3125) {
+            assert!(close(rises, 9.583066970283e-4, 1e-12), "{rises}");
+        }
+    }
+    assert!(close(highest, 0.902272122285, 1e-9), "{highest}");
+}
+
+#[test]
+fn s4_thirteen_knots_each_way_go_through_every_point() {
+    // Right, and current: 13 interior knots at degree 3 make 17 control points
+    // each way, as many as there are points, so the surface goes through them
+    // all. With 12 it stops.
+    let (t, points) = cone();
+    let run = |budget| approximate_surface(3, 3, &t, &t, &points, surface_limits(1e-9, budget));
+    let (_, u, v) = stop(run(12).unwrap_err());
+    assert_eq!((u, v), (12, 12));
+    let fit = run(13).unwrap();
+    assert_eq!(fit.surface.u_knots().control_point_count(), 17);
+    assert_eq!(fit.surface.v_knots().control_point_count(), 17);
+    assert!(fit.max_residual < 1e-14, "{}", fit.max_residual);
 }
 
 #[test]
@@ -871,12 +1092,7 @@ fn s4_a_cone_at_degree_1_takes_every_data_parameter() {
     // 15 interior knots each way (every interior data parameter) and no miss
     // but rounding, for a tolerance of 1e-3.
     let (t, points) = cone();
-    let limits = SurfaceLimits {
-        tolerance: FitTolerance::new(1e-3).unwrap(),
-        max_u_interior_knots: 30,
-        max_v_interior_knots: 30,
-    };
-    let fit = approximate_surface(1, 1, &t, &t, &points, limits).unwrap();
+    let fit = approximate_surface(1, 1, &t, &t, &points, surface_limits(1e-3, 30)).unwrap();
     assert_eq!(fit.surface.u_knots().control_point_count(), 17);
     assert_eq!(fit.surface.v_knots().control_point_count(), 17);
     assert!(fit.max_residual < 1e-15);

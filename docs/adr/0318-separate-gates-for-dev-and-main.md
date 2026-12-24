@@ -12,4 +12,4 @@ Sources: GitHub Actions docs on `schedule` (default branch only) and security ha
 
 Edit (2026-12-23): the macOS jobs no longer run on every PR and merge group; the owner asked to run them only for changes going into `main`, because macOS runners are in short supply. Windows is unchanged. To move macOS into `dev gate`, as the Revisit line says, first drop the into-`main` condition on `test-macos`. See the decisions entry of PR #367.
 
-Edit (2026-12-24): Windows no longer runs on every merge group. A merge group for `gpullela/dev` skips it, with the other tests and the builds, when the PR's own run already passed on exactly the same files; `dev gate` accepts that, `main gate` does not. See the decisions entry of PR #PRNUM.
+Edit (2026-12-24): Windows no longer runs on every merge group. A merge group for `gpullela/dev` skips it, with the other tests and the builds, when the PR's own run already passed on exactly the same files. `dev gate` passes with that proof when the test jobs it needs were skipped; `main gate` accepts no proof. See the decisions entry of PR #PRNUM.

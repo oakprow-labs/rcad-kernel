@@ -147,8 +147,9 @@ impl CurveSurfaceIntersection {
 /// elsewhere on it.
 ///
 /// So a ray that starts less than the tolerance from a surface gets a point at
-/// its start, `Tangent` unless it crosses the surface at once. The points are
-/// sorted by parameter.
+/// its start: `Transversal` if it crosses the carrier on that stretch, and
+/// `Tangent` if not, or if it grazes a cylinder and comes nearest to the axis
+/// on that stretch. The points are sorted by parameter.
 ///
 /// # Errors
 ///

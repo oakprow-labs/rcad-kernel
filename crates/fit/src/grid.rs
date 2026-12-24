@@ -394,8 +394,10 @@ fn end_condition<const K: usize>(held: Option<[f64; K]>) -> EndCondition<'static
 ///
 /// Holding a side can make the largest distance to a point larger than that of
 /// the free fit. It does not make the surface smooth there: the normal is
-/// undefined on the side, and beside it changes along the side. It changes less
-/// the more knots the direction that runs into the side has.
+/// undefined on the side, and beside it changes along the side. At the tip of a
+/// cone that is the shape's own change. At the pole of a sphere it is an error
+/// of the fit. Knots in the direction that runs into the side can make that
+/// error smaller, but where the points have noise they can make it larger.
 ///
 /// The errors are those of [`least_squares_surface_control_points`], in that
 /// order, with [`FitError::Nurbs`] for any the surface itself refuses. The same

@@ -1654,13 +1654,13 @@ first. It stays banded.
 
 ### A fitted surface is not smooth at its pole
 
-**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.4 degrees with no knot in latitude, 0.4 with one and 0.03 with three. Knots in longitude do not change it.
+**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.4 degrees with no knot in latitude, 0.4 with one and 0.03 with three. Knots in longitude barely change it. That is for points on the sphere. With noise of up to 1e-3 in each coordinate and seven knots in longitude, knots in latitude make it worse: over 60 samples the median is 1.8 degrees with none, 2.0 with one and 4.0 with three, and the worst 2.9, 4.0 and 9.8. Beside the tip of a cone the normal turns with the cone, which is right.
 
 **When it matters.** Where the normal beside a pole is used as it is: shading, an offset, or a fillet that runs over the pole.
 
 **Options**
 
-1. **Leave it.** A tighter tolerance makes the tilt smaller. Recommended.
+1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it: on the samples above, `approximate_surface` gives a median of 0.9 degrees at 5e-3 and 2.1 at 2e-3, where the worst is 23. Recommended.
 2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
 
 **Source.** PR #PRNUM.

@@ -3253,11 +3253,11 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested: without it all tests of `intersect` still pass.
 
-**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`. A test shows it if the whole bound is zero (`a_piece_flat_on_a_tilted_plane_to_rounding_is_one_crossing`), but none does if only the `degree * depth` term is missing, or only the rest.
+**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`. Tests fail if the whole bound is zero (`a_piece_flat_on_a_tilted_plane_to_rounding_is_one_crossing` among them), and if only the rest of it is missing (`an_end_short_of_the_plane_by_exactly_the_rounding_is_on_it`), but none does if only the `degree * depth` term is missing.
 
 **Options**
 1. **Search for a curve that needs the term**, of high degree and flat to rounding far from the plane's origin, and add it as a test. Recommended.
-2. **Leave it.** The bound only stops the halving and never moves the tolerance.
+2. **Leave it.** The term only stops the halving and never moves the tolerance.
 
 **Cost.** Option 1 is a random search and one test, if such a curve exists.
 
@@ -3267,16 +3267,19 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** `intersect_curve_surface` needs an `f64` parameter at which the spline is less than the tolerance from the plane. Where the spline's height changes by more than twice the tolerance between two neighbouring parameters, there may be none, and the answer is `BudgetExceeded`. Parameters just under 2^20, the largest knot, are 2^-33 apart. A 1 m line straight through the plane over a domain 2^-10 long moves 1.2e-4 mm in one such step, and about 830 of 999 positions of the plane gave the error at the default tolerance of 1e-5 mm. Over a domain 1/32 long there, or over [0, 2^-10], none did.
 
+A very small curve that only touches the plane can give the error too, though a parameter names its touch well. The halving takes the middle of a piece, and the middle parameter is rounded. If the domain is short and far from 0, this moves the curve by more than the solver's allowance for rounding, and the search for the lowest point then halves down to neighbouring parameters. A few such searches use up the steps. Of 20,000 random parabolas 0.01 mm long that touch the plane, 18 gave the error over [1e6, 1e6 + 0.1], and 11 over [1e4, 1e4 + 0.01]. None did over [1e6, 1e6 + 1] or over [0, 0.01], and almost none if they were 0.1 mm long or more (1 of 20,000 in some samples). The counts depend on the sample.
+
 **When it matters.** For an imported spline whose domain is short and far from 0.
 
 **Options**
-1. **Leave it.** Recommended: no parameter names the point to within the tolerance, so an error is the honest answer. A caller can avoid it with knots that start at 0.
+1. **Leave the first case.** Recommended: no parameter names the point to within the tolerance, so an error is the honest answer. A caller can avoid it with knots that start at 0.
 2. **Return the nearest parameter with its distance from the plane**, and let the caller decide. It weakens the promise that every point is within the tolerance.
 3. **Move the knots of such curves to start at 0 on import.** The p-curves of the edge must move with them.
+4. **For the touch, allow for one step of the parameter in the search for the lowest point**, as at an open end. Recommended if a real curve meets it: a trial gave no error in the same random cases.
 
-**Cost.** Option 2 adds a field to a public type. Option 3 is work in the importer.
+**Cost.** Option 2 adds a field to a public type. Option 3 is work in the importer. Option 4 is a few lines in `lowest` in `crates/intersect/src/curve_surface/spline.rs`, and a test.
 
-**Source.** PR #376 (P5-17, part 1).
+**Source.** PR #376 (P5-17, part 1), and PR #379 (P5-17, part 2) for the touch.
 
 ## A curve and surface point does not say which side the curve enters
 
@@ -3628,3 +3631,89 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 2. **Leave it.** The number is the pull request's own, so a clash needs a typing error.
 
 **Source.** PR #372.
+
+## A fitted edge whose error is near the tolerance touches a surface many times
+
+**What.** `intersect_curve_surface` gives one point for each stretch of a curve that stays less than the tolerance from the surface. A spline fitted to a curve in the surface leaves the band and comes back wherever its error passes the tolerance, so one edge that was meant to lie in the surface gives many `Tangent` points and no `LiesIn`. In the Python prototype of P5-17 a fitted ellipse of 50 or 64 cubics gave 14 to 20 of them.
+
+**When it matters.** When P5-22 meets a spline edge of an earlier boolean with the face it was cut from: it reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **P5-22 calls with the edge's stored tolerance**, which covers the error of the fit. Recommended: the edge says how far off it may be, and the result is then `LiesIn`.
+2. **Merge touches with short gaps between them.** It needs a second threshold for the gaps.
+
+**Cost.** Option 1 is nothing here. Option 2 changes the stretches in `crates/intersect/src/curve_surface/spline.rs`, `plane.rs` and `cylinder.rs`.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A stretch of a spline in a plane is one point, without its length
+
+**What.** A spline can lie in a plane for part of its length and then leave it. `intersect_curve_surface` gives one point for that part, as for any stretch in the band, and nothing says how long the part is. Which point of a flat part is named is up to rounding.
+
+**When it matters.** When P5-22 or P5-37 needs the piece of an edge that lies in a face: it gets one vertex where it needs two.
+
+**Options**
+1. **Add the stretch's two parameters to `CurveSurfacePoint`.** Recommended: the solver has them, and the type is `#[non_exhaustive]`, so no caller breaks.
+2. **Leave it**, and let P5-37 cut the edge at its knots first and ask about each piece. A part need not end at a knot.
+
+**Cost.** Option 1 adds the ends of the stretch to `Root` in `crates/intersect/src/curve_surface.rs`, and bisection for where the curve enters and leaves the band.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## The contact of an end is judged without what is past it for a spline, and with it for a circle or an ellipse
+
+**What.** An end less than the tolerance from the surface gets the contact of its stretch. For a circle or an ellipse the solver knows the rest of the curve past the end. A spline has none, so its end is `Transversal` if it is on the surface or past it and the curve is on its way through to the side on which it leaves, and `Tangent` if not: also where the curve is level at the end and would turn back there, or first runs level for the tolerance or more and then turns off. The two can differ where the curve turns back more than once in the band beside the end. Also, a spline that is nearest to the plane at an end of its domain gets no other point for that stretch: if the end is off the patch, a second, shallower dip of the same stretch that is on the patch is not reported, though it is for a circle or an ellipse.
+
+**When it matters.** When a caller compares a circle's points with those of its spline, for a curve that hugs the surface.
+
+**Options**
+1. **Leave it.** Recommended: both answers follow the rule, and the difference needs two turns inside the band.
+2. **Report the dip** when the end is off the patch: search the stretch again from the first place where the curve turns away.
+
+**Cost.** Option 2 adds a second search to `touch` in `crates/intersect/src/curve_surface/spline.rs`.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## Rounding decides the contact of an end that is exactly on a plane, and a circle and its spline can differ there
+
+**What.** Where a line or an arc crosses a plane exactly at its end, rounding puts the root in the domain or just past it, so `intersect_curve_surface` gives `Transversal` or `Tangent`. In random checks it was `Tangent` in about 35 to 50% of cases if the end was far from the origin of the model or of the plane. The same curve as a spline is steadily `Transversal`, because the solver for splines allows for rounding before it asks whether the end is on the plane and whether the curve is level there. The allowance is 16 steps of an `f64` at the curve's distance from the origin of the model. It has a cost where a curve ends very near a highest point but not at it. For an arc of radius 1 mm, 10 m from the origin:
+- one that starts up to about 1e-5 mm after its highest point, on a plane through that point, is `Transversal`, though it starts just under the plane and moves away;
+- one that starts up to about 5e-11 mm after its highest point, past the plane, is `Tangent`, though it only crosses it.
+
+**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone.
+
+**Options**
+1. **Let P5-22 decide such a vertex from the faces around it**, and not from the contact of the end. Recommended: an edge that stops on a face neither crosses nor touches it by itself.
+2. **Give lines, circles and ellipses the same allowance**, so that they are steadily `Transversal` too. It changes results that callers of P5-16 already see.
+
+**Cost.** Option 2 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs`, and the same in `cylinder.rs`.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`), and P5-16's solver (`plane.rs`).
+
+## A spline that is level at its end can count as a crossing if a knot is very close to the end
+
+**What.** An open spline that starts level on a plane and turns off like a parabola is `Tangent` there. If a knot is so close to the end that the curve moves by less than the allowance for rounding before it, `intersect_curve_surface` asks the next piece, extended back to the end. If the curvature changes at that knot, the extended piece has a slope at the end, and the end is `Transversal`. An example is the spline of degree 2 with knots 0, 0, 0, 1e-8, 1, 1, 1 and heights 0, 0, 2e-8, 1 over the plane. It rises by 2e-16 mm before the knot. With the knot at 1e-6 and the third height 2e-6 the answer is `Tangent`. It goes the other way too: a curve that slopes at its end only up to such a knot can be `Tangent`. In random splines cut at a level point, with a knot between 1e-6 and 1e-11 of the domain from the cut, a few percent of the ends were `Transversal`. Far from the origin of the model the allowance is larger, and a few were with a knot at 1e-4.
+
+**When it matters.** When P5-22 reads the contact of an edge's end on the other body's face, and the edge was cut close to one of its knots.
+
+**Options**
+1. **Leave it.** Recommended: to within rounding the curve is the same as one that crosses at a shallow angle, and P5-22 can decide such a vertex from the faces around it, as for any end that is on a plane.
+2. **Let the first piece decide, however short it is**, with no allowance for rounding. Rounding then decides whether an end is level, and an arc that starts level with the plane can come back as a crossing.
+
+**Cost.** Option 2 changes `heads_for` in `crates/intersect/src/curve_surface/spline.rs`, and fails `an_arc_that_starts_or_ends_level_with_the_plane_touches_it_there_as_a_spline_too`.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A closed spline whose ends are on either side of the tolerance can give a touch beside a crossing
+
+**What.** A spline whose ends are less than the tolerance apart counts as closed, so one end can be less than the tolerance from a plane and the other not. The stretch then ends at the seam. A curve that comes down to 0.75 tolerances over the plane at its end, starts again at 1.25 tolerances and goes on through the plane gives a `Tangent` at the end and a `Transversal` just after the start, though it passes the plane once there. Ends whose heights differ by rounding only are taken for one point, so a circle or an ellipse written as a spline does not do this.
+
+**When it matters.** When P5-22 cuts a closed edge whose curve closes only roughly, as in a file written with few digits, and its seam is about one tolerance from the plane. It reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **Leave it.** Recommended: both points are there, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+2. **Take the ends for one point however far apart they are.** An end that is past the tolerance is then not seen: a curve that is that far off the plane there could be said to lie in it, and two crossings to be a touch.
+
+**Cost.** Option 2 drops the comparison with the rounding in `join_ends` in `crates/intersect/src/curve_surface/spline.rs`, and measures `LiesIn` before the ends are joined.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).

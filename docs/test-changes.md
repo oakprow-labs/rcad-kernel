@@ -861,3 +861,19 @@ CI's main test jobs build at opt-level 1 with debug assertions. With those setti
 ## A turn inside a step when p-curves are split at surface breaks — 2026-12-23
 
 The new `crates/topology/tests/area_break_turns.rs` and `area_break_turns_exact.rs` use helpers of `area_u_breaks.rs` and `area_u_breaks_exact.rs`, so those are now `pub`. The test surface `Probe` in `area_u_breaks.rs`, when told to hide its breaks, hides the `v` breaks as well as the `u` breaks, since the new tests measure with the break in either. The surfaces on which the older tests hide breaks have no `v` break, so those tests measure what they did before. `Fraction` in `area_u_breaks_exact.rs` now adds over a common denominator, so that the new exact areas do not overflow; its values are the same. No `#[test]` function changed, and no assertion or expected value.
+
+## Placeholder tests for splines with a plane now expect the answers (P5-17, part 2) — 2026-12-23
+
+Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of the other cases, in `crates/intersect/tests/curve_spline_plane.rs`, held their place by expecting `UnsupportedCurve`. Part 2 solves these cases, so seven of the tests now expect the answer. The curves and the names of the tests are the same.
+
+| Test | Expected now | Why |
+|---|---|---|
+| `a_rational_dip_with_its_lowest_point_inside_the_band` | One `Tangent` point at the lowest point | The curve comes within the tolerance and goes back to the side it came from |
+| `a_dip_to_just_inside_the_near_side_of_the_band` | One `Tangent` point at 0.5 | The same, with the lowest point just under the tolerance before the plane |
+| `a_dip_to_exactly_the_plane` | One `Tangent` point at 0.5 | The same, with the lowest point on the plane |
+| `a_dip_to_just_inside_the_far_side_of_the_band` | One `Tangent` point at 0.5 | The same, with the lowest point just under the tolerance past the plane |
+| `a_spline_that_starts_just_inside_the_band` | One `Tangent` point at 0, the start | The start is less than the tolerance from the plane, but the curve moves away without reaching it |
+| `a_spline_that_ends_exactly_on_the_plane` | One `Transversal` point at 1, the end | The end is on the plane, and the curve is still heading through it there |
+| `a_spline_that_stays_just_inside_the_band` | `LiesIn`, with a deviation of the height itself | Every point is less than the tolerance from the plane |
+
+`a_spline_through_the_side_of_a_cylinder` still expects `UnsupportedCurve`, until part 3. No other expected value changed.

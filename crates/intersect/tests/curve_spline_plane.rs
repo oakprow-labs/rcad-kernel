@@ -1,4 +1,4 @@
-//! Splines that cross a plane. Each is a graph over the x axis whose heights
+//! Splines that meet a plane. Each is a graph over the x axis whose heights
 //! are chosen, so that its distance from the plane `z = 0` is a polynomial
 //! with known roots, or a quotient of one and a positive weight.
 
@@ -7,8 +7,8 @@ use crate::curve_roots::{
 };
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use geometry::{GeometryError, Plane, Point3, Surface};
-use intersect::Contact::Transversal;
-use intersect::{IntersectError, intersect_curve_surface};
+use intersect::Contact::{Tangent, Transversal};
+use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
 
@@ -16,7 +16,7 @@ const T: f64 = BINARY;
 
 /// The spline of `heights` over `[start, end]` with the given interior knots.
 /// It moves along x at a constant speed, 1 mm in all.
-fn graph_over(
+pub fn graph_over(
     [start, end]: [f64; 2],
     inner: &[f64],
     heights: &[f64],
@@ -38,11 +38,11 @@ fn graph_over(
     NurbsCurve::new(knots, points, weights.to_vec()).unwrap()
 }
 
-fn graph(inner: &[f64], heights: &[f64]) -> NurbsCurve {
+pub fn graph(inner: &[f64], heights: &[f64]) -> NurbsCurve {
     graph_over([0.0, 1.0], inner, heights, &vec![1.0; heights.len()])
 }
 
-fn weighted(heights: &[f64], weights: &[f64]) -> NurbsCurve {
+pub fn weighted(heights: &[f64], weights: &[f64]) -> NurbsCurve {
     graph_over([0.0, 1.0], &[], heights, weights)
 }
 
@@ -62,13 +62,13 @@ fn product(scale: f64, roots: &[f64]) -> Vec<f64> {
 }
 
 /// The rational curve whose height is zero exactly where `product` is.
-fn with_roots(scale: f64, roots: &[f64], weights: &[f64]) -> NurbsCurve {
+pub fn with_roots(scale: f64, roots: &[f64], weights: &[f64]) -> NurbsCurve {
     let heights = product(scale, roots);
     let heights: Vec<f64> = heights.iter().zip(weights).map(|(a, w)| a / w).collect();
     weighted(&heights, weights)
 }
 
-fn floor() -> Plane {
+pub fn floor() -> Plane {
     level_plane(0.0, 10.0)
 }
 
@@ -76,6 +76,11 @@ fn expect_crossings(curve: &NurbsCurve, tolerance: Tolerance, at: &[f64]) {
     let expected: Vec<_> = at.iter().map(|&t| (t, Transversal)).collect();
     let result = solve(curve, &floor(), tolerance);
     expect_points(curve, &floor(), &result, tolerance, &expected);
+}
+
+fn expect_touch(curve: &NurbsCurve, at: f64) {
+    let result = solve(curve, &floor(), binary_tol());
+    expect_points(curve, &floor(), &result, binary_tol(), &[(at, Tangent)]);
 }
 
 fn refusal(curve: &NurbsCurve, tolerance: Tolerance) -> IntersectError {
@@ -226,7 +231,7 @@ fn a_dip_past_the_band_at_a_knot_is_seen_though_the_pieces_end_flat() {
 }
 
 /// The parabola from 1 down to `lowest` at 1/2 and back.
-fn dip(lowest: f64) -> NurbsCurve {
+pub fn dip(lowest: f64) -> NurbsCurve {
     graph(&[], &[1.0, 2.0 * lowest - 1.0, 1.0])
 }
 
@@ -265,7 +270,7 @@ fn rational_dip_roots(lowest: f64, r: f64, [w0, w1, w2]: [f64; 3]) -> [f64; 2] {
 const UNEVEN: [[f64; 3]; 3] = [[1.0, 4.0, 1.0], [4.0, 1.0, 0.25], [0.25, 1.0, 4.0]];
 
 /// The curve and its mirror image in the plane.
-fn both_sides(curve: &NurbsCurve) -> [NurbsCurve; 2] {
+pub fn both_sides(curve: &NurbsCurve) -> [NurbsCurve; 2] {
     let points = curve.control_points().iter();
     let mirrored = points.map(|p| Point3::new(p.x, p.y, -p.z)).collect();
     let weights = curve.weights().to_vec();
@@ -316,15 +321,13 @@ fn a_rational_dip_to_exactly_the_tolerance_is_outside_the_band() {
     }
 }
 
-/// `UnsupportedCurve` stands here until a later part of P5-17 solves touches.
 #[test]
 fn a_rational_dip_with_its_lowest_point_inside_the_band() {
     for (lowest, r) in [(JUST_UNDER, 0.25), (0.75 * T, 0.3)] {
         for lowest in [lowest, -lowest] {
             for weights in UNEVEN {
                 for curve in both_sides(&rational_dip(lowest, r, weights)) {
-                    let error = refusal(&curve, binary_tol());
-                    assert_eq!(error, IntersectError::UnsupportedCurve, "{curve:?}");
+                    expect_touch(&curve, r);
                 }
             }
         }
@@ -354,45 +357,41 @@ fn an_end_at_exactly_the_tolerance_is_outside_the_band() {
     expect_crossings(&graph(&[], &[T, -T]), binary_tol(), &[0.5]);
 }
 
-// In the next seven tests `UnsupportedCurve` stands until a later part of P5-17
-// solves the case.
-
 #[test]
 fn a_dip_to_just_inside_the_near_side_of_the_band() {
-    let error = refusal(&dip(JUST_UNDER), binary_tol());
-    assert_eq!(error, IntersectError::UnsupportedCurve);
+    expect_touch(&dip(JUST_UNDER), 0.5);
 }
 
 #[test]
 fn a_dip_to_exactly_the_plane() {
-    let error = refusal(&dip(0.0), binary_tol());
-    assert_eq!(error, IntersectError::UnsupportedCurve);
+    expect_touch(&dip(0.0), 0.5);
 }
 
 #[test]
 fn a_dip_to_just_inside_the_far_side_of_the_band() {
-    let error = refusal(&dip(-JUST_UNDER), binary_tol());
-    assert_eq!(error, IntersectError::UnsupportedCurve);
+    expect_touch(&dip(-JUST_UNDER), 0.5);
 }
 
 #[test]
 fn a_spline_that_starts_just_inside_the_band() {
-    let error = refusal(&graph(&[], &[JUST_UNDER, 1.0]), binary_tol());
-    assert_eq!(error, IntersectError::UnsupportedCurve);
+    expect_touch(&graph(&[], &[JUST_UNDER, 1.0]), 0.0);
 }
 
 #[test]
 fn a_spline_that_ends_exactly_on_the_plane() {
-    let error = refusal(&graph(&[], &[-1.0, 0.0]), binary_tol());
-    assert_eq!(error, IntersectError::UnsupportedCurve);
+    expect_crossings(&graph(&[], &[-1.0, 0.0]), binary_tol(), &[1.0]);
 }
 
 #[test]
 fn a_spline_that_stays_just_inside_the_band() {
-    let error = refusal(&graph(&[], &[JUST_UNDER; 3]), binary_tol());
-    assert_eq!(error, IntersectError::UnsupportedCurve);
+    let result = solve(&graph(&[], &[JUST_UNDER; 3]), &floor(), binary_tol());
+    let CurveSurfaceIntersection::LiesIn { deviation, .. } = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(deviation, JUST_UNDER);
 }
 
+/// `UnsupportedCurve` stands here until a later part of P5-17 solves cylinders.
 #[test]
 fn a_spline_through_the_side_of_a_cylinder() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);

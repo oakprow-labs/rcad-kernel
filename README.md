@@ -49,7 +49,7 @@ parametric feature history, then speed.
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
 | 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, and a builder for layered solids and sheets from given geometry. No extruded, revolved, lofted or swept body is built yet | Phase 4 |
-| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle or ellipse meets a plane or a cylinder, where a spline crosses a plane, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
+| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle or ellipse meets a plane or a cylinder, where a spline meets a plane, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -238,7 +238,7 @@ joins two crates, a direct one is left out.
 | [`construct`](crates/construct) 🚧 | Surfaces from curves. A line, circle or spline pushed along a direction gives a plane, a cylinder or a spline surface, with the map from the profile's parameter and distance to the surface's `(u, v)`. A line, circle or spline turned about an axis, up to a full turn, gives a surface of revolution. Frames along a path, rotation-minimising or Frenet, from samples fixed by the path and the tolerance. Planar profiles: an outer loop and holes in one plane, each curve with its p-curve, turned the right way round |
 | [`shape-checks`](crates/shape-checks) | Test support: checks that a curve or surface keeps its contract. Used by other crates' tests |
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
-| [`intersect`](crates/intersect) 🚧 | Where a line, circle or ellipse meets a plane or a cylinder, where a spline crosses a plane, and the result types for surface-surface intersection, which is not written yet |
+| [`intersect`](crates/intersect) 🚧 | Where a line, circle or ellipse meets a plane or a cylinder, where a spline meets a plane, and the result types for surface-surface intersection, which is not written yet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
 | [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It builds layered solids and sheets from rings of given geometry. It has the change report that each operation returns, with its checker and a join of two steps |
 
@@ -265,7 +265,7 @@ surfaces from curves (including lofts and sweeps), planar profiles, path
 frames and the operator that makes a hole through a solid done, and no
 extruded, revolved, lofted or swept body built yet. Phase 5 has started (🚧) with its
 groundwork: nearest points, where a line, circle or ellipse meets a plane or a
-cylinder, where a spline crosses a plane, and a measure of a body for tests; the
+cylinder, where a spline meets a plane, and a measure of a body for tests; the
 boolean itself is not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 

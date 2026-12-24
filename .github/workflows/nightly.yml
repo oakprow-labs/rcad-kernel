@@ -257,8 +257,8 @@ jobs:
   # failure, or when mutants survived, it edits the one status comment (found
   # by its hidden <!-- nightly-status --> marker, written by github-actions)
   # instead of adding a comment each night, and reopens the issue if closed.
-  # On a fully green night that got its tag it posts "green at <SHA>" and closes
-  # the issue.
+  # On a fully green night whose commit has its tag it posts "green at <SHA>" and
+  # closes the issue.
   report:
     needs: [prepare, sweeps, repeats, mutants, tag, mark-scanned]
     if: ${{ !cancelled() && needs.prepare.outputs.skip != 'true' }}
@@ -285,7 +285,6 @@ jobs:
           PR_BASE: ${{ needs.prepare.outputs.pr_base }}
           MUT_BASE: ${{ needs.prepare.outputs.mut_base }}
           RUN_ID: ${{ github.run_id }}
-          TAG: ${{ needs.tag.result }}
         run: |
           set -u
           if [ -z "$ISSUE" ]; then
@@ -297,6 +296,9 @@ jobs:
           out=$RUNNER_TEMP/comment.md
           jobs=$RUNNER_TEMP/jobs.tsv
           body=$RUNNER_TEMP/jobs.md
+          # The tag itself, not the tag job's result: a re-run can skip that job.
+          tag=""
+          if [ -n "$SHA" ]; then tag=$(git tag -l 'nightly-good-*' --points-at "$SHA"); fi
           zws=$(printf '\342\200\213')
           clean() { sed -E 's/^[0-9T:.Z-]+ //; s/\x1b\[[0-9;]*m//g'; }
           # Text from outside (PR titles, test names) goes into the comment
@@ -339,8 +341,8 @@ jobs:
           done < "$jobs"
 
           if [ "$failed" -eq 0 ] && [ "$survived" -eq 0 ]; then
-            if [ "$TAG" != success ]; then
-              echo "green at $SHA (a manual run or a re-run, not tagged)" >> "$GITHUB_STEP_SUMMARY"
+            if [ -z "$tag" ] || [ "$GITHUB_EVENT_NAME" != schedule ]; then
+              echo "green at $SHA (nightly-good tag: ${tag:-none}). The issue stays as it is: only a night whose commit has the tag closes it." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             echo "green at $SHA" >> "$GITHUB_STEP_SUMMARY"
@@ -364,7 +366,7 @@ jobs:
             fi
             echo
             echo "- seed: \`${SEED:-none}\`, scale: \`${SCALE:-none}\` (until the tests read them, the sweeps run at fixed seeds and counts)"
-            echo "- \`nightly-good\` tag: $([ "$TAG" = success ] && echo made || echo not made)"
+            echo "- \`nightly-good\` tag: \`${tag:-none}\`"
             echo "- last good night: \`${LAST_GOOD:-none}\`"
             echo "- mutation scope: \`${MUT_BASE:-none}...${SHA:-unknown}\`"
             echo

@@ -656,8 +656,13 @@ class Nightly(unittest.TestCase):
         self.assertNotIn("::error::", done.stdout)
         self.assertEqual(self.repeats("error: could not compile\n", 101).returncode, 101)
 
-    def report(self, log, conclusion="failure", tag="skipped"):
-        """What the report says when a job with this log ended so."""
+    def report(self, log, conclusion="failure", tag="nightly-mutants-scanned-1", event="schedule",
+               commit="HEAD"):
+        """What the report says when a job with this log ended so, on a commit with this tag."""
+        repo = Repository(self)
+        repo.commit("one", "one")
+        repo.git("tag", "--no-sign", tag)
+        sha = commit and repo.git("rev-parse", commit)
         stamp = "2026-12-24T03:40:00.0000000Z "
         (self.dir / "log").write_text("".join(f"{stamp}{line}\n" for line in log))
         summary = self.dir / "summary"
@@ -668,8 +673,8 @@ class Nightly(unittest.TestCase):
             *"/logs"*) cat "{self.dir}/log" ;;
             "issue view"*) echo OPEN ;;
             esac\n"""
-        done = self.step("report", {"needs.tag.result": tag}, tools={"gh": gh},
-                         GITHUB_STEP_SUMMARY=str(summary))
+        done = self.step("report", {"needs.prepare.outputs.sha": sha}, tools={"gh": gh},
+                         cwd=repo.path, GITHUB_EVENT_NAME=event, GITHUB_STEP_SUMMARY=str(summary))
         self.assertEqual(done.returncode, 0, done.stderr)
         return summary.read_text()
 
@@ -683,19 +688,30 @@ class Nightly(unittest.TestCase):
         line = FAILED_ROUNDS.splitlines()[1]
         self.assertIn(line.strip(), self.report([line]))
 
-    def test_only_a_tagged_night_closes_the_issue(self):
-        self.assertIn("not tagged", self.report([], conclusion="success"))
+    def test_only_a_night_whose_commit_has_the_tag_closes_the_issue(self):
+        # With a depth of 0 the checkout fetches the tags too.
+        self.assertEqual(self.JOBS["report"]["steps"][0]["with"]["fetch-depth"], 0)
+        good = "nightly-good-2026-12-24"
+        for change in ({}, {"tag": good, "event": "workflow_dispatch"}):
+            self.assertIn("The issue stays as it is", self.report([], "success", **change))
         calls = self.dir / "calls"
         self.assertNotIn("issue ", calls.read_text())
-        self.assertNotIn("not tagged", self.report([], conclusion="success", tag="success"))
+        self.assertNotIn("stays as it is", self.report([], "success", tag=good))
         self.assertIn("issue close 1 ", calls.read_text())
 
-    def test_the_report_says_whether_the_night_was_tagged(self):
+    def test_a_night_that_chose_no_commit_is_reported(self):
+        comment = self.report([], commit="")
+        self.assertIn("did not get as far as choosing a commit", comment)
+        self.assertIn("- `nightly-good` tag: `none`\n", comment)
+
+    def test_the_report_names_the_tag_of_the_commit(self):
+        # Also when a re-run skipped the tag job, or a job failed on the re-run.
         survivor = ["SURVIVED missed crates/fit/src/lib.rs:1:1: replace f with ()"]
-        for tag, said in (("success", "made"), ("skipped", "not made")):
-            with self.subTest(tag=tag):
-                comment = self.report(survivor, conclusion="success", tag=tag)
-                self.assertIn(f"- `nightly-good` tag: {said}\n", comment)
+        for log, conclusion in ((survivor, "success"), ([], "failure")):
+            with self.subTest(conclusion):
+                self.assertIn("- `nightly-good` tag: `none`\n", self.report(log, conclusion))
+                self.assertIn("- `nightly-good` tag: `nightly-good-2026-12-24`\n",
+                              self.report(log, conclusion, tag="nightly-good-2026-12-24"))
 
 
 if __name__ == "__main__":

@@ -143,7 +143,8 @@ pub fn extrude_circle(
 ///
 /// The first three as for [`extrude_line`]; then
 /// [`ConstructError::DirectionInProfilePlane`] when the control points, seen
-/// along the direction, lie within the linear tolerance of one line, unless the
+/// along the direction, are all less than the linear tolerance from the line
+/// through the first control point and the one farthest from it, unless the
 /// curve is itself straight (a straight curve pushed across the direction is a
 /// strip); then `Nurbs(KnotOutOfRange)` for a length over `nurbs::MAX_KNOT`.
 pub fn extrude_spline(

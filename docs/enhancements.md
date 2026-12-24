@@ -717,21 +717,23 @@ in parameter space has.
 
 ### Extrusions: thin results and the plane's `v`
 
-**Limit.** `construct` refuses a spline whose control points, seen along the
-direction, lie within the linear tolerance of a line, but a profile flat to a
-width just above the tolerance is accepted and gives a thin surface. A line
-pushed obliquely gives a plane whose `v` is the perpendicular share of the
+**Limit.** `construct` refuses a spline that is not itself straight if its control
+points, seen along the direction, are all less than the linear tolerance from the
+line through the first control point and the one farthest from it. A profile
+flat to a width just above the tolerance is accepted and gives a thin surface. A
+line pushed obliquely gives a plane whose `v` is the perpendicular share of the
 push, not the distance, so callers use the returned `ParameterMap`. A
 cylinder with a direction within the angular tolerance of its axis is a
 cylinder, with the sideways error returned as `deviation`.
 
 An extruded body (P4-22) meets the same rule for every curved side, circles and
 arcs included. The side is refused if the curve's control points, seen along the
-push, are less than the linear tolerance from a line. At a low angle to the
-profile's plane that happens to any curve: what counts is its bend times the sine
-of the angle. The error is `ExtrudeError::Side` with `DirectionInProfilePlane`,
-though the vector is not in the plane and the caps can be many tolerances apart.
-A disc of radius 2 mm pushed 1 m sideways needs a height of 0.00125 to 0.0028 mm,
+push, are all less than the linear tolerance from the line through the first
+control point and the one farthest from it. At a low angle to the profile's plane
+that happens to any curve: what counts is its bend times the sine of the angle.
+The error is `ExtrudeError::Side` with `DirectionInProfilePlane`, though the
+vector is not in the plane and the caps can be many tolerances apart. A disc
+of radius 2 mm pushed 1 m sideways needs a height of 0.00125 to 0.0028 mm,
 depending on the direction.
 
 Straight sides have no such limit. A 4 by 3 mm rectangle pushed 1 km along its

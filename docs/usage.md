@@ -3956,8 +3956,9 @@ An `ExtrudeError` is one of:
   side that is a spline cannot be longer than `nurbs::MAX_KNOT`, 2^20 mm or about
   1.049 km. A curved side, a circle's included, is refused with
   `DirectionInProfilePlane` if the push is at so low an angle to the plane that
-  the curve's control points, seen along it, are less than the linear tolerance
-  from a line;
+  the curve's control points, seen along it, are all less than the linear
+  tolerance from the line through the first control point and the one farthest
+  from it;
 - `Layered`: the faces could not be put together;
 - `Invalid`: the finished body failed `validate_geometry`, which every extrusion
   runs. A profile made with a looser tolerance than the one given here can do

@@ -1541,13 +1541,19 @@ searches, which phase 3 does not yet do.
 **Limit.** `derivative_bounds` gives one bound for the whole curve, dividing by
 its smallest weight once for each order. With equal weights that is close to the
 largest derivative. With uneven weights it is not, and it gets worse with the
-order. Measured against the largest sampled derivative of orders 1, 2, 3 and 4:
+order. The table gives the largest bound over the pieces, divided by the largest
+sampled derivative of the whole curve, for orders 1, 2, 3 and 4:
 
 | Curve | Whole curve | Span by span | Quarters of a span |
 | --- | --- | --- | --- |
 | a circle, in four arcs | 2.0, 3.5, 5.9, 10 | 1.8, 3.3, 5.5, 9.5 | 1.1, 1.9, 2.6, 3.8 |
-| 200 random cubics of 5 spans, weights 0.5 to 2, mean | 3.4, 7.3, 16, 34 | 1.7, 3.0, 5.4, 9.8 | 1.1, 1.6, 2.2, 3.3 |
-| the same, weights 0.2 to 5, mean | 9.9, 43, 177, 748 | 2.8, 7.5, 19, 48 | 1.2, 1.7, 2.4, 3.5 |
+| random cubics, weights 0.5 to 2, geometric mean | 2.5, 4.7, 9.5, 18 | 1.6, 2.5, 4.2, 6.9 | 1.1, 1.4, 1.9, 2.6 |
+| random cubics, weights 0.2 to 5, geometric mean | 4.9, 16, 52, 167 | 2.2, 4.7, 10, 22 | 1.1, 1.5, 2.1, 3.0 |
+
+Each random row is 10,000 cubics of five equal spans, with control points uniform
+in a cube and weights uniform between the two limits. A few curves are far worse
+than the rest, so the arithmetic mean is much larger: 119 instead of 18 at order
+4 for the whole curve and weights 0.5 to 2.
 
 A curve with one tight turn has the same trouble with equal weights: every span
 pays for the tightest.
@@ -1568,7 +1574,7 @@ fits have equal weights.
 **Cost.** Option 1 is a range of control points in `crates/nurbs/src/bounds.rs`
 and a second method.
 
-**Source.** Task S7, slice 1.
+**Source.** PR #PRNUM (task S7, slice 1).
 
 ### Breaks at removable knots
 

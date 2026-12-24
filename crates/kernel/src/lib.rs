@@ -3,11 +3,11 @@
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
 //! then booleans and the feature tree. So far [`extrude_solid`] and
 //! [`extrude_sheet`] push a profile, with any holes, along a vector, and
-//! [`revolve_solid`] turns one without holes about an axis in its plane, all the
-//! way only if it has an edge on that axis. Every operation returns its body with one shared
-//! kind of change report, a [`Report`]: what became of each entity of the
-//! operands, and where each entity of the result came from. [`Report::check`]
-//! proves one complete, and [`Report::join`] makes one report of two steps.
+//! [`revolve_solid`] turns one without holes about an axis in its plane, part of
+//! the way or all of it. Every operation returns its body with one shared kind of
+//! change report, a [`Report`]: what became of each entity of the operands, and
+//! where each entity of the result came from. [`Report::check`] proves one
+//! complete, and [`Report::join`] makes one report of two steps.
 //!
 //! # Example
 //!
@@ -123,7 +123,13 @@
 //! let volume = made.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
 //!
-//! // With an edge on the axis it can go all the way, and makes a cylinder.
+//! // All the way round it makes a ring: two flat faces and two walls.
+//! let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 16.0 * PI).abs() < 1e-9);
+//! assert_eq!(made.body().faces().len(), 4);
+//!
+//! // With an edge on the axis it makes a cylinder.
 //! let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
 //! let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
 //! let volume = made.body().volume(&MeasureOptions::default())?;

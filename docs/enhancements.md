@@ -804,6 +804,12 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
+`revolve_solid` also refuses a full turn of a closed spline with a control point
+less than the linear tolerance from the axis (`<`), on either side of it, with
+`RevolveError::Side` and that distance. So no ring comes nearer to the axis than
+the tolerance, but a curve that is clear of the axis is refused if its control
+polygon is not.
+
 **When it matters.** A curve that runs close to the axis, within about its own
 bulge, such as a fitted arc that nearly touches it.
 
@@ -816,7 +822,7 @@ bulge, such as a fitted arc that nearly touches it.
 
 **Cost.** Small for option 2 in `Profile::check_crossing`, plus the cap's rule.
 
-**Source.** PR #184, task P4-8 part 1.
+**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25.
 
 ### Revolutions: a profile that runs along the axis
 
@@ -909,7 +915,8 @@ No task in docs/plan.md asks for one.
 2. **Leave it to the caller,** who can take the caps off with
    `Body::remove_faces`, but then has to mend the report.
 
-**Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
+**Cost.** Small for a part turn. A full turn of a closed profile has no caps, so
+there is nothing to leave out.
 
 **Source.** PR #385, task P4-24 part 1.
 
@@ -974,10 +981,10 @@ one. A full turn gives `RevolveError::TouchesAxis`, or `RevolveError::Side` if a
 edge on the axis meets the end that is on it.
 
 An edge drawn within rounding of the linear tolerance from the axis can be built
-or refused, as rounding decides, about any axis. A refusal is one of the errors
-above, `RevolveError::ClearOfAxis` or `RevolveError::Cavity` on a full turn or,
-past the axis, `ProfileCrossesAxis`, in `RevolveError::Side` or in
-`RevolveError::Construct`.
+or refused, as rounding decides, about any axis. On a full turn it is then a solid
+without a hole or a ring with a very thin one. A refusal is one of the errors above,
+`RevolveError::Cavity` on a full turn or, past the axis, `ProfileCrossesAxis`, in
+`RevolveError::Side` or in `RevolveError::Construct`.
 
 **When it matters.** For a profile whose edge was meant to be on the axis and is
 off by just the linear tolerance, `1e-5` mm by default. That is an input error

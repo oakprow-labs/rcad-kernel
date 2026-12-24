@@ -55,3 +55,5 @@ Lines are as of 006edb3.
 - crates/kernel/src/revolve.rs:200 (`revolve_solid`), 386 (`Turn::ends_on_axis`), 398 (`Turn::edges_off_axis`), 496 (`Turn::drawn_to_axis`) and 593 (`Turn::stack`); crates/kernel/src/on_axis.rs:20 (`share_still_edges`) and 64 (`finish_full_turn`); crates/kernel/src/moved_profile.rs:167 (`cap`).
 - Tests: crates/kernel/tests/revolve_on_axis.rs and crates/kernel/tests/revolve_boundaries.rs (`rounding_beside_the_axis_leaves_no_plane` for the wider planes).
 - No other kernel was consulted.
+
+Edit (2026-12-24): PR #PRNUM builds the full turn of a profile clear of the axis, so `RevolveError::ClearOfAxis` is no longer returned. It stays defined, though no release has carried it and this file says that P4-25 deletes it: names in the public API are only added for now, and `ExtrudeError::Holes` was kept in the same way.

@@ -934,3 +934,5 @@ A full turn of a profile clear of the axis was refused with `RevolveError::Clear
 - `errors_say_what_is_wrong`: no call gives `ClearOfAxis` any more, so the test takes the message from the variant itself. The message is the same.
 
 In `crates/kernel/tests/round_trip.rs`, `round_trip` is now `round_trip_unmeasured`, which is new, and then the comparison of volume and area. It asserts what it did before. The independent measure of the area of a revolved spline does not finish in its 60 s, so rings of splines use the first part alone, and the kernel's own volume. In that directory some helpers are `pub`, for `revolve_ring.rs` and `revolve_ring_boundaries.rs` to share.
+
+The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also turns its first rectangle all the way, for a ring with 4 faces and a volume of 16 pi. The quarter turn and the cylinder are as they were.

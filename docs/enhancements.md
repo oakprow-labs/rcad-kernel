@@ -1513,8 +1513,23 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 
 1. **Fit by least squares** with fewer control points. `approximate_curve` (task 32) chooses them, but it fits to a tolerance and does not interpolate.
 2. **Refine the solution** once, with the residual in higher precision.
+3. **Use `interpolate_curve_local`** where a jump in curvature at the points is allowed. It solves no system, so it is never refused for this.
 
 **Source.** Task 31.
+
+### The local curve's curvature jumps at each point, and it does not close smoothly
+
+**Limit.** `interpolate_curve_local` has a continuous tangent only. On smooth, evenly spaced points its error falls by about 8 for each doubling of the points, and that of `interpolate_curve` by 16 or more: with 128 steps along a sine it is 5.3e-6 against 4.6e-8. Points that come back to where they started get no special treatment, so the curve has a kink there. A tangent follows a short step beside a long one, so moving a point of a very short step a little can turn the curve a lot.
+
+**When it matters.** Where a surface is made from the curve and its curvature shows, or for a closed loop of uneven points.
+
+**Options**
+
+1. **Leave it,** and use `interpolate_curve` where smoothness counts. Recommended.
+2. **A version for closed loops,** which takes the tangent at the join from the points on both sides of it. Cheap, but it is another pair of public functions.
+3. **Degree 5 pieces** with a second derivative at each point, for continuous curvature. The quarter would have to be proved again.
+
+**Source.** `interpolate_curve_local`, and `crates/fit/tests/local_interpolation.rs`.
 
 ### An end with a derivative but no position
 
@@ -2842,6 +2857,19 @@ or two sections whose curves touch while their polygons do not.
 crates/construct/src/loft.rs.
 
 **Source.** Task P4-13, part b.
+
+### Lofts join their sections with the smooth curve
+
+**Limit.** `loft` interpolates across its sections as `interpolate_curve` does. Where the gaps between sections are very uneven the surface can bulge or turn back between two of them, as the curve does between uneven points.
+
+**When it matters.** Lofting a few sections close together and then one far away.
+
+**Options**
+
+1. **Leave it.** Recommended until a caller meets it: a section added in the long gap makes the spacing more even.
+2. **A choice in the loft's options** of the local curve that `interpolate_curve_local` gives, at the cost of jumps in curvature at the sections. The sections share one set of parameters, so the quarter would hold for the curve through a point of each section only as far as those parameters are its own distances. Not tried on a loft.
+
+**Source.** `interpolate_curve_local` in `crates/fit/src/local_interpolation.rs`.
 
 ### A loft meets its sections but does not keep a rational scale across `v`
 

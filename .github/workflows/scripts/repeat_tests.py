@@ -1,0 +1,75 @@
+"""Runs the tests of the test files a pull request adds or changes ten more times.
+
+A flaky test should show here, before the merge: the merge queue may skip its
+own run. No file is started after BUDGET seconds; the log names every file that
+was left out, and why.
+"""
+
+import pathlib
+import subprocess
+import sys
+import time
+
+COUNT = 10
+BUDGET = 300
+
+
+def changed(status):
+    """The crates' Rust files that the merged pull request added (A) or changed (M)."""
+    done = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", f"--diff-filter={status}",
+         "HEAD^1", "HEAD", "--", ":(glob)crates/*/tests/**/*.rs", ":(glob)crates/*/src/**/*.rs"],
+        check=True, capture_output=True, text=True,
+    )
+    return done.stdout.split("\0")[:-1]
+
+
+def filterset(path):
+    """The nextest filter for the tests in a file, which its module path names."""
+    _, crate, folder, *modules = path.removesuffix(".rs").split("/")
+    if modules[-1] in ("main", "mod", "lib"):
+        modules.pop()
+    kind = {"tests": "test", "src": "lib"}[folder]
+    prefix = "".join(f"(r#)?{module}::" for module in modules)
+    return f"package(={crate}) & kind({kind}) & test(/^{prefix}/)"
+
+
+def run(path):
+    print(f"::group::{COUNT} times: {path}", flush=True)
+    done = subprocess.run(
+        ["cargo", "nextest", "run", "--workspace", "--all-features", "--profile", "ci",
+         "--stress-count", str(COUNT), "-E", filterset(path)]
+    )
+    print("::endgroup::", flush=True)
+    return done.returncode == 0
+
+
+def repeat(paths, run, clock):
+    """The files whose tests failed, and those the time did not allow."""
+    start = clock()
+    failed, late = [], []
+    for path in paths:
+        if clock() - start >= BUDGET:
+            late.append(path)
+        elif not run(path):
+            failed.append(path)
+    return failed, late
+
+
+def main():
+    paths = changed("A") + changed("M")
+    tests = [path for path in paths if "#[test]" in pathlib.Path(path).read_text()]
+    failed, late = repeat(tests, run, time.monotonic)
+    print(f"Repeated {COUNT} times: {len(tests) - len(late)} of {len(tests)} test files.")
+    for path in paths:
+        if path not in tests:
+            print(f"Not repeated, no test of its own: {path}")
+    for path in late:
+        print(f"::warning::Not repeated, the {BUDGET} s were used up: {path}")
+    for path in failed:
+        print(f"::error::A test in {path} failed when it was repeated")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

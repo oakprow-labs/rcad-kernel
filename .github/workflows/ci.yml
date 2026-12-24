@@ -219,6 +219,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The merge and its parents, so the last step can see what changed.
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
@@ -229,6 +232,14 @@ jobs:
       # nextest does not run doctests.
       - name: Doctests
         run: cargo test --doc --workspace --all-features
+      # A new flaky test should fail here, before the merge, because the queue
+      # may skip its run. Ten times each, and no new file after 5 minutes; the
+      # log names what was left out. In a PR into main everything changed was
+      # already repeated in the PRs into dev.
+      - name: Repeat the tests of added and changed files
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        timeout-minutes: 30
+        run: python3 .github/workflows/scripts/repeat_tests.py
 
   # Building the test binaries, not running them, is what makes the
   # macOS and Windows jobs slow, so these are split by crate group: each job

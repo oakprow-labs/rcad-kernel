@@ -16,6 +16,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import queue_proof  # noqa: E402
+import repeat_tests  # noqa: E402
 
 REPO = "oakprow-labs/rcad-kernel"
 HEAD, OTHER_HEAD, BASE = "a" * 40, "b" * 40, "c" * 40
@@ -213,6 +214,78 @@ class ProofStep(unittest.TestCase):
                 self.assertIn("Full test run", log)
 
 
+class RepeatedTests(unittest.TestCase):
+    def test_a_file_selects_the_tests_of_its_own_module(self):
+        cases = {
+            "crates/construct/tests/loft.rs": ("construct", "test", "(r#)?loft::"),
+            "crates/nurbs/tests/surface/main.rs": ("nurbs", "test", "(r#)?surface::"),
+            "crates/nurbs/tests/surface/ends.rs": ("nurbs", "test", "(r#)?surface::(r#)?ends::"),
+            "crates/test-bodies/src/cells/mod.rs": ("test-bodies", "lib", "(r#)?cells::"),
+            "crates/kernel/src/boolean/tests.rs": ("kernel", "lib", "(r#)?boolean::(r#)?tests::"),
+            "crates/shape-checks/src/lib.rs": ("shape-checks", "lib", ""),
+        }
+        for path, (crate, kind, module) in cases.items():
+            with self.subTest(path):
+                self.assertEqual(
+                    repeat_tests.filterset(path),
+                    f"package(={crate}) & kind({kind}) & test(/^{module}/)",
+                )
+
+    def test_every_file_runs_and_a_failure_does_not_stop_the_rest(self):
+        ran = []
+
+        def run(path):
+            ran.append(path)
+            return path != "b"
+
+        self.assertEqual(repeat_tests.repeat(["a", "b", "c"], run, lambda: 0), (["b"], []))
+        self.assertEqual(ran, ["a", "b", "c"])
+
+    def test_no_file_starts_once_the_time_is_used_up(self):
+        clock = iter([0, 0, 299.9, 300, 300.1]).__next__
+        self.assertEqual(
+            repeat_tests.repeat(["a", "b", "c", "d"], lambda path: True, clock), ([], ["c", "d"])
+        )
+
+    def step(self, repo, cargo_exit):
+        """The step as CI runs it, with a made-up cargo that lists its arguments."""
+        cargo = repo.dir / "cargo"
+        cargo.write_text(f'#!/bin/sh\necho "cargo $*"\nexit {cargo_exit}\n')
+        cargo.chmod(0o755)
+        return subprocess.run(
+            [sys.executable, str(HERE / "repeat_tests.py")], cwd=repo.path, text=True,
+            capture_output=True, env={**os.environ, "PATH": f"{repo.dir}:{os.environ['PATH']}"},
+        )
+
+    def test_the_step_repeats_what_the_pull_request_adds_or_changes(self):
+        test = "#[test]\nfn t() {}\n"
+        repo = Repository(self)
+        for name in ("old", "changed", "removed"):
+            repo.commit(f"crates/fit/tests/{name}.rs", test + f"// {name}\n")
+        repo.git("checkout", "-q", "-b", "pull")
+        repo.commit("crates/fit/tests/changed.rs", test + "// again\n")
+        repo.commit("crates/fit/tests/new.rs", test)
+        repo.commit("crates/fit/tests/support/mod.rs", "pub fn help() {}\n")
+        repo.commit("docs/new.rs", test)
+        repo.git("rm", "-q", "crates/fit/tests/removed.rs")
+        repo.git("commit", "-qm", "remove")
+        repo.git("checkout", "-q", "dev")
+        repo.commit("crates/fit/tests/not_ours.rs", test)
+        repo.git("merge", "-q", "--no-ff", "-m", "merge", "pull")
+
+        done = self.step(repo, 0)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        runs = [line for line in done.stdout.splitlines() if line.startswith("cargo ")]
+        self.assertEqual([line.partition("test(/")[2] for line in runs],
+                         ["^(r#)?new::/)", "^(r#)?changed::/)"])
+        self.assertTrue(all("--stress-count 10" in line for line in runs))
+        self.assertIn("no test of its own: crates/fit/tests/support/mod.rs", done.stdout)
+
+        done = self.step(repo, 100)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("::error::", done.stdout)
+
+
 class Workflow(unittest.TestCase):
     def test_only_the_test_and_build_jobs_can_be_skipped_on_proof(self):
         asks = {name for name, job in JOBS.items() if "outputs.proof" in str(job.get("if", ""))}
@@ -230,6 +303,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(
             step["if"], "github.event.merge_group.base_ref == 'refs/heads/gpullela/dev'"
         )
+
+    def test_the_repeat_step_can_see_what_the_pull_request_changed(self):
+        [checkout] = [s for s in JOBS["test"]["steps"] if "actions/checkout" in s.get("uses", "")]
+        self.assertEqual(checkout["with"], {"fetch-depth": 2})
 
     def gate(self, job, results, proof="", event="merge_group", code="true"):
         step = JOBS[job]["steps"][0]

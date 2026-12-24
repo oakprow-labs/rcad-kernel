@@ -7,13 +7,13 @@ use crate::extrude::{
 };
 use crate::revolve::{ANGLES, Axis, Section, starting_at, upright};
 use construct::Profile;
-use geometry::{Circle, Curve, Cylinder, Plane, Point3, RigidTransform, Vector3};
+use geometry::{Circle, Curve, Cylinder, Frame, Plane, Point3, RigidTransform, Vector3};
 use kernel::{Entry, Inventory, Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::placements::{Placements, Rng};
-use test_bodies::{cylinder, measure, world};
+use test_bodies::{cylinder, measure};
 use topology::{BodyKind, Face, HalfEdge, Handle, MeasureOptions, StableId};
 
 /// Edge 3 is on the axis.
@@ -454,16 +454,14 @@ fn check_full(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
     built
 }
 
-/// Turned about z from +x, a rectangle on the axis is the cylinder of the test
-/// bodies: the same corners, seam, surfaces and counts.
+/// A rectangle on the axis is the cylinder of the test bodies, stood on the same
+/// axis: the same corners, surfaces and counts, and the same seam.
 #[test]
 fn a_rectangle_on_the_axis_makes_the_test_cylinder() {
-    let axis = Axis {
-        origin: Point3::new(0.0, 0.0, 0.0),
-        direction: Vector3::new(0.0, 0.0, 1.0),
-        out: Vector3::new(1.0, 0.0, 0.0),
-    };
-    let expected = cylinder(3.0, 2.0, &world(), Tolerance::default()).unwrap();
+    let axis = upright();
+    let tolerance = Tolerance::default();
+    let placement = Frame::new(axis.origin, axis.direction, axis.out, tolerance).unwrap();
+    let expected = cylinder(3.0, 2.0, &placement, tolerance).unwrap();
     let built = check_full(&axis, &axis.profile(&rod().corners), "cylinder");
     assert_eq!(counts(built.body()), [2, 3, 3, 3, 1]);
     assert_same(built.body(), &expected);
@@ -481,7 +479,8 @@ fn a_blind_bore_turned_all_the_way() {
     assert_eq!(counts(built.body()), [4, 6, 5, 6, 1]);
     // A rod of radius 3 and height 3, less the bore of radius 1 and depth 2.
     assert_volume(&built, 27.0 * PI - 2.0 * PI, "volume");
-    // Base and top of 9 pi in all but the shape, the wall and the bore's.
+    // The base, which the ring and the bottom of the bore add up to as well, the
+    // wall 3 high and that of the bore.
     let area = 2.0 * 9.0 * PI + 6.0 * PI * 3.0 + 2.0 * PI * 2.0;
     assert_close(measure::area(built.body()).unwrap(), area, "area");
 }

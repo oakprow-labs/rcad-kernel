@@ -301,6 +301,73 @@ fn an_end_replaces_the_roots_of_its_stretch_and_no_other() {
     expect_all_ways(&through, &[(0.0, Transversal), (0.75, Transversal)]);
 }
 
+/// `graph`, turned to begin at `away` on the x axis and go 48 mm back along it,
+/// and the plane `z = 0` with its origin there. If the last height is 36, the
+/// curve ends exactly 60 mm from that origin.
+fn beside(away: f64, graph: &NurbsCurve) -> (Plane, NurbsCurve) {
+    let points = graph.control_points().iter();
+    let points = points.map(|p| point([away - 48.0 * p.x, 0.0, p.z]));
+    let weights = graph.weights().to_vec();
+    let curve = NurbsCurve::new(graph.knots().clone(), points.collect(), weights).unwrap();
+    let flat = frame([away, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    (plane(flat, (-100.0, 100.0), (-100.0, 100.0)), curve)
+}
+
+/// The rounding is the epsilon of an `f64` times 6 times the size of the curve,
+/// 16 times the distance of its furthest point from the origin, and the parameter
+/// times the slope at the end.
+#[test]
+fn an_end_short_of_the_plane_by_exactly_the_rounding_is_on_it() {
+    let size = 6.0 * 60.0;
+    for (away, start, steps) in [
+        (0.0, 0.0, size + 16.0 * 60.0),
+        (1024.0, 0.0, size + 16.0 * 1024.0),
+        (0.0, 1024.0, size + 16.0 * 60.0 + 1024.0),
+    ] {
+        let rounding = steps * f64::EPSILON;
+        for (gap, contact) in [
+            (below(rounding), Transversal),
+            (rounding, Transversal),
+            (rounding.next_up(), Tangent),
+        ] {
+            let [middle, end] = [start + 1.0, start + 2.0];
+            let rising = graph_over([start, end], &[middle], &[gap, 1.0 + gap, 36.0], &[1.0; 3]);
+            let (on, curve) = beside(away, &rising);
+            for curve in both_sides(&curve) {
+                let result = solve(&curve, &on, binary_tol());
+                expect_points(&curve, &on, &result, binary_tol(), &[(start, contact)]);
+            }
+        }
+    }
+}
+
+/// The rounding is the epsilon of an `f64` times 16 times the size of the curve,
+/// 16 times the distance of its furthest point from the origin, and 32 times the
+/// parameter times the second move.
+#[test]
+fn an_end_whose_first_move_is_exactly_the_rounding_is_level() {
+    let size = 16.0 * 60.0;
+    for (away, start, steps) in [
+        (0.0, 0.0, size + 16.0 * 60.0),
+        (1024.0, 0.0, size + 16.0 * 1024.0),
+        (0.0, 1024.0, size + 16.0 * 60.0 + 32.0 * 1024.0 * 36.0),
+    ] {
+        let rounding = steps * f64::EPSILON;
+        for (first, contact) in [
+            (below(rounding), Tangent),
+            (rounding, Tangent),
+            (rounding.next_up(), Transversal),
+        ] {
+            let bent = graph_over([start, start + 1.0], &[], &[0.0, first, 36.0], &[1.0; 3]);
+            let (on, curve) = beside(away, &bent);
+            for curve in both_sides(&curve) {
+                let result = solve(&curve, &on, binary_tol());
+                expect_points(&curve, &on, &result, binary_tol(), &[(start, contact)]);
+            }
+        }
+    }
+}
+
 /// The patch is `floor()` without the curve's first `from` of x.
 fn floor_from(from: f64) -> Plane {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);

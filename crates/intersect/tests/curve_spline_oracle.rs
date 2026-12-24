@@ -11,6 +11,7 @@ use geometry::{Circle, Ellipse, Line, Plane};
 use intersect::Contact::{self, Tangent, Transversal};
 use intersect::CurveSurfaceIntersection::{self, LiesIn};
 use nurbs::NurbsCurve;
+use std::f64::consts::TAU;
 
 const T: f64 = BINARY;
 /// The default tolerance, in millimetres.
@@ -136,6 +137,54 @@ fn a_line_circle_or_ellipse_in_the_plane_lies_in_it_as_a_spline_too() {
         for twin in &twins {
             let on = plane(flat, (-1e3, 1e3), (-1e3, 1e3));
             compare(twin, &on, &format!("case {case}, {height} over"));
+        }
+    }
+}
+
+/// An arc of a circle or an ellipse, `offset` mm from the origin, that starts or
+/// ends where it is level with a tilted plane, and that plane: through the end,
+/// or less than the tolerance from it. The end is `turns` turns on.
+fn level_end(random: &mut Random, offset: f64, turns: f64) -> (Twin, Plane) {
+    let centre = random.direction().map(|x| x * offset);
+    let on = frame(centre, random.direction(), random.direction());
+    let (a, b) = (random.between(1.0, 100.0), random.between(1.0, 100.0));
+    let tilted = random.direction();
+    let up = vector(tilted).normalized().unwrap();
+    let b = random.pick(&[a, b]);
+    let end = (b * on.y_axis().dot(up)).atan2(a * on.x_axis().dot(up)) + turns * TAU;
+    let length = random.between(0.3, 6.0);
+    let domain = random.pick(&[range(end, end + length), range(end - length, end)]);
+    let twin = if a == b {
+        Twin::circle(Circle::new(on, a, domain, tol()).unwrap())
+    } else {
+        Twin::ellipse(Ellipse::new(on, a, b, domain, tol()).unwrap())
+    };
+    let beside = random.pick(&[-0.9, -0.5, 0.0, 0.5, 0.9]) * LINEAR;
+    let along = vector(random.direction()) * random.pick(&[0.0, 100.0]);
+    let from = twin.curve.evaluate(end).unwrap() + up * beside + (along - up * along.dot(up));
+    let flat = frame([from.x, from.y, from.z], tilted, random.direction());
+    (twin, plane(flat, (-1e7, 1e7), (-1e7, 1e7)))
+}
+
+/// Rounding gives the spline a slope at the end that the arc does not have: that
+/// of its control points, which grows with `offset`, and that of the angle, which
+/// grows with `turns`.
+#[test]
+fn an_arc_that_starts_or_ends_level_with_the_plane_touches_it_there_as_a_spline_too() {
+    let mut random = Random(7);
+    for (offset, turns) in [
+        (0.0, 0.0),
+        (1e2, 0.0),
+        (1e4, 0.0),
+        (1e6, 0.0),
+        (0.0, 1e3),
+        (0.0, -1e3),
+        (1e4, 1e2),
+    ] {
+        for case in 0..200 {
+            let (twin, on) = level_end(&mut random, offset, turns);
+            let about = format!("case {case} at {offset}, {turns} turns on");
+            assert!(compare(&twin, &on, &about) > 0, "{about}");
         }
     }
 }

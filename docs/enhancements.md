@@ -986,6 +986,15 @@ without a hole or a ring with a very thin one. A refusal is one of the errors ab
 `RevolveError::Cavity` on a full turn or, past the axis, `ProfileCrossesAxis`, in
 `RevolveError::Side` or in `RevolveError::Construct`.
 
+A near edge can also be past the axis and off the plane of the rest of the profile,
+each by less than the linear tolerance, and still be at least the tolerance from the
+axis: 0.8 of it each way, for example. Then it is neither on the axis nor found to
+cross it. No body is made, but the error is `RevolveError::Invalid` with
+`WrongLoopWinding`, which does not name the cause. A part turn, such as 1 radian,
+gives the same error, so this is from P4-24 and not only for rings. Refusing a corner
+that is past the axis and not on it with `ProfileCrossesAxis`, in `Turn::new`, would
+name it.
+
 **When it matters.** For a profile whose edge was meant to be on the axis and is
 off by just the linear tolerance, `1e-5` mm by default. That is an input error
 more often than a shape.
@@ -1001,7 +1010,8 @@ more often than a shape.
 **Cost.** Option 2 is a second limit in `Turn::ends_on_axis`
 (`crates/kernel/src/revolve.rs`), and a stored tolerance on the vertices moved.
 
-**Source.** PR #386, task P4-24 part 2.
+**Source.** PR #386, task P4-24 part 2. The edge past the axis and off its plane was
+found with P4-25.
 
 ### A closed path's frames do not close
 

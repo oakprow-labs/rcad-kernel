@@ -10,8 +10,8 @@ use crate::support;
 
 use fit::{
     Direction, FitError, FitTolerance, ParameterFault, Parameterization, RANK_RATIO_MIN,
-    SurfaceLimits, approximate_surface, approximate_surface_control_points, grid_parameters,
-    least_squares_surface, least_squares_surface_control_points,
+    StopReason, SurfaceLimits, approximate_surface, approximate_surface_control_points,
+    grid_parameters, least_squares_surface, least_squares_surface_control_points,
 };
 use geometry::{GeometryError, Point3, Surface, Vector3};
 use nurbs::{KnotVector, NurbsSurface};
@@ -77,6 +77,28 @@ fn fit_and_is_free(
         .map(|r| r.map(f64::to_bits))
         .eq(bits(surface.control_points()));
     (surface, same)
+}
+
+/// The grid with `u` and `v` exchanged, for `mv` points along `v`.
+fn exchanged(points: &[Point3], mv: usize) -> Vec<Point3> {
+    (0..mv)
+        .flat_map(|l| points.iter().skip(l).step_by(mv).copied())
+        .collect()
+}
+
+/// Whether no side is held, which has to be so with `u` and `v` exchanged too.
+fn is_free(
+    u_knots: &KnotVector,
+    v_knots: &KnotVector,
+    up: &[f64],
+    vp: &[f64],
+    points: &[Point3],
+) -> bool {
+    let (_, free) = fit_and_is_free(u_knots, v_knots, up, vp, points);
+    let turned = exchanged(points, vp.len());
+    let (_, turned_free) = fit_and_is_free(v_knots, u_knots, vp, up, &turned);
+    assert_eq!(free, turned_free, "one of u and v alone");
+    free
 }
 
 fn direction(longitude: f64, latitude: f64) -> Vector3 {
@@ -168,9 +190,9 @@ fn a_held_side_leaves_the_exact_minimiser_of_the_rest() {
 /// A 9 by 8 grid of coordinates up to 1 whose sides in `held` (bits 0 to 3:
 /// `u` start and end, `v` start and end) are one point but for up to 4
 /// EPSILON and the sign of 0.
-fn grid_with_sides(held: usize, up: &[f64], vp: &[f64]) -> Vec<Point3> {
+fn grid_with_sides(held: usize) -> Vec<Point3> {
     let mut random = Random::new(0x901e);
-    let (mu, mv) = (up.len(), vp.len());
+    let (mu, mv) = (9, 8);
     // Opposite sides alone are different points. Sides that meet are not.
     let meet = held & 3 != 0 && held & 12 != 0;
     (0..mu * mv)
@@ -195,32 +217,36 @@ fn grid_with_sides(held: usize, up: &[f64], vp: &[f64]) -> Vec<Point3> {
         .collect()
 }
 
+/// Checks that the sides in `held` are at their first point, or all at one
+/// where sides meet, and that no other side is one point.
+fn check_sides(held: usize, points: &[Point3], surface: &NurbsSurface) {
+    let first = [0, 8 * 8, 0, 7].map(|q| points[q]);
+    let meet = held & 3 != 0 && held & 12 != 0;
+    for (s, &own) in first.iter().enumerate() {
+        let side = side(surface, s);
+        if held >> s & 1 == 0 {
+            assert!(!is_one_point(&side), "{held:04b} {s}");
+            continue;
+        }
+        let point = match (meet, held & 1) {
+            (false, _) => own,
+            (true, 1) => first[0],
+            (true, _) => first[1],
+        };
+        assert!(is_at(&side, point), "{held:04b} {s}: {side:?}");
+    }
+}
+
 #[test]
 fn every_combination_of_held_sides_is_held_and_least() {
     let (ku, kv) = (knots(3, &[0.5]), knots(2, &[0.3, 0.6]));
     let (up, vp) = (even(9), even(8));
     let (nu, nv) = (ku.control_point_count(), kv.control_point_count());
     for held in 0..16usize {
-        let points = grid_with_sides(held, &up, &vp);
+        let points = grid_with_sides(held);
         let (surface, free) = fit_and_is_free(&ku, &kv, &up, &vp, &points);
         assert_eq!(free, held == 0, "{held:04b}");
-
-        // The first point of each side, or one for all where sides meet.
-        let first = [0, 8 * 8, 0, 7].map(|q| points[q]);
-        let meet = held & 3 != 0 && held & 12 != 0;
-        for (s, &own) in first.iter().enumerate() {
-            let side = side(&surface, s);
-            if held >> s & 1 == 0 {
-                assert!(!is_one_point(&side), "{held:04b} {s}");
-                continue;
-            }
-            let point = match (meet, held & 1) {
-                (false, _) => own,
-                (true, 1) => first[0],
-                (true, _) => first[1],
-            };
-            assert!(is_at(&side, point), "{held:04b} {s}: {side:?}");
-        }
+        check_sides(held, &points, &surface);
 
         // No free control point can be moved to make the sum of squares
         // smaller: the misses are orthogonal to the basis function of each.
@@ -244,11 +270,7 @@ fn every_combination_of_held_sides_is_held_and_least() {
             }
         }
 
-        let transposed: Vec<Point3> = (0..8)
-            .flat_map(|l| (0..9).map(move |k| (k, l)))
-            .map(|(k, l)| points[k * 8 + l])
-            .collect();
-        let (other, _) = fit_and_is_free(&kv, &ku, &vp, &up, &transposed);
+        let (other, _) = fit_and_is_free(&kv, &ku, &vp, &up, &exchanged(&points, 8));
         for i in 0..nu {
             for j in 0..nv {
                 let a = surface.control_points()[i * nv + j];
@@ -256,6 +278,31 @@ fn every_combination_of_held_sides_is_held_and_least() {
                 assert!((a - b).length() < 1e-12, "{held:04b} ({i}, {j})");
             }
         }
+    }
+}
+
+#[test]
+fn an_approximation_holds_every_combination_of_sides() {
+    // On domains other than 0 to 1. The first fit, without a knot, misses by
+    // 1.63 to 1.93.
+    let up: Vec<f64> = (0..9).map(|k| f64::from(k) - 3.0).collect();
+    let vp: Vec<f64> = (0..8).map(|l| 10.0 + f64::from(l) / 4.0).collect();
+    for (held, takes_knots) in (0..16).flat_map(|h| [(h, false), (h, true)]) {
+        let points = grid_with_sides(held);
+        let limits = limits(if takes_knots { 1.5 } else { 2.0 });
+        let fit = approximate_surface(3, 2, &up, &vp, &points, limits).unwrap();
+        let (ku, kv) = (fit.surface.u_knots(), fit.surface.v_knots());
+        let added = ku.control_point_count() + kv.control_point_count() - 7;
+        assert_eq!(added > 0, takes_knots, "{held:04b}");
+        check_sides(held, &points, &fit.surface);
+
+        // On the knots it chose, it is the least-squares surface.
+        let (again, free) = fit_and_is_free(ku, kv, &up, &vp, &points);
+        assert_eq!(free, held == 0, "{held:04b}");
+        assert_eq!(
+            bits(again.control_points()),
+            bits(fit.surface.control_points())
+        );
     }
 }
 
@@ -276,6 +323,7 @@ fn a_side_is_held_at_its_limit_and_not_past_it() {
         let (surface, free) = fit_and_is_free(&ku, &kv, &up, &vp, &points);
         let held = is_at(&side(&surface, 3), points[6]);
         assert_ne!(held, free, "{moves:?}");
+        assert_eq!(free, is_free(&ku, &kv, &up, &vp, &points));
         held
     };
     let x = |by: f64| Vector3::new(by, 0.0, 0.0);
@@ -327,34 +375,42 @@ fn only_lines_exactly_at_the_end_of_the_domain_are_held() {
         line.reverse();
     }
     let mut vp = even(7);
-    assert!(!fit_and_is_free(&ku, &kv, &even(9), &vp, &points).1);
-    assert!(!fit_and_is_free(&ku, &kv, &even(9), &vp, &turned).1);
+    assert!(!is_free(&ku, &kv, &even(9), &vp, &points));
+    assert!(!is_free(&ku, &kv, &even(9), &vp, &turned));
     vp[6] = 1.0f64.next_down();
-    assert!(fit_and_is_free(&ku, &kv, &even(9), &vp, &points).1);
+    assert!(is_free(&ku, &kv, &even(9), &vp, &points));
     vp[0] = 0.0f64.next_up();
-    assert!(fit_and_is_free(&ku, &kv, &even(9), &vp, &turned).1);
+    assert!(is_free(&ku, &kv, &even(9), &vp, &turned));
 }
 
 #[test]
 fn every_line_at_the_end_has_to_be_the_point() {
-    // Two lines at v = 1.
-    let (ku, kv) = (knots(3, &[0.5]), knots(3, &[]));
-    let mut vp = even(7);
-    vp.push(1.0);
-    let with = |last: Point3| -> Vec<Point3> {
-        cap(9, 7, 1.0, ORIGIN, true)
-            .chunks(7)
-            .flat_map(|line| line.iter().copied().chain([last]))
-            .collect()
-    };
+    // Two lines at v = 1, and then two at v = 0 with every line turned round.
+    let (ku, kv, up) = (knots(3, &[0.5]), knots(3, &[]), even(9));
     let pole = Point3::new(0.0, 0.0, 1.0);
-    let (surface, free) = fit_and_is_free(&ku, &kv, &even(9), &vp, &with(pole));
-    assert!(!free && is_at(&side(&surface, 3), pole));
     let other = Point3::new(0.0, 0.0, 0.875);
-    assert!(fit_and_is_free(&ku, &kv, &even(9), &vp, &with(other)).1);
+    for (at, end, which) in [(7, 1.0, 3), (0, 0.0, 2)] {
+        let mut vp = even(7);
+        vp.insert(at, end);
+        let with = |last: Point3| -> Vec<Point3> {
+            let mut points = Vec::new();
+            for line in cap(9, 7, 1.0, ORIGIN, true).chunks(7) {
+                let mut line = [line, &[last]].concat();
+                if at == 0 {
+                    line.reverse();
+                }
+                points.extend(line);
+            }
+            points
+        };
+        let (surface, _) = fit_and_is_free(&ku, &kv, &up, &vp, &with(pole));
+        assert!(is_at(&side(&surface, which), pole), "{end}");
+        assert!(!is_free(&ku, &kv, &up, &vp, &with(pole)), "{end}");
+        assert!(is_free(&ku, &kv, &up, &vp, &with(other)), "{end}");
+    }
 }
 
-// ---- 6 and 7: spheres ----
+// ---- 6 and 7: spheres and a cone ----
 
 #[test]
 fn a_sphere_from_pole_to_pole_keeps_both() {
@@ -390,6 +446,30 @@ fn the_normal_beside_a_pole_points_out_of_the_sphere() {
                 let out = normal.dot(direction(1.5 * PI * u, FRAC_PI_2 * (1.0 - off)));
                 assert!(out >= 0.9996, "{radius} {u} {off}: {out}");
             }
+        }
+    }
+}
+
+#[test]
+fn the_normal_beside_the_tip_of_a_cone_turns_with_the_cone() {
+    // Three quarters of a turn about z, the tip at (0, 0, 1). Knots along `v` do
+    // not make the surface smooth there, since the cone is not.
+    let normal =
+        |u: f64| (direction(1.5 * PI * u, 0.0) + Vector3::new(0.0, 0.0, 1.0)) * 0.5f64.sqrt();
+    let points: Vec<Point3> = (0..33 * 17)
+        .map(|q| {
+            let (u, v) = ((q / 17) as f64 / 32.0, (q % 17) as f64 / 16.0);
+            ORIGIN + direction(1.5 * PI * u, 0.0) * (1.0 - v) + Vector3::new(0.0, 0.0, v)
+        })
+        .collect();
+    for interior in [vec![], vec![0.25, 0.5, 0.75]] {
+        let (ku, kv) = (knots(3, &[0.25, 0.5, 0.75]), knots(3, &interior));
+        let surface = least_squares_surface(ku, kv, &even(33), &even(17), &points).unwrap();
+        assert!(is_at(&side(&surface, 3), points[16]));
+        for i in 0..=100 {
+            let u = f64::from(i) / 100.0;
+            let n = surface.normal(u, 1.0 - 1e-7).unwrap();
+            assert!(n.dot(normal(u)) >= 0.9998, "{u}: {n:?}");
         }
     }
 }
@@ -449,6 +529,34 @@ fn an_approximation_keeps_the_pole_at_every_tolerance() {
             );
         }
     }
+}
+
+#[test]
+fn keeping_a_pole_can_take_another_knot() {
+    // With a knot at 1/2 along `u` the surface misses this cap by 0.03553 if its
+    // pole is free and by 0.03560 if it is held (case S2 of the corpus).
+    let (up, vp) = (even(9), even(7));
+    let points = cap(9, 7, 1.0, ORIGIN, true);
+    let enough = limits(0.03557);
+    let one_knot = SurfaceLimits {
+        max_u_interior_knots: 1,
+        max_v_interior_knots: 0,
+        ..enough
+    };
+    let of_rows =
+        approximate_surface_control_points(3, 3, &up, &vp, &rows(&points), one_knot).unwrap();
+    assert_eq!(of_rows.u_knots, knots(3, &[0.5]));
+    match approximate_surface(3, 3, &up, &vp, &points, one_knot).unwrap_err() {
+        FitError::SurfaceToleranceNotMet {
+            reason: StopReason::KnotBudget,
+            achieved,
+            ..
+        } => assert!((achieved - 3.5600316560898855e-2).abs() < 1e-12),
+        other => panic!("{other:?}"),
+    }
+    let fit = approximate_surface(3, 3, &up, &vp, &points, enough).unwrap();
+    assert_eq!(fit.surface.u_knots(), &knots(3, &[0.125, 0.5]));
+    assert!(is_at(&side(&fit.surface, 3), points[6]));
 }
 
 // ---- 9: rows of numbers hold nothing ----

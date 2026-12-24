@@ -508,6 +508,10 @@ fn corner() -> (Vec<f64>, Vec<Point3>) {
     (t, points)
 }
 
+fn free() -> EndCondition<'static, Point3, Vector3> {
+    EndCondition::Free
+}
+
 /// The furthest a curve is from `y = |x - 1/2|` in `y`, at 20001 places.
 fn off_the_corner(curve: &NurbsCurve) -> f64 {
     (0..=20000)
@@ -532,8 +536,7 @@ fn c3_a_corner_in_dense_data_takes_many_knots_at_degree_3() {
         (1e-6, 19, None),
     ];
     for (tolerance, count, residual) in recorded {
-        let free = EndCondition::Free;
-        let fit = approximate_curve(3, &t, &points, free, free, limits(tolerance)).unwrap();
+        let fit = approximate_curve(3, &t, &points, free(), free(), limits(tolerance)).unwrap();
         assert_eq!(fit.curve.knots().control_point_count() - 4, count);
         if let Some(residual) = residual {
             assert!(close(fit.max_residual, residual, 1e-9 * residual));
@@ -569,8 +572,7 @@ fn c3_the_sag_bound_warns_that_one_piece_cuts_the_corner() {
     // between them. `curve_sag_bound` says so: 5.89e-3. Both were worked in
     // exact rationals.
     let (t, points) = corner();
-    let free = EndCondition::Free;
-    let fit = approximate_curve(3, &t, &points, free, free, limits(1e-6)).unwrap();
+    let fit = approximate_curve(3, &t, &points, free(), free(), limits(1e-6)).unwrap();
     let off = off_the_corner(&fit.curve);
     assert!(close(off, 4.251523941142412e-3, 1e-9), "{off}");
     let bound = curve_sag_bound(&fit.curve, &t, &points).unwrap();

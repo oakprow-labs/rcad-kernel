@@ -113,10 +113,32 @@ fn straight(a: Point2, b: Point2, end: f64) -> impl Fn(f64) -> Point2 {
 /// A straight edge from the point of `surface` at `a` to that at `b`, with a p-curve
 /// of `degree` that is fitted.
 fn straight_edge(surface: &dyn Surface, degree: usize, a: Point2, b: Point2) -> EdgeGeometry {
+    wavy_edge(surface, degree, a, b, |_| 0.0)
+}
+
+/// The same for a map that is `off` the path between its two ends, across it. The path
+/// runs along `u` or along `v`.
+fn wavy_edge(
+    surface: &dyn Surface,
+    degree: usize,
+    a: Point2,
+    b: Point2,
+    off: impl Fn(f64) -> f64,
+) -> EdgeGeometry {
     let [from, to] = [a, b].map(|p| surface.evaluate(p.u, p.v).unwrap());
     let line = Line::between(from, to, tol()).unwrap();
     let end = line.domain().end();
-    fitted_edge(line, surface, degree, straight(a, b, end))
+    let path = straight(a, b, end);
+    fitted_edge(line, surface, degree, |t| {
+        let p = path(t);
+        if t == 0.0 || t == end {
+            p
+        } else if a.u == b.u {
+            Point2::new(p.u + off(t), p.v)
+        } else {
+            Point2::new(p.u, p.v + off(t))
+        }
+    })
 }
 
 /// Two faces on `surface`, bounded by `sides`, of which each goes from one of
@@ -173,14 +195,24 @@ fn cone_body(v0: f64, v1: f64) -> Body {
 }
 
 /// The rectangle `[u0, u1] x [v0, v1]` of the plane `z = 0`, which ends there.
-fn rectangle_body((u0, u1): (f64, f64), (v0, v1): (f64, f64), degree: usize) -> Body {
+fn rectangle_body(u: (f64, f64), v: (f64, f64), degree: usize) -> Body {
+    wavy_rectangle_body(u, v, degree, |_| 0.0)
+}
+
+/// The same with maps that are `off` the four sides between the corners.
+fn wavy_rectangle_body(
+    (u0, u1): (f64, f64),
+    (v0, v1): (f64, f64),
+    degree: usize,
+    off: impl Fn(f64) -> f64,
+) -> Body {
     let origin = Point3::new(0.0, 0.0, 0.0);
     let (up, x) = (Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0));
     let frame = Frame::new(origin, up, x, tol()).unwrap();
     let range = |a, b| ParameterRange::new(a, b).unwrap();
     let plane = Plane::new(frame, range(u0, u1), range(v0, v1), tol()).unwrap();
     let corners = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)].map(|(u, v)| Point2::new(u, v));
-    let side = |i: usize| straight_edge(&plane, degree, corners[i], corners[(i + 1) % 4]);
+    let side = |i: usize| wavy_edge(&plane, degree, corners[i], corners[(i + 1) % 4], &off);
     let sides = [0, 1, 2, 3].map(side);
     let corners = corners.map(|p| plane.evaluate(p.u, p.v).unwrap());
     pillow(plane, corners, sides)
@@ -250,6 +282,23 @@ fn a_rectangle_with_all_its_edges_on_the_edge_of_the_domain_passes_the_check() {
         for degree in 1..=3 {
             let checked = rectangle_body(u, v, degree).validate_geometry(tol());
             assert_eq!(checked, Ok(()), "{u:?} by {v:?}, degree {degree}");
+        }
+    }
+}
+
+/// The maps are past the edge by up to 1.2e-13 between the corners. That is some 1.7 times
+/// what counts as rounding here, so a p-curve is not moved where they are farthest out. It
+/// is an ulp or more outside there in a third of these, if the fit leaves it at that.
+#[test]
+fn a_rectangle_whose_maps_are_off_by_more_than_rounding_passes_the_check() {
+    for i in 0..60_u8 {
+        let i = f64::from(i);
+        let u = (0.0, 5.0 + 0.01 * i);
+        for degree in [3, 5] {
+            let off = |t: f64| 1.2e-13 * (3.0 * t + i).sin();
+            let body = wavy_rectangle_body(u, (0.0, 7.0), degree, off);
+            let checked = body.validate_geometry(tol());
+            assert_eq!(checked, Ok(()), "case {i}, degree {degree}");
         }
     }
 }

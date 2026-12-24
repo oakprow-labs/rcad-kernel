@@ -8,9 +8,12 @@
 //! A body that is checked with such an edge is in `topology`, in
 //! `crates/topology/tests/fitted_pcurve_on_the_edge.rs`.
 //!
-//! What counts as past the edge by rounding only is `64 eps` for each unit of the
-//! domain's end that is farther from 0. The case at that, one ulp under and one ulp
-//! over are all here. The comparison is `<=`.
+//! Whatever comes back is inside at every point that the check samples, exactly.
+//! `assert_accepted_or_refused` holds each fit to that.
+//!
+//! Between its ends the map may be past the edge by rounding, which is `64 eps` for each
+//! unit of the domain's end that is farther from 0. The case at that, one ulp under and
+//! one ulp over are all here. The comparison is `<=`. The two ends must be inside.
 
 use crate::pcurve_boundaries::{plane, range, xy_frame};
 use crate::pcurve_fit::{Oblique, Revolved, assert_promise, limits, true_error, upright};
@@ -22,6 +25,7 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsSurface};
+use std::cell::Cell;
 use std::f64::consts::{PI, TAU};
 
 // ---- helpers ----
@@ -68,6 +72,28 @@ fn assert_stays_on(
     assert_eq!(bits(points[0]), bits(map(domain.start())), "{what}");
     let last = points[points.len() - 1];
     assert_eq!(bits(last), bits(map(domain.end())), "{what}");
+}
+
+/// Whether there is a fit. If so, the check of a body takes it, and if not, the reason is
+/// a point outside the domain.
+fn assert_accepted_or_refused(
+    what: &str,
+    curve: &dyn Curve,
+    surface: &dyn Surface,
+    map: &dyn Fn(f64) -> Point2,
+    fit: &Result<PcurveFit, FitError>,
+) -> bool {
+    match fit {
+        Ok(fit) => assert_stays_on(what, curve, surface, map, fit),
+        Err(error) => assert!(
+            matches!(
+                error,
+                FitError::Geometry(GeometryError::ParameterOutOfDomain { .. })
+            ),
+            "{what}: {error}"
+        ),
+    }
+    fit.is_ok()
 }
 
 // ---- along the edge of the domain ----
@@ -210,6 +236,27 @@ fn a_curve_with_a_break_close_to_its_ends_stays_inside() {
     assert_stays_inside_at_random_edges(0xca5e, [3], 400, 10);
 }
 
+/// The check takes points between the end and the break, where a p-curve hardly moves with
+/// its control points. So the room that these leave at the edge is there less than what a
+/// high degree rounds by, and it takes more than one try to get inside.
+#[test]
+fn a_break_very_close_to_an_end_leaves_no_degree_outside() {
+    let ends = [0.0, 0.008, 8.0];
+    let knots = KnotVector::new(1, [&ends[..1], &ends, &ends[2..]].concat()).unwrap();
+    for degree in 1..=MAX_DEGREE {
+        for tenths in 66..80_u8 {
+            let edge = f64::from(tenths) / 10.0;
+            let points = ends.map(|t| Point3::new(t, edge, 0.0)).to_vec();
+            let curve = NurbsCurve::new(knots.clone(), points, vec![1.0; 3]).unwrap();
+            for width in [5.0, -5.0] {
+                let surface = plane_that_ends(false, edge, width);
+                let what = format!("degree {degree}, v = {edge}, {width} on");
+                assert_fits_along_the_edge(&what, &curve, &surface, degree);
+            }
+        }
+    }
+}
+
 /// Rounding is relative to the value, so on an edge at 0 a p-curve that is 0 needs
 /// no room, and stays 0 all along.
 #[test]
@@ -256,6 +303,45 @@ fn a_map_that_rounds_to_either_side_of_the_edge_is_held_inside() {
     }
 }
 
+/// The map is off to either side of the edge by up to `times` 64 of the ulps of the farther
+/// end of the domain, and exact at its own ends. Under 1 that is rounding, and all of these
+/// are fitted. Over it the p-curve is held inside only where the map is close enough. It can
+/// come out just outside elsewhere, by less than what counts as rounding, and the check of a
+/// body refuses that too.
+#[test]
+fn a_map_off_by_more_than_rounding_gives_no_p_curve_that_the_check_refuses() {
+    let mut random = Random::new(0x01f5);
+    for times in [0.98, 1.1, 1.3, 1.6, 3.0, 16.0] {
+        let (mut fitted, count) = (0, 60);
+        for case in 0..count {
+            let edge = random.between(0.5, 900.0) * if case % 2 == 0 { 1.0 } else { -1.0 };
+            let width = random.between(0.5, 900.0) * if case % 4 < 2 { 1.0 } else { -1.0 };
+            let domain = (edge.min(edge + width), edge.max(edge + width));
+            let size = domain.0.abs().max(domain.1.abs());
+            let across_u = case % 8 < 4;
+            let (line, surface) = line_across(across_u, domain, [edge; 2]);
+            let (speed, turn) = (random.between(0.1, 40.0), random.between(0.0, 6.0));
+            let map = |t: f64| {
+                let off = match t {
+                    0.0 | 8.0 => 0.0,
+                    _ => times * 64.0 * f64::EPSILON * size * (speed * t + turn).sin(),
+                };
+                place(across_u, edge + off, t)
+            };
+            let limits = limits(1e-3)
+                .with_degree([3, 5, 7][case % 3])
+                .with_max_samples(1_000);
+            let what = format!("{times} at {edge} of {domain:?}, case {case}");
+            let fit = fit_pcurve(&line, &surface, Some(&map), limits);
+            if assert_accepted_or_refused(&what, &line, &surface, &map, &fit) {
+                fitted += 1;
+            }
+        }
+        assert!(fitted > 0, "{times}");
+        assert_eq!(fitted == count, times < 1.0, "{times}: {fitted}");
+    }
+}
+
 /// Rounding at the far end of this domain is more than the way of the path from the edge
 /// at 0, but the map is inside, so it stands. The ends of the map are not on the edge.
 #[test]
@@ -271,14 +357,19 @@ fn a_path_beside_an_edge_is_not_taken_on_it() {
     }
 }
 
-/// The straight edge of the plane `z = 0` from `a` to `b`, fitted at degree 1 with at
-/// most `knots` interior knots, and the knots it has.
-fn fit_straight(surface: &Plane, a: Point2, b: Point2, knots: usize) -> (Line, PcurveFit) {
+/// The straight edge of the plane `z = 0` from `a` to `b`, and its fit at degree 1 with at
+/// most `knots` interior knots.
+fn fit_straight(
+    surface: &Plane,
+    a: Point2,
+    b: Point2,
+    knots: usize,
+) -> (Line, Result<PcurveFit, FitError>) {
     let [from, to] = [a, b].map(|p| Point3::new(p.u, p.v, 0.0));
     let line = Line::between(from, to, Tolerance::default()).unwrap();
     let map = straight(a, b, line.domain().end());
     let limits = limits(1e-6).with_degree(1).with_max_interior_knots(knots);
-    let fit = fit_pcurve(&line, surface, Some(&map), limits).unwrap();
+    let fit = fit_pcurve(&line, surface, Some(&map), limits);
     (line, fit)
 }
 
@@ -291,11 +382,9 @@ fn straight(a: Point2, b: Point2, end: f64) -> impl Fn(f64) -> Point2 {
     }
 }
 
-/// A straight p-curve of degree 1 has no control point between its ends that could be
-/// moved inside, and blending two equal end values rounds. So it is given one, by a
-/// knot in the middle.
-#[test]
-fn a_straight_p_curve_along_the_edge_is_given_a_point_to_hold_inside() {
+/// Calls `check` with 200 random rectangles, as planes that end there, and the two ends of
+/// each of their sides.
+fn each_side_of_random_rectangles(mut check: impl FnMut(&str, &Plane, Point2, Point2)) {
     let mut random = Random::new(0x1e55);
     let mut pair = || {
         let start = random.between(-20.0, 20.0);
@@ -303,19 +392,46 @@ fn a_straight_p_curve_along_the_edge_is_given_a_point_to_hold_inside() {
     };
     for _ in 0..200 {
         let (u, v) = (pair(), pair());
-        let surface = plane(u, v);
         let corners = [(u.0, v.0), (u.1, v.0), (u.1, v.1), (u.0, v.1)];
         let corners = corners.map(|(u, v)| Point2::new(u, v));
         for i in 0..4 {
-            let (a, b) = (corners[i], corners[(i + 1) % 4]);
-            let (line, fit) = fit_straight(&surface, a, b, 1);
             let what = format!("side {i} of {u:?} by {v:?}");
-            let map = straight(a, b, line.domain().end());
-            assert_stays_on(&what, &line, &surface, &map, &fit);
-            assert_eq!(fit.curve.breaks(), [line.domain().end() / 2.0], "{what}");
-            assert!(fit.bound < 1e-11, "{what}: {}", fit.bound);
+            check(&what, &plane(u, v), corners[i], corners[(i + 1) % 4]);
         }
     }
+}
+
+/// A straight p-curve of degree 1 has no control point between its ends that could be
+/// moved inside, and blending two equal end values rounds. So it is given one, by a
+/// knot in the middle.
+#[test]
+fn a_straight_p_curve_along_the_edge_is_given_a_point_to_hold_inside() {
+    each_side_of_random_rectangles(|what, surface, a, b| {
+        let (line, fit) = fit_straight(surface, a, b, 1);
+        let fit = fit.unwrap_or_else(|error| panic!("{what}: {error}"));
+        let map = straight(a, b, line.domain().end());
+        assert_stays_on(what, &line, surface, &map, &fit);
+        assert_eq!(fit.curve.breaks(), [line.domain().end() / 2.0], "{what}");
+        assert!(fit.bound < 1e-11, "{what}: {}", fit.bound);
+    });
+}
+
+/// Without a knot it stays the line between its ends. If that rounds past the edge where the
+/// check looks, no samples mend it.
+#[test]
+fn a_straight_p_curve_that_may_have_no_knot_is_refused_if_it_rounds_past_the_edge() {
+    let (mut fitted, mut refused) = (0, 0);
+    each_side_of_random_rectangles(|what, surface, a, b| {
+        let (line, fit) = fit_straight(surface, a, b, 0);
+        let map = straight(a, b, line.domain().end());
+        if assert_accepted_or_refused(what, &line, surface, &map, &fit) {
+            assert_eq!(fit.unwrap().curve.control_points(), [a, b], "{what}");
+            fitted += 1;
+        } else {
+            refused += 1;
+        }
+    });
+    assert!(fitted > 0 && refused > 0, "{fitted} fitted, {refused} not");
 }
 
 /// One that is away from the edge needs none, and neither does one at 0, which does
@@ -331,7 +447,7 @@ fn a_straight_p_curve_has_no_knot_that_it_does_not_need_or_may_not_have() {
         (at(7.3, 0.1), at(7.3, 25.0), 0),
     ] {
         let (_, fit) = fit_straight(&surface, a, b, allowed);
-        assert_eq!(fit.curve.control_points(), [a, b]);
+        assert_eq!(fit.unwrap().curve.control_points(), [a, b]);
     }
 }
 
@@ -488,16 +604,7 @@ fn fit_cut_past_the_edge(
     let limits = limits(1e-3).with_degree(degree);
     let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits);
     let what = format!("{past:e} past over {domain:?}, degree {degree}");
-    match &fit {
-        Ok(fit) => assert_stays_on(&what, &edge.ellipse, &surface, &map, fit),
-        Err(error) => assert!(
-            matches!(
-                error,
-                FitError::Geometry(GeometryError::ParameterOutOfDomain { .. })
-            ),
-            "{what}: {error}"
-        ),
-    }
+    assert_accepted_or_refused(&what, &edge.ellipse, &surface, &map, &fit);
     fit
 }
 
@@ -526,63 +633,39 @@ fn a_p_curve_outside_where_the_map_is_too_is_fitted_to_more_samples_or_refused()
 
 // ---- past the edge ----
 
-/// `S(u, v) = (2 u, 3 v, 0)`, so that a step in `u` counts double in space and one in
-/// `v` three times.
-fn stretched(u: (f64, f64), v: (f64, f64)) -> NurbsSurface {
-    let knots = |(a, b)| KnotVector::new(1, vec![a, a, b, b]).unwrap();
-    let corner = |u: f64, v: f64| Point3::new(2.0 * u, 3.0 * v, 0.0);
-    let net = [(u.0, v.0), (u.0, v.1), (u.1, v.0), (u.1, v.1)].map(|(u, v)| corner(u, v));
-    NurbsSurface::new(knots(u), knots(v), net.to_vec(), vec![1.0; 4]).unwrap()
-}
-
-/// The fit of a straight line whose ends are at `edge` in one coordinate, `u` if
-/// `across_u` and else `v`, and at 0 and 8 in the other. The ends of the map are at
-/// `mapped` instead of `edge`. The p-curve is of degree 1 without knots, so it is the
-/// straight line between those. The samples are eighths of whole numbers, so nothing
-/// rounds where a coordinate has a few digits to spare.
-fn fit_past(
-    across_u: bool,
-    domain: (f64, f64),
-    edge: [f64; 2],
-    mapped: [f64; 2],
-) -> Result<PcurveFit, FitError> {
-    let place = |across: f64, along: f64| match across_u {
+/// The point at `across` in one coordinate, `u` if `across_u` and else `v`, and at `along`
+/// in the other.
+fn place(across_u: bool, across: f64, along: f64) -> Point2 {
+    match across_u {
         true => Point2::new(across, along),
         false => Point2::new(along, across),
-    };
-    let whole = (0.0, 8.0);
+    }
+}
+
+/// The straight line on the plane `z = 0` over `[0, 8]`, from `ends[0]` to `ends[1]` in one
+/// coordinate and from 0 to 8 in the other. The plane is over `domain` in the first, and
+/// goes on past the line in the second. The first samples are the whole numbers, and the
+/// check takes the halves too.
+fn line_across(across_u: bool, domain: (f64, f64), ends: [f64; 2]) -> (NurbsCurve, Plane) {
+    let points = [(ends[0], 0.0), (ends[1], 8.0)].map(|(across, along)| {
+        let p = place(across_u, across, along);
+        Point3::new(p.u, p.v, 0.0)
+    });
+    let knots = KnotVector::new(1, vec![0.0, 0.0, 8.0, 8.0]).unwrap();
+    let curve = NurbsCurve::new(knots, points.to_vec(), vec![1.0; 2]).unwrap();
     let surface = match across_u {
-        true => stretched(domain, whole),
-        false => stretched(whole, domain),
+        true => plane(domain, (-1.0, 9.0)),
+        false => plane((-1.0, 9.0), domain),
     };
-    let ends = [place(edge[0], 0.0), place(edge[1], 8.0)];
-    let curve = NurbsCurve::new(
-        KnotVector::new(1, vec![0.0, 0.0, 8.0, 8.0]).unwrap(),
-        ends.map(|p| Point3::new(2.0 * p.u, 3.0 * p.v, 0.0))
-            .to_vec(),
-        vec![1.0; 2],
-    )
-    .unwrap();
-    let map = |t: f64| place(mapped[0] + (mapped[1] - mapped[0]) * (t / 8.0), t);
-    let limits = limits(1e-3).with_degree(1).with_max_interior_knots(0);
-    let fit = fit_pcurve(&curve, &surface, Some(&map), limits)?;
-    // The ends are as the map gave them, though they are past the edge.
-    let points: Vec<[u64; 2]> = fit
-        .curve
-        .control_points()
-        .iter()
-        .copied()
-        .map(bits)
-        .collect();
-    assert_eq!(points, [bits(map(0.0)), bits(map(8.0))]);
-    Ok(fit)
+    (curve, surface)
 }
 
 /// The end of the domain that is farther from 0 is 4, or -4, in each of these, so
-/// `64 eps` of it is `2^-44`, which is also exact beside 4. A point that far out is
-/// taken on the edge, and one ulp further out it is an error (`<=`).
+/// `64 eps` of it is `2^-44`, which is also exact beside 4. The map is on the edge at its
+/// two ends and past it by this much between them. That far out the p-curve is held
+/// inside, and one ulp further out it is not (`<=`).
 #[test]
-fn a_map_past_the_edge_is_on_it_up_to_64_ulps() {
+fn a_map_past_the_edge_between_its_ends_is_held_inside_up_to_64_ulps() {
     let most = 2.0_f64.powi(-44);
     for (domain, edge) in [
         ((-1.0, 4.0), 4.0),
@@ -598,38 +681,90 @@ fn a_map_past_the_edge_is_on_it_up_to_64_ulps() {
             let past: f64 = edge - most;
             (past, past.next_up(), past.next_down())
         };
-        for (across_u, rate) in [(true, 2.0), (false, 3.0)] {
-            let fit = |mapped| fit_past(across_u, domain, [edge; 2], [mapped; 2]);
-            let on_edge = fit(edge).unwrap();
-            for mapped in [under, past] {
-                // The bound counts the way from the edge, at the surface's speed.
-                let raised = fit(mapped).unwrap().bound - on_edge.bound;
-                let expected = rate * (mapped - edge).abs();
-                assert!(
-                    (raised / expected - 1.0).abs() < 1e-3,
-                    "{edge} of {domain:?}: raised by {raised:e}, not {expected:e}"
-                );
+        for across_u in [true, false] {
+            let (line, surface) = line_across(across_u, domain, [edge; 2]);
+            for (mapped, held) in [(under, true), (past, true), (over, false)] {
+                let what = format!("{mapped} for {edge} of {domain:?}");
+                let map = |t: f64| match t {
+                    0.0 | 8.0 => place(across_u, edge, t),
+                    _ => place(across_u, mapped, t),
+                };
+                let fit = fit_pcurve(&line, &surface, Some(&map), limits(1e-3));
+                let fitted = assert_accepted_or_refused(&what, &line, &surface, &map, &fit);
+                assert_eq!(fitted, held, "{what}");
             }
-            let error = GeometryError::ParameterOutOfDomain {
-                parameter: over,
-                domain: range(domain.0, domain.1),
-            };
-            assert_eq!(fit(over), Err(FitError::Geometry(error)));
         }
     }
 }
 
-/// The path ends at the edge at 4 and comes from 3, or the other way round, and the
-/// map is `2^-44` past the edge at that end only. The p-curve is 7/8 as far off its
-/// curve at the next sample, and no less is missed at the end itself.
+/// The first and the last control point are the map's, so nothing brings them inside, and
+/// the check of a body is exact there too. The path comes from the edge or goes to it. No
+/// sample is of use, so the map is asked for the first 9 only.
 #[test]
-fn a_map_past_the_edge_at_one_end_raises_the_bound_there() {
-    let past = 4.0 + 2.0_f64.powi(-44);
-    for (edge, mapped) in [([3.0, 4.0], [3.0, past]), ([4.0, 3.0], [past, 3.0])] {
-        for (across_u, rate) in [(true, 2.0), (false, 3.0)] {
-            let fit = |mapped| fit_past(across_u, (0.0, 4.0), edge, mapped).unwrap().bound;
-            let raised = (fit(mapped) - fit(edge)) / (rate * (past - 4.0));
-            assert!((raised - 1.0).abs() < 1e-2, "{edge:?}: {raised}");
+fn an_end_of_the_map_one_ulp_past_the_edge_is_an_error() {
+    for (domain, edge) in [
+        ((1.0, 4.0), 4.0_f64),
+        ((-4.0, -1.0), -4.0),
+        ((0.0, 3.0), 0.0),
+        ((-3.0, 0.0), 0.0),
+    ] {
+        let inner = (domain.0 + domain.1) / 2.0;
+        let (inside, outside) = match edge == domain.1 {
+            true => (edge.next_down(), edge.next_up()),
+            false => (edge.next_up(), edge.next_down()),
+        };
+        for (across_u, at_start) in [(true, true), (true, false), (false, true), (false, false)] {
+            let order = |end: f64| if at_start { [end, inner] } else { [inner, end] };
+            let (line, surface) = line_across(across_u, domain, order(edge));
+            for mapped in [inside, edge, outside] {
+                let what = format!("{mapped:e} for {edge} of {domain:?}");
+                let asked = Cell::new(0);
+                let [a, b] = order(mapped);
+                let path = straight(place(across_u, a, 0.0), place(across_u, b, 8.0), 8.0);
+                let map = |t: f64| {
+                    asked.set(asked.get() + 1);
+                    path(t)
+                };
+                let fit = fit_pcurve(&line, &surface, Some(&map), limits(1e-3));
+                if mapped == outside {
+                    let error = GeometryError::ParameterOutOfDomain {
+                        parameter: outside,
+                        domain: range(domain.0, domain.1),
+                    };
+                    assert_eq!(fit, Err(FitError::Geometry(error)), "{what}");
+                    assert_eq!(asked.get(), 9, "{what}");
+                } else {
+                    assert_stays_on(&what, &line, &surface, &map, &fit.unwrap());
+                }
+            }
+        }
+    }
+}
+
+/// The check takes 2.5, which is no sample. The map is asked there because the p-curve is
+/// at the edge, and the error names the next sample. Away from the edge it is not asked.
+#[test]
+fn a_map_with_no_answer_between_samples_is_an_error_at_the_edge() {
+    for across_u in [true, false] {
+        for (edge, asked) in [(4.0, true), (3.0, false)] {
+            let (line, surface) = line_across(across_u, (1.0, 4.0), [edge; 2]);
+            for (across, along) in [
+                (f64::NAN, 2.5),
+                (f64::INFINITY, 2.5),
+                (f64::NEG_INFINITY, 2.5),
+                (edge, f64::NAN),
+            ] {
+                let map = |t: f64| match 2.0 < t && t < 3.0 {
+                    true => place(across_u, across, along),
+                    false => place(across_u, edge, t),
+                };
+                let fit = fit_pcurve(&line, &surface, Some(&map), limits(1e-3));
+                if asked {
+                    assert_eq!(fit, Err(FitError::NonFinitePoint { index: 3 }));
+                } else {
+                    assert!(fit.is_ok(), "{fit:?}");
+                }
+            }
         }
     }
 }

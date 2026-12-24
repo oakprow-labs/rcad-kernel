@@ -425,6 +425,94 @@ fn an_exact_p_curve_is_left_with_the_allowance_of_each_term_that_is_added_up() {
     close(found, 1.0 + 1.0 + 2.0_f64.sqrt() + (2.0 + 2.0) / 8.0);
 }
 
+/// Bezier knots of degree `p` on `[0, 1]`.
+fn whole(p: usize) -> KnotVector {
+    KnotVector::new(p, [vec![0.0; p + 1], vec![1.0; p + 1]].concat()).unwrap()
+}
+
+/// The spline of degree `p` that stands still at `point`.
+fn still_curve(p: usize, point: Point3) -> NurbsCurve {
+    NurbsCurve::new(whole(p), vec![point; p + 1], vec![1.0; p + 1]).unwrap()
+}
+
+/// The patch of degrees `p` and `q` that is only `point`.
+fn still_patch(p: usize, q: usize, point: Point3) -> NurbsSurface {
+    let count = (p + 1) * (q + 1);
+    NurbsSurface::new(whole(p), whole(q), vec![point; count], vec![1.0; count]).unwrap()
+}
+
+/// A spline is evaluated in as many steps as its degree, a surface in as many as
+/// both of its degrees, and each step rounds. 16 steps are allowed for by the
+/// same `32 * f64::EPSILON` as any other shape (`<=`), and more of them by `2 *
+/// f64::EPSILON` each. Nothing moves here, so the bound is the allowance alone.
+#[test]
+fn a_spline_of_more_than_16_steps_is_allowed_more() {
+    let close = |found: f64, terms: f64, steps: usize| {
+        assert!(
+            (found - terms).abs() < 1e-9 * terms,
+            "{steps} steps: {found} against {terms}"
+        );
+    };
+    let away = Point3::new(6.0, 8.0, 0.0);
+    let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+    let at_origin = |point| plane(Frame::new(point, z, x, tol()).unwrap());
+    for (steps, share) in [
+        (1, 1.0),
+        (15, 1.0),
+        (16, 1.0),
+        (17, 17.0 / 16.0),
+        (25, 25.0 / 16.0),
+    ] {
+        let curve = still_curve(steps, away);
+        let found = allowance(&curve, &at_origin(away), &[(0.0, 0.0), (0.0, 0.0)]);
+        close(found, 10.0 + 10.0 * share, steps);
+
+        // The p-curve stands still at (6, 8) on a plane at the origin.
+        let still = NurbsCurve2::new(
+            whole(steps),
+            vec![Point2::new(6.0, 8.0); steps + 1],
+            vec![1.0; steps + 1],
+        )
+        .unwrap();
+        let flat = at_origin(Point3::new(0.0, 0.0, 0.0));
+        let bound = pcurve_error_bound(&still_curve(1, away), &flat, &still, &[]).unwrap();
+        let found = bound / (32.0 * f64::EPSILON);
+        close(found, (6.0 + 8.0) * share + 10.0, steps);
+    }
+    for (p, q, share) in [
+        (8, 7, 1.0),
+        (8, 8, 1.0),
+        (15, 1, 1.0),
+        (1, 16, 17.0 / 16.0),
+        (9, 8, 17.0 / 16.0),
+        (25, 25, 50.0 / 16.0),
+    ] {
+        let patch = still_patch(p, q, away);
+        let found = allowance(&still_curve(1, away), &patch, &[(0.0, 0.0), (1.0, 1.0)]);
+        close(found, 10.0 * share + 10.0, p + q);
+    }
+}
+
+/// The highest degrees that there are, 75 steps in all. Both shapes stand still
+/// at one point, so the true error is 0. The point and the parameter were
+/// searched for: there nearly every step rounds away from the point, on the
+/// curve to one side of it and on the patch to the other. An allowance that did
+/// not grow with the degrees would be 1.17 times too small.
+#[test]
+fn the_bound_covers_the_rounding_of_splines_of_the_highest_degree() {
+    let (m, t) = (1.0001199324317673, 7.066196763089633e-8);
+    let point = Point3::new(m, m, m);
+    let (curve, patch) = (still_curve(25, point), still_patch(25, 25, point));
+    let end = Point2::new(0.25, 2.0_f64.powi(-13));
+    let path = bezier(0.0, 1.0, vec![Point2::new(0.0, 0.0), end]);
+    let bound = pcurve_error_bound(&curve, &patch, &path, &[]).unwrap();
+    let uv = path.point_at(t).unwrap();
+    let found = patch.evaluate(uv.u, uv.v).unwrap() - curve.evaluate(t).unwrap();
+    let found = found.length();
+    assert!(found > 1e-14, "the point is still a hard one: {found}");
+    assert!(found <= bound, "{found} over the bound {bound}");
+}
+
 #[test]
 fn a_circle_and_an_ellipse_are_allowed_for_the_centre_and_the_larger_radius() {
     // At most 1 mm of a curve through the origin, along y, whose radii are `a`

@@ -2,12 +2,12 @@
 //! the two caps share those edges.
 
 use crate::extrude::{
-    assert_at, assert_close, assert_volume, counts, edges_round, ends, get, middle, normal_at,
-    placed, profile,
+    assert_at, assert_close, assert_volume, counts, edges_round, ends, get, normal_at, placed,
+    profile,
 };
 use crate::revolve::{ANGLES, Axis, Section, starting_at, upright};
 use construct::Profile;
-use geometry::{Circle, Curve, Cylinder, Plane, Point3, RigidTransform, Vector3};
+use geometry::{Cylinder, Plane, Point3, RigidTransform, Vector3};
 use kernel::{Entry, Inventory, Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use std::collections::BTreeSet;

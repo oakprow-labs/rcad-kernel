@@ -307,13 +307,14 @@ fn an_edge_at_the_linear_tolerance_from_a_tilted_axis() {
         match revolve_solid(&profile, axis.origin, axis.direction, 2.0, tolerance, ids) {
             Ok(_) => built += 1,
             Err(RevolveError::Side { segment, error, .. }) if Some(segment) == near => {
-                let ConstructError::Geometry(GeometryError::ExtentBelowTolerance { extent }) =
-                    error
-                else {
-                    panic!("{error:?}")
-                };
-                assert!((extent / limit - 1.0).abs() < 1e-6, "{extent}");
-                one_end += 1;
+                match error {
+                    ConstructError::ProfileOnAxis => {}
+                    ConstructError::Geometry(GeometryError::ExtentBelowTolerance { extent }) => {
+                        assert!((extent / limit - 1.0).abs() < 1e-6, "{extent}");
+                        one_end += 1;
+                    }
+                    other => panic!("{other:?}"),
+                }
             }
             Err(other) => panic!("{other:?}"),
         }
@@ -337,6 +338,27 @@ fn an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis() {
                 let built = axis.solid(&profile, angle);
                 assert_eq!(counts(built.body()), [6, 9, 5, 5, 1], "{share} {angle}");
             }
+        }
+    }
+}
+
+/// An edge can be that near to the axis and off it square to the profile's plane,
+/// which its far edge, at 3 mm, decides.
+#[test]
+fn an_edge_on_the_axis_from_out_of_the_plane() {
+    let limit = Tolerance::default().linear();
+    for z in [0.5 * limit, limit.next_down(), -limit.next_down()] {
+        let corners = [
+            [3.0, 0.0, 0.0],
+            [3.0, 2.0, 0.0],
+            [0.0, 2.0, z],
+            [0.0, 0.0, z],
+        ];
+        let corners = corners.map(|[x, y, z]| Point3::new(x, y, z));
+        let profile = profile(polygon(&corners));
+        for angle in [0.5, PI, 6.0] {
+            let built = revolve(&profile, angle, Tolerance::default());
+            assert_shares_an_edge(&built.unwrap());
         }
     }
 }

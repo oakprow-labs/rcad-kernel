@@ -43,3 +43,5 @@ Revisit: a real face that crosses a break twice inside one step, or the next cha
 - What a p-curve lists as breaks: crates/geometry/src/curve2.rs (`Curve2::breaks`) and crates/nurbs/src/shared.rs (`breaks`, every distinct interior knot).
 - Tests: crates/topology/tests/area_surface_breaks.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-24): PR #PRNUM splits p-curves at the `u` breaks too, by the same rule, so the flat triangle above now comes out as 0.471875. Two crossings of one break inside one step are still missed, in `u` and `v`.

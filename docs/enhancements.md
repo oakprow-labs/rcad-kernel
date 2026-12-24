@@ -917,8 +917,10 @@ bottle.
 
 **Options**
 
-1. **Subtract the inside,** once booleans exist (P5). Recommended: it needs
-   nothing new, and a cavity drawn on its own is easier to change.
+1. **Subtract the inside,** once booleans can leave a cavity. The first ones refuse
+   that as well, as `VoidResult`, until P5-48 in docs/drafts/phase-5.md.
+   Recommended: it needs nothing new here, and a cavity drawn on its own is easier
+   to change.
 2. **Build one shell for each stretch off the axis,** all in one body. Each is a
    stack as now, but `build_layered` starts a new body every time, so it needs a
    way to add to one.

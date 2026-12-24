@@ -228,8 +228,8 @@ fn a_saddle_has_its_largest_partials() {
                 (1, 1) => 1.0,
                 _ => 0.0,
             };
-            let steps = (4 * p).pow(i as u32) * (8 * q).pow(j as u32);
-            let allowed = 4.0 * f64::EPSILON * steps as f64;
+            let steps = ((4 * p) as f64).powi(i as i32) * ((8 * q) as f64).powi(j as i32);
+            let allowed = 4.0 * f64::EPSILON * steps;
             let off = (bounds[i][j] - want).abs();
             assert!(
                 off <= allowed,

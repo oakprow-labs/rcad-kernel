@@ -12,7 +12,7 @@ use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 /// - Between two neighbouring points it only moves forward along the line from
 ///   one to the other, never past either, and it stays within a quarter of
 ///   their distance from that line. This holds to a rounding error of the whole
-///   length.
+///   length and of the largest coordinate.
 /// - Its derivative is continuous, and is zero only at a point where the data
 ///   turns exactly back on itself. Its curvature jumps at the points.
 /// - Moving a point changes the shape only as far as two points away on either
@@ -20,15 +20,16 @@ use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 /// - It does not depend on the axes.
 ///
 /// It can leave the range of the points, by up to a quarter of a gap at a sharp
-/// corner. At the turn of a narrow hairpin, with sides of length `l` a distance
-/// `h` apart, it nearly stops and has a curvature of about `16 l / h^2`. Points
-/// that are closed get no special treatment, so the curve has a kink where it
-/// closes.
+/// corner. Where a narrow hairpin turns at a single point, with sides of length
+/// `l` whose far ends are `h` apart, it nearly stops and has a curvature of 8 to
+/// 24 times `l / h^2`. Points that are closed get no special treatment, so the
+/// curve has a kink where it closes.
 ///
 /// For smooth, evenly spaced points use
 /// [`interpolate_curve`](crate::interpolate_curve). Its error at degree 3 falls
 /// by 16 or more for each doubling of the points, and that of this curve by
-/// about 8.
+/// about 8. With chord-length parameters that also holds for uneven points of a
+/// smooth curve; with centripetal ones the error would fall by about 4.
 ///
 /// Merge points that are closer together than the model's tolerance first. The
 /// curve follows the direction from each point to the next, which is noise

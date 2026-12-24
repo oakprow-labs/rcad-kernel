@@ -1528,8 +1528,9 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 1. **Leave it,** and use `interpolate_curve` where smoothness counts. Recommended.
 2. **A version for closed loops,** which takes the tangent at the join from the points on both sides of it. Cheap, but it is another pair of public functions.
 3. **Degree 5 pieces** with a second derivative at each point, for continuous curvature. The quarter would have to be proved again.
+4. **Centripetal parameters.** They keep the same quarter without the limit at sharp turns, and a long piece beside a very short step bends far less. But on uneven points of a smooth curve the error then falls by about 4 for each doubling, not 8.
 
-**Source.** `interpolate_curve_local`, and `crates/fit/tests/local_interpolation.rs`.
+**Source.** PR #PRNUM (`crates/fit/src/local_interpolation.rs`).
 
 ### An end with a derivative but no position
 
@@ -2867,9 +2868,9 @@ crates/construct/src/loft.rs.
 **Options**
 
 1. **Leave it.** Recommended until a caller meets it: a section added in the long gap makes the spacing more even.
-2. **A choice in the loft's options** of the local curve that `interpolate_curve_local` gives, at the cost of jumps in curvature at the sections. The sections share one set of parameters, so the quarter would hold for the curve through a point of each section only as far as those parameters are its own distances. Not tried on a loft.
+2. **A choice in the loft's options** of the local curve that `interpolate_curve_local` gives, at the cost of jumps in curvature at the sections. The sections share one set of parameters, so the quarter would hold for the curve through a point of each section only as far as those parameters come from its own distances. Not tried on a loft.
 
-**Source.** `interpolate_curve_local` in `crates/fit/src/local_interpolation.rs`.
+**Source.** PR #PRNUM (`crates/fit/src/local_interpolation.rs`).
 
 ### A loft meets its sections but does not keep a rational scale across `v`
 

@@ -1353,10 +1353,11 @@ assert!(local_top <= 1.0);
 ```
 
 The local curve takes no parameters: point `i` is at the `i`-th of
-`Parameterization::CHORD_LENGTH.parameters(&points)`, which the quarter depends on.
-It can leave the range of the points by up to a quarter of a gap, at a sharp corner.
-Merge points that are closer together than the model's tolerance first, since the
-direction from one to the other is noise and the curve follows it.
+`Parameterization::CHORD_LENGTH.parameters(&points)`, which keeps it accurate on
+uneven points of a smooth shape. It can leave the range of the points by up to a
+quarter of a gap, at a sharp corner. Merge points that are closer together than the
+model's tolerance first, since the direction from one to the other is noise and the
+curve follows it.
 
 `least_squares_curve` gives the curve on your knots that is nearest to your
 points, and `least_squares_curve_2d` does the same in a surface's `(u, v)`. Each

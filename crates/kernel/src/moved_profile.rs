@@ -161,10 +161,9 @@ pub(crate) fn straight(
     Ok(Arc::new(Line2::new(Point2::new(u, v), velocity, domain)?))
 }
 
-/// The profile's plane, as large as the outer loop and wider by three times the
-/// linear tolerance. A turn draws an edge on to its axis from less than twice
-/// that tolerance away, and the third is for rounding, so that no p-curve is
-/// outside.
+/// The profile's plane, as large as the outer loop and wider by twice the linear
+/// tolerance, so that no p-curve is outside: a turn draws an edge on to its axis
+/// from less than that tolerance away, and the rest is for rounding.
 fn cap(profile: &Profile, tolerance: Tolerance) -> Result<Plane, GeometryError> {
     let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     let mut include = |p: Point2, reach: f64| {
@@ -188,7 +187,7 @@ fn cap(profile: &Profile, tolerance: Tolerance) -> Result<Plane, GeometryError> 
             }
         }
     }
-    let widen = 3.0 * tolerance.linear();
+    let widen = 2.0 * tolerance.linear();
     let side = |k: usize| ParameterRange::new(low[k] - widen, high[k] + widen);
     Plane::new(*profile.frame(), side(0)?, side(1)?, tolerance)
 }

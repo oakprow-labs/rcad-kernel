@@ -179,6 +179,16 @@ fn a_stretch_with_two_dips_is_one_touch_at_the_deeper() {
     expect_all_ways(&split, &[(0.25, Tangent), (0.75, Tangent)]);
 }
 
+/// The lowest point is a little after 0.5, where the first halving puts a node,
+/// and is lower than it by rounding only. A second dip, at 0.8 and 0.24 T higher,
+/// is between that node and the next.
+#[test]
+fn a_touch_beside_a_shallower_dip_is_at_the_deeper() {
+    let mut heights = [25.5, 3.5, -2.5, -1.5, 1.5, 1.0, -1.0, 1.5].map(|h| h * T);
+    heights[7] -= 0.25 * TINY;
+    expect_all_ways(&graph(&[], &heights), &[(0.5, Tangent)]);
+}
+
 #[test]
 fn a_curve_wholly_under_the_tolerance_lies_in_the_plane() {
     let highest = below(2.0 * T);
@@ -531,6 +541,21 @@ fn a_corner_at_the_seam_that_just_reaches_the_band_is_one_point() {
     }
 }
 
+/// The curve crosses the plane just before the seam, and its start is on the
+/// same stretch: one domain's length on, whatever that is.
+#[test]
+fn a_crossing_just_before_the_seam_is_the_one_point_at_the_start() {
+    for domain in [[0.0, 1.0], [0.1, 1.1], [3.0, 3.5]] {
+        let curve = closed_over(domain, &[-0.5 * T, -1.0, 1.0, -0.5 * T]);
+        let middle = 0.5 * (domain[0] + domain[1]);
+        for (curve, _) in all_ways(&curve, &[]) {
+            let result = solve(&curve, &floor(), binary_tol());
+            let at = [(domain[0], Transversal), (middle, Transversal)];
+            expect_points(&curve, &floor(), &result, binary_tol(), &at);
+        }
+    }
+}
+
 /// The end is off the patch, so the stretch has a point of its own.
 #[test]
 fn a_seam_with_one_end_in_the_band_off_the_patch_leaves_the_stretch_its_point() {
@@ -684,6 +709,28 @@ fn ends_that_differ_by_exactly_the_rounding_are_one_point() {
                 let result = solve(&curve, &on, binary_tol());
                 expect_points(&curve, &on, &result, binary_tol(), expected);
             }
+        }
+    }
+}
+
+/// The curve is steep at its last parameter, 1024, and level at its first.
+#[test]
+fn the_rounding_between_two_ends_is_that_of_the_steeper_one() {
+    let start = 1019.0;
+    let rounding = (16.0 * 64.0 + 1024.0) * f64::EPSILON;
+    let just_over = T - (T - rounding).next_down();
+    let one = [(start, Transversal), (start + 3.0, Transversal)];
+    let two = [
+        (start, Tangent),
+        (start + 3.0, Transversal),
+        (start + 5.0 - T, Transversal),
+    ];
+    for (gap, expected) in [(rounding, &one[..]), (just_over, &two)] {
+        let back = ends_apart(0.0, start, gap).reversed().unwrap();
+        for curve in both_sides(&back) {
+            let on = level_plane(0.0, 100.0);
+            let result = solve(&curve, &on, binary_tol());
+            expect_points(&curve, &on, &result, binary_tol(), expected);
         }
     }
 }

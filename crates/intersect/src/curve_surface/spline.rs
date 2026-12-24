@@ -691,6 +691,49 @@ mod tests {
         assert_eq!(heads(-0.5, 0.01), Some(true));
     }
 
+    /// Extended by half its length, the piece moves by 0.75, and its rounding is
+    /// `2^degree` times as large.
+    #[test]
+    fn extending_a_piece_magnifies_its_rounding() {
+        let mut later = piece([0.0, 0.25, 0.5]);
+        (later.ends[0].parameter, later.ends[1].parameter) = (1.0, 3.0);
+        let heads = |rounding| later.heads_for(1.0, End::Start, 0.0, rounding, None);
+        let least = 0.75 / 4.0 / 4.0;
+        assert_eq!(heads(least), None);
+        assert_eq!(heads(f64::next_down(least)), Some(true));
+    }
+
+    /// 16 steps of the parameter are a sixteenth of this piece, so a quarter of its
+    /// move may be lost to them, and the rest has to be more than 4 times the
+    /// rounding.
+    #[test]
+    fn a_piece_of_few_parameters_moves_by_less_than_it_seems_to() {
+        let start = 1.0;
+        let mut short = piece([0.0, 0.25, 0.5]);
+        let end = start + 256.0 * f64::EPSILON;
+        (short.ends[0].parameter, short.ends[1].parameter) = (start, end);
+        let heads = |rounding| short.heads_for(1.0, End::Start, start, rounding, None);
+        let least = 0.75 * 0.5 / 4.0;
+        assert_eq!(heads(least), None);
+        assert_eq!(heads(f64::next_down(least)), Some(true));
+    }
+
+    /// The piece is 2^-10 long, from 1 on, so the 16 steps are 2^-38 of it and move
+    /// its end by 2^-38 of twice the first move. Its weights are 1/2.
+    #[test]
+    fn a_piece_that_misses_the_end_by_more_than_the_rounding_heads_nowhere() {
+        let step = 1.0 / 274877906944.0;
+        let mut later = piece([0.0, 0.125, 0.25]);
+        later.weights = vec![0.5; 3];
+        (later.ends[0].parameter, later.ends[1].parameter) = (1.0, 1.0 + T);
+        let heads = |height| later.heads_for(1.0, End::Start, 1.0, 0.25 * step, Some(height));
+        let off = 2.0 * (0.25 * step + 0.25 * step);
+        assert_eq!(heads(off), Some(true));
+        assert_eq!(heads(f64::next_up(off)), Some(false));
+        assert_eq!(heads(-off), Some(true));
+        assert_eq!(heads(f64::next_down(-off)), Some(false));
+    }
+
     /// Weights 1, 1, 3 are 1 + 2t^2, which is positive everywhere, and
     /// 1, 3, 5 are 1 + 4t, which is negative before -1/4.
     #[test]

@@ -31,10 +31,10 @@ use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
 /// added up.
 const ROUNDING: f64 = 32.0 * f64::EPSILON;
 
-/// How many steps of de Boor's algorithm [`ROUNDING`] is enough for, so that each
-/// is allowed `2 f64::EPSILON`. A step that blends equal points moves them by at
-/// most `3/2 f64::EPSILON` of their size, and one gets the place of `t` between its
-/// two knots wrong by at most `5/4 f64::EPSILON` of their distance.
+/// How many steps of de Boor's algorithm [`ROUNDING`] is enough for: it allows each
+/// `2 f64::EPSILON`. A step that blends equal points moves them by at most `3/2
+/// f64::EPSILON` of their size. It also gets the place of `t` in the interval
+/// between its two knots wrong, by at most `5/4 f64::EPSILON` of the interval.
 const STEPS: f64 = 16.0;
 
 /// Bounds on the derivatives of a curve of order 1 to 4. Entry 0 is instead at

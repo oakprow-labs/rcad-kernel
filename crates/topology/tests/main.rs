@@ -7,6 +7,7 @@
 mod area;
 mod area_collapsed_sides;
 mod area_far_from_origin;
+mod area_surface_breaks;
 mod arena;
 mod body;
 mod body_kind;
@@ -40,6 +41,7 @@ mod geometric_loops;
 mod geometric_loops_boundaries;
 mod geometric_rounding;
 mod geometric_samples;
+mod growth;
 mod invert;
 mod invert_free;
 mod invert_operators;

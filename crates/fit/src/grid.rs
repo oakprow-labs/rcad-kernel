@@ -400,6 +400,11 @@ fn end_condition<const K: usize>(held: Option<[f64; K]>) -> EndCondition<'static
 /// of the fit. Knots in the direction that runs into the side can make that
 /// error smaller, but where the points have noise they can make it larger.
 ///
+/// A surface that misses the points is not an error, and is not reported. On few
+/// knots, or with parameters that do not suit the data, the nearest one can be
+/// far off. [`approximate_surface`](crate::approximate_surface) holds a tolerance
+/// at every point, and says how large the largest miss is and where.
+///
 /// The errors are those of [`least_squares_surface_control_points`], in that
 /// order, with [`FitError::Nurbs`] for any the surface itself refuses. The same
 /// parameters pass its check for

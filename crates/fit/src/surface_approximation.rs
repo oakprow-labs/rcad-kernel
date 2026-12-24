@@ -66,6 +66,12 @@ struct Fit<const K: usize> {
 /// largest residual larger, so a stop reports the last fit and not always the
 /// best one.
 ///
+/// A stop gives no fit. To get one, ask again with `achieved` as the tolerance.
+/// That often takes fewer knots, since it ends at the first fit that is near
+/// enough. Now and then it stops as well, because a knot goes only where a row is
+/// over the tolerance. The `achieved` it then gives is larger, and can be asked
+/// for in turn.
+///
 /// The residual of a row is the distance from it to the surface at its
 /// parameters. It says nothing about the surface between them. No boundary is
 /// fixed, not even a side of equal rows, which need not be a point.

@@ -2800,6 +2800,22 @@ its own tests, about 100 lines.
 
 **Source.** PR #388.
 
+### The merge queue trusts a record that a collaborator could fake
+
+**Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.
+
+**When it matters.** When someone who is not trusted with CI can push branches. For the accounts that can push today it adds no new power: they can already edit the workflow in a pull request, or run a workflow of their own that is allowed to write checks and reports a passing `dev gate`.
+
+**Options**
+
+1. **Leave it.** Recommended while only trusted accounts can push.
+2. **Sign the record** with GitHub's [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations). The signature names the workflow and the commit it ran from. It needs one more action and two write permissions.
+3. **Turn the skip off**, by removing the `proof` step of the `changes` job.
+
+**Cost.** Options 2 and 3 change `.github/workflows/ci.yml`, a protected file, so they need the owner's OK.
+
+**Source.** PR #PRNUM.
+
 ### The Scorecard action's container is pinned by tag, and its report leaves out some checks
 
 **Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file. The experimental `SBOM` and `Webhooks` checks are off by default and cannot be turned on with SARIF: the policy file does not list them, and the action stops with an error on a check it does not list.

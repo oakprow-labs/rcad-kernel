@@ -1552,11 +1552,13 @@ the error is `FitError::PcurveBoundNotMet`, with that bound, or
 `FitError::ToleranceNotMet` if the fit itself ran out of knots or samples.
 
 An edge can run along the edge of its surface's domain, as the rim of a revolved
-spline does. Rounding alone would then put points of the p-curve outside, where the
-check of a body refuses them. So `fit_pcurve` moves the control points that are on
-the domain's edge just inside it, by `64 * f64::EPSILON` of its value. The first and
-the last stay as the function gave them, so it must not be outside at the two ends.
-A function that is outside by more than rounding is `FitError::Geometry`.
+spline does, or touch it on the way. Rounding, or the error of the fit, would then put
+points of the p-curve outside, where the check of a body refuses them. So `fit_pcurve`
+moves the control points away from that edge until the p-curve is inside wherever the
+check looks. The first and the last stay as the function gave them, so it must not be
+outside at the two ends. A straight p-curve of degree 1 along the edge gets a knot in the
+middle for this, so `with_max_interior_knots(0)` rules that out. A function that is
+outside by more than rounding is `FitError::Geometry`.
 
 A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
 Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:

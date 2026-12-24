@@ -14,9 +14,9 @@
 use crate::local_interpolation::assert_promises;
 use fit::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, ParameterFault, Parameterization,
-    RANK_RATIO_MIN, SurfaceLimits, approximate_curve, approximate_surface, curve_sag_bound,
-    grid_parameters, interpolate_curve, interpolate_curve_local, least_squares_surface,
-    least_squares_surface_control_points,
+    RANK_RATIO_MIN, StopReason, SurfaceApproximation, SurfaceLimits, approximate_curve,
+    approximate_surface, curve_sag_bound, grid_parameters, interpolate_curve,
+    interpolate_curve_local, least_squares_surface, least_squares_surface_control_points,
 };
 use geometry::{Curve, GeometryError, Point3, Surface, Vector3};
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
@@ -678,7 +678,8 @@ fn s1_a_tolerance_is_met_at_the_grid_lines_and_not_between_them() {
     // How many there are and where is a pin. Not every parameterization gets
     // there: with uniform parameters the fit stops at 1.13e-6. Between the lines
     // the surface is off by a thousand times the tolerance and more, measured as
-    // `z - x^2`. Nothing reports that, and only more lines there would help.
+    // `z - x^2`. Nothing reports that. More lines there would show it, and with
+    // the data's own parameters it does not happen, as the test above shows.
     let (_, _, points) = geometric_grid();
     let run = |by| {
         let t = grid_parameters(&points, 25, 7, by).unwrap();
@@ -914,39 +915,159 @@ fn s3_over_the_limit_rounding_in_the_data_still_moves_a_control_point() {
     assert!(close(one, 2.8e-4, 1e-5), "{one}");
 }
 
+/// `approximate_surface` on lines along `v` at `u`, with the height `z` all along
+/// each, and the points themselves.
+fn lines_within(
+    tolerance: f64,
+    degree: usize,
+    u: &[f64],
+    z: &[f64],
+) -> (Vec<Point3>, Result<SurfaceApproximation, FitError>) {
+    let line = |(&x, &z): (&f64, &f64)| [0.0, 1.0].map(|y| Point3::new(x, y, z));
+    let points: Vec<Point3> = u.iter().zip(z).flat_map(line).collect();
+    let limits = surface_limits(tolerance, 60);
+    let fit = approximate_surface(degree, 1, u, &[0.0, 1.0], &points, limits);
+    (points, fit)
+}
+
+fn u_knots(fit: Result<SurfaceApproximation, FitError>) -> Vec<f64> {
+    interior(fit.unwrap().surface.u_knots()).to_vec()
+}
+
 #[test]
-fn s3_a_tolerance_gets_past_near_lines_that_agree_or_are_merged() {
-    // Lines at u = 0, 1/2, 1/2 + gap and 1, and a tolerance of 1e-9. Right:
-    // within the tolerance, or an error. Current: the parabola u^2 needs no knot,
-    // and at degree 1 the ridge |u - 1/2| needs one, so both are met at every gap
-    // down to one unit in the last place. With a step of 1e-3 from the third line
-    // on, degree 2 needs a knot between the near lines. It is met at a gap of
-    // 1e-3 and not at the small ones. Two ways round that: degree 1, or one line
-    // instead of the two, half way between them.
-    type Height = fn(usize, f64) -> f64;
-    let parabola: Height = |_, u| u * u;
-    let ridge: Height = |_, u| (u - 0.5).abs();
-    let step: Height = |k, u| u * u + if k < 2 { 0.0 } else { 1e-3 };
-    let fit = |degree, u: &[f64], z: Height| {
-        let line = |(k, &x): (usize, &f64)| [0.0, 1.0].map(|y| Point3::new(x, y, z(k, x)));
-        let points: Vec<Point3> = u.iter().enumerate().flat_map(line).collect();
-        approximate_surface(degree, 1, u, &[0.0, 1.0], &points, surface_limits(1e-9, 9))
-            .map(|fit| interior(fit.surface.u_knots()).to_vec())
+fn s3_a_tolerance_is_met_where_no_knot_goes_between_the_lines_or_at_degree_1() {
+    // Lines at u = 0, 1/2, 1/2 + gap and 1, and a tolerance of 1e-9. Right, and
+    // current: the parabola u^2 is met with no knot, so the gap does not matter.
+    // At degree 1 a knot has a line of its own, where its basis function is 1
+    // and the others are 0. So no gap is too small, neither for the ridge
+    // |u - 1/2| nor for a step of 1e-3 between the near lines.
+    for gap in [1e-3, 1e-6, 1e-9, 4e-13, 3e-13, 1e-13, f64::EPSILON / 2.0] {
+        let u = [0.0, 0.5, 0.5 + gap, 1.0];
+        let fit = |degree, z: [f64; 4]| u_knots(lines_within(1e-9, degree, &u, &z).1);
+        let parabola = u.map(|u| u * u);
+        assert!(fit(2, parabola).is_empty(), "{gap}");
+        assert_eq!(fit(1, u.map(|u| (u - 0.5).abs())), [0.5], "{gap}");
+        let [a, b, c, d] = parabola;
+        assert_eq!(fit(1, [a, b, c + 1e-3, d + 1e-3]), u[1..3], "{gap}");
+    }
+}
+
+#[test]
+fn s3_a_step_between_near_lines_makes_the_surface_swing_with_no_error() {
+    // The parabola u^2 on the same four lines, with a step of 1e-3 from the third
+    // line on, at degree 2. Right: within the tolerance at every point, which is
+    // what is asked for. Current: just that, and the surface is useless between
+    // the lines. One knot makes four control points for four lines, so it goes
+    // through them all. To climb the step within the gap, the middle two are
+    // near -step / (4 gap) and 1/2 + step / (4 gap), and the surface at u = 1/4 is
+    // near 1/16 - step / (8 gap). These are closed forms, good to about the step
+    // and the gap. At a gap of 1e-6 that is -125, for points from 0 to 1.
+    let step = 1e-3;
+    let run = |tolerance, gap: f64| {
+        let u = [0.0, 0.5, 0.5 + gap, 1.0];
+        let z = [0.0, 0.25, u[2] * u[2] + step, 1.0 + step];
+        let (points, fit) = lines_within(tolerance, 2, &u, &z);
+        (u, points, fit)
     };
-    for gap in [1e-3, 4e-13, 3e-13, 1e-13, f64::EPSILON / 2.0] {
-        let near = 0.5 + gap;
-        let u = [0.0, 0.5, near, 1.0];
-        assert_eq!(fit(2, &u, parabola), Ok(vec![]), "{gap}");
-        assert_eq!(fit(1, &u, ridge), Ok(vec![0.5]), "{gap}");
-        assert_eq!(fit(1, &u, step), Ok(vec![0.5, near]), "{gap}");
-        match fit(2, &u, step) {
-            Ok(at) => assert!(gap == 1e-3 && at == [near], "{gap}: {at:?}"),
-            Err(FitError::SurfaceToleranceNotMet { .. }) => assert!(gap < 1e-3),
-            Err(other) => panic!("{gap}: {other:?}"),
+    for (tolerance, gap) in [
+        (1e-9, 1e-3),
+        (1e-9, 1e-6),
+        (1e-9, 1e-9),
+        (1e-6, 1e-6),
+        (1e-6, 4e-13),
+    ] {
+        let (u, points, fit) = run(tolerance, gap);
+        let surface = fit.unwrap().surface;
+        assert!(worst_miss(&surface, &u, &[0.0, 1.0], &points) <= tolerance);
+        let swing = step / (4.0 * (u[2] - 0.5));
+        let net = surface.control_points();
+        assert_eq!(net.len(), 8);
+        let low = surface.point_at(0.25, 0.3).unwrap().z;
+        for (z, expected) in [
+            (net[2].z, -swing),
+            (net[4].z, 0.5 + swing),
+            (low, 0.0625 - 0.5 * swing),
+        ] {
+            let off = 3e-3 + 1e-4 * swing;
+            assert!(close(z, expected, off), "{tolerance} {gap}: {z} {expected}");
         }
     }
-    let merged: Height = |k, u| u * u + [0.0, 5e-4, 1e-3][k];
-    assert_eq!(fit(2, &[0.0, 0.5, 1.0], merged), Ok(vec![]));
+    // At a gap of 4e-13 the fit's own rounding, about 6e-8, is over a tolerance of
+    // 1e-9. Under the limit of the rank check it stops whatever the tolerance.
+    for (tolerance, gap) in [(1e-9, 4e-13), (1e-9, 3e-13), (1e-6, 3e-13), (1e-6, 1e-13)] {
+        stop(run(tolerance, gap).2.unwrap_err());
+    }
+    // The way round: one line instead of the two, half way between them.
+    let merged = lines_within(1e-9, 2, &[0.0, 0.5, 1.0], &[0.0, 0.25 + 5e-4, 1.0 + step]).1;
+    assert!(u_knots(merged).is_empty());
+}
+
+#[test]
+fn s3_two_near_lines_that_agree_can_still_stop_the_fit_and_one_line_does_not() {
+    // Nine lines, and a second one a hair after that at 3/8 with the same height.
+    // Right: within the tolerance, or an error. Current: `Stalled` with six knots.
+    // The two near lines then miss by 21 times the gap, one up and one down,
+    // worked in exact rationals. They have knots on both sides, so no other fits
+    // beside them. The two places left, 1/8 and 7/8, are for lines that are near
+    // enough already. A seventh knot at 7/8 would make the fit exact.
+    let lines = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0];
+    let heights = [1.0, 3.0, 1.0, 2.0, 0.0, 3.0, 1.0, 2.0, 0.0];
+    for (tolerance, gap) in [(1e-6, 1e-5), (1e-6, 1e-6), (1e-9, 1e-6), (1e-9, 1e-8)] {
+        let near = 0.375 + gap;
+        let (mut u, mut z) = (lines.to_vec(), heights.to_vec());
+        u.insert(4, near);
+        z.insert(4, heights[3]);
+        let (points, fit) = lines_within(tolerance, 2, &u, &z);
+        let err = fit.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                FitError::SurfaceToleranceNotMet {
+                    reason: StopReason::Stalled,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let (achieved, u_count, v_count) = stop(err);
+        assert_eq!((u_count, v_count), (6, 0));
+        let expected = 21.0 * (near - 0.375);
+        assert!(close(achieved, expected, 1e-4 * expected), "{achieved}");
+
+        let seven = knots(2, &[0.25, 0.375, near, 0.5, 0.625, 0.75, 0.875]);
+        let exact = least_squares_surface(seven, knots(1, &[]), &u, &[0.0, 1.0], &points).unwrap();
+        assert!(worst_miss(&exact, &u, &[0.0, 1.0], &points) < 1e-13);
+
+        // Two ways round it: degree 1, or one line instead of the two.
+        assert_eq!(u_knots(lines_within(tolerance, 1, &u, &z).1), u[1..9]);
+        let merged = lines_within(tolerance, 2, &lines, &heights).1;
+        assert_eq!(u_knots(merged), lines[1..7]);
+    }
+}
+
+#[test]
+fn s3_two_near_lines_that_agree_can_make_the_surface_swing_at_degree_3() {
+    // Six lines, and a second one a hair after that at 4/5 with the same height.
+    // Right: within the tolerance, or an error. Current: met with knots at 3/5 and
+    // at both near lines. That makes seven control points for seven lines, and
+    // only the last line lies after the near ones. The sixth control point is near
+    // 1 / (2 gap) - 3, worked in exact rationals, and nothing reports it. With one
+    // line instead of the two no control point is over 4.
+    let (lines, heights) = (
+        [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
+        [0.0, 1.0, 3.0, 3.0, 0.0, 1.0],
+    );
+    let merged = lines_within(1e-9, 3, &lines, &heights).1.unwrap().surface;
+    assert_eq!(interior(merged.u_knots()), [0.4, 0.6]);
+    assert!(merged.control_points().iter().all(|p| p.z.abs() < 4.1));
+    for (gap, expected) in [(1e-3, 497.0025), (1e-6, 499996.99998812)] {
+        let u = [0.0, 0.2, 0.4, 0.6, 0.8, 0.8 + gap, 1.0];
+        let z = [0.0, 1.0, 3.0, 3.0, 0.0, 0.0, 1.0];
+        let surface = lines_within(1e-9, 3, &u, &z).1.unwrap().surface;
+        assert_eq!(interior(surface.u_knots()), &u[3..6]);
+        let sixth = surface.control_points()[10].z;
+        assert!(close(sixth, expected, 1e-9 * expected), "{gap}: {sixth}");
+    }
 }
 
 // ---- S4: a near-cusp, surfaces ----

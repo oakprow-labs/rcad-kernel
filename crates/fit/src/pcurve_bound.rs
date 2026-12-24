@@ -330,11 +330,18 @@ fn second_derivative(
 /// a spline surface whose two degrees add up to more than that, it is `2 *
 /// f64::EPSILON` for each degree instead. The terms can be far larger than the
 /// points: on a plane whose frame is 1e6 mm away, the bound is not under about
-/// 1e-8 mm. So the bound is above the error that an evaluation in `f64` finds,
-/// too. The factors are chosen with room to spare, not proved.
+/// 1e-8 mm. The factors are chosen with room to spare, not proved.
 ///
-/// It holds where `p(t)` stays inside the surface's domain. That is checked at
-/// the samples, exactly, and not between them.
+/// The bound is for the exact error. An evaluation in `f64` finds that error with
+/// rounding of its own, which the bound covers as well, but not for every spline
+/// with uneven weights. Those round by more, in proportion to the ratio of the
+/// largest weight to the smallest, and the allowance leaves the weights out. In
+/// trials with 65,536 even intervals or fewer, the error found was at most about
+/// 0.6 of the bound. With 262,144 or more it was up to 3.7 times the bound for some
+/// splines, though over it by less than 1e-12 for control points 1 from the origin.
+///
+/// The bound holds where `p(t)` stays inside the surface's domain. That is checked
+/// at the samples, exactly, and not between them.
 ///
 /// The bound meets a requested tolerance if it is `<=` that, as a fit does. The
 /// geometric check of an edge against its faces is strict (`<`), so a caller that

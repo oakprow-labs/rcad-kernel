@@ -1600,6 +1600,52 @@ bound on the second derivative.
 
 **Source.** Task S7, slice 3.
 
+### The allowance for rounding in a p-curve's bound leaves out uneven weights
+
+**Limit.** `pcurve_error_bound` allows for rounding by the size of a spline and the
+number of steps that evaluate it, not by its weights. A spline with uneven weights
+rounds by more beside a knot, in proportion to the ratio of the largest weight to
+the smallest (see "Points at extreme weights, parameters and coordinates"). With
+enough samples, an evaluation in `f64` can then find an error above the bound that
+is only its own rounding. The exact error stayed under the bound in every trial.
+
+The worst found, on one rational curve described twice, the second time with knots
+inserted, over even intervals:
+
+| Intervals | Error found, over the bound | Degree, ratio of the weights |
+| --- | --- | --- |
+| 65,536 | 0.59 | 14, 1.5 |
+| 131,072 | 0.84 | 15, 2.9 |
+| 262,144 | 1.15 | 6, 9.3 |
+| 524,288 | 1.82 | 4, 35 |
+| 1,048,576 | 2.4 | 3, 100 |
+| 4,194,304 | 3.7 | 3, 300 |
+
+With fewer intervals, the bound on the fourth derivative of such a spline is still
+large, and keeps the whole bound above its rounding.
+
+**When it matters.** Hardly: the excess was under 1e-12 mm for control points 1 mm
+from the origin. It would show in a check that compares an error found in `f64`
+with the bound exactly, after some hundred thousand samples.
+
+**Options**
+
+1. **Form both shares of de Boor's `f64` step from their own differences**, as its
+   wide step does. Recommended if it comes to matter, since it removes the cause
+   for every caller. As tried, the rounding no longer went with the weights: it was
+   under 2e-15 where it had been 4e-13. It changes the last bits of ordinary points.
+   The two shares can also add up to just over 1, which overflows for weights at
+   `f64::MAX`: two tests of `nurbs` fail until that is handled.
+2. **Let the allowance grow with the ratio of the weights.** As tried, the error
+   found stayed under half of the bound. It is too much for a spline far from the
+   origin, where this rounding goes with the spline's own size.
+
+**Cost.** Option 1 is a few lines in `crates/nurbs/src/deboor.rs`, and a look at
+every result that is compared to the bit. Option 2 is a few lines in
+`crates/fit/src/pcurve_bound.rs`.
+
+**Source.** Task S7, slice 3.
+
 ## NURBS
 
 ### A tighter box for NURBS curves and surfaces

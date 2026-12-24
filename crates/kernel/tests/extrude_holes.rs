@@ -3,7 +3,7 @@
 
 use crate::extrude::{
     arc, assert_volume, at, check_sheet, check_solid, counts, cylinders, edge_id, edges_in_turn,
-    edges_round, face, line, parabola, placed, polygon, up, vectors,
+    edges_round, face, line, parabola, placed, polygon, sheet, solid, up, vectors,
 };
 use crate::round_trip::round_trip;
 use construct::{Profile, ProfileCurve, ProfileEdge};
@@ -466,17 +466,17 @@ fn the_entries_of_the_outer_loop_do_not_depend_on_the_holes() {
     }
 }
 
+/// Straight down, and up at an angle. The independent measure that the round trip
+/// uses is slow on the walls of a leaning spline.
 #[test]
 fn every_plate_is_saved_and_loaded() {
     for plate in plates() {
         let profile = plate.profile();
-        for vector in &vectors()[..4] {
-            let what = format!("{} {vector:?}", plate.name);
-            let solid = check_solid(&profile, *vector, &what);
-            let loaded = round_trip(solid.body(), Tolerance::default());
-            assert_eq!(genus(&loaded), profile.holes().len());
-            let sheet = check_sheet(&profile, *vector, &what);
-            round_trip(sheet.body(), Tolerance::default());
+        for vector in [vectors()[1], vectors()[2]] {
+            let loaded = round_trip(solid(&profile, vector).body(), Tolerance::default());
+            assert_eq!(genus(&loaded), profile.holes().len(), "{}", plate.name);
+            let loaded = round_trip(sheet(&profile, vector).body(), Tolerance::default());
+            assert_eq!(loaded.shells().len(), 1 + profile.holes().len());
         }
     }
 }

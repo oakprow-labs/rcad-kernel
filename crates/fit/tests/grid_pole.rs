@@ -355,6 +355,56 @@ fn the_limit_grows_with_negative_coordinates_too() {
 }
 
 #[test]
+fn the_limit_comes_from_the_largest_coordinate_of_the_whole_grid() {
+    // One coordinate is -4 and the others are from -1 to 1, so the limit is 64
+    // EPSILON. It is each coordinate of each point off the pole in turn. In the
+    // last grid it is `z` of the pole itself, at 4.
+    let (ku, kv) = (knots(3, &[0.5]), knots(3, &[]));
+    let (up, vp) = (even(9), even(7));
+    let unit = rows(&cap(9, 7, 1.0, ORIGIN, true));
+    let off_the_pole = (0..63).filter(|q| q % 7 != 6);
+    let mut grids: Vec<_> = off_the_pole
+        .flat_map(|q| (0..3).map(move |x| (q, x)))
+        .map(|(q, x)| {
+            let mut grid = unit.clone();
+            grid[q][x] = -4.0;
+            grid
+        })
+        .collect();
+    let mut far_pole = unit;
+    far_pole
+        .iter_mut()
+        .skip(6)
+        .step_by(7)
+        .for_each(|p| p[2] = 4.0);
+    grids.push(far_pole);
+    for (which, mut grid) in grids.into_iter().enumerate() {
+        for (x, held) in [(4.0 * LIMIT, true), ((4.0 * LIMIT).next_up(), false)] {
+            grid[13][0] = x;
+            let mut points: Vec<Point3> =
+                grid.iter().map(|p| Point3::new(p[0], p[1], p[2])).collect();
+            assert_eq!(is_free(&ku, &kv, &up, &vp, &points), !held, "{which} {x:e}");
+            // And with the pole at the start.
+            points.reverse();
+            assert_eq!(is_free(&ku, &kv, &up, &vp, &points), !held, "{which} {x:e}");
+        }
+    }
+}
+
+#[test]
+fn a_pole_at_the_origin_is_held() {
+    // Its points are about 1e-16 from the origin and from each other, so they
+    // differ by far more than the share of their own coordinates.
+    let points = cap(9, 7, 1.0, Point3::new(0.0, 0.0, -1.0), false);
+    let pole = points[6];
+    let own = (pole - ORIGIN).length();
+    assert!(own < 1e-16 && (points[62] - pole).length() > LIMIT * own);
+    let (ku, kv) = (knots(3, &[0.5]), knots(3, &[]));
+    let (surface, free) = fit_and_is_free(&ku, &kv, &even(9), &even(7), &points);
+    assert!(!free && is_at(&side(&surface, 3), pole));
+}
+
+#[test]
 fn equal_points_are_held_where_the_limit_underflows() {
     // The largest coordinate is about 1e-310, and 16 EPSILON of it is 0.
     let mut points = cap(9, 7, 1e-310, ORIGIN, true);
@@ -557,6 +607,33 @@ fn keeping_a_pole_can_take_another_knot() {
     let fit = approximate_surface(3, 3, &up, &vp, &points, enough).unwrap();
     assert_eq!(fit.surface.u_knots(), &knots(3, &[0.125, 0.5]));
     assert!(is_at(&side(&fit.surface, 3), points[6]));
+}
+
+#[test]
+fn a_tolerance_under_the_spread_of_a_held_pole_is_not_met() {
+    // Three points with a step to a pole at the origin. The middle one of the
+    // pole is off by the limit, and the held surface misses it by that much on
+    // any knots.
+    let (up, vp) = (even(3), even(2));
+    let points = [
+        Point3::new(0.0, 1.0, 0.0),
+        ORIGIN,
+        Point3::new(0.5, 1.0, 0.0),
+        Point3::new(LIMIT, 0.0, 0.0),
+        Point3::new(1.0, 1.0, 0.0),
+        ORIGIN,
+    ];
+    let fit = approximate_surface(1, 1, &up, &vp, &points, limits(LIMIT)).unwrap();
+    assert!(is_at(&side(&fit.surface, 3), ORIGIN));
+    assert_eq!((fit.max_residual, fit.worst), (LIMIT, (1, 1)));
+
+    let under = limits(LIMIT.next_down());
+    match approximate_surface(1, 1, &up, &vp, &points, under).unwrap_err() {
+        FitError::SurfaceToleranceNotMet { achieved, .. } => assert_eq!(achieved, LIMIT),
+        other => panic!("{other:?}"),
+    }
+    let of_rows = approximate_surface_control_points(1, 1, &up, &vp, &rows(&points), under);
+    assert!(of_rows.is_ok());
 }
 
 // ---- 9: rows of numbers hold nothing ----

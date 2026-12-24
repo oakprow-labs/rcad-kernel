@@ -253,6 +253,13 @@ fn a_line_through_the_axis_crosses_a_wall_that_is_exactly_the_tolerance_away() {
     }
     expect_no_parameter(T, 0.0, -T);
     expect_no_parameter(below(T), 0.0, 0.0);
+    // The axis is at 9/16 of the line: halving it comes to other points of the
+    // band first.
+    let line = spline(&[], &[[-4.5 * T, 0.0, 0.0], [3.5 * T, 0.0, 0.0]]);
+    let found = intersect_curve_surface(&line, &thin(T), binary_tol());
+    let point = point([-T, 0.0, 0.0]);
+    let error = IntersectError::Geometry(GeometryError::AmbiguousNearest { point });
+    assert_eq!(found, Err(error));
 }
 
 /// With a wall 1.5 tolerances from the axis and a line half of one from it, the

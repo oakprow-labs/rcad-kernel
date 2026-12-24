@@ -1,7 +1,7 @@
-//! Revolved solids (P4-24), so far part turns of a profile clear of the axis:
-//! volumes by Pappus's theorem, every point against the profile's own turned by
-//! Rodrigues' formula, and which face, edge and vertex comes from which edge of
-//! the profile.
+//! Revolved solids (P4-24). This file has part turns of a profile clear of the
+//! axis, and revolve_on_axis.rs has the rest. Checked here: volumes by Pappus's
+//! theorem, every point against the profile's own turned by Rodrigues' formula,
+//! and which face, edge and vertex comes from which edge of the profile.
 
 use crate::extrude::{
     Move, assert_at, assert_close, assert_volume, check_capped, edge_id, face, get, line, placed,

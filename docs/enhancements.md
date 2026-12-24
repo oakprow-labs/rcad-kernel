@@ -947,8 +947,9 @@ one, and `RevolveError::TouchesAxis` on a full one.
 
 An edge drawn within rounding of the linear tolerance from the axis can be built
 or refused, as rounding decides, about any axis. A refusal is one of the errors
-above, `RevolveError::ClearOfAxis` on a full turn or, past the axis,
-`ProfileCrossesAxis`, in `RevolveError::Side` or in `RevolveError::Construct`.
+above, `RevolveError::ClearOfAxis` or `RevolveError::Cavity` on a full turn or,
+past the axis, `ProfileCrossesAxis`, in `RevolveError::Side` or in
+`RevolveError::Construct`.
 
 **When it matters.** For a profile whose edge was meant to be on the axis and is
 off by just the linear tolerance, `1e-5` mm by default. That is an input error

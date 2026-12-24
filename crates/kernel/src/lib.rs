@@ -172,6 +172,7 @@ pub use layered::{
     LayeredSides, LayeredSurface, build_layered,
 };
 pub use locate::{LocateError, PointInFace, locate_in_face};
+mod poles;
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};
 pub use revolve::{RevolveError, revolve_solid};

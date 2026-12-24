@@ -6,6 +6,7 @@ use crate::layered::{
 };
 use crate::moved_profile::{Motion, Segment, SharedCurve, SharedCurve2, straight};
 use crate::on_axis::{finish_full_turn, share_still_edges};
+use crate::poles::{Pole, add_poles, build_between_poles};
 use crate::ring::close_to_ring;
 use construct::{
     ConstructError, Profile, ProfileEdge, RevolvedSurface, revolve_line, revolve_spline,
@@ -32,9 +33,10 @@ pub enum RevolveError {
     /// The profile has holes, which are not built yet.
     #[non_exhaustive]
     Holes { count: usize },
-    /// Edge `segment` of the profile's outer loop sweeps neither a `Plane` nor a
-    /// `Cylinder`. One closed spline that is the whole loop is still built, by a
-    /// full turn. Lifted by P4-26 and P4-27.
+    /// The side of edge `segment` of the profile's outer loop is not built yet: that
+    /// of a circle, or of a line neither along the axis nor square to it (P4-27); of a
+    /// spline next to a `Cylinder` (P4-26a); and of a spline in a part turn, or in a
+    /// full turn of several edges with none on the axis (P4-26).
     #[non_exhaustive]
     UnsupportedSide { segment: usize },
     /// The angle is a full turn and the profile is clear of the axis, which makes
@@ -60,7 +62,8 @@ pub enum RevolveError {
     CapsTooClose { corner: usize, distance: f64 },
     /// The side that edge `segment` of the profile's outer loop sweeps could not
     /// be made, such as for a line along the axis with only one end on it or one
-    /// too short, or for a spline that comes too close to the axis.
+    /// too short, or for a spline that comes too close to the axis other than at its
+    /// ends.
     #[non_exhaustive]
     Side {
         segment: usize,
@@ -84,7 +87,7 @@ impl fmt::Display for RevolveError {
             }
             Self::UnsupportedSide { segment } => write!(
                 f,
-                "side {segment} is neither a plane nor a cylinder, which is not supported yet"
+                "side {segment} is of a kind, or in a place, that is not supported yet"
             ),
             Self::ClearOfAxis => write!(
                 f,
@@ -152,16 +155,26 @@ impl From<LayeredError> for RevolveError {
 /// full turn a cylinder has its seam where the profile was, and a plane has no
 /// seam, but a loop for each of its circles.
 ///
-/// A full turn also takes an outer loop of one closed spline that the profile did
-/// not cut at a crease. It sweeps one `NurbsSurface`, whose seams are the spline and
-/// the circle of the point where it closes. That circle is a spline too, and its
-/// parameter is not the angle.
+/// A full turn also takes splines, in a profile with an edge on the axis. Each
+/// sweeps a `NurbsSurface` with its seam where the spline was. The circle at its end
+/// is a spline too, whose parameter is the surface's and not the angle, so every
+/// p-curve on both of its sides is exact. The next edge can be a spline or a line
+/// square to the axis, but not a line along it. An outer loop of one closed spline
+/// that the profile did not cut at a crease makes a ring of one side, whose other
+/// seam is the circle of the point where it closes.
 ///
 /// An edge with both ends less than the linear tolerance from the axis (`<`) is on
-/// it, and sweeps nothing. The caps of a part turn share it, with one vertex at
-/// each of its ends. After a full turn it is gone, and a plane that reaches the
-/// axis there is a disc with one edge. The solid has such an edge, and the ends
-/// of the lines that meet it, on the axis itself.
+/// it, and sweeps nothing. For a spline all its control points have to be that near.
+/// The caps of a part turn share it, with one vertex at each of its ends. After a
+/// full turn it is gone, and a plane that reaches the axis there is a disc with one
+/// edge. The solid has such an edge, and the ends of the edges that meet it, on the
+/// axis itself.
+///
+/// The side of a spline that reaches the axis has a pole there: one vertex, and a
+/// [marker](topology::CollapsedSideMarker) for the side of its (u, v) that is that
+/// point. Up to as many control points next to the end as the spline's degree can be
+/// less than the linear tolerance from the axis (`<`), and they go on to it with the
+/// end.
 ///
 /// The report's roles are those of [`build_layered`], with one layer whose
 /// uprights are the circles. Their request index is the position in
@@ -174,8 +187,8 @@ impl From<LayeredError> for RevolveError {
 ///
 /// In this order:
 /// - [`RevolveError::Holes`] for a profile with holes;
-/// - [`RevolveError::UnsupportedSide`] for an edge that is not a line, unless it is
-///   a closed spline, the only edge, and the angle is [`TAU`];
+/// - [`RevolveError::UnsupportedSide`] for a circle, and for a spline unless the
+///   angle is [`TAU`];
 /// - [`RevolveError::Construct`] with `Geometry(InvalidDirection)` for an axis
 ///   direction that is zero or not finite, with `Geometry(NonFinitePoint)` for
 ///   an origin that is not finite, with [`ConstructError::InvalidAngle`] for an
@@ -190,11 +203,13 @@ impl From<LayeredError> for RevolveError {
 /// - [`RevolveError::CapsTooClose`] if a corner off the axis ends up less than
 ///   the linear tolerance from where it was (`<`), on less than a full turn;
 /// - for a full turn, [`RevolveError::TouchesAxis`] for a corner on the axis with
-///   no edge along it, and [`RevolveError::Cavity`] for a profile with edges on the
-///   axis that do not follow one another;
+///   no edge along it, [`RevolveError::Cavity`] for a profile with edges on the
+///   axis that do not follow one another, and [`RevolveError::UnsupportedSide`] for
+///   the first spline of one with several edges and none on the axis;
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the distance,
 ///   for a spline with a control point less than the linear tolerance from the axis
-///   (`<`) in the profile's plane, and with what [`revolve_spline`] refuses;
+///   (`<`) in the profile's plane that does not go on to it with an end, and with
+///   what [`revolve_spline`] refuses;
 /// - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
 ///   `Geometry(ExtentBelowTolerance)` with its length for a line along the axis
 ///   and clear of it that is itself shorter than the linear tolerance (`<`), and
@@ -203,6 +218,8 @@ impl From<LayeredError> for RevolveError {
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the
 ///   distance of that end, for a line along the axis with only one end on it and
 ///   for a corner on the axis with no edge along it;
+/// - [`RevolveError::UnsupportedSide`] for a spline next to a line along the axis and
+///   clear of it, which sweeps a `Cylinder`;
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge on
 ///   the axis whose ends are less than the linear tolerance apart along it (`<`);
 /// - [`RevolveError::Layered`] if the body has no IDs left;
@@ -236,6 +253,7 @@ pub fn revolve_solid(
         sweeps.push(sweep.ok_or(RevolveError::UnsupportedSide { segment })?);
     }
     turn.check_corners(&sweeps)?;
+    turn.check_walls(&sweeps)?;
     let flat = |segment: usize| matches!(sweeps[segment], Sweep::Line(_, Swept::Flat(_)));
     let outward = |segment: usize| turn.radii[segment] < turn.radii[turn.after(segment)];
     let hole_first: Vec<_> = (0..edges.len())
@@ -250,20 +268,24 @@ pub fn revolve_solid(
             }
             Sweep::Spline(curve, on_cap, surface) => turn.spline(curve, on_cap, surface),
         };
-        segments.push(made.map_err(|error| RevolveError::Side {
-            segment,
-            error: error.into(),
-        })?);
+        segments.push(made.map_err(|error| RevolveError::Side { segment, error })?);
     }
     let mut built = if let Some(round) = round {
-        let mut built = build_layered(turn.stack(&round, &segments)?, ids)?;
-        // A side that is both caps of the stack makes it a ring.
-        if let [first, between @ .., last] = &round[..]
-            && first == last
+        let poles = turn.poles(&round, &segments)?;
+        if let [start, end] = &poles[..]
+            && start.segment == end.segment
         {
-            built = close_to_ring(built, between.len(), segments[*first].seam())?;
+            build_between_poles(start, end, ids)?
+        } else {
+            let mut built = build_layered(turn.stack(&round, &segments)?, ids)?;
+            // A side that is both caps of the stack makes it a ring.
+            if let [first, between @ .., last] = &round[..]
+                && first == last
+            {
+                built = close_to_ring(built, between.len(), segments[*first].seam())?;
+            }
+            add_poles(finish_full_turn(built, &round, &hole_first)?, &poles)?
         }
-        finish_full_turn(built, &round, &hole_first)?
     } else {
         let geometry = turn
             .motion
@@ -280,7 +302,7 @@ pub fn revolve_solid(
     Ok(built)
 }
 
-/// The profile's edges: lines or, for a full turn, one closed spline.
+/// The profile's edges: lines or, for a full turn, splines too.
 fn edges(profile: &Profile, angle: f64) -> Result<&[ProfileEdge], RevolveError> {
     let count = profile.holes().len();
     if count > 0 {
@@ -290,7 +312,7 @@ fn edges(profile: &Profile, angle: f64) -> Result<&[ProfileEdge], RevolveError> 
     let unsupported = |edge: &ProfileEdge| match edge {
         ProfileEdge::Line { .. } => false,
         ProfileEdge::Circle { .. } => true,
-        ProfileEdge::Spline { .. } => edges.len() > 1 || angle != TAU,
+        ProfileEdge::Spline { .. } => angle != TAU,
     };
     match edges.iter().position(unsupported) {
         Some(segment) => Err(RevolveError::UnsupportedSide { segment }),
@@ -334,7 +356,8 @@ impl Axis {
 }
 
 /// A turn that was checked against a profile.
-struct Turn {
+struct Turn<'a> {
+    edges: &'a [ProfileEdge],
     axis: Axis,
     /// From 0 to the angle.
     range: ParameterRange,
@@ -343,15 +366,12 @@ struct Turn {
     forward: Vector3,
     /// How far from the axis each edge of the profile starts.
     radii: Vec<f64>,
-    /// Whether the sides are splines. Their parameter is not the angle, so the
-    /// circles are splines as well.
-    by_spline: bool,
     motion: Motion,
 }
 
-impl Turn {
+impl<'a> Turn<'a> {
     fn new(
-        edges: &[ProfileEdge],
+        edges: &'a [ProfileEdge],
         normal: Vector3,
         axis: Axis,
         range: ParameterRange,
@@ -403,12 +423,12 @@ impl Turn {
         let end = Frame::new(foot, axis.direction, turned, tolerance)?;
         let back = RigidTransform::new(start).inverse()?;
         Ok(Self {
+            edges,
             axis,
             range,
             full,
             forward,
             radii,
-            by_spline: matches!(edges, [ProfileEdge::Spline { .. }]),
             motion: Motion {
                 transform: RigidTransform::new(end).compose(&back)?,
                 against_normal: forward.dot(normal) < 0.0,
@@ -419,7 +439,11 @@ impl Turn {
 
     /// The edge, or corner, after `segment`.
     fn after(&self, segment: usize) -> usize {
-        (segment + 1) % self.radii.len()
+        (segment + 1) % self.edges.len()
+    }
+
+    fn before(&self, segment: usize) -> usize {
+        (segment + self.edges.len() - 1) % self.edges.len()
     }
 
     /// Whether each end of edge `segment` is on the axis: `<` the linear tolerance
@@ -429,24 +453,48 @@ impl Turn {
         corners.map(|corner| self.motion.tolerance.is_zero(self.radii[corner]))
     }
 
+    /// Whether all of edge `segment` is on the axis. A spline can leave the axis and
+    /// come back, so its control points decide.
     fn on_axis(&self, segment: usize) -> bool {
-        self.ends_on_axis(segment) == [true, true]
+        let still = match &self.edges[segment] {
+            ProfileEdge::Spline { curve, .. } => {
+                curve.control_points().iter().all(|&point| self.near(point))
+            }
+            _ => true,
+        };
+        still && self.ends_on_axis(segment) == [true, true]
+    }
+
+    /// Whether `point` is less than the linear tolerance from the axis (`<`).
+    fn near(&self, point: Point3) -> bool {
+        let (_, arm) = self.axis.arm(point);
+        self.motion.tolerance.is_zero(arm.length())
+    }
+
+    /// Whether edge `segment` sweeps a spline side.
+    fn is_spline(&self, segment: usize) -> bool {
+        matches!(self.edges[segment], ProfileEdge::Spline { .. }) && !self.on_axis(segment)
+    }
+
+    /// Whether a corner goes round on a spline. The parameter of a spline side is not
+    /// the angle, so the circles at its ends have its parameter instead, and so do
+    /// their p-curves on a plane next to it.
+    fn by_spline(&self, corner: usize) -> bool {
+        self.is_spline(corner) || self.is_spline(self.before(corner))
     }
 
     /// The edges that a full turn has a side for, in order from the one that
-    /// leaves the axis to the one that comes back to it: at least two, since a
-    /// straight edge does not do both. For a profile clear of the axis they go all
-    /// the way round it, so that the first one is also the last.
+    /// leaves the axis to the one that comes back to it, which for a spline can be the
+    /// same. For a profile clear of the axis they go all the way round it, so that the
+    /// first one is there again at the end.
     fn edges_off_axis(&self) -> Result<Vec<usize>, RevolveError> {
-        let count = self.radii.len();
-        if self.by_spline && self.motion.tolerance.is_zero(self.radii[0]) {
-            return Err(RevolveError::TouchesAxis { corner: 0 });
-        }
+        let count = self.edges.len();
         // The edges that leave the axis: from the end of one along it, or not.
         let leaving = |along: bool| {
             (0..count).filter(move |&segment| {
-                let before = (segment + count - 1) % count;
-                self.ends_on_axis(segment) == [true, false] && self.on_axis(before) == along
+                self.ends_on_axis(segment)[0]
+                    && !self.on_axis(segment)
+                    && self.on_axis(self.before(segment)) == along
             })
         };
         if let Some(corner) = leaving(false).next() {
@@ -454,7 +502,11 @@ impl Turn {
         }
         let mut leaving = leaving(true);
         let Some(first) = leaving.next() else {
-            return Ok((0..count).chain([0]).collect());
+            let mut splines = (0..count).filter(|&segment| self.is_spline(segment));
+            return match splines.next() {
+                Some(segment) if count > 1 => Err(RevolveError::UnsupportedSide { segment }),
+                _ => Ok((0..count).chain([0]).collect()),
+            };
         };
         if let Some(segment) = leaving.next() {
             return Err(RevolveError::Cavity { segment });
@@ -469,11 +521,19 @@ impl Turn {
     fn sweep(&self, segment: usize, edge: &ProfileEdge) -> Result<Option<Sweep>, ConstructError> {
         let Axis { origin, direction } = self.axis;
         let (angle, tolerance) = (self.range.end(), self.motion.tolerance);
+        if self.on_axis(segment) {
+            let line = match edge {
+                ProfileEdge::Line { curve, .. } => *curve,
+                _ => {
+                    let (curve, domain) = (edge.curve(), edge.curve().domain());
+                    let [start, end] = [domain.start(), domain.end()].map(|t| curve.evaluate(t));
+                    Line::between(start?, end?, tolerance)?
+                }
+            };
+            return Ok(Some(Sweep::Line(line, Swept::Nothing)));
+        }
         match edge {
             ProfileEdge::Line { curve: line, .. } => {
-                if self.on_axis(segment) {
-                    return Ok(Some(Sweep::Line(*line, Swept::Nothing)));
-                }
                 let made = revolve_line(line, origin, direction, angle, tolerance)?;
                 let swept = match made.surface {
                     _ if made.deviation >= tolerance.linear() => return Ok(None),
@@ -484,29 +544,56 @@ impl Turn {
                 Ok(Some(Sweep::Line(*line, swept)))
             }
             ProfileEdge::Spline { curve, pcurve } => {
-                self.check_clear(curve)?;
-                let made = revolve_spline(curve, origin, direction, angle, tolerance)?;
+                let curve = self.spline_drawn_to_axis(segment, curve)?;
+                let made = revolve_spline(&curve, origin, direction, angle, tolerance)?;
                 let RevolvedSurface::Spline(surface) = made.surface else {
                     return Ok(None);
                 };
-                Ok(Some(Sweep::Spline(curve.clone(), pcurve.clone(), surface)))
+                Ok(Some(Sweep::Spline(curve, pcurve.clone(), surface)))
             }
             ProfileEdge::Circle { .. } => Ok(None),
         }
     }
 
-    /// Refuses a spline with a control point less than the linear tolerance from the
-    /// axis (`<`), measured in the profile's plane. If none is, no point of the curve
-    /// is either, since every one is a mean of them.
-    fn check_clear(&self, curve: &NurbsCurve) -> Result<(), GeometryError> {
-        let out = self.forward.cross(self.axis.direction);
-        let distances = curve.control_points().iter();
-        let distances = distances.map(|&point| self.axis.arm(point).1.dot(out).abs());
-        let extent = distances.fold(f64::INFINITY, f64::min);
-        if self.motion.tolerance.is_zero(extent) {
-            return Err(GeometryError::ExtentBelowTolerance { extent });
+    /// The spline of edge `segment` with each end that is on the axis put there exactly,
+    /// and with it the control points next to it that are on the axis too, up to as many
+    /// as its degree. One more and a whole piece of the curve would be on the axis.
+    ///
+    /// Refuses the spline if any other control point is less than the linear tolerance
+    /// from the axis (`<`), measured in the profile's plane. If none is, the curve gets
+    /// that far from the axis once after such an end and stays there until the other: it
+    /// crosses that distance no more often than its control polygon does.
+    fn spline_drawn_to_axis(
+        &self,
+        segment: usize,
+        curve: &NurbsCurve,
+    ) -> Result<NurbsCurve, ConstructError> {
+        let mut points = curve.control_points().to_vec();
+        let mut drawn = vec![false; points.len()];
+        for (reversed, on_axis) in [false, true].into_iter().zip(self.ends_on_axis(segment)) {
+            for k in 0..curve.degree() {
+                let at = if reversed { points.len() - 1 - k } else { k };
+                if !on_axis || k > 0 && !self.near(points[at]) {
+                    break;
+                }
+                drawn[at] = true;
+            }
         }
-        Ok(())
+        let out = self.forward.cross(self.axis.direction);
+        let mut extent = f64::INFINITY;
+        for (point, drawn) in points.iter_mut().zip(drawn) {
+            let (foot, arm) = self.axis.arm(*point);
+            if drawn {
+                *point = foot;
+            } else {
+                extent = extent.min(arm.dot(out).abs());
+            }
+        }
+        if self.motion.tolerance.is_zero(extent) {
+            return Err(GeometryError::ExtentBelowTolerance { extent }.into());
+        }
+        let (knots, weights) = (curve.knots().clone(), curve.weights().to_vec());
+        Ok(NurbsCurve::new(knots, points, weights)?)
     }
 
     /// Refuses a wall with one end on the axis, and a corner there that is on no
@@ -518,7 +605,7 @@ impl Turn {
             if !self.motion.tolerance.is_zero(extent) {
                 continue;
             }
-            let before = corner.checked_sub(1).unwrap_or(sweeps.len() - 1);
+            let before = self.before(corner);
             let segment = match (&sweeps[before], &sweeps[corner]) {
                 (Sweep::Line(_, Swept::Round(_)), _) => before,
                 (Sweep::Line(_, Swept::Nothing), _) | (_, Sweep::Line(_, Swept::Nothing)) => {
@@ -534,6 +621,47 @@ impl Turn {
         Ok(())
     }
 
+    /// Refuses a spline side next to a cylinder. The parameter of the circle between
+    /// them would have to be the angle on one side and not on the other.
+    fn check_walls(&self, sweeps: &[Sweep]) -> Result<(), RevolveError> {
+        let wall = |segment: usize| matches!(sweeps[segment], Sweep::Line(_, Swept::Round(_)));
+        let beside_wall = |&segment: &usize| {
+            self.is_spline(segment) && (wall(self.before(segment)) || wall(self.after(segment)))
+        };
+        match (0..sweeps.len()).find(beside_wall) {
+            Some(segment) => Err(RevolveError::UnsupportedSide { segment }),
+            None => Ok(()),
+        }
+    }
+
+    /// The ends on the axis of the spline sides of edges `round`.
+    fn poles<'s>(
+        &self,
+        round: &[usize],
+        segments: &'s [Segment],
+    ) -> Result<Vec<Pole<'s>>, GeometryError> {
+        let mut poles = Vec::new();
+        for &segment in round.iter().filter(|&&segment| self.is_spline(segment)) {
+            let side = &segments[segment];
+            let seam = &side.curves[0];
+            let corners = [segment, self.after(segment)];
+            let ends = [seam.domain().start(), seam.domain().end()];
+            for (k, on_axis) in self.ends_on_axis(segment).into_iter().enumerate() {
+                if on_axis {
+                    poles.push(Pole {
+                        segment,
+                        side,
+                        at_start: k == 0,
+                        corner: corners[k],
+                        other: corners[1 - k],
+                        position: seam.evaluate(ends[k])?,
+                    });
+                }
+            }
+        }
+        Ok(poles)
+    }
+
     /// Edge `segment` of the profile, which is `line` on the plane of `frame`, with
     /// what it sweeps.
     fn segment(
@@ -543,13 +671,12 @@ impl Turn {
         surface: Swept,
         frame: &Frame,
         end_cap: &LayeredSurface,
-    ) -> Result<Segment, GeometryError> {
-        let on_axis = self.ends_on_axis(segment);
-        let line = self.drawn_to_axis(line, on_axis)?;
+    ) -> Result<Segment, ConstructError> {
+        let line = self.drawn_to_axis(line, self.ends_on_axis(segment))?;
         let on_cap: SharedCurve2 = Arc::new(on_plane(&line, frame)?);
         let still = matches!(surface, Swept::Nothing);
         let side = match surface {
-            Swept::Flat(plane) => self.flat(&line, &plane, on_axis)?,
+            Swept::Flat(plane) => self.flat(segment, &line, &plane)?,
             Swept::Round(cylinder) => self.round(&line, &cylinder)?,
             Swept::Nothing => Side {
                 surface: end_cap.clone(),
@@ -590,7 +717,7 @@ impl Turn {
     }
 
     /// On a plane square to the axis, whose frame has its origin on it.
-    fn flat(&self, line: &Line, plane: &Plane, on_axis: [bool; 2]) -> Result<Side, GeometryError> {
+    fn flat(&self, segment: usize, line: &Line, plane: &Plane) -> Result<Side, ConstructError> {
         let frame = *plane.frame();
         let near = on_plane(line, &frame)?;
         let (sin, cos) = self.range.end().sin_cos();
@@ -598,10 +725,16 @@ impl Turn {
         let (from, along) = (near.origin(), near.velocity());
         let (u, v) = turned(along.u, along.v);
         let far = straight(turned(from.u, from.v), Vector2::new(u, v), line.domain())?;
-        let arc = |t, on_axis| -> Result<SharedCurve2, GeometryError> {
-            if on_axis {
+        let arc = |t, corner| -> Result<SharedCurve2, ConstructError> {
+            let tolerance = self.motion.tolerance;
+            if tolerance.is_zero(self.radii[corner]) {
                 // A corner that stays where it is has no arc: any curve will do.
                 return Ok(Arc::new(near));
+            }
+            if self.by_spline(corner) {
+                let circle = self.circle(line.evaluate(t)?)?;
+                let (_, arc) = NurbsCurve::from_circle_on_plane(&circle, &frame, tolerance)?;
+                return Ok(Arc::new(arc));
             }
             let at = near.evaluate(t)?;
             let (centre, start) = (Point2::new(0.0, 0.0), Vector2::new(at.u, at.v));
@@ -621,7 +754,7 @@ impl Turn {
             self.motion.tolerance,
         )?;
         Ok(Side {
-            arcs: [arc(start, on_axis[0])?, arc(end, on_axis[1])?],
+            arcs: [arc(start, segment)?, arc(end, self.after(segment))?],
             across: [Arc::new(near), far],
             surface: self.facing(plane, frame.z_axis(), line),
         })
@@ -659,7 +792,7 @@ impl Turn {
         curve: NurbsCurve,
         on_cap: NurbsCurve2,
         surface: NurbsSurface,
-    ) -> Result<Segment, GeometryError> {
+    ) -> Result<Segment, ConstructError> {
         let (round, along) = (surface.u_domain(), curve.domain());
         let arc = |v| straight((0.0, v), Vector2::new(1.0, 0.0), round);
         let across = |u| straight((u, 0.0), Vector2::new(0.0, 1.0), along);
@@ -703,7 +836,7 @@ impl Turn {
             let corner = line.evaluate(line.domain().start())?;
             let circle = self.circle(corner)?;
             let circle = EdgeGeometry {
-                curve: if self.by_spline {
+                curve: if self.by_spline(round[k + 1]) {
                     Arc::new(NurbsCurve::from_circle(&circle)?)
                 } else {
                     Arc::new(circle)

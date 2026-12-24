@@ -22,8 +22,8 @@ const MIN_SEGMENTS: usize = 1;
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct LayeredSurface {
-    surface: Arc<dyn Surface + Send + Sync>,
-    same_sense: bool,
+    pub(crate) surface: Arc<dyn Surface + Send + Sync>,
+    pub(crate) same_sense: bool,
 }
 
 impl LayeredSurface {

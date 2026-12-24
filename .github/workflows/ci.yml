@@ -11,8 +11,9 @@ on:
   # with the branch, once, as it will land. It skips the tests when the PR's
   # own run passed on exactly the same files (the proof step of the changes
   # job); otherwise everything runs (the event is not pull_request), but the
-  # macOS jobs and main gate only for main (see test-macos). Its jobs restore
-  # main's cargo caches but save none: no later run could read them.
+  # macOS jobs and main gate only for main (see test-macos). Its jobs save no
+  # cargo caches, because no later run could read them. They restore those of
+  # main, which fit only while main's last run used the same Rust release.
   merge_group:
 
 # A new push to a PR, or to a bot branch, cancels its run still in progress.

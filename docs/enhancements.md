@@ -2800,6 +2800,22 @@ its own tests, about 100 lines.
 
 **Source.** PR #PRNUM.
 
+### A flaky test that passes the next night no longer holds back a release
+
+**Limit.** A failure in the nightly run's ten rounds holds back the `nightly-good` tag for that night only. The next night starts afresh and knows nothing of it. If that night passes, the commit gets its tag, and the report closes the nightly issue, whether or not the test was fixed. A test that fails once in 100 runs passes the next night about nine times in ten.
+
+**When it matters.** When nobody acts on the night's report before the next night, and a release then goes out with the flaky test in it.
+
+**Options**
+
+1. **Leave it**, and make an issue for each flaky test that the report names. Recommended while flaky tests are rare.
+2. **Hold back the tag until the test is fixed.** The report opens an issue for each flaky test, and the `tag` job waits until these issues are closed. A release then waits for a person to close them.
+3. **Ask for more than one good night** for the tag. It only makes a miss less likely, and every release waits longer.
+
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK.
+
+**Source.** PR #PRNUM.
+
 ### The merge queue trusts a record that a collaborator could fake
 
 **Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.

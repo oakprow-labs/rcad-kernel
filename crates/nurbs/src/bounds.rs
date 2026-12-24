@@ -123,12 +123,17 @@ impl NurbsSurface {
     /// so with each order in either parameter. Moving the surface changes entry
     /// `[0][0]` only.
     ///
-    /// They hold to rounding, which can make entry `[i][j]` too small by about ten
-    /// times `f64::EPSILON` times the larger of the entry and
-    /// `r * (2 * p / (g * w))^i * (2 * q / (h * w))^j`, for a surface of size `r`
-    /// and degrees `p` and `q`, with shortest spans of `g` in `u` and `h` in `v`,
-    /// and a smallest weight of `w` times the largest. A caller that needs a
-    /// strict bound adds an allowance for it.
+    /// They hold to rounding. Entry `[0][0]` can be too small by about
+    /// `f64::EPSILON` times the distance from the origin. Any other entry `[i][j]`
+    /// can be too small by a multiple of `f64::EPSILON` times the larger of the
+    /// entry and `r * (2 * p / (g * w))^i * (2 * q / (h * w))^j`, for a surface of
+    /// degrees `p` and `q` whose control points are within `r` of the middle of
+    /// their box, with shortest spans of `g` in `u` and `h` in `v`, and a smallest
+    /// weight of `w` times the largest. In random surfaces the multiple reached 7
+    /// for `i + j` up to 4 and 13 over all entries, and in a search for the worst
+    /// case 10 and 19. No limit is proven. Next to the bound this is small, unless
+    /// the differences of the control points cancel. A caller that needs a strict
+    /// bound adds an allowance for it.
     ///
     /// Fails with [`NurbsError::Overflow`] if a bound, or a step towards one, is
     /// too large for an `f64`. Weights far apart do that, since entry `[i][j]`
@@ -263,11 +268,16 @@ impl NurbsCurve {
     /// degree. With uneven weights the bounds are looser, and more so at each
     /// order. Moving the curve changes entry 0 only.
     ///
-    /// They hold to rounding, which can make entry `k` too small by a few times
-    /// `f64::EPSILON * r * (2 * p / (h * w))^k`, for a curve of size `r` and
-    /// degree `p` with a shortest span of `h` and a smallest weight of `w` times
-    /// the largest. That shows only where the terms cancel, and a caller that
-    /// needs a strict bound adds an allowance for it.
+    /// They hold to rounding. Entry 0 can be too small by about `f64::EPSILON`
+    /// times the distance from the origin. Entry `k`, from 1 to 4, can be too
+    /// small by a multiple of `f64::EPSILON * r * (2 * p / (h * w))^k`, for a
+    /// curve of degree `p` whose control points are within `r` of the middle of
+    /// their box, with a shortest span of `h` and a smallest weight of `w` times
+    /// the largest. In random curves the multiple was at most 2, 3, 6 and 15 for
+    /// orders 1 to 4, and a search for the worst case reached 4, 6, 14 and 33. No
+    /// limit is proven. Next to the bound this is small, unless the differences
+    /// of the control points cancel. A caller that needs a strict bound adds an
+    /// allowance for it.
     ///
     /// Fails with [`NurbsError::Overflow`] if a bound, or a step towards one,
     /// is too large for an `f64`. Weights far apart do that, since entry `k`

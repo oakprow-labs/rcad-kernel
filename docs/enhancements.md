@@ -804,11 +804,12 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
-`revolve_solid` also refuses a full turn of a closed spline with a control point
-less than the linear tolerance from the axis (`<`), on either side of it, with
-`RevolveError::Side` and that distance. So no ring comes nearer to the axis than
-the tolerance, but a curve that is clear of the axis is refused if its control
-polygon is not.
+`revolve_solid` also refuses a full turn of a spline with a control point less than
+the linear tolerance from the axis (`<`), on either side of it, with
+`RevolveError::Side` and that distance. Only the ones that go on to the axis with an
+end of the spline, at a pole, can be that near. So no side comes nearer to the axis
+than the tolerance between its ends, but a curve that is clear of the axis is refused
+if its control polygon is not.
 
 **When it matters.** A curve that runs close to the axis, within about its own
 bulge, such as a fitted arc that nearly touches it.
@@ -822,7 +823,8 @@ bulge, such as a fitted arc that nearly touches it.
 
 **Cost.** Small for option 2 in `Profile::check_crossing`, plus the cap's rule.
 
-**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25.
+**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25, and the same one
+beside a pole from P4-26.
 
 ### Revolutions: a profile that runs along the axis
 
@@ -832,7 +834,10 @@ it, is not reported: the surface is a single line there, and
 `ConstructError::ProfileOnAxis` is for a profile wholly on the axis.
 
 **When it matters.** A spline with a stretch on the axis reaches
-`validate()`, which sees a face with a degenerate stretch.
+`validate()`, which sees a face with a degenerate stretch. `validate_geometry` does not
+refuse one: it passed a body whose side was a line for the last piece of its spline.
+`revolve_solid` refuses such a spline itself, with `RevolveError::Side`, so only a
+caller that builds a body from `revolve_spline` can meet this.
 
 **Options**
 
@@ -843,7 +848,7 @@ it, is not reported: the surface is a single line there, and
 
 **Cost.** Small for option 2: a scan of the radii already found in `Profile::new`.
 
-**Source.** PR #185, task P4-8 part 2.
+**Source.** PR #185, task P4-8 part 2. The body that passed was found with P4-26.
 
 ### Revolutions: a short line far from the origin is not along the axis
 
@@ -3466,6 +3471,20 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs` and a test. A body needs its markers set for it to help.
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
+
+### The measuring oracle can take a curved integrand for a linear one (test-bodies `measure`)
+
+**What.** `integrate` in `test_bodies::measure` first compares the midpoint rule on the whole range with the one on its two halves, and takes the integrand as linear if they are equal to the last bit. Three samples cannot show that. On a full turn of a spline they are at `u` = π/2, π and 3π/2, which are knots, and seen from a point of the axis the integrand is the same at all three and different between them. On a ball of radius 2 the inner integral was taken as linear at 153 of 199 values of `v`, and was up to 10% off there. Where rounding breaks the tie it is right, so the outer integral has jumps and runs until `OracleError::TimedOut`. If every tie held, it would give a wrong value without an error. `volume` measures from the body's first vertex, which is on the axis if the only vertices are poles.
+
+**When it matters.** For `volume` of a ball or another body whose vertices are all on the axis, and for `face_integral` and `solid_angle` from a point of the axis. The tests of P4-26 measure the flux from a point off the axis, which takes 0.5 s and agrees to 14 digits.
+
+**Options**
+1. **Ask for a fourth sample** that is not placed evenly with the others, and take the shortcut only if it is on the line as well. Recommended, in a PR of its own: many tests rely on this measure, and some on exact values for boxes, where the fourth sample must not add rounding.
+2. **Measure from a point off every vertex** in `volume`. That avoids this case and leaves the flaw.
+
+**Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs`, a test with a symmetric integrand, and a run of every crate's tests that use it.
+
+**Source.** P4-26, part 1.
 
 ## Loft end and neighbour tests lost cases when they were condensed
 

@@ -57,3 +57,5 @@ Lines are as of 006edb3.
 - No other kernel was consulted.
 
 Edit (2026-12-24): PR #PRNUM builds the full turn of a profile clear of the axis, so `RevolveError::ClearOfAxis` is no longer returned. It stays defined, though no release has carried it and this file says that P4-25 deletes it: names in the public API are only added for now, and `ExtrudeError::Holes` was kept in the same way.
+
+Edit (2026-12-24): PR #PRNUM lets the first and the last side of a full turn's stack be splines that reach the axis. Such a side is a cap of the stack like a disc, and then gets its seam, its pole and its marker, in `poles.rs`. A spline is on the axis only if all its control points are less than the linear tolerance from it, since it can leave the axis between its ends.

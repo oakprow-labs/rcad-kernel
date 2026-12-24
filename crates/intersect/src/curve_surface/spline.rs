@@ -304,8 +304,9 @@ impl Height {
 
     /// A bound on the rounding of a control point's height after `depth`
     /// halvings, and for a cylinder of the products of `degree + 1` terms in its
-    /// quotient. It only stops the halving of a part that is flat to within it,
-    /// and never moves the tolerance.
+    /// quotient. Heights that differ by no more are not told apart: in halving,
+    /// in the search for a lowest point, and where an end is judged to be on
+    /// the carrier or level there. It never moves the tolerance.
     fn rounding(&self, depth: usize) -> f64 {
         let degree = self.local.degree();
         let products = match self.carrier {

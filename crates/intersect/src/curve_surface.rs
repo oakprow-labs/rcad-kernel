@@ -158,8 +158,14 @@ impl CurveSurfaceIntersection {
 /// is on its way through only if it leaves the end like an odd power, as `t^3`
 /// does. It is not if it would turn back there, as a parabola does at its lowest
 /// point, or if it first runs level for the tolerance or more and then turns
-/// off. "On the carrier" and "level" allow for the rounding of the curve's points
-/// and of the end's parameter.
+/// off.
+///
+/// "On the carrier" and "level" allow for the rounding of the curve's points and
+/// of the end's parameter. If the curve moves too little before its first knot to
+/// show through that rounding, the way it heads after the knot decides. So an end
+/// that is level only up to a knot very close to it can be `Transversal`, and one
+/// that slopes only up to there `Tangent`. If no part of the curve shows where it
+/// heads, the end is `Tangent`.
 ///
 /// A spline whose ends are less than the tolerance apart is closed. If one of
 /// them is less than the tolerance from the carrier and the other is not, the
@@ -172,8 +178,9 @@ impl CurveSurfaceIntersection {
 /// elsewhere on it.
 ///
 /// So a ray that starts less than the tolerance from a surface gets a point at
-/// its start, `Tangent` unless it crosses the surface at once. The points are
-/// sorted by parameter.
+/// its start: `Transversal` if it crosses the carrier on that stretch, and
+/// `Tangent` if not, or if it grazes a cylinder and comes nearest to the axis
+/// on that stretch. The points are sorted by parameter.
 ///
 /// # Errors
 ///

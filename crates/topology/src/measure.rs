@@ -674,10 +674,9 @@ fn crossings(
     Ok(found)
 }
 
-/// Where strictly between `a` and `b` a slope changes sign, which is `before`
-/// at `a` and `after` at `b`. A slope of zero at one end is that of a step that
-/// starts or ends level, and can still have a turn inside it; one of zero at
-/// both is taken to have none.
+/// Where in `[a, b]` a slope changes sign, which is `before` at `a` and `after`
+/// at `b`. A step that is level at one end can still have a turn inside it, and
+/// if it has none the turn is that end. One level at both is taken to have none.
 fn turn(
     [a, b]: [f64; 2],
     [before, after]: [f64; 2],
@@ -687,8 +686,8 @@ fn turn(
     if first == 0.0 || before * after > 0.0 {
         return Ok(None);
     }
-    let (lo, hi) = bisect(a, b, |t| Ok(slope(t)? * first > 0.0))?;
-    Ok((a < lo && hi < b).then_some(hi))
+    let (_, at) = bisect(a, b, |t| Ok(slope(t)? * first > 0.0))?;
+    Ok(Some(at))
 }
 
 /// The ends of an interval in `[a, b]` as short as rounding allows, with

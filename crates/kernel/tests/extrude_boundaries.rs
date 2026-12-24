@@ -3,11 +3,11 @@
 use crate::extrude::{arch, at, disc, parabola, polygon, profile, rectangle, solid, up};
 use construct::{ConstructError, Profile, ProfileCurve, extrude_circle};
 use geometry::{Cylinder, GeometryError, Line, Vector3};
-use kernel::{ExtrudeError, LayeredBody, extrude_sheet, extrude_solid};
+use kernel::{ExtrudeError, LayeredBody, LayeredError, extrude_sheet, extrude_solid};
 use numeric::Tolerance;
-use nurbs::{MAX_KNOT, NurbsSurface};
+use nurbs::{MAX_KNOT, NurbsError, NurbsSurface};
 use std::f64::consts::FRAC_PI_4;
-use topology::{GeometricError, IdSource, MisfitKind};
+use topology::{Body, GeometricError, IdSource, MisfitKind, StableId, TopologyError};
 
 /// Built as a solid and as a sheet, which refuse the same input.
 fn extrude(
@@ -207,6 +207,88 @@ fn a_side_that_cannot_be_made() {
             ..
         }
     ));
+}
+
+/// Seen along the push, a curved side has to be bent by the linear tolerance or
+/// more, however far apart the caps are. That holds for a circle too. Seen along
+/// a push in x, the disc's control points are 8 mm times the sine of the angle
+/// off a line. Exactly at the limit, rounding decides.
+#[test]
+fn a_circle_pushed_at_a_low_angle() {
+    let limit = Tolerance::default().linear() / 8.0 * 1000.0;
+    let (round, flat) = (profile(disc().curves), profile(rectangle().curves));
+    for sign in [1.0, -1.0] {
+        let along = |height: f64| Vector3::new(1000.0, 0.0, sign * height);
+        let under = along(limit * (1.0 - 1e-6));
+        let error = refused(&round, under);
+        assert!(
+            matches!(
+                error,
+                ExtrudeError::Side {
+                    segment: 0,
+                    error: ConstructError::DirectionInProfilePlane,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(extrude(&flat, under, Tolerance::default()).is_ok());
+        solid(&round, along(limit * (1.0 + 1e-6)));
+    }
+}
+
+/// Within the angular tolerance of the axis, but too far for a cylinder: the side
+/// is a spline, whose length stops at `MAX_KNOT`. Along the axis it is a cylinder
+/// of any length.
+#[test]
+fn a_long_push_slightly_off_the_axis() {
+    let round = profile(disc().curves);
+    let off = |length: f64| Vector3::new(1.02e-5, 0.0, length);
+    assert!(side_surface::<NurbsSurface>(&solid(
+        &round,
+        off(MAX_KNOT * (1.0 - 1e-9))
+    )));
+    let over = MAX_KNOT * (1.0 + 1e-9);
+    let error = refused(&round, off(over));
+    assert!(
+        matches!(
+            error,
+            ExtrudeError::Side {
+                segment: 0,
+                error: ConstructError::Nurbs(NurbsError::KnotOutOfRange { .. }),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert!(side_surface::<Cylinder>(&solid(&round, up(over))));
+}
+
+/// A source with `left` IDs to give out: loading a record skips past its last.
+fn source_with(left: u64) -> IdSource {
+    let mut record = Body::new(IdSource::new()).record().unwrap();
+    record.last_id = StableId::new(u64::MAX - left);
+    let source = IdSource::new();
+    Body::from_record(&record, source.clone(), Tolerance::default()).unwrap();
+    source
+}
+
+#[test]
+fn a_source_that_runs_out_of_ids() {
+    let profile = profile(rectangle().curves);
+    let out = ExtrudeError::Layered(LayeredError::Topology(TopologyError::IdsExhausted));
+    for extrude in [extrude_solid, extrude_sheet] {
+        for vector in [up(5.0), up(-5.0)] {
+            let extrude = |ids| extrude(&profile, vector, Tolerance::default(), ids);
+            let fresh = IdSource::new();
+            extrude(fresh.clone()).unwrap();
+            let needed = fresh.last().unwrap().get();
+            assert!(extrude(source_with(needed)).is_ok());
+            for left in [0, 1, needed - 1] {
+                assert_eq!(extrude(source_with(left)).unwrap_err(), out, "{left}");
+            }
+        }
+    }
 }
 
 #[test]

@@ -210,6 +210,24 @@ fn a_surface_at_one_point_has_zero_partials() {
     }
 }
 
+/// Threshold: the size of the surface against 0, where every partial vanishes.
+/// Just over it, from the smallest `f64` there is, they do not, and neither do
+/// they for a surface of one ulp away from the origin.
+#[test]
+fn a_surface_of_any_size_above_zero_has_a_partial() {
+    let check = |from: f64, to: f64| {
+        let mut expected = [[0.0; 5]; 5];
+        (expected[0][0], expected[1][0]) = (to, to - from);
+        let corners = [from, from, to, to].map(|x| [x, 0.0, 0.0]);
+        let bounds = bilinear(corners, [1.0; 4]);
+        assert_eq!(bounds, Ok(expected), "{from:e} to {to:e}");
+    };
+    for x in [SUB, f64::MIN_POSITIVE, 1e-300, 1e-12, 1e-9] {
+        check(0.0, x);
+    }
+    check(1.0, 1.0_f64.next_up());
+}
+
 // ---- knots ----
 
 /// A polyline in one parameter, over knots with a span from `a` to `b` inside,

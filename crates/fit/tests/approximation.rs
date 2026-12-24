@@ -192,6 +192,28 @@ fn rows_that_disagree_stall_once_no_place_is_left_beside_them() {
 }
 
 #[test]
+fn a_row_on_a_knot_takes_the_other_span_if_the_first_has_no_place() {
+    // On data y = 0, two rows at one parameter are 1 above and 1 below, so 1 is
+    // the floor. The first knot goes to them. The span tried next, the longer
+    // one or the first of equal ones, holds no parameter. The other holds one,
+    // which takes the second knot, and then no place is left.
+    for (t, above) in [
+        ([0.0, 1.0, 2.0, 2.0, 5.0], 2),
+        ([0.0, 3.0, 3.0, 4.0, 5.0], 1),
+        ([0.0, 2.0, 2.0, 3.0, 4.0], 1),
+    ] {
+        let mut rows = [[0.0]; 5];
+        rows[above] = [1.0];
+        rows[above + 1] = [-1.0];
+        let end = fixed([0.0]);
+        let e = approximate_control_points::<1>(1, &t, &rows, end, end, limits(0.5, 5));
+        let (why, achieved, _, interior) = stopped(e.unwrap_err());
+        assert_eq!((why, interior), (StopReason::Stalled, 2), "{t:?}");
+        assert!(close(achieved, 1.0, 1e-14));
+    }
+}
+
+#[test]
 fn a_fixed_end_away_from_its_row_stalls() {
     // The start is held 0.5 above its row, which no knot can change.
     let (t, rows) = kink_rows();

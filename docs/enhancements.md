@@ -912,6 +912,63 @@ No task in docs/plan.md asks for one.
 
 **Source.** PR #385, task P4-24 part 1.
 
+### A full turn that encloses a cavity
+
+**Limit.** `revolve_solid` refuses a full turn of a profile that leaves the axis
+and comes back to it more than once (`RevolveError::Cavity`). What is between two
+of its edges on the axis would be a cavity: a second shell, facing inward. A part
+turn of the same profile is built, since the cavity is open at its caps.
+
+**When it matters.** For a hollow part drawn as one profile, such as a closed
+bottle.
+
+**Options**
+
+1. **Subtract the inside,** once booleans can leave a cavity. The first ones refuse
+   that as well, as `VoidResult`, until P5-48 in docs/drafts/phase-5.md.
+   Recommended: it needs nothing new here, and a cavity drawn on its own is easier
+   to change.
+2. **Build one shell for each stretch off the axis,** all in one body. Each is a
+   stack as now, but `build_layered` starts a new body every time, so it needs a
+   way to add to one.
+
+**Cost.** Option 2 is a second entry point to `build_layered`
+(`crates/kernel/src/layered.rs`), and a check that the shells do not meet.
+
+**Source.** PR #386, task P4-24 part 2.
+
+### A line along the axis with one end on it
+
+**Limit.** An edge is on the axis if both its ends are less than the linear
+tolerance from it. A line along the axis with one end just inside that and the
+other at it or just outside is refused by `revolve_solid`, as
+`RevolveError::Side` on a part turn, or `RevolveError::CapsTooClose` on a small
+one. A full turn gives `RevolveError::TouchesAxis`, or `RevolveError::Side` if an
+edge on the axis meets the end that is on it.
+
+An edge drawn within rounding of the linear tolerance from the axis can be built
+or refused, as rounding decides, about any axis. A refusal is one of the errors
+above, `RevolveError::ClearOfAxis` or `RevolveError::Cavity` on a full turn or,
+past the axis, `ProfileCrossesAxis`, in `RevolveError::Side` or in
+`RevolveError::Construct`.
+
+**When it matters.** For a profile whose edge was meant to be on the axis and is
+off by just the linear tolerance, `1e-5` mm by default. That is an input error
+more often than a shape.
+
+**Options**
+
+1. **Refuse it.** Recommended: the error names the edge, and the caller can put it
+   on the axis.
+2. **Take the whole edge as on the axis.** Its far end then moves by the linear
+   tolerance or more, and so do the edges that meet it, so the body is no longer
+   within the tolerance of the profile.
+
+**Cost.** Option 2 is a second limit in `Turn::ends_on_axis`
+(`crates/kernel/src/revolve.rs`), and a stored tolerance on the vertices moved.
+
+**Source.** PR #386, task P4-24 part 2.
+
 ### A closed path's frames do not close
 
 **Limit.** The rotation-minimising frames of a closed path come back to the start

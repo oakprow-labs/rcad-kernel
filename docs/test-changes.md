@@ -903,3 +903,15 @@ In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading 
 In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrusion. It now takes a `Move`, which says where a point and a direction of the profile end up and which way it sets off, so that the tests of revolved solids can use the same checks. The part of `check_solid` that looks at the caps is now `check_capped`, for the same reason, and some helpers are `pub`. For an extrusion the move adds the vector to a point and leaves a direction alone, so every extrusion test asserts what it did before, with the same expected values and limits.
 
 In `crates/kernel/tests/usage.rs`, `the_guides_revolution_example_is_the_crates_doctest` is new and the others are unchanged.
+
+## Revolved profiles with an edge on the axis are built now (P4-24, part 2) — 2026-12-23
+
+Part 1 refused an edge less than the linear tolerance from the axis, and every full turn. A profile with an edge that near is built now, on a part turn and on a full one, so the first three of these tests in `crates/kernel/tests/revolve_boundaries.rs` expect a body where they expected an error, and the last two expect another error or message:
+
+- `an_edge_as_far_from_the_axis_as_the_linear_tolerance`: just under the tolerance, and closer, the caps share the edge, with 6 vertices, 9 edges and 5 faces. At the tolerance and just over it, nothing changed.
+- `an_edge_with_one_end_as_far_from_the_axis_as_the_linear_tolerance`: its last case, with both ends under the tolerance, is that body too. The cases with one end under it are refused as before.
+- `a_profile_across_the_axis_is_refused`: an edge past the axis by a little less than the tolerance is on it, so the body is built. At the tolerance and beyond, it is refused as before.
+- `a_full_turn_and_one_ulp_either_side`: the error is `RevolveError::ClearOfAxis`, which replaces `FullTurn`, since full turns with an edge on the axis are built now.
+- `errors_say_what_is_wrong`: the message for that error says that it is about a profile clear of the axis. The example of a `Side` error is an edge with one end on the axis, since one with both ends there is no longer an error.
+
+`an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.

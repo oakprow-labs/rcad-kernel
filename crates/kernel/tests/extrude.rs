@@ -190,7 +190,7 @@ fn sheet(profile: &Profile, vector: Vector3) -> LayeredBody {
 }
 
 /// Vertices, edges, faces, loops and shells.
-fn counts(body: &Body) -> [usize; 5] {
+pub fn counts(body: &Body) -> [usize; 5] {
     [
         body.vertices().len(),
         body.edges().len(),
@@ -213,12 +213,12 @@ pub fn assert_at(a: Point3, b: Point3, what: &str) {
     assert!((a - b).length() < 1e-8, "{what}: {a:?} {b:?}");
 }
 
-fn ends(curve: &dyn Curve) -> [Point3; 2] {
+pub fn ends(curve: &dyn Curve) -> [Point3; 2] {
     let domain = curve.domain();
     [domain.start(), domain.end()].map(|t| curve.evaluate(t).unwrap())
 }
 
-fn middle(curve: &dyn Curve) -> f64 {
+pub fn middle(curve: &dyn Curve) -> f64 {
     (curve.domain().start() + curve.domain().end()) / 2.0
 }
 
@@ -241,13 +241,13 @@ fn halfedges_round(body: &Body, face: Handle<Face>) -> impl Iterator<Item = &Hal
     halfedges.filter(move |h| h.parent_loop().is_some_and(on_face))
 }
 
-fn edges_round(body: &Body, face: Handle<Face>) -> BTreeSet<StableId> {
+pub fn edges_round(body: &Body, face: Handle<Face>) -> BTreeSet<StableId> {
     let edge = |h: &HalfEdge| body.edges().id(h.edge()).unwrap();
     halfedges_round(body, face).map(edge).collect()
 }
 
 /// The normal out of a face at the middle of one of its edges.
-fn normal_at(body: &Body, face: Handle<Face>, edge: StableId) -> Vector3 {
+pub fn normal_at(body: &Body, face: Handle<Face>, edge: StableId) -> Vector3 {
     let halfedge = halfedges_round(body, face)
         .find(|h| body.edges().id(h.edge()) == Ok(edge))
         .unwrap();
@@ -454,7 +454,7 @@ fn flat_faces(body: &Body) -> Vec<(BTreeSet<Key>, Vector3)> {
 
 /// The same corners, the same flat faces that face the same way, and the facts
 /// of the test body.
-fn assert_same(ours: &Body, theirs: &TestBody) {
+pub fn assert_same(ours: &Body, theirs: &TestBody) {
     let facts = &theirs.facts;
     let expected = [facts.vertices, facts.edges, facts.faces, facts.loops, 1];
     assert_eq!(counts(ours), expected);
@@ -483,7 +483,7 @@ fn a_rectangle_makes_the_test_box() {
     assert_same(solid(&profile(top), up(-5.0)).body(), &expected);
 }
 
-fn cylinders(body: &Body) -> Vec<Cylinder> {
+pub fn cylinders(body: &Body) -> Vec<Cylinder> {
     let faces = body.faces().iter();
     faces
         .filter_map(|(_, face)| face.surface().as_any().downcast_ref::<Cylinder>())

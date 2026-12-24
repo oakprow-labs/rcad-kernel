@@ -22,5 +22,6 @@ mod report_check;
 mod report_join;
 mod revolve;
 mod revolve_boundaries;
+mod revolve_on_axis;
 mod round_trip;
 mod usage;

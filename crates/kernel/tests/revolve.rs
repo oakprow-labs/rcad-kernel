@@ -1,7 +1,7 @@
-//! Revolved solids (P4-24), so far part turns of a profile clear of the axis:
-//! volumes by Pappus's theorem, every point against the profile's own turned by
-//! Rodrigues' formula, and which face, edge and vertex comes from which edge of
-//! the profile.
+//! Revolved solids (P4-24). This file has part turns of a profile clear of the
+//! axis, and revolve_on_axis.rs has the rest. Checked here: volumes by Pappus's
+//! theorem, every point against the profile's own turned by Rodrigues' formula,
+//! and which face, edge and vertex comes from which edge of the profile.
 
 use crate::extrude::{
     Move, assert_at, assert_close, assert_volume, check_capped, edge_id, face, get, line, placed,
@@ -20,11 +20,11 @@ use topology::{IdSource, MeasureOptions};
 
 /// Corners at `[radius, height]`, anticlockwise with the radius to the right.
 pub struct Section {
-    name: &'static str,
+    pub name: &'static str,
     pub corners: Vec<[f64; 2]>,
     /// The area times the distance of its centre from the axis, by hand. By
     /// Pappus's theorem the volume is this times the angle.
-    moment: f64,
+    pub moment: f64,
 }
 
 pub fn washer() -> Section {
@@ -108,14 +108,14 @@ fn sections() -> Vec<Section> {
 }
 
 /// From far less than a quarter turn to nearly a full one.
-const ANGLES: [f64; 7] = [0.01, 1.0, FRAC_PI_2, PI, 4.0, 1.5 * PI, 6.2];
+pub const ANGLES: [f64; 7] = [0.01, 1.0, FRAC_PI_2, PI, 4.0, 1.5 * PI, 6.2];
 
 /// Where a section is: the axis, and the direction in which its radius grows.
 #[derive(Debug, Clone, Copy)]
 pub struct Axis {
     pub origin: Point3,
     pub direction: Vector3,
-    out: Vector3,
+    pub out: Vector3,
 }
 
 /// Up the y axis, with the section on +x. Its corners then go anticlockwise
@@ -130,7 +130,7 @@ pub fn upright() -> Axis {
 
 impl Axis {
     /// The section stays where it is and turns the other way.
-    fn reversed(self) -> Self {
+    pub fn reversed(self) -> Self {
         Self {
             direction: self.direction * -1.0,
             ..self
@@ -162,13 +162,13 @@ impl Axis {
     }
 
     /// Rodrigues' formula.
-    fn turned(&self, v: Vector3, angle: f64) -> Vector3 {
+    pub fn turned(&self, v: Vector3, angle: f64) -> Vector3 {
         let (sin, cos) = angle.sin_cos();
         let k = self.direction;
         v * cos + k.cross(v) * sin + k * (k.dot(v) * (1.0 - cos))
     }
 
-    fn turn(&self, p: Point3, angle: f64) -> Point3 {
+    pub fn turn(&self, p: Point3, angle: f64) -> Point3 {
         self.origin + self.turned(p - self.origin, angle)
     }
 
@@ -325,13 +325,23 @@ fn an_axis_given_another_way() {
     }
 }
 
+/// The same line with its domain from `start`.
+pub fn starting_at(curve: &ProfileCurve, start: f64) -> ProfileCurve {
+    let ProfileCurve::Line(line) = curve else {
+        unreachable!("every section is made of lines")
+    };
+    let origin = line.origin() + line.direction() * -start;
+    let domain = ParameterRange::new(start, start + line.domain().length()).unwrap();
+    let line = Line::new(origin, line.direction(), domain, Tolerance::default());
+    ProfileCurve::Line(line.unwrap())
+}
+
 /// A line may start at any parameter. The p-curve along a cylinder must stay in
 /// its domain to the last bit, which takes care when the axis is not one of the
 /// model's.
 #[test]
 fn lines_that_start_anywhere() {
     let mut random = Rng::new(24);
-    let tolerance = Tolerance::default();
     let fine = Tolerance::new(1e-9, 1e-11).unwrap();
     let mut places = Placements::new(24, 10.0, fine).unwrap();
     for _ in 0..200 {
@@ -343,16 +353,8 @@ fn lines_that_start_anywhere() {
             [low + thick, tall],
             [low, tall],
         ];
-        let shifted = |curve: ProfileCurve| {
-            let ProfileCurve::Line(line) = curve else {
-                unreachable!("the section is made of lines")
-            };
-            let start = 20.0 * random.unit() - 10.0;
-            let origin = line.origin() + line.direction() * -start;
-            let domain = ParameterRange::new(start, start + line.domain().length()).unwrap();
-            ProfileCurve::Line(Line::new(origin, line.direction(), domain, tolerance).unwrap())
-        };
-        let outline = axis.outline(&corners).into_iter().map(shifted);
+        let outline = axis.outline(&corners).into_iter();
+        let outline = outline.map(|curve| starting_at(&curve, 20.0 * random.unit() - 10.0));
         let profile = profile(outline.collect());
         let built = axis.solid(&profile, 2.0);
         let moment = thick * tall * (low + thick / 2.0);

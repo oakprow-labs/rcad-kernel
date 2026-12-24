@@ -4145,66 +4145,86 @@ assert_eq!(sides.count(), 4);
 a `Profile` (see [Planar profiles](#planar-profiles)) about an axis in its plane
 and gives a solid, as a `LayeredBody`. The angle is in radians, and the turn is
 anticlockwise seen against the axis's direction. For the other way, reverse the
-direction.
+direction. For a full turn, pass exactly `TAU`.
 
-It builds part turns of a profile that is clear of the axis and made of lines
-along the axis, which sweep a `Cylinder`, and lines square to it, which sweep a
-`Plane`. Other curves, slanted lines, holes, a full turn and an edge on the axis
-are errors for now.
+The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
+square to it, which sweep a `Plane`. Other curves, slanted lines and holes are
+errors for now, and so is a full turn of a profile that is clear of the axis,
+which would be a ring.
 
-The start cap is on the profile's plane and the end cap on that plane turned by
-the angle. Each corner of the profile goes round on a `Circle` whose parameter is
-the angle. The report has the same roles and positions as an extrusion's, with
-these circles as its uprights.
+A part turn has two caps: one on the profile's plane, and one on that plane turned
+by the angle. Each corner of the profile goes round on a `Circle` whose parameter
+is the angle. A full turn has no caps. Its cylinders have their seam where the
+profile was, and its planes have no seam.
+
+An edge of the profile is on the axis if both its ends are less than the linear
+tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
+full turn it is gone, and a plane that reaches the axis is a disc with one edge.
+The profile need not be exact there: the solid has such an edge on the axis itself.
+
+The report has the same roles and positions as an extrusion's, with the circles as
+its uprights. What the two ends of a turn share is in ring 0, and so are the seams
+and the vertices of a full turn.
 
 A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
   position;
-- `FullTurn`: the angle is a full turn;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it;
-- `CapsTooClose`: a corner ends up less than the linear tolerance from where it
-  started, with its position and the distance. A very small turn does that, and
-  so does one just short of a full turn. For a full turn, pass exactly `TAU` once
-  that is supported;
-- `Side`: the surface of one side was refused, with the position of its edge. An
-  edge less than the linear tolerance from the axis gives `ProfileOnAxis` here, and
-  one with only one end that near gives `Geometry(ExtentBelowTolerance)` with the
-  distance of that end. An edge along the axis that is itself shorter than the
-  tolerance gives that error with its own length. Only a line made with a finer
-  tolerance is that short;
+- `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
+  from where it started, with its position and the distance. A very small turn
+  does that, and so does one just short of a full turn;
+- `ClearOfAxis`: a full turn of a profile that is clear of the axis;
+- `TouchesAxis`: a full turn of a profile with a corner on the axis and no edge
+  along it there, with its position. The solid would meet itself at that point;
+- `Cavity`: a full turn of a profile with edges on the axis that do not follow one
+  another. What is between them would be a cavity inside the solid. It has the
+  position of the edge that leaves the axis the second time;
+- `Side`: the surface of one side was refused, with the position of its edge. A
+  line along the axis with only one end less than the linear tolerance from it
+  gives `Geometry(ExtentBelowTolerance)` here, with the distance of that end. An
+  edge on the axis whose ends are less than the tolerance apart along it gives
+  that error with that length. So does a line along the axis and clear of it that
+  is itself shorter than the tolerance; only a line made with a finer tolerance
+  is that short;
 - `Layered` and `Invalid`, as for an extrusion.
 
 A profile that crosses itself is not found.
 
 ```text
 use construct::{Profile, ProfileCurve};
-use geometry::{Line, Point3, Vector3};
+use geometry::{GeometryError, Line, Point3, Vector3};
 use kernel::revolve_solid;
 use numeric::Tolerance;
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{IdSource, MeasureOptions};
 
 let tolerance = Tolerance::default();
-// From 1 mm to 3 mm away from the y axis, and 2 mm high.
-let corners = [(1.0, 0.0), (3.0, 0.0), (3.0, 2.0), (1.0, 2.0)];
-let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
-let mut outline = Vec::new();
-for i in 0..4 {
-    let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
-    outline.push(ProfileCurve::Line(edge));
-}
-let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+// 2 mm high, and from `near` to 3 mm away from the y axis.
+let rectangle = |near: f64| -> Result<Vec<ProfileCurve>, GeometryError> {
+    let corners = [(near, 0.0), (3.0, 0.0), (3.0, 2.0), (near, 2.0)];
+    let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+    let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+    (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+};
+let (origin, up) = (Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
 
 // A quarter turn about the y axis. By Pappus's theorem the volume is the area,
 // 4 mm², times the way of its centre, which is 2 mm from the axis.
-let (origin, up) = (Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
+let profile = Profile::new(rectangle(1.0)?, vec![], tolerance.angular(), tolerance)?;
 let made = revolve_solid(&profile, origin, up, FRAC_PI_2, tolerance, IdSource::new())?;
 let volume = made.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
+
+// With an edge on the axis it can go all the way, and makes a cylinder.
+let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
+let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
+assert_eq!(made.body().faces().len(), 3);
 ```
 
 ## Examples

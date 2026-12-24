@@ -5,7 +5,7 @@ use crate::layered::{
     LayeredBody, LayeredError, LayeredGeometry, LayeredRing, LayeredSides, LayeredSurface,
     build_layered,
 };
-use construct::{ConstructError, Profile, ProfileEdge};
+use construct::{Profile, ProfileEdge};
 use geometry::{
     Curve, Curve2, GeometryError, Line2, ParameterRange, Plane, Point2, Point3, RigidTransform,
     Surface, Vector2,
@@ -38,6 +38,23 @@ pub(crate) struct Segment {
     /// The side. The sense is for a stack whose rings go anticlockwise seen from
     /// the end, where the direction of a ring crossed with the motion is out.
     pub side: LayeredSurface,
+    /// Whether the edge stays where it is, as one on the axis of a turn does. It
+    /// then has no side: what stands in for one, and for what is round it, is on
+    /// the end cap, and [`share_still_edges`] takes it out again.
+    ///
+    /// [`share_still_edges`]: crate::on_axis::share_still_edges
+    pub still: bool,
+}
+
+impl Segment {
+    /// The edge at the end of the stack.
+    pub fn far(&self) -> EdgeGeometry {
+        EdgeGeometry {
+            curve: self.curves[1].clone(),
+            along: self.on_cap.clone(),
+            against: self.on_side[1].clone(),
+        }
+    }
 }
 
 impl Motion {
@@ -50,15 +67,15 @@ impl Motion {
         Ok([Arc::new(curve), far])
     }
 
-    /// The solid between the profile and where it ends up, one layer high.
-    /// `upright` gives the path of a corner of the profile.
+    /// The solid between `caps`, the profile's plane and where it ends up, one
+    /// layer high. `upright` gives the path of a corner of the profile, or `None`
+    /// if it stays where it is.
     pub fn solid(
         &self,
-        profile: &Profile,
+        [start, end]: [LayeredSurface; 2],
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<SharedCurve, GeometryError>,
-    ) -> Result<LayeredGeometry, ConstructError> {
-        let [start, end] = self.caps(profile)?;
+        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+    ) -> Result<LayeredGeometry, GeometryError> {
         let (feet, sides, heads) = self.rings_and_sides(segments, upright)?;
         Ok(LayeredGeometry::solid(feet, start, sides, heads, end))
     }
@@ -67,8 +84,8 @@ impl Motion {
     pub fn sheet(
         &self,
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<SharedCurve, GeometryError>,
-    ) -> Result<LayeredGeometry, ConstructError> {
+        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+    ) -> Result<LayeredGeometry, GeometryError> {
         let (feet, sides, heads) = self.rings_and_sides(segments, upright)?;
         Ok(LayeredGeometry::sheet(feet, sides, heads))
     }
@@ -76,7 +93,7 @@ impl Motion {
     /// The caps, on the profile's plane and where the motion takes it. The rings
     /// go anticlockwise about its normal, so the normal points into the stack at
     /// the start and out of it at the end.
-    fn caps(&self, profile: &Profile) -> Result<[LayeredSurface; 2], GeometryError> {
+    pub fn caps(&self, profile: &Profile) -> Result<[LayeredSurface; 2], GeometryError> {
         let plane = cap(profile, self.tolerance)?;
         let end = plane.moved(&self.transform)?;
         Ok([
@@ -88,14 +105,14 @@ impl Motion {
     fn rings_and_sides(
         &self,
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<SharedCurve, GeometryError>,
+        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
     ) -> Result<(LayeredRing, LayeredSides, LayeredRing), GeometryError> {
         let (mut feet, mut near_edges) = (Vec::new(), Vec::new());
         let (mut heads, mut far_edges) = (Vec::new(), Vec::new());
         let (mut uprights, mut sides) = (Vec::new(), Vec::new());
         let before = segments.last().into_iter().chain(segments);
         for (before, segment) in before.zip(segments) {
-            let [near, far] = &segment.curves;
+            let near = &segment.curves[0];
             let foot = near.evaluate(near.domain().start())?;
             feet.push(foot);
             heads.push(self.transform.apply_point(foot)?);
@@ -104,13 +121,10 @@ impl Motion {
                 along: segment.on_side[0].clone(),
                 against: segment.on_cap.clone(),
             });
-            far_edges.push(EdgeGeometry {
-                curve: far.clone(),
-                along: segment.on_cap.clone(),
-                against: segment.on_side[1].clone(),
-            });
+            far_edges.push(segment.far());
             uprights.push(EdgeGeometry {
-                curve: upright(foot)?,
+                // For a corner that stays where it is any curve will do.
+                curve: upright(foot)?.unwrap_or_else(|| near.clone()),
                 along: before.uprights[1].clone(),
                 against: segment.uprights[0].clone(),
             });
@@ -147,8 +161,9 @@ pub(crate) fn straight(
     Ok(Arc::new(Line2::new(Point2::new(u, v), velocity, domain)?))
 }
 
-/// The profile's plane, as large as the outer loop and wider by the linear
-/// tolerance, so that rounding leaves no p-curve outside it.
+/// The profile's plane, as large as the outer loop and wider by twice the linear
+/// tolerance, so that no p-curve is outside: a turn draws an edge on to its axis
+/// from less than that tolerance away, and the rest is for rounding.
 fn cap(profile: &Profile, tolerance: Tolerance) -> Result<Plane, GeometryError> {
     let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     let mut include = |p: Point2, reach: f64| {
@@ -172,7 +187,7 @@ fn cap(profile: &Profile, tolerance: Tolerance) -> Result<Plane, GeometryError> 
             }
         }
     }
-    let widen = tolerance.linear();
+    let widen = 2.0 * tolerance.linear();
     let side = |k: usize| ParameterRange::new(low[k] - widen, high[k] + widen);
     Plane::new(*profile.frame(), side(0)?, side(1)?, tolerance)
 }

@@ -1,4 +1,4 @@
-//! Boundary cases of `partial_bounds`: the orders at and just above each
+//! Boundary cases of `derivative_bounds`: the orders at and just above each
 //! degree, a weight one ulp away from the others, weights and knots at the ends
 //! of their range, and coordinates near the largest `f64`.
 //!
@@ -45,7 +45,7 @@ fn degrees() -> impl Iterator<Item = (usize, usize)> {
 /// `(0, 1)`, `(1, 0)` and `(1, 1)`.
 fn bilinear(corners: [[f64; 3]; 4], weights: [f64; 4]) -> Result<Bounds, NurbsError> {
     let unit = || piece(1, (0.0, 1.0));
-    surface(unit(), unit(), &corners, &weights).partial_bounds()
+    surface(unit(), unit(), &corners, &weights).derivative_bounds()
 }
 
 // ---- orders against the degrees ----
@@ -59,7 +59,7 @@ fn equal_weights_make_the_orders_above_a_degree_exactly_zero() {
     for (p, q) in degrees() {
         let with = |w: f64| {
             patch((p, q), &vec![w; (p + 1) * (q + 1)])
-                .partial_bounds()
+                .derivative_bounds()
                 .unwrap()
         };
         let bounds = with(1.0);
@@ -83,12 +83,14 @@ fn equal_weights_make_the_orders_above_a_degree_exactly_zero() {
 fn one_different_weight_makes_every_entry_positive() {
     for (p, q) in degrees() {
         let count = (p + 1) * (q + 1);
-        let equal = patch((p, q), &vec![1.0; count]).partial_bounds().unwrap();
+        let equal = patch((p, q), &vec![1.0; count])
+            .derivative_bounds()
+            .unwrap();
         for at in 0..count {
             for other in [2.0, 0.5, 1.0_f64.next_up(), 1.0_f64.next_down()] {
                 let mut weights = vec![1.0; count];
                 weights[at] = other;
-                let bounds = patch((p, q), &weights).partial_bounds().unwrap();
+                let bounds = patch((p, q), &weights).derivative_bounds().unwrap();
                 let what = format!("degrees {p}, {q}, weight {at} = {other}");
                 assert!(bounds.iter().flatten().all(|&b| b > 0.0), "{what}");
                 if (other - 1.0).abs() > 1e-9 {
@@ -119,7 +121,7 @@ fn the_highest_degrees_are_bounded() {
     let mut expected = [[0.0; 5]; 5];
     (expected[1][0], expected[0][1]) = (25.0, 25.0);
     expected[0][0] = 25.0_f64.hypot(25.0);
-    assert_eq!(s.partial_bounds(), Ok(expected));
+    assert_eq!(s.derivative_bounds(), Ok(expected));
 }
 
 // ---- breaks ----
@@ -129,7 +131,7 @@ fn the_highest_degrees_are_bounded() {
 #[test]
 fn the_bounds_hold_where_two_breaks_cross_and_one_ulp_from_it() {
     let s = net(1.0, 1.0);
-    let bounds = s.partial_bounds().unwrap();
+    let bounds = s.derivative_bounds().unwrap();
     let sides = |t: f64| {
         [
             (t, Side::Before),
@@ -158,10 +160,10 @@ fn the_bounds_hold_where_two_breaks_cross_and_one_ulp_from_it() {
 /// of the weights.
 #[test]
 fn scaling_all_weights_leaves_every_entry_alone() {
-    let expected = net(1.0, 1.0).partial_bounds().unwrap();
+    let expected = net(1.0, 1.0).derivative_bounds().unwrap();
     for by in [-1020, -300, 1, 300, 1020] {
         let s = net_with_weights(scaled_weights(by));
-        assert_eq!(s.partial_bounds(), Ok(expected), "by 2^{by}");
+        assert_eq!(s.derivative_bounds(), Ok(expected), "by 2^{by}");
     }
 }
 
@@ -241,12 +243,12 @@ fn strip(a: f64, b: f64, third: [f64; 2], in_u: bool) -> Result<Bounds, NurbsErr
         for [x, y] in line {
             points.extend([[x, y, 0.0], [x, y, 1.0]]);
         }
-        surface(along, unit, &points, &weights).partial_bounds()
+        surface(along, unit, &points, &weights).derivative_bounds()
     } else {
         for z in [0.0, 1.0] {
             points.extend(line.map(|[x, y]| [x, y, z]));
         }
-        surface(unit, along, &points, &weights).partial_bounds()
+        surface(unit, along, &points, &weights).derivative_bounds()
     }
 }
 
@@ -344,7 +346,7 @@ fn coordinates_near_the_largest_f64() {
                     .collect();
                 let unit = (0.0, 1.0);
                 let s = surface(piece(p, unit), piece(q, unit), &zigzag, &weights);
-                match s.partial_bounds() {
+                match s.derivative_bounds() {
                     Ok(bounds) => {
                         finite += 1;
                         let sound = |b: &f64| b.is_finite() && *b >= 0.0;

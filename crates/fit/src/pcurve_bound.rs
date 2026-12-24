@@ -115,7 +115,7 @@ fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
         }
         bounds[0][1] = 1.0;
     } else if let Some(spline) = any.downcast_ref::<NurbsSurface>() {
-        bounds = spline.partial_bounds()?;
+        bounds = spline.derivative_bounds()?;
         let (steps, hull) = (
             spline.u_degree() + spline.v_degree(),
             spline.bounding_box()?,

@@ -440,7 +440,7 @@ fn between_two_samples_the_bound_is_the_ends_and_the_chain_rule_and_no_more() {
             |points: Vec<Point2>| NurbsCurve2::new(bezier(4), points, weights.clone()).unwrap();
         let p = spline(path.clone());
 
-        let partials = surface.partial_bounds().unwrap();
+        let partials = surface.derivative_bounds().unwrap();
         let u = spline(path.iter().map(|q| Point2::new(q.u, 0.0)).collect());
         let v = spline(path.iter().map(|q| Point2::new(0.0, q.v)).collect());
         let fourth = composed(

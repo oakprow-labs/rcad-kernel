@@ -138,7 +138,7 @@ impl NurbsSurface {
     /// Fails with [`NurbsError::Overflow`] if a bound, or a step towards one, is
     /// too large for an `f64`. Weights far apart do that, since entry `[i][j]`
     /// grows as the `(i + j)`-th power of their ratio.
-    pub fn partial_bounds(&self) -> Result<[[f64; 5]; 5], NurbsError> {
+    pub fn derivative_bounds(&self) -> Result<[[f64; 5]; 5], NurbsError> {
         let net = Homogeneous::new(self.control_points(), self.weights())?;
         let mut b = [[0.0; ORDERS]; ORDERS];
         if net.radius == 0.0 {

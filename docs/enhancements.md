@@ -2784,22 +2784,6 @@ its own tests, about 100 lines.
 
 **Source.** PR #195.
 
-### Merge queue runs save caches that no later run can read
-
-**Limit.** Each CI job with a `rust-cache` step saves its cargo cache when it finishes, unless it started from an exact match. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
-
-**When it matters.** Over the limit, GitHub deletes the caches that were read longest ago. That can remove one of `main`'s, which every PR and queue run restores from. The macOS ones are read least often, because the macOS jobs run only for changes going into `main`. A job without a cache still passes: it builds the third-party crates again.
-
-**Options**
-
-1. **Save no cache on queue runs**, with `save-if: ${{ github.event_name != 'merge_group' }}` on every `rust-cache` step. Recommended. It frees close to half the space, and saves a second or two per job.
-2. **Save only on `main`.** That frees the most, but a second push to a PR would no longer find the cache of the first.
-3. **Leave it.** Nothing fails today.
-
-**Cost.** Option 1 is one line on each of the seven cache steps in `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK.
-
-**Source.** PR #388.
-
 ### The merge queue trusts a record that a collaborator could fake
 
 **Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.

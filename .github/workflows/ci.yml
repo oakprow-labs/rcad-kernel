@@ -11,7 +11,8 @@ on:
   # with the branch, once, as it will land. It skips the tests when the PR's
   # own run passed on exactly the same files (the proof step of the changes
   # job); otherwise everything runs (the event is not pull_request), but the
-  # macOS jobs and main gate only for main (see test-macos).
+  # macOS jobs and main gate only for main (see test-macos). Its jobs restore
+  # main's cargo caches but save none: no later run could read them.
   merge_group:
 
 # A new push to a PR, or to a bot branch, cancels its run still in progress.
@@ -131,6 +132,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
 
       - name: Format
         run: cargo fmt --all --check
@@ -228,6 +231,8 @@ jobs:
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --workspace --all-features --profile ci
       # nextest does not run doctests.
@@ -273,6 +278,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --all-features --profile ci ${{ matrix.crates }}
       - name: Doctests
@@ -305,6 +311,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --all-features --profile ci ${{ matrix.crates }}
       - name: Doctests
@@ -361,6 +368,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: i686-${{ matrix.name }}
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --all-features --profile ci --target i686-unknown-linux-gnu ${{ matrix.crates }}
       - name: Doctests
@@ -381,6 +389,8 @@ jobs:
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --workspace --all-features --release --profile ci
       - name: Doctests
@@ -402,6 +412,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Build
         run: cargo build --workspace --lib --all-features --target ${{ matrix.target }}
 

@@ -381,6 +381,16 @@ class Workflow(unittest.TestCase):
         for job in ("test-windows", "build"):
             self.assertEqual(self.gate("gate-main", {job: "skipped"}, LINK).returncode, 1)
 
+    def test_a_queue_run_restores_caches_but_saves_none(self):
+        caches = [step for job in JOBS.values() for step in job["steps"]
+                  if "rust-cache" in step.get("uses", "")]
+        self.assertTrue(caches)
+        for step in caches:
+            self.assertEqual(step.get("with", {}).get("save-if"),
+                             "${{ github.event_name != 'merge_group' }}")
+            self.assertNotIn("if", step)
+            self.assertNotIn("lookup-only", step["with"])
+
 
 if __name__ == "__main__":
     unittest.main()

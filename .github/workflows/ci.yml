@@ -132,8 +132,12 @@ jobs:
           bad = 0
           for job in ("test-macos", "test-windows", "test-i686"):
               seen = collections.defaultdict(set)
+              # A group counts only if a step of the job runs it.
+              run = " ".join(s.get("run", "") for s in jobs[job]["steps"])
+              keys = [k for k in ("crates", "alone") if "matrix." + k in run]
               for e in jobs[job]["strategy"]["matrix"]["include"]:
-                  seen[e.get("os", job)].update(e["crates"].replace("-p ", "").split())
+                  groups = " ".join(e.get(k, "") for k in keys)
+                  seen[e.get("os", job)].update(groups.replace("-p ", "").split())
               for os_, got in seen.items():
                   for c in sorted(crates - got):
                       print(f"::error::crate {c} is in no {job} group for {os_}"); bad = 1

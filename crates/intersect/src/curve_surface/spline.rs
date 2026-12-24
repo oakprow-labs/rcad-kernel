@@ -890,9 +890,10 @@ mod tests {
         assert_eq!(heads(f64::next_down(-off)), Some(false));
     }
 
+    /// The last point moves by twice the rounding, which a slope lost in it could do.
     #[test]
     fn a_flat_piece_that_misses_the_end_leaves_the_answer_to_the_next() {
-        let flat = piece([T; 3]);
+        let flat = piece([T, T, 2.0 * T]);
         let heads = |through| flat.heads_for(1.0, End::Start, 0.0, 0.5 * T, through);
         assert_eq!([None, Some(0.0)].map(heads), [None; 2]);
     }

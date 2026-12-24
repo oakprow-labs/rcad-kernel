@@ -83,7 +83,8 @@ fn a_surface_that_is_not_a_plane_or_cylinder_is_unsupported() {
     assert_eq!(result.unwrap_err(), IntersectError::UnsupportedSurface);
 }
 
-/// A spline is supported with a plane too. This curve is of a kind the solver does not know.
+/// A spline is supported too, with a plane and with a cylinder. This curve is of a kind the
+/// solver does not know.
 #[test]
 fn a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);

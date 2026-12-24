@@ -878,6 +878,22 @@ Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of
 
 `a_spline_through_the_side_of_a_cylinder` still expects `UnsupportedCurve`, until part 3. No other expected value changed.
 
+## The placeholder test for a spline with a cylinder now expects the crossing (P5-17, part 3) — 2026-12-23
+
+`a_spline_through_the_side_of_a_cylinder` in `crates/intersect/tests/curve_spline_plane.rs` held the place of splines with a cylinder by expecting `UnsupportedCurve`. Part 3 solves them, so it now expects one `Transversal` point at 0.5, where the curve goes through the wall. The curve, the cylinder and the name of the test are the same.
+
+`judged` and `samples` in `curve_spline_oracle.rs` are now shared with the tests for cylinders. `samples` takes the function that measures a height, and `judged` the rounding of the heights, which is larger for a distance from an axis. For a plane both are what they were. Some helpers in `curve_conic_cylinder.rs` and `curve_conic_cylinder_flat.rs` become `pub` for the same reason. No other integration test changed, and no other expected value there.
+
+## How far a piece has to move to say where a spline heads at its end (P5-17, part 3) — 2026-12-24
+
+Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2, check the rounding at which a Bezier piece no longer says on which side the curve leaves its end. Part 2 asked for a largest move of `2^degree` times the rounding. That gave a straight line written at a high degree a `Tangent` where it goes through the surface, so now a first control point that moves by more than the rounding is enough. The pieces, the answers on either side and the names of the tests are the same. The rounding at which the answer changes is not:
+
+| Test | It was | It is | Why |
+|---|---|---|---|
+| `a_piece_flat_to_rounding_does_not_say_where_it_heads` | 0.125 | 0.25 | The first control point moves by 0.25 |
+| `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
+| `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.

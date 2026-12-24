@@ -190,7 +190,7 @@ fn an_arc_that_starts_or_ends_level_with_the_plane_touches_it_there_as_a_spline_
 }
 
 /// A rational graph whose heights are a few times the tolerance, or many.
-fn random_graph(random: &mut Random) -> NurbsCurve {
+pub fn random_graph(random: &mut Random) -> NurbsCurve {
     let degree = 1 + random.below(9);
     let mut inner: Vec<f64> = (0..random.below(6))
         .map(|_| (1 + random.below(1023)) as f64 / 1024.0)
@@ -210,35 +210,47 @@ fn random_graph(random: &mut Random) -> NurbsCurve {
     graph_over([0.0, 1.0], &inner, &heights, &weights)
 }
 
-/// The height of `curve` at `t`, on the span that starts at `knots[span]`, by
+/// The point of `curve` at `t`, on the span that starts at `knots[span]`, by
 /// de Boor's algorithm.
-fn sampled_height(curve: &NurbsCurve, span: usize, t: f64) -> f64 {
+fn sampled_point(curve: &NurbsCurve, span: usize, t: f64) -> [f64; 3] {
     let (degree, knots) = (curve.degree(), curve.knots().as_slice());
-    let mut row: Vec<[f64; 2]> = (span - degree..=span)
+    let mut row: Vec<[f64; 4]> = (span - degree..=span)
         .map(|i| {
-            let weight = curve.weights()[i];
-            [curve.control_points()[i].z * weight, weight]
+            let (p, weight) = (curve.control_points()[i], curve.weights()[i]);
+            [p.x * weight, p.y * weight, p.z * weight, weight]
         })
         .collect();
     for level in 1..=degree {
         for j in (level..=degree).rev() {
             let i = span - degree + j;
             let share = (t - knots[i]) / (knots[i + degree + 1 - level] - knots[i]);
-            row[j] = [0, 1].map(|k| (1.0 - share) * row[j - 1][k] + share * row[j][k]);
+            row[j] = [0, 1, 2, 3].map(|k| (1.0 - share) * row[j - 1][k] + share * row[j][k]);
         }
     }
-    row[degree][0] / row[degree][1]
+    let [x, y, z, weight] = row[degree];
+    [x / weight, y / weight, z / weight]
 }
 
-/// Heights along `curve`, in order, with every knot and every extreme that
-/// 300 steps on each span find.
-fn samples(curve: &NurbsCurve) -> Vec<f64> {
+/// The height that `height_of` gives the point of `curve` at `t`, on the span
+/// that starts at `knots[span]`.
+fn sampled_height(
+    curve: &NurbsCurve,
+    span: usize,
+    t: f64,
+    height_of: impl Fn([f64; 3]) -> f64,
+) -> f64 {
+    height_of(sampled_point(curve, span, t))
+}
+
+/// The heights of points along `curve`, in order, with every knot and every
+/// extreme that 300 steps on each span find.
+pub fn samples(curve: &NurbsCurve, height_of: impl Fn([f64; 3]) -> f64) -> Vec<f64> {
     const STEPS: usize = 300;
     let knots = curve.knots().as_slice();
     let mut all = Vec::new();
     for span in (0..knots.len() - 1).filter(|&i| knots[i] < knots[i + 1]) {
         let step = (knots[span + 1] - knots[span]) / STEPS as f64;
-        let height = |t: f64| sampled_height(curve, span, t);
+        let height = |t: f64| sampled_height(curve, span, t, &height_of);
         let at = |i: usize| knots[span] + step * i as f64;
         let row: Vec<f64> = (0..=STEPS).map(|i| height(at(i))).collect();
         let mut found: Vec<[f64; 2]> = (0..=STEPS).map(|i| [at(i), row[i]]).collect();
@@ -275,11 +287,13 @@ fn highest(f: impl Fn(f64) -> f64, mut low: f64, mut high: f64) -> f64 {
     0.5 * (low + high)
 }
 
-/// What the rules say of the heights sampled along a curve: `Err` with the
-/// deviation if it lies in the plane, and otherwise each contact, with the
-/// height at the touches inside. `None` if a height is too near the tolerance to
-/// call.
-fn judged(heights: &[f64]) -> Option<Result<Vec<(Contact, f64)>, f64>> {
+pub type Judgement = Result<Vec<(Contact, f64)>, f64>;
+
+/// What the rules say of the heights sampled along a curve, which are off by up to
+/// `rounding`: `Err` with the deviation if it lies in the surface, and otherwise
+/// each contact, with the height at the touches inside. `None` if a height is too
+/// near the tolerance to call.
+pub fn judged(heights: &[f64], rounding: f64) -> Option<Judgement> {
     let near = |h: &f64| (h.abs() - T).abs() < 1e-9 * T;
     if heights.iter().any(near) {
         return None;
@@ -295,7 +309,7 @@ fn judged(heights: &[f64]) -> Option<Result<Vec<(Contact, f64)>, f64>> {
         let moves = inside
             .iter()
             .map(|h| h - start)
-            .find(|d| d.abs() > 1e-12 * T);
+            .find(|d| d.abs() > rounding);
         let leaves = moves.is_none_or(|d| d * side > 0.0);
         let contact = if start * side <= 0.0 && leaves {
             Transversal
@@ -335,7 +349,7 @@ fn random_rational_splines_give_what_dense_sampling_does() {
     let (mut called, mut touches, mut inside) = (0, 0, 0);
     for case in 0..500 {
         let curve = random_graph(&mut random);
-        let Some(expected) = judged(&samples(&curve)) else {
+        let Some(expected) = judged(&samples(&curve, |p| p[2]), 1e-12 * T) else {
             continue;
         };
         called += 1;
@@ -365,7 +379,7 @@ fn random_rational_splines_give_what_dense_sampling_does() {
 }
 
 /// The kind of a result and its contacts.
-fn shape(result: &CurveSurfaceIntersection) -> (bool, Vec<Contact>) {
+pub fn shape(result: &CurveSurfaceIntersection) -> (bool, Vec<Contact>) {
     let contacts = result.points().iter().map(|p| p.contact).collect();
     (matches!(result, LiesIn { .. }), contacts)
 }

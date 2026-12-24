@@ -1795,7 +1795,7 @@ between the points of the check, and takes one ulp outside for an error.
 **Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
 `checked_at`, `crates/fit/src/pcurve_fit.rs`.
 
-**Source.** PR #PRNUM (task S7, slice 5).
+**Source.** PR #393 (task S7, slice 5).
 
 ### A p-curve fit starts again from scratch in each round
 

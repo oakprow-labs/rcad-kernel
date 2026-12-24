@@ -4031,7 +4031,7 @@ A `RevolveError` is one of:
 - `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
   from where it started, with its position and the distance. A very small turn
   does that, and so does one just short of a full turn;
-- `FullTurn`: a full turn of a profile that is clear of the axis;
+- `ClearOfAxis`: a full turn of a profile that is clear of the axis;
 - `TouchesAxis`: a full turn of a profile with a corner on the axis and no edge
   along it there, with its position. The solid would meet itself at that point;
 - `Cavity`: a full turn of a profile with edges on the axis that do not follow one

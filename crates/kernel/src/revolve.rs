@@ -34,7 +34,7 @@ pub enum RevolveError {
     UnsupportedSide { segment: usize },
     /// The angle is a full turn and the profile is clear of the axis, which makes
     /// a ring. Not built yet. Lifted by P4-25.
-    FullTurn,
+    ClearOfAxis,
     /// The angle is a full turn, and the start of edge `corner` of the profile's
     /// outer loop is on the axis with no edge along it there. The solid would
     /// meet itself at that point.
@@ -81,7 +81,7 @@ impl fmt::Display for RevolveError {
                 f,
                 "side {segment} is neither a plane nor a cylinder, which is not supported yet"
             ),
-            Self::FullTurn => write!(
+            Self::ClearOfAxis => write!(
                 f,
                 "a full turn of a profile clear of the axis is not supported yet"
             ),
@@ -179,8 +179,8 @@ impl From<LayeredError> for RevolveError {
 /// - [`RevolveError::CapsTooClose`] if a corner off the axis ends up less than
 ///   the linear tolerance from where it was (`<`), on less than a full turn;
 /// - for a full turn, [`RevolveError::TouchesAxis`] for a corner on the axis with
-///   no edge along it, [`RevolveError::FullTurn`] for a profile clear of the axis,
-///   and [`RevolveError::Cavity`] for one with edges on the axis that do not
+///   no edge along it, [`RevolveError::ClearOfAxis`] for a profile clear of the
+///   axis, and [`RevolveError::Cavity`] for one with edges on the axis that do not
 ///   follow one another;
 /// - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
 ///   `Geometry(ExtentBelowTolerance)` with its length for a line along the axis
@@ -408,7 +408,7 @@ impl Turn {
             return Err(RevolveError::TouchesAxis { corner });
         }
         let mut leaving = leaving(true);
-        let first = leaving.next().ok_or(RevolveError::FullTurn)?;
+        let first = leaving.next().ok_or(RevolveError::ClearOfAxis)?;
         if let Some(segment) = leaving.next() {
             return Err(RevolveError::Cavity { segment });
         }

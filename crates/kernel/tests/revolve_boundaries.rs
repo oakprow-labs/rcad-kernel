@@ -68,7 +68,7 @@ fn construct_error(error: impl Into<ConstructError>) -> RevolveError {
 #[test]
 fn a_full_turn_and_one_ulp_either_side() {
     let profile = upright().profile(&washer().corners);
-    assert_eq!(refused(&profile, TAU), RevolveError::FullTurn);
+    assert_eq!(refused(&profile, TAU), RevolveError::ClearOfAxis);
 
     let over = TAU.next_up();
     let domain = ParameterRange::new(0.0, over).unwrap();
@@ -119,7 +119,10 @@ fn a_full_turn_of_an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
         assert_eq!(radii(&built), [3.0]);
     }
     for near in [limit, limit.next_up()] {
-        assert_eq!(refused(&rectangle(near, 3.0), TAU), RevolveError::FullTurn);
+        assert_eq!(
+            refused(&rectangle(near, 3.0), TAU),
+            RevolveError::ClearOfAxis
+        );
     }
 }
 
@@ -140,7 +143,7 @@ fn a_profile_that_meets_the_axis_at_one_point_has_no_full_turn() {
         assert_unsupported(&refused(&tip(x), 1.0), 0);
     }
     for x in [limit, limit.next_up()] {
-        assert_eq!(refused(&tip(x), TAU), RevolveError::FullTurn);
+        assert_eq!(refused(&tip(x), TAU), RevolveError::ClearOfAxis);
     }
 
     // Beside an edge on the axis, from corner 5 to corner 0.

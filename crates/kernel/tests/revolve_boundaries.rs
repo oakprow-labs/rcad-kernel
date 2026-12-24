@@ -1,7 +1,7 @@
 //! What a revolution refuses, and each limit at, just under and just over.
 
 use crate::extrude::{at, counts, disc, parabola, polygon, profile};
-use crate::revolve::{upright, washer};
+use crate::revolve::{Axis, upright, washer};
 use crate::revolve_on_axis::{rod, two_arms};
 use construct::{ConstructError, Profile, ProfileCurve, revolve_line};
 use geometry::{Cylinder, GeometryError, Line, ParameterRange, Point3, RigidTransform, Vector3};
@@ -439,6 +439,49 @@ fn an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis() {
             assert_eq!(counts(built.body()), [2, 3, 3, 3, 1], "{share}");
         }
     }
+}
+
+/// What is drawn on to the axis from as far as it can be is still inside the
+/// domains of its planes, whichever way it is rounded.
+#[test]
+fn rounding_beside_the_axis_leaves_no_plane() {
+    let limit = Tolerance::default().linear();
+    let rectangle = |far: f64| [[limit, 0.0], [far, 0.0], [far, 2.0], [limit, 2.0]];
+    // The axis is along a side of the start cap's box, and the edge the whole
+    // tolerance inside that side, which is rounded at the size of the far edge.
+    let shifted = (1..=200).map(|step| Axis {
+        origin: Point3::new(0.1 * f64::from(step), 0.0, 0.0),
+        ..upright()
+    });
+    assert_draws_an_edge_to_the_axis(shifted, &rectangle(300.0), 1.0);
+    // So small a turn makes the plane of a flat side no wider than the edge.
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let mut places = Placements::new(31, 1.0, fine).unwrap();
+    let tilted = (0..200).map(|_| upright().moved(&RigidTransform::new(places.general())));
+    assert_draws_an_edge_to_the_axis(tilted, &rectangle(3.0), 1.1 * limit / 3.0);
+}
+
+/// Rounding puts the near edge of the rectangle under the tolerance for some of
+/// `axes`, and at it or over for the others, where the turn is refused.
+fn assert_draws_an_edge_to_the_axis(
+    axes: impl Iterator<Item = Axis>,
+    corners: &[[f64; 2]],
+    angle: f64,
+) {
+    let mut shared = 0;
+    for axis in axes {
+        let (profile, tolerance) = (axis.profile(corners), Tolerance::default());
+        let ids = IdSource::new();
+        match revolve_solid(&profile, axis.origin, axis.direction, angle, tolerance, ids) {
+            Ok(built) => {
+                assert_eq!(counts(built.body()), [6, 9, 5, 5, 1]);
+                shared += 1;
+            }
+            Err(RevolveError::CapsTooClose { .. }) => {}
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+    assert!(shared > 50, "{shared}");
 }
 
 /// An edge can be that near to the axis and off it square to the profile's plane,

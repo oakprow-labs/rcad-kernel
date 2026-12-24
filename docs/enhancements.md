@@ -1588,14 +1588,14 @@ spline.
 1. **Bounds over a range**, from the control points that act on it. Recommended:
    the caller asks for the interval it is working on. Until then a caller can
    `restrict` the curve to the range and bound that, which is how the last two
-   columns were measured.
+   columns of the curve table were measured.
 2. **Split inside a span** as well, until halving a piece no longer improves the
    bound. Tighter, and slower.
 
 **Cost.** Option 1 is a range of control points, or a part of the net, in
 `crates/nurbs/src/bounds.rs`, and a second method on each type.
 
-**Source.** PR #PRNUM (task S7, slice 1) and PR #PRNUM (task S7, slice 2).
+**Source.** Task S7, slice 1, and PR #PRNUM (task S7, slice 2).
 
 ### Breaks at removable knots
 

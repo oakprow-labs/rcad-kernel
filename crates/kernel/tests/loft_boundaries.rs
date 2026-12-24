@@ -4,11 +4,14 @@ use crate::loft::{
     KINDS, Section, backwards, build, check, circle, half_disc, mapped, p, polygon, row, spline,
     square, turned,
 };
-use construct::{ConstructError, LineUpOptions, LoftOptions, LoftSection, LoopIndex};
+use construct::{
+    ConstructError, LineUpOptions, LoftOptions, LoftSection, LoopIndex, MatchPoint, MatchPoints,
+    line_up_sections, split_sections_at,
+};
 use geometry::Point3;
 use kernel::{LayeredBody, LayeredError, LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve};
+use nurbs::{KnotVector, NurbsCurve, SurfaceCrease};
 use std::f64::consts::PI;
 use topology::{Body, BodyKind, GeometricError, IdSource, MeasureOptions, StableId, TopologyError};
 
@@ -95,6 +98,25 @@ fn an_end_section_at_the_planarity_limit() {
                 Err(error) => panic!("{error}"),
             }
         }
+    }
+}
+
+/// The caps count the sections and not the layers.
+#[test]
+fn an_end_section_is_named_by_its_place_in_the_row() {
+    let bent = mapped(&warped(0.5), |q| p(q.x, q.y, q.z + 5.0));
+    let mut sections = [square(2.0, 0.0), square(2.0, 2.0), bent];
+    for at in [2, 0] {
+        for options in [LoftBodyOptions::default(), LoftBodyOptions::ruled()] {
+            let solid = BodyKind::Solid;
+            let built = build(&row(&sections), &options, solid, Tolerance::default());
+            let error = built.unwrap_err();
+            assert!(
+                matches!(error, LoftError::Cap { section, .. } if section == at),
+                "{error}"
+            );
+        }
+        sections.reverse();
     }
 }
 
@@ -453,6 +475,26 @@ fn a_crease_in_a_side_at_the_angular_tolerance() {
     }
 }
 
+/// Every side of every layer is looked at.
+#[test]
+fn a_crease_is_found_in_any_side() {
+    let sections = [(0.0, 0.0), (0.0, 2.0), (0.5, 4.0)].map(|(angle, z)| {
+        let mut section = bent(angle, z);
+        section.rotate_left(2);
+        section
+    });
+    for (options, at) in [
+        (LoftBodyOptions::default(), 0),
+        (LoftBodyOptions::ruled(), 1),
+    ] {
+        let error = both(&row(&sections), options).unwrap_err();
+        let LoftError::Crease { layer, segment, .. } = error else {
+            panic!("{error}")
+        };
+        assert_eq!((layer, segment), (at, 1));
+    }
+}
+
 /// Two arcs that meet smoothly at (2, 0), at `angle` to the x axis. The first
 /// gets there at `speed` and the second leaves at 1.
 fn joined(angle: f64, speed: f64, z: f64) -> Section {
@@ -485,6 +527,150 @@ fn a_crease_between_smooth_sections_is_refused() {
     };
     assert_eq!(crease.parameter, 1.0);
     assert!((0.01..0.1).contains(&crease.angle), "{crease:?}");
+}
+
+/// Where the first segment is cut, and each of the others starts.
+fn cut_first_at(section: &Section, parameter: f64) -> MatchPoints {
+    let starts = section.iter().enumerate();
+    let starts = starts.map(|(k, curve)| MatchPoint::new(k, curve.domain().start()));
+    let mut points: Vec<_> = starts.collect();
+    points.insert(1, MatchPoint::new(0, parameter));
+    MatchPoints::new(points)
+}
+
+fn crease_of(error: &LoftError) -> SurfaceCrease {
+    match error {
+        LoftError::Crease { crease, .. } => *crease,
+        other => panic!("{other}"),
+    }
+}
+
+/// Without weights, cutting the sections at a crease makes it an edge.
+#[test]
+fn sections_cut_at_a_crease_are_lofted() {
+    let sections = [joined(0.0, 1.0, 0.0), joined(0.2, 0.5, 2.0)];
+    let at = crease_of(&refused(&row(&sections))).parameter;
+    let points = [0, 1].map(|k| cut_first_at(&sections[k], at));
+    let cut = split_sections_at(&sections, &points, Tolerance::default()).unwrap();
+    let built = both(&row(&cut), LoftBodyOptions::default()).unwrap();
+    check(&built, &cut, BodyKind::Solid, "cut");
+}
+
+/// Three circles, the middle one started `turn` further round.
+fn waist(turn: f64) -> [Section; 3] {
+    let middle = turned(&circle(1.0, 3.0), turn);
+    [circle(2.0, 0.0), middle, circle(2.0, 6.0)]
+}
+
+/// Lining up starts the middle circle inside one of its arcs. Its weights then rise
+/// and fall at other places than those of its neighbours, and a smooth surface
+/// between them has a crease at each such place.
+#[test]
+fn a_smooth_loft_of_circles_that_start_apart_has_a_crease() {
+    for turn in [0.01, 0.4, PI / 4.0, 3.0] {
+        let sections = waist(turn);
+        let error = both(&row(&sections), LoftBodyOptions::default()).unwrap_err();
+        assert!((0.05..0.15).contains(&crease_of(&error).angle), "{error}");
+
+        let ruled = both(&row(&sections), LoftBodyOptions::ruled()).unwrap();
+        check(&ruled, &waist(0.0), BodyKind::Solid, "ruled");
+        let ends = [sections[0].clone(), sections[2].clone()];
+        let given = both(&row(&sections), as_given()).unwrap();
+        check(&given, &ends, BodyKind::Solid, "as given");
+        let together = waist(0.0).map(|section| turned(&section, turn));
+        let ends = [together[0].clone(), together[2].clone()];
+        let together = both(&row(&together), LoftBodyOptions::default()).unwrap();
+        check(&together, &ends, BodyKind::Solid, "together");
+    }
+}
+
+/// The curves of a loft have the same weight at both ends. Cut at a crease, a circle has
+/// other weights there than at its start. At its own quarters it has not.
+#[test]
+fn circles_that_start_apart_are_cut_at_their_quarters() {
+    let tolerance = Tolerance::default();
+    let lined_up = line_up_sections(&waist(0.4), LineUpOptions::default(), tolerance);
+    let lined_up = lined_up.unwrap().sections;
+    let at = crease_of(&both(&row(&lined_up), as_given()).unwrap_err()).parameter;
+    let points = [0, 1, 2].map(|k| cut_first_at(&lined_up[k], at));
+    let cut = split_sections_at(&lined_up, &points, tolerance).unwrap();
+    let error = refused(&row(&cut));
+    assert!(
+        matches!(
+            error,
+            LoftError::Construct(ConstructError::UnequalEndWeights { .. })
+        ),
+        "{error}"
+    );
+
+    let quarters = |section: &Section| {
+        let length = section[0].domain().end();
+        MatchPoints::new(
+            [0.0, 0.25, 0.5, 0.75]
+                .map(|q| MatchPoint::new(0, q * length))
+                .to_vec(),
+        )
+    };
+    let sections = waist(0.4);
+    let points = [0, 1, 2].map(|k| quarters(&sections[k]));
+    let cut = split_sections_at(&sections, &points, tolerance).unwrap();
+    let built = both(&row(&cut), LoftBodyOptions::default()).unwrap();
+    let ends = [cut[0].clone(), cut[2].clone()];
+    check(&built, &ends, BodyKind::Solid, "quarters");
+}
+
+/// Circles of 1 along a sixth of a ring of 5, each starting `seam` round from the
+/// outermost point.
+fn elbow(seam: f64) -> Vec<Section> {
+    let along = |step: u32| {
+        let (sin, cos) = (f64::from(step) * PI / 12.0).sin_cos();
+        let place = move |q: Point3| p((5.0 + q.x) * cos, q.y, (5.0 + q.x) * sin);
+        mapped(&turned(&circle(1.0, 0.0), seam), place)
+    };
+    (0..5).map(along).collect()
+}
+
+/// In planes that are tilted to each other, the nearest point to the last start is
+/// not the one as far round, so lining up moves starts that match already.
+#[test]
+fn a_bent_tube_of_circles_is_lofted_as_given() {
+    for seam in [0.4, PI / 4.0] {
+        let sections = elbow(seam);
+        let error = both(&row(&sections), LoftBodyOptions::default()).unwrap_err();
+        crease_of(&error);
+        let built = both(&row(&sections), as_given()).unwrap();
+        let ends = [sections[0].clone(), sections[4].clone()];
+        check(&built, &ends, BodyKind::Solid, "elbow");
+        // The area of the circle times the way of its centre, by Pappus's theorem.
+        let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+        let ring = PI * 5.0 * PI / 3.0;
+        assert!(
+            (volume.value() / ring - 1.0).abs() < 1e-3,
+            "{volume:?} {ring}"
+        );
+    }
+}
+
+/// A tube cut off steeper than 45 degrees, and started at the tip of the cut. With the
+/// centres moved together, two points of the cut, one on each side of the tip, are the
+/// nearest to the start of the other end.
+#[test]
+fn a_mitred_tube_is_lofted_as_given() {
+    let start = circle(1.0, 0.0);
+    let slant = mapped(&start, |q| p(q.x, q.y, 4.0 + 2.0 * q.x));
+    let sections = [start, slant];
+    let error = refused(&row(&sections));
+    assert!(
+        matches!(
+            error,
+            LoftError::Construct(ConstructError::AmbiguousStart { .. })
+        ),
+        "{error}"
+    );
+    let built = both(&row(&sections), as_given()).unwrap();
+    check(&built, &sections, BodyKind::Solid, "mitre");
+    let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+    assert!((volume.value() - 4.0 * PI).abs() <= volume.error() + 1e-14);
 }
 
 #[test]

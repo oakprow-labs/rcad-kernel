@@ -945,3 +945,23 @@ Four curve cases in `crates/fit/tests/corpus_hard_inputs.rs` stated a right answ
 The first also records how far the curves go in `x` now. New tests beside these check the new answers: with `interpolate_curve_local` for uneven points and the hairpin, with the two points merged, and with the corner fitted as two sides. They also record what a point a hair away does to each curve.
 
 The tests share new helpers for the points and the curves, with the same input as before. `assert_promises` in `crates/fit/tests/local_interpolation.rs` is now `pub`, so that the corpus can use it. No other existing test changed.
+
+## New right answers for the surface cases of the fitting corpus — 2026-12-24
+
+Three surface cases in `crates/fit/tests/corpus_hard_inputs.rs` stated a right answer that was wrong, or left out what a caller can do. Their comments are reworded. No recorded number was removed, changed or loosened, and every old assertion is still made.
+
+| Test | The right answer was | It is | Why |
+|---|---|---|---|
+| `s1_geometric_spacing_is_exact_with_its_own_parameters_and_poor_with_centripetal_ones` | The exact surface | The nearest one for the parameters that it is given | That is what a fit on given knots promises. A caller who needs a tolerance asks for one |
+| `s3_lines_a_hair_apart_across_a_knot_are_refused_by_the_rank_check` | The two lines determine the surface | They are refused under the documented limit, with the direction named | So close together, the rounding of the data decides the surface |
+| `s4_a_cone_tip_makes_the_residual_rise_with_more_knots` | The largest residual does not rise with more knots | The sum of squares does not rise. The largest residual may | Only the sum is promised. The comment also said that no budget reaches 1e-9, but 13 knots each way do |
+
+The first now also checks which line has the largest miss, and that the surface is the nearest one, by a sum that does not use the solver. The last also asks again after the stop, with what was reached as the tolerance. New tests beside these check the rest:
+
+- `s1_a_tolerance_is_met_at_the_grid_lines_and_not_between_them`: `approximate_surface` on the same data.
+- `s3_over_the_limit_rounding_in_the_data_still_moves_a_control_point`: a closed form for how far.
+- `s3_a_tolerance_gets_past_near_lines_that_agree_or_are_merged`: the way round, and where it fails.
+- `s4_one_more_knot_each_way_lowers_the_sum_of_squares_and_raises_the_largest`: all 64 ways to add a knot in each direction.
+- `s4_thirteen_knots_each_way_go_through_every_point`: a budget of 12 and of 13.
+
+Some of these tests share new helpers for the misses, the limits, the interior knots and the grid of case S3, with the same input as before. No other existing test changed.

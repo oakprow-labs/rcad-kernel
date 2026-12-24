@@ -1646,7 +1646,7 @@ first. It stays banded.
 
 ### Surface approximation makes two fits for each knot
 
-**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Where two choices tie exactly, rounding decides between them.
+**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Asking again with the reported `achieved` as the tolerance finds an earlier fit that is as near, if there is one. Of 24,000 random grids that stopped, 46% then took fewer knots, 50% gave the same fit and 4.5% stopped again. Those were all met by asking up to three more times, at up to 5.5 times the first `achieved`. Where two choices tie exactly, rounding decides between them.
 
 **When it matters.** For grids of hundreds of points each way that need many knots.
 
@@ -1655,8 +1655,9 @@ first. It stays banded.
 1. **Leave it.** Recommended.
 2. **Keep one direction's factorisation** while the other is tried, since only one changes.
 3. **Add several knots in a step.** Fewer passes, at the cost of more knots.
+4. **Report the best fit of all steps** at a stop, not the last. It changes what `achieved` means, and the curve functions would need it too.
 
-**Source.** PR #139.
+**Source.** PR #139, and PR #PRNUM for asking again.
 
 ### No bound on a fitted surface between the grid points
 
@@ -1670,16 +1671,30 @@ first. It stays banded.
 
 ### Parameters from distances can fit badly
 
-**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does.
+**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does. It meets 1e-6 at every point of this data, with 10 knots by centripetal parameters and 6 by chord length, but with uniform ones it stops at 1.13e-6. Between the grid lines the surface is off by 1.1e-3 and 6.7e-3.
 
 **When it matters.** For data with strongly uneven spacing whose own parameters are not known.
 
 **Options**
 
-1. **Leave it.** A caller who knows the parameters gives them. Recommended.
-2. **Correct the parameters** by projecting each point on the fit and fitting again (Hoschek, 1988), at the cost of several fits.
+1. **Leave it.** A caller who knows the parameters gives them, and one who does not asks for a tolerance. Recommended.
+2. **Correct the parameters.** Move each point's parameter to the nearest place on the fit, and fit again (Hoschek, 1988). On a grid a whole line shares one parameter. We tried two versions of our own that move one parameter for each line and hold the ends, on this data without knots, from centripetal parameters. Moving each line to its nearest place and fitting again took 325 rounds to reach 1e-6. Moving the parameters and the control points together, by Gauss-Newton, took 5 steps to reach 1e-12, but the first two steps put parameters out of order.
 
-**Source.** PR #140, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #140 and PR #PRNUM, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
+
+### Two grid lines a hair apart
+
+**Limit.** Two lines of a grid with a knot at the first, a very small `gap` apart, hardly determine the surface. The error of a value on them comes out over `4 * gap`: at the smallest gap that is accepted, about 3.5e-13, one unit in the last place of a value of 3 moves a control point by 3e-4, and nothing reports it. Closer lines are refused as `RankDeficient`. `approximate_surface` gets past both if the two lines agree to its tolerance, since it then puts no knot there, or at degree 1. Otherwise, as with a step of 1e-3 between them at degree 2, it stops.
+
+**When it matters.** For grids put together from two pieces that both have the shared line, or from measurements.
+
+**Options**
+
+1. **The caller merges the two lines** before the fit. Recommended: `fit` does not know which gap is still real.
+2. **A higher limit,** which refuses more grids that are fitted well today.
+3. **Report the size of the error** with the result, from an estimate of the condition number ("A rank check that can miss ill-conditioning").
+
+**Source.** PR #PRNUM, case S3 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### A fitted surface is not smooth at its pole
 

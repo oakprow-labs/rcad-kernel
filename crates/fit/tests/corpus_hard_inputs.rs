@@ -17,7 +17,6 @@ use fit::{
 };
 use geometry::{GeometryError, Point3, Surface, Vector3};
 use nurbs::{KnotVector, NurbsSurface};
-use std::f64::consts::{FRAC_PI_2, PI};
 
 fn knots(degree: usize, interior: &[f64]) -> KnotVector {
     let mut k = vec![0.0; degree + 1];
@@ -350,7 +349,8 @@ fn s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards() {
                 );
                 for off in [1e-3, 1e-6, 1e-9] {
                     let normal = surface.normal(u, 1.0 - off).unwrap();
-                    let (longitude, latitude) = (1.5 * PI * u, FRAC_PI_2 * (1.0 - off));
+                    let quarter = std::f64::consts::FRAC_PI_2;
+                    let (longitude, latitude) = (3.0 * quarter * u, quarter * (1.0 - off));
                     let out = Vector3::new(
                         latitude.cos() * longitude.cos(),
                         latitude.cos() * longitude.sin(),

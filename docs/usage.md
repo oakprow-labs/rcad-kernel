@@ -2168,10 +2168,12 @@ order, each reversed with `reversed()`, once per call.
 - **A closed section of one segment** has no joint to choose, so it starts at
   the point of the curve nearest to the previous section's start after the two
   sections' arc-length centres are moved together (so that a circle moved
-  sideways is not started half a turn away). `StartMove::Parameter(t)` says it
-  was moved with `with_start` to parameter `t` of the section as turned. A start
-  within the linear tolerance of that point is kept, and so is a start where the
-  closing joint is a crease (`with_start`'s `Crease`): the section stays as it is.
+  sideways is not started half a turn away). If a knot is closer to that point
+  than an eighth of the linear tolerance, it starts at the knot.
+  `StartMove::Parameter(t)` says it was moved with `with_start` to parameter `t`
+  of the section as turned. A start within the linear tolerance of that point is
+  kept, and so is a start where the closing joint is a crease (`with_start`'s
+  `Crease`): the section stays as it is.
   Two different points that are equally near, to within the linear tolerance, are
   refused as `AmbiguousStart`, not broken by rounding.
 - `LineUpOptions::default().with_as_given(true)` skips all of that: the checks below still

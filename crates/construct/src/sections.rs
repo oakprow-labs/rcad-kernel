@@ -24,7 +24,8 @@
 //!   than a right angle between them), and then its list of segments is rotated to the start
 //!   of least twist.
 //! * A closed section of one segment, which has no joint to choose, starts at the point of the
-//!   curve nearest to the previous start, after moving the two sections' centres together.
+//!   curve nearest to the previous start, after moving the two sections' centres together. If
+//!   a knot is closer to that point than an eighth of the linear tolerance, it starts there.
 //!
 //! [`LineUpOptions::as_given`] turns all of this off: the sections are checked and come back as
 //! they are.

@@ -191,9 +191,35 @@ fn feet(curve: &NurbsCurve, target: Point3) -> Result<Vec<Foot>, ConstructError>
     Ok(feet)
 }
 
+/// How near to a foot a knot must be to take its place, in linear tolerances (`<`): far over
+/// the rounding of a foot, and well inside the tolerance that a start is good to.
+const KNOT_FRACTION: f64 = 0.125;
+
+/// Where to start for `foot`: at the nearer end of its knot span if that is within
+/// [`KNOT_FRACTION`] of it, and else at the foot itself. The ends of the domain do not count.
+///
+/// Newton's method finds a foot at a knot only to within rounding, and a start there would leave
+/// a span as short as that.
+fn start_parameter(curve: &NurbsCurve, foot: Foot, linear: f64) -> Result<f64, ConstructError> {
+    let (knots, domain) = (curve.knots().as_slice(), curve.domain());
+    let before = knots.iter().rev().find(|&&knot| knot <= foot.parameter);
+    let after = knots.iter().find(|&&knot| knot > foot.parameter);
+    let (mut parameter, mut nearest) = (foot.parameter, KNOT_FRACTION * linear);
+    for &knot in before.into_iter().chain(after) {
+        if domain.start() < knot && knot < domain.end() {
+            let gap = distance(curve.evaluate(knot)?, foot.point);
+            if gap < nearest {
+                (parameter, nearest) = (knot, gap);
+            }
+        }
+    }
+    Ok(parameter)
+}
+
 /// Starts `curve` at the point nearest to where `previous` starts, with both sections' centres
-/// moved together. `Some((curve, parameter))` if it moved, `None` if the start stays: it is
-/// within the linear tolerance of that point, or the closing joint is a crease.
+/// moved together, or at a knot closer to that point than an eighth of the linear tolerance.
+/// `Some((curve, parameter))` if it moved, `None` if the start stays: it is within the linear
+/// tolerance of that point, or the closing joint is a crease.
 ///
 /// `AmbiguousStart` if a second point is within the tolerance of the first's distance and at
 /// least the linear tolerance away from it.
@@ -236,7 +262,7 @@ pub(super) fn line_up_start(
     let inside = nearest.parameter > domain.start() && nearest.parameter < domain.end();
     let at = match second {
         Some(second) if !inside => second.parameter,
-        _ => nearest.parameter,
+        _ => start_parameter(curve, nearest, linear)?,
     };
     match curve.with_start(at, tolerance) {
         // A crease at the closing joint fixes the start.
@@ -250,7 +276,7 @@ pub(super) fn line_up_start(
                     difference: (second.distance - nearest.distance).abs(),
                 });
             }
-            Ok(Some((moved?, nearest.parameter)))
+            Ok(Some((moved?, at)))
         }
     }
 }

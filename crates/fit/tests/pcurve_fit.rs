@@ -733,3 +733,36 @@ fn a_map_that_is_off_shows_in_the_bound() {
     assert!(error > 0.9 * off);
     assert_promise("off by 1e-3", 1e-2, &met, error);
 }
+
+/// An edge is normally off its surface by a share of its tolerance, and more samples
+/// do not bring that down, only the bound over it. Over half the request, twice the
+/// error is over it, so an interval must stop getting samples once its bound is not.
+#[test]
+fn an_edge_or_a_map_that_is_off_by_a_share_of_the_request_is_met() {
+    let (r, whole) = (10.0, ParameterRange::FULL_TURN);
+    let edge = Oblique::new(r, 45.0, whole);
+    let on_cylinder = |u: f64, v: f64| [r * u.cos(), r * u.sin(), v];
+    for request in [1e-3, 1e-4] {
+        for share in [0.5, 0.6, 0.8, 0.95] {
+            let off = share * request;
+            let limits = limits(request).with_max_samples(300);
+            let map = |t: f64| Point2::new(t, edge.path(t).v + off);
+            let fit = fit_pcurve(&edge.ellipse, &cylinder(r), Some(&map), limits);
+            let what = format!("a map off by {off:e}");
+            let fit = fit.unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_promise(&what, request, &fit, edge.true_error(&fit));
+
+            // The smaller radius is too large, so the edge is off where it meets that axis.
+            let frame = *edge.ellipse.frame();
+            let ellipse =
+                Ellipse::new(frame, edge.ellipse.x_radius(), r + off, whole, tol()).unwrap();
+            let fit = fit_pcurve(&ellipse, &cylinder(r), Some(&|t| edge.path(t)), limits);
+            let what = format!("an edge off by {off:e}");
+            let fit = fit.unwrap_or_else(|error| panic!("{what}: {error}"));
+            let curve = |t: f64| [r * t.cos(), (r + off) * t.sin(), edge.path(t).v];
+            let error = true_error(&fit, curve, on_cylinder);
+            assert!(error > 0.99 * off, "{what}: {error:e}");
+            assert_promise(&what, request, &fit, error);
+        }
+    }
+}

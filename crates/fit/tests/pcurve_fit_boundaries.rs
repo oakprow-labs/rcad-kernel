@@ -181,43 +181,65 @@ fn refused_drift(slope: f64, request: f64, max_samples: usize) -> (f64, usize) {
     }
 }
 
-/// An interval is cut in two, and counts against the budget, if twice its own error
-/// less the allowance is over the request (`>`), whatever the largest error is. Here
-/// that is `[3, 4]`, whose error is 1/2, and the budget is the first round and one
-/// more for each interval after it. At the request those 4 are cut, and their
-/// halves are then too many. One ulp under it, `[3, 4]` is one too many at once.
-#[test]
-fn an_interval_whose_error_is_exactly_half_the_request_is_not_cut() {
-    let slope = 0.125;
-    // 32 (8.5 + 8.5 / 8 + 8).
-    let allowance = 562.0 * f64::EPSILON;
-    assert_eq!(refused_drift(slope, 0.5, 0), (1.0 + allowance, INITIAL));
-
-    let at = 2.0 * (0.5 - allowance);
-    let budget = INITIAL + 4;
-    assert_eq!(refused_drift(slope, at, budget).1, INITIAL + 4);
-    assert_eq!(refused_drift(slope, at.next_up(), budget).1, INITIAL + 4);
-    assert_eq!(refused_drift(slope, at.next_down(), budget).1, INITIAL);
-}
-
-/// If no interval has such an error, the bound is over the request by rounding, or
-/// for want of points, and each interval whose bound is over it (`>`) is cut. The
-/// errors here are at most `eps / 32`. The request is the bound of the last interval
-/// but one, `[6, 7]`, and the budget is the first round and one more. At the request
-/// only `[7, 8]` is cut, and its two halves are then too many. One ulp under it, two
-/// intervals are too many at once.
+/// An interval whose bound is the request needs no more samples, however large its own
+/// error is (`>`). The bound of `[6, 7]` is `7 slope` and the allowance. At that request
+/// only `[7, 8]` is cut. The budget is the first round and one more, so the two halves
+/// are then too many. One ulp under it, two intervals are too many at once.
+///
+/// The second slope makes errors of at most `eps / 32`, under the allowance, so that
+/// twice the error is not over the request anywhere. Then the bound alone decides.
 #[test]
 fn an_interval_whose_bound_is_exactly_the_request_is_not_cut() {
-    let slope = f64::EPSILON / 256.0;
-    // 32 (8.5 + 8), and the share of `v` rounds away.
-    let allowance = 528.0 * f64::EPSILON;
-    let bound = 8.0 * slope + allowance;
-    let at = 7.0 * slope + allowance;
-    let budget = INITIAL + 1;
-    assert_eq!(refused_drift(slope, at, 0), (bound, INITIAL));
-    assert_eq!(refused_drift(slope, at, budget).1, INITIAL + 1);
-    assert_eq!(refused_drift(slope, at.next_up(), budget).1, INITIAL + 1);
-    assert_eq!(refused_drift(slope, at.next_down(), budget).1, INITIAL);
+    // 32 (8.5 + 8.5 / 8 + 8), and 32 (8.5 + 8) where the share of `v` rounds away.
+    for (slope, allowance) in [(0.125, 562.0), (f64::EPSILON / 256.0, 528.0)] {
+        let allowance = allowance * f64::EPSILON;
+        let bound = 8.0 * slope + allowance;
+        let at = 7.0 * slope + allowance;
+        let budget = INITIAL + 1;
+        assert_eq!(refused_drift(slope, at, 0), (bound, INITIAL));
+        assert_eq!(refused_drift(slope, at, budget).1, INITIAL + 1);
+        assert_eq!(refused_drift(slope, at.next_up(), budget).1, INITIAL + 1);
+        assert_eq!(refused_drift(slope, at.next_down(), budget).1, INITIAL);
+    }
+}
+
+/// An interval whose bound is over the request gets no sample while twice its own error
+/// less the allowance is not (`>`), if there is another where it is.
+///
+/// The edge is the parabola of the control points `(0, 6)`, `(4, 0)` and `(8, 6)`, over
+/// `[0, 8]`, and the p-curve a straight line that is off it by
+/// `3/16 (t - 3.5)^2 - 1/64`. All of it is dyadic, so nothing rounds. Over `[3, 4]` the
+/// error found is 1/32, and the bound adds `1/8` of the second derivative, 3/8, to it.
+/// That is over the request, here twice the error, at which the other 7 intervals are
+/// cut. The budget is the first round and those 7. One ulp under it, 8 are too many.
+#[test]
+fn an_interval_whose_error_is_exactly_half_the_request_is_not_cut() {
+    let edge = NurbsCurve::new(
+        KnotVector::new(2, vec![0.0, 0.0, 0.0, 8.0, 8.0, 8.0]).unwrap(),
+        [(0.0, 6.0), (4.0, 0.0), (8.0, 6.0)]
+            .map(|(x, y)| Point3::new(x, y, 0.0))
+            .to_vec(),
+        vec![1.0; 3],
+    )
+    .unwrap();
+    let map = |t: f64| Point2::new(t, 3.71875 - 0.1875 * t);
+    let budget = INITIAL + 7;
+    let samples = |request| {
+        let limits = limits(request)
+            .with_degree(1)
+            .with_max_interior_knots(0)
+            .with_max_samples(budget);
+        match fit_pcurve(&edge, &unit_plane(), Some(&map), limits) {
+            Err(FitError::PcurveBoundNotMet { samples, .. }) => samples,
+            other => panic!("{other:?}"),
+        }
+    };
+    // 32 times 8.5 for `u`, 3.71875 + 1.5 / 16 for `v`, and 10 + 10 / 8 for the edge.
+    let allowance = 754.0 * f64::EPSILON;
+    let at = 2.0 * (0.03125 - allowance);
+    assert_eq!(samples(at), budget);
+    assert_eq!(samples(at.next_up()), budget);
+    assert_eq!(samples(at.next_down()), INITIAL);
 }
 
 // ---- the target of each fit ----

@@ -30,6 +30,11 @@ use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
 /// added up.
 const ROUNDING: f64 = 32.0 * f64::EPSILON;
 
+/// How many steps of de Boor's algorithm [`ROUNDING`] is enough for. A step that
+/// blends equal points moves them by at most `3/2 f64::EPSILON` of their size, and
+/// this allows it 2.
+const STEPS: f64 = 16.0;
+
 /// Bounds on the derivatives of a curve of order 1 to 4. Entry 0 is instead at
 /// least the size of the terms that a point of it is added up from, which can be
 /// far larger than the point.
@@ -44,6 +49,13 @@ fn from_origin(point: Point3) -> f64 {
     (point - Point3::new(0.0, 0.0, 0.0)).length()
 }
 
+/// What a point of a spline counts as in the allowance: `size`, how far its
+/// farthest control point is, or in proportion more if it takes over [`STEPS`]
+/// steps.
+fn added_up(size: f64, steps: usize) -> f64 {
+    size * (steps as f64 / STEPS).max(1.0)
+}
+
 fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
     let any = curve.as_any();
     if let Some(line) = any.downcast_ref::<Line>() {
@@ -56,7 +68,9 @@ fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
         let radius = ellipse.x_radius().max(ellipse.y_radius());
         Ok(turning(ellipse.frame().origin(), radius))
     } else if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
-        Ok(spline.derivative_bounds()?)
+        let mut bounds = spline.derivative_bounds()?;
+        bounds[0] = added_up(bounds[0], spline.knots().degree());
+        Ok(bounds)
     } else {
         Err(FitError::UnsupportedCurve)
     }
@@ -84,6 +98,8 @@ fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
         bounds[0][1] = 1.0;
     } else if let Some(spline) = any.downcast_ref::<NurbsSurface>() {
         bounds = spline.partial_bounds()?;
+        let steps = spline.u_knots().degree() + spline.v_knots().degree();
+        bounds[0][0] = added_up(bounds[0][0], steps);
     } else {
         return Err(FitError::UnsupportedSurface);
     }
@@ -98,8 +114,10 @@ fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
 fn coordinate_bounds(pcurve: &NurbsCurve2) -> Result<[[f64; 5]; 2], FitError> {
     let along = |coordinate: fn(&Point2) -> Point2| {
         let points = pcurve.control_points().iter().map(coordinate).collect();
-        NurbsCurve2::new(pcurve.knots().clone(), points, pcurve.weights().to_vec())?
-            .derivative_bounds()
+        let spline = NurbsCurve2::new(pcurve.knots().clone(), points, pcurve.weights().to_vec())?;
+        let mut bounds = spline.derivative_bounds()?;
+        bounds[0] = added_up(bounds[0], pcurve.knots().degree());
+        Ok::<_, FitError>(bounds)
     };
     Ok([
         along(|p| Point2::new(p.u, 0.0))?,
@@ -308,10 +326,12 @@ fn second_derivative(
 /// ascend and be in the domain, and may repeat a value or be empty.
 ///
 /// An allowance for rounding is included, `32 * f64::EPSILON` times the terms
-/// that the points are added up from. Those can be far larger than the points:
-/// on a plane whose frame is 1e6 mm away, the bound is not under about 1e-8 mm.
-/// So the bound is above the error that an evaluation in `f64` finds, too. The
-/// factor is chosen with room to spare, not proved.
+/// that the points are added up from. For a spline curve of a degree above 16, or
+/// a spline surface whose two degrees add up to more than that, it is `2 *
+/// f64::EPSILON` for each degree instead. The terms can be far larger than the
+/// points: on a plane whose frame is 1e6 mm away, the bound is not under about
+/// 1e-8 mm. So the bound is above the error that an evaluation in `f64` finds,
+/// too. The factors are chosen with room to spare, not proved.
 ///
 /// It holds where `p(t)` stays inside the surface's domain. That is checked at
 /// the samples, exactly, and not between them.

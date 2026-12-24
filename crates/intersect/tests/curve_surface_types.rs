@@ -83,6 +83,7 @@ fn a_surface_that_is_not_a_plane_or_cylinder_is_unsupported() {
     assert_eq!(result.unwrap_err(), IntersectError::UnsupportedSurface);
 }
 
+/// A spline is supported with a plane too. This curve is of a kind the solver does not know.
 #[test]
 fn a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
@@ -91,4 +92,20 @@ fn a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported() {
     let curve = crate::fixtures::UnevaluableCurve(std::sync::Arc::new(a_line()));
     let result = intersect_curve_surface(&curve, &plane, tol());
     assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
+}
+
+#[test]
+fn a_spent_budget_names_both_of_its_causes() {
+    let knots = nurbs::KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+    let points = vec![Point3::new(0.0, 0.0, -1e15), Point3::new(0.0, 0.0, 2e15)];
+    let line = nurbs::NurbsCurve::new(knots, points, vec![1.0; 2]).unwrap();
+    let plane = crate::curve_roots::level_plane(0.0, 1.0);
+    let error = intersect_curve_surface(&line, &plane, tol()).unwrap_err();
+    assert!(matches!(error, IntersectError::BudgetExceeded { .. }));
+    let text = error.to_string();
+    assert!(
+        text.contains("step") && text.contains("precision"),
+        "{text}"
+    );
+    assert!(error.source().is_none());
 }

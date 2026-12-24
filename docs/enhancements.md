@@ -865,7 +865,7 @@ refused.
 **Cost.** Option 2 is a second condition in `revolve_line`
 (`crates/construct/src/revolve.rs`), with its boundary tests.
 
-**Source.** PR #PRNUM, task P4-24 part 1. The rule is P4-8's (PR #185).
+**Source.** PR #385, task P4-24 part 1. The rule is P4-8's (PR #185).
 
 ### Revolutions: a very short edge square to the axis is built
 
@@ -889,7 +889,7 @@ revolution's, and then for later steps that take such corners for one point.
 **Cost.** Option 1 is a check of each line's length in
 `crates/kernel/src/revolve.rs`, with its boundary tests.
 
-**Source.** PR #PRNUM, task P4-24 part 1.
+**Source.** PR #385, task P4-24 part 1.
 
 ### No revolved sheet
 
@@ -910,7 +910,7 @@ No task in docs/plan.md asks for one.
 
 **Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
 
-**Source.** PR #PRNUM, task P4-24 part 1.
+**Source.** PR #385, task P4-24 part 1.
 
 ### A full turn that encloses a cavity
 

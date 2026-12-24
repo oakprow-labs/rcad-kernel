@@ -1584,28 +1584,60 @@ answers.
 
 **Source.** Task S7, slice 3.
 
-### A p-curve along the edge of its surface's domain is often refused
+### A p-curve along the edge of the domain can round past it close to its ends
 
-**Limit.** `fit_pcurve` refuses a p-curve that is outside the surface's domain at a
-sample, by however little. Where the edge runs along the boundary of the domain,
-rounding is enough: a circle on the last row of a revolved spline whose `v` ends at
-3.7 is refused with `FitError::Geometry`, since `v` is 3.7000000000000006 at one
-sample. It is not where `v` ends at 0, 1 or 4, and mostly is at other values.
+**Limit.** Where an edge runs along the edge of its surface's domain, `fit_pcurve`
+keeps its p-curve inside by `64 * f64::EPSILON` of the edge's value, except at the
+first and last control point, which are the map's. Closer to an end than about 1/25
+of the p-curve's first or last span, that room may be less than what evaluating it
+rounds by, and a point can be a few ulps outside. The geometric check of a body
+samples 1/16 of a piece from the end, and cuts pieces at the breaks of the edge's
+curve too. So it can meet such a point if the curve has a break inside that span: in
+28 of 20,000 random cubics over curves of 50 equal spans, and in none of 20,000 over 25.
 
-**When it matters.** The rim of a revolved or extruded spline, which normally is a
-boundary of its domain. P4-26a needs it.
+**When it matters.** A fitted p-curve along the edge of a domain, for a spline with a
+break very close to its end. An isoline of the surface needs no fit, and a circle has
+no breaks. It matters more if other code evaluates a p-curve that close to its ends.
 
 **Options**
 
-1. **Move the fitted control values that are over the boundary by rounding only to
-   just inside it**, keep the first and last as they are, and take a sample that is
-   out by rounding only on the boundary. Recommended, and planned as the next slice
-   of S7.
-2. **Clamp every value.** It hides a map that is wrong.
+1. **Insert a knot in the p-curve at the first and the last break of the curve**, and
+   move the new control points inside too. Recommended if it is met: the first sample
+   is then at 1/16 of a span again. It can take two knots more than the limit.
+2. **Keep the result of de Boor's step between the two values it blends.** Nothing
+   would then round past the edge, for any spline. It changes the last bits of many
+   points, for every caller.
+3. **Let the geometric check accept a point that is outside by rounding.** It loosens
+   a check that is exact so far.
 
-**Cost.** Option 1 is a step after the fit and a case in `ErrorBound::sample`.
+**Cost.** Option 1 is a few lines in `held_inside`, `crates/fit/src/pcurve_fit.rs`.
 
-**Source.** Task S7, slice 4.
+**Source.** Task S7, slice 5.
+
+### A path that touches the edge of its surface's domain can be refused
+
+**Limit.** If an edge comes up to the edge of its surface's domain between its ends
+and goes back in, the fitted p-curve can pass the edge there by the error of the fit.
+That is far more than rounding, so if a sample is there, `fit_pcurve` returns
+`FitError::Geometry`. For an oblique ellipse on a cylinder that is just as high as the
+ellipse, with a sample at the highest point, that was 2 of 372 fits of degree 3, and
+about half of them at degree 5.
+
+**When it matters.** A surface whose domain was worked out from the box of its edges
+in `(u, v)`.
+
+**Options**
+
+1. **Fit on a surface whose domain goes on a little past the path.** Recommended, and
+   up to the caller: the domains of a plane and a cylinder can be made longer. Those
+   of a spline surface cannot.
+2. **Hold the control points of a p-curve inside wherever its path is.** The path stays
+   inside, but the fit gets worse near the edge, and needs more knots there.
+
+**Cost.** Option 1 is none here. Option 2 needs a fit with bounds on its control
+points.
+
+**Source.** Task S7, slice 5.
 
 ### A p-curve fit starts again from scratch in each round
 

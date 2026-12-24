@@ -1671,7 +1671,7 @@ first. It stays banded.
 
 ### Parameters from distances can fit badly
 
-**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does. It meets 1e-6 at every point of this data, with 10 knots by centripetal parameters and 6 by chord length, but with uniform ones it stops at 1.13e-6. Between the grid lines the surface is off by 1.1e-3 and 6.7e-3.
+**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does. It meets 1e-6 at every point of this data, with 10 knots by centripetal parameters and 6 by chord length, but with uniform ones it stops at 1.13e-6. Between the grid lines the surface is off by 1.1e-3 and 6.7e-3 in `z`.
 
 **When it matters.** For data with strongly uneven spacing whose own parameters are not known.
 
@@ -1684,17 +1684,24 @@ first. It stays banded.
 
 ### Two grid lines a hair apart
 
-**Limit.** Two lines of a grid with a knot at the first, a very small `gap` apart, hardly determine the surface. An error in a value on them is divided by `4 * gap`: at the smallest gap that is accepted, about 3.5e-13, one unit in the last place of a value of 3 comes to 3e-4 in a control point, and nothing reports it. Closer lines are refused as `RankDeficient`. `approximate_surface` gets past both if the two lines agree to its tolerance, since it then puts no knot between them, or at degree 1, where each knot has a line of its own. Otherwise, as with a step of 1e-3 between them at degree 2, it stops.
+**Limit.** Two lines of a grid a very small `gap` apart can hardly determine a surface of degree 2 or more. Take lines at 0, 1/2, `1/2 + gap` and 1, at degree 2 with a knot at 1/2. An error in a value on the two near lines is then divided by `4 * gap` in a control point. At the smallest gap that is accepted there, about 3.5e-13, one unit in the last place of a value of 3 comes to 3e-4, and nothing reports it. Closer lines are refused as `RankDeficient`. How far an error goes depends on the other lines: with one more at 1/4 it is multiplied by only about 1.25, however small the gap.
+
+`approximate_surface` holds its tolerance at the points, and does not see what the surface does between them:
+
+- **The two lines disagree.** The surface climbs from one to the other within the gap, and swings out on both sides. On those four lines a `step` between the two puts a control point at about `step / (4 * gap)`, and the surface reaches half of that. A step of 1e-3 at a gap of 1e-6 gives 125, for points between 0 and 1, and no error. Only where the fit's own rounding is over the tolerance does it stop: for 1e-9, at gaps under about 3.5e-11.
+- **They agree.** Most fits are good, but not all. We tried 20,000 random grids of 5 to 10 lines, with a second line 1e-6 after one of them and the same whole-number heights on both, at a tolerance of 1e-9. All were met with one line instead of the two. With both, 639 stopped at degree 2, since no line over the tolerance had a place beside it for another knot. At degree 3 none stopped, but 70 got a control point more than 1,000 times as large.
+- **Degree 1 in both directions** has neither trouble, if enough knots are allowed. A knot then has a line of its own, and a point with knots at its lines and at the lines beside them is met exactly.
 
 **When it matters.** For grids put together from two pieces that both have the shared line, or from measurements.
 
 **Options**
 
 1. **The caller merges the two lines** before the fit. Recommended: `fit` does not know which gap is still real.
-2. **A higher limit,** which refuses more grids that are fitted well today.
-3. **Report the size of the error** with the result, from an estimate of the condition number ("A rank check that can miss ill-conditioning").
+2. **A higher limit,** which refuses more grids that are fitted well today. It does not help where `approximate_surface` stops for want of a place.
+3. **Report the size of the error** with the result, from an estimate of the condition number ("A rank check that can miss ill-conditioning"), or the distance between the points ("No bound on a fitted surface between the grid points"). Either would show the swing.
+4. **Give a fit that has no place left a knot at the nearest free one,** even if the line there is near enough. In the case that the corpus records, one more knot makes the fit exact. It changes only fits that stop today, and does nothing about the swing.
 
-**Source.** PR #PRNUM, case S3 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #PRNUM, the S3 cases of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### A fitted surface is not smooth at its pole
 

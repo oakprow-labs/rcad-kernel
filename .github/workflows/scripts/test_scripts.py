@@ -164,6 +164,8 @@ class ProofStep(unittest.TestCase):
         self.git("checkout", "-q", "-b", "pull")
         self.repo.commit("change", "change")
         self.git("checkout", "-q", "dev")
+        # So the merge holds other files than the pull request's head.
+        self.repo.commit("landed", "landed")
         self.git("merge", "-q", "--no-ff", "-m", "merge", "pull")
 
     def answer(self, tree, **changes):

@@ -894,6 +894,19 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 | `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
 | `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
 
+## Rings are built now (P4-25) — 2026-12-24
+
+A full turn of a profile clear of the axis was refused with `RevolveError::ClearOfAxis`. P4-25 builds it, so these tests in `crates/kernel/tests/revolve_boundaries.rs` change. The profiles and the angles are the same.
+
+- `a_full_turn_and_one_ulp_either_side`: the full turn of the washer is a body with 4 vertices, 6 edges, 4 faces and 6 loops. One ulp less and one more are refused as before.
+- `a_full_turn_of_an_edge_as_far_from_the_axis_as_the_linear_tolerance`: at the tolerance and just over it the rectangle is a ring whose inner wall has that radius. Under it, nothing changed.
+- `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: with its tip at the tolerance and just over it, the triangle is refused as `UnsupportedSide` for its slanted side, which was behind `ClearOfAxis` before.
+- `errors_say_what_is_wrong`: no call gives `ClearOfAxis` any more, so the test takes the message from the variant itself. The message is the same.
+
+In `crates/kernel/tests/round_trip.rs`, `round_trip` is now `round_trip_unmeasured`, which is new, and then the comparison of volume and area. It asserts what it did before. The independent measure of the area of a revolved spline does not finish in its 60 s, so rings of splines use the first part alone, and the kernel's own volume. In that directory some helpers are `pub`, for `revolve_ring.rs` and `revolve_ring_boundaries.rs` to share.
+
+The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also turns its first rectangle all the way, for a ring with 4 faces and a volume of 16 pi. The quarter turn and the cylinder are as they were.
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
@@ -923,16 +936,3 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 In `crates/kernel/tests/extrude.rs`, `check_sides`, `check_capped` and `check_sheet` go over the edges of every loop of the profile, and expect a loop in each cap, or an open shell, for each hole. For a profile without holes, which is every one that used them before, they assert what they did, with the same expected values and limits. Some helpers are `pub`, for `extrude_holes.rs` to share.
 
 The example of extruded bodies in docs/usage.md and `crates/kernel/src/lib.rs` has a hole of 1 by 1 mm in its rectangle now, so its volume is 55 and not 60, and it checks the numbers of the eight sides and not only that there are four.
-
-## Rings are built now (P4-25) — 2026-12-24
-
-A full turn of a profile clear of the axis was refused with `RevolveError::ClearOfAxis`. P4-25 builds it, so these tests in `crates/kernel/tests/revolve_boundaries.rs` change. The profiles and the angles are the same.
-
-- `a_full_turn_and_one_ulp_either_side`: the full turn of the washer is a body with 4 vertices, 6 edges, 4 faces and 6 loops. One ulp less and one more are refused as before.
-- `a_full_turn_of_an_edge_as_far_from_the_axis_as_the_linear_tolerance`: at the tolerance and just over it the rectangle is a ring whose inner wall has that radius. Under it, nothing changed.
-- `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: with its tip at the tolerance and just over it, the triangle is refused as `UnsupportedSide` for its slanted side, which was behind `ClearOfAxis` before.
-- `errors_say_what_is_wrong`: no call gives `ClearOfAxis` any more, so the test takes the message from the variant itself. The message is the same.
-
-In `crates/kernel/tests/round_trip.rs`, `round_trip` is now `round_trip_unmeasured`, which is new, and then the comparison of volume and area. It asserts what it did before. The independent measure of the area of a revolved spline does not finish in its 60 s, so rings of splines use the first part alone, and the kernel's own volume. In that directory some helpers are `pub`, for `revolve_ring.rs` and `revolve_ring_boundaries.rs` to share.
-
-The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also turns its first rectangle all the way, for a ring with 4 faces and a volume of 16 pi. The quarter turn and the cylinder are as they were.

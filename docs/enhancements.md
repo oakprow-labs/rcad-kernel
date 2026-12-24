@@ -1574,7 +1574,7 @@ fits have equal weights.
 **Cost.** Option 1 is a range of control points in `crates/nurbs/src/bounds.rs`
 and a second method.
 
-**Source.** PR #PRNUM (task S7, slice 1).
+**Source.** PR #380 (task S7, slice 1).
 
 ### Breaks at removable knots
 

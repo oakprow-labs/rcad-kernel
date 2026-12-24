@@ -933,9 +933,15 @@ bottle.
 **Limit.** An edge is on the axis if both its ends are less than the linear
 tolerance from it. A line along the axis with one end just inside that and the
 other at it or just outside is refused by `revolve_solid`, as
-`RevolveError::Side` on a part turn and `RevolveError::TouchesAxis` on a full one.
-An edge drawn at the linear tolerance from an axis that is not one of the model's
-can be built or refused, as rounding decides.
+`RevolveError::Side` on a part turn, or `RevolveError::CapsTooClose` on a small
+one, and `RevolveError::TouchesAxis` on a full one.
+
+An edge drawn within rounding of the linear tolerance from the axis can be built
+or refused, as rounding decides. That happens about an axis that is not one of the
+model's, and about one that is when `Profile` turns the loop round, which moves the
+ends of a line by a rounding error. A refusal is one of the errors above or, past
+the axis, `ProfileCrossesAxis`, in `RevolveError::Side` or in
+`RevolveError::Construct`.
 
 **When it matters.** For a profile whose edge was meant to be on the axis and is
 off by just the linear tolerance, `1e-5` mm by default. That is an input error

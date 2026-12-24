@@ -3249,7 +3249,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** PR #376 (P5-17, part 1).
 
-## No test needs the part of a spline's rounding bound that grows with the halvings
+## No test on a curve needs the part of a spline's rounding bound that grows with the halvings
 
 **What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested on a curve: without it the only test of `intersect` that fails is `a_cylinder_allows_for_the_rounding_of_the_products_too`, which counts the steps of the bound.
 

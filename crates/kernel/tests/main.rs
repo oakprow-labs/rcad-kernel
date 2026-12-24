@@ -16,6 +16,8 @@ mod locate;
 mod locate_corners;
 mod locate_curved;
 mod locate_spline;
+mod loft;
+mod loft_boundaries;
 mod operands;
 mod report_bodies;
 mod report_check;

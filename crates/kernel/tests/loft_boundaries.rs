@@ -1,0 +1,580 @@
+//! What a loft refuses, and each limit at, just under and just over.
+
+use crate::loft::{
+    KINDS, Section, backwards, build, check, circle, half_disc, mapped, p, polygon, row, spline,
+    square, turned,
+};
+use construct::{ConstructError, LineUpOptions, LoftOptions, LoftSection, LoopIndex};
+use geometry::Point3;
+use kernel::{LayeredBody, LayeredError, LoftBodyOptions, LoftError, loft_sheet, loft_solid};
+use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsCurve};
+use std::f64::consts::PI;
+use topology::{Body, BodyKind, GeometricError, IdSource, MeasureOptions, StableId, TopologyError};
+
+fn limit() -> f64 {
+    Tolerance::default().linear()
+}
+
+fn as_given() -> LoftBodyOptions {
+    let line_up = LineUpOptions::default().with_as_given(true);
+    LoftBodyOptions::default().with_line_up(line_up)
+}
+
+/// Built as a solid and as a sheet, which refuse the same input unless a cap is
+/// at fault.
+fn both(sections: &[LoftSection], options: LoftBodyOptions) -> Result<LayeredBody, LoftError> {
+    let [solid, sheet] = KINDS.map(|kind| build(sections, &options, kind, Tolerance::default()));
+    match (&solid, &sheet) {
+        (Ok(_), Ok(_)) => {}
+        (Err(solid), Err(sheet)) => assert_eq!(solid, sheet),
+        _ => panic!("{solid:?} {sheet:?}"),
+    }
+    solid
+}
+
+fn refused(sections: &[LoftSection]) -> LoftError {
+    let smooth = both(sections, LoftBodyOptions::default()).unwrap_err();
+    let ruled = both(sections, LoftBodyOptions::ruled()).unwrap_err();
+    assert_eq!(smooth, ruled);
+    smooth
+}
+
+/// A square whose corners are `off` above and below its plane in turn, which is
+/// z = 0 however large `off` is.
+fn warped(off: f64) -> Section {
+    let corners = [
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, 1.0],
+        [-1.0, 1.0, -1.0],
+    ];
+    polygon(&corners.map(|[x, y, z]| p(x, y, z * off)))
+}
+
+/// An end section `>=` a tenth of the linear tolerance out of its plane has no
+/// flat cap. A sheet has none to make.
+#[test]
+fn an_end_section_at_the_planarity_limit() {
+    let limit = 0.1 * limit();
+    for section in [0, 1] {
+        for (off, flat) in [
+            (limit.next_down(), true),
+            (limit, false),
+            (limit.next_up(), false),
+            (0.5, false),
+        ] {
+            let mut sections = [warped(off), square(2.0, 3.0)];
+            sections.rotate_left(section);
+            let build = |kind| {
+                let options = LoftBodyOptions::default();
+                build(&row(&sections), &options, kind, Tolerance::default())
+            };
+            check(
+                &build(BodyKind::Sheet).unwrap(),
+                &sections,
+                BodyKind::Sheet,
+                "sheet",
+            );
+            match build(BodyKind::Solid) {
+                Ok(solid) => {
+                    assert!(flat, "{section} {off}");
+                    check(&solid, &sections, BodyKind::Solid, "solid");
+                }
+                Err(LoftError::Cap {
+                    section: at, error, ..
+                }) => {
+                    assert!(!flat && at == section, "{section} {off} {at}");
+                    let not_planar = ConstructError::NotPlanar {
+                        which: LoopIndex::Outer,
+                        index: 0,
+                        distance: off,
+                    };
+                    assert_eq!(error, not_planar);
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+}
+
+/// Only the ends have caps.
+#[test]
+fn an_inner_section_need_not_be_flat() {
+    let sections = [square(2.0, -2.0), warped(0.5), square(2.0, 2.0)];
+    let ends = [sections[0].clone(), sections[2].clone()];
+    let smooth = both(&row(&sections), LoftBodyOptions::default()).unwrap();
+    check(&smooth, &ends, BodyKind::Solid, "smooth");
+    let ruled = both(&row(&sections), LoftBodyOptions::ruled()).unwrap();
+    check(&ruled, &sections, BodyKind::Solid, "ruled");
+}
+
+#[test]
+fn too_few_sections_are_refused() {
+    for count in 0..2 {
+        let sections = vec![LoftSection::curves(square(2.0, 0.0)); count];
+        let expected = LoftError::Construct(ConstructError::TooFewSections { count });
+        assert_eq!(refused(&sections), expected);
+    }
+}
+
+#[test]
+fn sections_with_different_numbers_of_segments_are_refused() {
+    let sections = [square(2.0, 0.0), square(1.0, 2.0), circle(1.0, 3.0)];
+    let expected = ConstructError::SegmentCount {
+        section: 2,
+        expected: 4,
+        found: 1,
+    };
+    assert_eq!(refused(&row(&sections)), LoftError::Construct(expected));
+}
+
+/// The first one is named, before anything else that is wrong.
+#[test]
+fn sharp_sections_and_points_are_refused() {
+    let given = row(&[square(2.0, 0.0), square(1.0, 2.0), circle(1.0, 3.0)]);
+    for at in 0..3 {
+        let mut sections = given.clone();
+        sections[at] = sections[at].clone().sharp();
+        let error = refused(&sections);
+        assert!(matches!(error, LoftError::SharpSection { section, .. } if section == at));
+
+        sections[at] = LoftSection::point(p(0.0, 0.0, 5.0));
+        let error = refused(&sections);
+        assert!(matches!(error, LoftError::PointSection { section, .. } if section == at));
+        if at > 0 {
+            sections[0] = sections[0].clone().sharp();
+            let error = refused(&sections);
+            assert!(matches!(error, LoftError::SharpSection { section: 0, .. }));
+        }
+    }
+}
+
+/// Open by `gap` at its last corner.
+fn nearly_closed(gap: f64, z: f64) -> Section {
+    let corners = [
+        p(gap, 0.0, z),
+        p(2.0, 0.0, z),
+        p(2.0, 2.0, z),
+        p(0.0, 0.0, z),
+    ];
+    let pairs = corners.windows(2);
+    pairs.map(|pair| spline(1, pair.to_vec())).collect()
+}
+
+/// The same as one curve.
+fn nearly_closed_curve(gap: f64, z: f64) -> Section {
+    let corners = [
+        p(gap, 0.0, z),
+        p(4.0, 0.0, z),
+        p(0.0, 4.0, z),
+        p(0.0, 0.0, z),
+    ];
+    vec![spline(3, corners.to_vec())]
+}
+
+/// A section with a gap, at a height.
+type Gapped = fn(f64, f64) -> Section;
+
+/// A gap `<` the linear tolerance counts as closed. Between two segments it is
+/// closed. One curve keeps its gap, which the faces have to bridge, and there the
+/// rounding needs a little room.
+#[test]
+fn sections_with_a_gap_at_the_linear_tolerance() {
+    let limit = limit();
+    let room = limit * (1.0 - 1e-9);
+    let sections: [(Gapped, f64); 2] = [
+        (nearly_closed, limit.next_down()),
+        (nearly_closed_curve, room),
+    ];
+    for (section, under) in sections {
+        let sections = |gap| row(&[section(gap, 0.0), section(gap, 1.0)]);
+        both(&sections(under), LoftBodyOptions::default()).unwrap();
+        for gap in [limit, limit.next_up(), 1.0] {
+            assert_eq!(refused(&sections(gap)), LoftError::OpenSections);
+        }
+    }
+    let mixed = row(&[nearly_closed(0.0, 0.0), nearly_closed(1.0, 1.0)]);
+    let expected = ConstructError::MixedSectionClosure { open: 1, closed: 0 };
+    assert_eq!(refused(&mixed), LoftError::Construct(expected));
+}
+
+/// So close to the tolerance the rounding of a cap can put the gap of one
+/// curve over it. The check of the finished body finds that.
+#[test]
+fn a_gap_that_rounding_puts_over_the_tolerance_is_invalid() {
+    let gap = limit().next_down();
+    let sections = row(&[nearly_closed_curve(gap, 0.0), nearly_closed_curve(gap, 1.0)]);
+    let build = |kind| {
+        build(
+            &sections,
+            &LoftBodyOptions::default(),
+            kind,
+            Tolerance::default(),
+        )
+    };
+    let error = build(BodyKind::Solid).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LoftError::Invalid {
+                error: GeometricError::Misfit(_),
+                ..
+            }
+        ),
+        "{error}"
+    );
+    build(BodyKind::Sheet).unwrap();
+}
+
+/// A segment that stays `<` the linear tolerance from its start would make a
+/// side with next to no area.
+#[test]
+fn a_segment_as_small_as_the_linear_tolerance() {
+    let limit = limit();
+    let section = |size: f64, z: f64| {
+        let corners = [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [-1.0, 2.0], [0.0, size]];
+        polygon(&corners.map(|[x, y]| p(x, y, z)))
+    };
+    let sections = |size: f64, at: usize| {
+        let mut sections = [0.0, 1.0, 2.0].map(|z| section(1.0, z));
+        sections[at] = section(size, at as f64);
+        sections
+    };
+    for at in 0..3 {
+        for size in [0.0, limit.next_down()] {
+            let error = refused(&row(&sections(size, at)));
+            let LoftError::ShortSegment {
+                section,
+                segment,
+                extent,
+                ..
+            } = error
+            else {
+                panic!("{error}")
+            };
+            assert_eq!((section, segment, extent), (at, 4, size));
+        }
+        for size in [limit, limit.next_up()] {
+            let sections = sections(size, at);
+            let ruled = both(&row(&sections), LoftBodyOptions::ruled()).unwrap();
+            check(&ruled, &sections, BodyKind::Solid, "short segment");
+        }
+    }
+}
+
+/// The control points count and not the ends: a segment may come back to where it
+/// started.
+#[test]
+fn a_segment_that_comes_back_is_not_short() {
+    let loops = |size: f64, z: f64| {
+        let mut section = square(2.0, z);
+        let corner = p(-1.0, -1.0, z);
+        let (left, below) = (p(-1.0 - size, -1.0, z), p(-1.0, -1.0 - size, z));
+        section.push(spline(3, vec![corner, left, below, corner]));
+        section
+    };
+    let sections = |size| row(&[loops(size, 0.0), loops(size, 1.0)]);
+    let short = |size| {
+        matches!(
+            refused(&sections(size)),
+            LoftError::ShortSegment { segment: 4, .. }
+        )
+    };
+    assert!(short(0.0) && short(limit() * 0.999));
+    let error = both(&sections(limit() * 1.001), LoftBodyOptions::default()).err();
+    assert!(
+        !matches!(error, Some(LoftError::ShortSegment { .. })),
+        "{error:?}"
+    );
+}
+
+/// Six squares round the y axis, and a last one `gap` short of the first.
+fn nearly_a_ring(gap: f64) -> Vec<LoftSection> {
+    let around = |step: f64| {
+        let (sin, cos) = (step * PI / 3.0).sin_cos();
+        let out = move |q: Point3| p((q.x + 4.0) * cos, q.y, (q.x + 4.0) * sin);
+        mapped(&square(2.0, 0.0), out)
+    };
+    let mut sections: Vec<_> = (0..6).map(|step| around(f64::from(step))).collect();
+    sections.push(mapped(&square(2.0, 0.0), |q| p(q.x + 4.0, q.y, -gap)));
+    row(&sections)
+}
+
+/// Ends `<` the linear tolerance apart are a closed ring, which is not built.
+#[test]
+fn ends_that_meet_at_the_linear_tolerance() {
+    let limit = limit();
+    for gap in [0.0, limit.next_down()] {
+        let error = refused(&nearly_a_ring(gap));
+        assert!(
+            matches!(error, LoftError::EndsCoincide { distance, .. } if distance == gap),
+            "{gap} {error}"
+        );
+    }
+    for gap in [limit, limit.next_up()] {
+        let ruled = LoftBodyOptions::ruled();
+        for options in [LoftBodyOptions::default(), ruled] {
+            both(&nearly_a_ring(gap), options).unwrap();
+        }
+    }
+}
+
+/// A lid on a square, hinged `lift` above one corner of it.
+fn hinged(lift: f64) -> [Section; 2] {
+    let foot = mapped(&square(2.0, 0.0), |q| p(q.x + 1.0, q.y + 1.0, 0.0));
+    let lid = mapped(&foot, |q| p(q.x, q.y, lift + q.x + q.y));
+    [foot, lid]
+}
+
+/// An upright `<` the linear tolerance long is refused.
+#[test]
+fn corners_that_meet_at_the_linear_tolerance() {
+    let limit = limit();
+    for lift in [0.0, limit.next_down()] {
+        for turn in 0..4 {
+            let sections = hinged(lift).map(|mut section| {
+                section.rotate_left(turn);
+                section
+            });
+            let error = refused(&row(&sections));
+            let LoftError::CornersMeet {
+                layer,
+                corner,
+                distance,
+                ..
+            } = error
+            else {
+                panic!("{lift} {error}")
+            };
+            assert_eq!((layer, corner, distance), (0, (4 - turn) % 4, lift));
+        }
+        // In the second layer.
+        let [foot, lid] = hinged(lift);
+        let below = mapped(&foot, |q| p(q.x, q.y, -2.0));
+        let error = both(&row(&[below, foot, lid]), LoftBodyOptions::ruled()).unwrap_err();
+        assert!(matches!(
+            error,
+            LoftError::CornersMeet {
+                layer: 1,
+                corner: 0,
+                ..
+            }
+        ));
+    }
+    for lift in [limit, limit.next_up()] {
+        let sections = hinged(lift);
+        let solid = both(&row(&sections), LoftBodyOptions::default()).unwrap();
+        check(&solid, &sections, BodyKind::Solid, "hinged");
+    }
+}
+
+/// The volume between a square of 2 and one of 4 that is `height` above it is
+/// 28 / 3 of the height, and the sides have an area of 12 while it is small.
+#[test]
+fn a_loft_with_almost_nothing_inside() {
+    let height = 12.0 * limit() * 3.0 / 28.0;
+    let sections = |height: f64| row(&[square(2.0, 0.0), square(4.0, height)]);
+    for height in [0.0, height * (1.0 - 1e-6)] {
+        for sign in [1.0, -1.0] {
+            let error = refused(&sections(sign * height));
+            let LoftError::NoInside { volume, area, .. } = error else {
+                panic!("{height} {error}")
+            };
+            assert!((volume - 28.0 / 3.0 * height).abs() < 1e-12, "{volume}");
+            assert!((area - 12.0).abs() < 1e-6, "{area}");
+        }
+    }
+    for sign in [1.0, -1.0] {
+        let height = sign * height * (1.0 + 1e-6);
+        let solid = both(&sections(height), LoftBodyOptions::default()).unwrap();
+        let volume = solid.body().volume(&MeasureOptions::default()).unwrap();
+        assert!(volume.value() > 0.0);
+    }
+}
+
+/// Taken as given, a section that goes the other way round makes a loft whose
+/// halves are turned opposite ways and cancel.
+#[test]
+fn a_loft_whose_halves_cancel_has_no_inside() {
+    let sections = row(&[square(2.0, 0.0), backwards(&square(2.0, 3.0))]);
+    let error = both(&sections, as_given()).unwrap_err();
+    assert!(matches!(error, LoftError::NoInside { .. }), "{error}");
+    both(&sections, LoftBodyOptions::default()).unwrap();
+}
+
+/// A known limit: a loft that crosses itself is built, with a volume that is not
+/// that of a solid. Turned by half a turn, all columns meet half way.
+#[test]
+fn a_loft_that_crosses_itself_is_not_found() {
+    let sections = [square(2.0, 0.0), turned(&square(2.0, 3.0), PI)];
+    let solid = both(&row(&sections), as_given()).unwrap();
+    check(&solid, &sections, BodyKind::Solid, "crossed");
+    let volume = solid.body().volume(&MeasureOptions::default()).unwrap();
+    assert!((volume.value() - 4.0).abs() <= volume.error() + 1e-14);
+}
+
+/// The first segment turns by `angle` half way along.
+fn bent(angle: f64, z: f64) -> Section {
+    let (sin, cos) = angle.sin_cos();
+    let [a, b, c] = [p(0.0, 0.0, z), p(4.0, 0.0, z), p(4.0 + cos, sin, z)];
+    vec![
+        spline(1, vec![a, b, c]),
+        spline(1, vec![c, p(0.0, 5.0, z)]),
+        spline(1, vec![p(0.0, 5.0, z), a]),
+    ]
+}
+
+/// A turn `>=` the angular tolerance inside a side is a crease, which no face may
+/// have.
+#[test]
+fn a_crease_in_a_side_at_the_angular_tolerance() {
+    for bend in [0.5, 0.01] {
+        let sections = row(&[bent(bend, 0.0), bent(bend, 2.0)]);
+        let with = |angular: f64| {
+            let tolerance = Tolerance::new(limit(), angular).unwrap();
+            KINDS.map(|kind| build(&sections, &LoftBodyOptions::default(), kind, tolerance).err())
+        };
+        let angle_of = |error: &Option<LoftError>| match error {
+            Some(LoftError::Crease {
+                layer: 0,
+                segment: 0,
+                crease,
+                ..
+            }) => crease.angle,
+            other => panic!("{other:?}"),
+        };
+        let angle = angle_of(&with(1e-11)[0]);
+        assert!((angle - bend).abs() < 1e-12, "{angle}");
+        for angular in [angle.next_down(), angle] {
+            assert!(with(angular).iter().all(|error| angle_of(error) == angle));
+        }
+        assert_eq!(with(angle.next_up()), [None, None]);
+    }
+}
+
+/// Two arcs that meet smoothly at (2, 0), at `angle` to the x axis. The first
+/// gets there at `speed` and the second leaves at 1.
+fn joined(angle: f64, speed: f64, z: f64) -> Section {
+    let (x, y) = (angle.cos(), angle.sin());
+    let [a, c, e] = [p(0.0, 0.0, z), p(2.0, 0.0, z), p(4.0, 1.0, z)];
+    let (b, d) = (p(2.0 - speed * x, -speed * y, z), p(2.0 + x, y, z));
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0]).unwrap();
+    let curve = NurbsCurve::new(knots, vec![a, b, c, d, e], vec![1.0; 5]).unwrap();
+    let top = p(0.0, 4.0, z);
+    vec![curve, spline(1, vec![e, top]), spline(1, vec![top, a])]
+}
+
+/// Smooth sections can still give a crease between them, where the tangents on
+/// the two sides of a joint are mixed in different shares.
+#[test]
+fn a_crease_between_smooth_sections_is_refused() {
+    let sections = |speed| [joined(0.0, 1.0, 0.0), joined(0.2, speed, 2.0)];
+    let even = sections(1.0);
+    let built = both(&row(&even), LoftBodyOptions::default()).unwrap();
+    check(&built, &even, BodyKind::Solid, "even speeds");
+    let error = refused(&row(&sections(0.5)));
+    let LoftError::Crease {
+        layer: 0,
+        segment: 0,
+        crease,
+        ..
+    } = error
+    else {
+        panic!("{error}")
+    };
+    assert_eq!(crease.parameter, 1.0);
+    assert!((0.01..0.1).contains(&crease.angle), "{crease:?}");
+}
+
+#[test]
+fn what_lining_up_and_fitting_refuse_comes_back() {
+    let upright = mapped(&square(2.0, 0.0), |q| p(4.0, q.y, 4.0 - q.x));
+    let sections = [square(2.0, 0.0), upright];
+    let at_right_angles = refused(&row(&sections));
+    assert!(matches!(
+        at_right_angles,
+        LoftError::Construct(ConstructError::OrientationsAtRightAngles { .. })
+    ));
+    // As they are given, they make a bend.
+    let solid = both(&row(&sections), as_given()).unwrap();
+    check(&solid, &sections, BodyKind::Solid, "bend");
+
+    let same = row(&[half_disc(1.0, 0.0), half_disc(1.0, 0.0)]);
+    let too_close = refused(&same);
+    assert!(matches!(
+        too_close,
+        LoftError::Construct(ConstructError::SectionsTooClose { .. })
+    ));
+    let pair = row(&[square(2.0, 0.0), square(2.0, 1.0)]);
+    let options = LoftBodyOptions::default().with_fit(LoftOptions::default().with_degree(2));
+    let degree = both(&pair, options).unwrap_err();
+    assert!(matches!(
+        degree,
+        LoftError::Construct(ConstructError::InvalidDegree { .. })
+    ));
+}
+
+/// A source with `left` IDs to give out: loading a record skips past its last.
+fn source_with(left: u64) -> IdSource {
+    let mut record = Body::new(IdSource::new()).record().unwrap();
+    record.last_id = StableId::new(u64::MAX - left);
+    let source = IdSource::new();
+    Body::from_record(&record, source.clone(), Tolerance::default()).unwrap();
+    source
+}
+
+#[test]
+fn a_source_that_runs_out_of_ids() {
+    let sections = row(&[square(2.0, 0.0), square(2.0, 1.0)]);
+    let out = LoftError::Layered(LayeredError::Topology(TopologyError::IdsExhausted));
+    for loft in [loft_solid, loft_sheet] {
+        let options = LoftBodyOptions::default();
+        let loft = |ids| loft(&sections, options.clone(), Tolerance::default(), ids);
+        let fresh = IdSource::new();
+        loft(fresh.clone()).unwrap();
+        let needed = fresh.last().unwrap().get();
+        assert!(loft(source_with(needed)).is_ok());
+        for left in [0, needed - 1] {
+            assert_eq!(loft(source_with(left)).unwrap_err(), out, "{left}");
+        }
+    }
+}
+
+#[test]
+fn errors_say_what_is_wrong() {
+    let low = square(2.0, 0.0);
+    let pair = |other: Section| row(&[low.clone(), other]);
+    let sharp = [
+        LoftSection::curves(low.clone()).sharp(),
+        LoftSection::point(p(0.0, 0.0, 1.0)),
+    ];
+    let mut point = sharp.clone();
+    point.reverse();
+    let open = low[..3].to_vec();
+    let lifted = mapped(&open, |q| p(q.x, q.y, 1.0));
+    for (sections, says) in [
+        (sharp.to_vec(), "section 0 is sharp"),
+        (point.to_vec(), "section 0 is a point"),
+        (row(&[open, lifted]), "open"),
+        (nearly_a_ring(0.0), "first and last"),
+        (row(&hinged(0.0)), "corner 0"),
+        (pair(square(4.0, 0.0)), "inside"),
+        (row(&[bent(0.5, 0.0), bent(0.5, 2.0)]), "crease"),
+    ] {
+        let error = refused(&sections).to_string();
+        assert!(error.contains(says), "{error}");
+    }
+    let options = LoftBodyOptions::default();
+    let cap = build(
+        &pair(mapped(&warped(0.5), |q| p(q.x, q.y, q.z + 3.0))),
+        &options,
+        BodyKind::Solid,
+        Tolerance::default(),
+    );
+    assert!(
+        cap.unwrap_err()
+            .to_string()
+            .starts_with("cap at section 1: ")
+    );
+}

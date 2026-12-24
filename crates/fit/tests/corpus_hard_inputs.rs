@@ -993,7 +993,8 @@ fn s3_a_step_between_near_lines_makes_the_surface_swing_with_no_error() {
         }
     }
     // At a gap of 4e-13 the fit's own rounding, about 6e-8, is over a tolerance of
-    // 1e-9. Under the limit of the rank check it stops whatever the tolerance.
+    // 1e-9. Closer still, the rank check refuses the knot, and without it the
+    // step is missed by half.
     for (tolerance, gap) in [(1e-9, 4e-13), (1e-9, 3e-13), (1e-6, 3e-13), (1e-6, 1e-13)] {
         stop(run(tolerance, gap).2.unwrap_err());
     }

@@ -743,7 +743,10 @@ fn the_seam_of_an_arc_just_short_of_a_turn_is_at_the_end_that_is_within_the_tole
 fn a_touch_a_rounding_error_from_the_tolerance_is_one_point_with_the_end_beside_it() {
     // Past the start the circle peaks one tolerance outside the carrier, and
     // crosses it after that. If the peak is within the tolerance the start
-    // stands for all of it, and if not the crossing is a point of its own.
+    // stands for all of it, and if not the crossing is a point of its own. The
+    // plane's circle peaks at `top`, not at 0: there, the height worked out
+    // from the angle and from the radius could be the same bits.
+    let top: f64 = 0.7;
     let mut random = Stream(0x0F1E_2D3C_4B5A_6978);
     let mut counts = [0; 2];
     for case in 0..4000 {
@@ -760,7 +763,11 @@ fn a_touch_a_rounding_error_from_the_tolerance_is_one_point_with_the_end_beside_
             let expected = [Tangent, Transversal];
             let known = contacts == expected || contacts == expected[..1];
             assert!(known, "{what} {case}: {result:?}");
-            assert_eq!(points[0].parameter, start, "{what} {case}");
+            assert_eq!(
+                points[0].parameter,
+                circle.domain().start(),
+                "{what} {case}"
+            );
             counts[points.len() - 1] += 1;
         };
 
@@ -771,8 +778,10 @@ fn a_touch_a_rounding_error_from_the_tolerance_is_one_point_with_the_end_beside_
         check("cylinder", circle, &wall);
 
         let centre = origin - f.z_axis() * (3.0 - peak);
-        let upright = Frame::new(centre, f.x_axis(), f.z_axis(), tol()).unwrap();
-        let circle = Circle::new(upright, 3.0, range(start, 1.0), tol()).unwrap();
+        let zero = f.z_axis() * top.cos() + f.y_axis() * top.sin();
+        let upright = Frame::new(centre, f.x_axis(), zero, tol()).unwrap();
+        let arc = range(top + start, top + 1.0);
+        let circle = Circle::new(upright, 3.0, arc, tol()).unwrap();
         check("plane", circle, &plane(f, (-10.0, 10.0), (-10.0, 10.0)));
     }
     assert!(counts.iter().all(|&n| n > 1000), "{counts:?}");

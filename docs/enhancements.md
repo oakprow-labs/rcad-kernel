@@ -1999,11 +1999,11 @@ not fit in an `f64` the whole table is refused, also where the entries of total
 order 4 or less would fit.
 
 **When it matters.** When a caller chooses a step from a bound, as the p-curve
-fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
-fits have equal weights. The surfaces it fits them on may not, such as a revolved
-spline. If one span is far shorter than the others as well, `fit_pcurve` can run out
-of points: on a patch of 250 mm with uneven weights and a span of 0.16% of the
-domain, the bound of an exact p-curve stopped at 0.47 mm.
+fit, `fit_pcurve`, does: a loose bound costs samples, never correctness. The
+p-curves it fits have equal weights. The surfaces it fits them on may not, such as a
+revolved spline. If one span is far shorter than the others as well, `fit_pcurve`
+can run out of points: on a patch of 250 mm with uneven weights and a span of 0.16%
+of the domain, the bound of an exact p-curve stopped at 0.47 mm.
 
 **Options**
 

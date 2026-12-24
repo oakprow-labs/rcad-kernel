@@ -13,6 +13,9 @@
 //! - [`interpolate_curve`] and [`interpolate_curve_2d`] give the curve of a
 //!   chosen degree through every point, with optional derivatives at its
 //!   ends. [`interpolation_knots`] makes the knots they use.
+//! - [`interpolate_curve_local`] and [`interpolate_curve_local_2d`] also pass
+//!   through every point, and stay within a quarter of the distance between two
+//!   neighbours from the line between them, however uneven the spacing.
 //! - [`least_squares_curve`] and [`least_squares_curve_2d`] give the curve
 //!   on given knots that is nearest to the points. At each end, an
 //!   [`EndCondition`] can fix the position and any number of derivatives up
@@ -92,6 +95,7 @@ mod error;
 mod grid;
 mod interpolation;
 mod least_squares;
+mod local_interpolation;
 mod parameters;
 mod pcurve_bound;
 mod sag;
@@ -117,6 +121,7 @@ pub use interpolation::{
 pub use least_squares::{
     EndCondition, least_squares_control_points, least_squares_curve, least_squares_curve_2d,
 };
+pub use local_interpolation::{interpolate_curve_local, interpolate_curve_local_2d};
 pub use parameters::Parameterization;
 pub use pcurve_bound::pcurve_error_bound;
 pub use sag::{curve_sag_bound, curve_sag_bound_2d};

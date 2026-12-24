@@ -893,3 +893,7 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 | `a_piece_flat_to_rounding_does_not_say_where_it_heads` | 0.125 | 0.25 | The first control point moves by 0.25 |
 | `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
 | `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
+
+## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
+
+In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.

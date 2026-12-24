@@ -267,6 +267,12 @@ impl LayeredBody {
     pub fn into_parts(self) -> (Body, Report<LayeredRole>) {
         (self.body, self.report)
     }
+
+    /// Turns the body inside out. Every entity keeps its ID, so the report
+    /// stays true.
+    pub(crate) fn invert(&mut self) -> Result<(), LayeredError> {
+        Ok(self.body.invert()?)
+    }
 }
 
 impl fmt::Debug for LayeredBody {

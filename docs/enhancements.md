@@ -1543,7 +1543,7 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 1. **The caller merges points closer than the model's tolerance** before the fit. Recommended: `fit` does not know that tolerance.
 2. **An option that drops near repeats** and returns the indices of the points it kept, since the parameters belong to those.
 
-**Source.** PR #PRSELF, case C2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #PRNUM, case C2 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### An end with a derivative but no position
 

@@ -1534,7 +1534,7 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 
 ### Two points a hair apart bend a curve
 
-**Limit.** A curve through two points that are very close together follows the direction from one to the other, or nearly stops there. With the second point to one side of the first, `interpolate_curve_local` bends by a quarter of the step before it, and `interpolate_curve` with chord-length parameters by more. With centripetal ones it hardly bends, but it nearly stops: between steps of about 1, its slowest speed is about twice the square root of the gap. On half a unit circle in 16 steps, with a second point 1e-5 from the middle one, the local curve is off by up to 3.1e-2 and the centripetal one by up to 4.6e-3. Both are off by less than 4.7e-5 once the two points are merged. Nothing reports it, short of equal points or parameters too close together for the solver.
+**Limit.** A curve through two points that are very close together follows the direction from one to the other, or nearly stops there. With the second point to one side of the first, `interpolate_curve_local` bends by a quarter of the step before it, and `interpolate_curve` with chord-length parameters by more. With centripetal ones it hardly bends, but it nearly stops, at a speed like the square root of the gap. Between steps of 1 and 1.4, with the second point along the way, its slowest speed is 1.92 times that root at a gap of 1e-3 and 1.81 times at 1e-9. With the second point straight to one side it is 1.23 times at 1e-9, and in some directions far less. On half a unit circle in 16 steps, with a second point 1e-5 from the middle one, the local curve is off by up to 3.1e-2 and the centripetal one by up to 4.6e-3. Both are off by less than 4.7e-5 once the two points are merged. Nothing reports it, short of equal points or parameters too close together for the solver.
 
 **When it matters.** For measured or imported points, where the direction between two that close is noise.
 
@@ -1543,7 +1543,7 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 1. **The caller merges points closer than the model's tolerance** before the fit. Recommended: `fit` does not know that tolerance.
 2. **An option that drops near repeats** and returns the indices of the points it kept, since the parameters belong to those.
 
-**Source.** PR #PRNUM, case C2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #PRSELF, case C2 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### An end with a derivative but no position
 

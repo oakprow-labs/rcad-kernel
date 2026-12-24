@@ -1428,10 +1428,10 @@ for (p, &t) in points.iter().zip(&params) {
 If the tolerance cannot be met, the error is `FitError::ToleranceNotMet`, with
 the reason and the largest distance that was left.
 
-A corner in the points is rounded off between them, and takes many knots to get
-close to. To keep the corner itself, fit the points on each side of it as a curve of
-its own, with the corner as an `EndCondition::Fixed` of both, and join the two with
-`NurbsCurve::join`.
+At degree 2 or more, a corner in the points is rounded off between them, and
+takes many knots to get close to. To keep the corner itself, fit the points on each
+side of it as a curve of its own, with the corner as an `EndCondition::Fixed` of
+both, and join the two with `NurbsCurve::join`.
 
 `approximate_curves_shared` fits several curves on one knot vector, each to its
 own points, and `approximate_curves_shared_2d` does so in `(u, v)`. All must

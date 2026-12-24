@@ -45,3 +45,5 @@ Revisit: a real face that crosses a break twice inside one step, or the next cha
 - No other kernel was consulted.
 
 Edit (2026-12-24): PR #377 splits p-curves at the `u` breaks too, by the same rule, so the flat triangle above now comes out as 0.471875. Two crossings of one break inside one step are still missed, in `u` and `v`.
+
+Edit (2026-12-24): PR #378 finds two crossings of one break inside one step when the p-curve turns once there and is not level at both ends of the step. The cases still missed are in docs/enhancements.md.

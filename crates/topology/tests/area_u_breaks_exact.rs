@@ -12,30 +12,35 @@ use std::cmp::Ordering;
 use std::ops::{Add, Div, Mul, Sub};
 use test_bodies::placements::Rng;
 
+/// The greatest common divisor.
+fn shared(a: i128, b: i128) -> i128 {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
 /// A fraction in lowest terms with a positive denominator.
 #[derive(Clone, Copy, PartialEq)]
-struct Fraction(i128, i128);
+pub struct Fraction(i128, i128);
 
 impl Fraction {
-    const ZERO: Self = Self(0, 1);
+    pub const ZERO: Self = Self(0, 1);
 
     fn new(over: i128, under: i128) -> Self {
-        let (mut a, mut b) = (over.abs(), under.abs());
-        while b != 0 {
-            (a, b) = (b, a % b);
-        }
-        let by = a * under.signum();
+        let by = shared(over, under) * under.signum();
         Self(over / by, under / by)
     }
 
     /// `x`, which is a whole number of 2^-20.
-    fn of(x: f64) -> Self {
+    pub fn of(x: f64) -> Self {
         let whole = x * f64::from(1 << 20);
         assert_eq!(whole.fract(), 0.0);
         Self::new(whole as i128, 1 << 20)
     }
 
-    fn value(self) -> f64 {
+    pub fn value(self) -> f64 {
         self.0 as f64 / self.1 as f64
     }
 }
@@ -43,14 +48,16 @@ impl Fraction {
 impl Add for Fraction {
     type Output = Self;
     fn add(self, b: Self) -> Self {
-        Self::new(self.0 * b.1 + b.0 * self.1, self.1 * b.1)
+        let by = shared(self.1, b.1);
+        let (own, other) = (self.1 / by, b.1 / by);
+        Self::new(self.0 * other + b.0 * own, own * b.1)
     }
 }
 
 impl Sub for Fraction {
     type Output = Self;
     fn sub(self, b: Self) -> Self {
-        Self::new(self.0 * b.1 - b.0 * self.1, self.1 * b.1)
+        self + Self(-b.0, b.1)
     }
 }
 
@@ -98,9 +105,9 @@ fn cut(polygon: &[Corner], axis: usize, level: Fraction, keeps: Fraction) -> Vec
 
 /// One piece of a function of one parameter: where it lies, and its derivative
 /// at the ends, which is linear between them.
-struct Piece {
-    ends: [Fraction; 2],
-    slopes: [Fraction; 2],
+pub struct Piece {
+    pub ends: [Fraction; 2],
+    pub slopes: [Fraction; 2],
 }
 
 impl Piece {
@@ -110,7 +117,7 @@ impl Piece {
     }
 }
 
-fn exact_pieces(p: &Pieces) -> Vec<Piece> {
+pub fn exact_pieces(p: &Pieces) -> Vec<Piece> {
     let ends = [&[0.0], &p.breaks[..], &[1.0]].concat();
     let degree = Fraction::of(p.degree as f64);
     let piece = |(i, ends): (usize, &[f64])| {
@@ -157,7 +164,7 @@ fn exact_area(x: &Pieces, y: &Pieces, polygon: &[[f64; 2]]) -> f64 {
 
 /// Rises from 0, with at most `most` breaks on the grid. One control value in
 /// four is a long way above the one before.
-fn rising(rng: &mut Rng, degree: usize, most: u64) -> Pieces {
+pub fn rising(rng: &mut Rng, degree: usize, most: u64) -> Pieces {
     let count = rng.below(most + 1);
     let mut breaks: Vec<f64> = (0..count)
         .map(|_| (1 + rng.below(15)) as f64 / 16.0)

@@ -41,7 +41,7 @@ pub fn polygon(corners: &[Point3]) -> Vec<ProfileCurve> {
         .collect()
 }
 
-fn line(from: Point3, to: Point3) -> ProfileCurve {
+pub fn line(from: Point3, to: Point3) -> ProfileCurve {
     ProfileCurve::Line(Line::between(from, to, Tolerance::default()).unwrap())
 }
 
@@ -200,16 +200,16 @@ fn counts(body: &Body) -> [usize; 5] {
     ]
 }
 
-fn assert_close(a: f64, b: f64, what: &str) {
+pub fn assert_close(a: f64, b: f64, what: &str) {
     assert!((a - b).abs() <= 1e-9 * b.abs(), "{what}: {a} {b}");
 }
 
 /// The volume integrated over the faces by the test bodies' own measure.
-fn assert_volume(built: &LayeredBody, expected: f64, what: &str) {
+pub fn assert_volume(built: &LayeredBody, expected: f64, what: &str) {
     assert_close(measure::volume(built.body()).unwrap(), expected, what);
 }
 
-fn assert_at(a: Point3, b: Point3, what: &str) {
+pub fn assert_at(a: Point3, b: Point3, what: &str) {
     assert!((a - b).length() < 1e-8, "{what}: {a:?} {b:?}");
 }
 
@@ -222,16 +222,16 @@ fn middle(curve: &dyn Curve) -> f64 {
     (curve.domain().start() + curve.domain().end()) / 2.0
 }
 
-fn get<T>(entities: &Entities<T>, id: StableId) -> &T {
+pub fn get<T>(entities: &Entities<T>, id: StableId) -> &T {
     entities.get(entities.handle(id).unwrap()).unwrap()
 }
 
-fn face(built: &LayeredBody, role: LayeredRole, index: Option<usize>) -> Handle<Face> {
+pub fn face(built: &LayeredBody, role: LayeredRole, index: Option<usize>) -> Handle<Face> {
     let id = made(built, Kind::Face, role, index).id;
     built.body().faces().handle(id).unwrap()
 }
 
-fn edge_id(built: &LayeredBody, role: LayeredRole, i: usize) -> StableId {
+pub fn edge_id(built: &LayeredBody, role: LayeredRole, i: usize) -> StableId {
     made(built, Kind::Edge, role, Some(i)).id
 }
 
@@ -264,9 +264,17 @@ fn normal_at(body: &Body, face: Handle<Face>, edge: StableId) -> Vector3 {
     }
 }
 
+/// How a profile gets from the start of a body to its end.
+pub struct Move<'a> {
+    pub point: &'a dyn Fn(Point3) -> Point3,
+    pub vector: &'a dyn Fn(Vector3) -> Vector3,
+    /// The way it sets off.
+    pub forward: Vector3,
+}
+
 /// Everything that a solid and a sheet share: what each entity was made from,
 /// where it is, which way each side faces, and the checks of `topology`.
-fn check_sides(profile: &Profile, vector: Vector3, built: &LayeredBody, what: &str) {
+fn check_sides(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
     let body = built.body();
     let edges = profile.outer().edges();
     let n = edges.len();
@@ -279,7 +287,7 @@ fn check_sides(profile: &Profile, vector: Vector3, built: &LayeredBody, what: &s
     let upright = |i| edge_id(built, LayeredRole::Upright { layer: 0 }, i % n);
     for (i, edge) in edges.iter().enumerate() {
         let start = ends(edge.curve())[0];
-        for (k, position) in [start, start + vector].into_iter().enumerate() {
+        for (k, position) in [start, (to.point)(start)].into_iter().enumerate() {
             let id = made(
                 built,
                 Kind::Vertex,
@@ -291,14 +299,14 @@ fn check_sides(profile: &Profile, vector: Vector3, built: &LayeredBody, what: &s
         }
         let rise = ends(get(body.edges(), upright(i)).curve());
         assert_at(rise[0], start, what);
-        assert_at(rise[1], start + vector, what);
+        assert_at(rise[1], (to.point)(start), what);
 
         let [near, far] = [0, 1].map(|k| get(body.edges(), ring(k, i)).curve());
         assert_eq!(near.domain(), far.domain());
         assert_eq!(near.domain(), edge.curve().domain());
         for t in [near.domain().start(), middle(near), near.domain().end()] {
             let p = near.evaluate(t).unwrap();
-            assert_at(far.evaluate(t).unwrap(), p + vector, what);
+            assert_at(far.evaluate(t).unwrap(), (to.point)(p), what);
         }
         for (a, b) in ends(near).into_iter().zip(ends(edge.curve())) {
             assert_at(a, b, what);
@@ -311,7 +319,7 @@ fn check_sides(profile: &Profile, vector: Vector3, built: &LayeredBody, what: &s
         // is on its right.
         let along = near.derivatives(middle(near), 1).unwrap().get(1).unwrap();
         let out = along.cross(profile.frame().z_axis());
-        for k in [0, 1] {
+        for (k, out) in [out, (to.vector)(out)].into_iter().enumerate() {
             assert!(
                 normal_at(body, side, ring(k, i)).dot(out) > 0.0,
                 "{what} {i}"
@@ -322,24 +330,47 @@ fn check_sides(profile: &Profile, vector: Vector3, built: &LayeredBody, what: &s
 
 fn check_solid(profile: &Profile, vector: Vector3, what: &str) -> LayeredBody {
     let built = solid(profile, vector);
+    check_capped(
+        profile,
+        &straight_along(vector, &|p| p + vector),
+        &built,
+        what,
+    );
+    built
+}
+
+fn straight_along<'a>(vector: Vector3, point: &'a dyn Fn(Point3) -> Point3) -> Move<'a> {
+    Move {
+        point,
+        vector: &|v| v,
+        forward: vector,
+    }
+}
+
+/// A solid with a cap at each end.
+pub fn check_capped(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
     let body = built.body();
     let n = profile.outer().edges().len();
     assert_eq!(body.kind(), BodyKind::Solid);
     assert_eq!(counts(body), [2 * n, 3 * n, n + 2, n + 2, 1], "{what}");
-    check_sides(profile, vector, &built, what);
+    check_sides(profile, to, built, what);
+    let normal = profile.frame().z_axis();
+    let ways = [
+        (to.forward * -1.0, normal),
+        ((to.vector)(to.forward), (to.vector)(normal)),
+    ];
     for (k, role) in [LayeredRole::StartCap, LayeredRole::EndCap]
         .into_iter()
         .enumerate()
     {
-        let cap = face(&built, role, None);
-        let ring = |i| edge_id(&built, LayeredRole::RingEdge { ring: k }, i);
+        let cap = face(built, role, None);
+        let ring = |i| edge_id(built, LayeredRole::RingEdge { ring: k }, i);
         assert_eq!(edges_round(body, cap), (0..n).map(ring).collect());
         let normal = normal_at(body, cap, ring(0));
-        let out = if k == 0 { vector * -1.0 } else { vector };
+        let (out, square) = ways[k];
         assert!(normal.dot(out) > 0.0, "{what} {role:?}");
-        assert!(normal.cross(profile.frame().z_axis()).length() < 1e-12);
+        assert!(normal.cross(square).length() < 1e-12);
     }
-    built
 }
 
 /// Two openings of `n` free halfedges each, and no caps.
@@ -349,7 +380,12 @@ fn check_sheet(profile: &Profile, vector: Vector3, what: &str) {
     let n = profile.outer().edges().len();
     assert_eq!(body.kind(), BodyKind::Sheet);
     assert_eq!(counts(body), [2 * n, 3 * n, n, n, 1], "{what}");
-    check_sides(profile, vector, &built, what);
+    check_sides(
+        profile,
+        &straight_along(vector, &|p| p + vector),
+        &built,
+        what,
+    );
     let free = body.halfedges().iter();
     let free = free.filter(|(_, h)| h.parent_loop().is_none());
     let mut free: Vec<_> = free
@@ -521,7 +557,7 @@ fn a_clockwise_outline_makes_the_same_solid() {
     }
 }
 
-fn placed(curve: &ProfileCurve, to: &RigidTransform) -> ProfileCurve {
+pub fn placed(curve: &ProfileCurve, to: &RigidTransform) -> ProfileCurve {
     let curve: &dyn Curve = match curve {
         ProfileCurve::Line(curve) => curve,
         ProfileCurve::Circle(curve) => curve,

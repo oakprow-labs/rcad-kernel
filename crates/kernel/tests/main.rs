@@ -20,5 +20,7 @@ mod operands;
 mod report_bodies;
 mod report_check;
 mod report_join;
+mod revolve;
+mod revolve_boundaries;
 mod round_trip;
 mod usage;

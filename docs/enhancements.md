@@ -838,6 +838,80 @@ it, is not reported: the surface is a single line there, and
 
 **Source.** PR #185, task P4-8 part 2.
 
+### Revolutions: a short line far from the origin is not along the axis
+
+**Limit.** `revolve_line` takes a line as along the axis, or square to it, if its
+angle is within the angular tolerance, `1e-11` rad by default. The corners of a
+line made with `Line::between` are rounded to about `1e-10` mm at 1 km from the
+origin, which alone turns a line of a few millimetres by more than that. Its side
+is then a spline and not a `Cylinder` or a `Plane`, and `revolve_solid` refuses
+it with `RevolveError::UnsupportedSide`.
+
+**When it matters.** For small features far from the origin about an axis that is
+not one of the model's. With the default tolerance and 200 random placements, a
+2 mm square ring section made from its corners was refused 173 times with
+coordinates up to 1 km, and never up to 100 m. At ten times the size it was never
+refused.
+
+**Options**
+
+1. **Build near the origin and move the body,** with `Body::transform`, or give
+   the line its exact direction with `Line::new`. Recommended: it needs nothing
+   new, and both keep the exact surface.
+2. **Judge by `deviation` alone,** well inside the linear tolerance, for a line
+   whose corners can be no better than their rounding. It changes the kind of
+   surface that P4-8 gives, so it needs a decision.
+
+**Cost.** Option 2 is a second condition in `revolve_line`
+(`crates/construct/src/revolve.rs`), with its boundary tests.
+
+**Source.** PR #385, task P4-24 part 1. The rule is P4-8's (PR #185).
+
+### Revolutions: a very short edge square to the axis is built
+
+**Limit.** `revolve_solid` refuses an edge along the axis that is shorter than the
+linear tolerance, because `Cylinder::new` does. One square to the axis is built,
+because `revolve_line` widens its `Plane` by the tolerance on each side, so
+`Plane::new` never sees how short it is. The body then has corners closer together
+than the tolerance, and `validate_geometry` accepts it: a step of 1e-8 mm was
+built at the default tolerance of 1e-5 mm.
+
+**When it matters.** Only for lines made with a finer tolerance than the
+revolution's, and then for later steps that take such corners for one point.
+
+**Options**
+
+1. **Refuse it as a wall is,** with `RevolveError::Side` and
+   `Geometry(ExtentBelowTolerance)`. Recommended, and before a release carries
+   `revolve_solid`: refusing more later breaks callers.
+2. **Leave it,** and make lines with the tolerance that they are used with.
+
+**Cost.** Option 1 is a check of each line's length in
+`crates/kernel/src/revolve.rs`, with its boundary tests.
+
+**Source.** PR #385, task P4-24 part 1.
+
+### No revolved sheet
+
+**Limit.** `revolve_solid` has no counterpart of `extrude_sheet`: the sides of a
+revolution without its caps, or a curve that is not closed turned into a sheet.
+No task in docs/plan.md asks for one.
+
+**When it matters.** When a caller wants an open surface of revolution as a body.
+
+**Options**
+
+1. **A `revolve_sheet` for a part turn,** the sides without the caps.
+   Recommended when a caller asks: `Motion::sheet` in
+   `crates/kernel/src/moved_profile.rs` already does it for extrusions, so it is
+   a few lines and its tests.
+2. **Leave it to the caller,** who can take the caps off with
+   `Body::remove_faces`, but then has to mend the report.
+
+**Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
+
+**Source.** PR #385, task P4-24 part 1.
+
 ### A closed path's frames do not close
 
 **Limit.** The rotation-minimising frames of a closed path come back to the start

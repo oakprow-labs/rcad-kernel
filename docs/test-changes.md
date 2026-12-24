@@ -897,3 +897,9 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
+
+## The extrusion tests' checks take any move of the profile (P4-24) — 2026-12-23
+
+In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrusion. It now takes a `Move`, which says where a point and a direction of the profile end up and which way it sets off, so that the tests of revolved solids can use the same checks. The part of `check_solid` that looks at the caps is now `check_capped`, for the same reason, and some helpers are `pub`. For an extrusion the move adds the vector to a point and leaves a direction alone, so every extrusion test asserts what it did before, with the same expected values and limits.
+
+In `crates/kernel/tests/usage.rs`, `the_guides_revolution_example_is_the_crates_doctest` is new and the others are unchanged.

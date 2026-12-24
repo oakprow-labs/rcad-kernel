@@ -2,8 +2,9 @@
 //!
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
 //! then booleans and the feature tree. So far [`extrude_solid`] and
-//! [`extrude_sheet`] push a profile without holes along a vector. Every
-//! operation returns its body with one shared kind of change report, a
+//! [`extrude_sheet`] push a profile without holes along a vector, and
+//! [`revolve_solid`] turns one that is clear of the axis by less than a full
+//! turn. Every operation returns its body with one shared kind of change report, a
 //! [`Report`]: what became of each entity of the operands, and where each
 //! entity of the result came from. [`Report::check`] proves one complete, and
 //! [`Report::join`] makes one report of two steps.
@@ -89,6 +90,36 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # Example: a revolved solid
+//!
+//! ```
+//! use construct::{Profile, ProfileCurve};
+//! use geometry::{Line, Point3, Vector3};
+//! use kernel::revolve_solid;
+//! use numeric::Tolerance;
+//! use std::f64::consts::{FRAC_PI_2, PI};
+//! use topology::{IdSource, MeasureOptions};
+//!
+//! let tolerance = Tolerance::default();
+//! // From 1 mm to 3 mm away from the y axis, and 2 mm high.
+//! let corners = [(1.0, 0.0), (3.0, 0.0), (3.0, 2.0), (1.0, 2.0)];
+//! let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+//! let mut outline = Vec::new();
+//! for i in 0..4 {
+//!     let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
+//!     outline.push(ProfileCurve::Line(edge));
+//! }
+//! let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+//!
+//! // A quarter turn about the y axis. By Pappus's theorem the volume is the area,
+//! // 4 mm², times the way of its centre, which is 2 mm from the axis.
+//! let (origin, up) = (Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
+//! let made = revolve_solid(&profile, origin, up, FRAC_PI_2, tolerance, IdSource::new())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The crate is above [`topology`], which stores and checks a body and has the
 //! Euler operators that these operations are made of. Mathematics on bare
 //! curves and surfaces belongs in the crates below, so that it can be tested
@@ -104,8 +135,10 @@ mod join;
 mod layered;
 mod locate;
 mod locate_spline;
+mod moved_profile;
 mod operands;
 mod report;
+mod revolve;
 
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
@@ -121,3 +154,4 @@ pub use layered::{
 pub use locate::{LocateError, PointInFace, locate_in_face};
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};
+pub use revolve::{RevolveError, revolve_solid};

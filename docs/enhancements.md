@@ -3223,7 +3223,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested: without it all tests of `intersect` still pass.
 
-**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`; no test would show it.
+**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`. A test shows it if the whole bound is zero (`a_piece_flat_on_a_tilted_plane_to_rounding_is_one_crossing`), but none does if only the `degree * depth` term is missing, or only the rest.
 
 **Options**
 1. **Search for a curve that needs the term**, of high degree and flat to rounding far from the plane's origin, and add it as a test. Recommended.
@@ -3235,7 +3235,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A steep spline at large knots gives `BudgetExceeded` with legal input
 
-**What.** `intersect_curve_surface` needs an `f64` parameter at which the spline is less than the tolerance from the plane. Where the spline's height changes by more than twice the tolerance between two neighbouring parameters, there may be none, and the answer is `BudgetExceeded`. Parameters just under 2^20, the largest knot, are 2^-33 apart. A 1 m line straight through the plane over a domain 2^-10 long moves 1.2e-4 mm in one such step, and 831 of 999 positions of the plane gave the error at the default tolerance of 1e-5 mm. Over a domain 1/32 long there, or over [0, 2^-10], none did.
+**What.** `intersect_curve_surface` needs an `f64` parameter at which the spline is less than the tolerance from the plane. Where the spline's height changes by more than twice the tolerance between two neighbouring parameters, there may be none, and the answer is `BudgetExceeded`. Parameters just under 2^20, the largest knot, are 2^-33 apart. A 1 m line straight through the plane over a domain 2^-10 long moves 1.2e-4 mm in one such step, and about 830 of 999 positions of the plane gave the error at the default tolerance of 1e-5 mm. Over a domain 1/32 long there, or over [0, 2^-10], none did.
 
 **When it matters.** For an imported spline whose domain is short and far from 0.
 

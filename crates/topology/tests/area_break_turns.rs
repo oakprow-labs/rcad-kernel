@@ -1,6 +1,7 @@
 //! The area and the volume contribution of a face with a side that turns back
 //! at a break of its surface, and so can cross it twice inside one of the 16
-//! equal steps that breaks are looked for in. Written before the code.
+//! equal steps that breaks are looked for in. Written before the code, except
+//! `a_side_that_turns_back_is_cut_only_where_it_crosses`, which came after it.
 //!
 //! Each case is measured with the break in `u`, and a quarter turn round with
 //! the same break in `v`. The areas are in closed form.

@@ -47,7 +47,8 @@
 //!
 //! `derivative_bounds`, on either curve type, gives numbers at least as large
 //! as the length of every derivative up to order 4, over the whole domain and on
-//! both sides of every break, from the control points alone.
+//! both sides of every break, from the control points alone. On a surface it does
+//! the same for every partial derivative, up to order 4 in each parameter.
 //!
 //! Through the traits, every distinct interior knot is a break, with
 //! one-sided derivatives on either side of it, and derivatives are given to

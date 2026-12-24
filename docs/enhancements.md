@@ -1558,23 +1558,53 @@ than the rest, so the arithmetic mean is much larger: 119 instead of 18 at order
 A curve with one tight turn has the same trouble with equal weights: every span
 pays for the tightest.
 
+On a surface, `derivative_bounds` does the same for the whole of it, and two
+parameters make it looser. The table gives the bound divided by the largest
+sampled partial, as a geometric mean over the partials of total order 1, 2, 3
+and 4 that are not 0:
+
+| Surface | Whole surface |
+| --- | --- |
+| an octant of a sphere, one patch | 2.7, 6.2, 16, 44 |
+| random bicubics in a cube, equal weights | 1.15, 1.10, 1.07, 1.00 |
+| the same, weights 0.5 to 2 | 3.3, 7.2, 17, 40 |
+| random bicubics near a grid, equal weights | 1.10, 1.09, 1.07, 1.00 |
+| the same, weights 0.5 to 2 | 6.3, 16, 38, 89 |
+
+Each random row is 4,000 bicubics of 3 by 3 equal spans, with weights uniform
+between the two limits. In a cube, the control points are uniform in it. Near a
+grid, each coordinate of point `(i, j)` is uniform within 0.5 of `(i, j, 0)`. The
+arithmetic means are larger: 129 instead of 40 and 287 instead of 89 at order 4.
+
+A mixed partial that is 0 can have a bound that is not: `S_uv` of a cylinder is
+0, and on a quarter of one of radius 1 and height 2 its bound is 4.
+
+Weights far apart give `NurbsError::Overflow`, on a surface sooner than on a
+curve: entry `[4][4]` grows as the eighth power of their ratio, and if it does
+not fit in an `f64` the whole table is refused, also where the entries of total
+order 4 or less would fit.
+
 **When it matters.** When a caller chooses a step from a bound, as the p-curve
 fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
-fits have equal weights.
+fits have equal weights. The surfaces it fits them on may not, such as a revolved
+spline.
 
 **Options**
 
 1. **Bounds over a range**, from the control points that act on it. Recommended:
    the caller asks for the interval it is working on. Until then a caller can
    `restrict` the curve to the range and bound that, which is how the last two
-   columns were measured.
+   columns of the curve table were measured.
 2. **Split inside a span** as well, until halving a piece no longer improves the
    bound. Tighter, and slower.
+3. **A method on a surface that takes a total order** and works out no entry
+   above it. For the overflow only.
 
-**Cost.** Option 1 is a range of control points in `crates/nurbs/src/bounds.rs`
-and a second method.
+**Cost.** Option 1 is a range of control points, or a part of the net, in
+`crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
+more method on `NurbsSurface`.
 
-**Source.** PR #380 (task S7, slice 1).
+**Source.** PR #380 (task S7, slice 1), and PR #381 (task S7, slice 2).
 
 ### Breaks at removable knots
 

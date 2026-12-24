@@ -1603,7 +1603,7 @@ first. It stays banded.
 
 ### A fitted surface has free boundaries
 
-**Limit.** `least_squares_surface` fixes no corner, edge or tangent. The surface is near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
+**Limit.** `least_squares_surface` fixes no corner, edge or tangent, except a side of the grid that is one point, which it keeps. The surface is otherwise near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
 
 **When it matters.** When a fitted surface has to meet another face, or pass through its corners.
 
@@ -1652,18 +1652,31 @@ first. It stays banded.
 
 **Source.** PR #140, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
-### A fitted surface does not keep a pole
+### A fitted surface is not smooth at its pole
 
-**Limit.** Where one side of a grid is one point, the fit leaves the control points of that side a little apart. On three quarters of a cap they differ by 1.8e-3, the surface misses the data by 0.036, and it runs just past the pole, so the normal there is defined and points into the sphere.
+**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.4 degrees with no knot in latitude, 0.4 with one and 0.03 with three. Knots in longitude do not change it.
 
-**When it matters.** For any grid with a pole or a tip, once a face is built on the surface.
+**When it matters.** Where the normal beside a pole is used as it is: shading, an offset, or a fillet that runs over the pole.
 
 **Options**
 
-1. **Leave it** until phase 4 decides how a collapsed side is represented. Recommended.
-2. **Hold the side at the point** when all its points are equal, which is a fixed boundary.
+1. **Leave it.** A tighter tolerance makes the tilt smaller. Recommended.
+2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
 
-**Source.** PR #140, case S2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #PRNUM.
+
+### A pole spread by more than rounding is not held
+
+**Limit.** A side of a grid is held as one point only if its points differ from the first by at most 16 EPSILON times the largest coordinate of the grid. A pole that was measured, read from a file with few digits, or worked out from numbers much larger than the grid's own coordinates can be spread by more. The fit is then free there, as it is at any side, and the normal at the pole can point inwards.
+
+**When it matters.** For grids that do not come straight from a formula.
+
+**Options**
+
+1. **The caller sets the points of the side to one point** before the fit. It knows the side is a pole and how good its data is. Recommended.
+2. **A helper that does so for every side within the model's linear tolerance,** which would have to live in a crate that knows that tolerance.
+
+**Source.** PR #PRNUM.
 
 ### The bound on a p-curve's error knows planes, cylinders and splines only
 

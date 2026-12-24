@@ -1586,8 +1586,9 @@ assert_eq!(t.v, [0.0, 0.25, 0.5, 1.0]);
 ```
 
 `least_squares_surface` gives the surface on given knots that is nearest to the
-points. No boundary is fixed, so its corners are near the grid's, not on them.
-An error about the parameters of one direction names it.
+points. No boundary is fixed, so its corners are near the grid's, not on them,
+unless a side of the grid is one point. An error about the parameters of one
+direction names it.
 
 ```rust
 use fit::least_squares_surface;
@@ -1609,6 +1610,41 @@ let surface = least_squares_surface(u_knots, v_knots, &t, &t, &points)?;
 assert_eq!(surface.control_points().len(), 6);
 let p = surface.point_at(0.3, 0.8)?;
 assert!((p - Point3::new(0.3, 0.8, 0.24)).length() < 1e-14);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A side of the grid that is one point, such as the pole of a sphere, stays one
+point: every control point of that side is the first of its points. Its points
+may differ by rounding, up to `16 * f64::EPSILON` times the largest coordinate of
+the grid. There is no normal on such a side. Beside it the normal is near that of
+the shape, but not exactly, since the fit doesn't make the surface smooth there.
+`approximate_surface`, below, does the same, and can need a few more knots for
+it. The functions for rows of numbers, such as
+`least_squares_surface_control_points`, don't keep a side.
+
+```rust
+use fit::least_squares_surface;
+use geometry::{Point3, Surface};
+use nurbs::KnotVector;
+use std::f64::consts::FRAC_PI_2;
+
+// A quarter turn of a unit hemisphere, seven by seven points. The last line
+// along v is the pole, where cos(pi / 2) leaves x and y at about 6e-17.
+let t: Vec<f64> = (0..7).map(|i| f64::from(i) / 6.0).collect();
+let mut points = Vec::new();
+for u in &t {
+    for v in &t {
+        let (longitude, latitude) = (FRAC_PI_2 * u, FRAC_PI_2 * v);
+        let r = latitude.cos();
+        points.push(Point3::new(r * longitude.cos(), r * longitude.sin(), latitude.sin()));
+    }
+}
+let knots = KnotVector::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])?;
+let surface = least_squares_surface(knots.clone(), knots, &t, &t, &points)?;
+let pole = points[6];
+assert!(surface.control_points().iter().skip(3).step_by(4).all(|&c| c == pole));
+assert!(surface.normal(0.5, 1.0).is_err());
+assert!(surface.normal(0.5, 0.999)?.z > 0.999);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

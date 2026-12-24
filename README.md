@@ -68,8 +68,8 @@ orientation and coincidence, analytic and NURBS geometry, fitting splines to
 points, surfaces from curves, and extruded bodies from a profile without
 holes. Coded but checked only against rcad itself: saving and loading. STEP
 support has been removed and is not on the current roadmap. Not yet: booleans,
-profiles with holes, revolved, lofted and swept bodies, a feature tree and
-tessellation.
+bodies from profiles with holes, revolved, lofted and swept bodies, a feature
+tree and tessellation.
 
 Current focus: phase 5, booleans, starting with the `intersect` crate and the
 groundwork it needs, alongside the shared tracks that feed phases 4 and 5.

@@ -231,6 +231,17 @@ fn sampled_point(curve: &NurbsCurve, span: usize, t: f64) -> [f64; 3] {
     [x / weight, y / weight, z / weight]
 }
 
+/// The height that `height_of` gives the point of `curve` at `t`, on the span
+/// that starts at `knots[span]`.
+fn sampled_height(
+    curve: &NurbsCurve,
+    span: usize,
+    t: f64,
+    height_of: impl Fn([f64; 3]) -> f64,
+) -> f64 {
+    height_of(sampled_point(curve, span, t))
+}
+
 /// The heights of points along `curve`, in order, with every knot and every
 /// extreme that 300 steps on each span find.
 pub fn samples(curve: &NurbsCurve, height_of: impl Fn([f64; 3]) -> f64) -> Vec<f64> {
@@ -239,7 +250,7 @@ pub fn samples(curve: &NurbsCurve, height_of: impl Fn([f64; 3]) -> f64) -> Vec<f
     let mut all = Vec::new();
     for span in (0..knots.len() - 1).filter(|&i| knots[i] < knots[i + 1]) {
         let step = (knots[span + 1] - knots[span]) / STEPS as f64;
-        let height = |t: f64| height_of(sampled_point(curve, span, t));
+        let height = |t: f64| sampled_height(curve, span, t, &height_of);
         let at = |i: usize| knots[span] + step * i as f64;
         let row: Vec<f64> = (0..=STEPS).map(|i| height(at(i))).collect();
         let mut found: Vec<[f64; 2]> = (0..=STEPS).map(|i| [at(i), row[i]]).collect();

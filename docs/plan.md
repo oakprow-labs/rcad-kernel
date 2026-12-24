@@ -1791,7 +1791,7 @@ holds.
   tolerance.
   _Depends on: P5-4, P5-11._
 
-- [ ] **P5-17. Fitted edge curve with a plane or cylinder.** A result of one
+- [x] **P5-17. Fitted edge curve with a plane or cylinder.** A result of one
   boolean has spline edges, so a second one needs this. Isolate roots with the
   convex hull of each Bézier piece, then refine. A step budget gives
   `BudgetExceeded`.

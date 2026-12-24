@@ -13,6 +13,7 @@ mod grid_parameters;
 mod grid_surface;
 mod interpolation;
 mod least_squares;
+mod local_interpolation;
 mod parameters;
 mod parameters_from_distances;
 mod parameters_from_distances_boundaries;

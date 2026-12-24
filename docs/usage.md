@@ -1315,6 +1315,50 @@ data in it. If the parameters are too uneven for that, it is
 `interpolate_control_points` are the two steps on their own, for rows of any
 number of coordinates, such as weighted points.
 
+With degree 3 that curve is smooth, but between points that are very unevenly spaced
+it can bulge or turn back. `interpolate_curve_local` also passes through every
+point, and between two neighbours it only moves forward, within a quarter of their
+distance from the line between them. The price is that its curvature jumps at each
+point, and that on smooth, evenly spaced points it is less accurate: with 128 steps
+along a sine it is off by up to 5.3e-6, and the smooth curve by 4.6e-8. So use
+`interpolate_curve` for points taken evenly from a smooth shape, and the local curve
+for uneven ones. `interpolate_curve_local_2d` does the same in a surface's `(u, v)`.
+
+```rust
+use fit::{Parameterization, interpolate_curve, interpolate_curve_local};
+use geometry::Point3;
+
+// Four points close together on a level line, then two far away, rising to y = 1.
+let points = [
+    Point3::new(0.0, 0.0, 0.0),
+    Point3::new(0.001, 0.0, 0.0),
+    Point3::new(0.002, 0.0, 0.0),
+    Point3::new(0.003, 0.0, 0.0),
+    Point3::new(0.5, 0.5, 0.0),
+    Point3::new(1.0, 1.0, 0.0),
+];
+let params = Parameterization::default().parameters(&points)?;
+let smooth = interpolate_curve(3, &params, &points, &[], &[])?;
+let local = interpolate_curve_local(&points)?;
+
+let (mut smooth_top, mut local_top) = (0.0f64, 0.0f64);
+for i in 0..=1000 {
+    let t = f64::from(i) / 1000.0;
+    smooth_top = smooth_top.max(smooth.point_at(t)?.y);
+    local_top = local_top.max(local.point_at(t)?.y);
+}
+assert!(smooth_top > 1.018);
+assert!(local_top <= 1.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The local curve takes no parameters: point `i` is at the `i`-th of
+`Parameterization::CHORD_LENGTH.parameters(&points)`, which keeps it accurate on
+uneven points of a smooth shape. It can leave the range of the points by up to a
+quarter of a gap, at a sharp corner. Merge points that are closer together than the
+model's tolerance first, since the direction from one to the other is noise and the
+curve follows it.
+
 `least_squares_curve` gives the curve on your knots that is nearest to your
 points, and `least_squares_curve_2d` does the same in a surface's `(u, v)`. Each
 end is free, or fixed to a position and any number of derivatives up to the

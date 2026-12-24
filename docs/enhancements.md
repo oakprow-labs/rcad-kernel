@@ -1553,14 +1553,21 @@ A curve with one tight turn has the same trouble with equal weights: every span
 pays for the tightest.
 
 `partial_bounds` does the same for a whole surface, and two parameters make it
-looser. The mean ratio over the partials of total order 1, 2, 3 and 4 that are
-not 0:
+looser. The table gives the bound divided by the largest sampled partial, as a
+geometric mean over the partials of total order 1, 2, 3 and 4 that are not 0:
 
 | Surface | Whole surface |
 | --- | --- |
-| an octant of a sphere, one patch | 2.7, 6.2, 16, 47 |
-| 100 random bicubics of 3 by 3 spans, equal weights | 1.1, 1.1, 1.1, 1.0 |
-| the same, weights 0.5 to 2 | 5.9, 17, 57, 206 |
+| an octant of a sphere, one patch | 2.7, 6.2, 16, 44 |
+| random bicubics in a cube, equal weights | 1.15, 1.10, 1.07, 1.00 |
+| the same, weights 0.5 to 2 | 3.3, 7.2, 17, 40 |
+| random bicubics near a grid, equal weights | 1.10, 1.09, 1.07, 1.00 |
+| the same, weights 0.5 to 2 | 6.3, 16, 38, 89 |
+
+Each random row is 4,000 bicubics of 3 by 3 equal spans, with weights uniform
+between the two limits. In a cube, the control points are uniform in it. Near a
+grid, each coordinate of point `(i, j)` is uniform within 0.5 of `(i, j, 0)`. The
+arithmetic means are larger: 129 instead of 40 and 287 instead of 89 at order 4.
 
 A mixed partial that is 0 can have a bound that is not: `S_uv` of a cylinder is
 0, and on a quarter of one of radius 1 and height 2 its bound is 4.
@@ -1582,7 +1589,7 @@ spline.
 **Cost.** Option 1 is a range of control points, or a part of the net, in
 `crates/nurbs/src/bounds.rs`, and a second method on each type.
 
-**Source.** Task S7, slices 1 and 2.
+**Source.** Task S7, slice 1, and PR #PRNUM (slice 2).
 
 ### Breaks at removable knots
 

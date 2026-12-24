@@ -12,7 +12,7 @@ use crate::revolve::{Axis, Section, sections, upright, washer};
 use crate::revolve_on_axis::{check_full, check_valid, each_placed};
 use crate::round_trip::{round_trip, round_trip_unmeasured};
 use construct::{Profile, ProfileCurve};
-use geometry::{Plane, Point3, RigidTransform};
+use geometry::{Plane, Point3, RigidTransform, Vector3};
 use kernel::{Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
@@ -186,6 +186,30 @@ fn closed_splines() -> Vec<Closed> {
     ]
 }
 
+/// The integral over the parameter of the profile's one edge of `f`, of the point and
+/// the derivative there. By three Gauss points on each of `pieces` equal parts, which
+/// is exact for a polynomial of degree 5.
+pub fn integral_along(profile: &Profile, pieces: u32, f: impl Fn(Point3, Vector3) -> f64) -> f64 {
+    let edge = profile.outer().edges()[0].curve();
+    let (start, length) = (edge.domain().start(), edge.domain().length());
+    let piece = length / f64::from(pieces);
+    let far = 0.6_f64.sqrt() / 2.0;
+    let points = [(-far, 5.0 / 18.0), (0.0, 8.0 / 18.0), (far, 5.0 / 18.0)];
+    let points = (0..pieces).flat_map(|k| points.map(|(x, w)| (f64::from(k) + 0.5 + x, w)));
+    let parts = points.map(|(at, weight)| {
+        let t = start + piece * at;
+        let along = edge.derivatives(t, 1).unwrap().get(1).unwrap();
+        weight * piece * f(edge.evaluate(t).unwrap(), along)
+    });
+    parts.sum()
+}
+
+/// What `profile` sweeps about the y axis: `TAU` times the integral of the distance
+/// from it over the length. With 1000 parts only rounding is left of the error.
+fn swept_area(profile: &Profile) -> f64 {
+    TAU * integral_along(profile, 1000, |point, along| point.x * along.length())
+}
+
 /// A ring with one face, that has the profile for its seam, and the circle of the
 /// one corner.
 fn check_spline_ring(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
@@ -299,6 +323,7 @@ fn every_closed_spline_all_the_way() {
             let volume = TAU * section.moment;
             assert_volume(&built, volume, &what);
             assert_volume_and_error(built.body(), volume, &what);
+            assert_area(built.body(), swept_area(&profile), &what);
         }
     }
     assert!(reversed[0] > 0 && reversed[1] > 0, "{reversed:?}");

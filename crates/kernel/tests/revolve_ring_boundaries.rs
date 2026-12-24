@@ -9,7 +9,7 @@ use crate::revolve::{Axis, upright, washer};
 use crate::revolve_boundaries::{
     assert_short, assert_touches, assert_unsupported, construct_error, refused, revolve,
 };
-use crate::revolve_ring::{assert_volume_and_error, teardrop};
+use crate::revolve_ring::{assert_volume_and_error, integral_along, teardrop};
 use construct::{ConstructError, Profile, ProfileCurve};
 use geometry::{Point3, RigidTransform};
 use kernel::{LayeredBody, LayeredError, RevolveError, revolve_solid};
@@ -132,19 +132,10 @@ fn flat_sided_off(near: f64, off: f64) -> Profile {
 }
 
 /// The area of [`flat_sided`] times the distance of its centre from the axis: by
-/// Green's theorem the integral of `x^2 / 2` over `y`. Three Gauss points are exact
-/// for each of its quadratic pieces, which are one long.
+/// Green's theorem the integral of `x^2 / 2` over `y`. Its five pieces are quadratic,
+/// so this is exact.
 fn flat_sided_moment(profile: &Profile) -> f64 {
-    let edge = profile.outer().edges()[0].curve();
-    let far = 0.6_f64.sqrt() / 2.0;
-    let points = [(-far, 5.0 / 18.0), (0.0, 8.0 / 18.0), (far, 5.0 / 18.0)];
-    let points = (0..5).flat_map(|piece| points.map(|(x, w)| (f64::from(piece) + 0.5 + x, w)));
-    let parts = points.map(|(t, weight)| {
-        let x = edge.evaluate(t).unwrap().x;
-        let along = edge.derivatives(t, 1).unwrap().get(1).unwrap();
-        weight * x * x / 2.0 * along.y
-    });
-    parts.sum()
+    integral_along(profile, 5, |point, along| point.x * point.x / 2.0 * along.y)
 }
 
 /// No corner of this one is near the axis. The control points are what is measured,

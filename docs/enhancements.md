@@ -2798,7 +2798,7 @@ its own tests, about 100 lines.
 
 **Cost.** Option 1 is one line on each of the seven cache steps in `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK.
 
-**Source.** PR #PRNUM.
+**Source.** PR #388.
 
 ### The Scorecard action's container is pinned by tag, and its report leaves out some checks
 

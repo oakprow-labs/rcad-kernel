@@ -3,24 +3,26 @@
 //!
 //! The geometric check of a body evaluates the surface at an edge's p-curve, and a
 //! point one ulp outside the domain is a fault there. Rounding is enough to put one
-//! there where the edge runs along the domain's own. `checked_at` gives the
-//! parameters that the check samples. A body that is checked with such an edge is in
-//! `topology`, in `crates/topology/tests/fitted_pcurve_on_the_edge.rs`.
+//! there where the edge runs along the domain's own, and the error of the fit is where
+//! the edge only touches it. `checked_at` gives the parameters that the check samples.
+//! A body that is checked with such an edge is in `topology`, in
+//! `crates/topology/tests/fitted_pcurve_on_the_edge.rs`.
 //!
 //! What counts as past the edge by rounding only is `64 eps` for each unit of the
 //! domain's end that is farther from 0. The case at that, one ulp under and one ulp
 //! over are all here. The comparison is `<=`.
 
-use crate::pcurve_boundaries::{plane, range};
+use crate::pcurve_boundaries::{plane, range, xy_frame};
 use crate::pcurve_fit::{Oblique, Revolved, assert_promise, limits, true_error, upright};
 use crate::support::Random;
 use fit::{FitError, PcurveFit, fit_pcurve};
 use geometry::{
-    Curve, Curve2, Cylinder, GeometryError, ParameterRange, Plane, Point2, Point3, Surface,
+    Curve, Curve2, Cylinder, Ellipse, GeometryError, Line, ParameterRange, Plane, Point2, Point3,
+    Surface,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsSurface};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 // ---- helpers ----
 
@@ -193,8 +195,8 @@ fn assert_stays_inside_at_random_edges(
 }
 
 /// A high degree takes more steps to evaluate, and each of them rounds. The map is
-/// the curve's own points, which round too, and a fit of a high degree would make that
-/// some thousand times larger.
+/// the curve's own points, which round too, and a fit of a high degree makes that some
+/// thousand times larger.
 #[test]
 fn every_degree_stays_inside_at_random_edges() {
     assert_stays_inside_at_random_edges(0x5eed, 1..=MAX_DEGREE, 24, 1);
@@ -202,8 +204,7 @@ fn every_degree_stays_inside_at_random_edges() {
 
 /// The check samples between the breaks of the curve too, so here the first sample is
 /// at 1/160 of the domain, where the p-curve is still close to its end on the edge.
-/// With `4 eps` for the room that is left at the edge, about one in 50 of these has a
-/// sample outside.
+/// With no room left at the edge, about one in 8 of these has a sample outside.
 #[test]
 fn a_curve_with_a_break_close_to_its_ends_stays_inside() {
     assert_stays_inside_at_random_edges(0xca5e, [3], 400, 10);
@@ -235,20 +236,237 @@ fn a_map_that_rounds_to_either_side_of_the_edge_is_held_inside() {
         (0.0, 5.0),
         (0.0, -5.0),
     ] {
-        let what = format!("v = {edge}, {width} on");
-        let curve = uneven_line(false, edge, (0.0, 1.0), [1.0, 0.5, 2.0, 1.0]);
-        let surface = plane_that_ends(false, edge, width);
-        let size = edge.abs().max((edge + width).abs());
-        let map = |t: f64| {
-            let off = match t {
-                0.0 | 1.0 => 0.0,
-                _ => 2.0 * f64::EPSILON * size * (1e4 * t).sin(),
+        for (degree, request) in [(1, 1e-2), (3, 1e-5), (9, 1e-5), (MAX_DEGREE, 1e-2)] {
+            let what = format!("v = {edge}, {width} on, degree {degree}");
+            let curve = uneven_line(false, edge, (0.0, 1.0), [1.0, 0.5, 2.0, 1.0]);
+            let surface = plane_that_ends(false, edge, width);
+            let size = edge.abs().max((edge + width).abs());
+            let map = |t: f64| {
+                let off = match t {
+                    0.0 | 1.0 => 0.0,
+                    _ => 2.0 * f64::EPSILON * size * (1e4 * t).sin(),
+                };
+                Point2::new(curve.evaluate(t).unwrap().x, edge + off)
             };
-            Point2::new(curve.evaluate(t).unwrap().x, edge + off)
-        };
-        let fit = fit_pcurve(&curve, &surface, Some(&map), limits(1e-5))
-            .unwrap_or_else(|error| panic!("{what}: {error}"));
-        assert_stays_on(&what, &curve, &surface, &map, &fit);
+            let limits = limits(request).with_degree(degree);
+            let fit = fit_pcurve(&curve, &surface, Some(&map), limits)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_stays_on(&what, &curve, &surface, &map, &fit);
+        }
+    }
+}
+
+/// Rounding at the far end of this domain is more than the way of the path from the edge
+/// at 0, but the map is inside, so it stands. The ends of the map are not on the edge.
+#[test]
+fn a_path_beside_an_edge_is_not_taken_on_it() {
+    let (beside, far) = (1e-5, 1e9);
+    assert!(beside < 64.0 * f64::EPSILON * far);
+    let curve = uneven_line(false, beside, (0.0, 1.0), [1.0, 0.5, 2.0, 1.0]);
+    let surface = plane((-1.0, 11.0), (0.0, far));
+    let map = |t: f64| Point2::new(curve.evaluate(t).unwrap().x, beside);
+    let fit = fit_pcurve(&curve, &surface, Some(&map), limits(1e-6)).unwrap();
+    for control in fit.curve.control_points() {
+        assert!((control.v - beside).abs() < 1e-18, "{}", control.v);
+    }
+}
+
+/// The straight edge of the plane `z = 0` from `a` to `b`, fitted at degree 1 with at
+/// most `knots` interior knots, and the knots it has.
+fn fit_straight(surface: &Plane, a: Point2, b: Point2, knots: usize) -> (Line, PcurveFit) {
+    let [from, to] = [a, b].map(|p| Point3::new(p.u, p.v, 0.0));
+    let line = Line::between(from, to, Tolerance::default()).unwrap();
+    let map = straight(a, b, line.domain().end());
+    let limits = limits(1e-6).with_degree(1).with_max_interior_knots(knots);
+    let fit = fit_pcurve(&line, surface, Some(&map), limits).unwrap();
+    (line, fit)
+}
+
+/// The straight path from `a` to `b` over `[0, end]`, exact at both.
+fn straight(a: Point2, b: Point2, end: f64) -> impl Fn(f64) -> Point2 {
+    move |t| {
+        let share = t / end;
+        let blend = |a: f64, b: f64| a * (1.0 - share) + b * share;
+        Point2::new(blend(a.u, b.u), blend(a.v, b.v))
+    }
+}
+
+/// A straight p-curve of degree 1 has no control point between its ends that could be
+/// moved inside, and blending two equal end values rounds. So it is given one, by a
+/// knot in the middle.
+#[test]
+fn a_straight_p_curve_along_the_edge_is_given_a_point_to_hold_inside() {
+    let mut random = Random::new(0x1e55);
+    let mut pair = || {
+        let start = random.between(-20.0, 20.0);
+        (start, start + random.between(0.5, 30.0))
+    };
+    for _ in 0..200 {
+        let (u, v) = (pair(), pair());
+        let surface = plane(u, v);
+        let corners = [(u.0, v.0), (u.1, v.0), (u.1, v.1), (u.0, v.1)];
+        let corners = corners.map(|(u, v)| Point2::new(u, v));
+        for i in 0..4 {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            let (line, fit) = fit_straight(&surface, a, b, 1);
+            let what = format!("side {i} of {u:?} by {v:?}");
+            let map = straight(a, b, line.domain().end());
+            assert_stays_on(&what, &line, &surface, &map, &fit);
+            assert_eq!(fit.curve.breaks(), [line.domain().end() / 2.0], "{what}");
+            assert!(fit.bound < 1e-11, "{what}: {}", fit.bound);
+        }
+    }
+}
+
+/// One that is away from the edge needs none, and neither does one at 0, which does
+/// not round. The limit on knots comes first: without one there is no point to move.
+#[test]
+fn a_straight_p_curve_has_no_knot_that_it_does_not_need_or_may_not_have() {
+    let surface = plane((0.0, 7.3), (-3.0, 25.4));
+    let at = Point2::new;
+    for (a, b, allowed) in [
+        (at(1.0, 0.1), at(7.0, 25.0), 1),
+        (at(7.3, 0.1), at(1.0, 25.4), 1),
+        (at(0.0, 0.1), at(0.0, 25.0), 1),
+        (at(7.3, 0.1), at(7.3, 25.0), 0),
+    ] {
+        let (_, fit) = fit_straight(&surface, a, b, allowed);
+        assert_eq!(fit.curve.control_points(), [a, b]);
+    }
+}
+
+/// The straight line up a cylinder where its angle ends, at a whole turn.
+#[test]
+fn the_line_of_a_cylinder_at_a_whole_turn_stays_inside_its_domain() {
+    let heights = range(0.0, 12.8);
+    let turn = ParameterRange::FULL_TURN;
+    let cylinder = Cylinder::new(upright(0.0), 10.0, turn, heights, Tolerance::default()).unwrap();
+    let ends = [0.0, 12.8].map(|v| cylinder.evaluate(TAU, v).unwrap());
+    let line = Line::between(ends[0], ends[1], Tolerance::default()).unwrap();
+    let map = |t: f64| Point2::new(TAU, t);
+    let limits = limits(1e-6).with_degree(1);
+    let fit = fit_pcurve(&line, &cylinder, Some(&map), limits).unwrap();
+    assert_stays_on("u = 2 pi", &line, &cylinder, &map, &fit);
+}
+
+// ---- touching the edge of the domain ----
+
+/// The oblique ellipse on a cylinder that is just as high, or starts at the ellipse's
+/// lowest point. The fit is off there by its own error, to either side, and the check
+/// samples the p-curve there, since it is in the middle of the domain. The third is on
+/// a cylinder that ends in both.
+#[test]
+fn an_oblique_ellipse_that_touches_the_edge_of_the_domain_stays_inside() {
+    let r = 10.0;
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    for degrees in [20.0, 30.0, 45.0, 60.0] {
+        for (middle, half) in [(PI, PI), (TAU, PI), (PI, 1.3), (TAU, 2.0)] {
+            let domain = range(middle - half, middle + half);
+            let edge = Oblique::new(r, degrees, domain);
+            let map = |t: f64| edge.path(t);
+            let (low, high) = (map(PI).v, map(TAU).v);
+            for heights in [(low, high + 1.0), (low - 1.0, high), (low, high)] {
+                let heights = range(heights.0, heights.1);
+                let surface = Cylinder::new(upright(0.0), r, domain, heights, fine).unwrap();
+                for (degree, request) in [
+                    (2, 1e-3),
+                    (3, 1e-3),
+                    (3, 1e-6),
+                    (4, 1e-5),
+                    (5, 1e-3),
+                    (5, 1e-6),
+                    (7, 1e-6),
+                ] {
+                    let what = format!(
+                        "{degrees} degrees over {domain:?} in {heights:?}, \
+                         degree {degree}, {request:e}"
+                    );
+                    let limits = limits(request).with_degree(degree);
+                    let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits)
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    assert_stays_on(&what, &edge.ellipse, &surface, &map, &fit);
+                    assert_promise(&what, request, &fit, edge.true_error(&fit));
+                }
+            }
+        }
+    }
+}
+
+/// Here the path touches the edge anywhere in the domain, so mostly not at a sample of
+/// the fit. The check can still take a point close to that, where the p-curve is outside
+/// by a part of the fit's error: in about one of 15 of these if only the samples are held
+/// inside.
+#[test]
+fn a_path_that_touches_the_edge_between_samples_stays_inside() {
+    let (r, degrees) = (10.0, 45.0);
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let mut random = Random::new(0x70c4);
+    for case in 0..100 {
+        let touch = if case % 2 == 0 { PI } else { TAU };
+        let domain = range(
+            touch - random.between(0.1, 3.1),
+            touch + random.between(0.1, 3.1),
+        );
+        let edge = Oblique::new(r, degrees, domain);
+        let map = |t: f64| edge.path(t);
+        let heights = range(map(PI).v, map(TAU).v);
+        let surface = Cylinder::new(upright(0.0), r, domain, heights, fine).unwrap();
+        for (degree, request) in [(2, 1e-2), (3, 1e-2), (4, 1e-3), (5, 1e-3)] {
+            let what = format!("over {domain:?}, degree {degree}, {request:e}");
+            let limits = limits(request).with_degree(degree);
+            let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_stays_on(&what, &edge.ellipse, &surface, &map, &fit);
+            assert_promise(&what, request, &fit, edge.true_error(&fit));
+        }
+    }
+}
+
+/// An ellipse on the plane that is just its box touches all four edges, in `u` and in
+/// `v`. The first turn starts on one of them, and the second between two.
+#[test]
+fn an_ellipse_in_its_own_box_stays_inside() {
+    let (a, b) = (7.3, 3.1);
+    let surface = plane((-a, a), (-b, b));
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let map = |t: f64| Point2::new(a * t.cos(), b * t.sin());
+    for start in [0.0, PI / 4.0] {
+        let ellipse = Ellipse::new(xy_frame(), a, b, range(start, start + TAU), fine).unwrap();
+        for (degree, request) in [(3, 1e-3), (3, 1e-6), (5, 1e-6), (7, 1e-6)] {
+            let what = format!("from {start}, degree {degree}, {request:e}");
+            let limits = limits(request).with_degree(degree);
+            let fit = fit_pcurve(&ellipse, &surface, Some(&map), limits)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_stays_on(&what, &ellipse, &surface, &map, &fit);
+            let on_plane = |u: f64, v: f64| [u, v, 0.0];
+            let on_ellipse = |t: f64| [a * t.cos(), b * t.sin(), 0.0];
+            assert_promise(&what, request, &fit, true_error(&fit, on_ellipse, on_plane));
+        }
+    }
+}
+
+/// Only the error of the fit is mended, not that of the map. Here the map itself is
+/// a billionth past the edge at the lowest point, which is less than the tolerance.
+#[test]
+fn a_map_that_passes_the_edge_where_it_should_touch_it_is_still_an_error() {
+    let edge = Oblique::new(10.0, 45.0, ParameterRange::FULL_TURN);
+    let map = |t: f64| edge.path(t);
+    let heights = range(map(PI).v + 1e-9, 20.0);
+    let turn = ParameterRange::FULL_TURN;
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let surface = Cylinder::new(upright(0.0), 10.0, turn, heights, fine).unwrap();
+    for degree in [3, 5] {
+        let limits = limits(1e-3).with_degree(degree);
+        let fit = fit_pcurve(&edge.ellipse, &surface, Some(&map), limits);
+        assert!(
+            matches!(
+                fit,
+                Err(FitError::Geometry(
+                    GeometryError::ParameterOutOfDomain { .. }
+                ))
+            ),
+            "degree {degree}: {fit:?}"
+        );
     }
 }
 

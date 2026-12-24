@@ -3205,6 +3205,49 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface/plane.rs`, `cylinder.rs`).
 
+## A spline that dips to exactly the tolerance can be judged either way
+
+**What.** A height of exactly the tolerance is outside the band. `intersect_curve_surface` finds the lowest point of a spline over a plane by halving, so it can miss that a dip reaches exactly the tolerance: the lowest point is rounded, or is not a parameter at which the halving measures the height. With weights 1, 4, 1 and a lowest point one tolerance past the plane, the dip is taken to be inside the band at t = 0.25 and past it at t = 0.5. With equal weights and the lowest point at t = 0.3 it is taken to be inside, though `point_at` gives exactly the tolerance there.
+
+**When it matters.** Only where a dip and the tolerance agree to within rounding. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Leave it.** Recommended: moving the plane by one rounding error changes the true answer too.
+2. **Find each lowest point and compare its height with an allowance for rounding.** It makes the answer repeatable, but moves the strict comparison.
+
+**Cost.** Option 2 changes `scan` and `is_simple` in `crates/intersect/src/curve_surface/spline.rs`, and the tests at the tolerance.
+
+**Source.** PR #376 (P5-17, part 1).
+
+## No test needs the part of a spline's rounding bound that grows with the halvings
+
+**What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested: without it all tests of `intersect` still pass.
+
+**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`. A test shows it if the whole bound is zero (`a_piece_flat_on_a_tilted_plane_to_rounding_is_one_crossing`), but none does if only the `degree * depth` term is missing, or only the rest.
+
+**Options**
+1. **Search for a curve that needs the term**, of high degree and flat to rounding far from the plane's origin, and add it as a test. Recommended.
+2. **Leave it.** The bound only stops the halving and never moves the tolerance.
+
+**Cost.** Option 1 is a random search and one test, if such a curve exists.
+
+**Source.** PR #376 (P5-17, part 1).
+
+## A steep spline at large knots gives `BudgetExceeded` with legal input
+
+**What.** `intersect_curve_surface` needs an `f64` parameter at which the spline is less than the tolerance from the plane. Where the spline's height changes by more than twice the tolerance between two neighbouring parameters, there may be none, and the answer is `BudgetExceeded`. Parameters just under 2^20, the largest knot, are 2^-33 apart. A 1 m line straight through the plane over a domain 2^-10 long moves 1.2e-4 mm in one such step, and about 830 of 999 positions of the plane gave the error at the default tolerance of 1e-5 mm. Over a domain 1/32 long there, or over [0, 2^-10], none did.
+
+**When it matters.** For an imported spline whose domain is short and far from 0.
+
+**Options**
+1. **Leave it.** Recommended: no parameter names the point to within the tolerance, so an error is the honest answer. A caller can avoid it with knots that start at 0.
+2. **Return the nearest parameter with its distance from the plane**, and let the caller decide. It weakens the promise that every point is within the tolerance.
+3. **Move the knots of such curves to start at 0 on import.** The p-curves of the edge must move with them.
+
+**Cost.** Option 2 adds a field to a public type. Option 3 is work in the importer.
+
+**Source.** PR #376 (P5-17, part 1).
+
 ## A curve and surface point does not say which side the curve enters
 
 **What.** A `Transversal` point of `CurveSurfaceIntersection` says that the curve crosses the surface, not from which side to which. The side is the sign of the curve's tangent against the surface's normal at the point.

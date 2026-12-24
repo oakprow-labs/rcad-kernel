@@ -425,7 +425,7 @@ fn a_gap_in_the_profile() {
         let error = finer(gap * 0.999).unwrap_err();
         let off = matches!(
             error,
-            RevolveError::Invalid(GeometricError::Misfit(misfit))
+            RevolveError::Invalid { error: GeometricError::Misfit(misfit), .. }
                 if misfit.kind == MisfitKind::VertexOffCurve
         );
         assert!(off, "{error:?}");

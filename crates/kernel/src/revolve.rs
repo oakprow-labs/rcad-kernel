@@ -14,6 +14,10 @@ use std::sync::Arc;
 use topology::{GeometricError, IdSource};
 
 /// Why a profile was not revolved.
+///
+/// A variant that a later task lifts stays defined and is no longer returned.
+/// Matching on a variant with named fields needs `..`, so that fields can be
+/// added.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum RevolveError {
@@ -49,7 +53,8 @@ pub enum RevolveError {
     /// error names was in that body, which is gone.
     ///
     /// [`Body::validate_geometry`]: topology::Body::validate_geometry
-    Invalid(GeometricError),
+    #[non_exhaustive]
+    Invalid { error: GeometricError },
 }
 
 impl fmt::Display for RevolveError {
@@ -71,7 +76,7 @@ impl fmt::Display for RevolveError {
             ),
             Self::Side { segment, error } => write!(f, "side {segment}: {error}"),
             Self::Layered(error) => error.fmt(f),
-            Self::Invalid(error) => write!(f, "the revolved body is not valid: {error}"),
+            Self::Invalid { error } => write!(f, "the revolved body is not valid: {error}"),
         }
     }
 }
@@ -179,7 +184,7 @@ pub fn revolve_solid(
     let geometry = turn.motion.solid(profile, &segments, arc)?;
     let built = turn.motion.build(geometry, ids)?;
     let checked = built.body().validate_geometry(tolerance);
-    checked.map_err(RevolveError::Invalid)?;
+    checked.map_err(|error| RevolveError::Invalid { error })?;
     Ok(built)
 }
 

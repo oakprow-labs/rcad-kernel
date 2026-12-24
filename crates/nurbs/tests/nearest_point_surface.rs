@@ -894,6 +894,77 @@ fn a_foot_that_only_rounding_lets_through_must_be_nearer_by_more_than_the_tolera
     assert!(checked > 0);
 }
 
+/// How much higher the sheets of `creased_sheets` are at the crease than one
+/// away from it.
+const CREASE: f64 = 1.0 / (1_u64 << 36) as f64;
+
+/// Two sheets, `y = h` over `x` in `[-4, 1]` and `y = -h` over `[-1, 1]`, with
+/// `z` in `[0, 3]`, joined by a wall at `x = 1`. Each has a knot line at
+/// `x = 0`, `u = 1` and `u = 4`, creased away from the other by `CREASE`.
+fn creased_sheets(h: f64) -> NurbsSurface {
+    let mut points = Vec::new();
+    let low = h - CREASE;
+    let row = [
+        (-4.0, low),
+        (0.0, h),
+        (1.0, low),
+        (1.0, -low),
+        (0.0, -h),
+        (-1.0, -low),
+    ];
+    for (x, y) in row {
+        for z in [0.0, 3.0] {
+            points.push(p3(x, y, z));
+        }
+    }
+    NurbsSurface::new(
+        knots(1, &[0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0]),
+        knots(1, &[0.0, 0.0, 3.0, 3.0]),
+        points,
+        vec![1.0; 12],
+    )
+    .unwrap()
+}
+
+#[test]
+fn two_feet_that_only_rounding_lets_through_can_be_a_tie() {
+    // The point is between the creases, six tolerances apart. From either one
+    // the distance falls across the knot line, by a slope over the bound of a
+    // sure foot (1e-12) but less than rounding could leave. The only sure foot
+    // is on the wall, at a distance of 1.
+    let linear = 2.0_f64.powi(-17);
+    let h = 3.0 * linear;
+    let s = creased_sheets(h);
+    let midway = p3(0.0, 0.0, 1.5);
+    assert_eq!(
+        s.nearest_point(midway, tol(linear)).unwrap_err(),
+        GeometryError::AmbiguousNearest { point: midway }
+    );
+
+    // The wall wins once the creases are not nearer by more than the
+    // tolerance, which a sure foot there would not allow.
+    let wall = s.nearest_point(midway, tol(1.0)).unwrap();
+    assert_eq!((wall.u, wall.distance), (2.5, 1.0));
+
+    // The distances differ by twice the height: a tie at exactly the
+    // tolerance (`<=`), and none over it.
+    let at = |y: f64| s.nearest_point(p3(0.0, y, 1.5), tol(linear));
+    let half = linear / 2.0;
+    for side in [-1.0, 1.0] {
+        for tied in [half.next_down(), half] {
+            let found = at(side * tied);
+            assert!(
+                matches!(found, Err(GeometryError::AmbiguousNearest { .. })),
+                "{side} {tied} {found:?}"
+            );
+        }
+        let over = half * (1.0 + 2.0_f64.powi(-20));
+        let found = at(side * over).unwrap();
+        assert_eq!(found.u, if side > 0.0 { 1.0 } else { 4.0 });
+        assert_eq!(found.distance, h - over);
+    }
+}
+
 #[test]
 fn two_edges_exactly_the_tolerance_apart_are_closed() {
     // `plane` is 2 wide in `u`: closed at a tolerance of 2 (`<=`), where the

@@ -10,3 +10,8 @@ P5-16, part 2 of 2 for plane: a circle or an ellipse with a plane, stacked on pa
 - Dynamic range tests added (VERIFY): a circle of radius 2^20 mm with a dip merged into one touch and two roots at reach equal to the tolerance; a plane, a circle and a line offset by 1e6 mm with the boundaries repeated there; an ellipse with axes 1000 and 1.
 
 Sources (lines as of 6ae0767): docs/design.md:170 and :360-366; crates/geometry/src/nearest_point.rs:68 (`shift_into`) and :146 (`Circle::nearest_point`); docs/decisions/PR-258.md; crates/intersect/src/curve_surface.rs:158 (`Conic`), :232 (`shift_into`), :269 (closed ends); curve_surface/plane.rs:34 (`conic`). The rejected options not tied to a source are the author's own.
+
+Edit (2026-12-23): PR #375 changes three things here.
+- The one point of a closed curve is at the start's parameter, or at the end's if only the end is under the tolerance from the patch. That can come from rounding, or from an arc that is short of a turn by less than the tolerance, whose ends are up to that far apart. A curve is closed if its two ends are under the tolerance apart (`Conic::is_closed` in `crates/intersect/src/curve_surface.rs`), whether or not both are near the carrier, and the stretch at the seam is followed across it.
+- An arc that is not closed, with a touch in its domain, also keeps a crossing more than half a turn from the touch: that one is on another part of the stretch, beside the arc's other end. Before, the touch stood for both crossings.
+- The heights at the two stationary angles are `a + radius` and `a - radius`, worked out once, and the largest height over a stretch is found by `farthest` in `curve_surface.rs`, which the cylinder uses too.

@@ -6,7 +6,7 @@ covers it. An item becomes a task only when the owner adds it to
 [plan.md](plan.md), and one that changes the design needs a
 [design.md](design.md) change first.
 
-The [decisions log](decisions/) records why each choice was made, and its
+The [decisions log](adr/) records why each choice was made, and its
 `Revisit:` lines say what would change it. This file collects the
 improvements in one place, with the options weighed against each other.
 
@@ -1594,7 +1594,7 @@ it does not use the polar-form route.
    `insert.rs` moved into a shared helper, and its 31 tests were checked against
    exact fractions from two unrelated routes. It changes the route the plan
    names, so the plan's P4-4 entry needs the owner's edit. The rejection of
-   it for now is in docs/decisions/ under the P4-4 pull request.
+   it for now is in docs/adr/ under the P4-4 pull request.
 2. **Do nothing; the caller reads the bound.** Today's behaviour, and enough
    while no caller raises curves above about degree 8.
 
@@ -1943,7 +1943,7 @@ use to a loft.
 
 **Options**
 
-1. **Cap the degree P4-10 elevates to**, and record the cap in the PR's file in `docs/decisions/`.
+1. **Cap the degree P4-10 elevates to**, and record the cap in the PR's file in `docs/adr/`.
    Recommended while no task needs a higher degree.
 2. **Use a better-conditioned removal formulation**, for example one that
    solves for the removed control points from the nearer side of the knot, so
@@ -3221,11 +3221,11 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface.rs`).
 
-## A ray that starts within the tolerance of a face gets a `Tangent` point at its start
+## A ray that starts within the tolerance of a face gets a point at its start
 
-**What.** An end of a curve that is less than the tolerance from the surface is reported as a point at the end's own parameter, and replaces every root on the stretch of the curve from that end that stays within the tolerance. It is `Transversal` if it replaces one root, and `Tangent` if it replaces none or several. A ray cast from a point that is on a face, to within the tolerance, therefore gets a `Tangent` point at `t` = 0 for that face.
+**What.** An end of a curve that is less than the tolerance from the surface's patch is reported as a point at the end's own parameter. It replaces the point of the stretch of the curve from that end that stays within the tolerance of the carrier, and takes its contact; it is `Tangent` if there is none. A ray cast from a point that is on a face, to within the tolerance, therefore gets a point at `t` = 0 for that face: `Transversal` if it crosses the carrier on that stretch, even exactly at its start, and `Tangent` if not. A ray that grazes a cylinder also gets `Tangent` if it comes nearest to the axis on that stretch, even if it crosses the wall there or starts exactly on it.
 
-**When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop every ray and end in `BudgetExceeded`.
+**When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop the rays that get a `Tangent` at their start, and count a crossing there for the others, so the answer could depend on the ray.
 
 **Options**
 1. **P5-27 tests "on" a face with P5-18 before it casts a ray.** Recommended: "on" is an answer on its own, and rays are needed only for points that are on no face.
@@ -3483,19 +3483,38 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
 
-## A distance within rounding of the tolerance can be judged differently by two parts of the curve and surface solver
+## A touch that is off the patch is dropped with the crossings it stands for
 
-**What.** The solvers measure how far the curve is from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. An end of the curve whose distance is that close to the tolerance can count as an end, replace the root beside it, and then be dropped as off the patch, so that the root is lost. This was seen with an ellipse that hugs a tilted cylinder and starts where it is one tolerance away. By the same reasoning, though it was not seen, a flat peak at exactly the tolerance could give two touches about 1e-5 rad apart, one on each side of a point that rounding puts outside.
+**What.** A stretch of a curve that stays less than the tolerance from a plane or a cylinder gives one point, and the solvers choose it without looking at the patch. If that point is off the patch, `finish` drops it, and nothing is reported even if the curve crosses the patch elsewhere on the stretch. There are two ways to get there:
 
-**When it matters.** When a curve starts or peaks at the tolerance from a surface to about 1e-15 of its size. Input that is not built for it is not that close, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+- **The point is past the edge of the patch.** A line that dips 5e-7 mm into a cylinder of radius 1 mm, at a tolerance of 1e-6 mm, crosses the wall 1e-3 mm to either side of its nearest approach. If the patch ends between the approach and one of the crossings, the result is `Empty` though that crossing is on the patch. It is the same for the middle one of three crossings on a stretch, and for a curve that starts on the stretch, before the approach.
+- **The approach is within rounding of the tolerance.** The solvers measure the distance from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. A dip that deep can be merged into one touch, which is then found to be a tolerance away and dropped. Of dips within 1e-15 mm of a tolerance of 1e-6 mm, on shapes of radius 0.5 to 20 mm turned at random and placed up to 35 mm from the origin, about one in ten to one in six gave `Empty` though the curve crosses the surface twice (100,000 for each pair of shapes). An ellipse with a flat peak at that distance from a cylinder can also give a touch between the two crossings, three points in all: from none to about a third of 50,000, depending on how the peak splits in two.
+
+An end of a curve does neither: it replaces the point of its stretch only if it is on the patch itself, and each point where a circle or an ellipse turns back is measured once, for the solver and for the ends.
+
+**When it matters.** The first, when P5-22 cuts an edge that leaves a surface's domain while it grazes the surface: the two crossings of such a stretch are up to 0.09 mm apart for a radius of 100 mm at the default tolerance. The second, only when a curve peaks at the tolerance from a surface to about 1e-15 of its size, which input not built for it does not; design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 
 **Options**
-1. **Let an end replace roots only if its own point passes the patch test.** Recommended: it removes the lost root. It also changes which point is kept when the end is off the patch and the root is on it, so it needs its own tests for lines and planes.
+1. **Let a touch stand for its crossings only if it is on the patch, as an end does.** Recommended: it is the same rule, and covers both. The solvers give each stretch's crossings along with its point, and `finish` falls back on them. It has to be settled first what contact a crossing has when the one it was merged with is off the patch.
 2. **Leave it.**
 
-**Cost.** Option 1 moves the patch test of the ends to the top of `finish` in `crates/intersect/src/curve_surface.rs`, for every pair.
+**Cost.** Option 1 adds the crossings to `Root` in `crates/intersect/src/curve_surface.rs`, fills them in in `cylinder.rs` and `plane.rs`, and needs tests with the patch cut on each side of the approach for every pair.
 
-**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`; the rule for ends is from PR #322).
+**Source.** P5-16 (PR #322 for the rule for touches, PR #353 for the rounding; `crates/intersect/src/curve_surface.rs`).
+
+## A crossing in the gap of an arc just short of a turn makes the seam a touch
+
+**What.** An arc of a circle or an ellipse that falls short of a turn by less than the tolerance counts as closed, and its two ends are one point. If the curve would cross the plane or the cylinder in the missing piece, there is no root in the domain, so that point is `Tangent`, though the arc starts on one side and ends on the other. At a tolerance of 1e-6 mm, a circle of radius 1 mm that starts 3e-7 mm past a plane and ends 3e-7 mm before it gives one `Tangent` and, half a turn on, one `Transversal`. A whole turn from the same start gives two `Transversal` points.
+
+**When it matters.** When a caller counts the crossings of a closed edge to tell inside from outside, and the edge's curve is not quite a whole turn, as in a file written with fewer digits.
+
+**Options**
+1. **Move a root in the missing piece to the nearer end.** Recommended: the ends are one point already, so the root is less than the tolerance from it.
+2. **Leave it.** The contact follows the rule for ends, which says `Tangent` where there is no root in the domain.
+
+**Cost.** Option 1 is a change to `placed` in `crates/intersect/src/curve_surface/cylinder.rs` and to the angles in `plane.rs`, and a test for each.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
 
 ## The search for faces that can meet sweeps along x only
 
@@ -3525,3 +3544,16 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
 
 **Source.** PR #367.
+
+## Nothing checks the numbers and names in `docs/adr/`
+
+**Limit.** Two decision files can share a number, because their names can differ, and a name that does not fit the pattern is not noticed.
+
+**When it matters.** When two branches use the same number by mistake. A mention of `PR-<number>.md` then leads to two files.
+
+**Options**
+
+1. **A small test that reads the folder.** Recommended: it fails on a repeated number or a name that does not fit.
+2. **Leave it.** The number is the pull request's own, so a clash needs a typing error.
+
+**Source.** PR #372.

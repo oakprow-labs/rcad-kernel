@@ -1663,7 +1663,7 @@ first. It stays banded.
 1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it. Over 60,000 samples made in the same way, `approximate_surface` gives a median of 0.8 degrees at 5e-3 and 1.8 at 2e-3. At 2e-3 one sample in twenty is over 4.4 and about one in a thousand over 30, and in rare cases the normal beside the pole points into the sphere. Recommended.
 2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
 
-**Source.** PR #PRNUM.
+**Source.** PR #390.
 
 ### A pole spread by more than rounding is not held
 
@@ -1676,7 +1676,7 @@ first. It stays banded.
 1. **The caller sets the points of the side to one point** before the fit. It knows the side is a pole and how good its data is. Recommended.
 2. **A helper that does so for every side within the model's linear tolerance,** which would have to live in a crate that knows that tolerance.
 
-**Source.** PR #PRNUM.
+**Source.** PR #390.
 
 ### The bound on a p-curve's error knows planes, cylinders and splines only
 

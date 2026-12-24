@@ -1540,6 +1540,11 @@ meeting 1e-5 mm along a break takes about a million samples. The
 box is padded for how far the p-curve can stray, so an interval near a break can
 count as beside it.
 
+`fit_pcurve` adds at most 65,536 points to the samples of a fit. Along a join it
+runs out of them, and its bound is then not within twice the error, as it is
+elsewhere: for an exact p-curve along a profile about 5 mm long it is 1.4e-4 mm. To
+meet less than that it needs more samples than its default limit.
+
 **When it matters.** An edge that runs along a join of a revolved or lofted
 spline surface. One that only crosses a join pays for a few intervals.
 
@@ -1556,7 +1561,7 @@ spline surface. One that only crosses a join pays for a few intervals.
 
 **Cost.** Option 1 is a case in `ErrorBound::interval`.
 
-**Source.** Task S7, slice 3.
+**Source.** Task S7, slices 3 and 4.
 
 ### A p-curve is checked against the surface's domain only at the samples
 
@@ -1578,6 +1583,98 @@ of a surface that is not there.
 answers.
 
 **Source.** Task S7, slice 3.
+
+### A p-curve along the edge of its surface's domain is often refused
+
+**Limit.** `fit_pcurve` refuses a p-curve that is outside the surface's domain at a
+sample, by however little. Where the edge runs along the boundary of the domain,
+rounding is enough: a circle on the last row of a revolved spline whose `v` ends at
+3.7 is refused with `FitError::Geometry`, since `v` is 3.7000000000000006 at one
+sample. It is not where `v` ends at 0, 1 or 4, and mostly is at other values.
+
+**When it matters.** The rim of a revolved or extruded spline, which normally is a
+boundary of its domain. P4-26a needs it.
+
+**Options**
+
+1. **Move the fitted control values that are over the boundary by rounding only to
+   just inside it**, keep the first and last as they are, and take a sample that is
+   out by rounding only on the boundary. Recommended, and planned as the next slice
+   of S7.
+2. **Clamp every value.** It hides a map that is wrong.
+
+**Cost.** Option 1 is a step after the fit and a case in `ErrorBound::sample`.
+
+**Source.** Task S7, slice 4.
+
+### A p-curve fit starts again from scratch in each round
+
+**Limit.** `fit_pcurve` fits the map to all the samples again in each round, and
+each fit starts with no interior knots and adds them one at a time. The slowest of
+some 7,000 random fits took 10 s in a release build: a flat curve with four breaks,
+for a tolerance of 2.5e-8, with about 6,600 samples.
+
+**When it matters.** A tight request on a long curve, or on one that is not smooth.
+
+**Options**
+
+1. **Start from the knots of the last round.** Recommended. A knot that a round
+   with fewer samples needed is needed again.
+2. **Add several knots at a time** in `approximate_curve_2d`, one for each span that
+   is over.
+3. **Fit only the intervals that changed**, which needs the pieces to be joined.
+
+**Cost.** Option 1 needs a way to give `approximate_curve_2d` its first knots.
+
+**Source.** Task S7, slice 4.
+
+### A p-curve fit needs many samples where the edge or its map is not smooth
+
+**Limit.** The p-curve has no repeated knots, so at a break of the curve or of the
+map it follows a jump in the second derivative only by knots that are close
+together. If the fit runs out of samples there, `fit_pcurve` cuts every interval in
+two, not only those beside the break. At the default limits this ended in
+`FitError::ToleranceNotMet` for about one in seven random fits of degree 4 to 12, of
+a flat spline or of a circle on a revolved one, nearly all of them for tolerances
+under 1e-6 of the size. No cubic of about 440 did.
+
+**When it matters.** Tight tolerances at a degree over 3, on splines with breaks or
+on revolved splines, whose angle map has a break at each join.
+
+**Options**
+
+1. **Repeat the knot at each break** of the curve, and let the caller name those of
+   the map. Recommended: the pieces on both sides are smooth, and a few knots each
+   are enough.
+2. **Cut only the intervals beside the samples that the fit missed.** `FitError`
+   does not say which those are.
+
+**Cost.** Option 1 needs `approximate_curve_2d` to start from given knots, as the
+entry above does, and a setter on `PcurveLimits` for the breaks of the map.
+
+**Source.** Task S7, slice 4.
+
+### A p-curve fit aims at one distance for both coordinates
+
+**Limit.** `fit_pcurve` fits `(u, v)` to within the tolerance over 4 times a bound
+on `|S_u| + |S_v|`, in both. On a cylinder of radius 1000 mm a unit of `u` is
+1000 mm and one of `v` is 1 mm, so `v` is fitted about 1000 times closer than it has
+to be.
+
+**When it matters.** Where the coordinate in which the surface moves slowly is the
+one that is hard to fit, as `v` is for a steep cut through a large cylinder.
+
+**Options**
+
+1. **Fit `(|S_u| u, |S_v| v)`**, with the bounds for the two lengths, and divide the
+   control points after. Recommended: fewer knots for the same bound.
+2. **Fit in space** instead, with the derivatives of the surface at each sample. It
+   is the exact measure, and no longer a plain curve fit.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs`. The ends would
+have to be kept bit for bit.
+
+**Source.** Task S7, slice 4.
 
 ### The bound on a p-curve's error could use the slopes at the samples
 
@@ -1707,7 +1804,9 @@ order 4 or less would fit.
 **When it matters.** When a caller chooses a step from a bound, as the p-curve
 fit (S7) will: a loose bound costs samples, never correctness. The p-curves it
 fits have equal weights. The surfaces it fits them on may not, such as a revolved
-spline.
+spline. If one span is far shorter than the others as well, `fit_pcurve` can run out
+of points: on a patch of 250 mm with uneven weights and a span of 0.16% of the
+domain, the bound of an exact p-curve stopped at 0.47 mm.
 
 **Options**
 
@@ -1724,7 +1823,8 @@ spline.
 `crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
 more method on `NurbsSurface`.
 
-**Source.** PR #380 (task S7, slice 1), and PR #381 (task S7, slice 2).
+**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and task S7,
+slice 4.
 
 ### Breaks at removable knots
 

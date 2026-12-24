@@ -9,11 +9,11 @@ use crate::revolve_boundaries::{
 use crate::revolve_poles::{bead, bezier, dome, outlines, sphere, spire};
 use crate::revolve_ring::{assert_volume_and_error, integral_along};
 use construct::{ConstructError, Profile, ProfileCurve};
-use geometry::{Point3, RigidTransform};
+use geometry::{Line, Point3, RigidTransform};
 use kernel::{LayeredBody, LayeredError, LayeredRole, RevolveError, revolve_solid};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use test_bodies::placements::Placements;
 use topology::{GeometricError, IdSource, MisfitKind, TopologyError};
 
@@ -211,6 +211,56 @@ fn a_side_that_runs_along_the_axis_before_its_end() {
     }
 }
 
+/// At a pole the end and the control points next to it go on to the axis, together at
+/// most as many as the degree, so at most one fewer than the degree next to the end.
+/// With one more a whole piece of the side would be there.
+#[test]
+fn as_many_control_points_on_the_axis_as_the_degree() {
+    // From the rim up or down to the pole, with control points at distances `near`
+    // between, the last of them next to the pole.
+    let side = |degree: usize, near: &[f64], way: f64| {
+        let step = way * 3.0 / (near.len() + 1) as f64;
+        let mut points = vec![at(3.0, 0.0)];
+        for &x in near {
+            points.push(at(x, step * points.len() as f64));
+        }
+        points.push(at(0.0, way * 3.0));
+        let last = points.len() - degree;
+        let mut knots = vec![0.0; degree];
+        knots.extend((0..=last).map(|k| k as f64));
+        knots.extend(vec![last as f64; degree]);
+        let (knots, weights) = (KnotVector::new(degree, knots), vec![1.0; points.len()]);
+        let curve = NurbsCurve::new(knots.unwrap(), points, weights).unwrap();
+        let mut curves = spire().curves;
+        curves[1] = ProfileCurve::Spline(curve);
+        curves[2] = line(at(0.0, way * 3.0), at(0.0, 0.0));
+        // Of degree 1 it has corners, where the profile is not to cut it.
+        let profile = Profile::new(curves, vec![], PI, Tolerance::default()).unwrap();
+        let position = profile.outer().sources().iter().position(|&s| s == 1);
+        (profile, position.unwrap())
+    };
+    let on_axis = |built: &LayeredBody, i: usize| {
+        let points = seam(built, i);
+        points.iter().filter(|p| (p.x, p.z) == (0.0, 0.0)).count()
+    };
+    for (degree, way) in (1..=4).flat_map(|degree| [(degree, 1.0), (degree, -1.0)]) {
+        for near in near_the_axis() {
+            let (profile, i) = side(degree, &vec![near; degree - 1], way);
+            let tip = built(&profile);
+            assert_eq!(counts(tip.body()), [2, 2, 2, 2, 1]);
+            assert_eq!(on_axis(&tip, i), degree, "{near}");
+            let (profile, i) = side(degree, &vec![near; degree], way);
+            assert_short(&refused(&profile, TAU), i, near.abs());
+        }
+        for off in [limit(), limit().next_up()] {
+            let mut near = vec![0.5 * limit(); degree];
+            near[0] = off;
+            let (profile, i) = side(degree, &near, way);
+            assert_eq!(on_axis(&built(&profile), i), degree, "{off}");
+        }
+    }
+}
+
 /// The control points are what is measured, so one near the axis that is not next to
 /// the pole is refused, though the curve does not reach it.
 #[test]
@@ -258,6 +308,46 @@ fn a_spline_beside_a_cylinder_is_refused() {
     let built = built(&shouldered);
     assert_eq!(counts(built.body()), [4, 5, 4, 5, 1]);
     assert_swept(&built, &shouldered, "shouldered");
+}
+
+/// The edge that is left of one on the axis has to be the linear tolerance long (`<`).
+/// That is judged after the sides, for a spline there as for a line, also if a finer
+/// tolerance let the profile have an edge that is itself too short.
+#[test]
+fn a_short_edge_on_the_axis_beside_the_sides_of_splines() {
+    let fine = Tolerance::new(1e-9, 1e-11).unwrap();
+    let edges = |near: f64, rim: f64, length: f64| {
+        let middle = [near / 2.0, length / 2.0];
+        let short = Line::between(at(0.0, length), at(near, 0.0), fine).unwrap();
+        let last = [
+            ProfileCurve::Line(short),
+            bezier(&[[0.0, length], middle, [near, 0.0]]),
+        ];
+        last.map(|last| {
+            let mut curves = vec![line(at(near, 0.0), at(3.0, 0.0))];
+            if rim > 0.0 {
+                curves.push(line(at(3.0, 0.0), at(3.0, rim)));
+            }
+            curves.push(bezier(&[[3.0, rim], [3.0, 4.0], [0.0, 4.0]]));
+            curves.push(line(at(0.0, 4.0), at(0.0, length)));
+            curves.push(last);
+            Profile::new(curves, vec![], fine.angular(), fine).unwrap()
+        })
+    };
+    let under = limit().next_down();
+    for near in [0.0, 0.9 * limit()] {
+        for profile in edges(near, 0.0, under) {
+            assert_short(&refused(&profile, TAU), 3, under);
+        }
+        for length in [limit(), limit().next_up()] {
+            for profile in edges(near, 0.0, length) {
+                assert_eq!(counts(built(&profile).body()), [2, 2, 2, 2, 1]);
+            }
+        }
+        for profile in edges(near, 2.0, under) {
+            assert_unsupported(&refused(&profile, TAU), 2);
+        }
+    }
 }
 
 /// Where two sides meet on the axis with no edge along it between them, the solid

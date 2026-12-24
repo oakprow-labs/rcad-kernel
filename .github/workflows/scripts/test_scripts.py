@@ -1,0 +1,272 @@
+"""Tests of the scripts in this folder and of the jobs that use them."""
+
+import copy
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import queue_proof  # noqa: E402
+
+REPO = "oakprow-labs/rcad-kernel"
+HEAD, OTHER_HEAD, BASE = "a" * 40, "b" * 40, "c" * 40
+TREE, OTHER_TREE = "d" * 40, "e" * 40
+NOW = datetime.datetime(2026, 12, 24, 12, 0, tzinfo=datetime.timezone.utc)
+LINK = f"https://github.com/{REPO}/actions/runs/7"
+JOBS = yaml.safe_load((HERE.parent / "ci.yml").read_text())["jobs"]
+# The jobs that a proof lets the queue skip.
+SKIPPED_ON_PROOF = {"test", "test-windows", "test-i686", "test-release", "build"}
+
+RUN = {
+    "id": 7,
+    "path": ".github/workflows/ci.yml",
+    "event": "pull_request",
+    "head_sha": HEAD,
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-24T11:00:00Z",
+    "repository": {"full_name": REPO},
+    "head_repository": {"full_name": REPO},
+}
+RUN_JOBS = [
+    {"name": "test (ubuntu-latest)", "conclusion": "success"},
+    {"name": f"tested tree {TREE}", "conclusion": "success"},
+]
+
+
+def answers(runs=(RUN,), jobs=RUN_JOBS, **changes):
+    """What GitHub answers: the runs of a head commit, and the jobs of a run."""
+    runs = [{**copy.deepcopy(run), **changes} for run in runs]
+    return {
+        "runs": {"total_count": len(runs), "workflow_runs": runs},
+        "jobs": {"total_count": len(jobs), "jobs": jobs},
+    }
+
+
+def ask(found, now=NOW):
+    def api(path):
+        answer = found["jobs" if "/jobs?" in path else "runs"]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return queue_proof.proof(REPO, HEAD, TREE, now, api)
+
+
+class Proof(unittest.TestCase):
+    def test_a_first_attempt_that_passed_on_these_files_is_proof(self):
+        self.assertEqual(ask(answers()), LINK)
+
+    def test_a_run_counts_for_exactly_six_hours(self):
+        created = datetime.datetime(2026, 12, 24, 11, 0, tzinfo=datetime.timezone.utc)
+        second = datetime.timedelta(seconds=1)
+        limit = datetime.timedelta(hours=6)
+        self.assertEqual(ask(answers(), created), LINK)
+        self.assertEqual(ask(answers(), created + limit), LINK)
+        for now in (created - second, created + limit + second):
+            with self.subTest(now=now), self.assertRaises(queue_proof.Doubt):
+                ask(answers(), now)
+
+    def test_every_doubt_is_no_proof(self):
+        fork = {"full_name": "someone/rcad-kernel"}
+        tested = RUN_JOBS[1]
+        cut = answers()
+        cut["jobs"]["total_count"] = 3
+        doubts = {
+            "no run": answers(runs=[]),
+            "two runs": answers(runs=[RUN, RUN]),
+            "other repository": answers(repository=fork),
+            "head in a fork": answers(head_repository=fork),
+            "other workflow": answers(path=".github/workflows/nightly.yml"),
+            "other event": answers(event="push"),
+            "other head": answers(head_sha=OTHER_HEAD),
+            "failed": answers(conclusion="failure"),
+            "cancelled": answers(conclusion="cancelled"),
+            "still running": answers(status="in_progress", conclusion=None),
+            "running again": answers(status="in_progress"),
+            "passed on a second attempt": answers(run_attempt=2),
+            "docs only, so nothing recorded": answers(jobs=RUN_JOBS[:1]),
+            "record skipped": answers(jobs=[{**tested, "conclusion": "skipped"}]),
+            "record of other files": answers(
+                jobs=[{**tested, "name": f"tested tree {OTHER_TREE}"}]
+            ),
+            "record without a hash": answers(jobs=[{**tested, "name": "tested tree "}]),
+            "two records": answers(jobs=[tested, tested]),
+            "two records of different files": answers(
+                jobs=[tested, {**tested, "name": f"tested tree {OTHER_TREE}"}]
+            ),
+            "job list cut short": cut,
+        }
+        for name, found in doubts.items():
+            with self.subTest(name), self.assertRaises(queue_proof.Doubt):
+                ask(found)
+
+    def test_an_answer_that_cannot_be_read_is_no_proof(self):
+        broken = {
+            "runs not listed": {**answers(), "runs": {"message": "Not Found"}},
+            "runs not an object": {**answers(), "runs": []},
+            "no date": answers(created_at=None),
+            "bad date": answers(created_at="yesterday"),
+            "bad id": answers(id="7/../8"),
+            "jobs not listed": {**answers(), "jobs": {}},
+            "error on the runs": {**answers(), "runs": OSError("502")},
+            "error on the jobs": {**answers(), "jobs": OSError("502")},
+        }
+        for name, found in broken.items():
+            with self.subTest(name), self.assertRaises(Exception):
+                ask(found)
+
+
+class Repository:
+    """A small git repository on a branch dev, in a folder that the test removes."""
+
+    def __init__(self, test):
+        folder = tempfile.TemporaryDirectory()
+        test.addCleanup(folder.cleanup)
+        self.dir = pathlib.Path(folder.name)
+        self.path = self.dir / "repo"
+        self.path.mkdir()
+        self.git("init", "-q", "-b", "dev")
+
+    def git(self, *args):
+        settings = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                    "-c", "core.hooksPath=/dev/null"]
+        done = subprocess.run(["git", *settings, *args], cwd=self.path, check=True,
+                              capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, name, text):
+        file = self.path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        self.git("add", name)
+        self.git("commit", "-qm", name)
+
+
+class ProofStep(unittest.TestCase):
+    """The step as CI runs it, on a small repository and with a made-up gh."""
+
+    def setUp(self):
+        self.repo = Repository(self)
+        self.dir, self.git = self.repo.dir, self.repo.git
+        self.repo.commit("base", "base")
+        self.git("checkout", "-q", "-b", "pull")
+        self.repo.commit("change", "change")
+        self.git("checkout", "-q", "dev")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "pull")
+
+    def answer(self, tree, **changes):
+        created = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5)
+        return answers(
+            jobs=[{"name": f"tested tree {tree}", "conclusion": "success"}],
+            head_sha=self.git("rev-parse", "pull"),
+            created_at=created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            **changes,
+        )
+
+    def step(self, found, base="HEAD^1", gh=None):
+        for name in ("runs", "jobs"):
+            (self.dir / name).write_text(json.dumps(found[name]))
+        fake = self.dir / "gh"
+        fake.write_text(gh or f'#!/bin/sh\ncase "$*" in *"/jobs?"*) cat "{self.dir}/jobs" ;; '
+                              f'*) cat "{self.dir}/runs" ;; esac\n')
+        fake.chmod(0o755)
+        output = self.dir / "output"
+        output.write_text("")
+        done = subprocess.run(
+            [sys.executable, str(HERE / "queue_proof.py")], cwd=self.repo.path, text=True,
+            capture_output=True, check=True,
+            env={**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}",
+                 "GITHUB_REPOSITORY": REPO, "GITHUB_OUTPUT": str(output),
+                 "BASE_SHA": self.git("rev-parse", base)},
+        )
+        return output.read_text(), done.stdout
+
+    def test_the_link_is_the_output_only_with_proof(self):
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        output, log = self.step(self.answer(tree))
+        self.assertEqual(output, f"proof={LINK}\n")
+        self.assertIn(LINK, log)
+
+        full = {
+            "other files": self.step(self.answer(OTHER_TREE)),
+            "failed run": self.step(self.answer(tree, conclusion="failure")),
+            "other base": self.step(self.answer(tree), base="pull"),
+            "gh fails": self.step(self.answer(tree), gh="#!/bin/sh\necho HTTP 502 >&2\nexit 1\n"),
+            "not JSON": self.step(self.answer(tree), gh="#!/bin/sh\necho '<html>'\n"),
+        }
+        self.repo.commit("more", "not a merge")
+        full["not a merge commit"] = self.step(self.answer(tree))
+        for name, (output, log) in full.items():
+            with self.subTest(name):
+                self.assertEqual(output, "")
+                self.assertIn("Full test run", log)
+
+
+class Workflow(unittest.TestCase):
+    def test_only_the_test_and_build_jobs_can_be_skipped_on_proof(self):
+        asks = {name for name, job in JOBS.items() if "outputs.proof" in str(job.get("if", ""))}
+        self.assertEqual(asks, SKIPPED_ON_PROOF)
+
+    def test_the_record_waits_for_every_job_that_can_be_skipped(self):
+        waits = set(JOBS["tested"]["needs"])
+        self.assertLessEqual(SKIPPED_ON_PROOF | {"changes", "check", "deny", "gate"}, waits)
+        # A status function here would let the job run after a skipped or
+        # failed one.
+        self.assertEqual(JOBS["tested"]["if"], "github.event_name == 'pull_request'")
+
+    def test_only_a_merge_into_dev_looks_for_proof(self):
+        [step] = [s for s in JOBS["changes"]["steps"] if s.get("id") == "proof"]
+        self.assertEqual(
+            step["if"], "github.event.merge_group.base_ref == 'refs/heads/gpullela/dev'"
+        )
+
+    def gate(self, job, results, proof="", event="merge_group", code="true"):
+        step = JOBS[job]["steps"][0]
+        needs = {name: {"result": results.get(name, "success")} for name in JOBS[job]["needs"]}
+        env = {**step["env"], "NEEDS": json.dumps(needs), "CODE": code, "PROOF": proof}
+        return subprocess.run(
+            ["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
+            env={**os.environ, **env, "GITHUB_REPOSITORY": REPO, "GITHUB_EVENT_NAME": event,
+                 "GITHUB_SERVER_URL": "https://github.com"},
+        )
+
+    def test_the_dev_gate_takes_a_skipped_test_only_with_proof(self):
+        skipped = {"test": "skipped", "test-release": "skipped", "test-i686": "skipped"}
+        done = self.gate("gate", skipped, LINK)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(done.stdout.count(LINK), 3)
+        self.assertEqual(self.gate("gate", {}).returncode, 0)
+        self.assertEqual(self.gate("gate", skipped, code="false").returncode, 0)
+
+        refused = {
+            "no proof": self.gate("gate", skipped),
+            "proof on a pull request": self.gate("gate", skipped, LINK, event="pull_request"),
+            "other repository": self.gate("gate", skipped, LINK.replace("rcad-kernel", "x")),
+            "not a link": self.gate("gate", skipped, "true"),
+            "more than a link": self.gate("gate", skipped, LINK + " x"),
+            "check skipped": self.gate("gate", {**skipped, "check": "skipped"}, LINK),
+            "test failed": self.gate("gate", {"test": "failure"}, LINK),
+            "test cancelled": self.gate("gate", {"test": "cancelled"}, LINK),
+        }
+        for name, done in refused.items():
+            with self.subTest(name):
+                self.assertEqual(done.returncode, 1)
+
+    def test_the_main_gate_takes_no_proof(self):
+        for job in ("test-windows", "build"):
+            self.assertEqual(self.gate("gate-main", {job: "skipped"}, LINK).returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

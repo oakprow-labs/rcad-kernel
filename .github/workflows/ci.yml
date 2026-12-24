@@ -8,9 +8,10 @@ on:
     branches: [main, 'aws/**']
   pull_request:
   # The merge queue on gpullela/dev tests each queued PR (or batch) merged
-  # with the branch, once, as it will land. The changes job runs everything
-  # for it (its event is not pull_request), but the macOS jobs and main gate
-  # run only for main (see test-macos).
+  # with the branch, once, as it will land. It skips the tests when the PR's
+  # own run passed on exactly the same files (the proof step of the changes
+  # job); otherwise everything runs (the event is not pull_request), but the
+  # macOS jobs and main gate only for main (see test-macos).
   merge_group:
 
 # A new push to a PR, or to a bot branch, cancels its run still in progress.
@@ -49,9 +50,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
       run: ${{ steps.pr.outputs.run }}
+      tree: ${{ steps.tree.outputs.tree }}
+      proof: ${{ steps.proof.outputs.proof }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -92,6 +96,24 @@ jobs:
             echo "Docs only: skipping tests and builds."
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # The git hash of all the files this run tests, for the tested job.
+      - name: Tree hash
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      # The link of the PR's own run, if that run passed on exactly the files
+      # of this merge. Any doubt, error or timeout gives no link, and then
+      # every test runs. Merges into main are always tested.
+      - name: Already passed on the same files
+        id: proof
+        if: github.event.merge_group.base_ref == 'refs/heads/gpullela/dev'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: python3 .github/workflows/scripts/queue_proof.py
 
   check:
     name: ${{ github.event_name == 'push' && 'push check' || 'check' }}
@@ -180,12 +202,15 @@ jobs:
           sys.exit(bad)
           PY
 
+      - name: Tests of the CI scripts
+        run: python3 .github/workflows/scripts/test_scripts.py
+
   # The full suite with nextest, plus the doctests, on Linux x86_64 in one
   # job. The other platforms run it split by crate group in test-split and
   # test-i686, so every platform still runs every test once.
   test:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.run == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == '' && needs.changes.outputs.run == 'true'
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -248,7 +273,7 @@ jobs:
   # the name `nurbs` because the name is part of the cache key.
   test-windows:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == '' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     name: test (${{ matrix.os }}, ${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -282,7 +307,7 @@ jobs:
   # 32-bit: catches code that assumes a 64-bit usize. Split as macOS is.
   test-i686:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == '' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     name: test-i686 (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -333,7 +358,7 @@ jobs:
   # tests run more cases here. One platform is enough for that.
   test-release:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.run == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == '' && needs.changes.outputs.run == 'true'
     name: test (release)
     runs-on: ubuntu-latest
     steps:
@@ -351,7 +376,7 @@ jobs:
   # Targets that build but whose tests cannot run on a hosted runner.
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.proof == '' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     name: build (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -382,7 +407,9 @@ jobs:
   # shown as "dev gate". A job that a failed need skips counts as passed to
   # GitHub, so a required list of test jobs could pass with tests that never
   # ran; this job passes only when every needed job succeeded, or was skipped
-  # because the change is docs-only (the changes job's code output). Not run
+  # because the change is docs-only (the changes job's code output) or, in the
+  # merge queue, because the PR's own run passed on the same files (its proof
+  # output, the link of that run, which the log names). Not run
   # on pushes to bot branches, where the platform jobs are skipped by design;
   # it runs on pull requests, merge groups and pushes to main. On a push it
   # is named "push dev gate" (a skipped one shows its name unevaluated), so a
@@ -395,10 +422,11 @@ jobs:
     if: ${{ always() && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Every needed job passed, or was skipped as docs-only
+      - name: Every needed job passed, or was skipped as docs-only or already passed
         env:
           NEEDS: ${{ toJSON(needs) }}
           CODE: ${{ needs.changes.outputs.code }}
+          PROOF: ${{ needs.changes.outputs.proof }}
           EXPECTED: changes check deny test test-release test-i686
           SKIPPABLE: test test-release test-i686
         run: |
@@ -410,18 +438,21 @@ jobs:
           if [ "$got" != "$want" ]; then
             echo "::error::needs is '$got', expected '$want'"; exit 1
           fi
+          run_link="^$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/[0-9]+$"
           bad=0
           while read -r job result; do
             case "$result" in
               success) ;;
               skipped)
-                # Only the jobs that a docs-only change skips, and only then.
+                # Only the jobs that a docs-only change or a proof skips.
                 case " $SKIPPABLE " in
                   *" $job "*)
                     if [ "$CODE" = false ]; then
                       echo "$job: skipped, docs only"
+                    elif [ "$GITHUB_EVENT_NAME" = merge_group ] && [[ $PROOF =~ $run_link ]]; then
+                      echo "$job: skipped, passed on the same files in $PROOF"
                     else
-                      echo "::error::$job was skipped but the change is not docs-only (code=$CODE)"; bad=1
+                      echo "::error::$job was skipped without a reason (code=$CODE, proof='$PROOF')"; bad=1
                     fi ;;
                   *) echo "::error::$job: skipped"; bad=1 ;;
                 esac ;;
@@ -431,6 +462,19 @@ jobs:
           # An empty or unexpected code output must not read as docs-only.
           case "$CODE" in true|false) ;; *) echo "::error::changes gave code='$CODE'"; bad=1 ;; esac
           exit $bad
+
+  # Records which files a PR's run tested, for the merge queue: the name holds
+  # their git hash. A job whose need failed or was skipped does not run, so
+  # this one succeeds only when every job it needs ran and passed. It must need
+  # every job that a proof skips; test_scripts.py checks that.
+  tested:
+    name: tested tree ${{ needs.changes.outputs.tree }}
+    needs: [changes, check, deny, gate, test, test-release, test-i686, test-windows, build]
+    if: github.event_name == 'pull_request'
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Every test job passed on these files."
 
   # What main requires, on top of check and deny: the dev gate, plus macOS,
   # Windows and the build-only targets, shown as "main gate". The same rule as

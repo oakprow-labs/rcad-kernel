@@ -1545,9 +1545,9 @@ spline's parameter, not the angle (see `AngleMap`), and whose map is
 A direction along or against a line, within the angular tolerance of a
 circle's plane, or along a spline's control points seen along the direction,
 gives `ConstructError::DirectionInProfilePlane`: the surface would have no
-area. A straight spline pushed across the direction is a strip, not an error.
-A bad direction is refused first, then a bad length, then this. A spline
-surface is refused for a length over `nurbs::MAX_KNOT`, 2^20 mm.
+area. A straight spline gets this error only if it is pushed along itself, and
+gives a strip otherwise. A bad direction is refused first, then a bad length, then
+this. A spline surface is refused for a length over `nurbs::MAX_KNOT`, 2^20 mm.
 
 ```rust
 use construct::{ExtrudedSurface, extrude_circle, extrude_line};
@@ -3958,7 +3958,9 @@ An `ExtrudeError` is one of:
   `DirectionInProfilePlane` if the push is at so low an angle to the plane that
   the curve's control points, seen along it, are all less than the linear
   tolerance from the line through the first control point and the one farthest
-  from it;
+  from it. So is a straight spline pushed almost along itself, when its control
+  points, seen along the push, are all that close to the first one. A side made
+  from a `Line` has no such limit;
 - `Layered`: the faces could not be put together;
 - `Invalid`: the finished body failed `validate_geometry`, which every extrusion
   runs. A profile made with a looser tolerance than the one given here can do

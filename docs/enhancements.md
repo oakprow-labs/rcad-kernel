@@ -719,12 +719,13 @@ in parameter space has.
 
 **Limit.** `construct` refuses a spline that is not itself straight if its control
 points, seen along the direction, are all less than the linear tolerance from the
-line through the first control point and the one farthest from it. A profile
-flat to a width just above the tolerance is accepted and gives a thin surface. A
-line pushed obliquely gives a plane whose `v` is the perpendicular share of the
-push, not the distance, so callers use the returned `ParameterMap`. A
-cylinder with a direction within the angular tolerance of its axis is a
-cylinder, with the sideways error returned as `deviation`.
+line through the first control point and the one farthest from it. A straight
+spline is refused if they are all that close to the first one, so when it is
+pushed along itself. A profile flat to a width just above the tolerance is
+accepted and gives a thin surface. A line pushed obliquely gives a plane whose `v`
+is the perpendicular share of the push, not the distance, so callers use the
+returned `ParameterMap`. A cylinder with a direction within the angular tolerance
+of its axis is a cylinder, with the sideways error returned as `deviation`.
 
 An extruded body (P4-22) meets the same rule for every curved side, circles and
 arcs included. The side is refused if the curve's control points, seen along the
@@ -736,15 +737,19 @@ vector is not in the plane and the caps can be many tolerances apart. A disc
 of radius 2 mm pushed 1 m sideways needs a height of 0.00125 to 0.0028 mm,
 depending on the direction.
 
-Straight sides have no such limit. A 4 by 3 mm rectangle pushed 1 km along its
-longer side and 1e-5 mm up is accepted as a valid solid, with two walls 4e-11 mm
-apart, since `validate_geometry` does not look for walls that close.
+A side given as a straight spline is refused in the same way if the push is
+almost along it. A 4 by 3 mm rectangle with such a spline as its bottom edge,
+pushed 1 m along that edge, needs a height of 0.0025 mm.
+
+A side made from a `Line` has no such limit. A 4 by 3 mm rectangle of lines pushed
+1 km along its longer side and 1e-5 mm up is accepted as a valid solid, with two
+walls 4e-11 mm apart, since `validate_geometry` does not look for walls that close.
 
 **When it matters.** A thin surface reaches `validate()`, which sees it. Code
 that assumes `v` is the distance for a plane is wrong for oblique pushes. A
 profile with a curved side cannot be extruded at a very low angle, and one with
-an almost straight spline not at a moderate one either; a `Line` in the spline's
-place can.
+an almost straight spline not at a moderate one either. Nor can one with a
+straight spline that the push almost follows. A `Line` in the spline's place can.
 
 **Options**
 

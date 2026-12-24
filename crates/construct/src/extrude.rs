@@ -144,9 +144,12 @@ pub fn extrude_circle(
 /// The first three as for [`extrude_line`]; then
 /// [`ConstructError::DirectionInProfilePlane`] when the control points, seen
 /// along the direction, are all less than the linear tolerance from the line
-/// through the first control point and the one farthest from it, unless the
-/// curve is itself straight (a straight curve pushed across the direction is a
-/// strip); then `Nurbs(KnotOutOfRange)` for a length over `nurbs::MAX_KNOT`.
+/// through the first control point and the one farthest from it; then
+/// `Nurbs(KnotOutOfRange)` for a length over `nurbs::MAX_KNOT`.
+///
+/// A curve that is itself straight sweeps a strip and is accepted, unless it is
+/// pushed along itself: its control points, seen along the direction, are then
+/// all less than the linear tolerance from the first one.
 pub fn extrude_spline(
     curve: &NurbsCurve,
     direction: Vector3,
@@ -158,8 +161,9 @@ pub fn extrude_spline(
 }
 
 /// Whether the extrusion would be flat and fold onto the profile's plane: the
-/// profile, seen along `e`, is within the linear tolerance of a line, and is not
-/// itself straight. A straight profile pushed across `e` is an ordinary strip.
+/// control points, seen along `e`, are all less than the linear tolerance from
+/// the line through the first control point and the one farthest from it. A
+/// profile that is itself straight is an ordinary strip, unless `e` is along it.
 fn lies_in_a_plane_along(points: &[Point3], e: Vector3, tolerance: Tolerance) -> bool {
     let Some(&first) = points.first() else {
         return false;

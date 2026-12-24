@@ -1742,49 +1742,57 @@ answers.
 
 ### A fitted p-curve is held inside its surface's domain only where the check samples it
 
-**Limit.** `fit_pcurve` moves its p-curve inside the surface's domain at its own samples
-and at the points where the geometric check of a body evaluates it. Between those, the
-p-curve can still be outside where the edge meets the edge of the domain:
+**Limit.** A p-curve that `fit_pcurve` returns is inside the surface's domain at every
+point where the geometric check of a body evaluates it. Between those, it can be outside
+where the edge meets the edge of the domain:
 
 - by a few ulps, very close to an end that is on the edge, since the first and the last
   control point are the map's;
 - by a part of the error of the fit, where the path only touches the edge;
 - by more, if the map is outside there itself.
 
-The bound takes more points. If the p-curve is outside by more than rounding at one of
-those, or still is at one of the check's, the fit starts again with more samples. It can
-run out of them, and the error is then `FitError::Geometry`, or
-`FitError::ToleranceNotMet` if the fit itself stopped. Of 2,000 random splines on a plane
-that is just the box of their path, which they touch on all four sides, 127 were refused.
-On a larger plane 65 of the same were. Of 26,800 oblique ellipses on a cylinder that ends
-where they turn, none was refused.
+An edge along the edge of the domain, or that touches it, can also be refused:
 
-A break of the curve very close to an end that is on the edge is harder. The check takes
-points between the two, where the p-curve hardly moves with its control points. So the
-control points must move far to make up for one ulp, and the bound goes up by that. For
-straight cubics of about 1 m along an edge at 500 mm to 1500 mm, the bound went up to
-about 3e-8 mm with a break at 0.1 mm from the start, and to 3e-7 mm with one at 0.01 mm.
-With one at 0.001 mm, 22 of 200 were refused for a request of 1e-6 mm, and with one at
-0.0001 mm 137 were. The error is `FitError::PcurveBoundNotMet`, and no p-curve that came
-back was outside.
+- **An end of the map that is outside**, even by one ulp, is `FitError::Geometry`. So is a
+  straight p-curve of degree 1 that rounds outside if it may have no knot.
+- **A map worked out from points in space, far from the world origin.** Rounding is taken
+  to be up to 64 EPSILON of the size of the `(u, v)` domain, but such a map rounds by the
+  distance from the origin. Of 3,000 cubics along the edges of faces of 1 to 30 mm, on
+  planes up to 10 m from it on each axis, 117 were `FitError::Geometry`. Slice 6 of S7 has
+  to allow for it.
+- **A break of the curve very close to an end that is on the edge.** The check takes
+  points between the two, where the p-curve hardly moves with its control points. So the
+  control points must move far to make up for one ulp, and the bound goes up by that. It
+  can be over the tolerance, which is `FitError::PcurveBoundNotMet`.
 
-**When it matters.** A spline on a surface whose domain was worked out from the box of its
-edges in `(u, v)`. A curve with a sliver of a span at its end, along the edge of a domain.
-Also other code that evaluates a p-curve between the points of the check, and takes one
-ulp outside for an error.
+The last was measured on straight edges of about 1 m along an edge at 500 mm to 1500 mm,
+200 for each entry, for a request of 1e-6 mm:
+
+| Break, from the start | Refused, degree 3 | Refused, degree 25 | Largest bound of the others, degree 3 | Degree 25 |
+| --- | --- | --- | --- | --- |
+| 0.1 mm | none | none | 3.2e-8 mm | 1.3e-7 mm |
+| 0.01 mm | none | none | 3.3e-7 mm | 9.2e-7 mm |
+| 0.001 mm | 18 | 65 | 9.5e-7 mm | 1e-6 mm |
+| 0.0001 mm | 141 | 195 | 9.6e-7 mm | 1.6e-8 mm |
+
+**When it matters.** A small face far from the world origin. A curve with a sliver of a
+span at its end, along the edge of a domain. Also other code that evaluates a p-curve
+between the points of the check, and takes one ulp outside for an error.
 
 **Options**
 
 1. **Fit on a surface whose domain goes on a little past the path.** Recommended, and
    up to the caller: the domains of a plane and a cylinder can be made longer. Those
    of a spline surface cannot.
-2. **Hold the p-curve inside at its farthest points too**, which are where its derivative
+2. **Give the map's exact value along the edge**, where the caller knows that the edge is
+   on it. That is for the second of the refusals, on any surface.
+3. **Hold the p-curve inside at its farthest points too**, which are where its derivative
    in `u` or in `v` is 0.
-3. **Keep the result of de Boor's step between the two values it blends.** Nothing would
+4. **Keep the result of de Boor's step between the two values it blends.** Nothing would
    then round past the edge along it, for any spline, with a break close to an end or
    not. It changes the last bits of many points, for every caller.
 
-**Cost.** Option 1 is none here. Option 2 needs the roots of those derivatives in
+**Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
 `checked_at`, `crates/fit/src/pcurve_fit.rs`.
 
 **Source.** Task S7, slice 5.

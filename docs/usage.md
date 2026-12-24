@@ -1558,16 +1558,26 @@ Between once and twice, the fit takes more samples, and may be refused.
 An edge can run along the edge of its surface's domain, as the rim of a revolved
 spline does, or touch it on the way. Rounding, or the error of the fit, would then put
 points of the p-curve outside, where the check of a body refuses them. So `fit_pcurve`
-moves the control points away from that edge until the p-curve is inside wherever the
-check looks. The first and the last stay as the function gave them, so it must not be
-outside at the two ends. A straight p-curve of degree 1 along the edge gets a knot in the
-middle for this, so `with_max_interior_knots(0)` rules that out.
+moves the control points away from that edge. A p-curve that it returns is inside at
+every point that the check takes. If it finds none, it is an error, such as
+`FitError::Geometry`.
 
-Where the function itself is outside by more than rounding, nothing is moved. If the
-p-curve is then outside at a point that the check takes, it is fitted again with more
-samples, and the error is `FitError::Geometry` if they run out or if one of them is
-outside. A function that is outside only between those points can still give a p-curve,
-which is then outside there too.
+- The first and the last control point stay as the function gave them. So a function that
+  is outside at one of the two ends is an error, even if it is only by rounding.
+- A straight p-curve of degree 1 along the edge gets a knot in the middle, since it has no
+  other point to move. With `with_max_interior_knots(0)` it cannot have one, and it is an
+  error if it rounds outside.
+- Where the function itself is outside by more than rounding, nothing is moved. A p-curve
+  that is then as far outside at a sample of the fit is an error at once. One that is
+  outside at another point of the check is fitted again with more samples, and it is an
+  error if they do not mend it.
+- A function that is outside only between all those points can still give a p-curve, which
+  is then outside there too.
+
+Rounding is taken to go with the size of the domain. A function that works out `(u, v)`
+from points in space rounds by the size of those, which is more if the face is small and
+far from the origin. If the edge is known to be on the edge of the domain, let the
+function give exactly that value of `u` or `v`.
 
 A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
 Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:

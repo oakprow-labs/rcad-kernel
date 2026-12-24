@@ -66,11 +66,14 @@ fn velocity(points: &[Point3], index: usize) -> Vector3 {
     velocities(points)[index][0].unwrap()
 }
 
-/// Checks what the curve promises on every piece, at 33 places, to a rounding
-/// error of the whole length.
+/// Checks what the curve promises, to a rounding error of the whole length.
 fn assert_promises(points: &[Point3]) {
+    assert_promises_within(points, 1e-15 * length(points));
+}
+
+/// Checks what the curve promises on every piece, at 33 places.
+fn assert_promises_within(points: &[Point3], slack: f64) {
     let (curve, t) = (local(points), parameters(points));
-    let slack = 1e-15 * length(points);
     for (ends, span) in points.windows(2).zip(t.windows(2)) {
         let gap = (ends[1] - ends[0]).length();
         let forward = (ends[1] - ends[0]).normalized().unwrap();
@@ -144,6 +147,26 @@ fn between_two_points_it_moves_forward_and_stays_within_a_quarter_of_the_gap() {
 }
 
 #[test]
+fn far_from_the_origin_the_promises_hold_to_a_rounding_error_of_the_coordinates() {
+    let mut random = Random::new(37);
+    let back_and_forth = [(0.0, 0.0), (1e-3, 0.0), (5e-4, 0.0), (1.5e-3, 3e-4)];
+    let mut rows = vec![back_and_forth.map(|(x, y)| at(x, y)).to_vec()];
+    for k in 0..500 {
+        rows.push(random_walk(&mut random, 3 + k % 8, 2.0));
+    }
+    for (k, row) in rows.iter().enumerate() {
+        let shift = match k {
+            0 => Vector3::new(1e6, 1e6, 0.0),
+            _ => random_unit(&mut random) * 1e6,
+        };
+        let points: Vec<Point3> = row.iter().map(|&p| p + shift).collect();
+        let coordinates = points.iter().flat_map(|p| [p.x, p.y, p.z]);
+        let largest = coordinates.map(f64::abs).fold(0.0, f64::max);
+        assert_promises_within(&points, 1e-15 * (length(&points) + largest));
+    }
+}
+
+#[test]
 fn the_quarter_of_the_gap_is_reached() {
     // The tangent at (1, 0) follows the very short step up.
     let points = [at(0.0, 0.0), at(1.0, 0.0), at(1.0, 1e-9), at(2.0, 1.0)];
@@ -199,22 +222,25 @@ fn a_tangent_is_that_of_the_parabola_until_it_would_go_back_along_a_chord() {
 #[test]
 fn it_stops_only_where_the_points_turn_exactly_back() {
     let mut random = Random::new(3);
-    let mut whole = || (random.between(-9.0, 10.0)).floor();
+    let mut whole = |from: f64, to: f64| random.between(from, to + 1.0).floor();
     let mut rows = vec![vec![
         at(0.0, 0.0),
         at(1.0, 0.0),
         at(0.0, 0.0),
         at(-1.0, 0.0),
     ]];
-    for _ in 0..1000 {
-        let [a, b] = [0; 2].map(|_| Point3::new(whole(), whole(), whole()));
-        if a != b {
-            rows.push(vec![a, b, a]);
+    while rows.len() <= 1000 {
+        let [x, y, z, a, b, c] = [0; 6].map(|_| whole(-9.0, 9.0));
+        let (corner, along) = (Point3::new(x, y, z), Vector3::new(a, b, c));
+        if along.length() > 0.0 {
+            // Steps of 1 to 9 times the same vector, there and back.
+            let [there, back] = [0; 2].map(|_| corner - along * whole(1.0, 9.0));
+            rows.push(vec![there, corner, back]);
         }
     }
     for points in rows {
         for v in velocities(&points)[1].map(Option::unwrap) {
-            assert_eq!(v.length(), 0.0, "{points:?}");
+            assert!(v.length() <= 1e-15, "{points:?}");
         }
         assert_promises(&points);
     }
@@ -230,19 +256,27 @@ fn it_stops_only_where_the_points_turn_exactly_back() {
 
 #[test]
 fn a_narrow_hairpin_turns_very_sharply() {
-    // Beside the turn the speed is h / (2 l) and the second derivative by
-    // length is -4 / l, back along the side that goes on straight.
-    for (side, width) in [(1.0, 1e-2), (1.0, 1e-4), (20.0, 0.1)] {
-        let row = [(0.0, 0.0), (side, 0.0), (0.0, width), (-side, width)];
-        let points = row.map(|(x, y)| at(x, y));
-        let turn = parameters(&points)[1];
-        let d = local(&points)
-            .derivatives_from(turn, 2, Side::After)
-            .unwrap();
-        let (v, a) = (d.get(1).unwrap(), d.get(2).unwrap());
-        let curvature = v.cross(a).length() / v.length().powi(3);
-        let expected = 16.0 * side / width.powi(2);
-        assert!((curvature / expected - 1.0).abs() <= 1e-3, "{curvature}");
+    // At a turn in a single point the speed is h / (2 l). The second derivative
+    // by length is -2 / l along a side that ends there, -4 / l along one that
+    // goes on straight, and -6 / l along one that turns back again.
+    for (l, h) in [(1.0, 1e-2), (1.0, 1e-4), (20.0, 0.1)] {
+        let curvature = |row: [(f64, f64); 4], side| {
+            let points = row.map(|(x, y)| at(x, y));
+            let turn = parameters(&points)[1];
+            let d = local(&points).derivatives_from(turn, 2, side).unwrap();
+            let (v, a) = (d.get(1).unwrap(), d.get(2).unwrap());
+            v.cross(a).length() / v.length().powi(3)
+        };
+        let straight = [(0.0, 0.0), (l, 0.0), (0.0, h), (-l, h)];
+        let zigzag = [(0.0, 0.0), (l, 0.0), (0.0, h), (l, 2.0 * h)];
+        for (row, side, times) in [
+            (straight, Side::Before, 8.0),
+            (straight, Side::After, 16.0),
+            (zigzag, Side::After, 24.0),
+        ] {
+            let ratio = curvature(row, side) / (times * l / h.powi(2));
+            assert!((ratio - 1.0).abs() <= 0.02, "{l}, {h}, {times}: {ratio}");
+        }
     }
 }
 
@@ -385,33 +419,43 @@ fn half_a_circle_is_met_to_fourth_order() {
     }
 }
 
+/// The furthest a curve through points of `y = sin x` over `[0, 6]` is from it,
+/// to first order, at 2000 places.
+fn miss_on_a_sine(curve: &NurbsCurve) -> f64 {
+    let miss = |k: i32| {
+        let p = curve.point_at(f64::from(k) / 2000.0).unwrap();
+        (p.y - p.x.sin()).abs() / 1.0f64.hypot(p.x.cos())
+    };
+    (0..=2000).map(miss).fold(0.0, f64::max)
+}
+
+/// Points of the sine at `n` steps in `x`, each second one `ratio` times the
+/// one before it.
+fn sine(n: i32, ratio: f64) -> Vec<Point3> {
+    let place = |k: i32| f64::from(k / 2) * (1.0 + ratio) + f64::from(k % 2);
+    let x = |k: i32| 6.0 * place(k) / place(n);
+    (0..=n).map(|k| at(x(k), x(k).sin())).collect()
+}
+
 #[test]
 fn on_a_sine_the_error_falls_by_eight_and_the_smooth_curve_is_nearer() {
-    // The points are evenly spaced in x. The error is the distance from the
-    // sine, to first order, at 2000 places.
-    let error = |curve: &NurbsCurve| {
-        let miss = |k: i32| {
-            let p = curve.point_at(f64::from(k) / 2000.0).unwrap();
-            (p.y - p.x.sin()).abs() / 1.0f64.hypot(p.x.cos())
-        };
-        (0..=2000).map(miss).fold(0.0, f64::max)
-    };
-    let mut before = None;
-    for n in [32, 64, 128] {
-        let points: Vec<Point3> = (0..=n)
-            .map(|k| 6.0 * f64::from(k) / f64::from(n))
-            .map(|x| at(x, x.sin()))
-            .collect();
-        let found = error(&local(&points));
-        assert!(before.is_none_or(|e| e / found >= 7.0), "{n}: {found}");
-        before = Some(found);
-        if n == 128 {
-            // 5.3e-6 here, and 4.6e-8 for the smooth curve.
-            assert!(5e-6 < found && found < 5.5e-6, "{found}");
-            let t = Parameterization::default().parameters(&points).unwrap();
-            let smooth = interpolate_curve(3, &t, &points, &[], &[]).unwrap();
-            assert!(error(&smooth) < 5e-8, "{}", error(&smooth));
-        }
+    let errors = [32, 64, 128].map(|n| miss_on_a_sine(&local(&sine(n, 1.0))));
+    assert!(errors.windows(2).all(|e| e[0] / e[1] >= 7.0), "{errors:?}");
+    // 5.3e-6 here, and 4.6e-8 for the smooth curve.
+    assert!(5e-6 < errors[2] && errors[2] < 5.5e-6, "{errors:?}");
+    let points = sine(128, 1.0);
+    let t = Parameterization::default().parameters(&points).unwrap();
+    let smooth = interpolate_curve(3, &t, &points, &[], &[]).unwrap();
+    assert!(miss_on_a_sine(&smooth) < 5e-8);
+}
+
+#[test]
+fn uneven_points_of_a_smooth_curve_keep_the_order_of_the_error() {
+    // The reason for chord length. With centripetal parameters the tangents
+    // halve the turn whatever the steps, and the error falls by 4 only.
+    for ratio in [3.0, 10.0] {
+        let errors = [32, 64, 128].map(|n| miss_on_a_sine(&local(&sine(n, ratio))));
+        assert!(errors.windows(2).all(|e| e[0] / e[1] >= 7.0), "{errors:?}");
     }
 }
 

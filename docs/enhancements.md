@@ -1510,6 +1510,126 @@ first. It stays banded.
 
 **Source.** PR #140, case S2 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
+### The bound on a p-curve's error knows planes, cylinders and splines only
+
+**Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
+to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
+`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`.
+
+**When it matters.** When an edge on one of them has a fitted p-curve: an oblique
+ellipse on a cone, or most circles on a sphere or a torus.
+
+**Options**
+
+1. **An arm for each in `surface_bounds`**, in closed form. Recommended. A cone's
+   and a torus's depend on `v`, so take the largest over the surface's domain.
+2. **A method on `geometry::Surface`**, which a new surface could not forget. It
+   changes a public trait for one caller.
+
+**Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
+a test against sampled partials.
+
+**Source.** Task S7, slice 3.
+
+### The bound on a p-curve's error is of first order beside a break of the surface
+
+**Limit.** On an interval whose `(u, v)` box holds a break of the surface, the
+bound adds `h/2` times a bound on `|e'|`, whose terms are added and not
+cancelled. Halving the interval only halves that. For an edge 10 mm long,
+meeting 1e-5 mm along a break takes about a million samples. The
+box is padded for how far the p-curve can stray, so an interval near a break can
+count as beside it.
+
+**When it matters.** An edge that runs along a join of a revolved or lofted
+spline surface. One that only crosses a join pays for a few intervals.
+
+**Options**
+
+1. **Use the smoothness that the surface has there.** Recommended when an edge
+   needs it. Along a line of constant `u` or `v` at a break the partials along
+   the break are the same on both sides, and a p-curve that stays on it needs
+   no others.
+2. **Bounds from each side in turn**, for a surface that is smooth on both: the
+   larger of the two, with the term for the jump added.
+3. **Split the p-curve where it crosses**, which needs its roots against the
+   break.
+
+**Cost.** Option 1 is a case in `ErrorBound::interval`.
+
+**Source.** Task S7, slice 3.
+
+### A p-curve is checked against the surface's domain only at the samples
+
+**Limit.** `pcurve_error_bound` refuses a p-curve that is outside the surface's
+domain at a sample. Between two samples it may leave, and the bound then speaks
+of a surface that is not there.
+
+**When it matters.** An edge along the boundary of its surface's domain.
+
+**Options**
+
+1. **Check the control points** of the p-curve against the domain, which holds
+   the whole curve since the weights are positive. Recommended, as a fast answer
+   for most: a p-curve can stay inside though a control point does not, so only
+   a failure needs the samples.
+2. **Leave it to the geometric check** of the body, which samples too.
+
+**Cost.** Option 1 is a few lines, and a decision on what to return when neither
+answers.
+
+**Source.** Task S7, slice 3.
+
+### The bound on a p-curve's error could use the slopes at the samples
+
+**Limit.** Between two samples `pcurve_error_bound` adds `h^4/64` times a bound on
+the fourth derivative of the error, from the error and its second derivative at
+the ends. The first derivatives are worked out too and not used.
+
+**When it matters.** Where many samples are taken only to bring that term down:
+a tight request on a long edge.
+
+**Options**
+
+1. **A cubic through the ends and slopes**, with `h^4/384`. Recommended if it is
+   measured to matter: the same samples and order of bounds, and about 1.6 times
+   fewer intervals. The largest value of a cubic in space has to be bounded.
+2. **A quintic**, with `h^6/46080`. It needs bounds of order 6.
+
+**Cost.** Either replaces the formula that plan.md states for S7, `h^2/8` times a
+bound on the second derivative.
+
+**Source.** Task S7, slice 3.
+
+### Uneven weights raise the allowance for rounding in a p-curve's bound
+
+**Limit.** Beside a knot, a spline with uneven weights rounds by more, in proportion
+to the ratio of the largest weight to the smallest (see "Points at extreme weights,
+parameters and coordinates"). `pcurve_error_bound` allows for it, so its bound cannot
+be small if the weights are far apart. For a bicubic patch of 100 mm by 100 mm that
+is about 4e-10 mm at a ratio of 1e3, and 4e-7 mm at 1e6. The whole domain pays for
+it, though only about the last 1/ratio of a span rounds by that much.
+
+**When it matters.** A fit to 1e-5 mm on such a patch, with a ratio over 1e7. A
+quarter circle has a ratio of 1.41.
+
+**Options**
+
+1. **Form both shares of de Boor's `f64` step from their own differences**, as its
+   wide step does. Recommended if it comes to matter, since it removes the cause
+   for every caller, and the ratio can then leave the allowance. As tried, the
+   rounding no longer went with the weights: it was under 2e-15 where it had been
+   4e-13. It changes the last bits of ordinary points. The two shares can also add
+   up to just over 1, which overflows for weights at `f64::MAX`: two tests of
+   `nurbs` fail until that is handled.
+2. **Take the ratio over the weights that act on a span**, not over all of them.
+   It helps where only a part of the spline has uneven weights.
+
+**Cost.** Option 1 is a few lines in `crates/nurbs/src/deboor.rs`, and a look at
+every result that is compared to the bit. Option 2 is an allowance for each
+interval in `crates/fit/src/pcurve_bound.rs`.
+
+**Source.** Task S7, slice 3.
+
 ## NURBS
 
 ### A tighter box for NURBS curves and surfaces
@@ -1707,9 +1827,9 @@ double-double arithmetic.
 
 **Limit.** `point_at` can be wrong, without an error, in three corners:
 - **Beside a knot, with uneven weights.** The place of `u` in its span is
-  rounded, as if `u` moved by under an ulp. With weights in a ratio R that shows
-  as an error of about R * 4e-17 of the control points' spread, in the last
-  1e-12 or so of a span: 4e-14 for a ratio of 1e3, 4e-5 for 1e12.
+  rounded, as if `u` moved by an ulp or so. With weights in a ratio R that shows
+  as an error of up to about R * 3e-16 of the control points' spread for each
+  degree, in the last 1/R or so of a span: 3e-13 for a ratio of 1e3, 3e-4 for 1e12.
 - **At a subnormal distance from a knot.** The place can round to 0, so with
   weights such as 1e-100 and 1e300 the curve jumps from one control point to
   the next at `u` = 5e-324.
@@ -1731,7 +1851,7 @@ range.
 3. **Keep the place in the span, and the blend, as wide numbers** on the slow
    path, which fixes the other two there.
 
-**Source.** Stress test of 28f4e6a.
+**Source.** Stress test of 28f4e6a, and task S7, slice 3, for the size of the first.
 
 ### Derivatives where one weight dominates
 

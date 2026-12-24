@@ -825,6 +825,41 @@ fn a_break_of_the_curve_is_a_sample_whether_or_not_it_is_listed() {
     assert_eq!(without.to_bits(), with.to_bits());
 }
 
+/// The p-curve is exact up to its triple knot at 1. After it `v` is
+/// `s (1 - s) (2 - s)` with `s = (t - 1) / 2`, whose second derivative in `t`
+/// jumps from 0 to -3/2 there and is back at 0 at `t = 3`, a knot of the curve.
+/// Between those two samples the bound is `2^2 / 8 * 3/2 = 3/4`, and the true
+/// error `2 / (3 sqrt 3)`. A bound that took the second derivative from before
+/// the knot would be 0.246, the end of the domain's.
+#[test]
+fn a_break_of_the_curve_after_one_of_the_p_curve_leaves_both_breaks() {
+    let curve = NurbsCurve::new(
+        KnotVector::new(1, vec![0.0, 0.0, 3.0, 3.5, 3.5]).unwrap(),
+        [0.0, 3.0, 3.5].map(|x| Point3::new(x, 0.0, 0.0)).to_vec(),
+        vec![1.0; 3],
+    )
+    .unwrap();
+    let path = pcurve(
+        3,
+        &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 3.5, 3.5, 3.5, 3.5],
+        &[
+            [0.0, 0.0],
+            [1.0 / 3.0, 0.0],
+            [2.0 / 3.0, 0.0],
+            [1.0, 0.0],
+            [11.0 / 6.0, 5.0 / 6.0],
+            [8.0 / 3.0, 5.0 / 48.0],
+            [3.5, -15.0 / 64.0],
+        ],
+        &[1.0; 7],
+    );
+    let bound = pcurve_error_bound(&curve, &plane_at([0.0; 3]), &path, &[]).unwrap();
+    assert!((bound - 0.75).abs() < 1e-12, "{bound}");
+    let dense = true_error(&curve, &path, |u, v| [u, v, 0.0], 5000);
+    let highest = 2.0 / 27.0_f64.sqrt();
+    assert!((dense - highest).abs() < 1e-6, "{dense}");
+}
+
 // ---- symmetry and invariance ----
 
 /// A radius-10 quarter circle in the plane z = 0, exact, over `[0, 1]`.

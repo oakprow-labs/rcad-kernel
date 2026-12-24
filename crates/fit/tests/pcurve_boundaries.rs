@@ -602,6 +602,26 @@ fn a_bound_too_large_for_an_f64_is_an_overflow() {
     );
 }
 
+/// The line starts at `-offset` and the plane at `offset`, so the error is twice
+/// that, and no derivative is large. At `0.8e308` the error fits an `f64`. At
+/// `1.2e308` it is infinite, not NaN, and still an overflow.
+#[test]
+fn an_error_too_large_for_an_f64_is_an_overflow_and_not_an_infinite_bound() {
+    let bound = |offset: f64| {
+        let (axes, unit) = (xy_frame(), range(0.0, 1.0));
+        let start = Point3::new(-offset, 0.0, 0.0);
+        let curve = Line::new(start, axes.x_axis(), unit, tol()).unwrap();
+        let origin = Point3::new(offset, 0.0, 0.0);
+        let frame = Frame::new(origin, axes.z_axis(), axes.x_axis(), tol()).unwrap();
+        let surface = Plane::new(frame, unit, unit, tol()).unwrap();
+        let path = straight(0.0, 1.0, (0.0, 0.0), (1.0, 0.0));
+        pcurve_error_bound(&curve, &surface, &path, &[])
+    };
+    let fits = bound(0.8e308).unwrap();
+    assert!((1.0..1.0 + 1e-12).contains(&(fits / 1.6e308)), "{fits}");
+    assert_eq!(bound(1.2e308), Err(FitError::Overflow));
+}
+
 /// The intervals are judged in turn, each once both its ends are evaluated, so
 /// of an overflow and a sample outside the surface the first along the domain is
 /// returned. `u` runs over `[-speed, speed]`, and `v` from 0 to 20, which is

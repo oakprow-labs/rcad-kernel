@@ -67,7 +67,9 @@ fn c1_uneven_spacing_overshoots_whatever_the_exponent() {
     // all three dip under 0, by most with uniform parameters and least with
     // chord length, and the last two also rise above 1. With uniform parameters
     // it backs up to x = -0.037, and with the default ones it goes on to
-    // x = 1.0139, past the last point, and turns back.
+    // x = 1.0139, past the last point, and turns back. These two were worked
+    // apart from the crate in decimals of 50 digits; where x stays from 0 to 1,
+    // its extremes are the end points.
     let points = rising(0.0);
     // (exponent, lowest y, highest y, lowest x, highest x)
     let recorded = [
@@ -201,7 +203,8 @@ fn c1_a_small_rise_makes_the_smooth_curve_swing() {
     // The fourth point raised to y = 1e-4. Right: as before, and the local curve
     // does it. Current: on the points as they were, the smooth curve by chord
     // length does it too. Here it swings from -1.65 to 2.14. With the default
-    // parameters it goes past the last point again, to y = 1.017.
+    // parameters it goes past the last point again, to y = 1.017. All four
+    // extremes were worked apart from the crate in decimals of 50 digits.
     let recorded = [
         (
             Parameterization::CHORD_LENGTH,

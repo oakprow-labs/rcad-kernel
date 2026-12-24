@@ -1477,7 +1477,7 @@ holds.
   - **Boundaries:** one and two holes.
   _Depends on: P4-20, P4-22._
 
-- [ ] **P4-24. Revolved bodies: part turns, and solids on the axis.**
+- [x] **P4-24. Revolved bodies: part turns, and solids on the axis.**
   - Profiles whose plane holds the axis, and whose sides come out as `Plane` and
     `Cylinder`. Other sides are a named error until P4-26 and 27. A part turn
     has two planar caps. On a full turn, an edge along the axis disappears; on a

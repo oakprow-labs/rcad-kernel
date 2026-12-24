@@ -3568,7 +3568,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 ## The contact of an end is judged without what is past it for a spline, and with it for a circle or an ellipse
 
-**What.** An end less than the tolerance from the surface gets the contact of its stretch. For a circle or an ellipse the solver knows the rest of the curve past the end. A spline has none, so its end is `Transversal` if it is on the surface or past it and the curve first moves towards the side on which it leaves, and `Tangent` if not. The two can differ where the curve turns back more than once in the band beside the end. Also, a spline that is nearest to the plane at an end of its domain gets no other point for that stretch: if the end is off the patch, a second, shallower dip of the same stretch that is on the patch is not reported, though it is for a circle or an ellipse.
+**What.** An end less than the tolerance from the surface gets the contact of its stretch. For a circle or an ellipse the solver knows the rest of the curve past the end. A spline has none, so its end is `Transversal` if it is on the surface or past it and the curve is on its way through to the side on which it leaves, and `Tangent` if not: also where the curve is level at the end and would turn back there, or first runs level for the tolerance or more and then turns off. The two can differ where the curve turns back more than once in the band beside the end. Also, a spline that is nearest to the plane at an end of its domain gets no other point for that stretch: if the end is off the patch, a second, shallower dip of the same stretch that is on the patch is not reported, though it is for a circle or an ellipse.
 
 **When it matters.** When a caller compares a circle's points with those of its spline, for a curve that hugs the surface.
 
@@ -3579,6 +3579,22 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 2 adds a second search to `touch` in `crates/intersect/src/curve_surface/spline.rs`.
 
 **Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## Rounding decides the contact of an end that is exactly on a plane, and a circle and its spline can differ there
+
+**What.** Where a line or an arc crosses a plane exactly at its end, rounding puts the root in the domain or just past it, so `intersect_curve_surface` gives `Transversal` or `Tangent`. In random checks it was `Tangent` in about 35 to 50% of cases if the end was far from the origin of the model or of the plane. The same curve as a spline is steadily `Transversal`, because the solver for splines allows for rounding before it asks whether the end is on the plane and whether the curve is level there. The allowance is 16 steps of an `f64` at the curve's distance from the origin of the model. It has a cost where a curve ends very near a highest point but not at it. For an arc of radius 1 mm, 10 m from the origin:
+- one that starts up to about 1e-5 mm after its highest point, on a plane through that point, is `Transversal`, though it starts just under the plane and moves away;
+- one that starts up to about 5e-11 mm after its highest point, past the plane, is `Tangent`, though it only crosses it.
+
+**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone.
+
+**Options**
+1. **Let P5-22 decide such a vertex from the faces around it**, and not from the contact of the end. Recommended: an edge that stops on a face neither crosses nor touches it by itself.
+2. **Give lines, circles and ellipses the same allowance**, so that they are steadily `Transversal` too. It changes results that callers of P5-16 already see.
+
+**Cost.** Option 2 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs`, and the same in `cylinder.rs`.
+
+**Source.** P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`), and P5-16's solver (`plane.rs`).
 
 ## A closed spline whose ends are on either side of the tolerance can give a touch beside a crossing
 

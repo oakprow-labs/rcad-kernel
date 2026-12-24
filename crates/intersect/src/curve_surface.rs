@@ -152,9 +152,14 @@ impl CurveSurfaceIntersection {
 /// Nothing is known of an open spline past its ends, so there the way it heads
 /// decides. Its end is `Transversal` if the curve is on the carrier there, or
 /// past it, seen from the side on which the stretch leaves the tolerance, and
-/// first moves towards that side. Otherwise it is `Tangent`, and so is the
+/// is on its way through to that side. Otherwise it is `Tangent`, and so is the
 /// stretch's own point: where the curve is furthest towards the carrier or
-/// past it, or none if that is the end itself.
+/// past it, or none if that is the end itself. A curve that is level at its end
+/// is on its way through only if it leaves the end like an odd power, as `t^3`
+/// does. It is not if it would turn back there, as a parabola does at its lowest
+/// point, or if it first runs level for the tolerance or more and then turns
+/// off. "On the carrier" and "level" allow for the rounding of the curve's points
+/// and of the end's parameter.
 ///
 /// A spline whose ends are less than the tolerance apart is closed. If one of
 /// them is less than the tolerance from the carrier and the other is not, the

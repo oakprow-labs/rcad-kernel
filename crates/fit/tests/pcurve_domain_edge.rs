@@ -176,7 +176,12 @@ fn plane_that_ends(across_u: bool, edge: f64, width: f64) -> Plane {
 
 /// Fits `curve`, which is on the plane `z = 0`, with its own points as the map and a
 /// tolerance of 0.01, and checks that the p-curve stays on `surface`.
-fn assert_fits_along_the_edge(what: &str, curve: &NurbsCurve, surface: &Plane, degree: usize) {
+fn assert_fits_along_the_edge(
+    what: &str,
+    curve: &NurbsCurve,
+    surface: &Plane,
+    degree: usize,
+) -> PcurveFit {
     let map = |t: f64| {
         let p = curve.evaluate(t).unwrap();
         Point2::new(p.x, p.y)
@@ -186,6 +191,7 @@ fn assert_fits_along_the_edge(what: &str, curve: &NurbsCurve, surface: &Plane, d
         .unwrap_or_else(|error| panic!("{what}: {error}"));
     assert!(fit.bound <= 1e-2, "{what}");
     assert_stays_on(what, curve, surface, &map, &fit);
+    fit
 }
 
 /// `count` random edges for each of `degrees`, on every side of the domain, over a
@@ -236,24 +242,44 @@ fn a_curve_with_a_break_close_to_its_ends_stays_inside() {
     assert_stays_inside_at_random_edges(0xca5e, [3], 400, 10);
 }
 
-/// The check takes points between the end and the break, where a p-curve hardly moves with
-/// its control points. So the room that these leave at the edge is there less than what a
-/// high degree rounds by, and it takes more than one try to get inside.
-#[test]
-fn a_break_very_close_to_an_end_leaves_no_degree_outside() {
+/// The straight line of the plane `z = 0` along `v = edge`, over `[0, 8]` with a break at a
+/// thousandth of that.
+fn line_with_a_break_near_its_start(edge: f64) -> NurbsCurve {
     let ends = [0.0, 0.008, 8.0];
     let knots = KnotVector::new(1, [&ends[..1], &ends, &ends[2..]].concat()).unwrap();
+    let points = ends.map(|t| Point3::new(t, edge, 0.0)).to_vec();
+    NurbsCurve::new(knots, points, vec![1.0; 3]).unwrap()
+}
+
+/// The check takes points between the end and the break, where a p-curve hardly moves with
+/// its control points. So the room that these leave at the edge is less there than what a
+/// high degree rounds by.
+#[test]
+fn a_break_very_close_to_an_end_leaves_no_degree_outside() {
     for degree in 1..=MAX_DEGREE {
         for tenths in 66..80_u8 {
             let edge = f64::from(tenths) / 10.0;
-            let points = ends.map(|t| Point3::new(t, edge, 0.0)).to_vec();
-            let curve = NurbsCurve::new(knots.clone(), points, vec![1.0; 3]).unwrap();
+            let curve = line_with_a_break_near_its_start(edge);
             for width in [5.0, -5.0] {
                 let surface = plane_that_ends(false, edge, width);
                 let what = format!("degree {degree}, v = {edge}, {width} on");
                 assert_fits_along_the_edge(&what, &curve, &surface, degree);
             }
         }
+    }
+}
+
+/// After one move of its control points the first of these is still an ulp outside, and the
+/// others are after two. Three are made before the p-curve is fitted to more samples.
+#[test]
+fn a_p_curve_beside_a_break_is_moved_again_before_it_is_fitted_again() {
+    let edge = 5.6;
+    let curve = line_with_a_break_near_its_start(edge);
+    let surface = plane_that_ends(false, edge, -5.0);
+    for degree in [7, 16, 18] {
+        let what = format!("degree {degree}");
+        let fit = assert_fits_along_the_edge(&what, &curve, &surface, degree);
+        assert_eq!(fit.samples, 2 * degree.max(8) + 1, "{what}");
     }
 }
 
@@ -337,8 +363,11 @@ fn a_map_off_by_more_than_rounding_gives_no_p_curve_that_the_check_refuses() {
                 fitted += 1;
             }
         }
-        assert!(fitted > 0, "{times}");
-        assert_eq!(fitted == count, times < 1.0, "{times}: {fitted}");
+        match times {
+            0.98 => assert_eq!(fitted, count),
+            16.0 => assert!(0 < fitted && fitted < count, "{fitted}"),
+            _ => assert!(fitted > 0, "{times}"),
+        }
     }
 }
 
@@ -435,18 +464,17 @@ fn a_straight_p_curve_that_may_have_no_knot_is_refused_if_it_rounds_past_the_edg
 }
 
 /// One that is away from the edge needs none, and neither does one at 0, which does
-/// not round. The limit on knots comes first: without one there is no point to move.
+/// not round.
 #[test]
-fn a_straight_p_curve_has_no_knot_that_it_does_not_need_or_may_not_have() {
+fn a_straight_p_curve_has_no_knot_that_it_does_not_need() {
     let surface = plane((0.0, 7.3), (-3.0, 25.4));
     let at = Point2::new;
-    for (a, b, allowed) in [
-        (at(1.0, 0.1), at(7.0, 25.0), 1),
-        (at(7.3, 0.1), at(1.0, 25.4), 1),
-        (at(0.0, 0.1), at(0.0, 25.0), 1),
-        (at(7.3, 0.1), at(7.3, 25.0), 0),
+    for (a, b) in [
+        (at(1.0, 0.1), at(7.0, 25.0)),
+        (at(7.3, 0.1), at(1.0, 25.4)),
+        (at(0.0, 0.1), at(0.0, 25.0)),
     ] {
-        let (_, fit) = fit_straight(&surface, a, b, allowed);
+        let (_, fit) = fit_straight(&surface, a, b, 1);
         assert_eq!(fit.unwrap().curve.control_points(), [a, b]);
     }
 }

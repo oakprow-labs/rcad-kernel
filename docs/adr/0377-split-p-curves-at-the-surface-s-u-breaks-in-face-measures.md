@@ -39,4 +39,4 @@ All are the author's own, with no source.
 - Earlier decisions: [PR #249](https://github.com/oakprow-labs/rcad-kernel/pull/249) (Green's theorem and the error estimate), [PR #263](https://github.com/oakprow-labs/rcad-kernel/pull/263) (volume), [PR #351](https://github.com/oakprow-labs/rcad-kernel/pull/351) (collapsed-side markers).
 - The evaluation counts were measured for this PR with temporary counters in `measure.rs` and in a surface that counts its calls. Neither is committed. No other kernel was consulted.
 
-Edit (2026-12-24): PR #PRNUM finds two crossings of one break inside one step when the p-curve turns once there and is not level at both ends of the step. A step can then be cut twice, so a piece can be cut up to 32 times at one break, not 16. The cases still missed are in docs/enhancements.md.
+Edit (2026-12-24): PR #378 finds two crossings of one break inside one step when the p-curve turns once there and is not level at both ends of the step. A step can then be cut twice, so a piece can be cut up to 32 times at one break, not 16. The cases still missed are in docs/enhancements.md.

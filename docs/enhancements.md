@@ -1604,7 +1604,7 @@ spline.
 `crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
 more method on `NurbsSurface`.
 
-**Source.** PR #380 (task S7, slice 1), and PR #PRNUM (task S7, slice 2).
+**Source.** PR #380 (task S7, slice 1), and PR #381 (task S7, slice 2).
 
 ### Breaks at removable knots
 

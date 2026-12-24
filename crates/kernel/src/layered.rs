@@ -195,10 +195,12 @@ pub enum LayeredRole {
     EndCap,
     /// A side face.
     Side { layer: usize },
-    /// An edge of a ring.
+    /// An edge of a ring. After a full turn, which has ring 0 only, the seam of a
+    /// side.
     RingEdge { ring: usize },
-    /// An edge from one ring to the next. With one segment, the seam of the
-    /// layer's side.
+    /// An edge from one ring to the next, along the path of its point. With one
+    /// segment, the seam of the layer's side. After a full turn, the closed circle
+    /// of its point.
     Upright { layer: usize },
     /// A vertex of a ring.
     RingVertex { ring: usize },

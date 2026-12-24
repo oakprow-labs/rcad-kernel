@@ -4194,7 +4194,7 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
-  position. One closed spline gives it only for less than a full turn;
+  position. One closed spline gives it for any angle but a full turn;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts;

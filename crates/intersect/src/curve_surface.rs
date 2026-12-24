@@ -1,6 +1,7 @@
 //! What intersecting an edge's curve with a surface returns.
 
 mod bernstein;
+mod carrier;
 mod cylinder;
 mod plane;
 mod spline;
@@ -96,10 +97,9 @@ impl CurveSurfaceIntersection {
 /// ellipse with a cylinder is solved numerically, to the rounding of the
 /// curve's distance from the axis: its stationary points are found first and
 /// each root is bisected between two of them. A [`NurbsCurve`] with a [`Plane`]
-/// is solved numerically too, by halving its Bezier pieces until each meets
-/// the plane, and each side of the tolerance band around it, at most once. A
-/// spline with a [`Cylinder`] is not solved yet and gives
-/// [`IntersectError::UnsupportedCurve`]. A curve of another kind gives
+/// or a [`Cylinder`] is solved numerically too, by halving its Bezier pieces
+/// until each meets the surface, and each side of the tolerance band around it,
+/// at most once. A curve of another kind gives
 /// [`IntersectError::UnsupportedCurve`], and a surface of another kind
 /// [`IntersectError::UnsupportedSurface`].
 ///
@@ -184,16 +184,18 @@ impl CurveSurfaceIntersection {
 ///
 /// # Errors
 ///
-/// [`IntersectError::Geometry`] if a distance is too large for an `f64`, or a
-/// point cannot be evaluated or is on the axis of a cylinder, or if two weights
-/// of one Bezier piece of a spline are more than a factor of 2^500 apart.
+/// [`IntersectError::Geometry`] if a distance is too large for an `f64`, or its
+/// square for a spline with a cylinder, or a point cannot be evaluated or is no
+/// further than the tolerance from the axis of a cylinder, or if two weights of
+/// one Bezier piece of a spline are more than a factor of 2^500 apart.
 ///
 /// [`IntersectError::BudgetExceeded`], for a spline only, if the halving takes
 /// more steps in all than 64 times the degree times the number of Bezier
-/// pieces, or if the spline moves so far between two neighbouring `f64`
-/// parameters, or its points round so coarsely there, that no parameter is
-/// found that places a crossing, or tells the parts of a fold apart, to within
-/// the tolerance. A larger budget would not help the second.
+/// pieces, and twice that for a cylinder, or if the spline moves so far between
+/// two neighbouring `f64` parameters, or its points round so coarsely there,
+/// that no parameter is found that places a crossing, or tells the parts of a
+/// fold apart, to within the tolerance. A larger budget would not help the
+/// second.
 pub fn intersect_curve_surface(
     curve: &dyn Curve,
     surface: &dyn Surface,
@@ -213,7 +215,9 @@ pub fn intersect_curve_surface(
         let found = match &shape {
             Shape::Line(line) => cylinder::line(line, cylinder, tolerance)?,
             Shape::Conic(conic) => cylinder::conic(conic, cylinder, tolerance)?,
-            Shape::Spline(_) => return Err(IntersectError::UnsupportedCurve),
+            Shape::Spline(spline) => {
+                spline::cylinder(spline, period.is_some(), cylinder, tolerance)?
+            }
         };
         finish(curve, period, tolerance, found, |p| {
             cylinder.nearest_point(p, tolerance)

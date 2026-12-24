@@ -236,16 +236,25 @@ class RepeatedTests(unittest.TestCase):
 
         def run(path):
             ran.append(path)
-            return path != "b"
+            return {"a": 0, "b": 100, "c": 4, "d": 101}[path]
 
-        self.assertEqual(repeat_tests.repeat(["a", "b", "c"], run, lambda: 0), (["b"], []))
-        self.assertEqual(ran, ["a", "b", "c"])
+        self.assertEqual(
+            repeat_tests.repeat(["a", "b", "c", "d"], run, lambda: 0), (["b", "d"], ["c"], [])
+        )
+        self.assertEqual(ran, ["a", "b", "c", "d"])
 
     def test_no_file_starts_once_the_time_is_used_up(self):
         clock = iter([0, 0, 299.9, 300, 300.1]).__next__
+        ran = []
+
+        def run(path):
+            ran.append(path)
+            return 0
+
         self.assertEqual(
-            repeat_tests.repeat(["a", "b", "c", "d"], lambda path: True, clock), ([], ["c", "d"])
+            repeat_tests.repeat(["a", "b", "c", "d"], run, clock), ([], [], ["c", "d"])
         )
+        self.assertEqual(ran, ["a", "b"])
 
     def step(self, repo, cargo_exit):
         """The step as CI runs it, with a made-up cargo that lists its arguments."""
@@ -284,6 +293,12 @@ class RepeatedTests(unittest.TestCase):
         done = self.step(repo, 100)
         self.assertEqual(done.returncode, 1)
         self.assertIn("::error::", done.stdout)
+
+        done = self.step(repo, 4)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Repeated 10 times: 0 of 2 test files.", done.stdout)
+        self.assertIn("::warning::Not repeated, no test in it runs here: crates/fit/tests/new.rs",
+                      done.stdout)
 
 
 class Workflow(unittest.TestCase):

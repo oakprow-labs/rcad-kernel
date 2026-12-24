@@ -12,6 +12,8 @@ import time
 
 COUNT = 10
 BUDGET = 300
+# nextest's exit code when no test ran: all are ignored, or not for this system.
+NO_TESTS_RUN = 4
 
 
 def changed(status):
@@ -41,33 +43,40 @@ def run(path):
          "--stress-count", str(COUNT), "-E", filterset(path)]
     )
     print("::endgroup::", flush=True)
-    return done.returncode == 0
+    return done.returncode
 
 
 def repeat(paths, run, clock):
-    """The files whose tests failed, and those the time did not allow."""
+    """The files that failed, those where no test ran, and those the time did not allow."""
     start = clock()
-    failed, late = [], []
+    failed, idle, late = [], [], []
     for path in paths:
         if clock() - start >= BUDGET:
             late.append(path)
-        elif not run(path):
+            continue
+        code = run(path)
+        if code == NO_TESTS_RUN:
+            idle.append(path)
+        elif code != 0:
             failed.append(path)
-    return failed, late
+    return failed, idle, late
 
 
 def main():
     paths = changed("A") + changed("M")
     tests = [path for path in paths if "#[test]" in pathlib.Path(path).read_text()]
-    failed, late = repeat(tests, run, time.monotonic)
-    print(f"Repeated {COUNT} times: {len(tests) - len(late)} of {len(tests)} test files.")
+    failed, idle, late = repeat(tests, run, time.monotonic)
+    repeated = len(tests) - len(idle) - len(late)
+    print(f"Repeated {COUNT} times: {repeated} of {len(tests)} test files.")
     for path in paths:
         if path not in tests:
             print(f"Not repeated, no test of its own: {path}")
+    for path in idle:
+        print(f"::warning::Not repeated, no test in it runs here: {path}")
     for path in late:
         print(f"::warning::Not repeated, the {BUDGET} s were used up: {path}")
     for path in failed:
-        print(f"::error::A test in {path} failed when it was repeated")
+        print(f"::error::The repeated run of {path} failed")
     return 1 if failed else 0
 
 

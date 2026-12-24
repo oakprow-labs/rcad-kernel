@@ -25,6 +25,8 @@ mod report_join;
 mod revolve;
 mod revolve_boundaries;
 mod revolve_on_axis;
+mod revolve_poles;
+mod revolve_poles_boundaries;
 mod revolve_ring;
 mod revolve_ring_boundaries;
 mod round_trip;

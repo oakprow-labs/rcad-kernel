@@ -123,8 +123,8 @@ pub struct PcurveFit {
 ///   span far shorter than the others.
 ///
 /// The curve may itself be off the surface, and the map off the curve. No sample brings
-/// that distance down, so a tolerance under about twice it takes more samples, and one
-/// just over it may be refused, though the error is within it.
+/// that distance down, so a tolerance between it and twice it is harder to meet than
+/// others: it takes more samples, and may be refused.
 ///
 /// # How it works
 ///

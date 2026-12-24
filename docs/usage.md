@@ -3515,9 +3515,8 @@ alone leaves the loops as they were, and `validate()` then fails with
 it is a step inside an operation, not a result. It passes `validate()`, which
 does not say which side is outside. `validate_geometry` does, and refuses it with
 `GeometricError::ShellInsideOut` (before release 8 it passed). `invert` fails
-only with
-`TopologyError::StaleHandle`, when a link it follows is not in the body, and
-then changes nothing.
+only with `TopologyError::StaleHandle`, when a link it follows is not in the
+body, and then changes nothing.
 
 ```rust
 use numeric::Tolerance;
@@ -3688,7 +3687,15 @@ in, as for the wall of a cavity. It takes no options. It adds points until the
 error is at most an eighth of the volume it finds, or until more points do not
 help, so a thin plate is measured as finely as it needs and a cube is quick. The
 error of a result is always less than its size. A volume no larger than its error
-has no known sign and is `MeasureError::ErrorNotReached`, with that measure.
+has no known sign and is `MeasureError::ErrorNotReached`, with that measure. The
+number itself is only good for the sign: use `shell_volume` for a volume to a
+target.
+
+A spline face whose weights are far apart runs most of its way within a small
+part of its parameters. The error allows for what the points miss there. For
+weights up to about 1000 times apart, enough points are added to decide. Further
+apart than that, a good solid can come out undecided, and `validate_geometry` and
+`extrude_solid` then refuse it with `GeometricError::ShellUndecided`.
 
 It measures about a vertex of the shell, not about the origin of the model, so it
 is as good far from the origin as the shape's own coordinates are. The error does

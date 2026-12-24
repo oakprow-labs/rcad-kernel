@@ -3336,18 +3336,67 @@ A convex shell keeps its sign whatever the slack. The volume is measured about o
 **Source.** S9. `slack_p_curves_do_not_turn_a_plate_inside_out` in crates/topology/tests/right_way_out_boundaries.rs has the convex case.
 
 
+## A good solid can be undecided if a spline has weights far apart
+
+**Limit.** A rational piece with weights far apart runs most of its way within a small part of its parameters, beside an end: with weights 1, `W`, 1 it is about `1 / W` of them. Two counts of points that both step over that part agree on a volume that is wrong. `signed_shell_volume` finds that they did, in two ways. Each face together with the cone over its loops bounds a solid, so the moments of the two (the integrals of `x n`, `y n` and `z n`) show how far they are from closing up. And the steps along each piece of a loop have to add up to the way from its start to its end. What is missing goes into the error, and points are added, up to 128 a piece.
+
+For weights up to about 1000 times apart that is enough. Further apart it is not always, and a good solid is `ShellUndecided`: `validate_geometry` refuses it, and so does `extrude_solid`, which built it before S9. Of about 720 random solids extruded from two Bézier curves of degree 2 to 6, none was undecided with weights up to 1000, 93 with weights up to 2000 and 333 with weights up to 5000. It also takes longer: tens of ms for a spline face with weights of 300, where one with equal weights takes under 1 ms.
+
+Both ways are estimates, not proofs. A piece that leaves and comes back to the same place, all within the part that the points step over, would hide what it goes round. Of about 18,000 random solids with weights up to 1e12, whose volume was worked out by a rule that sees the ends, none got the wrong sign, and no volume found was off by more than its error.
+
+**When it matters.** For a spline with extreme weights, from a file or a fit. The weights of a conic arc of up to a half turn in two pieces are between 0.7 and 1.
+
+**Options**
+
+1. **Points that crowd towards the ends of a piece,** at even steps of `ln(t / (1 - t))` (the tanh rule), from 32 points on. Tried on random solids like these: all were decided, between patches with weights up to 1e6 and extruded with weights up to 1e4, in less than half the time. But it failed on thin domes of degree 16 and more with equal weights, where Gauss points do well, so it needs a rule for when to use which. Recommended.
+2. **More than 128 points.** Each doubling reaches weights about four times as far apart and can take four times as long. With 256 points, 141 of 143 such solids with weights up to 5000 were decided, in at most about half a second each.
+3. **Leave it.**
+
+**Cost.** Option 1 is one more rule in crates/topology/src/measure.rs, with no change to the API.
+
+**Source.** S9 and its review. crates/topology/tests/right_way_out_weights.rs has the cases.
+
+
+## Volume, area and a profile's area can be wrong if a spline has weights far apart
+
+**Limit.** `volume`, `shell_volume`, `face_volume` and the three for the area take the error of their quadrature from the change between two counts of points. On a rational piece with weights far apart both can step over the part beside an end where it runs most of its way (see the entry above), and agree. The result is then `Ok`, with a small error, and wrong. Forty random solids over the unit square, under one patch whose inner weights are all `W` and the others 1, with at most 128 points:
+
+| `W` | Target | `Ok` | of these, off by over a tenth |
+|---|---|---|---|
+| 100 | 1e-6 mm3 | 13 | 0 |
+| 1e4 | 1e-6 mm3 | 0 | |
+| 1e6 | 1e-6 mm3 | 13 | 13 |
+| 1e10 | 1e-6 mm3 | 40 | 40 |
+| 1e4 | 1e-3 mm3 | 8 | 8 |
+| 1e6 | 1e-3 mm3 | 40 | 40 |
+
+`Profile::new` has it too, sooner. It takes the area of a loop from 16 points in each span, with no error. That area was off by more than a fifth for most random profiles with weights of 300. The profile with a peak in `a_solid_with_strongly_weighted_sides_is_never_called_inside_out`, at a weight of 1e6, is refused with `AreaTooSmall`.
+
+**When it matters.** For a spline with extreme weights, as above, and sooner the larger the target.
+
+**Options**
+
+1. **Give the error of a volume the two parts that `signed_shell_volume` has.** They hold for each face by itself, about any point. The integral of `|S_u x S_v|` has no such check, but that of `S_u x S_v` over the same points does: it is half of that of `p x dp` round the loops. Recommended. The errors that these functions return would change, so it is a decision for the owner.
+2. **Take a profile's area from `NurbsCurve2::chord_area`,** whose bound on its error holds for any weights that it accepts. Recommended for `Profile::new`, whatever is done for the rest.
+3. **Document it.**
+
+**Cost.** Option 1 is in crates/topology/src/measure.rs, for about a quarter more time. Option 2 is in crates/construct/src/profile.rs.
+
+**Source.** Found in the review of S9; there before it.
+
+
 ## The sign of a shell's volume costs more on splines with many knots
 
-**What.** Check 7 of `validate_geometry` looks at each surface in a grid of points for each side of each face: 4 by 4 and 8 by 8 for each smooth piece of a side and each `u` interval of the surface between two breaks. Timed in a release build, the whole of `validate_geometry` takes about three times as long as it did on planes and cylinders, and up to nine times as long on splines:
+**What.** Check 7 of `validate_geometry` looks at each surface in a grid of points for each side of each face: 4 by 4 and 8 by 8 for each smooth piece of a side and each `u` interval of the surface between two breaks. It also looks at 8 points along each of those pieces. Timed in a release build, the whole of `validate_geometry` takes about four times as long as it did on planes and cylinders, and up to eleven times as long on splines:
 
 | Body | Before S9 | With S9 |
 |---|---|---|
-| Block | 28 us | 79 us |
-| Cylinder | 9 us | 34 us |
-| Prism of 1000 sides | 7.2 ms | 21 ms |
-| Sphere of one spline face | 0.13 ms | 0.83 ms |
-| Extruded spline of 10 spans | 0.13 ms | 1.1 ms |
-| Extruded spline of 100 spans | 1.1 ms | 10 ms |
+| Block | 26 us | 99 us |
+| Cylinder | 9 us | 42 us |
+| Prism of 1000 sides | 7.0 ms | 27 ms |
+| Sphere of one spline face | 0.13 ms | 0.95 ms |
+| Extruded spline of 10 spans | 0.13 ms | 1.3 ms |
+| Extruded spline of 100 spans | 1.1 ms | 12 ms |
 
 **When it matters.** For bodies of many spline faces with many knots each, checked after every operation, and for the operands of a boolean, which are checked in full.
 

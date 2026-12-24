@@ -1063,7 +1063,10 @@ fn s3_two_near_lines_that_agree_can_make_the_surface_swing_at_degree_3() {
     // at both near lines. That makes seven control points for seven lines, and
     // only the last line lies after the near ones. The sixth control point is near
     // 1 / (2 gap) - 3, worked in exact rationals, and nothing reports it. With one
-    // line instead of the two no control point is over 4.
+    // line instead of the two no control point is over 4. Closer still the rank
+    // check stops the fit, and at this degree that starts at a far wider gap: the
+    // ratio is near 17 gap^2, so 3e-7 is met (ratio 1.5e-12) and 2e-7 is not
+    // (6.8e-13).
     let (lines, heights) = (
         [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
         [0.0, 1.0, 3.0, 3.0, 0.0, 1.0],
@@ -1071,13 +1074,29 @@ fn s3_two_near_lines_that_agree_can_make_the_surface_swing_at_degree_3() {
     let merged = lines_within(1e-9, 3, &lines, &heights).1.unwrap().surface;
     assert_eq!(interior(merged.u_knots()), [0.4, 0.6]);
     assert!(merged.control_points().iter().all(|p| p.z.abs() < 4.1));
-    for (gap, expected) in [(1e-3, 497.0025), (1e-6, 499996.99998812)] {
+    let run = |gap: f64| {
         let u = [0.0, 0.2, 0.4, 0.6, 0.8, 0.8 + gap, 1.0];
         let z = [0.0, 1.0, 3.0, 3.0, 0.0, 0.0, 1.0];
-        let surface = lines_within(1e-9, 3, &u, &z).1.unwrap().surface;
+        (u, lines_within(1e-9, 3, &u, &z).1)
+    };
+    for (gap, expected) in [
+        (1e-3, 497.0025),
+        (1e-6, 499996.99998812),
+        (3e-7, 1666663.66692788),
+    ] {
+        let (u, fit) = run(gap);
+        let surface = fit.unwrap().surface;
         assert_eq!(interior(surface.u_knots()), &u[3..6]);
         let sixth = surface.control_points()[10].z;
         assert!(close(sixth, expected, 1e-9 * expected), "{gap}: {sixth}");
+    }
+    for gap in [2e-7, 1e-7, 1e-9] {
+        let reason = stop_reason(run(gap).1.unwrap_err());
+        let StopReason::RankDeficient { ratio, .. } = reason else {
+            panic!("{gap}: {reason:?}");
+        };
+        let expected = 16.94 * gap * gap;
+        assert!(close(ratio, expected, 0.01 * expected), "{gap}: {ratio}");
     }
 }
 

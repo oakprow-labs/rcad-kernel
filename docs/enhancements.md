@@ -3606,7 +3606,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **When it matters.** When an edge of many pieces stops just past a face of the other body, far from the origin or level with the face: P5-22 reads a `Tangent` as a contact to refuse.
 
 **Options**
-1. **Leave it.** Recommended: the edges that `fit` makes are cubics, which fail only if they are exactly level at an end that is less than the tolerance from the surface.
+1. **Leave it.** Recommended: fitted edges are mostly cubics, and one of up to 200 pieces fails only if it is level at an end that is less than the tolerance from the surface.
 2. **Bound the rounding of each control point as it is computed**, instead of by the degree and the size of the whole curve. The bound is then nearer to the real error, but `restrict` in `nurbs` has to return it.
 
 **Cost.** Option 2 changes `restrict` in `crates/nurbs` and `rounding` and `heads_for` in `crates/intersect/src/curve_surface/spline.rs`.

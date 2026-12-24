@@ -172,9 +172,9 @@ impl From<LayeredError> for RevolveError {
 ///
 /// The side of a spline that reaches the axis has a pole there: one vertex, and a
 /// [marker](topology::CollapsedSideMarker) for the side of its (u, v) that is that
-/// point. Up to as many control points next to the end as the spline's degree can be
-/// less than the linear tolerance from the axis (`<`), and they go on to it with the
-/// end.
+/// point. The control points next to that end can be less than the linear tolerance
+/// from the axis (`<`) too, and then go on to it with the end. There can be at most one
+/// fewer of them than the spline's degree.
 ///
 /// The report's roles are those of [`build_layered`], with one layer whose
 /// uprights are the circles. Their request index is the position in
@@ -206,15 +206,16 @@ impl From<LayeredError> for RevolveError {
 ///   no edge along it, [`RevolveError::Cavity`] for a profile with edges on the
 ///   axis that do not follow one another, and [`RevolveError::UnsupportedSide`] for
 ///   the first spline of one with several edges and none on the axis;
-/// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the distance,
-///   for a spline with a control point less than the linear tolerance from the axis
-///   (`<`) in the profile's plane that does not go on to it with an end, and with
-///   what [`revolve_spline`] refuses;
-/// - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
-///   `Geometry(ExtentBelowTolerance)` with its length for a line along the axis
-///   and clear of it that is itself shorter than the linear tolerance (`<`), and
-///   [`RevolveError::UnsupportedSide`] for a line that is neither along the axis
-///   nor square to it;
+/// - for the first edge off the axis whose side cannot be made:
+///   - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the distance,
+///     for a spline with a control point less than the linear tolerance from the axis
+///     (`<`) in the profile's plane that does not go on to it with an end, and with
+///     what [`revolve_spline`] refuses;
+///   - [`RevolveError::Side`] with what [`revolve_line`] refuses, such as
+///     `Geometry(ExtentBelowTolerance)` with its length for a line along the axis
+///     and clear of it that is itself shorter than the linear tolerance (`<`), and
+///     [`RevolveError::UnsupportedSide`] for a line that is neither along the axis
+///     nor square to it;
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the
 ///   distance of that end, for a line along the axis with only one end on it and
 ///   for a corner on the axis with no edge along it;
@@ -263,9 +264,8 @@ pub fn revolve_solid(
     let mut segments = Vec::with_capacity(edges.len());
     for (segment, sweep) in sweeps.into_iter().enumerate() {
         let made = match sweep {
-            Sweep::Line(line, swept) => {
-                turn.segment(segment, &line, swept, profile.frame(), &caps[1])
-            }
+            Sweep::Nothing => turn.still(&edges[segment], profile.frame(), &caps[1]),
+            Sweep::Line(line, swept) => turn.segment(segment, &line, swept, profile.frame()),
             Sweep::Spline(curve, on_cap, surface) => turn.spline(curve, on_cap, surface),
         };
         segments.push(made.map_err(|error| RevolveError::Side { segment, error })?);
@@ -522,15 +522,7 @@ impl<'a> Turn<'a> {
         let Axis { origin, direction } = self.axis;
         let (angle, tolerance) = (self.range.end(), self.motion.tolerance);
         if self.on_axis(segment) {
-            let line = match edge {
-                ProfileEdge::Line { curve, .. } => *curve,
-                _ => {
-                    let (curve, domain) = (edge.curve(), edge.curve().domain());
-                    let [start, end] = [domain.start(), domain.end()].map(|t| curve.evaluate(t));
-                    Line::between(start?, end?, tolerance)?
-                }
-            };
-            return Ok(Some(Sweep::Line(line, Swept::Nothing)));
+            return Ok(Some(Sweep::Nothing));
         }
         match edge {
             ProfileEdge::Line { curve: line, .. } => {
@@ -556,8 +548,9 @@ impl<'a> Turn<'a> {
     }
 
     /// The spline of edge `segment` with each end that is on the axis put there exactly,
-    /// and with it the control points next to it that are on the axis too, up to as many
-    /// as its degree. One more and a whole piece of the curve would be on the axis.
+    /// and with it the control points next to it that are on the axis too. Together they
+    /// are at most as many as the degree. One more and a whole piece of the curve would be
+    /// on the axis.
     ///
     /// Refuses the spline if any other control point is less than the linear tolerance
     /// from the axis (`<`), measured in the profile's plane. If none is, the curve gets
@@ -608,9 +601,7 @@ impl<'a> Turn<'a> {
             let before = self.before(corner);
             let segment = match (&sweeps[before], &sweeps[corner]) {
                 (Sweep::Line(_, Swept::Round(_)), _) => before,
-                (Sweep::Line(_, Swept::Nothing), _) | (_, Sweep::Line(_, Swept::Nothing)) => {
-                    continue;
-                }
+                (Sweep::Nothing, _) | (_, Sweep::Nothing) => continue,
                 _ => corner,
             };
             return Err(RevolveError::Side {
@@ -662,6 +653,29 @@ impl<'a> Turn<'a> {
         Ok(poles)
     }
 
+    /// An edge of the profile that is on the axis, as a line between its ends there. It
+    /// has the end cap for its side.
+    fn still(
+        &self,
+        edge: &ProfileEdge,
+        frame: &Frame,
+        end_cap: &LayeredSurface,
+    ) -> Result<Segment, ConstructError> {
+        let (curve, domain) = (edge.curve(), edge.curve().domain());
+        let foot = |t| curve.evaluate(t).map(|point| self.axis.arm(point).0);
+        let (start, end) = (foot(domain.start())?, foot(domain.end())?);
+        let line = Line::between(start, end, self.motion.tolerance)?;
+        let on_cap: SharedCurve2 = Arc::new(on_plane(&line, frame)?);
+        Ok(Segment {
+            curves: self.motion.ends(line)?,
+            on_side: [on_cap.clone(), on_cap.clone()],
+            uprights: [on_cap.clone(), on_cap.clone()],
+            on_cap,
+            side: end_cap.clone(),
+            still: true,
+        })
+    }
+
     /// Edge `segment` of the profile, which is `line` on the plane of `frame`, with
     /// what it sweeps.
     fn segment(
@@ -670,27 +684,19 @@ impl<'a> Turn<'a> {
         line: &Line,
         surface: Swept,
         frame: &Frame,
-        end_cap: &LayeredSurface,
     ) -> Result<Segment, ConstructError> {
         let line = self.drawn_to_axis(line, self.ends_on_axis(segment))?;
-        let on_cap: SharedCurve2 = Arc::new(on_plane(&line, frame)?);
-        let still = matches!(surface, Swept::Nothing);
         let side = match surface {
             Swept::Flat(plane) => self.flat(segment, &line, &plane)?,
             Swept::Round(cylinder) => self.round(&line, &cylinder)?,
-            Swept::Nothing => Side {
-                surface: end_cap.clone(),
-                across: [on_cap.clone(), on_cap.clone()],
-                arcs: [on_cap.clone(), on_cap.clone()],
-            },
         };
         Ok(Segment {
             curves: self.motion.ends(line)?,
-            on_cap,
+            on_cap: Arc::new(on_plane(&line, frame)?),
             on_side: side.across,
             uprights: side.arcs,
             side: side.surface,
-            still,
+            still: false,
         })
     }
 
@@ -877,6 +883,8 @@ impl<'a> Turn<'a> {
 
 /// An edge of the profile with what it sweeps.
 enum Sweep {
+    /// The edge is on the axis.
+    Nothing,
     Line(Line, Swept),
     /// The edge, its p-curve on the profile's plane, and the surface.
     Spline(NurbsCurve, NurbsCurve2, NurbsSurface),
@@ -886,8 +894,6 @@ enum Sweep {
 enum Swept {
     Flat(Plane),
     Round(Cylinder),
-    /// The edge is on the axis.
-    Nothing,
 }
 
 /// A side with its p-curves.

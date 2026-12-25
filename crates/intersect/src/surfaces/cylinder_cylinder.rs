@@ -78,8 +78,8 @@ fn farthest_from(one: &Cylinder, other: &Cylinder, rounding: f64) -> f64 {
             radius * (p - q) * (p + q) / 2.0,
         ));
     }
-    // Square to both axes, the ruling at `u` is `miss + r cos(u - towards)`
-    // from the other axis.
+    // Measured square to both axes, the line of the ruling at `u` is
+    // `|miss + r cos(u - towards)|` from the other axis.
     let square = axis.cross(frame.z_axis());
     let sine = square.length();
     if sine > 0.0 {

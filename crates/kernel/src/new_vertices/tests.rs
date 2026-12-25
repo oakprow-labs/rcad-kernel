@@ -105,6 +105,25 @@ fn the_end_of_a_chain_exactly_at_the_tolerance_is_apart() {
 }
 
 #[test]
+fn points_join_past_an_unrelated_point_that_sorts_between_them() {
+    let nodes = [
+        hit(1, p(0.0, 0.0, 0.0)),
+        hit(2, p(T / 4.0, 1.0, 0.0)),
+        hit(3, p(T / 2.0, 0.0, 0.0)),
+    ];
+    let found: Vec<Vec<usize>> = joined(&nodes).into_iter().map(|g| g.members).collect();
+    assert_eq!(found, [vec![0, 2], vec![1]]);
+}
+
+#[test]
+fn a_vertex_does_not_take_the_stored_tolerance_of_an_edge() {
+    let mut on_edge = hit(2, p(0.0, 0.0, 0.0));
+    on_edge.stored = Some(5.0 * T);
+    let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), on_edge];
+    assert_eq!(joined(&nodes)[0].tolerance, None);
+}
+
+#[test]
 fn an_old_position_is_taken_and_the_first_operands_before_the_second() {
     let nodes = [
         hit(1, p(0.0, 0.0, 0.0)),
@@ -151,6 +170,33 @@ fn a_guard_band_violation_reports_the_distance() {
         fault(&nodes),
         BooleanFault::GuardBandViolation { distance, .. } if distance == 100.0 * T
     ));
+}
+
+#[test]
+fn the_guard_band_looks_past_a_vertex_that_sorts_between_the_pair() {
+    let nodes = [
+        old(0, 1, p(0.0, 0.0, 0.0)),
+        old(0, 2, p(10.0 * T, 1.0, 0.0)),
+        old(1, 3, p(50.0 * T, 0.0, 0.0)),
+    ];
+    assert!(matches!(
+        fault(&nodes),
+        BooleanFault::GuardBandViolation { first, second, .. }
+            if first == EntityRef::vertex(id(1)) && second == EntityRef::vertex(id(3))
+    ));
+}
+
+#[test]
+fn the_guard_band_holds_exactly_at_its_width_along_x() {
+    let at = |far: f64| [old(0, 1, p(0.0, 0.0, 0.0)), old(1, 2, p(far, 0.0, 0.0))];
+    let limit = 100.0 * T;
+    for far in [limit.next_down(), limit] {
+        assert!(
+            matches!(fault(&at(far)), BooleanFault::GuardBandViolation { .. }),
+            "{far}"
+        );
+    }
+    assert_eq!(joined(&at(limit.next_up())).len(), 2);
 }
 
 #[test]

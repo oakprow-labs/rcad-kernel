@@ -124,9 +124,14 @@ impl Tube {
     /// the points of the start ring. A ring that is one point has one point and a
     /// marker for each segment, and is allowed only at an end of a stack that
     /// `apex_allowed`. A start that is a point sets the number of segments by its
-    /// markers.
+    /// markers, and needs a layer, as its sides are cut off the first one.
     fn check(&self, layers: usize, apex_allowed: bool) -> Result<(), LayeredError> {
         let segments = self.segments();
+        let layers = if self.start.markers.is_some() {
+            layers.max(1)
+        } else {
+            layers
+        };
         if segments < MIN_SEGMENTS {
             return Err(LayeredError::TooFewSegments {
                 found: segments,

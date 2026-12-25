@@ -1,16 +1,18 @@
 //! The new vertices of a boolean: where the edges of each body meet the faces
 //! of the other.
 
+mod approach;
 mod merge;
 
 use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
 use crate::locate::{boundary_of, parameter_on, widened};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
+use approach::passes;
 use geometry::{GeometryError, Point3, Surface, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
-use merge::{Group, Node, join};
+use merge::{Group, Node, coincide, join};
 use numeric::Tolerance;
 use std::collections::{BTreeMap, BTreeSet};
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError, Vertex};
@@ -128,6 +130,14 @@ impl<'a> Shape<'a> {
     fn id_of(&self, edge: Handle<Edge>) -> Result<StableId, TopologyError> {
         self.body.edges().id(edge)
     }
+
+    /// The edges that bound `face`.
+    fn bounding(&self, face: StableId) -> impl Iterator<Item = (StableId, &Bound)> {
+        self.edges
+            .iter()
+            .filter(move |(_, bound)| bound.faces.contains(&face))
+            .map(|(&id, bound)| (id, bound))
+    }
 }
 
 /// A place where an edge of one operand meets a face of the other.
@@ -142,6 +152,8 @@ struct Hit {
     /// The edge of the face that the point is on, and the parameter nearest to
     /// the point.
     on_edge: Option<(StableId, f64)>,
+    /// Whether the point is on an edge or a vertex of the face.
+    on_boundary: bool,
 }
 
 /// Whether a curve whose tangent is at this slope to a surface (the cosine of
@@ -155,9 +167,12 @@ fn runs_along(slope: f64) -> bool {
 /// carrier of one.
 type Met = (Vec<Hit>, Vec<(usize, StableId, StableId)>);
 
+/// For each operand, its edges with the faces of the other that each can meet.
+type ToMeet = [BTreeSet<(StableId, StableId)>; 2];
+
 fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError> {
     let [first, second] = shapes;
-    let mut todo: [BTreeSet<(StableId, StableId)>; 2] = Default::default();
+    let mut todo = ToMeet::default();
     for (a, b) in faces_that_can_meet(first.body, second.body, tolerance)? {
         let ids = [first.body.faces().id(a)?, second.body.faces().id(b)?];
         for side in 0..2 {
@@ -170,9 +185,9 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
     }
 
     let (mut hits, mut lying) = (Vec::new(), Vec::new());
-    for (side, pairs) in todo.into_iter().enumerate() {
+    for (side, pairs) in todo.iter().enumerate() {
         let (shape, other) = (&shapes[side], &shapes[1 - side]);
-        for (edge_id, face_id) in pairs {
+        for &(edge_id, face_id) in pairs {
             let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
             let face = other.faces[&face_id];
             let surface = other.body.faces().get(face)?.surface();
@@ -212,11 +227,81 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                     at: hit.point,
                     stored: edge.tolerance(),
                     on_edge,
+                    on_boundary: place != PointInFace::Inside,
                 });
             }
         }
     }
+    hits.extend(passing(shapes, &todo, &hits, tolerance)?);
     Ok((hits, lying))
+}
+
+/// A point for each place where an edge passes within the tolerance of an edge
+/// of a face that it can meet, and has none yet: its crossings of the faces at
+/// that edge may both be far from there.
+fn passing(
+    shapes: &[Shape; 2],
+    todo: &ToMeet,
+    met: &[Hit],
+    tolerance: Tolerance,
+) -> Result<Vec<Hit>, NewVertexError> {
+    let mut found = Vec::new();
+    for (side, pairs) in todo.iter().enumerate() {
+        let (shape, other) = (&shapes[side], &shapes[1 - side]);
+        // Each edge of the other body once, with one of the faces it bounds.
+        let near: BTreeMap<(StableId, StableId), StableId> = pairs
+            .iter()
+            .flat_map(|&(edge, face)| other.bounding(face).map(move |(on, _)| ((edge, on), face)))
+            .collect();
+        for ((edge_id, on_id), face_id) in near {
+            let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
+            let on = other.body.edges().get(other.edges[&on_id].handle)?;
+            let reach = widened(widened(tolerance, edge.tolerance())?, on.tolerance())?;
+            for (parameter, on_parameter) in passes(edge.curve(), on.curve(), reach)? {
+                let at = edge.curve().evaluate(parameter)?;
+                if !has_point(met, (side, edge_id), on_id, at, reach)? {
+                    found.push(Hit {
+                        side,
+                        edge: edge_id,
+                        face: face_id,
+                        parameter,
+                        at,
+                        stored: edge.tolerance(),
+                        on_edge: Some((on_id, on_parameter)),
+                        on_boundary: true,
+                    });
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Whether the crossings have the point already: the two edges have one within
+/// the guard band of it, found from either, or the edge has one there on the
+/// boundary of a face.
+fn has_point(
+    met: &[Hit],
+    (side, edge): (usize, StableId),
+    on: StableId,
+    at: Point3,
+    reach: Tolerance,
+) -> Result<bool, NewVertexError> {
+    for hit in met {
+        let of = |edge_side, id, other| {
+            hit.side == edge_side && hit.edge == id && hit.on_edge.is_some_and(|(e, _)| e == other)
+        };
+        if (of(side, edge, on) || of(1 - side, on, edge))
+            && (hit.at - at).length() <= reach.guard_band()
+        {
+            return Ok(true);
+        }
+        let own = hit.side == side && hit.edge == edge;
+        if own && hit.on_boundary && coincide(hit.at, at, reach)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a point marked as a touch is one. An end of an edge that only stops
@@ -237,7 +322,7 @@ fn touches(
 }
 
 /// Refuses an edge that lies in the carrier of a face and reaches the face:
-/// at an end, or where it meets another face.
+/// at an end, where it meets another face, or by passing an edge of the face.
 fn check_lying(
     shapes: &[Shape; 2],
     hits: &[Hit],
@@ -255,13 +340,23 @@ fn check_lying(
         ];
         let cuts = hits.iter().filter(|h| h.side == side && h.edge == edge_id);
         points.extend(cuts.map(|h| h.at));
+        let refused = || {
+            NewVertexError::Fault(BooleanFault::EdgeOnFace {
+                edge: EntityRef::edge(edge_id),
+                face: EntityRef::face(face_id),
+            })
+        };
         for point in points {
             if locate_in_face(other.body, other.faces[&face_id], point, at)? != PointInFace::Outside
             {
-                return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
-                    edge: EntityRef::edge(edge_id),
-                    face: EntityRef::face(face_id),
-                }));
+                return Err(refused());
+            }
+        }
+        // Both faces at an edge of the face may be crossed far from that edge.
+        for (_, bound) in other.bounding(face_id) {
+            let on = other.body.edges().get(bound.handle)?;
+            if !passes(edge.curve(), on.curve(), widened(at, on.tolerance())?)?.is_empty() {
+                return Err(refused());
             }
         }
     }
@@ -402,8 +497,9 @@ fn describe(
 }
 
 /// The vertices of a boolean of `first` and `second` that lie on both: where an
-/// edge of one meets a face of the other, inside it or on its boundary, joined
-/// with each other and with the vertices of both. They are in the order of
+/// edge of one meets a face of the other, inside it or on its boundary, or
+/// passes within the tolerance of an edge of it, joined with each other and with
+/// the vertices of both. They are in the order of
 /// their positions, by x, then y, then z, and what each is on is in the order
 /// of the operand and then the ID.
 ///

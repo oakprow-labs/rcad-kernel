@@ -71,7 +71,7 @@ fn overflow() -> NewVertexError {
     NewVertexError::Geometry(GeometryError::Overflow)
 }
 
-fn coincide(a: Point3, b: Point3, at: Tolerance) -> Result<bool, NewVertexError> {
+pub(super) fn coincide(a: Point3, b: Point3, at: Tolerance) -> Result<bool, NewVertexError> {
     coincident(array(a), array(b), at).ok_or_else(overflow)
 }
 

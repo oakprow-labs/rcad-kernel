@@ -317,7 +317,7 @@ fn near_boundary(
 /// The point of the curve nearest to `point`.
 ///
 /// Where every point of a circle is as near, at its centre, the start serves.
-fn foot_on(
+pub(crate) fn foot_on(
     curve: &(dyn Curve + Send + Sync),
     point: Point3,
     tolerance: Tolerance,

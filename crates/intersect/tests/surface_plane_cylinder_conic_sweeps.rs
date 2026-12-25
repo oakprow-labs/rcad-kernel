@@ -3,7 +3,8 @@
 //! height where the ruling there meets the plane.
 
 use crate::fixtures::{cylinder, frame, plane, range, tol};
-use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, solve};
+use crate::support::{CheckOptions, check_intersection};
+use crate::surface_common::{Rng, all_ends, assert_same_ends, solve};
 use crate::surface_plane_cylinder_conics::distance_to;
 use geometry::{Cylinder, ParameterRange, Plane, Point3, RigidTransform, Surface};
 use intersect::SurfaceIntersection;
@@ -140,10 +141,18 @@ fn random_leaning_planes_agree_with_the_rulings_when_swapped_and_when_moved() {
         let motion = rng.motion();
         expect_moved(&flat, &round, &result, &motion, case);
         if case % 8 == 0 {
-            checked(&flat, &round);
-            checked(&round, &flat);
+            check_closely(&flat, &round);
+            check_closely(&round, &flat);
         }
     }
+}
+
+/// The checker's own samples are too few here: at 400 the chords between
+/// them leave a circle of 10 m radius by more than its reach.
+fn check_closely(first: &dyn Surface, second: &dyn Surface) {
+    let result = solve(first, second, tol());
+    let options = CheckOptions::default().with_samples(4000);
+    check_intersection(first, second, &result, tol(), &options);
 }
 
 /// Both surfaces moved give the moved result.

@@ -64,18 +64,23 @@ pub fn only_curve(result: &SurfaceIntersection) -> &IntersectionCurve {
     curve
 }
 
-/// The distance from `p` to the nearest curve or point of the result.
+/// The distance from `p` to the nearest curve or point of the result, found by
+/// sampling each curve and closing in on the nearest sample.
 pub fn distance_to(result: &SurfaceIntersection, p: Point3) -> f64 {
     let curves = result.curves().iter().map(|c| {
-        let any = c.curve.as_any();
-        let nearest = any.downcast_ref::<Circle>().map_or_else(
-            || {
-                let ellipse = any.downcast_ref::<Ellipse>().unwrap();
-                ellipse.nearest_point(p, tol())
-            },
-            |circle| circle.nearest_point(p, tol()),
-        );
-        nearest.unwrap().distance
+        let domain = c.curve.domain();
+        let held = |t: f64| t.clamp(domain.start(), domain.end());
+        let off = |t: f64| (c.curve.evaluate(t).unwrap() - p).length();
+        let nearer = |a: &f64, b: &f64| off(*a).total_cmp(&off(*b));
+        let mut step = domain.length() / 256.0;
+        let samples = (0..=256).map(|i| held(domain.start() + step * f64::from(i)));
+        let mut best = samples.min_by(nearer).unwrap();
+        for _ in 0..60 {
+            let around = [best - step, best, best + step].map(held);
+            best = around.into_iter().min_by(nearer).unwrap();
+            step /= 2.0;
+        }
+        off(best)
     });
     let points = result.points().iter().map(|q| (q.point - p).length());
     curves.chain(points).fold(f64::INFINITY, f64::min)

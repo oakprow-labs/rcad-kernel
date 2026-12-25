@@ -102,6 +102,25 @@ fn a_plane_a_little_off_the_axis_is_a_very_long_ellipse() {
     }
 }
 
+// The points of an ellipse are rounded by about `64 eps` of how far it reaches
+// from the origin, here 3 mm divided by the angle.
+#[test]
+fn an_ellipse_is_refused_where_its_points_round_by_the_tolerance() {
+    let limit = 3.0 * 64.0 * f64::EPSILON / tol().linear();
+    let round = round_of(2.0, ParameterRange::FULL_TURN, (0.0, 1e4));
+    for (share, solved) in [(1.1, true), (0.9, false)] {
+        let flat = off_the_axis(1.0, share * limit, WIDE, (-1e4, 2e4));
+        match intersect_surfaces(&flat, &round, tol()) {
+            Ok(found) if solved => assert_eq!(found.curves().len(), 2, "{found:?}"),
+            Err(IntersectError::ToleranceNotMet { .. }) if !solved => {}
+            other => panic!("{share}: {other:?}"),
+        }
+    }
+    // A wall that misses the cylinder is nothing however little it leans.
+    let flat = off_the_axis(10.0, 0.1 * limit, WIDE, (-1e4, 2e4));
+    assert!(solve(&flat, &round, tol()).is_empty());
+}
+
 #[test]
 fn an_ellipse_too_long_for_its_p_curve_is_a_typed_error() {
     let flat = off_the_axis(5e3, 1e-7, (-1e4, 1e4), (-10.0, 2e3));
@@ -135,7 +154,7 @@ fn a_circle_past_an_end_by_the_tilt_is_at_that_end() {
         let options = CheckOptions::default();
         let found = intersection_violations(&flat, &round, &result, tol(), &options);
         assert!(
-            matches!(found.first(), Some(Violation::UnreportedContact { .. })),
+            matches!(found.first(), Some(Violation::BranchMissing { .. })),
             "{found:?}"
         );
     }

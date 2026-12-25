@@ -6,7 +6,7 @@ use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, expect_lines, solve};
 use geometry::{Cylinder, Line, ParameterRange, Plane, Point3, Surface};
-use intersect::{Contact, SurfaceIntersection, intersect_surfaces};
+use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
 /// The cylinder of radius 2 about the z axis, `u` over `turn`, z in `height`.
@@ -150,11 +150,17 @@ fn a_tilt_is_judged_over_the_height_of_the_cylinder() {
         for (share, along) in [(0.999, true), (1.001, false)] {
             let round = upright(ParameterRange::FULL_TURN, (0.0, height * share));
             let result = intersect_surfaces(&wall_tilted(1.0, angle), &round, tol());
-            // Two lines, or two arcs of an ellipse.
-            let found = result.unwrap();
-            assert_eq!(found.curves().len(), 2, "{angle} {share}: {found:?}");
-            for curve in found.curves() {
-                assert_eq!(curve.curve.as_any().is::<Line>(), along, "{angle} {share}");
+            match result {
+                // Two lines, or two arcs of an ellipse.
+                Ok(found) if along || angle > 1e-10 => {
+                    assert_eq!(found.curves().len(), 2, "{found:?}");
+                    for curve in found.curves() {
+                        assert_eq!(curve.curve.as_any().is::<Line>(), along, "{found:?}");
+                    }
+                }
+                // An ellipse 4e10 mm long, whose points round by the tolerance.
+                Err(IntersectError::ToleranceNotMet { .. }) if !along => {}
+                other => panic!("{angle} {share}: {other:?}"),
             }
         }
     }

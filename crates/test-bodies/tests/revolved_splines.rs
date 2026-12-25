@@ -284,27 +284,26 @@ fn a_first_moment_over_a_spline_side_is_the_closed_form() {
 /// integrand is the same at every knot too.
 #[test]
 fn a_point_on_the_axis_of_cones_base_to_base_is_judged() {
-    for s in SCALES {
-        let built = Round {
-            levels: &levels(&[(0.0, 0.0), (2.0, 3.0), (0.0, 6.0)], s),
-            stretch: [1.0, 1.0],
-            place: &world(),
-        };
-        let body = built.build();
-        for z in [3.0, 2.0] {
-            let inside = Point3::new(0.0, 0.0, z * s);
-            near(
-                "inside",
-                solid_angle(&body, &inside).unwrap(),
-                4.0 * PI,
-                1e-9,
-            );
-            assert!(contains(&body, &inside).unwrap(), "{z} at {s}");
-        }
-        for z in [-20.0, 20.0] {
-            let outside = Point3::new(0.0, 0.0, z * s);
-            let angle = solid_angle(&body, &outside).unwrap();
-            assert!(angle.abs() <= 1e-9, "{angle} at {z}, {s}");
+    for place in &placements() {
+        for s in SCALES {
+            let built = Round {
+                levels: &levels(&[(0.0, 0.0), (2.0, 3.0), (0.0, 6.0)], s),
+                stretch: [1.0, 1.0],
+                place,
+            };
+            let body = built.build();
+            // A distance of the body's size, of rounding in the point's place.
+            let allowed = 64.0 * allowed(place, s);
+            let on_axis = |z: f64| place.origin() + place.z_axis() * (z * s);
+            for z in [3.0, 2.0] {
+                let angle = solid_angle(&body, &on_axis(z)).unwrap();
+                near("inside", angle, 4.0 * PI, allowed);
+                assert!(contains(&body, &on_axis(z)).unwrap(), "{z} at {s}");
+            }
+            for z in [-20.0, 20.0] {
+                let angle = solid_angle(&body, &on_axis(z)).unwrap();
+                assert!(angle.abs() <= allowed, "{angle} at {z}, {s}");
+            }
         }
     }
 }

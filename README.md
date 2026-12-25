@@ -98,7 +98,7 @@ below that, Missing at 0.
 |---|---|---|
 | Geometry | Mostly works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body, and one seam rule for every periodic surface, are still to come |
 | B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided |
-| Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only, and nothing yet checks that a solid's faces point outward |
+| Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only |
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |

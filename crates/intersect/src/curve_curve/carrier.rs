@@ -156,16 +156,18 @@ pub(super) fn meet<'a>(
                 nearest.map_or(f64::INFINITY, |n| n.distance)
             };
             let start = whole.domain.start();
-            let turns = turns(&whole, axis, frame)?;
+            let turns = stationary(&whole, axis, frame)?;
             let mut nearest = least(to_ellipse, start);
             let contact = Contact::Tangent;
             nearest.extend(turns.iter().map(|&parameter| Root { parameter, contact }));
-            // Where the distance is greatest: exactly at the turns, and by
-            // samples for what the curves being off the cylinder adds to it.
-            let samples = (0..16).map(|i| start + TAU * f64::from(i) / 16.0);
-            let checked: Vec<(f64, f64)> = turns
+            // The distance is greatest at a turn, exactly, unless what the
+            // curves being off the cylinder adds to it moves that place: so
+            // it is closed in on as well.
+            let greatest = least(move |t| -to_ellipse(t), start);
+            let checked: Vec<(f64, f64)> = greatest
                 .into_iter()
-                .chain(samples)
+                .map(|root| root.parameter)
+                .chain(turns)
                 .map(|t| (t, to_ellipse(t)))
                 .collect();
             found.deviation = Box::new(move |from, to| farthest(to_ellipse, &checked, from, to));
@@ -246,7 +248,7 @@ fn lines<'a>(walked: &'a Line, other: &Line, normal: Vector3, tolerance: Toleran
 /// `|h| / sqrt(1 - p^2)`. Both `h = a + b cos t + c sin t` and
 /// `p = d cos t + e sin t`, so it is stationary at the zeros of
 /// `h' - p (h' p - h p')`, which is of the second degree.
-fn turns(walked: &Conic, axis: Vector3, other: &Frame) -> Result<Vec<f64>, IntersectError> {
+fn stationary(walked: &Conic, axis: Vector3, other: &Frame) -> Result<Vec<f64>, IntersectError> {
     let normal = other.z_axis();
     let outward = |v: Vector3| axis.cross(v.cross(axis)).normalized();
     let a = (walked.frame.origin() - other.origin()).dot(normal);

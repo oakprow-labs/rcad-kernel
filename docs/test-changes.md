@@ -913,6 +913,10 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 | `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
 | `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
 
+## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
+
+The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
+
 ## Rings are built now (P4-25) — 2026-12-24
 
 A full turn of a profile clear of the axis was refused with `RevolveError::ClearOfAxis`. P4-25 builds it, so these tests in `crates/kernel/tests/revolve_boundaries.rs` change. The profiles and the angles are the same.

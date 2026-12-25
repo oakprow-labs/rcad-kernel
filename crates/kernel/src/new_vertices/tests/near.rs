@@ -7,7 +7,7 @@ use crate::face_pairs::FacePairError;
 use crate::new_vertices::approach::passes;
 use geometry::{Circle, Curve, ParameterRange, Plane};
 use intersect::intersect_curve_surface;
-use std::f64::consts::{FRAC_1_SQRT_2, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, TAU};
 
 /// The largest gap below the tolerance, over a face at `z = 8`.
 fn just_under() -> f64 {
@@ -126,12 +126,13 @@ fn crossed_bars(moved: &Moved, gap: f64) -> (Body, Body) {
 }
 
 /// A drum that leans 45 degrees over the bar below, the lowest point of its
-/// bottom rim `gap` above the middle of the bar's top edge.
-fn rim_over_a_bar(gap: f64) -> (Body, Body) {
+/// bottom rim `gap` above the middle of the bar's top edge. The rim starts
+/// `lean` from level toward its lowest point, which it reaches `lean - pi / 2`
+/// after its start.
+fn rim_over_a_bar(gap: f64, lean: f64) -> (Body, Body) {
     let s = FRAC_1_SQRT_2;
     let out = Vector3::new(s, 0.0, -s);
-    // The seam is off level, so that the lowest point is at no round angle.
-    let seam = Vector3::new(0.0, 0.3_f64.cos(), 0.0) + out * 0.3_f64.sin();
+    let seam = Vector3::new(0.0, lean.cos(), 0.0) + out * lean.sin();
     let place = frame(
         p(0.0, 0.0, 8.0 + gap) - out * 2.0,
         Vector3::new(s, 0.0, s),
@@ -181,12 +182,30 @@ fn edges_that_pass_less_than_a_tolerance_apart_make_one_vertex_on_both() {
 
 #[test]
 fn a_rim_that_passes_less_than_a_tolerance_over_an_edge_makes_one_vertex_on_both() {
+    // The seam is off level, so that the lowest point is at no round angle.
     for gap in [0.75 * T, 0.9 * T] {
-        let (a, b) = rim_over_a_bar(gap);
+        let (a, b) = rim_over_a_bar(gap, 0.3);
         assert_one_crossing(&a, &b, p(0.0, 0.0, 8.0), &format!("{gap}"));
     }
-    let (a, b) = rim_over_a_bar(1.5 * T);
+    let (a, b) = rim_over_a_bar(1.5 * T, 0.3);
     assert!(found(&a, &b).is_empty());
+}
+
+#[test]
+fn a_rim_that_passes_an_edge_just_before_its_seam_is_not_missed() {
+    // The vertex at the drum's seam is then within the guard band of the pass.
+    for before in [0.01, 0.04] {
+        for gap in [0.75 * T, 0.9 * T] {
+            let (a, b) = rim_over_a_bar(gap, FRAC_PI_2 - before);
+            for (a, b) in [(&a, &b), (&b, &a)] {
+                let fault = refused(a, b);
+                assert!(
+                    matches!(fault, BooleanFault::GuardBandViolation { .. }),
+                    "{before} {gap}: {fault:?}"
+                );
+            }
+        }
+    }
 }
 
 /// A cube of side 2 that stands on its corner number `corner`, `gap` over the
@@ -271,6 +290,24 @@ fn an_edge_that_only_a_loose_corner_reaches_is_on_the_vertex() {
 }
 
 #[test]
+fn a_point_on_a_vertex_of_a_face_says_which() {
+    let near = 8.0 - 3.0 * T;
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (mut a, b) = pair(&cube, &boxed([6.0, 6.0, 6.0], [near, near, 10.0]));
+    let corner = p(8.0, 8.0, 8.0);
+    loosen_vertex(&mut a, corner, 8.0 * T);
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let (hits, ..) = meet(&shapes, tolerance()).unwrap();
+    let through = p(near, near, 8.0);
+    let hit = hits
+        .iter()
+        .find(|h| h.side == 1 && (h.at - through).length() < T / 1024.0)
+        .unwrap();
+    let on = a.vertices().get(hit.corner.unwrap()).unwrap();
+    assert_eq!(on.position(), corner);
+}
+
+#[test]
 fn a_circle_that_touches_a_face_at_its_corner_is_a_tangent_contact() {
     // A drum that leans over the corner of the cube, the lowest point of its
     // bottom rim on the corner itself.
@@ -327,6 +364,51 @@ fn a_lying_edge_reaches_a_face_at_whichever_end_is_at_a_loose_corner() {
             .next()
             .unwrap();
         assert_eq!(edge, EntityRef::edge(first), "{corner}");
+    }
+}
+
+#[test]
+fn a_lying_edge_that_crosses_another_face_at_a_loose_corner_is_on_the_face() {
+    // A bar flat on the plane of the cube's top, its long side 3 sqrt 2
+    // tolerances beyond one corner and its ends far from the cube. Only where it
+    // crosses the planes of the cube's sides is it on the corner.
+    let along = Vector3::new(FRAC_1_SQRT_2, -FRAC_1_SQRT_2, 0.0);
+    let off = 8.0 + 3.0 * T;
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let place = frame(p(off, off, 8.0) - along * 4.0, up, along);
+    let bar = block([8.0, 2.0, 2.0], &place, tolerance()).unwrap().body;
+    let (mut a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &bar);
+    loosen_vertex(&mut a, p(8.0, 8.0, 8.0), 8.0 * T);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let fault = refused(a, b);
+        assert!(
+            matches!(fault, BooleanFault::EdgeOnFace { .. }),
+            "{fault:?}"
+        );
+    }
+}
+
+#[test]
+fn an_edge_in_the_plane_of_a_face_is_judged_by_its_own_points_only() {
+    // A hook with one leg down through the top of the cube, and the end of the
+    // other on the plane of the top, beside it.
+    let corners = [
+        [10.0, 8.0],
+        [12.0, 8.0],
+        [12.0, 12.0],
+        [4.0, 12.0],
+        [4.0, 6.0],
+        [6.0, 6.0],
+        [6.0, 10.0],
+        [10.0, 10.0],
+    ]
+    .map(|[x, z]| p(x, 2.0, z));
+    let hook = extruded(&corners, Vector3::new(0.0, 2.0, 0.0));
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &hook);
+    let through = [[4.0, 2.0], [4.0, 4.0], [6.0, 2.0], [6.0, 4.0]];
+    let through = BTreeSet::from(through.map(|[x, y]| key(p(x, y, 8.0))));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert_eq!(positions(&found(a, b)), through);
     }
 }
 
@@ -552,6 +634,24 @@ fn a_line_across_a_circle_passes_it_twice_and_an_arc_at_its_end_once() {
     let start = arc.evaluate(0.0).unwrap();
     let beside = segment([start.x, -8.0, T / 2.0], [start.x, start.y, T / 2.0]);
     assert_passes_at(&arc, &beside, &[start]);
+    // It ends a radian on, where the line leads away from it.
+    let end = arc.evaluate(1.0).unwrap();
+    let beyond = segment([end.x, end.y, T / 2.0], [end.x, 8.0, T / 2.0]);
+    assert_passes_at(&arc, &beyond, &[end]);
+}
+
+#[test]
+fn a_circle_passes_a_line_just_before_its_seam_and_just_after() {
+    let whole = ring(0.0, 0.0, TAU);
+    for turn in [TAU - 0.01, 0.01] {
+        let at = whole.evaluate(turn).unwrap();
+        let radial = segment(
+            [0.9 * at.x, 0.9 * at.y, T / 2.0],
+            [1.1 * at.x, 1.1 * at.y, T / 2.0],
+        );
+        assert_passes_at(&whole, &radial, &[at]);
+        assert_passes_at(&radial, &whole, &[at]);
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! A loft that starts at a point, and one with a point at each end (P4-29, part 2):
 //! the same vertex, no cap and markers as at the end, mirrored.
 
-use crate::extrude::{assert_close, assert_volume, counts};
+use crate::extrude::{assert_close, assert_volume, counts, edge_id, edges_round, face};
 use crate::loft::{
     KINDS, Section, backwards, check_saved, circle, half_disc, mapped, p, polygon, row, spline,
     square,
@@ -15,6 +15,7 @@ use fit::Parameterization;
 use geometry::{Point3, RigidTransform};
 use kernel::{LayeredBody, LayeredRole, LoftBodyOptions, LoftError};
 use numeric::Tolerance;
+use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use test_bodies::measure;
 use test_bodies::placements::Placements;
@@ -34,18 +35,42 @@ fn between(start: LoftSection, sections: &[Section], end: LoftSection) -> Vec<Lo
     all
 }
 
+/// The edges round each side of the layer at a point: the two uprights that it lies
+/// between, `i` and `i + 1` for side `i`, and the edge `i` of `ring`, the ring at its
+/// other end, if that has edges. Side `i` is the one over segment `i`, which the sides
+/// taken a place too early or too late would not be, with three segments or more.
+fn check_side_edges(built: &LayeredBody, n: usize, layers: usize, at: At, ring: Option<usize>) {
+    let layer = match at {
+        At::Start => 0,
+        At::End => layers - 1,
+    };
+    for i in 0..n {
+        let upright = |k: usize| edge_id(built, LayeredRole::Upright { layer }, k % n);
+        let mut round = BTreeSet::from([upright(i), upright(i + 1)]);
+        if let Some(ring) = ring {
+            round.insert(edge_id(built, LayeredRole::RingEdge { ring }, i));
+        }
+        let side = face(built, LayeredRole::Side { layer }, Some(i));
+        let found = edges_round(built.body(), side);
+        assert_eq!(found, round, "side {i} of layer {layer}, {n} segments");
+    }
+}
+
 /// What every body that starts at a point has: valid, with a marker on each of the
-/// `n` sides of the first layer, and no cap at the start.
+/// `n` sides of the first layer, no cap at the start, and each side over its own
+/// segment.
 fn check_start(built: &LayeredBody, top: Point3, n: usize, layers: usize, what: &str) {
     check_valid(built, n);
     assert_eq!(markers(built.body()).len(), n, "{what}");
     check_apex(built, top, n, At::Start, layers, what);
     check_runs_to(built, top, n, At::Start, layers);
     check_no_cap(built, LayeredRole::StartCap);
+    check_side_edges(built, n, layers, At::Start, Some(1));
 }
 
 /// What a body with a point at each end has: a marker on each of the sides of the first
-/// layer at one, and on each of the last layer at the other.
+/// layer at one, and on each of the last layer at the other, and each side over its own
+/// segment. A single layer has no ring, so its sides are bounded by the uprights alone.
 fn check_ends(built: &LayeredBody, ends: [Point3; 2], n: usize, layers: usize, what: &str) {
     check_valid(built, n);
     assert_eq!(markers(built.body()).len(), 2 * n, "{what}");
@@ -55,12 +80,17 @@ fn check_ends(built: &LayeredBody, ends: [Point3; 2], n: usize, layers: usize, w
     check_runs_to(built, ends[1], n, At::End, layers);
     check_no_cap(built, LayeredRole::StartCap);
     check_no_cap(built, LayeredRole::EndCap);
+    let has_rings = layers > 1;
+    check_side_edges(built, n, layers, At::Start, has_rings.then_some(1));
+    check_side_edges(built, n, layers, At::End, has_rings.then_some(layers - 1));
 }
 
-/// The volume by `topology`, within the error that it comes with. When its reference
-/// vertex is on the axis of a circle, as a point at the start is, the independent measure
-/// takes the integrand of the circle's side, equal at the knots, for a linear one, and
-/// gives the volume with the circle's polygon of chords in its place: see
+/// The volume by `topology`, within the error that it comes with, for a body that has a
+/// round side that is not straight from the point. When the reference vertex of the
+/// independent measure is on the axis of a circle, as a point at the start is, it takes
+/// the integrand of such a side, equal at the knots, for a linear one, and gives the
+/// circle's polygon of chords in its place. A plain cone is right by it, as its field is
+/// zero at the point, and a cone on a cylinder or two cones are not: see
 /// docs/enhancements.md.
 fn assert_volume_by_topology(built: &LayeredBody, expected: f64, what: &str) {
     let volume = built.body().volume(&MeasureOptions::default()).unwrap();
@@ -109,7 +139,7 @@ fn a_point_and_a_circle_make_a_cone() {
     let solid = built(&sections, &options, BodyKind::Solid).unwrap();
     assert_eq!(counts(solid.body()), [2, 2, 2, 2, 1]);
     check_start(&solid, top, 1, 1, "cone");
-    assert_volume_by_topology(&solid, 4.0 * PI, "cone");
+    assert_volume(&solid, 4.0 * PI, "cone");
     assert_area(&solid, 4.0 * PI + 2.0 * PI * 13.0_f64.sqrt(), "cone");
     check_saved(&solid, 1);
 
@@ -154,7 +184,7 @@ fn the_point_may_be_on_either_side_and_the_base_either_way_round() {
             let sections = starting_at(LoftSection::point(top), std::slice::from_ref(&base));
             let solid = built(&sections, &options, BodyKind::Solid).unwrap();
             let expected = if base.len() == 1 { 4.0 * PI } else { 4.0 };
-            assert_volume_by_topology(&solid, expected, "either side");
+            assert_volume(&solid, expected, "either side");
             check_start(&solid, top, base.len(), 1, "either side");
             let sheet = built(&sections, &options, BodyKind::Sheet).unwrap();
             check_start(&sheet, top, base.len(), 1, "either side");
@@ -185,7 +215,7 @@ fn a_base_of_a_few_segments_makes_a_pointed_solid() {
             assert_eq!(counts(body.body()), [n + 1, 2 * n, faces, faces, 1]);
             check_start(&body, top, n, 1, "few segments");
             if kind == BodyKind::Solid {
-                assert_volume_by_topology(&body, volume, "few segments");
+                assert_volume(&body, volume, "few segments");
             }
         }
     }
@@ -463,6 +493,15 @@ fn a_section_between_two_points() {
         let one = built(&sections, &LoftBodyOptions::default(), BodyKind::Solid).unwrap();
         assert_eq!(counts(one.body()), smooth, "{n}");
         check_ends(&one, ends, n, 1, "one layer");
+        // The section is 8 v (1 - v) wide, as a side or as a radius, over 6 mm of
+        // height, so its area is 64 v^2 (1 - v)^2, or pi times that, and the integral
+        // of v^2 (1 - v)^2 is 1/30.
+        let enclosed = 6.0 * 64.0 / 30.0;
+        if n == 1 {
+            assert_volume_by_topology(&one, enclosed * PI, "one layer");
+        } else {
+            assert_volume(&one, enclosed, "one layer");
+        }
     }
 }
 
@@ -524,13 +563,13 @@ fn two_sections_between_two_points() {
     check_ends(&sharp, ends, 4, 2, "one sharp");
 }
 
-/// A loft from a point to a point whose ends are within the linear tolerance of each
-/// other is a ring of nothing, at `<` the tolerance.
+/// A loft from a point to a point whose ends are `<` the linear tolerance from each
+/// other is `EndsCoincide`. At the tolerance and over it, that check lets it by: these
+/// points are in the plane of the base, so what refuses it is that it has no inside.
 #[test]
 fn points_at_the_linear_tolerance_from_each_other() {
-    let tolerance = Tolerance::default();
     let options = LoftBodyOptions::default();
-    let linear = tolerance.linear();
+    let linear = Tolerance::default().linear();
     for (gap, refused) in [
         (linear.next_down(), true),
         (linear, false),
@@ -538,10 +577,13 @@ fn points_at_the_linear_tolerance_from_each_other() {
     ] {
         let ends = [p(0.0, 0.0, 0.0), p(0.0, 0.0, gap)];
         let sections = double(&circle(2.0, 0.0), ends);
-        let result = built(&sections, &options, BodyKind::Sheet);
-        match result {
-            Err(LoftError::EndsCoincide { .. }) => assert!(refused, "{gap}"),
-            _ => assert!(!refused, "{gap}"),
+        for kind in KINDS {
+            let error = built(&sections, &options, kind).unwrap_err();
+            match error {
+                LoftError::EndsCoincide { .. } => assert!(refused, "{gap}"),
+                LoftError::NoInside { .. } => assert!(!refused, "{gap}"),
+                other => panic!("{gap}: {other}"),
+            }
         }
     }
 }

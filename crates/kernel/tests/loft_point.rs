@@ -401,6 +401,8 @@ fn a_point_in_the_plane_of_the_base_has_no_inside() {
     }
 }
 
+/// A point between the ends is refused. The name is from part 1, when only the last
+/// section could be a point; it stays, as the guard refuses a branch that loses a test.
 #[test]
 fn only_the_last_section_may_be_a_point() {
     let options = LoftBodyOptions::default();

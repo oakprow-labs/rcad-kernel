@@ -17,7 +17,7 @@ use numeric::Tolerance;
 use std::f64::consts::PI;
 use test_bodies::measure;
 use test_bodies::placements::Placements;
-use topology::BodyKind;
+use topology::{BodyKind, MeasureOptions};
 
 /// A point, then the sections.
 fn starting_at(start: LoftSection, sections: &[Section]) -> Vec<LoftSection> {
@@ -54,6 +54,20 @@ fn check_ends(built: &LayeredBody, ends: [Point3; 2], n: usize, layers: usize, w
     check_runs_to(built, ends[1], n, At::End, layers);
     check_no_cap(built, LayeredRole::StartCap);
     check_no_cap(built, LayeredRole::EndCap);
+}
+
+/// The volume by `topology`, within the error that it comes with. When its reference
+/// vertex is on the axis of a circle, as a point at the start is, the independent measure
+/// takes the integrand of the circle's side, equal at the knots, for a linear one, and
+/// gives the volume with the circle's polygon of chords in its place: see
+/// docs/enhancements.md.
+fn assert_volume_by_topology(built: &LayeredBody, expected: f64, what: &str) {
+    let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+    let slack = 1e-9 * expected;
+    assert!(
+        (volume.value() - expected).abs() <= volume.error() + slack,
+        "{what}: {volume:?} {expected}"
+    );
 }
 
 #[test]
@@ -94,7 +108,7 @@ fn a_point_and_a_circle_make_a_cone() {
     let solid = built(&sections, &options, BodyKind::Solid).unwrap();
     assert_eq!(counts(solid.body()), [2, 2, 2, 2, 1]);
     check_start(&solid, top, 1, 1, "cone");
-    assert_volume(&solid, 4.0 * PI, "cone");
+    assert_volume_by_topology(&solid, 4.0 * PI, "cone");
     assert_area(&solid, 4.0 * PI + 2.0 * PI * 13.0_f64.sqrt(), "cone");
     check_saved(&solid, 1);
 
@@ -139,7 +153,7 @@ fn the_point_may_be_on_either_side_and_the_base_either_way_round() {
             let sections = starting_at(LoftSection::point(top), std::slice::from_ref(&base));
             let solid = built(&sections, &options, BodyKind::Solid).unwrap();
             let expected = if base.len() == 1 { 4.0 * PI } else { 4.0 };
-            assert_volume(&solid, expected, "either side");
+            assert_volume_by_topology(&solid, expected, "either side");
             check_start(&solid, top, base.len(), 1, "either side");
             let sheet = built(&sections, &options, BodyKind::Sheet).unwrap();
             check_start(&sheet, top, base.len(), 1, "either side");
@@ -170,7 +184,7 @@ fn a_base_of_a_few_segments_makes_a_pointed_solid() {
             assert_eq!(counts(body.body()), [n + 1, 2 * n, faces, faces, 1]);
             check_start(&body, top, n, 1, "few segments");
             if kind == BodyKind::Solid {
-                assert_volume(&body, volume, "few segments");
+                assert_volume_by_topology(&body, volume, "few segments");
             }
         }
     }
@@ -204,7 +218,7 @@ fn a_smooth_loft_starts_at_its_point() {
         let solid = built(&sections, &options, BodyKind::Solid).unwrap();
         assert_eq!(counts(solid.body()), shape);
         check_start(&solid, top, base.len(), 1, "smooth");
-        assert_volume(&solid, volume, "smooth");
+        assert_volume_by_topology(&solid, volume, "smooth");
         check_saved(&solid, base.len());
     }
 }
@@ -227,7 +241,7 @@ fn with_one_sharp_section_the_sides_double() {
         let sharp = built(&sections, &options, BodyKind::Solid).unwrap();
         assert_eq!(counts(sharp.body()), shape);
         check_start(&sharp, top, base.len(), 2, "sharp");
-        assert_volume(&sharp, volume, "sharp");
+        assert_volume_by_topology(&sharp, volume, "sharp");
         let sides = |body: &LayeredBody| body.body().faces().len() - 1;
         assert_eq!(sides(&sharp), 2 * sides(&smooth));
         check_saved(&sharp, base.len());
@@ -395,7 +409,7 @@ fn a_section_between_two_points() {
             assert_eq!(free_edges(body.body()), 0, "{n}");
             check_ends(&body, ends, n, 2, "ruled");
             if kind == BodyKind::Solid {
-                assert_volume(&body, volume, "ruled");
+                assert_volume_by_topology(&body, volume, "ruled");
                 check_saved(&body, n);
             }
         }

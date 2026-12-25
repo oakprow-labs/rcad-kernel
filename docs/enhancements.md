@@ -1018,6 +1018,37 @@ more often than a shape.
 **Source.** PR #386, task P4-24 part 2. The edge past the axis and off its plane was
 found with P4-25.
 
+### The end of a line can be moved to the axis from farther off than the tolerance
+
+**Limit.** `revolve_solid` judges a corner of the profile by where the next edge
+starts. If that is on the axis, a line square to the axis that ends there is moved to
+the axis with it, also when its own end is the linear tolerance or more away, across a
+gap. A profile made with a tolerance of 1e-2 and turned with 1e-5 had such an end moved
+by 5e-3, and `validate_geometry` passed the body, since it does not see the profile. A
+spline that ends that far off is refused with `RevolveError::TouchesAxis`.
+
+**When it matters.** For a profile that was made with a looser tolerance than it is
+turned with. With one tolerance for both, the end moves by less than twice that.
+
+**Options**
+
+1. **Refuse an end that is off by the tolerance and more than rounding.** Recommended.
+   It needs a bound on the rounding of the end of a `Line`, which is worked out from
+   its start: 3 mm out, the end of a line to a corner one ulp under the tolerance came
+   out at the tolerance or over it.
+2. **Take the farther of the two ends without a bound,** as for a spline, whose last
+   control point is exact. Tried: it refuses lines one ulp under the tolerance that are
+   built now, in three tests of the limit in
+   `crates/kernel/tests/revolve_boundaries.rs`.
+3. **Check in `revolve_solid` that a profile's gaps are within the tolerance it is
+   given.** That finds gaps away from the axis too, which are `RevolveError::Invalid`
+   now.
+
+**Cost.** Option 1 is a few lines in `Turn::new` (`crates/kernel/src/revolve.rs`) and
+the bound. It refuses profiles that are built now.
+
+**Source.** The review of P4-26, part 1. The rule for lines is from PR #386.
+
 ### A closed path's frames do not close
 
 **Limit.** The rotation-minimising frames of a closed path come back to the start
@@ -3315,7 +3346,9 @@ The same can happen with no break at all, on a spline whose weights are far apar
 - For w = 1e5 it was returned as `Ok` with 20.954 and an error of 7.9e-3, where 41.886 is right.
 - For w = 1e6 it was returned as `Ok` with 20.945 and an error of 8.6e-4, where 41.888 is right. At a target of 1e-6, with at most 256 points, that is `ErrorNotReached` with the same two figures.
 
-**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 1e5 apart. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
+A small body needs no such weights. The first counts of points already meet the default target of 1e-6 there, and the estimate is at its weakest with so few. Measured for the area of the same full turn at a thousandth of the size, with control points (0.003, 0), (0.001, 0.002), (0.003, 0.002), (0, 0.002) and weights 1, 0.3, 10, 1: it was returned as `Ok` with 9.1180e-5 and an error of 6.2e-8, where 8.9573e-5 is right. A target of 1e-10 gave the right area. Of 1077 outlines of that size, with other inner control points and weights from 0.1 to 10, 26 had an area farther off than its error, and of 371 at a fiftieth of the size 1 had.
+
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 1e5 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
 
 **Options**
 1. **Keep the estimate and document it.** Recommended until a real face has one of these cases.
@@ -3326,7 +3359,7 @@ The same can happen with no break at all, on a spline whose weights are far apar
 
 **Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where neither case occurs. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Weights far apart were found with P4-26, part 1.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Weights far apart and small bodies were found with P4-26, part 1.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

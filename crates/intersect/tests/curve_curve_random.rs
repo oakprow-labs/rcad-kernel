@@ -442,7 +442,7 @@ fn random_arcs_of_one_circle_or_ellipse_share_what_both_cover() {
             on.y_axis() * -1.0,
         ][quarters];
         let turned = Frame::new(on.origin(), on.z_axis() * up, x, tol()).unwrap();
-        let radii = if quarters % 2 == 0 {
+        let radii = if quarters.is_multiple_of(2) {
             (long, short)
         } else {
             (short, long)

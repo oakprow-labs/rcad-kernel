@@ -22,7 +22,10 @@ fn no_points_and_no_stretches_is_an_empty_result() {
 fn a_result_lists_its_points_and_stretches() {
     let point = CurveCurvePoint::new(Point3::new(1.0, 0.0, 0.0), 1.0, 2.0, Contact::Tangent);
     let stretch = CurveOverlap::new(range(0.0, 1.0), range(2.0, 3.0), false);
-    for (points, overlaps) in [(vec![point], vec![]), (vec![], vec![stretch])] {
+    for (points, overlaps) in [
+        (vec![point.clone()], vec![]),
+        (vec![], vec![stretch.clone()]),
+    ] {
         let result = CurveCurveIntersection::from_parts(points.clone(), overlaps.clone());
         assert!(!result.is_empty());
         assert_eq!(result.points(), &points[..]);

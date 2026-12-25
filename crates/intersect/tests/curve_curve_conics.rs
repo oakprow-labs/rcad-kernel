@@ -3,11 +3,11 @@
 //! alone.
 
 use crate::curve_curve_support::{
-    arc, binary, circle, floor, only_overlaps, only_points, oval, round, solve,
+    arc, binary, can, circle, floor, only_overlaps, only_points, oval, round, solve,
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, range, tol};
-use geometry::{Circle, Curve, Ellipse};
+use geometry::{Circle, Curve, Ellipse, Surface};
 use intersect::Contact::{Tangent, Transversal};
 use intersect::{IntersectError, intersect_curve_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -258,4 +258,43 @@ fn arcs_of_one_ellipse_share_what_both_cover_whichever_axes_they_are_written_wit
     let second = Ellipse::new(turned, 4.0, 8.0, range(0.0, PI), tol()).unwrap();
     let result = solve(&first, &second, &floor(), binary());
     only_overlaps(&result, &[((FRAC_PI_2, PI), (0.0, FRAC_PI_2), true)]);
+}
+
+/// Two circles of radius 8 about the z axis, each less than the tolerance from
+/// the floor and from the cylinder of radius 8, and 0.8 of it apart both
+/// sideways and in height: the distance between them is what both add up to.
+fn askew(rise: f64, domain: (f64, f64)) -> (Circle, Circle) {
+    let at = |side: f64| {
+        let centre = [0.4 * side * BINARY, 0.0, 0.5 * side * rise * BINARY];
+        circle(centre, [1.0, 0.0, 0.0], 8.0, domain)
+    };
+    (at(-1.0), at(1.0))
+}
+
+#[test]
+fn circles_apart_sideways_and_in_height_meet_only_where_both_together_are_within_it() {
+    // Sideways alone they are within the tolerance all the way round, but with
+    // the height only near a quarter turn from the offset.
+    let (low, high) = askew(0.8, (0.0, TAU));
+    let t = (0.4 * BINARY / 8.0).acos();
+    let u = PI - t;
+    for on in [&floor() as &dyn Surface, &can()] {
+        let result = solve(&low, &high, on, binary());
+        only_points(
+            &result,
+            &[(t, u, Transversal), (TAU - t, TAU - u, Transversal)],
+        );
+    }
+}
+
+#[test]
+fn arcs_within_it_at_their_ends_and_middle_but_not_between_do_not_run_together() {
+    // The middle, at 0.3 of a half turn, and both ends are within the
+    // tolerance, but at angle 0 the arcs are 1.06 of it apart.
+    let (start, end) = (-0.2 * PI, 0.8 * PI);
+    let (low, high) = askew(0.7, (start, end));
+    for on in [&floor() as &dyn Surface, &can()] {
+        let result = solve(&low, &high, on, binary());
+        only_points(&result, &[(start, start, Tangent), (end, end, Transversal)]);
+    }
 }

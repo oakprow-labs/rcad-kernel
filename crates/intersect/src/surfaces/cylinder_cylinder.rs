@@ -210,11 +210,11 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     } else {
         (0.0, 0.0)
     };
-    // Where the line halfway between the circles, at their nearest, is.
+    // Where the line halfway between the circles, at their nearest, is. Of one
+    // inside the other the first is inside, since `order` puts the smaller
+    // radius first; equal ones are alike on both sides.
     let touch = if outside >= within {
         r + apart - s
-    } else if r >= s {
-        r + apart + s
     } else {
         apart - s - r
     };
@@ -281,12 +281,7 @@ fn ellipses(
     // From each axis to the ellipses' centre, which is halfway between them.
     let off = [one, two].map(|frame| {
         let (from, axis) = (centre - frame.origin(), frame.z_axis());
-        let off = from - axis * from.dot(axis);
-        if off.length() <= rounding(size) {
-            Vector3::ZERO
-        } else {
-            off
-        }
+        from - axis * from.dot(axis)
     });
     let mut pieces = Vec::new();
     // The ellipses are in the two planes that halve the angle between the

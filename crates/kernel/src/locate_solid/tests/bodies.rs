@@ -12,7 +12,7 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 use test_bodies::membership::{Membership, Primitive};
 use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder};
-use topology::{Body, EdgeGeometry, Face, Handle, IdSource};
+use topology::{Body, EdgeGeometry, Face, GeometricError, Handle, IdSource};
 
 /// A placement far enough under the tolerance to be none.
 const LIFT: f64 = T / 8192.0;
@@ -112,7 +112,15 @@ impl Nest {
 
     fn known(self, name: &'static str) -> Known {
         let body = together(&self.bodies);
-        body.validate_geometry(tolerance()).unwrap();
+        // A void is refused for its shell's way out, the last check there is,
+        // until voids are modelled (V1).
+        match body.validate_geometry(tolerance()) {
+            Ok(()) => assert!(self.parts.iter().all(|part| part.added), "{name}"),
+            Err(GeometricError::ShellInsideOut { .. }) => {
+                assert!(self.parts.iter().any(|part| !part.added), "{name}");
+            }
+            Err(e) => panic!("{name}: {e}"),
+        }
         Known {
             name,
             body,

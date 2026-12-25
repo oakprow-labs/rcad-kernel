@@ -686,3 +686,38 @@ fn a_rim_that_an_ellipse_passes_by_rounding_alone_has_its_p_curves() {
         }
     }
 }
+
+#[test]
+fn lines_far_from_the_origin_are_placed_from_the_difference_of_the_origins() {
+    // Both origins are exact 8 m out, `2^-17` apart, and the second axis parts
+    // from the first as well: a point built up out there would round off the
+    // digits of where the lines of this shallow cut are.
+    let apart = 2.0_f64.powi(-17);
+    let height = 100.0;
+    let (sin, cos) = (0.9 * tol().linear() / height).sin_cos();
+    let a = upright(8192.0, 8192.0, 50.0, FULL, (0.0, height));
+    let origin = [8192.0 + apart, 8192.0, 0.0];
+    let f = frame(origin, [0.0, sin, cos], [1.0, 0.0, 0.0]);
+    let b = cylinder(f, 50.0, FULL, (0.0, height));
+    // The offset halfway up, and the lines square to it through its middle.
+    let part = sin * height / 2.0;
+    let size = apart.hypot(part);
+    let half = (50.0 * 50.0 - size * size / 4.0).sqrt();
+    let expected: Vec<[f64; 2]> = [half, -half]
+        .iter()
+        .map(|aside| {
+            let x = apart / 2.0 - aside * part / size;
+            let y = part / 2.0 + aside * apart / size;
+            [8192.0 + x, 8192.0 + y]
+        })
+        .collect();
+    let result = solve(&a, &b, tol());
+    are_lines(&result, &[Contact::Transversal; 2]);
+    // The rims of the second lean, so that the heights of the ends are not
+    // compared.
+    let ends = all_ends(&result).concat();
+    for [x, y] in expected {
+        let found = ends.iter().filter(|p| (p.x - x).hypot(p.y - y) < 1e-7);
+        assert_eq!(found.count(), 2, "{x} {y}: {ends:?}");
+    }
+}

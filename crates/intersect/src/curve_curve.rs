@@ -343,6 +343,17 @@ impl<'a> Side<'a> {
         }
     }
 
+    /// Whether `p` is beside the curve: less than the tolerance from it, or,
+    /// if it is closed, from the whole circle or ellipse, as in the gap that
+    /// its ends leave.
+    fn beside(&self, p: Point3, tolerance: Tolerance) -> Result<bool, IntersectError> {
+        if self.near(p, tolerance)?.is_some() {
+            return Ok(true);
+        }
+        let foot = carrier::foot(&self.shape, p, tolerance);
+        Ok(self.is_closed(tolerance) && foot.is_some_and(|foot| p.coincides_with(foot, tolerance)))
+    }
+
     /// The smallest radius of curvature of a circle or an ellipse.
     fn bend(&self) -> f64 {
         match &self.shape {
@@ -414,9 +425,7 @@ fn assemble(
     let joined = |from: f64, to: f64| -> Result<bool, IntersectError> {
         Ok(walked.short(from, to, tolerance)?
             || (tolerance.is_zero((meeting.deviation)(from, to))
-                && other
-                    .near(walked.curve.evaluate(0.5 * (from + to))?, tolerance)?
-                    .is_some()))
+                && other.beside(walked.curve.evaluate(0.5 * (from + to))?, tolerance)?))
     };
     let mut clusters: Vec<Vec<Candidate>> = Vec::new();
     for c in alone {
@@ -471,7 +480,13 @@ fn between_ends(
     let other_open = !other.is_closed(tolerance);
     let mut breaks = Vec::new();
     for end in [other.curve.domain().start(), other.curve.domain().end()] {
-        breaks.extend(walked.near(other.curve.evaluate(end)?, tolerance)?);
+        let p = other.curve.evaluate(end)?;
+        match walked.near(p, tolerance)? {
+            Some(t) => breaks.push(t),
+            // In the gap of a closed curve: at its seam.
+            None if walked.beside(p, tolerance)? => breaks.push(domain.start()),
+            None => {}
+        }
     }
     breaks.sort_by(f64::total_cmp);
     let mut cuts = vec![Cut {
@@ -508,9 +523,16 @@ fn between_ends(
         (cuts[0].is_end, cuts[parts].is_end) = (either, either);
     }
 
+    // Judged between the innermost places of its cuts: an end of the walked
+    // curve can be the tolerance off the other whole one where the part beside
+    // it is not.
     let mut near: Vec<bool> = cuts
         .windows(2)
-        .map(|w| tolerance.is_zero((meeting.deviation)(w[0].at[0], w[1].at[0])))
+        .map(|w| {
+            let from = w[0].at.iter().copied().fold(w[0].at[0], f64::max);
+            let to = w[1].at.iter().copied().fold(w[1].at[0], f64::min);
+            tolerance.is_zero((meeting.deviation)(from, to.max(from)))
+        })
         .collect();
     // A part that no end of an open curve separates from a part further off is
     // on a run that goes on out of the tolerance.

@@ -1,6 +1,7 @@
 //! The oracle on quarter and half turns, analytic and spline, with the
 //! reference point on the axis, and on a ball whose only vertices are its poles.
 
+use crate::revolved_splines::{SCALES, allowed, placements};
 use geometry::{
     Circle, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Point2, Point3, Sphere,
     Surface, Vector2, Vector3,
@@ -10,7 +11,6 @@ use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::measure::{area, face_integral, volume};
-use test_bodies::world;
 use topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
 
 type Edge2 = Arc<dyn Curve2 + Send + Sync>;
@@ -91,27 +91,6 @@ fn barrel(turn: f64, spline: bool, place: &Frame, s: f64) -> Arc<dyn Surface + S
     let up = KnotVector::new(1, vec![0.0, 0.0, 3.0 * s, 3.0 * s]).unwrap();
     let surface = NurbsSurface::new(low.knots().clone(), up, points.collect(), weights.collect());
     Arc::new(surface.unwrap())
-}
-
-fn placements() -> [Frame; 3] {
-    let at = |[x, y, z]: [f64; 3]| {
-        Frame::new(
-            Point3::new(x, y, z),
-            Vector3::new(1.0, -2.0, 0.5),
-            Vector3::new(0.3, 0.7, 2.0),
-            Tolerance::default(),
-        )
-        .unwrap()
-    };
-    [world(), at([-4.0, 0.1, 7.0]), at([1e6, -7e5, 4e5])]
-}
-
-const SCALES: [f64; 4] = [1e-2, 1.0, 1e2, 1e4];
-
-fn allowed(place: &Frame, scale: f64) -> f64 {
-    let o = place.origin();
-    let far = o.x.abs().max(o.y.abs()).max(o.z.abs());
-    1e-9 + 16.0 * f64::EPSILON * far / scale
 }
 
 /// From a point of the axis the flux of `p - c` out of a cylinder's side is

@@ -201,10 +201,10 @@ fn levels(of: &[(f64, f64)], scale: f64) -> Vec<Level> {
     of.iter().map(level).collect()
 }
 
-const SCALES: [f64; 4] = [1e-2, 1.0, 1e2, 1e4];
+pub(crate) const SCALES: [f64; 4] = [1e-2, 1.0, 1e2, 1e4];
 
 /// The world, a tilt, and a tilt about a kilometre from the origin.
-fn placements() -> [Frame; 3] {
+pub(crate) fn placements() -> [Frame; 3] {
     let at = |[x, y, z]: [f64; 3]| {
         Frame::new(
             Point3::new(x, y, z),
@@ -219,7 +219,7 @@ fn placements() -> [Frame; 3] {
 
 /// The relative error allowed: the oracle's own, and the rounding of the
 /// coordinates of a body of this size this far out.
-fn allowed(place: &Frame, scale: f64) -> f64 {
+pub(crate) fn allowed(place: &Frame, scale: f64) -> f64 {
     let o = place.origin();
     let far = o.x.abs().max(o.y.abs()).max(o.z.abs());
     1e-9 + 16.0 * f64::EPSILON * far / scale

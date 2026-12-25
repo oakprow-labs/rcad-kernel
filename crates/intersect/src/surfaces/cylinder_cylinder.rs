@@ -101,13 +101,16 @@ fn farthest_from(one: &Cylinder, other: &Cylinder, rounding: f64) -> f64 {
         });
         for v in ends.into_iter().chain(nearest) {
             let offset = offset(v);
-            // The length of `offset + flat(out) * radius`, written so that it
-            // is the radius itself for one axis.
-            let along = radius * out.dot(axis);
-            let squared = (radius - along) * (radius + along)
-                + offset.dot(offset)
-                + 2.0 * radius * offset.dot(out);
-            worst = worst.max((squared.max(0.0).sqrt() - other.radius()).abs());
+            // For one axis, written so that it is the radius itself. For two,
+            // the vectors are added before they are squared: a large radius
+            // and the offset may all but cancel.
+            let from_other = if offset == Vector3::ZERO {
+                let along = radius * out.dot(axis);
+                ((radius - along) * (radius + along)).max(0.0).sqrt()
+            } else {
+                (offset + flat(out) * radius).length()
+            };
+            worst = worst.max((from_other - other.radius()).abs());
         }
     }
     worst

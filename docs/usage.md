@@ -2253,6 +2253,18 @@ loop that cannot improve (the error not halving, a midpoint that is not between
 its ends, or a section closer than the linear tolerance to a neighbour) is
 `reason: Stalled`; both say `achieved`, `tolerance` and `sections`.
 
+While the path or its frame turns more than 60 degrees over the worst span, that
+span's error says little, so a path that turns a long way in one piece, such as a
+spiral, goes on being split instead of stalling. A tolerance of at most 256
+epsilons of the largest coordinate is under the rounding, and is not waited for.
+The sections grow with the turning and each pass fits them all again, so the time
+grows with the square of the turning; `with_max_added_sections` bounds it.
+
+`sweep_loops(loops, path, rule, limits, tolerance)` sweeps the loops of one
+profile at one row of sections and returns a `Sweep` for each. At every `v` the
+surfaces then hold one affine copy of the profile's plane, so a hole stays
+inside the outer loop however thin the wall is.
+
 A path that bends more tightly than the profile's extent on its inner side would
 make the surface fold. At each section placed, and at the three samples of every
 span, the ratio of that extent to the path's radius of curvature is checked, and a
@@ -4813,16 +4825,16 @@ of the path.
 
 Every side is a `NurbsSurface`, fitted to the limits' tolerance, also along a
 straight path or a circle. The edges are taken from those surfaces, so the error
-of the fit opens no gap. Each loop of the profile is fitted on its own, so a wall
-thinner than twice the tolerance can come out crossed. The report has the same
-roles as an extrusion's.
+of the fit opens no gap. All loops of the profile are fitted at one row of
+sections (`sweep_loops`), so a wall thinner than the tolerance does not come out
+crossed. The report has the same roles as an extrusion's.
 
-A spiral of more than about three turns, given as one smooth curve, is refused for
-now with `SweepToleranceNotMet`. Give it as a spline with four or more knot spans
-a turn. A tolerance much coarser than the profile can leave a solid inside out,
-which is `Invalid`; a sheet has no inside and is built. For now a path away from
-the origin can also be refused without cause, as `SweepToleranceNotMet` or
-`SweepFolds`, because of a fault in `PathFrames` that is being fixed separately.
+A spiral given as one curve takes sections in proportion to its turns, and time
+that grows with their square. A tolerance much coarser than the profile can leave
+a solid inside out, which is `Invalid`; a sheet has no inside and is built. For
+now a path away from the origin, or a spline with uneven knots, can also be
+refused without cause, as `SweepToleranceNotMet` or `SweepFolds`, because of a
+fault in `PathFrames` that is being fixed separately.
 
 A `SweepError` is one of:
 

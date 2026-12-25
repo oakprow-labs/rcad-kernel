@@ -89,8 +89,8 @@ fn a_helix_that_repeats_at_every_sample_is_not_taken_for_a_straight_path() {
 
     let limits = SweepLimits::new(FitTolerance::new(1e-3).unwrap());
     let rule = FrameRule::FixedDirection(Vector3::new(0.0, 0.0, 1.0));
-    // Today it is refused: a spiral this long in one piece is not built
-    // (docs/enhancements.md). If it ever is, its sides must follow the helix.
+    // It used to be refused as stalled and is swept now. What matters here is
+    // that a sweep that is built follows the helix.
     match sweep(&[ring], &path, rule, limits, tolerance) {
         Err(ConstructError::SweepToleranceNotMet { .. }) => {}
         Ok(swept) => {

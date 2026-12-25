@@ -1075,6 +1075,127 @@ Phase 4 doesn't wait for these. Phase 5 does.
     below, the error.
   _Depends on: M1, S1, S3._
 
+### K. `.brep` files, for tests only
+
+A second opinion on rcad's volume, area and validity. The public repository
+`oakprow-labs/gangplank` runs OCCT (Open CASCADE) on simple shapes of our own and
+writes each as a text `.brep` file. The crate `test-brep` reads the files and builds
+rcad bodies from them, and tests compare rcad's numbers with OCCT's. design.md's
+Testing strategy has the rules for using OCCT here. The labels are new; this track has
+no draft.
+
+- **Tests only.** `test-brep` sits beside `test-bodies`, is never published and has no
+  outside dependency. rcad's public API does not change. `.brep` stays outside what
+  rcad offers its users (design.md's Non-goals).
+- **Nothing waits for this track.** Phases 4 and 5 can be done without it.
+- **Stored in the repository:** each file, OCCT's numbers for it, gangplank's commit
+  and OCCT's version.
+- **A formula comes first** wherever a shape has one, and OCCT's number second. A
+  difference over the limit is looked into, and its cause written down, before the
+  limit or any code is changed.
+- **The limit.** A difference from OCCT's number passes when it is `<=` rcad's own
+  returned error plus an allowance for the tolerances stored in the file. K6 fixes the
+  allowance, when OCCT's own error has been measured.
+- **Refusals.** What a task doesn't cover yet is a typed error that names it, never a
+  wrong body. Spheres wait for G6; a task for them is added here once it is done.
+
+- [ ] **K1. The crate, with a file's header and positions.**
+  - `test-brep`, over `topology` and the crates below it. It takes the text of a file
+    and returns its header and the positions its shapes are placed at.
+  - The same PR adds the crate to the crate lists of `ci.yml` and `nightly.yml`, and
+    to the crate tables of README.md and usage.md. The two workflow files are
+    protected: the PR adds only these entries to them, and waits for the owner.
+  - The test that keeps `test-bodies` a dev-dependency (S2) covers this crate too.
+  - **Oracle:** positions worked out by hand. A stored file without gangplank's commit
+    and OCCT's version beside it fails a test.
+  - **Boundary:** a file cut off at the end of what is read, and one character before.
+    A position that is off a rigid motion (G1) by just under, at and just over the
+    limit the task sets for it, with `<` or `<=` stated.
+  _Depends on: S2, G1._
+
+- [ ] **K2. Curves.**
+  - Lines, circles, ellipses and splines, in space and in a surface's `(u, v)`, as
+    rcad's own curves. A kind that rcad doesn't have is a typed error that names it.
+  - **Oracle:** ends, inner points and direction worked out by hand from the file's
+    numbers; every curve passes `shape-checks`.
+  - **Boundary:** a size of each kind just under, at and just over the limit of rcad's
+    constructor, whose own error comes back; a spline of rcad's highest degree, and of
+    one more.
+  _Depends on: K1, G3, 25. Split off the curves in `(u, v)` if large._
+
+- [ ] **K3. Surfaces.**
+  - Planes, cylinders, cones, tori and splines, as rcad's own surfaces. A sphere is a
+    typed error until G6 is done.
+  - **Oracle:** each shape's implicit equation; for a spline, points worked out by
+    hand; the side the normal is on, by hand; every surface passes `shape-checks`.
+  - **Boundary:** as in K2, for each kind.
+  _Depends on: K1, G5, G7, 27._
+
+- [ ] **K4. The shape tree, parsed only.**
+  - What a file says about its solids, shells, faces, loops, edges and vertices, and
+    how they refer to one another and to what K1 to K3 read, in the crate's own types.
+    No rcad body is made yet.
+  - **Oracle:** counts by hand for a block (8, 12, 6), a cylinder and a plate with a
+    round hole; each edge of a closed solid is used twice, once each way.
+  - **Boundary:** a reference to the last entity there is, and to one past it. A shape
+    that contains itself is a typed error, not an endless loop.
+  _Depends on: K2, K3._
+
+- [ ] **K5. Flat faces with round holes.**
+  - The first rcad bodies: one flat face as a sheet (B4), with an outline of lines and
+    arcs, and round holes.
+  - **Oracle:** the area (M1) by formula, the outline's less the holes', within rcad's
+    returned error for sizes in whole millimetres; counts and free edges by hand;
+    `validate()` and the geometric check (S3).
+  - **Boundary:** no hole, one and two; a hole of the smallest radius that `Circle`
+    takes, one step over and one step under.
+  _Depends on: K4, B4, G4, S3 (the area measure is in: #249)._
+
+- [ ] **K6. Flat-sided bodies and the first comparison with OCCT.** _Decision._
+  - Solids with flat faces only: a block, a wedge, and a block with a square hole
+    through it, each upright, and turned and moved.
+  - Each passes every check, `validate()` and the geometric one, before its numbers are
+    compared. Then its volume, area and validity are compared with OCCT's.
+  - OCCT's own error is measured first, on every kind of shape in K6 to K9 that has a
+    formula, the curved ones too. That needs only OCCT's stored numbers.
+  - **Decision:** the size of the allowance, from that measurement. Rejected: a round
+    number chosen beforehand, which could hide a small fault or fail a good body.
+  - **Oracle:** volume and area by formula, counts and genus by hand; then OCCT's
+    numbers.
+  - **Boundary:** a difference just under, at and just over the limit; a stored
+    tolerance one step under T2's growth limit and at it, which pass, and one step
+    above, which doesn't.
+  _Depends on: K5, T2 (the volume measure is in: #263). Split off the measurement of
+  OCCT's error if large._
+
+- [ ] **K7. Cylinders and tori.**
+  - Solids with `Cylinder` and `Torus` faces, seams included: a cylinder, half a
+    cylinder, a plate with a round hole, and a whole torus.
+  - **Oracle:** formulas, among them `πr²h`, `2π²Rr²` and `4π²Rr`; counts and genus by
+    hand (`V=1, E=2, F=1` for the torus); then OCCT's numbers.
+  - **Boundary:** a full turn, just under one, and just over one, which is refused; a
+    torus whose two radii differ by the linear tolerance, which is refused, and by one
+    step more (G7).
+  _Depends on: K6, G7, G8._
+
+- [ ] **K8. Cones.**
+  - Solids with `Cone` faces: a frustum, and a cone up to its apex, with P4-18's
+    marker there.
+  - **Oracle:** volume and area by formula; counts by hand (`V=2, E=2, F=2` for the
+    whole cone); then OCCT's numbers.
+  - **Boundary:** a frustum whose smaller radius is just under, at and just over the
+    linear tolerance (G5, P4-19).
+  _Depends on: K7, G5, P4-19._
+
+- [ ] **K9. Spline faces.**
+  - Solids with spline faces and edges, with and without weights. Few of them have a
+    formula, so OCCT's numbers matter most here.
+  - **Oracle:** by formula, a spline profile pushed straight, and a cylinder written as
+    splines against K7's; then OCCT's numbers, for bodies without a formula too.
+  - **Boundary:** an inner knot repeated as often as the degree, which is a crease, once
+    less, and once more, which is refused.
+  _Depends on: K7, 27, 28._
+
 ---
 
 ## Phase 4 — construction operations, first version

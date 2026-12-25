@@ -27,7 +27,8 @@ Explicitly out of scope, so work doesn't drift into them:
 - Any UI, app shell, or rendering beyond producing tessellation output
 - File formats other than the feature tree's own document, STL and
   3MF for meshes (written only), and the debug JSON, all below. No mesh
-  formats on import
+  formats on import, and no `.brep`, which only rcad's own tests read (Testing
+  strategy)
 
 Free-form surfacing (NURBS, lofts, G2 continuity) *is* in scope — later
 phase, not out of scope. See NURBS and free-form surfaces below.
@@ -855,6 +856,8 @@ saving and loading: a mesh is never read back as a body. The writers are our own
   over `geometry` and `nurbs`
 - `shape-checks` — unpublished test support: the checks every curve and
   surface must pass; over `geometry`
+- (beside phase 4) `test-brep` — unpublished test support: reads text `.brep`
+  files for tests that compare with OCCT; over `topology`
 - (phase 4) `construct` — surfaces from curves: ruled, extruded, revolved,
   lofted, swept; over `numeric`, `geometry`, `nurbs` and `fit`
 - (phase 5) `intersect` — intersections of curves and surfaces; over
@@ -944,7 +947,16 @@ without one, the licence is effectively frozen by the contributor set.
   between union, intersection and difference, and membership of sample points
   worked out from the operands' own parameters. Other kernels are not used as
   an oracle, so that nothing is copied and every result can be reproduced from
-  the repository.
+  the repository. The next item is the one exception.
+- **OCCT as a second opinion, only in tests that use `test-brep`.** The public
+  repository `oakprow-labs/gangplank` runs OCCT (Open CASCADE) on simple shapes of
+  our own. It writes each as a text `.brep` file, with the volume, area and
+  validity that OCCT gives it. The tests build rcad bodies from the files and
+  compare. Exact formulas come first wherever a shape has them. A difference is
+  looked into, not taken as rcad's fault, and agreement is not proof. The files and
+  numbers are stored in this repository, with gangplank's commit and OCCT's version
+  beside them, so the tests run from this repository alone. Making the numbers again
+  takes gangplank and OCCT too. Nothing of OCCT's is copied.
 - **Corpus before algorithm.** Booleans and lofts get a corpus of hand-built
   hard cases and seeded generated families, recorded before the algorithm is
   written.

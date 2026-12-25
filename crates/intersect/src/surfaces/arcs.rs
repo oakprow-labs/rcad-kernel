@@ -15,41 +15,72 @@ pub(super) struct Wave {
     pub(super) bounds: ParameterRange,
 }
 
+/// What rounding allows a coordinate of a conic at an end of its range, as
+/// lengths: `graze <= past <= short`.
+#[derive(Clone, Copy)]
+pub(super) struct Slack {
+    /// A conic that stops no further than this short of the range touches it
+    /// (`<=`).
+    pub(super) short: f64,
+    /// A conic that goes no further than this past an end is not cut there
+    /// (`<=`).
+    pub(super) past: f64,
+    /// A conic that comes no further than this into the range from an end only
+    /// touches it (`<=`).
+    pub(super) graze: f64,
+}
+
+/// What of a wave is taken as in its range: `cos * cos t + sin * sin t` from
+/// `-below` to `above`.
+struct Cut {
+    cos: f64,
+    sin: f64,
+    below: f64,
+    above: f64,
+}
+
+impl Cut {
+    fn holds(&self, t: f64) -> bool {
+        let value = self.cos * t.cos() + self.sin * t.sin();
+        value <= self.above && -value <= self.below
+    }
+}
+
 impl Wave {
-    /// How far the coordinate goes to each side of its mean.
-    fn amplitude(&self) -> f64 {
-        self.cos.hypot(self.sin)
-    }
-
-    /// Whether the coordinate at `t` is in its range, to within `slack`. One
-    /// that varies by no more than that is taken as constant.
-    fn holds(&self, t: f64, slack: f64) -> bool {
-        let value = if self.amplitude() <= slack {
-            self.mean
-        } else {
-            self.mean + self.cos * t.cos() + self.sin * t.sin()
-        };
-        self.bounds.start() - value <= slack && value - self.bounds.end() <= slack
-    }
-
-    /// Adds the parameters where the coordinate is at an end of its range.
-    fn breaks(&self, slack: f64, out: &mut Vec<f64>) {
-        let amplitude = self.amplitude();
-        if amplitude <= slack {
-            return;
-        }
+    /// Adds the parameters where the coordinate is cut, and says what is in
+    /// the range between them.
+    fn cut(&self, slack: Slack, breaks: &mut Vec<f64>) -> Cut {
+        let amplitude = self.cos.hypot(self.sin);
         let peak = self.sin.atan2(self.cos);
-        for bound in [self.bounds.start(), self.bounds.end()] {
-            let rise = bound - self.mean;
-            let depth = amplitude - rise.abs();
-            // An end within the rounding of the farthest value is touched
-            // there, and not crossed.
-            if depth.abs() <= slack {
-                out.push(if rise > 0.0 { peak } else { peak + PI });
-            } else if depth > 0.0 {
-                let half = 2.0 * (amplitude - rise).sqrt().atan2((amplitude + rise).sqrt());
-                out.extend([peak - half, peak + half]);
+        // One end of the range: `rise` from the mean, out of the range, which
+        // the coordinate goes furthest towards at `out`. Gives how far that
+        // way the coordinate is taken as in the range.
+        let mut end = |rise: f64, out: f64| {
+            let past = amplitude - rise;
+            let into = amplitude + rise;
+            if past <= slack.past {
+                return f64::INFINITY;
             }
+            if into < -slack.short {
+                return f64::NEG_INFINITY;
+            }
+            if into <= slack.graze {
+                breaks.push(out + PI);
+                return -amplitude + slack.graze;
+            }
+            // Where the coordinate is at the end itself: a level past it would
+            // move the end of a long, flat arc by far more than the level.
+            let half = 2.0 * past.sqrt().atan2(into.sqrt());
+            breaks.extend([out - half, out + half]);
+            rise + slack.past / 4.0
+        };
+        let above = end(self.bounds.end() - self.mean, peak);
+        let below = end(self.mean - self.bounds.start(), peak + PI);
+        Cut {
+            cos: self.cos,
+            sin: self.sin,
+            below,
+            above,
         }
     }
 }
@@ -81,17 +112,18 @@ impl Turn {
 /// The ranges of the parameter where the conic is in every range and in the
 /// turn, up to rounding: each starts in `[0, TAU]` and is at most a turn
 /// long. One of no length is a single point.
-pub(super) fn inside(waves: &[Wave], turn: &Turn, slack: f64) -> Vec<(f64, f64)> {
+pub(super) fn inside(waves: &[Wave], turn: &Turn, slack: Slack) -> Vec<(f64, f64)> {
     let mut breaks = Vec::new();
-    for wave in waves {
-        wave.breaks(slack, &mut breaks);
-    }
+    let cuts: Vec<Cut> = waves
+        .iter()
+        .map(|wave| wave.cut(slack, &mut breaks))
+        .collect();
     turn.breaks(&mut breaks);
     for t in &mut breaks {
         *t = t.rem_euclid(TAU);
     }
     breaks.sort_by(f64::total_cmp);
-    let holds = |t: f64| turn.holds(t) && waves.iter().all(|wave| wave.holds(t, slack));
+    let holds = |t: f64| turn.holds(t) && cuts.iter().all(|cut| cut.holds(t));
     let count = breaks.len();
     if count == 0 {
         return if holds(0.0) {

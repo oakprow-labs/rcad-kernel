@@ -1,7 +1,7 @@
 //! A plane with a cylinder. Along the axis: two lines, a touching line or
 //! nothing. Square to the axis: a circle. Leaning: an ellipse.
 
-use super::arcs::{Turn, Wave, inside};
+use super::arcs::{Slack, Turn, Wave, inside};
 use super::clip::{Allowance, Span, farthest, on_plane, reach, rounding};
 use super::{Path, Piece, turned_by};
 use crate::curve_surface::{finite, shift_into};
@@ -158,12 +158,20 @@ fn across(
     if !square {
         waves.push(wave(axis, round.origin(), heights));
     }
+    // The circle that stands for a tilted cut is within `r a^2` of it in the
+    // plane.
+    let standing = if square { radius * slope * slope } else { 0.0 };
+    let short = (allowance.length + standing).min(tolerance.linear());
+    // Half the tolerance, so that a p-curve on the cylinder can take up what
+    // the conic goes past the heights.
+    let past = short.min(tolerance.linear() / 2.0);
+    let graze = (rounding(size) / 4.0 + standing).min(past);
     let turn = Turn {
         domain: cylinder.u_domain(),
         phase,
-        slack: allowance.length / radius,
+        slack: short / radius,
     };
-    let ranges = inside(&waves, &turn, allowance.length);
+    let ranges = inside(&waves, &turn, Slack { short, past, graze });
     // A point of the ellipse is rounded in proportion to how far the ellipse
     // reaches, and one rounded by the tolerance is on neither surface.
     let extent = (conic.frame.origin() - Point3::new(0.0, 0.0, 0.0)).length() + conic.x_radius;

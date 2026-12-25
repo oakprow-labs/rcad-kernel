@@ -68,22 +68,26 @@ fn fault(nodes: &[Node]) -> BooleanFault {
     }
 }
 
-/// A, B halfway, and C at `far` along (3, 4).
-fn chain(far: f64) -> [Node; 3] {
-    let c = p(3.0 * far / 5.0, 4.0 * far / 5.0, 0.0);
+/// A, B halfway, and C at `(3 k, 4 k)`: `5 k` from A.
+fn chain(k: f64) -> [Node; 3] {
+    let c = p(3.0 * k, 4.0 * k, 0.0);
     let b = p(c.x / 2.0, c.y / 2.0, 0.0);
     [hit(1, p(0.0, 0.0, 0.0)), hit(2, b), hit(3, c)]
 }
 
 #[test]
 fn a_chain_joins_only_if_its_ends_are_strictly_within_the_tolerance() {
-    let exact = 5.0 * (T / 8.0);
-    assert_eq!(joined(&chain(7.0 * (T / 8.0)))[0].members, [0, 1, 2]);
-    for far in [exact * 8.0 / 5.0, exact * 2.0] {
+    // A tolerance of 5 units, so that C is exactly at it for one unit.
+    let k = 1.0 / 8192.0;
+    let tolerance = Tolerance::new(5.0 * k, 1e-11).unwrap();
+    let under = join(&chain(k - k / 1024.0), tolerance).unwrap();
+    assert_eq!(under[0].members, [0, 1, 2]);
+    for k in [k, k + k / 1024.0] {
         assert!(
-            matches!(fault(&chain(far)), BooleanFault::AmbiguousVertices { vertices }
-            if vertices.len() == 3),
-            "{far}"
+            matches!(join(&chain(k), tolerance),
+                Err(NewVertexError::Fault(BooleanFault::AmbiguousVertices { vertices }))
+                    if vertices.len() == 6),
+            "{k}"
         );
     }
 }
@@ -184,6 +188,42 @@ fn points_of_the_two_operands_must_be_over_the_guard_band_apart() {
 fn the_guard_band_skips_two_vertices_of_one_operand() {
     let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
     assert_eq!(joined(&nodes).len(), 2);
+}
+
+#[test]
+fn a_curve_runs_along_a_surface_up_to_one_over_the_guard_band() {
+    let limit = 0.01_f64;
+    for slope in [0.0, limit.next_down(), limit, -limit] {
+        assert!(runs_along(slope), "{slope}");
+    }
+    assert!(!runs_along(limit.next_up()));
+}
+
+#[test]
+fn an_edge_that_a_point_is_on_without_a_hit_of_its_own_is_cut_there() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let edge = *shapes[0].edges.keys().next().unwrap();
+    let on = *shapes[1].edges.keys().next().unwrap();
+    let hit = Hit {
+        side: 0,
+        edge,
+        face: *shapes[1].faces.keys().next().unwrap(),
+        parameter: 0.5,
+        at: p(0.0, 0.0, 0.0),
+        stored: None,
+        on_edge: Some((on, 0.25)),
+    };
+    let group = Group {
+        members: vec![0],
+        at: hit.at,
+        tolerance: None,
+    };
+    let vertex = describe(&shapes, &group, &[&hit], Vec::new()).unwrap();
+    let cut: Vec<_> = vertex.edges.iter().map(|e| (e.side, e.parameter)).collect();
+    assert_eq!(cut, [(Operand::First, 0.5), (Operand::Second, 0.25)]);
+    // Two faces at each edge, and the face hit may be one of them.
+    assert!(vertex.faces.len() >= 4);
 }
 
 // --- bodies ------------------------------------------------------------------
@@ -472,5 +512,14 @@ fn boxes_exactly_the_guard_band_apart_are_refused_and_one_ulp_over_are_not() {
         BooleanFault::GuardBandViolation { .. }
     ));
     let (a, b) = beside(exact.next_up());
+    assert!(found(&a, &b).is_empty());
+}
+
+#[test]
+fn an_edge_in_the_plane_of_a_face_that_it_does_not_reach_is_no_contact() {
+    // The box stands in the plane of the cylinder's top, over a corner of the
+    // square around it, which the disc does not fill.
+    let drum = round(2.0, 4.0, &upright([0.0; 3]));
+    let (a, b) = pair(&drum, &boxed([1.75, 1.75, 4.0], [4.0, 4.0, 8.0]));
     assert!(found(&a, &b).is_empty());
 }

@@ -3880,6 +3880,23 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Source.** PR #333 (`crates/kernel/src/operands.rs`).
 
+## New vertices: what is refused more than need be, or not looked for
+
+**What.** Three limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
+- Only points where an edge meets a face are held to the guard band. An edge that passes a face, or a vertex that stands over one, more than the tolerance and at most 100 tolerances away gives no point and no error.
+- An edge that lies in the plane or cylinder of a face and reaches it is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
+- A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
+
+**When it matters.** The first, when P5-43 asks for every near miss to be refused. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face.
+
+**Options**
+1. **Leave it until P5-37, P5-38 and P5-43.** Recommended: each takes one of these up with the machinery it needs, and none lets a wrong body through by itself.
+2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
+
+**Cost.** Option 2 adds a comparison of surfaces that P5-38 writes anyway.
+
+**Source.** P5-22 (`crates/kernel/src/new_vertices.rs`).
+
 ## Nearest point on a cone does not search past the apex
 
 **What.** `Cone::nearest_point` takes the angle nearest to `p` and then the nearest height on that generator. A `Cone` may start its `v` domain past the apex by up to the linear tolerance, where the radius is slightly negative and the surface there is the other side of the apex. That sliver is on the opposite generator, at the angle a half turn away, and is not searched.

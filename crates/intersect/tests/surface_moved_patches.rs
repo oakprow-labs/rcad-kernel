@@ -206,6 +206,21 @@ fn an_isolated_point_on_a_cylinder_has_the_parameters_of_both_surfaces() {
     }
 }
 
+/// The point is on the edge of the turn, where the angle of a moved point can
+/// come out on either side of half a turn.
+#[test]
+fn a_moved_isolated_point_on_the_edge_of_the_turn_keeps_its_angle() {
+    let round = upright(2.0, (-PI, 0.0), (0.0, 3.0));
+    let wall = across_x(-2.0, (-5.0, 5.0), (3.0, 8.0));
+    let mut rng = Rng::new(14);
+    for case in 0..400 {
+        let m = motion(&mut rng, case);
+        let (wall, round) = (wall.moved(&m).unwrap(), round.moved(&m).unwrap());
+        let (.., on_round) = only_point(&solve(wall.as_ref(), round.as_ref(), tol()));
+        assert!(near(on_round, (-PI, 3.0)), "{case}: {on_round:?}");
+    }
+}
+
 #[test]
 fn an_isolated_point_is_in_the_middle_of_its_short_piece() {
     let overlap = BINARY / 2.0;

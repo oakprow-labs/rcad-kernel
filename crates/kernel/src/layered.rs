@@ -589,7 +589,10 @@ fn shared(edge: &EdgeGeometry) -> EdgeGeometry {
 }
 
 /// The face a halfedge is on. Fails for a free one.
-fn face_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<Handle<Face>, TopologyError> {
+pub(crate) fn face_of(
+    body: &Body,
+    halfedge: Handle<HalfEdge>,
+) -> Result<Handle<Face>, TopologyError> {
     let parent = body.halfedges().get(halfedge)?.parent_loop();
     let parent = parent.ok_or(TopologyError::FreeHalfEdge)?;
     Ok(body.loops().get(parent)?.face())

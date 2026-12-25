@@ -605,7 +605,16 @@ fn keeping_a_pole_can_take_another_knot() {
         other => panic!("{other:?}"),
     }
     let fit = approximate_surface(3, 3, &up, &vp, &points, enough).unwrap();
-    assert_eq!(fit.surface.u_knots(), &knots(3, &[0.125, 0.5]));
+    // The cap is its own mirror image in `u`, so the knot beside 1/2 is as good
+    // at 1/8 as at 7/8, and the last bits of the sines decide.
+    let taken = fit.surface.u_knots();
+    assert!(
+        [[0.125, 0.5], [0.5, 0.875]]
+            .iter()
+            .any(|pair| taken == &knots(3, pair)),
+        "{taken:?}"
+    );
+    assert!(fit.surface.v_knots() == &knots(3, &[]));
     assert!(is_at(&side(&fit.surface, 3), points[6]));
 }
 

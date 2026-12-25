@@ -55,6 +55,15 @@ impl Segment {
             against: self.on_side[1].clone(),
         }
     }
+
+    /// The edge as the seam of its side, which goes all the way round.
+    pub fn seam(&self) -> EdgeGeometry {
+        EdgeGeometry {
+            curve: self.curves[0].clone(),
+            along: self.on_side[1].clone(),
+            against: self.on_side[0].clone(),
+        }
+    }
 }
 
 impl Motion {

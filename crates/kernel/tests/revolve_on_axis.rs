@@ -177,7 +177,7 @@ fn face_named(built: &LayeredBody, role: LayeredRole, index: Option<usize>) -> H
     built.body().faces().handle(id).unwrap()
 }
 
-fn check_valid(built: &LayeredBody, edges: usize) {
+pub fn check_valid(built: &LayeredBody, edges: usize) {
     let body = built.body();
     assert_eq!(body.kind(), BodyKind::Solid);
     body.validate(Tolerance::default()).unwrap();
@@ -327,7 +327,7 @@ fn every_section_on_the_axis_by_every_angle() {
 
 /// Every section, placed, with its lines starting at any parameter and every
 /// other one turned about the reversed axis.
-fn each_placed(
+pub fn each_placed(
     mut places: Placements,
     sections: &[Section],
     check: impl Fn(&Axis, &Profile, &Section, &str),
@@ -378,7 +378,7 @@ fn sections_on_the_axis_turned_any_way() {
 
 /// A full turn. The edges on the axis are gone, and what is left has the names
 /// that a part turn gives it at the start.
-fn check_full(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
+pub fn check_full(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
     let built = axis.solid(profile, TAU);
     let body = built.body();
     let sides = sides_of(axis, profile);

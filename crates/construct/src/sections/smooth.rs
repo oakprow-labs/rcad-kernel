@@ -191,9 +191,58 @@ fn feet(curve: &NurbsCurve, target: Point3) -> Result<Vec<Foot>, ConstructError>
     Ok(feet)
 }
 
+/// How near to a foot a knot must be to take its place, in linear tolerances (`<`): far over
+/// the rounding of a foot, and well inside the tolerance that a start is good to.
+const KNOT_FRACTION: f64 = 0.125;
+
+/// Where to start for `foot`: at the nearer end of its knot span if that is within
+/// [`KNOT_FRACTION`] of it, and else at the foot itself. The ends of the domain do not count.
+///
+/// Newton's method finds a foot at a knot only to within rounding, and a start there would leave
+/// a span as short as that.
+fn start_parameter(curve: &NurbsCurve, foot: Foot, linear: f64) -> Result<f64, ConstructError> {
+    let (knots, domain) = (curve.knots().as_slice(), curve.domain());
+    let before = knots.iter().rev().find(|&&knot| knot <= foot.parameter);
+    let after = knots.iter().find(|&&knot| knot > foot.parameter);
+    let (mut parameter, mut nearest) = (foot.parameter, KNOT_FRACTION * linear);
+    for &knot in before.into_iter().chain(after) {
+        if domain.start() < knot && knot < domain.end() {
+            let gap = distance(curve.evaluate(knot)?, foot.point);
+            if gap < nearest {
+                (parameter, nearest) = (knot, gap);
+            }
+        }
+    }
+    Ok(parameter)
+}
+
+/// How many times the rounding of a control point each end of a leg at the closing joint can
+/// be off. As `loft_solid` judges creases. The author's own estimate, not a proven bound.
+const JOINT_ROUNDOFFS: f64 = 64.0;
+
+/// A shorter leg of a control net says nothing about rounding, in linear tolerances (`<`).
+const SHORTEST_LEG: f64 = 0.01;
+
+/// The angle that rounding can cause between the tangents where `curve` closes: that many
+/// roundings of the largest coordinate over the shorter leg of the control polygon there.
+fn joint_rounding(curve: &NurbsCurve, linear: f64) -> f64 {
+    let points = curve.control_points();
+    let n = points.len();
+    let legs = [(0, 1), (n - 2, n - 1)].map(|(a, b)| distance(points[a], points[b]));
+    let shortest = legs
+        .into_iter()
+        .filter(|&leg| leg >= SHORTEST_LEG * linear)
+        .fold(f64::INFINITY, f64::min);
+    let reach = points.iter().flat_map(|p| [p.x, p.y, p.z]);
+    let reach = reach.map(f64::abs).fold(1.0, f64::max);
+    JOINT_ROUNDOFFS * f64::EPSILON * reach / shortest
+}
+
 /// Starts `curve` at the point nearest to where `previous` starts, with both sections' centres
-/// moved together. `Some((curve, parameter))` if it moved, `None` if the start stays: it is
-/// within the linear tolerance of that point, or the closing joint is a crease.
+/// moved together, or at a knot closer to that point than an eighth of the linear tolerance.
+/// `Some((curve, parameter))` if it moved, `None` if the start stays: it is within the linear
+/// tolerance of that point, or the closing joint is a crease. It is one at the angular
+/// tolerance or more, and at [`joint_rounding`] or more (`>=`).
 ///
 /// `AmbiguousStart` if a second point is within the tolerance of the first's distance and at
 /// least the linear tolerance away from it.
@@ -236,9 +285,12 @@ pub(super) fn line_up_start(
     let inside = nearest.parameter > domain.start() && nearest.parameter < domain.end();
     let at = match second {
         Some(second) if !inside => second.parameter,
-        _ => nearest.parameter,
+        _ => start_parameter(curve, nearest, linear)?,
     };
-    match curve.with_start(at, tolerance) {
+    let angular = tolerance.angular().max(joint_rounding(curve, linear));
+    // Both are positive, so the tolerance is one.
+    let allowing = Tolerance::new(linear, angular).unwrap_or(tolerance);
+    match curve.with_start(at, allowing) {
         // A crease at the closing joint fixes the start.
         Err(NurbsError::Crease { .. }) => Ok(None),
         moved => {
@@ -250,7 +302,7 @@ pub(super) fn line_up_start(
                     difference: (second.distance - nearest.distance).abs(),
                 });
             }
-            Ok(Some((moved?, nearest.parameter)))
+            Ok(Some((moved?, at)))
         }
     }
 }

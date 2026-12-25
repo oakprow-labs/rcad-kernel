@@ -94,3 +94,5 @@ Line numbers are as of 4a82054.
 - No other kernel's code was read.
 
 Edit (2026-12-24): PR #393 lifts two limits given above. A p-curve along the edge of the surface's domain, or touching it, is now held inside, and a sample that is outside by rounding only is no longer an error at once. The entry "A p-curve along the edge of its surface's domain is often refused" in docs/enhancements.md is replaced by "A fitted p-curve is held inside its surface's domain only where the check samples it".
+
+Edit (2026-12-25): PR #401 lifts a limit given above. Without a map, `fit_pcurve` now works out `(u, v)` itself on a plane and on a cylinder. `NoParameterMap` is left for a spline surface.

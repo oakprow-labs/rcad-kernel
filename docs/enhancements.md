@@ -1560,6 +1560,19 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 
 **Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
 
+### Two points a hair apart bend a curve
+
+**Limit.** A curve through two points that are very close together follows the direction from one to the other, or nearly stops there. With the second point to one side of the first, `interpolate_curve_local` bends by a quarter of the step before it, and `interpolate_curve` with chord-length parameters by more. With centripetal ones it hardly bends, but it nearly stops, at a speed like the square root of the gap. Between steps of 1 and 1.4, with the second point along the way, its slowest speed is 1.92 times that root at a gap of 1e-3 and 1.81 times at 1e-9. With the second point straight to one side it is 1.23 times at 1e-9, and in some directions far less. On half a unit circle in 16 steps, with a second point 1e-5 from the middle one, the local curve is off by up to 3.1e-2 and the centripetal one by up to 4.6e-3. Both are off by less than 4.7e-5 once the two points are merged. Nothing reports it, short of equal points or parameters too close together for the solver.
+
+**When it matters.** For measured or imported points, where the direction between two that close is noise.
+
+**Options**
+
+1. **The caller merges points closer than the model's tolerance** before the fit. Recommended: `fit` does not know that tolerance.
+2. **An option that drops near repeats** and returns the indices of the points it kept, since the parameters belong to those.
+
+**Source.** PR #396, case C2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+
 ### An end with a derivative but no position
 
 **Limit.** A fit can fix an end's position, or its position and derivatives. It
@@ -1603,11 +1616,11 @@ first. It stays banded.
 
 **Options**
 
-1. **Leave it.** Recommended.
+1. **Fit each side of a corner and join them,** with the corner as a fixed end of both and `NurbsCurve::join`. It needs no change here, and the corner is exact. Recommended. The time for thousands of rows stays as it is.
 2. **Insert a knot in every span over the tolerance at once.** Fewer passes, at the cost of more knots.
-3. **Repeat a knot** at a corner that is found, which needs a rule for finding one.
+3. **Repeat a knot** at a corner that is found, which needs a rule for finding one. It would also move the fits of p-curves.
 
-**Source.** PR #130.
+**Source.** PR #130, and case C3 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### One tolerance for all points
 

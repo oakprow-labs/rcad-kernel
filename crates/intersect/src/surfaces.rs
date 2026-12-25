@@ -40,6 +40,14 @@ use std::sync::Arc;
 ///   `|q - r| < tol`, and cross in two lines if `q - r <= -tol`. The touching
 ///   line is halfway between the plane and the cylinder.
 ///
+///   A plane that touches may still cut, by less than `tol`, in two lines
+///   `h` to each side of the touching line, up to about `sqrt(2 r tol)`.
+///   The touching line stands for them. If `h >= tol` and one of them is
+///   inside both patches `tol` or more beyond where the touching line is, or
+///   where the touching line is not inside at all, the lines of the cut that
+///   are inside are the result instead, as
+///   [`Transversal`](Contact::Transversal) lines.
+///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the carriers,
 /// though never by more than `tol`. A part
@@ -184,8 +192,8 @@ mod tests {
     use fit::FitError;
     use geometry::GeometryError;
 
-    // No plane or cylinder within the dynamic range rounds this badly, so the
-    // public API cannot reach the refusal.
+    // The public API reaches the refusal only with shapes too large or far
+    // off to round well; this covers each error it comes from.
     #[test]
     fn a_p_curve_that_cannot_be_had_is_a_typed_error() {
         for error in [

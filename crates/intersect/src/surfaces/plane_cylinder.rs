@@ -5,7 +5,7 @@ use super::clip::{Allowance, Span, farthest, on_plane, reach};
 use super::{Piece, turned_by};
 use crate::curve_surface::{finite, shift_into};
 use crate::{Contact, IntersectError};
-use geometry::{Cylinder, Plane, Point3, Surface};
+use geometry::{Cylinder, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 
 pub(super) fn pieces(
@@ -39,36 +39,59 @@ pub(super) fn pieces(
     // From the axis towards the plane, and square to that in the section.
     let towards = across * (-height.signum() / slope);
     let side = axis.cross(towards);
-    // `sine` is that of the angle at which the section's circle crosses the
-    // plane: rounding moves the lines of a shallow cut further.
-    let (offsets, contact, sine) = if tolerance.is_zero(gap) {
-        let halfway = towards * (radius + gap / 2.0);
-        (vec![halfway], Contact::Tangent, 1.0)
-    } else {
-        let along = towards * distance;
-        let half = ((radius - distance) * (radius + distance)).sqrt();
-        let aside = side * half;
-        let offsets = vec![along + aside, along - aside];
-        (offsets, Contact::Transversal, half / radius)
-    };
     let size = reach(plane)
         + (round.origin() - Point3::new(0.0, 0.0, 0.0)).length()
         + radius
         + farthest(heights);
-    let allowance = Allowance::new(size, sine, tolerance);
     let turn = cylinder.u_domain();
-    let mut pieces = Vec::new();
-    for offset in offsets {
+    // The part inside both patches of the line at `offset` from the axis.
+    // `sine` is that of the angle at which the section's circle crosses the
+    // plane there: rounding moves the lines of a shallow cut further.
+    let cut = |offset: Vector3, contact, sine| {
+        let allowance = Allowance::new(size, sine, tolerance);
         let angle = offset.dot(round.y_axis()).atan2(offset.dot(round.x_axis()));
         let on_edge = [turn.start(), turn.end()]
             .iter()
             .any(|&end| turned_by(angle, end) <= allowance.length / radius);
         if shift_into(angle, turn).is_none() && !on_edge {
-            continue;
+            return None;
         }
         let origin = round.origin() + offset;
         let span = on_plane(plane, origin, axis, allowance).and(Span::over(heights));
-        pieces.extend(span.piece(origin, axis, contact));
+        span.piece(origin, axis, contact)
+    };
+    // Half the distance between the lines of a cut, 0 if there is no cut.
+    let half = ((radius - distance) * (radius + distance)).max(0.0).sqrt();
+    let crossings = || -> Vec<Piece> {
+        [half, -half]
+            .into_iter()
+            .filter_map(|aside| {
+                let offset = towards * distance + side * aside;
+                cut(offset, Contact::Transversal, half / radius)
+            })
+            .collect()
+    };
+    if !tolerance.is_zero(gap) {
+        return Ok(crossings());
     }
-    Ok(pieces)
+    let touching = cut(towards * (radius + gap / 2.0), Contact::Tangent, 1.0);
+    // Lines of a cut that are less than the tolerance from the touching line
+    // are that line.
+    if tolerance.is_zero(half) {
+        return Ok(touching.into_iter().collect());
+    }
+    // Further off, the touching line stands for them only where it is inside
+    // wherever they are.
+    let lines = crossings();
+    let stands = |line: &Piece| {
+        touching.as_ref().is_some_and(|touching| {
+            let beyond = (touching.from - line.from).max(line.to - touching.to);
+            beyond < tolerance.linear()
+        })
+    };
+    Ok(if lines.iter().all(stands) {
+        touching.into_iter().collect()
+    } else {
+        lines
+    })
 }

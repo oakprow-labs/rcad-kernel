@@ -3918,7 +3918,10 @@ does not say that the shape is bad. Two things lead to it:
   with the length of the solid. At 1 m a plate or a needle is decided down to
   less than 1e-10 mm. A spline face needs more if its lines of constant `u` and
   of constant `v` both run nearly along its length: a few billionths of the
-  length.
+  length. A thin ring or part turn with a large radius and far from the origin
+  is undecided much sooner than a plate. A section 0.0001 mm wide and 0.00003 mm
+  high, 1 m in radius and 10 m up the axis, is refused by `revolve_solid` at the
+  default tolerance, by a full turn and by 6.2 radians.
 
 It measures about a vertex of the shell, not about the origin of the model, and
 in a box turned to fit the shell. So a long thin solid needs no more points than

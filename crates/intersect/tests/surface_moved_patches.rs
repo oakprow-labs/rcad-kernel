@@ -41,7 +41,7 @@ fn lines(feet: &[(f64, f64)], from: f64, to: f64) -> Vec<[[f64; 3]; 2]> {
 
 /// A random motion, one in four of them without a shift and one in four with
 /// a shift of 1 m.
-fn motion(rng: &mut Rng, case: usize) -> RigidTransform {
+pub fn motion(rng: &mut Rng, case: usize) -> RigidTransform {
     let full = rng.motion();
     let share = [0.0, 0.1, 1.0, 1.0][case % 4];
     let f = full.frame();

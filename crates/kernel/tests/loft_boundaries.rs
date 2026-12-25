@@ -156,7 +156,7 @@ fn sections_with_different_numbers_of_segments_are_refused() {
 /// A sharp section is refused at an end, and a point anywhere but at the last one.
 /// The first one is named, before anything else that is wrong.
 #[test]
-fn sharp_end_sections_and_inner_points_are_refused() {
+fn sharp_sections_and_points_are_refused() {
     let given = row(&[square(2.0, 0.0), square(1.0, 2.0), circle(1.0, 3.0)]);
     for at in 0..3 {
         let mut sections = given.clone();
@@ -922,16 +922,13 @@ fn errors_say_what_is_wrong() {
         LoftSection::curves(low.clone()).sharp(),
         LoftSection::point(p(0.0, 0.0, 1.0)),
     ];
-    let point = [
-        LoftSection::curves(low.clone()),
-        LoftSection::point(p(0.0, 0.0, 1.0)),
-        LoftSection::curves(low.clone()),
-    ];
+    let mut point = sharp.clone();
+    point.reverse();
     let open = low[..3].to_vec();
     let lifted = mapped(&open, |q| p(q.x, q.y, 1.0));
     for (sections, says) in [
         (sharp.to_vec(), "section 0 is sharp"),
-        (point.to_vec(), "section 1 is a point"),
+        (point.to_vec(), "section 0 is a point"),
         (row(&[open, lifted]), "open"),
         (nearly_a_ring(0.0), "first and last"),
         (row(&hinged(0.0)), "corner 0"),

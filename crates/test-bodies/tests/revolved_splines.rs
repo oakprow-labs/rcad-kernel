@@ -4,7 +4,8 @@
 //! the circle, which is the same at every knot.
 
 use geometry::{
-    Curve, Curve2, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3,
+    Cone, Curve, Curve2, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2,
+    Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
@@ -26,6 +27,8 @@ struct Round<'a> {
     levels: &'a [Level],
     stretch: [f64; 2],
     place: &'a Frame,
+    /// Whether the one side is an analytic [`Cone`] and not a spline.
+    analytic: bool,
 }
 
 impl Round<'_> {
@@ -45,6 +48,19 @@ impl Round<'_> {
     /// The side between two levels, `u` round and `v` up from 0.
     fn side(&self, unit: &NurbsCurve, k: usize) -> FaceGeometry {
         let (low, high) = (self.levels[k], self.levels[k + 1]);
+        if self.analytic {
+            let p = self.place;
+            let apex = self.point(0.0, 0.0, low.z);
+            let frame = Frame::new(apex, p.z_axis(), p.x_axis(), Tolerance::default()).unwrap();
+            let (r, h) = (high.r, high.z - low.z);
+            let height = ParameterRange::new(0.0, h).unwrap();
+            let turn = ParameterRange::FULL_TURN;
+            let cone = Cone::new(frame, 0.0, r.atan2(h), turn, height, Tolerance::default());
+            return FaceGeometry {
+                surface: Arc::new(cone.unwrap()),
+                pcurves: Vec::new(),
+            };
+        }
         let (below, above) = (self.ring(unit, low), self.ring(unit, high));
         let points = below.iter().zip(&above).flat_map(|(&p, &q)| [p, q]);
         let weights = unit.weights().iter().flat_map(|&w| [w, w]);
@@ -227,6 +243,7 @@ fn volume_and_area_of_round_bodies_equal_the_closed_forms() {
                     levels: &levels(case.levels, s),
                     stretch: [1.0, 1.0],
                     place,
+                    analytic: false,
                 };
                 let body = built.build();
                 let allowed = allowed(place, s);
@@ -252,6 +269,7 @@ fn volume_of_elliptic_cones_base_to_base_is_the_closed_form() {
                 levels: &levels(&[(0.0, 0.0), (2.0, 3.0), (0.0, 6.0)], s),
                 stretch: [1.0, 0.5],
                 place,
+                analytic: false,
             };
             let found = volume(&built.build()).unwrap();
             near("ellipse", found, 4.0 * PI * s * s * s, allowed(place, s));
@@ -269,6 +287,7 @@ fn a_first_moment_over_a_spline_side_is_the_closed_form() {
                 levels: &levels(&[(0.0, 0.0), (2.0, 3.0)], s),
                 stretch: [1.0, 1.0],
                 place,
+                analytic: false,
             };
             let body = built.build();
             let side = body.faces().iter().next().unwrap().0;
@@ -290,6 +309,7 @@ fn a_point_on_the_axis_of_cones_base_to_base_is_judged() {
                 levels: &levels(&[(0.0, 0.0), (2.0, 3.0), (0.0, 6.0)], s),
                 stretch: [1.0, 1.0],
                 place,
+                analytic: false,
             };
             let body = built.build();
             // A distance of the body's size, of rounding in the point's place.
@@ -303,6 +323,36 @@ fn a_point_on_the_axis_of_cones_base_to_base_is_judged() {
             for z in [-20.0, 20.0] {
                 let angle = solid_angle(&body, &on_axis(z)).unwrap();
                 assert!(angle.abs() <= allowed, "{angle} at {z}, {s}");
+            }
+        }
+    }
+}
+
+/// The flux of `p - apex` through the side of a cone is 0: the field lies in
+/// the surface. The integrand is then only rounding, so the face's own integral
+/// gives no scale to converge to.
+#[test]
+fn the_flux_from_its_point_through_a_cone_side_is_zero() {
+    for analytic in [false, true] {
+        for (i, place) in placements().iter().enumerate() {
+            for s in SCALES {
+                let built = Round {
+                    levels: &levels(&[(0.0, 0.0), (2.0, 3.0)], s),
+                    stretch: [1.0, 1.0],
+                    place,
+                    analytic,
+                };
+                let body = built.build();
+                let side = body.faces().iter().next().unwrap().0;
+                let apex = place.origin();
+                let found = face_integral(&body, side, &|p, n| (p - apex).dot(n));
+                // The area times the longest distance from the point.
+                let reach = 2.0 * 13.0_f64.sqrt() * PI * s * s * 13.0_f64.sqrt() * s;
+                let bound = allowed(place, s) * reach;
+                assert!(
+                    found.is_ok_and(|x| x.abs() <= bound),
+                    "{analytic} {i} at {s}: {found:?}"
+                );
             }
         }
     }

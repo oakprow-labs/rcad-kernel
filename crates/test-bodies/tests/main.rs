@@ -15,3 +15,4 @@ mod integrals;
 mod membership;
 mod placements;
 mod revolved_splines;
+mod thin_bodies;

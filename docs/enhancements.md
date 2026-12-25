@@ -4499,7 +4499,16 @@ Close to the limit of what counts as equal radii and meeting axes, such a pair c
 
 ## Two cylinders that are almost one surface have poorly placed lines
 
-**What.** Two cylinders with parallel axes and nearly equal radii that are just too far apart to be `Coincident` cross at a very flat angle, so that their two lines move far round the cylinders for a small change of either. The direction between axes only a few tolerances apart is known to the rounding over that distance. Moving both can then move a line by more than the tolerance, through the rounding of the moved origins alone: two of one radius, 50 mm, with axes 8e-6 mm apart, moved by up to 10 m, give lines up to about 1.2e-5 mm from the moved ones. As for planes, a pair that is one surface only where both patches reach, and neither whole patch is within the tolerance of the other, is not `Coincident`.
+**What.** Two cylinders with parallel axes and nearly equal radii that are just too far apart to be `Coincident` cross at a very flat angle, so that their two lines move far round the cylinders for a small change of either. The direction between axes only a few tolerances apart is known only to the rounding over that distance, and a line moves by that angle times the radius. Moving both can then move a line by more than the tolerance, through the rounding of the moved origins alone, and the further the wider the cylinders. Measured on two of one radius, 100 mm tall, at the default tolerance, over thousands of motions of up to 10 m along each axis, the worst distance of a line's end from the moved one was:
+
+| Radius | axes 1.1e-5 mm apart | axes 8e-6 mm apart halfway up, parting |
+| --- | --- | --- |
+| 50 mm | 4.9e-6 mm | 1.2e-5 mm |
+| 500 mm | 4.9e-5 mm | 8.3e-5 mm |
+| 2000 mm | 2.0e-4 mm | 3.2e-4 mm |
+| 10000 mm | 9.8e-4 mm | 1.6e-3 mm |
+
+As for planes, a pair that is one surface only where both patches reach, and neither whole patch is within the tolerance of the other, is not `Coincident`.
 
 **When it matters.** When P5-38 and P5-39 handle overlapping cylindrical faces of imported bodies.
 

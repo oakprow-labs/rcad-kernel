@@ -6,7 +6,7 @@
 //! the path through its centroid, times `1 - curvature * offset` if the centroid
 //! is off a path of constant curvature; and the counts of a tube with a hole.
 
-use crate::extrude::{counts, edge_id, face, get, line, placed, polygon};
+use crate::extrude::{counts, edge_id, face, get, line, middle, normal_at, placed, polygon};
 use crate::layered::made;
 use crate::round_trip::round_trip_unmeasured;
 use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
@@ -343,14 +343,18 @@ fn a_pipe_with_a_hole_has_genus_1() {
     let open = sheet(&pipe, &path, options(carried(), 1e-4));
     check(&open, BodyKind::Sheet, 2, 2, "open pipe");
 
-    // The report gives the outer loop's segments first, and then the hole's.
-    for segment in 0..2 {
-        made(
-            &built,
-            Kind::Face,
-            LayeredRole::Side { layer: 0 },
-            Some(segment),
-        );
+    // The report gives the outer loop's segments first, and then the hole's. The
+    // front of a sheet is the outside of the solid: away from the path on the
+    // outer tube and toward it in the tunnel.
+    for built in [&built, &open] {
+        for (segment, out) in [(0, 1.0), (1, -1.0)] {
+            let side = face(built, LayeredRole::Side { layer: 0 }, Some(segment));
+            let edge = edge_id(built, LayeredRole::RingEdge { ring: 0 }, segment);
+            let normal = normal_at(built.body(), side, edge);
+            let curve = get(built.body().edges(), edge).curve();
+            let from_path = curve.evaluate(middle(curve)).unwrap() - origin;
+            assert!(normal.dot(from_path) * out > 0.0, "{segment}");
+        }
     }
 }
 

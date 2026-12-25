@@ -10,6 +10,7 @@ use geometry::{
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
 use nurbs::{NurbsCurve, NurbsSurface};
+use std::f64::consts::{PI, TAU};
 use std::fmt;
 use topology::{Body, Edge, Face, HalfEdge, Handle, LoopBoundary, TopologyError, Vertex};
 
@@ -109,19 +110,19 @@ impl From<GeometryError> for LocateError {
 /// The face must be on a [`Plane`], a [`Cylinder`], a [`Cone`], a [`Sphere`], a
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
 /// an [`Ellipse`] or a [`NurbsCurve`]; otherwise the error says which is not.
-/// A point at the centre of a circular edge is not an error, but one where an
-/// ellipse's nearest point is ambiguous is, and so is one where a spline's
-/// stays so when the spline is halved six times. A point where the surface has no single
-/// nearest point (on the axis of a cylinder, cone or sphere, at the centre of
-/// a sphere, on the circle that the tube of a torus follows, or the same on a
-/// spline surface) or whose nearest point is where a spline surface has no
-/// normal (a pole or a collapsed side) is `Outside` unless a vertex or an edge
-/// is near it, so a point at the apex of a cone or the pole of a sphere is on
-/// the face only as a vertex of it. A loop with a marker is closed straight across
-/// the collapsed side, from the end of one p-curve to the start of the next. A
-/// collapsed side without its marker may not be. A foot on the seam
-/// of a closed spline surface is given at the start of the domain, as for the
-/// analytic surfaces.
+/// A point at the centre of a circular edge is not an error, nor is one with two
+/// places of an elliptic edge as near, but one where a spline's nearest point
+/// stays ambiguous when the spline is halved six times is. A point where the
+/// surface has no single nearest point (on the axis of a cylinder, cone or
+/// sphere, at the centre of a sphere, on the circle that the tube of a torus
+/// follows, or the same on a spline surface) or whose nearest point is where a
+/// spline surface has no normal (a pole or a collapsed side) is `Outside` unless
+/// a vertex or an edge is near it, so a point at the apex of a cone or the pole
+/// of a sphere is on the face only as a vertex of it. A loop with a marker is
+/// closed straight across the collapsed side, from the end of one p-curve to the
+/// start of the next. A collapsed side without its marker may not be. A foot on
+/// the seam of a closed spline surface is given at the start of the domain, as
+/// for the analytic surfaces.
 ///
 /// Each call measures the whole boundary; for many points on one face, the
 /// cost is a pass over its edges each time.
@@ -316,7 +317,8 @@ fn near_boundary(
 
 /// The point of the curve nearest to `point`.
 ///
-/// Where every point of a circle is as near, at its centre, the start serves.
+/// Where every point of a circle is as near, at its centre, the start serves,
+/// and where two places of an ellipse are as near, either of them.
 pub(crate) fn foot_on(
     curve: &(dyn Curve + Send + Sync),
     point: Point3,
@@ -358,7 +360,11 @@ pub(crate) fn parameter_on(
         match ellipse.nearest_point(point, tolerance) {
             Ok(found) => Ok(found.parameter),
             Err(GeometryError::AmbiguousNearest { .. }) => {
-                Ok(ellipse.nearest_point(point, exact)?.parameter)
+                match ellipse.nearest_point(point, exact) {
+                    Ok(found) => Ok(found.parameter),
+                    Err(GeometryError::AmbiguousNearest { .. }) => either_foot(ellipse, point),
+                    Err(e) => Err(e.into()),
+                }
             }
             Err(e) => Err(e.into()),
         }
@@ -367,6 +373,42 @@ pub(crate) fn parameter_on(
     } else {
         Err(LocateError::UnsupportedCurve)
     }
+}
+
+/// The parameter of one of the two places of an ellipse that are as near to
+/// `point`, which is then in the plane that halves the ellipse along its longer
+/// axis, or on the line through its centre square to its plane.
+fn either_foot(ellipse: &Ellipse, point: Point3) -> Result<f64, LocateError> {
+    let (frame, domain) = (ellipse.frame(), ellipse.domain());
+    let (a, b) = (ellipse.x_radius(), ellipse.y_radius());
+    let from = point - frame.origin();
+    // Where the distance stops changing off the longer axis: the two places
+    // mirror each other in it.
+    let feet = if a > b {
+        let along = a * from.dot(frame.x_axis()) / ((a - b) * (a + b));
+        let u = along.clamp(-1.0, 1.0).acos();
+        [u, -u]
+    } else if b > a {
+        let along = b * from.dot(frame.y_axis()) / ((b - a) * (b + a));
+        let u = along.clamp(-1.0, 1.0).asin();
+        [u, PI - u]
+    } else {
+        // A round one, from its centre line: every point is as near.
+        return Ok(domain.start());
+    };
+    // An arc may hold one of the two, or neither.
+    let held = feet
+        .into_iter()
+        .map(|u| domain.start() + (u - domain.start()).rem_euclid(TAU))
+        .filter(|&u| u <= domain.end());
+    let mut nearest = (domain.start(), f64::INFINITY);
+    for u in held.chain([domain.start(), domain.end()]) {
+        let gap = (ellipse.evaluate(u)? - point).length();
+        if gap < nearest.1 {
+            nearest = (u, gap);
+        }
+    }
+    Ok(nearest.0)
 }
 
 /// How close a polyline keeps to its p-curve in `(u, v)`.

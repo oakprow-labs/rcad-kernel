@@ -1,7 +1,7 @@
 //! A path that turns a long way in one smooth piece is swept: a sweep does not
-//! stall while the frame turns more than 60 degrees over the span it would
-//! split (`>`), unless the tolerance is at most 256 epsilons of the largest
-//! coordinate of its first sections (`<=`).
+//! stall while the path or the frame turns more than 60 degrees over the span
+//! it would split (`>`), unless the tolerance is at most 256 epsilons of the
+//! largest coordinate of its first sections (`<=`).
 //!
 //! The oracles are the paths' own equations: a helix, and de Casteljau for the
 //! cubics. A circle of radius `r` square to a path at its start is `r` from the
@@ -37,22 +37,27 @@ fn within<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'st
         .expect("the sweep did not finish in time")
 }
 
-/// Radius 10 about the z axis, rising 0.5 a radian, in one piece.
+/// About the z axis, rising `rise` a radian, in one piece.
 #[derive(Clone, Copy)]
 struct Helix {
+    radius: f64,
+    rise: f64,
     domain: ParameterRange,
 }
 
 impl Helix {
+    /// Radius 10, rising 0.5 a radian.
     fn turns(turns: f64) -> Self {
         Self {
+            radius: 10.0,
+            rise: 0.5,
             domain: ParameterRange::new(0.0, turns * TAU).unwrap(),
         }
     }
 
-    fn at(u: f64) -> Point3 {
+    fn at(&self, u: f64) -> Point3 {
         let (sin, cos) = u.sin_cos();
-        p(10.0 * cos, 10.0 * sin, 0.5 * u)
+        p(self.radius * cos, self.radius * sin, self.rise * u)
     }
 }
 
@@ -63,7 +68,7 @@ impl Curve for Helix {
 
     fn evaluate(&self, u: f64) -> Result<Point3, GeometryError> {
         self.domain.check(u)?;
-        Ok(Self::at(u))
+        Ok(self.at(u))
     }
 
     fn derivatives(&self, u: f64, order: usize) -> Result<CurveDerivatives, GeometryError> {
@@ -71,14 +76,14 @@ impl Curve for Helix {
         let turning = [[-sin, cos], [-cos, -sin], [sin, -cos], [cos, sin]];
         CurveDerivatives::from_fn(self.evaluate(u)?, order, |k| {
             let [x, y] = turning[(k - 1) % 4];
-            let rise = if k == 1 { 0.5 } else { 0.0 };
-            v(10.0 * x, 10.0 * y, rise)
+            let rise = if k == 1 { self.rise } else { 0.0 };
+            v(self.radius * x, self.radius * y, rise)
         })
     }
 
     fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
-        let top = 0.5 * self.domain.end();
-        BoundingBox::from_corners(p(-10.0, -10.0, 0.0), p(10.0, 10.0, top))
+        let (r, top) = (self.radius, self.rise * self.domain.end());
+        BoundingBox::from_corners(p(-r, -r, 0.0), p(r, r, top))
     }
 
     fn restricted(
@@ -153,13 +158,17 @@ fn assert_follows(
 }
 
 fn swept_helix(turns: f64, rule: FrameRule, tolerance: f64) {
+    follows(Helix::turns(turns), rule, tolerance);
+}
+
+fn follows(path: Helix, rule: FrameRule, tolerance: f64) {
     within(300, move || {
-        let path = Helix::turns(turns);
-        let what = format!("{turns} turns, {rule:?}, {tolerance}");
+        let turns = path.domain.end() / TAU;
+        let what = format!("{turns} turns rising {}, {rule:?}, {tolerance}", path.rise);
         let swept = sweep(&[ring(&path, 0.5)], &path, rule, limits(tolerance), tol());
         let swept = swept.unwrap_or_else(|error| panic!("{what}: {error}"));
         let steps = (turns * 64.0).ceil().max(64.0) as u32;
-        let at = |v: f64| Helix::at(v * path.domain.end());
+        let at = |v: f64| path.at(v * path.domain.end());
         assert_follows(&swept, 0.5, tolerance, steps, at, &what);
     });
 }
@@ -174,14 +183,29 @@ fn spirals_of_up_to_six_turns_in_one_piece_are_swept_by_every_rule() {
     swept_helix(4.0, rmf(), 1e-4);
 }
 
-/// Sixteen and thirty-two turns come back to the same place at every sample of
-/// the first sections.
+/// Sixteen, thirty-two and sixty-four turns come back to the same place, and the
+/// same frame, at every sample of the first sections.
 #[test]
 fn spirals_of_up_to_forty_turns_in_one_piece_are_swept() {
     for turns in [10.0, 16.0, 32.0, 40.0] {
         swept_helix(turns, rmf(), 1e-2);
     }
     swept_helix(16.0, upright(), 1e-2);
+    swept_helix(64.0, upright(), 1e-1);
+}
+
+/// A spiral that rises much faster than it goes round turns its tangent very
+/// little, and its Frenet frame by a whole turn each time round.
+#[test]
+fn steep_spirals_whose_frame_goes_round_are_swept() {
+    for (turns, rise) in [(4.0, 100.0), (8.0, 20.0)] {
+        let path = Helix {
+            radius: 1.0,
+            rise,
+            ..Helix::turns(turns)
+        };
+        follows(path, FrameRule::Frenet, 1e-2);
+    }
 }
 
 /// De Casteljau.

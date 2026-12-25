@@ -7,4 +7,4 @@
 - `MeasureError::NoVolume` is one variant for a Sheet-kind body and for an open shell. Rejected: separate variants. Revisit: if callers need to tell them apart; cheap while unreleased, since `MeasureError` is `#[non_exhaustive]`.
 - The moved-tetrahedron test, new in this PR, has a target of 1e-7, not 1e-9; at 1000 mm the measured 8-point error is 0.7e-9 to 5.8e-9. The plan's "random boxes cut from integer tetrahedra" is read as random integer tetrahedra, since no cutting operation exists yet.
 
-Edit (2026-12-24): PR #PRNUM adds `Body::signed_shell_volume`, which measures about a vertex of the shell. The reason above against a local point does not hold for it: it is given no target, so there is none to share between faces. The three functions of this entry still measure about the origin of the model.
+Edit (2026-12-24): PR #397 adds `Body::signed_shell_volume`, which measures about a vertex of the shell. The reason above against a local point does not hold for it: it is given no target, so there is none to share between faces. The three functions of this entry still measure about the origin of the model.

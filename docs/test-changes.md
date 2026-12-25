@@ -854,6 +854,10 @@ In `a_cylinder_shorter_than_the_tolerance_is_an_error` (`crates/intersect/tests/
 
 The plane along the axis still expects the error for those rings, so the name still says what the test is for, though no longer of every plane in it.
 
+## Two cylinders with a closed form are solved (P5-14) — 2026-12-25
+
+`a_surface_that_is_not_covered_yet_is_an_error` in `crates/intersect/tests/surface_planes.rs` expected `UnsupportedSurface` for a cylinder with itself, as a pair that no task had solved yet. It is one surface, and P5-14 returns `Coincident` for it, so the pair is replaced by two cylinders whose axes cross and whose radii differ, which P5-15 takes. The other two pairs and the expected error are the same.
+
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.

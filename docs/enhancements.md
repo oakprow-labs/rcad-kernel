@@ -4355,6 +4355,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-11 (`crates/intersect/tests/support/mod.rs`).
 
+## The result checker refuses a coincident result of a partial curved patch
+
+**What.** For a `Coincident` result the checker (`crates/intersect/tests/support/mod.rs`) reads the second normal at the nearest point of the second patch. Where the second patch covers only part of the first, such as part of a turn of one cylinder, the nearest point is on an edge with another normal, and a right result is `FacingWrong`.
+
+**When it matters.** When a test gives the checker two curved surfaces that are one, the partial one second. The P5-14 tests give it the partial one first.
+
+**Options**
+1. **Read the normal at the foot on the second carrier.** Recommended: facing is a property of the carriers.
+2. **Keep giving the partial patch first.**
+
+**Cost.** Option 1 is a carrier projection for each surface kind in the support module.
+
+**Source.** P5-14 (`crates/intersect/tests/surface_cylinders.rs`).
+
 ## A closed form that misses the tolerance is refused, not fitted
 
 **What.** `intersection_pcurve` takes `closed_form_pcurve`'s answer wherever there is one, measures it against the curve, and refuses it if it is further off than the tolerance. A closed form is the p-curve of a projection, so a curve that is slightly off its surface can be nearer to a fit than to the closed form: a line on a cylinder that is tilted round the axis follows it in `u`, where the closed form keeps one angle. No fit is tried.
@@ -4452,6 +4466,34 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is a convex polygon clip of some 30 lines, with a rule for patches that do not overlap and a change to the checker, which measures over the first patch.
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/plane_plane.rs`).
+
+## The ellipses of two cylinders are far from the exact curve at a small angle
+
+**What.** `intersect_surfaces` gives two ellipses where the radii differ by less than the tolerance and the axes pass less than the tolerance from each other. They are within the tolerance of both surfaces, but with `a` the angle between the axes and `d` the larger of the two differences, the exact curves of those surfaces are up to about `d / sin a` along the axes from them, and about `sqrt(2 r d) / sin a` near where the ellipses cross, where the exact curves need not cross at all. With a radius of 2 mm, an angle of 1e-3 rad and `d` of 1e-5 mm, that is up to 6 mm. The P5-11 checker reports such a result as `BranchMissing`.
+
+**When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
+
+**Options**
+1. **Leave it.** Recommended: every point of the ellipses is within the tolerance of both surfaces.
+2. **Give such a pair to the marching tasks** unless the radii and the axes agree to the rounding, which gives up the closed form for real imported pipes.
+
+**Cost.** Option 2 changes which pairs `crates/intersect/src/surfaces/cylinder_cylinder.rs` solves, and needs P5-22.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## Two cylinders that are almost one surface have poorly placed lines
+
+**What.** Two cylinders with parallel axes and nearly equal radii that are just too far apart to be `Coincident` cross at a very flat angle, so that their two lines move far round the cylinders for a small change of either. The direction between axes only a few tolerances apart is known to the rounding over that distance. As for planes, a pair that is one surface only where both patches reach, and neither whole patch is within the tolerance of the other, is not `Coincident`.
+
+**When it matters.** When P5-38 and P5-39 handle overlapping cylindrical faces of imported bodies.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces are only that accurate.
+2. **Measure the gap over the shared region**, with the change the entry for planes above needs.
+
+**Cost.** Option 2 is a clip of the two turns and heights in `crates/intersect/src/surfaces/cylinder_cylinder.rs`.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 
 ## The cylinder for a fit across the seam is chosen from samples
 

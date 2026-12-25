@@ -37,15 +37,34 @@ const ROUNDING: f64 = 32.0 * f64::EPSILON;
 /// between its two knots wrong, by at most `5/4 f64::EPSILON` of the interval.
 const STEPS: f64 = 16.0;
 
+/// How far past an end of the surface's domain, for each unit of its size, a value
+/// may be by rounding only. A p-curve takes up to [`MAX_DEGREE`](nurbs::MAX_DEGREE)
+/// steps, 25, and a step that blends equal values moves them by at most `3/2
+/// f64::EPSILON` of their size.
+pub(crate) const EDGE_SLACK: f64 = 64.0 * f64::EPSILON;
+
 /// Bounds on the derivatives of a curve of order 1 to 4. Entry 0 is instead at
 /// least the size of the terms that a point of it is added up from, which can be
 /// far larger than the point.
-type CurveBounds = [f64; 5];
+pub(crate) type CurveBounds = [f64; 5];
 
 /// The same for the partials of a surface, taken `i` times in `u` and `j` times
 /// in `v`. Entry `[0][0]` leaves out the terms `u S_u` and `v S_v` of an analytic
 /// surface.
-type SurfaceBounds = [[f64; 5]; 5];
+pub(crate) type SurfaceBounds = [[f64; 5]; 5];
+
+/// `value`, or the end of `domain` that it is past if that is by at most `slack` for each
+/// unit of the end that is farther from 0 (`<=`). Rounding goes with the numbers that a
+/// value was worked out from, so there is some at an end that is 0 too.
+pub(crate) fn onto_edge(domain: ParameterRange, value: f64, slack: f64) -> f64 {
+    let nearest = value.clamp(domain.start(), domain.end());
+    let size = domain.start().abs().max(domain.end().abs());
+    if (value - nearest).abs() <= slack * size {
+        nearest
+    } else {
+        value
+    }
+}
 
 fn from_origin(point: Point3) -> f64 {
     (point - Point3::new(0.0, 0.0, 0.0)).length()
@@ -76,7 +95,7 @@ fn spline_bounds(spline: &NurbsCurve) -> Result<CurveBounds, FitError> {
     Ok(bounds)
 }
 
-fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
+pub(crate) fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
     let any = curve.as_any();
     if let Some(line) = any.downcast_ref::<Line>() {
         let domain = line.domain();
@@ -99,7 +118,7 @@ fn turning(centre: Point3, radius: f64) -> CurveBounds {
     [from_origin(centre) + radius, radius, radius, radius, radius]
 }
 
-fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
+pub(crate) fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
     let any = surface.as_any();
     let mut bounds = [[0.0; 5]; 5];
     if let Some(plane) = any.downcast_ref::<Plane>() {
@@ -167,11 +186,37 @@ fn fourth_derivative(s: &SurfaceBounds, u: &[f64; 5], v: &[f64; 5]) -> f64 {
 struct Sample {
     uv: Point2,
     error: f64,
+    /// How far in space `uv` may be from the p-curve's own point, if that was taken
+    /// on the edge of the surface's domain. It is 0 otherwise.
+    moved: f64,
     second: f64,
 }
 
+/// The part of the domain between two samples that are next to each other.
+#[derive(Clone, Copy)]
+pub(crate) struct Interval {
+    pub(crate) from: f64,
+    to: f64,
+    start: Sample,
+    end: Sample,
+    /// The bound over it.
+    pub(crate) bound: f64,
+}
+
+impl Interval {
+    /// The larger of the two errors found at its ends.
+    pub(crate) fn error(&self) -> f64 {
+        self.start.error.max(self.end.error)
+    }
+
+    /// The larger of the distances that its ends were moved to the edge.
+    pub(crate) fn moved(&self) -> f64 {
+        self.start.moved.max(self.end.moved)
+    }
+}
+
 /// What the bound needs of the three shapes over the whole domain.
-struct ErrorBound<'a> {
+pub(crate) struct ErrorBound<'a> {
     curve: &'a dyn Curve,
     surface: &'a dyn Surface,
     pcurve: &'a NurbsCurve2,
@@ -180,8 +225,13 @@ struct ErrorBound<'a> {
     fourth: f64,
     u_speed: f64,
     v_speed: f64,
+    /// Bounds on `|S_u|` and `|S_v|`.
+    rates: [f64; 2],
+    /// How far past the surface's domain a sample is taken on its edge, as for
+    /// [`onto_edge`].
+    slack: f64,
     /// How far rounding can move a sampled error.
-    allowance: f64,
+    pub(crate) allowance: f64,
     /// Where a derivative of `C` or of `p` may jump.
     breaks: Vec<f64>,
     u_breaks: Vec<f64>,
@@ -189,7 +239,7 @@ struct ErrorBound<'a> {
 }
 
 impl<'a> ErrorBound<'a> {
-    fn new(
+    pub(crate) fn new(
         curve: &'a dyn Curve,
         surface: &'a dyn Surface,
         pcurve: &'a NurbsCurve2,
@@ -213,6 +263,8 @@ impl<'a> ErrorBound<'a> {
             fourth: fourth_derivative(s, &u, &v) + c[4],
             u_speed: u[1],
             v_speed: v[1],
+            rates: [s[1][0], s[0][1]],
+            slack: 0.0,
             allowance: ROUNDING * size,
             breaks,
             u_breaks: surface.u_breaks(),
@@ -220,9 +272,17 @@ impl<'a> ErrorBound<'a> {
         })
     }
 
+    /// Takes a sample that is outside the surface's domain by rounding only on the
+    /// edge of it, and adds how far that may move the point to the bound. Without
+    /// this any sample outside is an error.
+    pub(crate) fn with_edge_slack(mut self) -> Self {
+        self.slack = EDGE_SLACK;
+        self
+    }
+
     /// `parameters`, the ends of the domain and the breaks, ascending and
     /// without repeats, so that `C` and `p` are smooth between neighbours.
-    fn samples(&self, parameters: &[f64]) -> Vec<f64> {
+    pub(crate) fn samples(&self, parameters: &[f64]) -> Vec<f64> {
         let domain = self.curve.domain();
         let mut samples = vec![domain.start(), domain.end()];
         samples.extend(parameters);
@@ -232,9 +292,12 @@ impl<'a> ErrorBound<'a> {
         samples
     }
 
-    /// The largest bound of an interval between neighbours of `samples`.
-    fn over(&self, samples: &[f64]) -> Result<f64, FitError> {
-        let mut largest = 0.0_f64;
+    /// Calls `visit` with each interval between neighbours of `samples`, in order.
+    pub(crate) fn each_interval(
+        &self,
+        samples: &[f64],
+        mut visit: impl FnMut(Interval),
+    ) -> Result<(), FitError> {
         let mut last: Option<Sample> = None;
         for pair in samples.windows(2) {
             let (from, to) = (pair[0], pair[1]);
@@ -243,20 +306,35 @@ impl<'a> ErrorBound<'a> {
                 _ => self.sample(from, Side::After)?,
             };
             let end = self.sample(to, Side::Before)?;
-            let bound = self.interval(to - from, &start, &end);
-            if !bound.is_finite() {
-                return Err(FitError::Overflow);
-            }
-            largest = largest.max(bound);
+            visit(self.interval(from, to, start, end)?);
             last = Some(end);
         }
-        Ok(largest)
+        Ok(())
+    }
+
+    /// The two halves of `whole`, or `None` if no `f64` is strictly between its
+    /// ends.
+    pub(crate) fn halves(&self, whole: &Interval) -> Result<Option<[Interval; 2]>, FitError> {
+        let Some(middle) = between(whole.from, whole.to) else {
+            return Ok(None);
+        };
+        // The middle is not a break: those are all samples already.
+        let sample = self.sample(middle, Side::Before)?;
+        Ok(Some([
+            self.interval(whole.from, middle, whole.start, sample)?,
+            self.interval(middle, whole.to, sample, whole.end)?,
+        ]))
     }
 
     fn sample(&self, t: f64, side: Side) -> Result<Sample, FitError> {
         let c = self.curve.derivatives_from(t, 2, side)?;
         let p = self.pcurve.derivatives_from(t, 2, side)?;
-        let uv = p.point();
+        let found = p.point();
+        let uv = Point2::new(
+            onto_edge(self.surface.u_domain(), found.u, self.slack),
+            onto_edge(self.surface.v_domain(), found.v, self.slack),
+        );
+        let moved = (found.u - uv.u).abs() * self.rates[0] + (found.v - uv.v).abs() * self.rates[1];
         let s = self.surface.derivatives(uv.u, uv.v, 2)?;
         let missing = GeometryError::UnsupportedDerivativeOrder {
             requested: 2,
@@ -270,12 +348,14 @@ impl<'a> ErrorBound<'a> {
         Ok(Sample {
             uv,
             error: (s.point() - c.point()).length(),
+            moved,
             second,
         })
     }
 
-    /// The bound over an interval of length `h` between two samples.
-    fn interval(&self, h: f64, a: &Sample, b: &Sample) -> f64 {
+    /// The interval between two samples, with the bound over it.
+    fn interval(&self, from: f64, to: f64, a: Sample, b: Sample) -> Result<Interval, FitError> {
+        let h = to - from;
         // Within the interval `p` is at most `h / 2` from a sample, in `t`.
         let meets = |breaks: &[f64], a: f64, b: f64, speed: f64| {
             let pad = speed * h / 2.0;
@@ -289,8 +369,24 @@ impl<'a> ErrorBound<'a> {
             let factor = h * h / 8.0;
             factor * (a.second.max(b.second) + factor * self.fourth)
         };
-        a.error.max(b.error) + between + self.allowance
+        let bound = (a.error + a.moved).max(b.error + b.moved) + between + self.allowance;
+        if !bound.is_finite() {
+            return Err(FitError::Overflow);
+        }
+        Ok(Interval {
+            from,
+            to,
+            start: a,
+            end: b,
+            bound,
+        })
     }
+}
+
+/// The middle of `[a, b]`, if it is an `f64` strictly between them.
+pub(crate) fn between(a: f64, b: f64) -> Option<f64> {
+    let middle = a + (b - a) / 2.0;
+    (a < middle && middle < b).then_some(middle)
 }
 
 /// Whether one of `breaks`, which ascend, is in the closed `[lo, hi]`.
@@ -423,7 +519,11 @@ pub fn pcurve_error_bound(
     }
     check_parameters(curve.domain(), parameters)?;
     let bound = ErrorBound::new(curve, surface, pcurve, &c, &s)?;
-    bound.over(&bound.samples(parameters))
+    let mut largest = 0.0_f64;
+    bound.each_interval(&bound.samples(parameters), |interval| {
+        largest = largest.max(interval.bound);
+    })?;
+    Ok(largest)
 }
 
 fn check_parameters(domain: ParameterRange, parameters: &[f64]) -> Result<(), FitError> {
@@ -439,4 +539,118 @@ fn check_parameters(domain: ParameterRange, parameters: &[f64]) -> Result<(), Fi
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nurbs::KnotVector;
+
+    /// The middle of two neighbours rounds to the even one, which is the first of
+    /// `1` and `1 + eps` and the second of the next two.
+    #[test]
+    fn only_an_f64_strictly_between_two_is_their_middle() {
+        let first = 1.0_f64;
+        let second = first.next_up();
+        let third = second.next_up();
+        assert_eq!(between(first, second), None);
+        assert_eq!(between(second, third), None);
+        assert_eq!(between(first, third), Some(second));
+    }
+
+    /// `S(u, v) = (2 u, 3 v, 0)`, so that a step in `u` counts double in space and one in
+    /// `v` three times.
+    fn stretched(u: (f64, f64), v: (f64, f64)) -> NurbsSurface {
+        let knots = |(a, b)| KnotVector::new(1, vec![a, a, b, b]).unwrap();
+        let corner = |u: f64, v: f64| Point3::new(2.0 * u, 3.0 * v, 0.0);
+        let net = [(u.0, v.0), (u.0, v.1), (u.1, v.0), (u.1, v.1)].map(|(u, v)| corner(u, v));
+        NurbsSurface::new(knots(u), knots(v), net.to_vec(), vec![1.0; 4]).unwrap()
+    }
+
+    /// The bound of a straight p-curve on [`stretched`] over eight equal steps, with the
+    /// samples outside by rounding only taken on the edge. In one coordinate, `u` if
+    /// `across_u` and else `v`, its ends are at `mapped` and those of its curve at `edge`. In
+    /// the other both go from 0 to 8. Nothing rounds where a coordinate has a few digits to
+    /// spare.
+    fn bound_past(
+        across_u: bool,
+        domain: (f64, f64),
+        edge: [f64; 2],
+        mapped: [f64; 2],
+    ) -> Result<f64, FitError> {
+        let ends = |across: [f64; 2]| match across_u {
+            true => [Point2::new(across[0], 0.0), Point2::new(across[1], 8.0)],
+            false => [Point2::new(0.0, across[0]), Point2::new(8.0, across[1])],
+        };
+        let whole = (0.0, 8.0);
+        let surface = match across_u {
+            true => stretched(domain, whole),
+            false => stretched(whole, domain),
+        };
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 8.0, 8.0]).unwrap();
+        let points = ends(edge).map(|p| Point3::new(2.0 * p.u, 3.0 * p.v, 0.0));
+        let curve = NurbsCurve::new(knots.clone(), points.to_vec(), vec![1.0; 2]).unwrap();
+        let pcurve = NurbsCurve2::new(knots, ends(mapped).to_vec(), vec![1.0; 2]).unwrap();
+        let (c, s) = (curve_bounds(&curve)?, surface_bounds(&surface)?);
+        let bound = ErrorBound::new(&curve, &surface, &pcurve, &c, &s)?.with_edge_slack();
+        let samples: Vec<f64> = (0..=8).map(f64::from).collect();
+        let mut largest = 0.0_f64;
+        bound.each_interval(&samples, |part| largest = largest.max(part.bound))?;
+        Ok(largest)
+    }
+
+    /// The end of the domain that is farther from 0 is 4, or -4, in each of these, so
+    /// `64 eps` of it is `2^-44`, which is also exact beside 4. A sample that far out is
+    /// taken on the edge, and one ulp further out it is an error (`<=`).
+    #[test]
+    fn a_sample_past_the_edge_is_taken_on_it_up_to_64_ulps() {
+        let most = 2.0_f64.powi(-44);
+        for (domain, edge) in [
+            ((-1.0, 4.0), 4.0),
+            ((0.0, 4.0), 0.0),
+            ((-4.0, 1.0), -4.0),
+            ((-4.0, 0.0), 0.0),
+            ((-2.0, 4.0), -2.0),
+        ] {
+            let (past, under, over): (f64, f64, f64) = if edge == domain.1 {
+                let past: f64 = edge + most;
+                (past, past.next_down(), past.next_up())
+            } else {
+                let past: f64 = edge - most;
+                (past, past.next_up(), past.next_down())
+            };
+            for (across_u, rate) in [(true, 2.0), (false, 3.0)] {
+                let bound = |mapped| bound_past(across_u, domain, [edge; 2], [mapped; 2]);
+                for mapped in [under, past] {
+                    // The bound counts the way from the edge, at the surface's speed.
+                    let raised = bound(mapped).unwrap() - bound(edge).unwrap();
+                    let expected = rate * (mapped - edge).abs();
+                    assert!(
+                        (raised / expected - 1.0).abs() < 1e-3,
+                        "{edge} of {domain:?}: raised by {raised:e}, not {expected:e}"
+                    );
+                }
+                let error = GeometryError::ParameterOutOfDomain {
+                    parameter: over,
+                    domain: ParameterRange::new(domain.0, domain.1).unwrap(),
+                };
+                assert_eq!(bound(over), Err(FitError::Geometry(error)));
+            }
+        }
+    }
+
+    /// The curve ends at the edge at 4 and comes from 3, or the other way round, and the
+    /// p-curve is `2^-44` past the edge at that end only. It is 7/8 as far off its curve at
+    /// the next sample, and no less is missed at the end itself.
+    #[test]
+    fn a_sample_past_the_edge_at_one_end_raises_the_bound_there() {
+        let past = 4.0 + 2.0_f64.powi(-44);
+        for (edge, mapped) in [([3.0, 4.0], [3.0, past]), ([4.0, 3.0], [past, 3.0])] {
+            for (across_u, rate) in [(true, 2.0), (false, 3.0)] {
+                let bound = |mapped| bound_past(across_u, (0.0, 4.0), edge, mapped).unwrap();
+                let raised = (bound(mapped) - bound(edge)) / (rate * (past - 4.0));
+                assert!((raised - 1.0).abs() < 1e-2, "{edge:?}: {raised}");
+            }
+        }
+    }
 }

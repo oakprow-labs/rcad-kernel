@@ -231,7 +231,6 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
         let allowance = Allowance::new(size, sine, tolerance);
         let origin = one.origin() + from_axis;
         let from_other = origin + axis * middle - two.origin();
-        let from_other = from_other - other * from_other.dot(other);
         if !in_turn(a, from_axis, allowance) || !in_turn(b, from_other, allowance) {
             return None;
         }

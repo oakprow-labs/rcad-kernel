@@ -122,6 +122,10 @@ const DIRECTIONS: [[f64; 3]; 24] = [
 /// Where `point` is with respect to `body`, which must be a solid that passes
 /// [`check_operands`](crate::check_operands) at `tolerance`.
 ///
+/// Until voids are modelled (V1), that check refuses a solid with a void, and
+/// it always refuses one that is inside out. What is said below of both is what
+/// this function does with them all the same.
+///
 /// Whether it is on a face is decided first, by [`locate_in_face`]: strictly
 /// closer than the tolerance, or than that stored on an edge or a vertex. A
 /// vertex is named before an edge and an edge before a face; of two of a kind,

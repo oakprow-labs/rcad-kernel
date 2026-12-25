@@ -18,8 +18,8 @@ pub(super) struct Node {
     pub(super) old: Option<usize>,
     /// The entity of each operand that it is on.
     pub(super) of: [Option<EntityRef>; 2],
-    /// The points that a vertex made of this node must cover, each with the
-    /// tolerance stored on what ends there. `at` is always one of them.
+    /// The points besides `at` that a vertex made of this node must cover,
+    /// each with the tolerance stored on what ends there.
     pub(super) reach: Vec<(Point3, Option<f64>)>,
 }
 
@@ -175,7 +175,8 @@ fn covering(
         if node.old.is_some() {
             needed = largest(needed, node.stored);
         }
-        for &(point, stored) in &node.reach {
+        let own = (node.at, node.stored);
+        for &(point, stored) in std::iter::once(&own).chain(&node.reach) {
             if !coincide(at, point, widened(session, stored)?)? {
                 let mut value = just_over(at, point, session)?;
                 let limit = session.max_entity_linear();

@@ -26,7 +26,8 @@ pub(crate) struct EdgeAt {
     pub(crate) parameter: f64,
 }
 
-/// A vertex that lies on both bodies.
+/// A vertex that lies on both bodies. At the parameter that is listed for it,
+/// each edge is within the vertex's tolerance of its position, or its own.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub(crate) struct NewVertex {
@@ -270,26 +271,34 @@ fn check_lying(
 /// The operand and handle of each vertex among the nodes.
 type OldVertices = Vec<(usize, Handle<Vertex>)>;
 
+/// A hit, as the joining sees it. An edge that the point is on is cut at its
+/// nearest point, so the vertex must cover that too.
+fn hit_node(shapes: &[Shape; 2], hit: &Hit) -> Result<Node, NewVertexError> {
+    let mut of = [None; 2];
+    of[hit.side] = Some(EntityRef::edge(hit.edge));
+    of[1 - hit.side] = Some(EntityRef::face(hit.face));
+    let mut reach = Vec::new();
+    if let Some((on, parameter)) = hit.on_edge {
+        let other = &shapes[1 - hit.side];
+        let edge = other.body.edges().get(other.edges[&on].handle)?;
+        of[1 - hit.side] = Some(EntityRef::edge(on));
+        reach.push((edge.curve().evaluate(parameter)?, edge.tolerance()));
+    }
+    Ok(Node {
+        at: hit.at,
+        stored: hit.stored,
+        old: None,
+        of,
+        reach,
+    })
+}
+
 /// The points of the hits, then every vertex of both operands.
 fn nodes(shapes: &[Shape; 2], hits: &[Hit]) -> Result<(Vec<Node>, OldVertices), NewVertexError> {
-    let mut nodes: Vec<Node> = hits
+    let mut nodes = hits
         .iter()
-        .map(|hit| {
-            let mut of = [None; 2];
-            of[hit.side] = Some(EntityRef::edge(hit.edge));
-            of[1 - hit.side] = Some(match hit.on_edge {
-                Some((on, _)) => EntityRef::edge(on),
-                None => EntityRef::face(hit.face),
-            });
-            Node {
-                at: hit.at,
-                stored: hit.stored,
-                old: None,
-                of,
-                reach: vec![(hit.at, hit.stored)],
-            }
-        })
-        .collect();
+        .map(|hit| hit_node(shapes, hit))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut old = Vec::new();
     for (side, shape) in shapes.iter().enumerate() {
         let mut ends: BTreeMap<StableId, Vec<(Point3, Option<f64>)>> = BTreeMap::new();

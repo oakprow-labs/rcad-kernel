@@ -4658,7 +4658,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 ## New vertices: what is refused more than need be, or not looked for
 
 **What.** Three limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
-- Only points where an edge meets a face are held to the guard band. An edge that passes a face, or a vertex that stands over one, more than the tolerance and at most 100 tolerances away gives no point and no error.
+- Only points where an edge meets a face are held to the guard band. An edge that passes a face, or a vertex that stands over one, more than the tolerance and at most 100 tolerances away gives no point and no error. An edge is met with its own tolerance, so this holds too for a vertex that only its larger stored tolerance would put on the face.
 - An edge that lies in the plane or cylinder of a face and reaches it is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
 - A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
 

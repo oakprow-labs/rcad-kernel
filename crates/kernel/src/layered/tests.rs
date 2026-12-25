@@ -1,5 +1,6 @@
 //! Holes through several layers, which no operation makes yet, and wrong lists in
-//! them. Extruded profiles with holes are tested in `tests/extrude_holes.rs`.
+//! them, and rings that are points. Extruded profiles with holes are tested in
+//! `tests/extrude_holes.rs`, and lofts to a point in `tests/loft_point.rs`.
 
 use super::*;
 use crate::{Inventory, Kind};
@@ -306,4 +307,40 @@ fn a_hole_without_points_is_refused() {
         refused(geometry),
         "ring has 0 segments, expected at least 1"
     );
+}
+
+fn apex(markers: usize) -> LayeredRing {
+    let path = Line2::new(
+        Point2::new(0.0, 0.0),
+        Vector2::new(1.0, 0.0),
+        ParameterRange::new(0.0, 1.0).unwrap(),
+    );
+    let marker = CollapsedSideMarker::new(Arc::new(path.unwrap()), true);
+    LayeredRing::apex(Point3::new(0.0, 0.0, 4.0), vec![marker; markers])
+}
+
+/// The outer loop has four segments.
+#[test]
+fn a_ring_that_is_a_point_is_allowed_at_the_end_of_a_stack_alone() {
+    let mut ends = geometry(&walls(2, 0), BodyKind::Sheet);
+    ends.outer.layers[1].1 = apex(4);
+    assert!(build_layered(ends, IdSource::new()).is_ok());
+
+    let mut middle = geometry(&walls(2, 0), BodyKind::Sheet);
+    middle.outer.layers[0].1 = apex(4);
+    assert_eq!(refused(middle), "1 points of ring 1, expected 0");
+
+    let mut with_hole = geometry(&walls(2, 1), BodyKind::Solid);
+    with_hole.outer.layers[1].1 = apex(4);
+    assert_eq!(refused(with_hole), "1 points of ring 2, expected 0");
+}
+
+#[test]
+fn a_ring_that_is_a_point_has_a_marker_for_each_side() {
+    for markers in [3, 5] {
+        let mut geometry = geometry(&walls(2, 0), BodyKind::Sheet);
+        geometry.outer.layers[1].1 = apex(markers);
+        let expected = format!("{markers} edges of ring 2, expected 4");
+        assert_eq!(refused(geometry), expected);
+    }
 }

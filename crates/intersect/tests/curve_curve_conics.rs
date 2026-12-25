@@ -307,3 +307,23 @@ fn arcs_within_it_at_their_ends_and_middle_but_not_between_do_not_run_together()
         );
     }
 }
+
+#[test]
+fn tilted_circles_meet_where_they_are_near_though_not_where_either_is_level() {
+    // The radii differ by 0.6 of the tolerance, and the first circle is tilted
+    // about the y axis: above the floor by 0.4 of the tolerance at angle pi and
+    // by 0.9 at angle 0. It never passes through the floor.
+    let tilt = 0.25 * BINARY / 8.0;
+    let lift = 0.65 * BINARY;
+    let tilted = frame([0.0, 0.0, lift], [-tilt, 0.0, 1.0], [1.0, 0.0, tilt]);
+    let high = Circle::new(tilted, 8.0, range(0.0, TAU), tol()).unwrap();
+    let inner = round(0.0, 0.0, 8.0 - 0.6 * BINARY);
+    let result = solve(&high, &inner, &floor(), binary());
+    assert_eq!(result.points().len(), 1, "{result:?}");
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    let point = &result.points()[0];
+    // The distance is flat at its least, so the place is not sharp.
+    assert!((point.parameter_first - PI).abs() < 1e-3, "{result:?}");
+    assert!((point.parameter_second - PI).abs() < 1e-3, "{result:?}");
+    assert_eq!(point.contact, Tangent);
+}

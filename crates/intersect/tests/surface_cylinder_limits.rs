@@ -433,9 +433,19 @@ fn equal_radii_that_cut_by_less_than_the_tolerance_move_with_the_shapes() {
     // The circles cross square to the axes' offset. Rounding turns that
     // direction by more the further out the shapes are, and a wide cylinder
     // carries its lines further for it.
-    for (radius, height, within) in [(2.0, 3.0, t), (2.0, 100.0, t), (50.0, 100.0, 1e-3)] {
+    // The last pair is barely wider than the tolerance: its lines are less
+    // than two tolerances apart, and one line between them would still have a
+    // side.
+    for (radius, height, within) in [
+        (2.0, 3.0, t),
+        (2.0, 100.0, t),
+        (50.0, 100.0, 1e-3),
+        (1.05 * t, 3.0, t),
+    ] {
         let (a, b) = equal_pair(radius, height, FULL);
-        let expected = standing(&[[0.4 * t, radius], [0.4 * t, -radius]], height);
+        let x = 0.4 * t;
+        let y = ((radius - x) * (radius + x)).sqrt();
+        let expected = standing(&[[x, y], [x, -y]], height);
         let at_rest = solve(&a, &b, tol());
         are_lines(&at_rest, &[Contact::Transversal; 2]);
         assert_same_ends(&all_ends(&at_rest), &expected, t);
@@ -480,6 +490,27 @@ fn equal_radii_on_strips_that_miss_the_cut_touch_on_the_side_of_the_strips() {
         &standing(&[[0.0, 2.0]], 3.0),
         tol().linear(),
     );
+}
+
+#[test]
+fn equal_radii_apart_by_their_sum_or_cut_within_rounding_touch_along_one_line() {
+    // Outside each other the line is halfway between the axes, whichever
+    // cylinder is first.
+    let a = upright(0.0, 0.0, 2.0, FULL, (0.0, 3.0));
+    let apart = 4.0 - 0.5 * BINARY;
+    let b = upright(apart, 0.0, 2.0, FULL, (0.0, 3.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, binary_tol());
+        are_lines(&result, &[Contact::Tangent]);
+        let expected = standing(&[[apart / 2.0, 0.0]], 3.0);
+        assert_same_ends(&all_ends(&result), &expected, 1e-12);
+    }
+    // A cut of 1e-14 is under what the distances of shapes this size round by.
+    let difference = 0.8 * tol().linear();
+    let b = upright(difference + 1e-14, 0.0, 2.0 + difference, FULL, (0.0, 3.0));
+    for (first, second) in both_ways(&a, &b) {
+        are_lines(&solve(first, second, tol()), &[Contact::Tangent]);
+    }
 }
 
 #[test]

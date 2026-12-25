@@ -375,6 +375,18 @@ now `[-1.0, 1.0]` and the middle value `0.0`, an outer patch that stays off the
 axis. The assertions are the same, and the refusal of a torus that reaches its
 axis is pinned by its own tests.
 
+## A body on a sphere is now saved (G6 part 2) — 2026-12-25
+
+`a_body_on_an_analytic_sphere_is_still_not_saved` in
+`crates/topology/tests/collapsed_side_records.rs` expected
+`TopologyError::NoGeometryRecord` for the three bodies on a `Sphere`. G6 part 2
+adds `SurfaceRecord::Sphere`, so that expectation can no longer hold. The test
+is now `a_body_on_an_analytic_sphere_is_saved_and_comes_back`: every sound body
+is saved, and loads back with its markers and a clean `validate` and
+`validate_geometry`, which is stronger than the old assertion. A body on a
+surface with no record is still refused, by `a_path_without_a_record_cannot_be_saved`
+in the same file and the `Unrecorded` tests in `crates/topology/tests/records.rs`.
+
 ## Path frames at the step limit — 2026-12-13
 
 In `crates/construct/tests/path_frames_boundaries.rs`, the comment in

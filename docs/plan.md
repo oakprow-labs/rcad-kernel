@@ -1468,7 +1468,7 @@ holds.
     direction; a direction in the plane is an error.
   _Depends on: P4-7, P4-9, P4-21._
 
-- [ ] **P4-23. Profiles with holes.**
+- [x] **P4-23. Profiles with holes.**
   - Each hole becomes a tunnel through P4-20. It is written in the layered
     builder, so that sweeps get it too.
   - **Oracles:** a plate with `k` holes has genus `k` from its counts; the

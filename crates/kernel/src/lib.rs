@@ -2,9 +2,9 @@
 //!
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
 //! then booleans and the feature tree. So far [`extrude_solid`] and
-//! [`extrude_sheet`] push a profile without holes along a vector, and
-//! [`revolve_solid`] turns one about an axis in its plane, all the way only if it
-//! has an edge on that axis. Every operation returns its body with one shared
+//! [`extrude_sheet`] push a profile, with any holes, along a vector, and
+//! [`revolve_solid`] turns one without holes about an axis in its plane, all the
+//! way only if it has an edge on that axis. Every operation returns its body with one shared
 //! kind of change report, a [`Report`]: what became of each entity of the
 //! operands, and where each entity of the result came from. [`Report::check`]
 //! proves one complete, and [`Report::join`] makes one report of two steps.
@@ -60,33 +60,39 @@
 //!
 //! ```
 //! use construct::{Profile, ProfileCurve};
-//! use geometry::{Line, Point3, Vector3};
+//! use geometry::{GeometryError, Line, Point3, Vector3};
 //! use kernel::{Entry, LayeredRole, extrude_solid};
 //! use numeric::Tolerance;
+//! use std::collections::BTreeSet;
 //! use topology::{IdSource, MeasureOptions};
 //!
 //! let tolerance = Tolerance::default();
-//! let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
-//! let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
-//! let mut outline = Vec::new();
-//! for i in 0..4 {
-//!     let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
-//!     outline.push(ProfileCurve::Line(edge));
-//! }
-//! let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+//! let rectangle = |low: [f64; 2], high: [f64; 2]| -> Result<Vec<_>, GeometryError> {
+//!     let corners = [low, [high[0], low[1]], high, [low[0], high[1]]];
+//!     let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+//!     let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+//!     (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+//! };
+//! // 4 by 3 mm, with a hole of 1 by 1 mm.
+//! let outline = rectangle([0.0, 0.0], [4.0, 3.0])?;
+//! let hole = rectangle([1.0, 1.0], [2.0, 2.0])?;
+//! let profile = Profile::new(outline, vec![hole], tolerance.angular(), tolerance)?;
 //!
-//! // Down and to one side. The volume is the area times the height, 5 mm.
+//! // Down and to one side. The volume is the area, 11 mm², times the height, 5 mm.
 //! let vector = Vector3::new(1.0, 0.0, -5.0);
 //! let made = extrude_solid(&profile, vector, tolerance, IdSource::new())?;
 //! let volume = made.body().volume(&MeasureOptions::default())?;
-//! assert!((volume.value() - 60.0).abs() < 1e-9);
+//! assert!((volume.value() - 55.0).abs() < 1e-9);
 //!
-//! // The report has a side for each edge of the profile.
-//! let is_side = |entry: &Entry<LayeredRole>| {
-//!     matches!(entry, Entry::Made { role: LayeredRole::Side { .. }, .. })
-//! };
-//! let sides = made.report().entries().filter(|(_, entry)| is_side(entry));
-//! assert_eq!(sides.count(), 4);
+//! // The report has a side for each edge of the profile: four of the outline, and
+//! // then the four walls of the tunnel.
+//! let mut sides = BTreeSet::<usize>::new();
+//! for (_, entry) in made.report().entries() {
+//!     if let Entry::Made { role: LayeredRole::Side { .. }, request, .. } = entry {
+//!         sides.extend(request);
+//!     }
+//! }
+//! assert!(sides.into_iter().eq(0..8));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

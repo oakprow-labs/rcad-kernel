@@ -898,6 +898,16 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
 
+## Extruded profiles with holes are built now (P4-23) — 2026-12-24
+
+`a_profile_with_holes_is_refused` in `crates/kernel/tests/extrude_boundaries.rs` expected `ExtrudeError::Holes`, with the right count, for a profile with one or two holes, before any fault of the vector. P4-23 builds such a profile. In the same place, with the same profiles, is now `a_profile_is_not_refused_for_its_holes`: with none, one and two holes a good vector gives a solid and a sheet, and a zero vector is refused as it is without holes.
+
+That the holes are really built is checked in `crates/kernel/tests/extrude_holes.rs`, above all by `every_plate_goes_every_way_as_a_solid`, `every_plate_goes_every_way_as_a_sheet`, `the_genus_is_the_number_of_holes`, `areas_of_straight_plates`, `the_area_of_a_leaning_plate_with_flat_walls` and `the_wall_of_a_round_hole_is_a_cylinder_that_faces_its_axis`. The test that is also called `a_profile_with_holes_is_refused` in `crates/kernel/tests/revolve_boundaries.rs` is unchanged: a revolution still refuses holes.
+
+In `crates/kernel/tests/extrude.rs`, `check_sides`, `check_capped` and `check_sheet` go over the edges of every loop of the profile, and expect a loop in each cap, or an open shell, for each hole. For a profile without holes, which is every one that used them before, they assert what they did, with the same expected values and limits. Some helpers are `pub`, for `extrude_holes.rs` to share.
+
+The example of extruded bodies in docs/usage.md and `crates/kernel/src/lib.rs` has a hole of 1 by 1 mm in its rectangle now, so its volume is 55 and not 60, and it checks the numbers of the eight sides and not only that there are four.
+
 ## The extrusion tests' checks take any move of the profile (P4-24) — 2026-12-23
 
 In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrusion. It now takes a `Move`, which says where a point and a direction of the profile end up and which way it sets off, so that the tests of revolved solids can use the same checks. The part of `check_solid` that looks at the caps is now `check_capped`, for the same reason, and some helpers are `pub`. For an extrusion the move adds the vector to a point and leaves a direction alone, so every extrusion test asserts what it did before, with the same expected values and limits.

@@ -116,6 +116,27 @@ fn points_join_past_an_unrelated_point_that_sorts_between_them() {
 }
 
 #[test]
+fn a_chain_of_points_joins_whichever_of_its_sets_were_made_first() {
+    // A and C are near, B and C are near, A and B are apart; C sorts last, so
+    // C meets the set of A and then the set of B, two sets that already exist.
+    let nodes = [
+        old(0, 1, p(0.0, 0.6 * T, 0.0)),
+        old(0, 2, p(0.1 * T, -0.6 * T, 0.0)),
+        old(0, 3, p(0.2 * T, 0.0, 0.0)),
+    ];
+    assert_eq!(
+        fault(&nodes),
+        BooleanFault::AmbiguousVertices {
+            vertices: vec![
+                EntityRef::vertex(id(1)),
+                EntityRef::vertex(id(2)),
+                EntityRef::vertex(id(3)),
+            ]
+        }
+    );
+}
+
+#[test]
 fn a_vertex_does_not_take_the_stored_tolerance_of_an_edge() {
     let mut on_edge = hit(2, p(0.0, 0.0, 0.0));
     on_edge.stored = Some(5.0 * T);
@@ -325,6 +346,19 @@ fn an_end_beyond_the_tolerance_loosens_the_vertex_to_just_past_it() {
     first.reach.push((p(3.0 * T, 4.0 * T, 0.0), None));
     let found = joined(&[first])[0].tolerance.unwrap();
     assert_eq!(found, (5.0 * T).next_up());
+}
+
+#[test]
+fn the_farthest_end_sets_the_tolerance_whichever_end_comes_last() {
+    let loosened = |ends: [f64; 2]| {
+        let mut first = old(0, 1, p(0.0, 0.0, 0.0));
+        first.reach.push((p(ends[0], 0.0, 0.0), None));
+        first.reach.push((p(ends[1], 0.0, 0.0), None));
+        joined(&[first])[0].tolerance
+    };
+    let far = (5.0 * T).next_up();
+    assert_eq!(loosened([5.0 * T, 3.0 * T]), Some(far));
+    assert_eq!(loosened([3.0 * T, 5.0 * T]), Some(far));
 }
 
 #[test]

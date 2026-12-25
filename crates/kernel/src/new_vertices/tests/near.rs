@@ -352,6 +352,105 @@ fn an_unsupported_surface_and_a_spent_budget_are_faults_of_the_boolean() {
 
 // --- where edges pass ----------------------------------------------------------
 
+/// A box whose first edge passes 0.74 of a tolerance from the top edge of the
+/// cube of side 8 at `x = 8`, at `y`, inside and over it, and crosses the top
+/// face 0.93 tolerances in from that edge, 2.7 tolerances further along y.
+fn dipping(y: f64) -> Body {
+    // The slope of the edge's run across the cube's edge, and of that run.
+    let (across, up, slant) = (0.6, 0.8, 0.2_f64);
+    let along = Vector3::new(across * slant, -(1.0 - slant * slant).sqrt(), up * slant);
+    let passing = p(8.0 - 0.74 * T * up, y, 8.0 + 0.74 * T * across);
+    let level = Vector3::new(0.0, 0.0, 1.0) - along * along.z;
+    let level = level * (1.0 / level.length());
+    let side = level.cross(along);
+    // Two sides of the box, 8 degrees past the upright and 98, so that the
+    // cube's edge crosses their planes over a tolerance from the box.
+    let turned = |degrees: f64| {
+        let angle = degrees.to_radians();
+        level * angle.cos() + side * angle.sin()
+    };
+    let (one, two) = (turned(-8.0), turned(-98.0));
+    let upright = if one.cross(along).dot(two) > 0.0 {
+        one
+    } else {
+        two
+    };
+    let place = frame(passing - along, upright, along);
+    block([4.0, 1.0, 1.0], &place, tolerance()).unwrap().body
+}
+
+#[test]
+fn an_edge_that_crosses_a_face_on_an_edge_has_one_point_there_though_it_passes_nearer() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &dipping(4.0));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let vertices = found(a, b);
+        let near: Vec<_> = vertices
+            .iter()
+            .filter(|v| (v.position - p(8.0, 4.0, 8.0)).length() < 0.1)
+            .collect();
+        assert_eq!(near.len(), 1);
+        // The crossing of the top face, not where the edges are nearest.
+        let crossing = p(8.0 - 0.925 * T, 4.0 + 2.72 * T, 8.0);
+        assert!((near[0].position - crossing).length() < T / 16.0);
+        assert_eq!(near[0].edges.len(), 2);
+    }
+}
+
+#[test]
+fn an_edge_that_crosses_a_face_on_a_corner_has_one_point_there_though_it_passes_nearer() {
+    // The edge crosses the top face 0.97 tolerances from the corner, and passes
+    // the edge along y 3 tolerances from it. The cube's planes end where its
+    // faces do.
+    let (mut a, b) = pair(&extruded_cube(), &dipping(8.0 - 3.0 * T));
+    let corner = p(8.0, 8.0, 8.0);
+    loosen_vertex(&mut a, corner, 8.0 * T);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let vertices = found(a, b);
+        let vertex = vertices.iter().find(|v| v.position == corner).unwrap();
+        assert_eq!(vertex.edges.len(), 4);
+    }
+}
+
+#[test]
+fn the_stored_tolerance_of_either_edge_counts_where_two_edges_pass() {
+    // The bars 7 tolerances apart, so that the faces are crossed over 8 from the
+    // edges, turned so that the point of the first is the lesser along x.
+    let turned = Moved(Some(frame(
+        p(0.0, 0.0, 0.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        Vector3::new(0.0, 1.0, 0.0),
+    )));
+    let (a, mut b) = crossed_bars(&turned, 7.0 * T);
+    assert!(found(&a, &b).is_empty());
+    loosen(&mut b, turned.at([0.0, 0.0, 8.0 + 7.0 * T]), 8.0 * T);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let vertices = found(a, b);
+        assert_eq!(vertices.len(), 1);
+        let off = vertices[0].position - turned.at([0.0, 0.0, 8.0]);
+        assert!(off.length() < T / 1024.0, "{off:?}");
+        assert_eq!(vertices[0].tolerance, None);
+    }
+}
+
+#[test]
+fn an_edge_that_lies_in_a_face_and_passes_a_loose_edge_of_it_is_refused() {
+    // A bar flat on the plane of the cube's top, 3 tolerances beside it, with
+    // the ends of its near edge far from the cube.
+    let near = 8.0 + 3.0 * T;
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (mut a, b) = pair(&cube, &boxed([near, -4.0, 8.0], [12.0, 12.0, 10.0]));
+    assert!(found(&a, &b).is_empty());
+    loosen(&mut a, p(8.0, 4.0, 8.0), 8.0 * T);
+    let BooleanFault::EdgeOnFace { edge, .. } = refused(&b, &a) else {
+        panic!("not an edge on a face");
+    };
+    let of_bar = edges_at(&b, p(near, -4.0, 8.0));
+    assert!(
+        of_bar.iter().any(|&id| edge == EntityRef::edge(id)),
+        "{edge:?}"
+    );
+}
+
 type Edge3 = dyn geometry::Curve + Send + Sync;
 
 fn segment(from: [f64; 3], to: [f64; 3]) -> Line {
@@ -417,6 +516,11 @@ fn a_line_across_a_circle_passes_it_twice_and_an_arc_at_its_end_once() {
     let across = segment([3.0, -8.0, 0.0], [3.0, 8.0, 0.0]);
     let twice = [p(3.0, 4.0, 0.0), p(3.0, -4.0, 0.0)];
     assert_passes_at(&ring(0.0, 0.0, TAU), &across, &twice);
+    assert_passes_at(&across, &ring(0.0, 0.0, TAU), &twice);
+    // Both places in the first half of the turn.
+    let over = segment([-8.0, 3.0, 0.0], [8.0, 3.0, 0.0]);
+    let twice_over = [p(4.0, 3.0, 0.0), p(-4.0, 3.0, 0.0)];
+    assert_passes_at(&ring(0.0, 0.0, TAU), &over, &twice_over);
     // The arc starts 0.05 round, where the line is nearest to it.
     let arc = ring(0.0, 0.0, 1.0);
     let start = arc.evaluate(0.0).unwrap();

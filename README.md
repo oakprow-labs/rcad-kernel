@@ -102,7 +102,7 @@ below that, Missing at 0.
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
-| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Of the bodies, only extrusions and simple revolutions of a profile without holes are built |
+| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Of the bodies, only extrusions and simple revolutions are built, the revolutions from a profile without holes |
 | Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report. Nothing intersects or combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |

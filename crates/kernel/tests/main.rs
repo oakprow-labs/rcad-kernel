@@ -28,4 +28,5 @@ mod revolve_on_axis;
 mod revolve_ring;
 mod revolve_ring_boundaries;
 mod round_trip;
+mod threads;
 mod usage;

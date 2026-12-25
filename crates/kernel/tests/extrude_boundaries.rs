@@ -1,8 +1,8 @@
 //! What an extrusion refuses, and each limit at, just under and just over.
 
-use crate::extrude::{arch, at, disc, parabola, polygon, profile, rectangle, solid, up};
+use crate::extrude::{arch, at, disc, line, parabola, polygon, profile, rectangle, solid, up};
 use construct::{ConstructError, Profile, ProfileCurve, extrude_circle};
-use geometry::{Cylinder, GeometryError, Line, Vector3};
+use geometry::{Cylinder, GeometryError, Line, Point3, Vector3};
 use kernel::{ExtrudeError, LayeredBody, LayeredError, extrude_sheet, extrude_solid};
 use numeric::Tolerance;
 use nurbs::{MAX_KNOT, NurbsError, NurbsSurface};
@@ -205,6 +205,88 @@ fn a_side_that_cannot_be_made() {
             ..
         }
     ));
+}
+
+/// Whether edge `side` sweeps a side that is refused as flat. Anything else has
+/// to be a valid body.
+fn is_flat(curves: Vec<ProfileCurve>, vector: Vector3, side: usize) -> bool {
+    match extrude(&profile(curves), vector, Tolerance::default()) {
+        Ok(_) => false,
+        Err(ExtrudeError::Side {
+            segment,
+            error: ConstructError::DirectionInProfilePlane,
+            ..
+        }) if segment == side => true,
+        Err(error) => panic!("{error:?}"),
+    }
+}
+
+/// Seen along the push, the parabola's middle pole is `width` from the line
+/// through the other two. `<` the linear tolerance is refused. The parabola is
+/// bent by 6 mm in its own plane. Here and in the next two tests every number
+/// at the limit is exact.
+#[test]
+fn a_bent_side_seen_as_a_line_at_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    let (start, end) = (at(0.0, 0.0), at(4.0, 0.0));
+    for (width, flat) in [
+        (limit.next_down(), true),
+        (limit, false),
+        (limit.next_up(), false),
+    ] {
+        let bent = parabola([end, Point3::new(2.0, width, -6.0), start]);
+        let curves = vec![line(start, end), bent];
+        for push in [up(1000.0), up(-1000.0)] {
+            assert_eq!(is_flat(curves.clone(), push, 1), flat, "{width} {push:?}");
+        }
+    }
+}
+
+/// A straight spline pushed almost along itself: seen along the push, its far
+/// end is `reach` from its start. `<` the linear tolerance is refused, and from
+/// there on it is a strip. At the limit the caps of this 4 by 3 mm rectangle,
+/// pushed 1 m, are 0.0025 mm apart.
+#[test]
+fn a_straight_side_pushed_along_itself_at_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    for (reach, flat) in [
+        (limit.next_down(), true),
+        (limit, false),
+        (limit.next_up(), false),
+    ] {
+        let corner = |x: f64, y: f64| Point3::new(x * reach, y, x * 4.0);
+        let [a, b, c, d] = [
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, -3.0),
+            corner(0.0, -3.0),
+        ];
+        let straight = parabola([a, corner(0.5, 0.0), b]);
+        let curves = vec![straight, line(b, c), line(c, d), line(d, a)];
+        for push in [up(1000.0), up(-1000.0)] {
+            assert_eq!(is_flat(curves.clone(), push, 0), flat, "{reach} {push:?}");
+        }
+    }
+}
+
+/// Both are seen as a line, by a push at 45 degrees to the plane. A spline whose
+/// middle pole is `<` the linear tolerance from the line through its ends is
+/// straight and sweeps a strip. From there on it is bent and refused.
+#[test]
+fn a_side_as_bent_as_the_linear_tolerance() {
+    let limit = Tolerance::default().linear();
+    for (bend, flat) in [
+        (limit.next_down(), false),
+        (limit, true),
+        (limit.next_up(), true),
+    ] {
+        let mut curves = rectangle().curves;
+        curves[0] = parabola([at(0.0, 0.0), at(2.0, -bend), at(4.0, 0.0)]);
+        for rise in [1.0, -1.0] {
+            let push = Vector3::new(0.0, 1.0, rise);
+            assert_eq!(is_flat(curves.clone(), push, 0), flat, "{bend} {push:?}");
+        }
+    }
 }
 
 /// Seen along the push, a control point of a curved side has to be the linear

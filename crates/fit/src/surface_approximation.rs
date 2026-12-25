@@ -1,9 +1,7 @@
 use crate::approximation::{StopReason, clamped, meets, norm, place_for};
-use crate::grid::{check_grid_count, surface_from_rows};
+use crate::grid::{HeldSides, check_finite, check_grid_count, fit_net, surface_from_rows};
 use crate::least_squares::point_rows;
-use crate::{
-    Direction, FitError, FitTolerance, ParameterFault, least_squares_surface_control_points,
-};
+use crate::{Direction, FitError, FitTolerance, ParameterFault};
 use geometry::Point3;
 use nurbs::{KnotVector, MAX_DEGREE, NurbsError, NurbsSurface};
 
@@ -70,7 +68,8 @@ struct Fit<const K: usize> {
 ///
 /// The residual of a row is the distance from it to the surface at its
 /// parameters. It says nothing about the surface between them. No boundary is
-/// fixed.
+/// fixed, not even a side of equal rows, which need not be a point.
+/// [`approximate_surface`] keeps a side that is one point.
 ///
 /// Fails, in this order, with:
 ///
@@ -92,6 +91,8 @@ struct Fit<const K: usize> {
 ///    reached. The knot budget is the reason only when both directions have
 ///    used theirs. If no knot can be added and one was ruled out, that is the
 ///    reason, `u` first.
+///
+/// [`least_squares_surface_control_points`]: crate::least_squares_surface_control_points
 pub fn approximate_surface_control_points<const K: usize>(
     u_degree: usize,
     v_degree: usize,
@@ -100,21 +101,45 @@ pub fn approximate_surface_control_points<const K: usize>(
     rows: &[[f64; K]],
     limits: SurfaceLimits,
 ) -> Result<GridApproximation<K>, FitError> {
-    for degree in [u_degree, v_degree] {
+    approximate(
+        [u_degree, v_degree],
+        [u_parameters, v_parameters],
+        rows,
+        limits,
+        false,
+    )
+}
+
+/// [`approximate_surface_control_points`], and whether a row is a point, so
+/// that a side of the grid that is one point is held.
+fn approximate<const K: usize>(
+    degrees: [usize; 2],
+    parameters: [&[f64]; 2],
+    rows: &[[f64; K]],
+    limits: SurfaceLimits,
+    rows_are_points: bool,
+) -> Result<GridApproximation<K>, FitError> {
+    for degree in degrees {
         if degree == 0 || degree > MAX_DEGREE {
             return Err(NurbsError::InvalidDegree { degree }.into());
         }
     }
-    check_grid_count(u_parameters.len(), v_parameters.len(), rows.len())?;
-    let parameters = [u_parameters, v_parameters];
+    check_grid_count(parameters[0].len(), parameters[1].len(), rows.len())?;
     for p in parameters {
         if p.len() < 2 {
             return Err(FitError::TooFewPoints { count: p.len() });
         }
     }
-    let degrees = [u_degree, v_degree];
-    check_parameters(u_degree, u_parameters, Direction::U)?;
-    check_parameters(v_degree, v_parameters, Direction::V)?;
+    check_parameters(degrees[0], parameters[0], Direction::U)?;
+    check_parameters(degrees[1], parameters[1], Direction::V)?;
+    check_finite(rows)?;
+    // Every fit has the same domain, so its held sides are the same too.
+    let held = if rows_are_points {
+        let domains = parameters.map(|p| [p[0], p[p.len() - 1]]);
+        HeldSides::of_points(domains, parameters, rows)
+    } else {
+        HeldSides::default()
+    };
     // Where a knot may go: `place_for` takes only those inside a span.
     let places = parameters.map(|p| {
         let mut different = p.to_vec();
@@ -124,7 +149,7 @@ pub fn approximate_surface_control_points<const K: usize>(
     let budgets = [limits.max_u_interior_knots, limits.max_v_interior_knots];
     let tolerance = limits.tolerance.distance();
 
-    let mut fit = fit_on([Vec::new(), Vec::new()], degrees, parameters, rows)?;
+    let mut fit = fit_on([Vec::new(), Vec::new()], degrees, parameters, rows, &held)?;
     loop {
         let (max_residual, [k, l]) = fit.residuals[0];
         if meets(max_residual, tolerance) {
@@ -162,7 +187,7 @@ pub fn approximate_surface_control_points<const K: usize>(
             let mut interior = fit.interior.clone();
             let at = interior[d].partition_point(|&u| u < knot);
             interior[d].insert(at, knot);
-            let (reason, direction) = match fit_on(interior, degrees, parameters, rows) {
+            let (reason, direction) = match fit_on(interior, degrees, parameters, rows, &held) {
                 Ok(trial) => {
                     let sum = sum_of_squares(&trial, max_residual);
                     if best.as_ref().is_none_or(|&(least, _)| sum < least) {
@@ -192,7 +217,17 @@ pub fn approximate_surface_control_points<const K: usize>(
 
 /// The surface, with weights all 1, that passes within a tolerance of every
 /// point of a grid: [`approximate_surface_control_points`] with a point for a
-/// row. Its rules and errors hold here too.
+/// row, but for a side of the grid that is one point, such as a pole. The
+/// surface keeps it, as that of
+/// [`least_squares_surface`](crate::least_squares_surface) does: every control
+/// point of the side is that point, bit for bit.
+///
+/// The other rules and the errors of [`approximate_surface_control_points`]
+/// hold here too. Where a side is held, a fit on the same knots can miss a point
+/// by more. It can then take more knots to meet the tolerance, and in rare
+/// cases [`FitError::SurfaceToleranceNotMet`] is the answer where rows of
+/// numbers would be fitted. A tolerance smaller than the rounding that separates
+/// the points of a held side is never met.
 pub fn approximate_surface(
     u_degree: usize,
     v_degree: usize,
@@ -201,13 +236,12 @@ pub fn approximate_surface(
     points: &[Point3],
     limits: SurfaceLimits,
 ) -> Result<SurfaceApproximation, FitError> {
-    let fit = approximate_surface_control_points(
-        u_degree,
-        v_degree,
-        u_parameters,
-        v_parameters,
+    let fit = approximate(
+        [u_degree, v_degree],
+        [u_parameters, v_parameters],
         &point_rows(points),
         limits,
+        true,
     )?;
     Ok(SurfaceApproximation {
         surface: surface_from_rows(fit.u_knots, fit.v_knots, &fit.control_points)?,
@@ -243,19 +277,14 @@ fn fit_on<const K: usize>(
     degrees: [usize; 2],
     parameters: [&[f64]; 2],
     rows: &[[f64; K]],
+    held: &HeldSides<K>,
 ) -> Result<Fit<K>, FitError> {
     let knots = |d: usize| {
         let (p, inner): (&[f64], &[f64]) = (parameters[d], &interior[d]);
         clamped(degrees[d], p[0], p[p.len() - 1], inner)
     };
     let knots = [knots(0)?, knots(1)?];
-    let control_points = least_squares_surface_control_points(
-        &knots[0],
-        &knots[1],
-        parameters[0],
-        parameters[1],
-        rows,
-    )?;
+    let control_points = fit_net([&knots[0], &knots[1]], parameters, rows, held)?;
     let residuals = largest_first(&knots, parameters, rows, &control_points)?;
     Ok(Fit {
         interior,

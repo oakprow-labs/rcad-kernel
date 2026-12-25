@@ -4467,9 +4467,25 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/plane_plane.rs`).
 
+## One touching line stands for lines far from it where one cylinder is inside the other
+
+**What.** Two cylinders with parallel axes whose circles are less than the tolerance from touching give one `Tangent` line, by the rule of a plane along the axis, although they may still cut by less than the tolerance. With radii `r` and `s`, one inside the other, the two lines of that cut are up to about `sqrt(2 r s tol / |r - s|)` to each side of the line returned, and at most about the smaller radius: 0.4 mm for radii of 10 and 9.99 mm, 4 mm for 1000 and 999 mm and 134 mm for 10000 and 9999.9 mm with a cut of 0.9 of the default tolerance. The P5-11 checker reports such a result as `BranchMissing`.
+
+**When it matters.** When the face operations need the edges where a liner or a sleeve just presses into a bore.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces are within the tolerance of each other between those lines, and a touch is what a designed fit means.
+2. **Return the two lines when they are the tolerance or more to each side**, for planes and cylinders alike, which changes what a tangent pair gives.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/clip.rs` and new expected results in the tests of both kinds of pair.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
 ## The ellipses of two cylinders are far from the exact curve at a small angle
 
-**What.** `intersect_surfaces` gives two ellipses where the radii differ by less than the tolerance and the axes pass less than the tolerance from each other. They are within the tolerance of both surfaces, but with `a` the angle between the axes and `d` the larger of the two differences, the exact curves of those surfaces are up to about `d / sin a` along the axes from them, and about `sqrt(2 r d) / sin a` near where the ellipses cross, where the exact curves need not cross at all. With a radius of 2 mm, an angle of 1e-3 rad and `d` of 1e-5 mm, that is up to 6 mm. The P5-11 checker reports such a result as `BranchMissing`.
+**What.** `intersect_surfaces` gives two ellipses where the radii differ by less than the tolerance and the axes pass less than the tolerance from each other. They are within the tolerance of both surfaces, but with `a` the angle between the axes and `d` the larger of the two differences, the exact curves of those surfaces are up to about `d / sin a` along the axes from them, and about `sqrt(2 r d) / sin a` near where the ellipses cross, where the exact curves need not cross at all. With a radius of 2 mm, an angle of 1e-3 rad and `d` of 1e-5 mm, that is up to 6 mm. A small patch near a crossing can then get `Empty` where the exact surfaces cross inside it: on those cylinders with `d` of 9e-6 mm, a patch 4 mm tall and 0.005 mm wide gets `Empty` although its corners are from 1.5e-5 mm inside the other cylinder to 4e-6 mm outside it. The P5-11 checker reports such a result as `BranchMissing`.
+
+Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance.
 
 **When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
 

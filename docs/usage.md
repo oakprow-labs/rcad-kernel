@@ -1332,13 +1332,15 @@ radius less than `T`, are `IntersectError::UnsupportedSurface`.
 Two cylinders are judged in this order:
 
 - they are one surface if either patch is everywhere less than `T` from the
-  other's carrier, and the result is `Coincident`;
+  other's carrier, and the result is `Coincident`. Its facing is that of the
+  normals, which point away from the axes: `Same` for one axis, and
+  `Opposite` for a patch along the outside of the other cylinder;
 - their axes are parallel if they are less than 45 degrees apart and
   `s (h + s d) < T`, with `s` the sine of the angle between them, `h` the
   height of the shorter patch and `d` the larger diameter. With `g` the gap
   between the two circles of the cross-section: nothing if `g >= T`, one
   touching line if `|g| < T`, and two lines if `g <= -T`. A touch that still
-  cuts goes by the rules of a plane along the axis, below;
+  cuts goes by the rules of a plane along the axis, above;
 - otherwise, if the radii differ by less than `T`, are `T` or more, and the
   axes, taken as lines, pass less than `T` from each other, two ellipses with
   the mean radius `r`, in the two planes that halve the angle between the
@@ -1346,6 +1348,16 @@ Two cylinders are judged in this order:
   `r / cos(a / 2)` and `r`. The two points where they cross are points of
   kind `Crossing` where two curves of the result go through them;
 - any other pair is `IntersectError::UnsupportedSurface`.
+
+Where one cylinder is inside the other, the lines that a touching line stands
+for can be much further from it than for a plane: with radii `r` and `s`, up
+to about `sqrt(2 r s T / |r - s|)` to each side, and at most about the smaller
+radius. With `T` of 1e-5 mm that is 0.4 mm for radii of 10 and 9.99 mm, and
+141 mm for radii of 10000 and 9999.9 mm, each still one `Tangent` line.
+
+Two cylinders whose radii differ by almost `T` and whose axes miss by almost
+`T` at a slight angle can be `IntersectError::ToleranceNotMet`: their ellipses
+are almost `T` from a surface.
 
 A curve is cut to the part inside both patches, up to rounding, so that a line
 can be outside one by up to twice `T` at the most, and a circle or an ellipse

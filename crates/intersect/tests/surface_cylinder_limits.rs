@@ -556,7 +556,7 @@ fn lines_and_points(radii: [f64; 2], apart: f64, heights: (f64, f64)) -> [(usize
 #[test]
 fn lines_of_large_cylinders_of_nearly_one_radius_are_on_both() {
     let pairs = [
-        ([7000.0, 7000.000_01], 2.5e-5),
+        ([7_000.0, 7_000.000_01], 2.5e-5),
         (
             [8_732.551_123_366_931, 8_732.551_138_541_727],
             2.552_280_892_638_703_3e-5,

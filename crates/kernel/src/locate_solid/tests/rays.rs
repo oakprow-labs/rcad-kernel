@@ -214,6 +214,27 @@ fn a_ray_is_dropped_within_a_wider_tolerance_that_an_edge_stores() {
     }
 }
 
+/// A ray at 45 degrees to both faces of the edge, which crosses their planes
+/// further from it than the stored tolerance: only the edge itself drops it.
+#[test]
+fn a_ray_is_dropped_within_a_stored_tolerance_that_its_crossings_are_clear_of() {
+    let mut body = cube();
+    let upright = |edge: &Edge| {
+        let bounds = edge.curve().bounding_box().unwrap();
+        bounds.min() == p(0.0, 0.0, 0.0) && bounds.max() == p(0.0, 0.0, 8.0)
+    };
+    let edge = body.edges().iter().find(|(_, e)| upright(e)).unwrap().0;
+    body.set_edge_tolerance(edge, Some(8.0 * T)).unwrap();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
+    let along = Vector3::new(1.0, 1.0, 1e-3);
+    let beside = Vector3::new(1.0, -1.0, 0.0).normalized().unwrap();
+    for past in [6.0, 7.9, 8.1_f64] {
+        let aim = p(0.0, 0.0, 4.0) + beside * (past * T);
+        let cast = solid.cast(aim - along * 10.0, along).unwrap();
+        assert_eq!(cast.is_none(), past < 8.0, "{past}");
+    }
+}
+
 #[test]
 fn a_ray_is_dropped_within_a_wider_tolerance_that_a_vertex_stores() {
     let mut body = cube();

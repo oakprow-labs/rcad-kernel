@@ -47,13 +47,18 @@ fn a_patch_along_the_outside_of_the_other_cylinder_faces_it() {
 fn lines_of_cylinders_that_are_almost_one_stay_at_the_heights_of_the_patch() {
     let mut rng = Rng::new(1403);
     // Radius, the difference of the radii, the distance of the axes, the
-    // angle between them and how many lines there are.
-    for (radius, difference, apart, lean, lines) in
-        [(9000.0, 6e-6, 1.2e-5, 0.0, 2), (700.0, 9e-6, 1e-8, 5e-8, 1)]
-    {
-        let a = upright(0.0, 0.0, radius, FULL, (-42.0, 42.0));
+    // angle between them, how many lines there are and the height halfway up
+    // the first patch, far above its origin in the last two.
+    for (radius, difference, apart, lean, lines, middle) in [
+        (9000.0, 6e-6, 1.2e-5, 0.0, 2, 0.0),
+        (700.0, 9e-6, 1e-8, 5e-8, 1, 0.0),
+        (9000.0, 6e-6, 1.2e-5, 0.0, 2, 1042.0),
+        (700.0, 9e-6, 1e-8, 5e-8, 1, 1042.0),
+    ] {
+        let (low, high) = (middle - 42.0, middle + 42.0);
+        let a = upright(0.0, 0.0, radius, FULL, (low, high));
         let (sin, cos) = f64::sin_cos(lean);
-        let f = frame([apart, 0.0, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
+        let f = frame([apart, 0.0, middle], [sin, 0.0, cos], [cos, 0.0, -sin]);
         let b = cylinder(f, radius + difference, FULL, (-100.0, 100.0));
         for case in 0..50 {
             let motion = rng.motion();
@@ -66,7 +71,7 @@ fn lines_of_cylinders_that_are_almost_one_stay_at_the_heights_of_the_patch() {
                     let mut heights = ends(curve).map(|p| (p - f.origin()).dot(f.z_axis()));
                     heights.sort_by(f64::total_cmp);
                     assert!(
-                        (heights[0] + 42.0).abs() < 1e-8 && (heights[1] - 42.0).abs() < 1e-8,
+                        (heights[0] - low).abs() < 1e-8 && (heights[1] - high).abs() < 1e-8,
                         "{radius} {case}: {heights:?}"
                     );
                 }
@@ -342,6 +347,70 @@ fn the_gap_of_parallel_axes_is_judged_halfway_along() {
 }
 
 #[test]
+fn the_gap_is_judged_halfway_along_where_both_patches_reach() {
+    // The patches share the heights 8 to 10. The axes near or part by 0.2 of
+    // the tolerance for each millimetre up, so that the gap halfway along the
+    // first patch alone is on the other side of the tolerance.
+    let a = upright(0.0, 0.0, 2.0, FULL, (0.0, 10.0));
+    let slope = 0.2 * BINARY;
+    for (slope, gap, expected) in [(-slope, 0.7, &[Contact::Tangent][..]), (slope, 1.3, &[])] {
+        let apart = 5.0 + gap * BINARY + 0.5 * slope;
+        let towards = [slope.signum(), 0.0];
+        let b = leaning([apart, 0.0, 9.5], slope.abs().atan(), towards, 3.0, 1.5);
+        for (first, second) in both_ways(&a, &b) {
+            are_lines(&solve(first, second, binary_tol()), expected);
+        }
+    }
+}
+
+#[test]
+fn a_rim_that_two_cylinders_share_stays_two_points_when_both_are_moved() {
+    let a = upright(0.0, 0.0, 3.0, FULL, (0.0, 3.0));
+    let b = upright(5.0, 0.0, 4.0, FULL, (3.0, 5.0));
+    let mut rng = Rng::new(1410);
+    for case in 0..40 {
+        let motion = rng.motion();
+        let (a, b) = (moved(&a, &motion), moved(&b, &motion));
+        for (first, second) in both_ways(&a, &b) {
+            let result = solve(first, second, tol());
+            assert!(result.curves().is_empty(), "{case}: {result:?}");
+            assert_eq!(result.points().len(), 2, "{case}: {result:?}");
+            for y in [2.4, -2.4] {
+                let at = motion.apply_point(Point3::new(1.8, y, 3.0)).unwrap();
+                let near = |p: Point3| (p - at).length() < 1e-9;
+                let found = result.points().iter().any(|found| near(found.point));
+                assert!(found, "{case}: {result:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_smaller_radius_under_the_tolerance_has_no_ellipses() {
+    // Radii less than the tolerance apart, the smaller just under, at and
+    // just over it.
+    let step = BINARY / 1024.0;
+    let (sin, cos) = FRAC_PI_3.sin_cos();
+    let f = frame([0.0; 3], [sin, 0.0, cos], [cos, 0.0, -sin]);
+    for (thinner, thin) in [
+        (BINARY - step, true),
+        (BINARY, false),
+        (BINARY + step, false),
+    ] {
+        let a = upright(0.0, 0.0, thinner, FULL, (-1.0, 1.0));
+        let b = cylinder(f, thinner + 2.0 * step, FULL, (-1.0, 1.0));
+        for (first, second) in both_ways(&a, &b) {
+            let result = intersect_surfaces(first, second, binary_tol());
+            match result {
+                Err(IntersectError::UnsupportedSurface) if thin => {}
+                Ok(_) if !thin => {}
+                other => panic!("{thinner}: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn a_line_of_two_cylinders_has_its_parameter_0_halfway_along() {
     let a = upright(0.0, 0.0, 3.0, FULL, (1.0, 7.0));
     let b = upright(5.0, 0.0, 4.0, FULL, (-1.0, 5.0));
@@ -387,6 +456,12 @@ fn a_touching_line_of_almost_one_pair_moves_with_the_shapes() {
     let [curve] = at_rest.curves() else {
         unreachable!()
     };
+    // Away from the side that the first cylinder's `x` axis points to,
+    // halfway between the circles there.
+    for p in ends(curve) {
+        let x = -(2.0 + 0.4 * BINARY);
+        assert!((p.x - x).hypot(p.y) < 1e-8, "{p:?}");
+    }
     for _ in 0..20 {
         let motion = rng.motion();
         let expected = ends(curve).map(|p| motion.apply_point(p).unwrap());

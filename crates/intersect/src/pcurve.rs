@@ -193,7 +193,12 @@ fn stand_in(
     let turns = ((patch.u_domain().start() - ANGLE_SLACK - low) / TAU).ceil();
     let start = (low + high) / 2.0 + turns * TAU - PI;
     let turn = ParameterRange::new(start, start + TAU)?;
-    Cylinder::new(*frame, patch.radius(), turn, patch.v_domain(), tolerance)
+    // The patch may be shorter than the tolerance, which is the caller's and
+    // not the one it was built with.
+    let heights = patch.v_domain();
+    let linear = tolerance.linear().min(heights.length());
+    let built = Tolerance::new(linear, tolerance.angular()).unwrap_or(tolerance);
+    Cylinder::new(*frame, patch.radius(), turn, heights, built)
 }
 
 /// The p-curve of `curve` on the plane or cylinder `surface`, with an error of

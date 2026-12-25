@@ -1,6 +1,6 @@
-//! Which part of a line is inside a patch.
+//! Which part of a line is inside a patch, and what rounding allows.
 
-use super::Piece;
+use super::{Path, Piece};
 use crate::Contact;
 use geometry::{ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
@@ -96,8 +96,7 @@ impl Span {
         contact: Contact,
     ) -> Option<Piece> {
         (self.from - self.to <= self.slack).then_some(Piece {
-            origin,
-            direction,
+            path: Path::Line { origin, direction },
             from: self.from,
             to: self.to,
             contact,

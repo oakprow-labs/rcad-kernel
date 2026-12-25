@@ -4205,6 +4205,20 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
 
+### A face whose integral cancels to rounding can run the oracle out of time (test-bodies `measure`)
+
+**What.** `face_integral` scales its tolerance by the size of the integrals of the faces it is given. For one face on which the integrand is zero but for rounding, such as the flux of `p - apex` through the side of a cone, that size is itself rounding, halving never meets it, and the call fails with `OracleError::TimedOut` after its budget. `volume` sums every face, so the other faces set the scale there. The same limit holds for any sampled rule in the other direction: an integrand with structure finer than the 40 first samples of a range can be missed.
+
+**When it matters.** A test that asks for the flux through one such face alone.
+
+**Options**
+1. **Take the floor of the tolerance from the surface's size and the field's** as well as from the integrals. Recommended.
+2. **Stop halving where halving no longer shrinks the difference.**
+
+**Cost.** Either is a few lines in `integrate` or `round_loops`, with bits of results that depend on where halving stops to be looked through.
+
+**Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
+
 ## Loft end and neighbour tests lost cases when they were condensed
 
 **What.** Four loft-end tests on `gpullela/dev` check fewer cases than their originals on the abandoned branch `aws/loft-end-neighbour`. `the_vectors_scale_with_the_radius_over_six_orders_of_magnitude` checks only T1 at one latitude; the original also checked T2, three latitudes and agreement between the extreme radii. `across_scaled_by_a_power_of_two…` lost its plane case. `an_across_that_is_zero_or_not_finite_is_invalid_direction` lost the signed-zero and mixed-infinity cases. `a_slanted_across_on_a_plane…` lost its two-piece case and the check that vectors agree at joints. Dev also has no Display test for `PathCountMismatch` or `SectionOffSurface`.

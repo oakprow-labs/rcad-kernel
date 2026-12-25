@@ -936,6 +936,13 @@ The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about
 
 `a_point_that_is_not_finite_is_reported_before_any_fault_is_judged` in `crates/kernel/src/new_vertices/tests.rs` is now `a_point_that_is_not_finite_beside_another_is_reported_before_any_fault_is_judged`. The old name said more than the test shows: the error comes first only because the point has a neighbour to be compared with. A point on its own is reported when its vertex is made, after the chains are judged. Only the name changed.
 
+## Either of two places on an ellipse that are as near serves (P5-22, part 2) — 2026-12-25
+
+`locate_in_face` gave `AmbiguousNearest` for a point with two places of an elliptic edge as near, and now places it. In the unit tests of `crates/kernel/src/locate_solid`:
+
+- `a_crossing_that_cannot_be_placed_in_its_face_is_not_passed_over` crossed the long axis of an elliptic end, which can now be placed, so it no longer reached the code it is there for. It crosses the middle of a round spline rim in the top of a cube instead. Its assertions are unchanged. The crossing that it used has its own test, `a_crossing_on_the_long_axis_of_an_elliptic_end_is_placed`.
+- A comment in `a_cylinder_cut_at_an_angle_has_the_points_of_its_closed_form` said that such a point near the end is an error. Only the comment changed.
+
 ## Rings are built now (P4-25) — 2026-12-24
 
 A full turn of a profile clear of the axis was refused with `RevolveError::ClearOfAxis`. P4-25 builds it, so these tests in `crates/kernel/tests/revolve_boundaries.rs` change. The profiles and the angles are the same.

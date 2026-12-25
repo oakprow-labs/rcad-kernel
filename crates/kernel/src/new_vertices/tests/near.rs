@@ -293,6 +293,48 @@ fn an_edge_that_only_a_loose_corner_reaches_is_on_the_vertex() {
 }
 
 #[test]
+fn an_end_within_the_stored_tolerance_of_its_edge_leaves_an_old_vertex_as_it_is() {
+    // A small cube that leaves the corner of the cube of side 8 along its
+    // diagonal, no edge along a face of it. Its nearest corner is stored on the
+    // cube's, 1.5 sqrt 3 tolerances from the ends of its edges, which store 4.
+    let out = 8.0 + 1.5 * T;
+    let near = p(out, out, out);
+    let x = Vector3::new(2.0, 2.0, -1.0) * (1.0 / 3.0);
+    let z = Vector3::new(2.0, -1.0, 2.0) * (1.0 / 3.0);
+    let small = block([4.0; 3], &frame(near, z, x), tolerance())
+        .unwrap()
+        .body;
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &small);
+    let mut record = b.record().unwrap();
+    let corner = record
+        .vertices
+        .iter_mut()
+        .find(|v| (v.position - near).length() < T / 1024.0)
+        .unwrap();
+    corner.position = p(8.0, 8.0, 8.0);
+    let id = corner.id;
+    let used: BTreeSet<_> = record
+        .halfedges
+        .iter()
+        .filter(|h| h.origin == id)
+        .map(|h| h.edge)
+        .collect();
+    assert_eq!(used.len(), 3);
+    for edge in record.edges.iter_mut().filter(|e| used.contains(&e.id)) {
+        edge.tolerance = Some(4.0 * T);
+    }
+    let b = Body::from_record(&record, IdSource::new(), tolerance()).unwrap();
+    b.validate_geometry(tolerance()).unwrap();
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let vertices = found(a, b);
+        assert_eq!(vertices.len(), 1);
+        assert_eq!(vertices[0].position, p(8.0, 8.0, 8.0));
+        assert_eq!(vertices[0].old.len(), 2);
+        assert_eq!(vertices[0].tolerance, None);
+    }
+}
+
+#[test]
 fn a_point_on_a_vertex_of_a_face_says_which() {
     let near = 8.0 - 3.0 * T;
     let cube = boxed([0.0; 3], [8.0; 3]);
@@ -707,6 +749,54 @@ fn a_circle_passes_a_line_just_before_its_seam_and_just_after() {
         );
         assert_passes_at(&whole, &radial, &[at]);
         assert_passes_at(&radial, &whole, &[at]);
+    }
+}
+
+/// The search works on 64 parts of a turn. Two places two and a half parts
+/// apart are both found, wherever the samples fall between them.
+#[test]
+fn two_places_a_few_sampled_parts_apart_are_both_found() {
+    let part = TAU / 64.0;
+    let apart = 2.5 * part;
+    let circle = Circle::new(
+        upright([0.0; 3]),
+        100.0,
+        ParameterRange::FULL_TURN,
+        tolerance(),
+    );
+    let circle = circle.unwrap();
+    // A chord that crosses the circle half of that each side of `middle`.
+    let near = 100.0 * (apart / 2.0).cos();
+    for i in 0..16 {
+        let middle = part * (10.0 + f64::from(i) / 16.0);
+        let (s, c) = middle.sin_cos();
+        let at = |t: f64| [near * c - t * s, near * s + t * c, 0.0];
+        let chord = segment(at(-30.0), at(30.0));
+        assert_eq!(places(&circle, &chord).len(), 2, "{i}");
+        assert_eq!(places(&chord, &circle).len(), 2, "{i}");
+    }
+}
+
+/// A spline has 8 parts for each control point. This zigzag of 129 points comes
+/// within the reach of the line 65 times, every second point, which 64 parts,
+/// or one for each point, cannot tell apart.
+#[test]
+fn a_spline_of_many_points_is_searched_in_as_many_parts_as_it_needs() {
+    let points: Vec<Point3> = (0..129)
+        .map(|i| {
+            let y = if i % 2 == 0 { T / 2.0 } else { 1.0 };
+            p(f64::from(i), y, 0.0)
+        })
+        .collect();
+    let inner = (0..129).map(f64::from);
+    let knots: Vec<f64> = [0.0].into_iter().chain(inner).chain([128.0]).collect();
+    let knots = KnotVector::new(1, knots).unwrap();
+    let zigzag = NurbsCurve::new(knots, points, vec![1.0; 129]).unwrap();
+    let line = segment([-1.0, 0.0, 0.0], [129.0, 0.0, 0.0]);
+    for found in [places(&zigzag, &line), places(&line, &zigzag)] {
+        // Two samples as near each other can find one place twice.
+        let at: BTreeSet<i64> = found.iter().map(|(one, _)| one.x.round() as i64).collect();
+        assert_eq!(at, (0..65).map(|i| 2 * i).collect());
     }
 }
 

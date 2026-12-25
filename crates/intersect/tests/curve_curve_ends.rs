@@ -167,8 +167,7 @@ fn an_arc_that_ends_at_the_seam_of_a_whole_curve_is_a_stretch() {
     }
 }
 
-/// As drawn, and turned half a turn about the z axis, which changes which of
-/// two segments is followed.
+/// As drawn, and turned half a turn about the z axis.
 const TURNS: [f64; 2] = [1.0, -1.0];
 
 /// The segment of `z = 0` along `y`, from `from` to `to`, turned or not.
@@ -200,14 +199,19 @@ fn a_stretch_is_kept_when_a_segment_ends_just_past_the_other_and_to_one_side() {
     ];
     for (aside, past) in cases {
         let (aside, past) = (aside * BINARY, past * BINARY);
-        for turn in TURNS {
-            let base = level(turn, 0.0, 10.0, 0.0);
+        // The longer segment is the one followed: the second, then the base.
+        for (turn, start) in TURNS.into_iter().flat_map(|t| [(t, 0.0), (t, -20.0)]) {
+            let base = level(turn, start, 10.0, 0.0);
             let beyond = level(turn, -5.0, 10.0 + past, aside);
             let result = solve(&base, &beyond, &floor(), binary());
-            only_overlaps(&result, &[((0.0, 10.0), (5.0, 15.0), true)]);
+            let shared = (start.max(-5.0) - start, 10.0 - start);
+            let along = (start.max(-5.0) + 5.0, 15.0);
+            only_overlaps(&result, &[(shared, along, true)]);
             let before = level(turn, -past, 15.0, aside);
             let result = solve(&base, &before, &floor(), binary());
-            only_overlaps(&result, &[((0.0, 10.0), (past, 10.0 + past), true)]);
+            let low = start.max(-past);
+            let shared = (low - start, 10.0 - start);
+            only_overlaps(&result, &[(shared, (low + past, 10.0 + past), true)]);
         }
     }
 }
@@ -368,16 +372,16 @@ fn whole_circles_apart_sideways_and_in_height_in_turn_are_a_stretch() {
     only_overlaps(&result, &[((0.0, TAU), (0.0, TAU), true)]);
 }
 
-/// Concentric circles 100 tolerances in radius. The arc of the smaller one,
-/// followed as its x axis comes later, is shorter than the tolerance, and the
-/// part of the larger beside it is not.
+/// Concentric circles 100 tolerances in radius. The arc of the larger one,
+/// which is followed, is shorter than the tolerance, and the part of the
+/// smaller beside it is not.
 #[test]
 fn a_part_shorter_than_the_tolerance_on_the_followed_curve_only_is_a_point() {
     let radius = 100.0 * BINARY;
     let half = 0.498 * BINARY / radius;
-    let small = ring(radius, PI - half, PI + half);
-    let large = circle([0.0; 3], [0.0, 1.0, 0.0], radius + 0.9 * BINARY, (0.0, TAU));
-    let result = solve(&small, &large, &floor(), binary());
+    let short = ring(radius, PI - half, PI + half);
+    let inner = circle([0.0; 3], [0.0, 1.0, 0.0], radius - 0.9 * BINARY, (0.0, TAU));
+    let result = solve(&short, &inner, &floor(), binary());
     assert!(result.overlaps().is_empty(), "{result:?}");
     assert_eq!(result.points().len(), 1, "{result:?}");
 }

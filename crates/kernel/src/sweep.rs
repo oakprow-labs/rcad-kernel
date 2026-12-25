@@ -338,7 +338,7 @@ fn check_turns(path: &dyn Curve, tolerance: Tolerance) -> Result<(), SweepError>
     ends.push(domain.end());
     for piece in ends.windows(2) {
         let step = (piece[1] - piece[0]) / f64::from(TURN_STEPS);
-        let at = |k| piece[0] + f64::from(k) * step;
+        let at = |k| (piece[0] + f64::from(k) * step).min(piece[1]);
         let mut spans: Vec<_> = (0..TURN_STEPS).rev().map(|k| (at(k), at(k + 1))).collect();
         while let Some((a, b)) = spans.pop() {
             let (from, to) = (path.tangent(a, tolerance)?, path.tangent(b, tolerance)?);

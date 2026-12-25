@@ -29,7 +29,7 @@ use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
 
 /// What rounding is allowed to change, for each unit of the terms that were
 /// added up.
-const ROUNDING: f64 = 32.0 * f64::EPSILON;
+pub(crate) const ROUNDING: f64 = 32.0 * f64::EPSILON;
 
 /// How many steps of de Boor's algorithm [`ROUNDING`] is enough for: it allows each
 /// `2 f64::EPSILON`. A step that blends equal points moves them by at most `3/2

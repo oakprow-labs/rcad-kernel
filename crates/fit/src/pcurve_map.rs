@@ -1,46 +1,225 @@
 //! The `(u, v)` of the points of a curve on a plane or a cylinder, for a fit that is given
 //! no map.
+//!
+//! They are the point's coordinates in the surface's own frame. Two things need care:
+//!
+//! - On a cylinder `u` is an angle, and a point gives that only up to whole turns. Samples
+//!   do not say which way round a curve goes from one to the next. So it is cut into parts
+//!   that each span less than half a turn about the axis, all of the part and not only its
+//!   samples, and the angle is followed from one part to the next. It is then known at any
+//!   parameter, in any order.
+//! - A point rounds by its distance from the world origin, and the surface's domain is
+//!   exact. So a coordinate that is beside an end of the domain by no more than that is
+//!   taken to be the end.
 
 use crate::FitError;
-use crate::pcurve_bound::{CurveBounds, SurfaceBounds};
-use geometry::{Curve, ParameterRange, Point2, Surface};
+use crate::pcurve_bound::{CurveBounds, ROUNDING, SurfaceBounds, between};
+use geometry::{
+    Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point2,
+    Point3, Surface,
+};
+use nurbs::NurbsCurve;
+use std::f64::consts::TAU;
 
+/// One of the surface's two parameters.
 struct Coordinate {
     domain: ParameterRange,
+    /// The size of the terms that a point is added up from, as a length of this parameter.
     size: f64,
 }
 
 impl Coordinate {
+    /// How far rounding can move a value that is meant to be `end`. For the point it is
+    /// what the bound on the error of a p-curve allows. An angle also rounds by its own
+    /// size, where it has whole turns in it.
+    fn rounding(&self, end: f64) -> f64 {
+        ROUNDING * (self.size + end.abs())
+    }
+
+    /// `value`, or the nearer end of the domain if it is off that by rounding only (`<=`),
+    /// to either side.
     fn held(&self, value: f64) -> f64 {
-        value
+        let (start, end) = (self.domain.start(), self.domain.end());
+        let nearer = if value - start < end - value {
+            start
+        } else {
+            end
+        };
+        if (value - nearer).abs() <= self.rounding(nearer) {
+            nearer
+        } else {
+            value
+        }
     }
 }
 
+/// A part of the curve that spans less than half a turn about the axis of a cylinder, so
+/// that all of it is less than half a turn from its middle.
 struct Part {
+    /// The parameter where it ends. It starts where the one before it ends.
     to: f64,
+    /// The angle of its middle, with the whole turns that are in `u` there.
     angle: f64,
 }
 
+/// The map from the parameter of `curve` to `(u, v)` on a plane or a cylinder.
 pub(crate) struct OwnMap<'a> {
     curve: &'a dyn Curve,
+    frame: Frame,
     u: Coordinate,
     v: Coordinate,
+    /// Empty on a plane, which has no angle.
     parts: Vec<Part>,
 }
 
 impl<'a> OwnMap<'a> {
+    /// `c` and `s` are the bounds of `curve` and of `surface`.
+    ///
+    /// Fails with [`FitError::NoParameterMap`] unless the surface is a plane or a cylinder,
+    /// and as [`cut_into_parts`](Self::cut_into_parts) does.
     pub(crate) fn new(
-        _curve: &'a dyn Curve,
-        _surface: &dyn Surface,
-        _c: &CurveBounds,
-        _s: &SurfaceBounds,
+        curve: &'a dyn Curve,
+        surface: &dyn Surface,
+        c: &CurveBounds,
+        s: &SurfaceBounds,
     ) -> Result<Self, FitError> {
-        Err(FitError::NoParameterMap)
+        let any = surface.as_any();
+        let cylinder = any.downcast_ref::<Cylinder>();
+        let frame = any.downcast_ref::<Plane>().map(Plane::frame);
+        let frame = frame.or(cylinder.map(Cylinder::frame));
+        let size = c[0] + s[0][0];
+        let coordinate = |domain, rate| Coordinate {
+            domain,
+            size: size / rate,
+        };
+        let mut map = Self {
+            curve,
+            frame: *frame.ok_or(FitError::NoParameterMap)?,
+            u: coordinate(surface.u_domain(), s[1][0]),
+            v: coordinate(surface.v_domain(), s[0][1]),
+            parts: Vec::new(),
+        };
+        if cylinder.is_some() {
+            map.parts = map.cut_into_parts(ROUNDING * size)?;
+        }
+        Ok(map)
     }
 
-    pub(crate) fn at(&self, _t: f64) -> Result<Point2, FitError> {
-        Err(FitError::NoParameterMap)
+    /// The `(u, v)` of the curve's point at `t`. Fails if the curve has none.
+    pub(crate) fn at(&self, t: f64) -> Result<Point2, FitError> {
+        let [x, y, z] = self.local(self.curve.evaluate(t)?);
+        let part = self.parts.partition_point(|part| part.to < t);
+        let (u, v) = match self.parts.get(part) {
+            Some(part) => (on_turn_of(part.angle, y.atan2(x)), z),
+            None => (x, y),
+        };
+        Ok(Point2::new(self.u.held(u), self.v.held(v)))
     }
+
+    /// The parts of the curve on a cylinder, in order.
+    ///
+    /// A part is one if the points whose [hull] it is in are all less than a quarter of a
+    /// turn from its middle (`<`). Otherwise it is cut in two there. The turns are the
+    /// lowest that have no part before the start of the domain. If the path fits in the
+    /// domain at all, it does there.
+    ///
+    /// Fails with [`GeometryError::AmbiguousNearest`] if the curve meets the axis, up to
+    /// `rounding`, or is so fast that a part cannot be cut, since its ends are two `f64`s
+    /// next to each other.
+    fn cut_into_parts(&self, rounding: f64) -> Result<Vec<Part>, FitError> {
+        let angle_at = |t: f64| {
+            let point = self.curve.evaluate(t)?;
+            let [x, y, _] = self.local(point);
+            if x.hypot(y) <= rounding {
+                return Err(FitError::Geometry(GeometryError::AmbiguousNearest {
+                    point,
+                }));
+            }
+            Ok((point, [x, y], y.atan2(x)))
+        };
+        let mut from = self.curve.domain().start();
+        // Where the parts end that are still to be looked at, the next one last.
+        let mut ends = vec![self.curve.domain().end()];
+
+        let (_, _, mut angle) = angle_at(from)?;
+        let mut lowest = angle;
+        let mut parts = Vec::new();
+        while let Some(&to) = ends.last() {
+            let middle = between(from, to);
+            let (point, [x, y], middle_angle) = angle_at(middle.unwrap_or(from))?;
+            let beside_middle = |p: &Point3| {
+                let [px, py, _] = self.local(*p);
+                px * x + py * y > 0.0
+            };
+            let hull = hull(self.curve, from, to, point)?;
+            if hull.is_some_and(|hull| hull.iter().all(beside_middle)) {
+                let middle_angle = on_turn_of(angle, middle_angle);
+                angle = on_turn_of(middle_angle, angle_at(to)?.2);
+                lowest = lowest.min(middle_angle).min(angle);
+                parts.push(Part {
+                    to,
+                    angle: middle_angle,
+                });
+                from = to;
+                ends.pop();
+            } else if let Some(middle) = middle {
+                ends.push(middle);
+            } else {
+                return Err(GeometryError::AmbiguousNearest { point }.into());
+            }
+        }
+
+        let start = self.u.domain.start();
+        let turns = ((start - self.u.rounding(start) - lowest) / TAU).ceil();
+        for part in &mut parts {
+            part.angle += turns * TAU;
+        }
+        Ok(parts)
+    }
+
+    /// The coordinates of `point` along the axes of the frame.
+    fn local(&self, point: Point3) -> [f64; 3] {
+        let offset = point - self.frame.origin();
+        [
+            offset.dot(self.frame.x_axis()),
+            offset.dot(self.frame.y_axis()),
+            offset.dot(self.frame.z_axis()),
+        ]
+    }
+}
+
+/// `angle` with the whole turns added that bring it nearest to `near`.
+fn on_turn_of(near: f64, angle: f64) -> f64 {
+    angle + ((near - angle) / TAU).round() * TAU
+}
+
+/// Points whose convex hull has all of `curve` between `from` and `to` in it, given its point
+/// in the `middle`: the ends of a line, the control points of a spline, and for an arc the
+/// ends and the point where the tangents there meet. An arc of half a turn or more has none.
+fn hull(
+    curve: &dyn Curve,
+    from: f64,
+    to: f64,
+    middle: Point3,
+) -> Result<Option<Vec<Point3>>, FitError> {
+    let any = curve.as_any();
+    if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
+        let part = spline.restrict(ParameterRange::new(from, to)?)?;
+        return Ok(Some(part.control_points().to_vec()));
+    }
+    let ends = vec![curve.evaluate(from)?, curve.evaluate(to)?];
+    if any.is::<Line>() {
+        return Ok(Some(ends));
+    }
+    let circle = any.downcast_ref::<Circle>().map(Circle::frame);
+    let frame = circle.or(any.downcast_ref::<Ellipse>().map(Ellipse::frame));
+    let centre = frame.ok_or(FitError::UnsupportedCurve)?.origin();
+    let share = ((to - from) / 2.0).cos();
+    if share <= 0.0 {
+        return Ok(None);
+    }
+    let corner = centre + (middle - centre) * (1.0 / share);
+    Ok(Some([ends, vec![corner]].concat()))
 }
 
 #[cfg(test)]

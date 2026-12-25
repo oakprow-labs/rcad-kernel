@@ -3,6 +3,7 @@
 use crate::pcurve_bound::{
     EDGE_SLACK, ErrorBound, Interval, between, curve_bounds, onto_edge, surface_bounds,
 };
+use crate::pcurve_map::OwnMap;
 use crate::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, StopReason, approximate_curve_2d,
 };
@@ -108,8 +109,8 @@ pub struct PcurveFit {
 /// `map` gives the `(u, v)` of `C(t)` from `t`, by what the caller knows of the two
 /// shapes. It is not trusted: the bound measures the p-curve against the curve, so
 /// a map that is off shows in it. A map with no answer for some `t` can return a
-/// point that is not finite, which is an error if it is asked for that `t`. Without a
-/// map the error is [`FitError::NoParameterMap`], whatever the surface is.
+/// point that is not finite, which is an error if it is asked for that `t`. Without one,
+/// `(u, v)` is worked out on a `Plane` and on a `Cylinder`, as below.
 ///
 /// The ends of the p-curve are the map's values at the ends of the domain, bit for
 /// bit. Equal inputs give equal bits.
@@ -140,6 +141,26 @@ pub struct PcurveFit {
 /// The curve may itself be off the surface, and the map off the curve. No sample brings
 /// that distance down, so a tolerance between it and twice it is harder to meet than
 /// others: it takes more samples, and may be refused.
+///
+/// # Without a map
+///
+/// On a `Plane` and a `Cylinder` the `(u, v)` of a point is its place in the surface's own
+/// frame. Try [`closed_form_pcurve`](geometry::closed_form_pcurve) first: it is exact,
+/// where there is one. On a spline surface the error is [`FitError::NoParameterMap`], and
+/// the caller has to give a map.
+///
+/// - **Turns.** A point on a cylinder gives `u` only up to whole turns. They are followed
+///   along all of the curve, not from one sample to the next, so they are right however
+///   far it goes between two samples. The path is on the lowest turn that has none of it
+///   before the start of the domain. A line up the seam is at the start of the domain.
+/// - **Rounding.** A point in space rounds by its distance from the world origin. So a `u`
+///   or `v` that is beside an end of the domain, on either side, by no more than `32 *
+///   f64::EPSILON` times its terms is taken to be that end (`<=`). Those are the end
+///   itself, and the terms that points of the curve and of the surface are added up from,
+///   over the surface's speed in `u` or `v`. A curve that is further out is an error, as
+///   below.
+/// - **The axis of a cylinder.** A curve that meets it has no `u` there, and is the error
+///   [`AmbiguousNearest`](geometry::GeometryError::AmbiguousNearest).
 ///
 /// # At the edge of the surface's domain
 ///
@@ -179,13 +200,13 @@ pub struct PcurveFit {
 ///
 /// # Across the seam of a cylinder
 ///
-/// No turn is added to the map or taken off. A path that crosses the seam leaves the
-/// domain of a cylinder that ends there, and that is an error. Give a cylinder with
-/// the same frame and radius instead whose `u` starts where the path starts, and goes
-/// on for at most a turn. The p-curve then runs on past the seam. Whoever reads it on
-/// the other cylinder takes `u` modulo a turn. A body does not do that: the surface
-/// of a face must hold the p-curves of its edges, so there the edge is split at the
-/// seam, or the face is on the cylinder that starts with the path.
+/// No turn is added to a map or taken off. With a map or without one, a path that crosses
+/// the seam leaves the domain of a cylinder that ends there, and that is an error. Give a
+/// cylinder with the same frame and radius instead whose `u` starts where the path starts,
+/// and goes on for at most a turn. The p-curve then runs on past the seam. Whoever reads
+/// it on the other cylinder takes `u` modulo a turn. A body does not do that: the surface
+/// of a face must hold the p-curves of its edges, so there the edge is split at the seam,
+/// or the face is on the cylinder that starts with the path.
 ///
 /// # How it works
 ///
@@ -209,7 +230,13 @@ pub struct PcurveFit {
 /// 2. for the curve and then the surface, the errors of
 ///    [`pcurve_error_bound`](crate::pcurve_error_bound) for a shape whose
 ///    derivatives have no bound;
-/// 3. [`FitError::NoParameterMap`];
+/// 3. without a map, [`FitError::NoParameterMap`] unless the surface is a `Plane` or a
+///    `Cylinder`. On a cylinder then those of
+///    [`NurbsCurve::restrict`](nurbs::NurbsCurve::restrict), and
+///    [`AmbiguousNearest`](geometry::GeometryError::AmbiguousNearest) in
+///    [`FitError::Geometry`] for the first point found where the curve meets the axis, up
+///    to the rounding above, or goes round it so fast that two `f64`s next to each other
+///    do not say which way;
 /// 4. in each round, the errors of [`approximate_curve_2d`], whose distances are in
 ///    `(u, v)`, such as [`FitError::NonFinitePoint`] for the first sample of the
 ///    round where the map gives no finite point; then those of
@@ -257,7 +284,13 @@ pub fn fit_pcurve(
         return Err(NurbsError::InvalidDegree { degree }.into());
     }
     let (c, s) = (curve_bounds(curve)?, surface_bounds(surface)?);
-    let map = map.ok_or(FitError::NoParameterMap)?;
+    let map: Box<dyn Fn(f64) -> Result<Point2, FitError> + '_> = match map {
+        Some(map) => Box::new(|t| Ok(map(t))),
+        None => {
+            let own = OwnMap::new(curve, surface, &c, &s)?;
+            Box::new(move |t| own.at(t))
+        }
+    };
 
     let tolerance = limits.tolerance.distance();
     // Infinite if the surface does not move at all, and 0 if it moves too fast.
@@ -268,7 +301,7 @@ pub fn fit_pcurve(
     };
     let mut samples = first_samples(curve, degree);
     loop {
-        let path: Vec<Point2> = samples.iter().map(|&t| map(t)).collect();
+        let path: Vec<Point2> = samples.iter().map(|&t| map(t)).collect::<Result<_, _>>()?;
         let (pcurve, checked) = match fit_path(&path, &samples, degree, approximation) {
             Err(error) if wants_samples(&error) => {
                 samples = halved(&samples, |_| true, limits.max_samples).ok_or(error)?;
@@ -280,7 +313,7 @@ pub fn fit_pcurve(
                 // These are the map's, whatever the samples are.
                 check_inside(&fitted, surface, &[domain.start(), domain.end()])?;
                 let checked = checked_at(curve, &fitted);
-                let finite_map = |t: f64| finite(map(t), &samples, t);
+                let finite_map = |t: f64| finite(map(t)?, &samples, t);
                 let held = held_inside(fitted, surface, &finite_map, &samples, &checked)?;
                 (held, checked)
             }

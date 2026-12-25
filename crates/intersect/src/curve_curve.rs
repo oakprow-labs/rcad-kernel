@@ -147,7 +147,10 @@ impl CurveCurveIntersection {
 /// - A **stretch** is a part of the curves along which one stays less than the
 ///   tolerance from the whole line, circle or ellipse of the other, and on the
 ///   other curve. It is bounded by ends of open curves, or is all of a whole
-///   one. On each curve its two ends, or its middle and an end, are the
+///   one. The curves are less than the tolerance apart at both ends of it:
+///   where one ends past the end or the seam of the other, and to one side, so
+///   that the two offsets put that end the tolerance or more from the other,
+///   the stretch ends where the other does. On each curve its two ends, or its middle and an end, are the
 ///   tolerance or more apart: a part exactly as long as the tolerance is a
 ///   stretch, and a shorter one a point. The seam of a whole circle or ellipse
 ///   is no end: it cuts a stretch, as every end of either curve does, so that
@@ -160,12 +163,14 @@ impl CurveCurveIntersection {
 ///   there is one. Two crossings with the curves apart between them are two
 ///   points. Near a shallow crossing the curves stay within the tolerance for
 ///   a long way, and are one point all the same unless ends of the curves
-///   bound that part on both sides.
+///   bound that part on both sides. Where a circle or an ellipse is nearest the
+///   other curve is looked for among 64 places of a turn, so two such places
+///   closer together than that can be one.
 /// - A point's [`contact`](CurveCurvePoint::contact) says how the curves meet
 ///   there: [`Transversal`](Contact::Transversal) if they cross, and
 ///   [`Tangent`](Contact::Tangent) if they touch, or cross twice without
 ///   getting the tolerance apart between, or come near without crossing, or
-///   if one curve is all within the tolerance of the other's whole line,
+///   if either curve is all within the tolerance of the other's whole line,
 ///   circle or ellipse. A crossing counts if both curves reach it, or end less
 ///   than the tolerance short of it: an arc that ends between two shallow
 ///   crossings has the one it reaches, and crosses.
@@ -214,6 +219,15 @@ pub fn intersect_curve_curve(
     let (walked, other) = if swapped { (&two, &one) } else { (&one, &two) };
     let meeting = carrier::meet(&walked.shape, &other.shape, &shared, tolerance)?;
     let (mut points, mut overlaps) = assemble(walked, other, &meeting, tolerance)?;
+    if points.iter().any(|p| p.contact == Contact::Transversal) {
+        let walked = (&walked.shape, walked.curve);
+        let other = (&other.shape, other.curve);
+        if carrier::one_runs_along(walked, other, &meeting, &shared, tolerance)? {
+            for p in &mut points {
+                p.contact = Contact::Tangent;
+            }
+        }
+    }
     if swapped {
         for p in &mut points {
             (p.parameter_first, p.parameter_second) = (p.parameter_second, p.parameter_first);
@@ -320,6 +334,15 @@ impl<'a> Side<'a> {
         }
     }
 
+    /// Whether the curve reaches `p`, or ends less than the tolerance short
+    /// of it: taken on the whole line, circle or ellipse, as `p` may be off it.
+    fn reaches(&self, p: Point3, tolerance: Tolerance) -> Result<bool, IntersectError> {
+        match carrier::foot(&self.shape, p, tolerance) {
+            Some(foot) => Ok(self.near(foot, tolerance)?.is_some()),
+            None => Ok(false),
+        }
+    }
+
     /// The smallest radius of curvature of a circle or an ellipse.
     fn bend(&self) -> f64 {
         match &self.shape {
@@ -361,19 +384,16 @@ fn assemble(
     tolerance: Tolerance,
 ) -> Result<(Vec<CurveCurvePoint>, Vec<CurveOverlap>), IntersectError> {
     let domain = walked.curve.domain();
-    let mut shared = Vec::new();
     let mut overlaps = Vec::new();
-    for part in between_ends(walked, other, meeting, tolerance)? {
-        if let Some(overlap) = stretch(walked, other, part, tolerance)? {
-            shared.push(part);
-            overlaps.push(overlap);
-        }
+    for (from, to) in between_ends(walked, other, meeting, tolerance)? {
+        overlaps.extend(stretch(walked, other, (&from, &to), tolerance)?);
     }
 
     // Whether a candidate is on one of the stretches, and so no point.
     let covered = |c: &Candidate| -> Result<bool, IntersectError> {
         let at = walked.curve.evaluate(c.walked)?;
-        for &(from, to) in &shared {
+        for overlap in &overlaps {
+            let (from, to) = (overlap.range_first.start(), overlap.range_first.end());
             let ends = [walked.curve.evaluate(from)?, walked.curve.evaluate(to)?];
             let at_an_end = ends.iter().any(|&end| at.coincides_with(end, tolerance));
             if at_an_end || (from..=to).contains(&c.walked) {
@@ -424,6 +444,18 @@ fn assemble(
     Ok((points, overlaps))
 }
 
+/// A place where the walked curve is cut: its parameters there, less than the
+/// tolerance apart, in the order they are tried as the end of a stretch. An
+/// end of the walked curve comes before the places of the other's ends.
+struct Cut {
+    at: Vec<f64>,
+    /// Whether an open curve ends here.
+    is_end: bool,
+}
+
+/// The parameters that can end a part of the walked curve, at its two ends.
+type Part = (Vec<f64>, Vec<f64>);
+
 /// The parts of the walked curve, between neighbouring ends of either curve,
 /// that the ends bound: those of a run of parts near the other curve that has
 /// an end of an open curve at both sides of it, or is all of a closed curve.
@@ -433,7 +465,7 @@ fn between_ends(
     other: &Side,
     meeting: &Meeting,
     tolerance: Tolerance,
-) -> Result<Vec<(f64, f64)>, IntersectError> {
+) -> Result<Vec<Part>, IntersectError> {
     let domain = walked.curve.domain();
     let closed = walked.is_closed(tolerance);
     let other_open = !other.is_closed(tolerance);
@@ -442,30 +474,43 @@ fn between_ends(
         breaks.extend(walked.near(other.curve.evaluate(end)?, tolerance)?);
     }
     breaks.sort_by(f64::total_cmp);
-    // Each cut, and whether it is an end of an open curve.
-    let mut cuts = vec![(domain.start(), !closed)];
+    let mut cuts = vec![Cut {
+        at: vec![domain.start()],
+        is_end: !closed,
+    }];
     for t in breaks {
         let last = cuts.len() - 1;
-        if walked.short(cuts[last].0, t, tolerance)? {
-            cuts[last].1 |= other_open;
+        if walked.short(cuts[last].at[0], t, tolerance)? {
+            cuts[last].at.push(t);
+            cuts[last].is_end |= other_open;
         } else {
-            cuts.push((t, other_open));
+            cuts.push(Cut {
+                at: vec![t],
+                is_end: other_open,
+            });
         }
     }
-    let mut at_end = !closed;
-    if cuts.len() > 1 && walked.short(cuts[cuts.len() - 1].0, domain.end(), tolerance)? {
-        at_end |= cuts.pop().is_some_and(|(_, is_end)| is_end);
+    let mut last = Cut {
+        at: vec![domain.end()],
+        is_end: !closed,
+    };
+    if cuts.len() > 1
+        && walked.short(cuts[cuts.len() - 1].at[0], domain.end(), tolerance)?
+        && let Some(cut) = cuts.pop()
+    {
+        last.at.extend(cut.at);
+        last.is_end |= cut.is_end;
     }
-    cuts.push((domain.end(), at_end));
+    cuts.push(last);
     let parts = cuts.len() - 1;
     if closed {
-        let either = cuts[0].1 || cuts[parts].1;
-        (cuts[0].1, cuts[parts].1) = (either, either);
+        let either = cuts[0].is_end || cuts[parts].is_end;
+        (cuts[0].is_end, cuts[parts].is_end) = (either, either);
     }
 
     let mut near: Vec<bool> = cuts
         .windows(2)
-        .map(|w| tolerance.is_zero((meeting.deviation)(w[0].0, w[1].0)))
+        .map(|w| tolerance.is_zero((meeting.deviation)(w[0].at[0], w[1].at[0])))
         .collect();
     // A part that no end of an open curve separates from a part further off is
     // on a run that goes on out of the tolerance.
@@ -473,8 +518,8 @@ fn between_ends(
     while changed {
         changed = false;
         for i in 0..parts {
-            let runs_off = (!cuts[i].1 && !near[(i + parts - 1) % parts])
-                || (!cuts[i + 1].1 && !near[(i + 1) % parts]);
+            let runs_off = (!cuts[i].is_end && !near[(i + parts - 1) % parts])
+                || (!cuts[i + 1].is_end && !near[(i + 1) % parts]);
             if near[i] && runs_off {
                 near[i] = false;
                 changed = true;
@@ -482,7 +527,9 @@ fn between_ends(
         }
     }
     let bounded = cuts.windows(2).zip(near).filter(|&(_, near)| near);
-    Ok(bounded.map(|(w, _)| (w[0].0, w[1].0)).collect())
+    Ok(bounded
+        .map(|(w, _)| (w[0].at.clone(), w[1].at.clone()))
+        .collect())
 }
 
 /// Where the curves are near each other: at the crossings and touches of the
@@ -514,7 +561,11 @@ fn candidates(
         if let Some(t) = walked.near(point, tolerance)?
             && let Some(mut c) = at(t)?
         {
-            c.contact = contact;
+            // The walked curve reaches this crossing; the other must too.
+            c.contact = match contact {
+                Some(Contact::Transversal) if !other.reaches(point, tolerance)? => None,
+                _ => contact,
+            };
             found.push(c);
         }
     }
@@ -583,43 +634,58 @@ fn point(
     Ok(Some(CurveCurvePoint::new(at, chosen.walked, s, contact)))
 }
 
-/// The stretch of the walked curve from `from` to `to`, a part near the other
-/// curve that ends bound, if it is long enough and on the other curve.
+/// The stretch of the walked curve over a part near the other curve that ends
+/// bound, if it is long enough and on the other curve. Each end of it is the
+/// first of the part's parameters there at which the curves are less than the
+/// tolerance apart: an end of one curve can be that far from the other, past it
+/// and to one side, or past a seam.
 fn stretch(
     walked: &Side,
     other: &Side,
-    (from, to): (f64, f64),
+    (from, to): (&[f64], &[f64]),
     tolerance: Tolerance,
 ) -> Result<Option<CurveOverlap>, IntersectError> {
-    if walked.short(from, to, tolerance)? {
-        return Ok(None);
-    }
-    let middle = 0.5 * (from + to);
+    let middle = 0.5 * (from[0] + to[0]);
     let near = |t: f64| other.near(walked.curve.evaluate(t)?, tolerance);
-    let (Some(start), Some(half), Some(end)) = (near(from)?, near(middle)?, near(to)?) else {
+    let Some(half) = near(middle)? else {
         return Ok(None);
     };
-    let (mut start, mut end) = (start, end);
-    if matches!(other.shape, Shape::Conic(_)) {
-        // The nearest point is a whole turn off at the seam: the one meant is
-        // the one the way from the middle leads to.
+    // How fast the other's parameter goes for the walked one, on a circle or an
+    // ellipse, where the nearest point can be a whole turn off at the seam.
+    let rate = if matches!(other.shape, Shape::Conic(_)) {
         let along = |curve: &dyn Curve, t: f64| {
             curve
                 .derivatives(t, 1)
                 .map(|d| d.get(1).unwrap_or(Vector3::ZERO))
         };
         let (a, b) = (along(walked.curve, middle)?, along(other.curve, half)?);
-        let rate = a.dot(b) / b.dot(b);
-        let domain = other.curve.domain();
-        let turned = |s: f64, t: f64| {
-            let expected = half + rate * (t - middle);
-            let turns = ((expected - s) / TAU).round();
-            (s + turns * TAU).clamp(domain.start(), domain.end())
+        Some(a.dot(b) / b.dot(b))
+    } else {
+        None
+    };
+    // `t` with the other's parameter beside it, if the two are near there.
+    let beside = |t: f64| -> Result<Option<(f64, f64)>, IntersectError> {
+        let Some(mut s) = near(t)? else {
+            return Ok(None);
         };
-        (start, end) = (turned(start, from), turned(end, to));
-    }
+        if let Some(rate) = rate {
+            // The one meant is the one the way from the middle leads to.
+            let turns = ((half + rate * (t - middle) - s) / TAU).round();
+            let domain = other.curve.domain();
+            s = (s + turns * TAU).clamp(domain.start(), domain.end());
+        }
+        let met = walked
+            .curve
+            .evaluate(t)?
+            .coincides_with(other.curve.evaluate(s)?, tolerance);
+        Ok(met.then_some((t, s)))
+    };
+    let first = |at: &[f64]| at.iter().find_map(|&t| beside(t).transpose()).transpose();
+    let (Some((from, start)), Some((to, end))) = (first(from)?, first(to)?) else {
+        return Ok(None);
+    };
     let (low, high) = (start.min(end), start.max(end));
-    if low == high || other.short(low, high, tolerance)? {
+    if walked.short(from, to, tolerance)? || low == high || other.short(low, high, tolerance)? {
         return Ok(None);
     }
     Ok(Some(CurveOverlap::new(

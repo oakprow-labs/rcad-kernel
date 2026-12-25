@@ -111,7 +111,8 @@ pub(super) fn meet<'a>(
             let in_its_plane =
                 || tolerance.is_zero(height(whole.domain.start(), whole.domain.end()));
             if other.is_circle() {
-                let across = |within| cylinder::conic(&whole, frame, other.x_radius, within);
+                let size = other.x_radius;
+                let across = |within| cylinder::conic(&whole, frame, size, within);
                 let radial = across(tolerance)?.deviation;
                 // Two circles in one plane cross as on a plane, and others
                 // where one passes through the other's plane.
@@ -120,16 +121,30 @@ pub(super) fn meet<'a>(
                 } else {
                     crossings(tolerance, through)?
                 };
-                // The distance from the whole circle is the one to its
-                // cylinder and the one from its plane at once.
-                found.deviation =
-                    Box::new(move |from, to| radial(from, to).hypot(height(from, to)));
-                let to_circle = |t: f64| {
+                let to_circle = move |t: f64| {
                     let from = whole.whole_point(t) - frame.origin();
                     let up = from.dot(frame.z_axis());
-                    ((from - frame.z_axis() * up).length() - other.x_radius).hypot(up)
+                    ((from - frame.z_axis() * up).length() - size).hypot(up)
                 };
-                let nearest = least(to_circle, whole.domain.start());
+                let start = whole.domain.start();
+                let nearest = least(to_circle, start);
+                let greatest = least(move |t| -to_circle(t), start);
+                let checked: Vec<(f64, f64)> = greatest
+                    .into_iter()
+                    .map(|root| (root.parameter, to_circle(root.parameter)))
+                    .collect();
+                // The distance from the whole circle is the one to its
+                // cylinder and the one from its plane at once. The greatest of
+                // the two together bounds it, and where that bound is not
+                // under the tolerance its own greatest values are taken.
+                found.deviation = Box::new(move |from, to| {
+                    let bound = radial(from, to).hypot(height(from, to));
+                    if tolerance.is_zero(bound) {
+                        bound
+                    } else {
+                        farthest(to_circle, &checked, from, to)
+                    }
+                });
                 return Ok(around(whole, found, nearest, tolerance));
             }
             if tolerance.is_zero(gap) {
@@ -175,6 +190,103 @@ pub(super) fn meet<'a>(
         }
         _ => Err(IntersectError::UnsupportedCurve),
     }
+}
+
+/// The point of the whole line, circle or ellipse of `of` nearest `p`, if there
+/// is just one.
+pub(super) fn foot(of: &Shape, p: Point3, tolerance: Tolerance) -> Option<Point3> {
+    match of {
+        Shape::Line(line) => {
+            let along = (p - line.origin()).dot(line.direction());
+            Some(line.origin() + line.direction() * along)
+        }
+        Shape::Conic(conic) if conic.is_circle() => {
+            let from = p - conic.frame.origin();
+            let (x, y) = (
+                from.dot(conic.frame.x_axis()),
+                from.dot(conic.frame.y_axis()),
+            );
+            (x.hypot(y) > 0.0).then(|| conic.whole_point(y.atan2(x)))
+        }
+        Shape::Conic(conic) => {
+            let full = ParameterRange::FULL_TURN;
+            let (x, y) = (conic.x_radius, conic.y_radius);
+            let whole = Ellipse::new(*conic.frame, x, y, full, tolerance).ok()?;
+            let nearest = whole.nearest_point(p, tolerance).ok()?;
+            whole.evaluate(nearest.parameter).ok()
+        }
+        Shape::Spline(_) => None,
+    }
+}
+
+/// Whether one of two curves is all less than the tolerance from the whole
+/// line, circle or ellipse of the other. `meeting` is that of the first.
+pub(super) fn one_runs_along(
+    (walked, walked_curve): (&Shape, &dyn Curve),
+    (other, other_curve): (&Shape, &dyn Curve),
+    meeting: &Meeting,
+    on: &Shared,
+    tolerance: Tolerance,
+) -> Result<bool, IntersectError> {
+    let domain = walked_curve.domain();
+    if tolerance.is_zero((meeting.deviation)(domain.start(), domain.end())) {
+        return Ok(true);
+    }
+    let domain = other_curve.domain();
+    let distance = |t: f64| {
+        let p = other_curve.evaluate(t).ok();
+        let apart = p.and_then(|p| Some((p - foot(walked, p, tolerance)?).length()));
+        apart.unwrap_or(f64::INFINITY)
+    };
+    if !under(distance, domain, tolerance) {
+        return Ok(false);
+    }
+    // Two curves of one kind are measured the same way both times: whichever
+    // is followed, the answer is the same.
+    let alike = match (walked, other) {
+        (Shape::Line(_), Shape::Line(_)) => true,
+        (Shape::Conic(a), Shape::Conic(b)) => a.is_circle() == b.is_circle(),
+        _ => false,
+    };
+    if !alike {
+        return Ok(true);
+    }
+    match meet(other, walked, on, tolerance) {
+        Ok(back) => Ok(tolerance.is_zero((back.deviation)(domain.start(), domain.end()))),
+        // The pair is solved one way round only: the samples stand.
+        Err(IntersectError::UnsupportedCurve) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `distance` is less than the tolerance all along `domain`: at samples
+/// of it, and where it is greatest between two of them.
+fn under(distance: impl Fn(f64) -> f64, domain: ParameterRange, tolerance: Tolerance) -> bool {
+    const SAMPLES: usize = 64;
+    let at = |i: usize| {
+        let t = domain.start() + domain.length() * i as f64 / SAMPLES as f64;
+        t.min(domain.end())
+    };
+    let mut values = Vec::with_capacity(SAMPLES + 1);
+    for i in 0..=SAMPLES {
+        values.push(distance(at(i)));
+        if !tolerance.is_zero(values[i]) {
+            return false;
+        }
+    }
+    let peaks = (1..SAMPLES).filter(|&i| values[i] >= values[i - 1] && values[i] > values[i + 1]);
+    peaks.into_iter().all(|i| {
+        let (mut low, mut high) = (at(i - 1), at(i + 1));
+        for _ in 0..64 {
+            let third = (high - low) / 3.0;
+            if distance(low + third) < distance(high - third) {
+                low += third;
+            } else {
+                high -= third;
+            }
+        }
+        tolerance.is_zero(distance(low))
+    })
 }
 
 /// The crossings and touches of what `solve` solves for. Within the tolerance

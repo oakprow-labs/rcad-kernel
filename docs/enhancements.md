@@ -1030,7 +1030,9 @@ axis is on it, so it sweeps nothing, and its end becomes the pole beside a splin
 starts there. A profile made with a tolerance of 1e-2 and turned with 1e-5 had such an
 end moved by 5e-3, and `validate_geometry` passed the body, since it does not see the
 profile. A spline that ends that far off is refused with `RevolveError::TouchesAxis`,
-or with `RevolveError::Side` if the edge on the axis is in two pieces.
+or with `RevolveError::Side` if the edge on the axis is in two pieces, or with
+`RevolveError::UnsupportedSide` if neither end of that edge is on the axis any more, as
+on a ball whose spline is off at both ends.
 
 **When it matters.** For a profile that was made with a looser tolerance than it is
 turned with. With one tolerance for both, the end moves by less than twice that.
@@ -3957,12 +3959,13 @@ A slanted side is cut at each `u` and each `v` break it crosses, so its cost gro
 The same can happen with no break at all, on a spline whose weights are far apart: most of the change is then in a very short part of `v`, and the first counts of points all miss it. Measured on a full turn, about the y axis, of the line from (0, 0) to (3, 0) and the cubic with control points (3, 0), (3, 1), (1, 2), (0, 2) and weights 1, w, w, 1, with a target of 1e-2:
 
 - For w = 1e3 and 1e4 the volume was right within its error.
-- For w = 1e5 it was returned as `Ok` with 20.954 and an error of 7.9e-3, where 41.886 is right.
-- For w = 1e6 it was returned as `Ok` with 20.945 and an error of 8.6e-4, where 41.888 is right. At a target of 1e-6, with at most 256 points, that is `ErrorNotReached` with the same two figures.
+- For w = 2e4, with a target of 0.05, it was returned as `Ok` with 20.996 and an error of 0.039, where 41.881 is right. At a target of 1e-2 that is `ErrorNotReached` with the same two figures.
+- For w = 3e4, with a target of 0.05, it was returned as `Ok` with 20.979 and an error of 0.026, where 41.883 is right.
+- From w = 4e4 `revolve_solid` refuses the profile with `RevolveError::Invalid` and `ShellUndecided`, since `validate_geometry` cannot tell that the body is the right way out.
 
 A small body needs no such weights. The first counts of points already meet the default target of 1e-6 there, and the estimate is at its weakest with so few. Measured for the area of the same full turn at a thousandth of the size, with control points (0.003, 0), (0.001, 0.002), (0.003, 0.002), (0, 0.002) and weights 1, 0.3, 10, 1: it was returned as `Ok` with 9.1180e-5 and an error of 6.2e-8, where 8.9573e-5 is right. A target of 1e-10 gave the right area. Of 1077 outlines of that size, with other inner control points and weights from 0.1 to 10, 26 had an area farther off than its error, and of 371 at a fiftieth of the size 1 had.
 
-**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 1e5 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 2e4 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
 
 **Options**
 1. **Keep the estimate and document it.** Recommended until a real face has one of these cases.

@@ -196,13 +196,16 @@ fn integrated(path: &dyn Curve, start: Vector3, parameters: &[f64]) -> Vec<Vecto
     out
 }
 
-/// The samples, and either side of each: 1 to 8 ulps, and 1e-12 to 1e-6 of the
+/// The samples, three points of every step, and either side of each: 1 to 8 ulps, and 1e-12 to 1e-6 of the
 /// domain.
 fn around_samples(path: &dyn Curve) -> Vec<f64> {
     let domain = path.domain();
     let start = v(0.3, -1.0, 0.2);
     let frames = PathFrames::new(path, FrameRule::RotationMinimising { start }, tol()).unwrap();
     let mut out = Vec::new();
+    for step in frames.samples().windows(2) {
+        out.extend([0.2, 0.5, 0.9].map(|f| step[0] + (step[1] - step[0]) * f));
+    }
     for &s in frames.samples() {
         let (mut up, mut down) = (s, s);
         out.push(s);
@@ -310,21 +313,16 @@ fn samples_carried_across_breaks_ulps_apart_stay_right() {
 /// Four loops of a closed curve that is not plane, one loop to each initial
 /// step: each step ends where it began, with the tangent it began with.
 fn loops_local(u: f64, k: usize) -> Vector3 {
-    let wave = |f: f64, x: f64| {
-        let (s, c) = x.sin_cos();
-        let value = match k % 4 {
-            0 => s,
-            1 => c,
-            2 => -s,
-            _ => -c,
-        };
-        value * f.powi(k as i32)
+    // amplitude * sin(rate * u + phase), derived k times.
+    let wave = |amplitude: f64, rate: f64, phase: f64| {
+        let turned = std::f64::consts::FRAC_PI_2 * k as f64;
+        amplitude * rate.powi(k as i32) * (rate * u + phase + turned).sin()
     };
     let quarter = std::f64::consts::FRAC_PI_2;
     v(
-        10.0 * wave(1.0, u + quarter),
-        10.0 * wave(1.0, u),
-        3.0 * wave(2.0, 2.0 * u),
+        wave(10.0, 1.0, quarter) + wave(3.0, 2.0, 0.4),
+        wave(10.0, 1.0, 0.0),
+        wave(3.0, 2.0, 0.0) + wave(2.0, 3.0, 1.0),
     )
 }
 
@@ -337,6 +335,65 @@ fn a_step_that_ends_where_it_began_is_still_resolved() {
             local: loops_local,
         };
         check_every_rule(&loops, &format!("loops at {distance}"), false, 1e-7);
+    }
+}
+
+/// Four steps are enough only while every probe stays within the linear
+/// tolerance of the start of its step.
+#[test]
+fn ends_that_meet_are_accepted_only_if_the_probes_stay_there() {
+    let loops = Custom {
+        origin: place(0.0),
+        domain: ParameterRange::new(0.0, 4.0 * TAU).unwrap(),
+        local: loops_local,
+    };
+    let mut farthest: f64 = 0.0;
+    for k in 0..4 {
+        let a = f64::from(k) * TAU;
+        let start = loops.evaluate(a).unwrap();
+        for fraction in [0.5, 0.381_966_011_250_105_1] {
+            let probe = loops.evaluate(a + TAU * fraction).unwrap();
+            farthest = farthest.max((probe - start).length());
+        }
+    }
+    let steps = |linear: f64| {
+        let tolerance = Tolerance::new(linear, 1e-11).unwrap();
+        let rule = FrameRule::RotationMinimising {
+            start: v(0.3, -1.0, 0.2),
+        };
+        let frames = PathFrames::new(&loops, rule, tolerance).unwrap();
+        frames.samples().len() - 1
+    };
+    assert_eq!(steps(farthest.next_up()), 4);
+    assert_eq!(steps(farthest), 4);
+    assert!(steps(farthest.next_down()) > 4);
+}
+
+/// `x` after the two reflections of a step, `mirror` being the first one's.
+fn reflected(x: Vector3, before: Vector3, after: Vector3, mirror: Vector3) -> Vector3 {
+    let reflect = |a: Vector3, m: Vector3| a - m * (2.0 * a.dot(m) / m.dot(m));
+    let x = reflect(x, mirror);
+    reflect(x, after - reflect(before, mirror))
+}
+
+/// A short chord that lies along the sum of the tangents, as far as they differ,
+/// is used; one farther off is replaced by the sum.
+#[test]
+fn a_short_chord_is_used_only_while_it_lies_along_the_tangents() {
+    let from = along_x();
+    let turn = 0.1f64;
+    let after = v(turn.cos(), turn.sin(), 0.0);
+    let sum = from.z_axis() + after;
+    let along = sum.normalized().unwrap();
+    let limit = (after - from.z_axis()).length();
+    for (share, used) in [(0.999_999, true), (1.000_001, false)] {
+        let chord = (along + v(0.0, 0.0, limit * share)) * 1e-6;
+        let to = double_reflection(&from, from.origin() + chord, after, tol()).unwrap();
+        let by_chord = reflected(from.x_axis(), from.z_axis(), after, chord);
+        let by_sum = reflected(from.x_axis(), from.z_axis(), after, sum);
+        assert!(angle(by_chord, by_sum) > 1e-3);
+        let expected = if used { by_chord } else { by_sum };
+        assert!(angle(to.x_axis(), expected) < 1e-12, "share {share}");
     }
 }
 

@@ -69,7 +69,7 @@ fn parallel_axes_cross_in_two_lines_at_the_corners_of_the_lens() {
                 let middle = middle.start() + middle.length() / 2.0;
                 let normal = |surface: &Cylinder, pcurve: &dyn geometry::Curve2| {
                     let uv = pcurve.evaluate(middle).unwrap();
-                    surface.normal(uv.u, uv.v).unwrap()
+                    surface.normal(uv.u.rem_euclid(TAU), uv.v).unwrap()
                 };
                 let one = normal(first, curve.pcurve_first.as_ref());
                 let two = normal(second, curve.pcurve_second.as_ref());
@@ -185,9 +185,10 @@ fn one_surface_however_its_axis_runs_and_wherever_its_patches_are() {
     let turned = cylinder(f, 2.0, range(0.5, 1.5), (-1.0, 1.0));
     let above = upright(0.0, 0.0, 2.0, range(0.0, 1.0), (7.0, 9.0));
     for other in [&a, &turned, &above] {
-        for (first, second) in both_ways(&a, other) {
-            expect_one_surface(&checked(first, second), 0.0);
-        }
+        // The checker reads the facing at the nearest point of the second
+        // patch, so the part patch goes first.
+        expect_one_surface(&checked(other, &a), 0.0);
+        expect_one_surface(&solve(&a, other, tol()), 0.0);
     }
     for angle in [1e-12, 1e-11, 1e-10] {
         let (sin, cos) = f64::sin_cos(angle);
@@ -459,6 +460,42 @@ fn axes_that_miss_by_the_tolerance_do_not_meet() {
                 }
             } else {
                 expect_unsupported(&a, &b, binary_tol());
+            }
+        }
+    }
+}
+
+#[test]
+fn arcs_stay_in_both_turns_where_the_axes_only_nearly_meet() {
+    // The ellipses are centred halfway between the axes, so that the angle
+    // about either one is not quite the ellipse's own.
+    let miss = 0.9 * BINARY;
+    let (a, b) = crossed(2.0, 2.0, FRAC_PI_3, miss);
+    let turn = range(0.3, 2.0);
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let a = cylinder(f, 2.0, turn, (a.v_domain().start(), a.v_domain().end()));
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, binary_tol());
+        assert_eq!(result.curves().len(), 2, "{result:?}");
+        for curve in result.curves() {
+            for p in samples(curve) {
+                let angle = p.y.atan2(p.x);
+                assert!(angle > 0.3 - 1e-12 && angle < 2.0 + 1e-12, "{angle}");
+            }
+        }
+    }
+    // The same for the second axis' own turn.
+    let (a, b) = crossed(2.0, 2.0, FRAC_PI_3, miss);
+    let f = *b.frame();
+    let b = cylinder(f, 2.0, turn, (b.v_domain().start(), b.v_domain().end()));
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, binary_tol());
+        assert!(!result.curves().is_empty(), "{result:?}");
+        for curve in result.curves() {
+            for p in samples(curve) {
+                let offset = p - f.origin();
+                let angle = offset.dot(f.y_axis()).atan2(offset.dot(f.x_axis()));
+                assert!(angle > 0.3 - 1e-12 && angle < 2.0 + 1e-12, "{angle}");
             }
         }
     }

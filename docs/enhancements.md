@@ -4397,6 +4397,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** PR #376 (P5-17, part 1).
 
+## A circle that dips exactly the tolerance through a plane can give no point
+
+**What.** `intersect_curve_surface` takes the dip of a circle or an ellipse through a plane for one touch where the swing of its height less the height of its centre is under the tolerance. It keeps the touch only if the point, measured from the plane again, is under the tolerance too. The two are rounded differently: at a dip of exactly the tolerance the first can be under it and the second not, and then the touch is dropped with the two crossings it stood for already left out. Take a tolerance of 2^-10, the plane `z = 8`, and a circle of radius 0.4 in a vertical plane with its seam at its lowest point. With the centre at `z = 8.3990234375` the result is empty; one ulp lower it is two crossings, and one ulp higher one touch. `new_vertices` then accepts two bodies that cross there, where it should answer `GuardBandViolation` or `TangentContact`.
+
+**When it matters.** Only where a dip and the tolerance agree to within rounding. The spline case above is judged one way or the other; this one loses the contact.
+
+**Options**
+1. **Judge the touch by the distance of the evaluated point from the plane**, the measure that then keeps it, so that a dip that fails it keeps its two crossings. Recommended.
+2. **Leave it.** It takes a dip that equals the tolerance to within rounding, but an empty result is the answer on neither side of it.
+
+**Cost.** Option 1 changes `conic` in `crates/intersect/src/curve_surface/plane.rs`, with tests at the tolerance.
+
+**Source.** P5-22, part 2 (`crates/intersect/src/curve_surface/plane.rs`, `curve_surface.rs`).
+
 ## No test on a curve needs the part of a spline's rounding bound that grows with the halvings
 
 **What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested on a curve: without it the only test of `intersect` that fails is `a_cylinder_allows_for_the_rounding_of_the_products_too`, which counts the steps of the bound.
@@ -4657,20 +4671,22 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 ## New vertices: what is refused more than need be, or not looked for
 
-**What.** Three limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
-- Only points where an edge meets a face are held to the guard band. An edge that passes a face, or a vertex that stands over one, more than the tolerance and at most 100 tolerances away gives no point and no error. An edge is met with its own tolerance, so this holds too for a vertex that only its larger stored tolerance would put on the face.
-- An edge that lies in the plane or cylinder of a face and reaches it is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
+**What.** Five limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
+- Only vertices are held to the guard band. An edge that passes a face or an edge, or a vertex that stands over a face, at the tolerance or more and at most 100 tolerances away gives no point and no error. Under the tolerance each of these gives a point or a fault, with two exceptions: the last limit below, and a second place where the same two edges pass within 100 tolerances of where they cross, which is taken for the same one. An edge is met with its own tolerance, so a vertex that only its larger stored tolerance would put on a face gives no point either.
+- An edge that lies in the plane or cylinder of a face and reaches it, or passes within the tolerance of an edge of it, is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
 - A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
+- Two edges that cross less than the tolerance apart can still be refused, as `GuardBandViolation` or `AmbiguousVertices`. Each edge may cross a face of the other within the tolerance of the other edge, and where the faces are narrow or lean the two crossings are more than the tolerance apart.
+- The search for where two curves pass looks at a curve in parts, at least 64 and 8 for each control point of a spline. Of two places closer together than a part, one can be lost.
 
-**When it matters.** The first, when P5-43 asks for every near miss to be refused. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face.
+**When it matters.** The first, when P5-43 asks for every near miss to be refused. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice in a very short stretch.
 
 **Options**
-1. **Leave it until P5-37, P5-38 and P5-43.** Recommended: each takes one of these up with the machinery it needs, and none lets a wrong body through by itself.
+1. **Leave them until P5-36, P5-37, P5-38 and P5-43.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
 2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
 
 **Cost.** Option 2 adds a comparison of surfaces that P5-38 writes anyway.
 
-**Source.** P5-22 (`crates/kernel/src/new_vertices.rs`).
+**Source.** P5-22 (`crates/kernel/src/new_vertices.rs`, `new_vertices/approach.rs`).
 
 ## Nearest point on a cone does not search past the apex
 

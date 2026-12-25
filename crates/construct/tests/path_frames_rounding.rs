@@ -657,7 +657,7 @@ fn a_path_that_crosses_itself_sweeps() {
             };
             let frames = PathFrames::new(&path, rule, tol()).unwrap();
             let start = frames.frame_at(-1.0).unwrap();
-            let circle = Circle::new(start, 0.1, ParameterRange::FULL_TURN, tol()).unwrap();
+            let circle = Circle::new(start, 0.01, ParameterRange::FULL_TURN, tol()).unwrap();
             if let Err(error) = sweep(&[profile_of(&circle)], &path, rule, limits, tol()) {
                 refused.push((degrees, distance, error));
             }

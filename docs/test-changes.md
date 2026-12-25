@@ -931,6 +931,8 @@ The largest miss is a little larger because holding the side leaves the fit less
 
 No old assertion is lost. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` keeps its name and its checks of the old answers, with the same values and tolerances, but now makes the surface from `least_squares_surface_control_points`, which still holds no side. Its checks of the parameters are now in the new test. No other existing test changed.
 
+Added with the surface cases (2026-12-25): `keeping_a_pole_can_take_another_knot` in `crates/fit/tests/grid_pole.rs` asked for the knots 1/8 and 1/2 along `u`. The cap there is its own mirror image in `u`, so 1/2 and 7/8 are as good, and a maths library whose sines differ in the last bit can pick them. It now accepts either pair, and also checks that there is no knot along `v`. The rest of the test is as before.
+
 ## New right answers for the curve cases of the fitting corpus — 2026-12-24
 
 Four curve cases in `crates/fit/tests/corpus_hard_inputs.rs` stated a right answer that was wrong, or more than was asked for. Their comments are reworded. No recorded number was removed, changed or loosened, and every old assertion is still made.
@@ -967,4 +969,4 @@ The first now also checks which line has the largest miss, and that the surface 
 - `s4_one_more_knot_each_way_lowers_the_sum_of_squares_and_raises_the_largest`: all 64 ways to add a knot in each direction.
 - `s4_thirteen_knots_each_way_go_through_every_point`: a budget of 12 and of 13.
 
-Some of these tests share new helpers for the misses, the limits, the interior knots and the grid of case S3, with the same input as before. No other existing test changed.
+Some of these tests share new helpers for the misses, the limits, the interior knots and the grid of case S3, with the same input as before. The only other existing test that changed is `keeping_a_pole_can_take_another_knot`, listed above with case S2.

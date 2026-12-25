@@ -1686,7 +1686,7 @@ first. It stays banded.
 3. **Add several knots in a step.** Fewer passes, at the cost of more knots.
 4. **Report the best fit of all steps** at a stop, not the last. It changes what `achieved` means, and the curve functions would need it too.
 
-**Source.** PR #139, and PR #PRNUM for asking again.
+**Source.** PR #139, and PR #399 for asking again.
 
 ### No bound on a fitted surface between the grid points
 
@@ -1709,7 +1709,7 @@ first. It stays banded.
 1. **Leave it.** A caller who knows the parameters gives them, and one who does not asks for a tolerance. Recommended.
 2. **Correct the parameters.** Move each point's parameter to the nearest place on the fit, and fit again (Hoschek, 1988). On a grid a whole line shares one parameter. We tried two versions of our own that move one parameter for each line and hold the ends, on this data without knots, from centripetal parameters. Moving each line to its nearest place and fitting again took 325 rounds to reach 1e-6. Moving the parameters and the control points together, by Gauss-Newton, took 5 steps to reach 1e-12, but the first two steps put parameters out of order.
 
-**Source.** PR #140 and PR #PRNUM, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #140 and PR #399, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### Two grid lines a hair apart
 
@@ -1730,7 +1730,7 @@ first. It stays banded.
 3. **Report the size of the error** with the result, from an estimate of the condition number ("A rank check that can miss ill-conditioning"), or the distance between the points ("No bound on a fitted surface between the grid points"). Either would show the swing.
 4. **Give a fit that has no place left a knot at the nearest free one,** even if the line there is near enough. In the case that the corpus records, one more knot makes the fit exact. It changes only fits that stop today, and does nothing about the swing.
 
-**Source.** PR #PRNUM, the S3 cases of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #399, the S3 cases of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### A fitted surface is not smooth at its pole
 

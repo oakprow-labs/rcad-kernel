@@ -1054,28 +1054,25 @@ a tight bend, that the three samples step over.
 
 **Source.** PR #248, task P4-17 part 1.
 
-### A very steep spiral of many turns can be refused in Frenet frames
+### A path of very uneven speed can be refused as stalled
 
-**Limit.** A sweep goes on splitting while the path, by its curvature, or the
-frame, at the samples, turns more than 60 degrees over a span. A spiral that
-rises much faster than it goes round turns its tangent very little while its
-Frenet frame goes round once each turn, and where each first span holds a
-multiple of four turns every sample sees the same frame. A spiral of radius 1
-rising 100 mm a radian, 64 turns in Frenet frames with a tube of 0.5 mm at
-1e-2 mm, is refused as `Stalled` at 10 sections. The same spiral of 16, 32 or 48
-turns is swept.
+**Limit.** A sweep waits for more sections only where the path, or its frame,
+turns. A path whose parameter runs very unevenly without turning gets no such
+wait. A line of two poles 10 mm apart with weights 1 and 1000, or a quarter-turn
+conic whose middle weight is 100, is refused as `Stalled` at 10 sections, and the
+message, that more sections would not reduce the error, is then wrong: the same
+curve with 32 knot spans is swept.
 
-**When it matters.** A long, loosely twisted strip swept in Frenet frames from
-one curve.
+**When it matters.** A rational path with weights a hundred or more to one.
 
 **Options**
 
-1. **Ask for the other frame rule, or give the path more knots.** Recommended: it
-   costs the library nothing.
-2. Take the frame's turning rate from the path's third derivative too, which
-   would also need it from every `Curve`.
+1. **Give the path more knots.** Recommended: it costs the library nothing.
+2. Count a span as too coarse also while the parameter speed changes a lot over
+   it.
 
-**Source.** The follow-up to P4-30 that sweeps long spirals.
+**Source.** The follow-up to P4-30 that sweeps long spirals; P4-17 part 1
+(PR #248) did the same.
 
 ### A tilted profile is not swept
 
@@ -1161,12 +1158,16 @@ with a straight run does not know it has a cylinder.
 **Limit.** `sweep` adds one section per pass and refits and measures the whole
 loft, so a long path that needs many sections costs time quadratic in them. A
 helix of radius 10 in one piece takes 1537 sections and 7 s in a release build
-for 40 turns at 1e-4 mm, and 2562 sections and 21 s for 4 turns at 1e-9 mm. At
-40 turns a tolerance ten times tighter took up to twice the sections, so four
-times the time. Such spirals used to be refused at once, as `Stalled`. A
-tolerance of at most 256 epsilons of the largest coordinate is under the
-rounding and is still refused early; one a little above it can take thousands of
-sections to meet or to give up on.
+for 40 turns at 1e-4 mm, 2562 sections and 20 s for 4 turns at 1e-9 mm, and
+12292 sections and 9 minutes for 4 turns at 1e-12 mm. At 40 turns a tolerance
+ten times tighter took up to twice the sections, so four times the time. Such
+spirals used to be refused at once, as `Stalled`. A tolerance of at most 256
+epsilons of the largest coordinate is under the rounding and is still refused
+early; one a little above it can take thousands of sections to meet or to give
+up on. A tolerance under the noise of a path is the same: a line with a ripple
+of 1e-4 mm, 100 rad/mm over 10 mm, its points noisy by 1e-6 mm and swept to 1e-7
+mm, takes 2126 sections and about 14 s before it is `Stalled` at the noise,
+where it used to stop at 44.
 
 **When it matters.** A helix of many turns at a tight tolerance.
 `SweepLimits::with_max_added_sections` bounds the time.
@@ -4395,17 +4396,17 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Source.** Release-4 freeze mutation checks on `fa21360` (mut-2, mut-5, mut-11); the mutants and the probe are kept outside the repository.
 
-## Two sweep checks at an exact tie have no test
+## A sweep check at an exact tie has no test
 
-**What.** In `crates/construct/src/sweep.rs`, `nearest < tolerance.linear()` (in `sweep_loops`, whether a section is added) and `error <= self.error / 2.0` (in `Halved::count`, whether the stall counter resets) behave differently only when the two sides are equal to the last bit. Changing either comparison (`<` to `<=`, `<=` to `<`) leaves every test passing. Both are computed values (a profile-to-profile distance after rotations and square roots, and a measured sweep error), so the public API cannot set up the tie, and the checks have no unit test of their own. Four other surviving mutants in this run (`rational_area.rs:195`, `step` `import/spline.rs:196`, `sweep.rs:304` and `sweep.rs:221`) were shown to be equivalent, so they need nothing.
+**What.** In `crates/construct/src/sweep.rs`, `nearest < tolerance.linear()` (in `sweep_loops`, whether a section is added) behaves differently from `<=` only when the two sides are equal to the last bit. Changing the comparison leaves every test passing. It is a computed value (a profile-to-profile distance after rotations and square roots), so the public API cannot set up the tie, and the check has no unit test of its own. The other such check, `error <= self.error / 2.0` in `Halved::count`, is now pinned by the unit test of the two stall counts. Four other surviving mutants in this run (`rational_area.rs:195`, `step` `import/spline.rs:196`, `sweep.rs:304` and `sweep.rs:221`) were shown to be equivalent, so they need nothing.
 
-**When it matters.** Only if a later change moves one of these comparisons on purpose or by accident; the effect is one more or one fewer section, or a stall counted one step earlier, at an exact float tie.
+**When it matters.** Only if a later change moves the comparison on purpose or by accident; the effect is one more or one fewer section at an exact float tie.
 
 **Options**
 1. **Leave it.** Recommended: the tie cannot happen through the public API, and the choice of `<` or `<=` at it changes nothing a caller can see.
-2. **Extract each condition into a small private function** (for example `improved(error, reference)`) and pin it with an inline `#[cfg(test)]` test exactly at, just under and just over the boundary.
+2. **Extract the condition into a small private function** and pin it with an inline `#[cfg(test)]` test exactly at, just under and just over the boundary.
 
-**Cost.** Option 2 is a small function and two inline tests in `sweep.rs`.
+**Cost.** Option 2 is a small function and one inline test in `sweep.rs`.
 
 **Source.** Release-4 freeze mutation checks on `7469308` (mut-27, mut-29); the mutants and logs are kept outside the repository.
 

@@ -2253,12 +2253,21 @@ loop that cannot improve (the error not halving, a midpoint that is not between
 its ends, or a section closer than the linear tolerance to a neighbour) is
 `reason: Stalled`; both say `achieved`, `tolerance` and `sections`.
 
-While the path or its frame turns more than 60 degrees over the worst span, that
-span's error says little, so a path that turns a long way in one piece, such as a
-spiral, goes on being split instead of stalling. A tolerance of at most 256
-epsilons of the largest coordinate is under the rounding, and is not waited for.
+While the worst span is too coarse for its error to say much, the sweep goes on
+splitting instead of stalling. A span is too coarse when the path or its frame
+turns more than 60 degrees over it, when the path bends toward directions more
+than 60 degrees apart at two samples (a steep spiral goes round while its tangent
+barely turns), or when the samples met the tolerance and the check between them
+did not. So a spiral given as one curve is swept. A path of very uneven speed
+that does not turn, such as a rational line with weights a thousand to one, can
+still stall; give it more knots. A tolerance of at most 256 epsilons of the
+largest coordinate is under the rounding, and is not waited for.
+
 The sections grow with the turning and each pass fits them all again, so the time
-grows with the square of the turning; `with_max_added_sections` bounds it.
+grows with the square of the turning. A tolerance that cannot be met, such as one
+under the noise of a path, is refused once the error stops falling, which can
+take as many sections as a sweep to that level.
+`with_max_added_sections` bounds both.
 
 `sweep_loops(loops, path, rule, limits, tolerance)` sweeps the loops of one
 profile at one row of sections and returns a `Sweep` for each. At every `v` the

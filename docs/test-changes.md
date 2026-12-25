@@ -744,7 +744,7 @@ In `crates/construct/tests/sweep_boundaries.rs`, the fixtures `not_joined()` (it
 
 ## A spiral of 16 turns is swept (long spirals in one piece)
 
-In `crates/construct/tests/sweep_between_samples.rs`, only the comment of `a_helix_that_repeats_at_every_sample_is_not_taken_for_a_straight_path` changes. It said that the helix is refused, which followed from the old stall rule; it is swept now, because a sweep no longer stalls while a span turns far. The test already accepted a built sweep whose side follows the helix, and no assertion or expected value changed.
+In `crates/construct/tests/sweep_between_samples.rs`, only the comment of `a_helix_that_repeats_at_every_sample_is_not_taken_for_a_straight_path` changes. It said that the helix is refused, which followed from the old stall rule; it is swept now, because a sweep no longer stalls while its worst span is too coarse to judge. The test already accepted a built sweep whose side follows the helix, and no assertion or expected value changed.
 
 ## A shell or body meets its whole target (M1b)
 

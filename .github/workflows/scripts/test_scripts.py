@@ -516,6 +516,8 @@ class Nightly(unittest.TestCase):
     def test_no_setting_repeats_a_failed_test_or_leaves_tests_out(self):
         for setting in ("retries", "default-filter"):
             self.assertNotIn(setting, str([self.JOBS["sweeps"], self.JOBS["mutants"]]))
+        # nextest reads these settings from the environment too.
+        self.assertNotIn("NEXTEST_", str(NIGHTLY))
 
     def test_a_mutation_run_passes_only_when_it_was_completed(self):
         shards = self.JOBS["mutants"]["strategy"]["matrix"]["shard"]
@@ -669,7 +671,7 @@ class Nightly(unittest.TestCase):
         self.assertEqual(self.repeats("error: could not compile\n", 101).returncode, 101)
 
     def report(self, log, conclusion="failure", tag="nightly-mutants-scanned-1", event="schedule",
-               commit="HEAD"):
+               commit="HEAD", job="repeats"):
         """What the report says when a job with this log ended so, on a commit with this tag."""
         repo = Repository(self)
         for name, mark in (("before", "nightly-good-2026-12-23"), ("now", tag)):
@@ -678,11 +680,16 @@ class Nightly(unittest.TestCase):
         sha = commit and repo.git("rev-parse", commit)
         stamp = "2026-12-24T03:40:00.0000000Z "
         (self.dir / "log").write_text("".join(f"{stamp}{line}\n" for line in log))
+        jobs = [{"id": number, "name": name, "conclusion": end, "html_url": "https://example.com"}
+                for number, (name, end) in enumerate(
+                    [(job, conclusion), ("prepare", "success"), ("tag", "skipped"),
+                     ("report", None)])]
+        (self.dir / "jobs").write_text(json.dumps({"jobs": jobs}))
         summary = self.dir / "summary"
         summary.write_text("")
         gh = f"""echo "$*" >>"{self.dir}/calls"
             case "$*" in
-            *"/jobs?"*) printf '1\\trepeats\\t{conclusion}\\thttps://example.com\\n' ;;
+            *"/jobs?"*) jq -r "$4" "{self.dir}/jobs" ;;
             *"/logs"*) cat "{self.dir}/log" ;;
             "issue view"*) echo OPEN ;;
             esac\n"""
@@ -700,6 +707,16 @@ class Nightly(unittest.TestCase):
     def test_the_report_lists_the_failures_so_far_when_the_count_is_missing(self):
         line = FAILED_ROUNDS.splitlines()[1]
         self.assertIn(line.strip(), self.report([line]))
+
+    def test_the_report_lists_a_job_that_was_cancelled_or_timed_out(self):
+        for conclusion in ("cancelled", "timed_out"):
+            with self.subTest(conclusion):
+                comment = self.report([], conclusion)
+                self.assertIn("Nightly run failed on", comment)
+                self.assertEqual(
+                    [line for line in comment.splitlines() if line.startswith("- [")],
+                    [f"- [`repeats`](https://example.com): {conclusion}"],
+                )
 
     def test_only_a_night_whose_commit_has_the_tag_closes_the_issue(self):
         # With a depth of 0 the checkout fetches the tags too.
@@ -720,11 +737,13 @@ class Nightly(unittest.TestCase):
     def test_the_report_names_the_tag_of_the_commit(self):
         # Also when a re-run skipped the tag job, or a job failed on the re-run.
         survivor = ["SURVIVED missed crates/fit/src/lib.rs:1:1: replace f with ()"]
-        for log, conclusion in ((survivor, "success"), ([], "failure")):
+        for log, conclusion, job in ((survivor, "success", "mutants (0/3)"),
+                                     ([], "failure", "repeats")):
             with self.subTest(conclusion):
-                self.assertIn("- `nightly-good` tag: `none`\n", self.report(log, conclusion))
+                self.assertIn("- `nightly-good` tag: `none`\n",
+                              self.report(log, conclusion, job=job))
                 self.assertIn("- `nightly-good` tag: `nightly-good-2026-12-24`\n",
-                              self.report(log, conclusion, tag="nightly-good-2026-12-24"))
+                              self.report(log, conclusion, tag="nightly-good-2026-12-24", job=job))
 
 
 if __name__ == "__main__":

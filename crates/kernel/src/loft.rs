@@ -15,7 +15,7 @@ use geometry::{
 use numeric::Tolerance;
 use nurbs::{
     CreaseError, NurbsCurve, NurbsCurve2, NurbsError, NurbsSurface, SurfaceCrease,
-    find_surface_creases,
+    SurfaceDirection, find_surface_creases,
 };
 use std::f64::consts::PI;
 use std::fmt;
@@ -260,8 +260,9 @@ impl From<TopologyError> for LoftError {
 /// - [`LoftError::CornersMeet`] for a corner that moves less than the linear
 ///   tolerance across a layer;
 /// - [`LoftError::Crease`] if a side has a crease inside it, of the angular
-///   tolerance or more. Far from the origin, more is allowed for the rounding of
-///   the control points. See [Creases](#creases);
+///   tolerance or more. More is allowed where rounding of the control points can
+///   cause it: beside short legs of the control net, and far from the origin. See
+///   [Creases](#creases);
 /// - [`LoftError::Cap`] if a control point of an end section is
 ///   [`PLANARITY_FRACTION`](construct::PLANARITY_FRACTION) of the linear
 ///   tolerance or more out of its plane (`>=`), or if [`Profile`] refuses the
@@ -292,9 +293,9 @@ impl From<TopologyError> for LoftError {
 /// twist by as much as the starts differ. A ruled loft of them has none either.
 ///
 /// Any crease can be made an edge by cutting all sections there with
-/// [`split_sections_at`], as long as each section has one weight at its start and at
-/// all its cuts. Sections without weights do, and a circle does at its own quarters.
-/// Else [`loft_sections`] refuses the pieces with
+/// [`split_sections_at`], as long as each section has the same weight at its start and
+/// at all its cuts. That is so if all its weights are equal, and for a circle at its own
+/// quarters. Else [`loft_sections`] refuses the pieces with
 /// [`UnequalEndWeights`](ConstructError::UnequalEndWeights). [`LoftError::Crease`] has
 /// the parameter in the domain of the first section's segment.
 ///
@@ -457,40 +458,64 @@ fn extent(points: &[Point3]) -> f64 {
 /// estimate, not a proven bound.
 const CREASE_ROUNDOFFS: f64 = 64.0;
 
+/// Shorter legs of a control net count as none, in linear tolerances (`<`). Lining up
+/// leaves no span shorter than an eighth, whose legs are that over the degree.
+const SHORTEST_LEG: f64 = 0.01;
+
 /// How many points on each axis tell how fast a surface moves with its
 /// parameters.
 const SCALE_SAMPLES: usize = 5;
 
-/// The first crease of the surface, ends of its domain not counted.
+/// The first crease of the surface that rounding cannot cause, ends of its domain
+/// not counted.
 fn first_crease(
     surface: &NurbsSurface,
     tolerance: Tolerance,
 ) -> Result<Option<SurfaceCrease>, LoftError> {
+    let (u, v) = (surface.u_domain(), surface.v_domain());
+    let extent = extent(surface.control_points());
+    let scale = NormalScale::from_samples(surface, extent, u, v, SCALE_SAMPLES)?;
+    let found = match find_surface_creases(surface, tolerance.angular(), &scale, tolerance) {
+        Ok(found) => found,
+        Err(CreaseError::Geometry(error)) => return Err(error.into()),
+        Err(CreaseError::Nurbs(error)) => return Err(error.into()),
+        Err(CreaseError::InvalidAngle { angle }) => {
+            return Err(ConstructError::InvalidCreaseAngle { angle }.into());
+        }
+    };
+    let mut creases = found.creases.into_iter();
+    Ok(creases.find(|crease| crease.angle >= rounding_at(surface, crease, tolerance)))
+}
+
+/// The angle that rounding can cause at a knot line. A leg of the control net between
+/// two points that are each off by the rounding turns by that much over its length.
+/// Only the legs of the two spans that meet at the line count.
+fn rounding_at(surface: &NurbsSurface, crease: &SurfaceCrease, tolerance: Tolerance) -> f64 {
+    let is_u = crease.direction == SurfaceDirection::U;
+    let knots = if is_u {
+        surface.u_knots()
+    } else {
+        surface.v_knots()
+    };
+    let at = crease.parameter;
+    let first = knots.as_slice().partition_point(|&knot| knot < at);
+    let end = knots.as_slice().partition_point(|&knot| knot <= at);
+    let spans = first.saturating_sub(knots.degree() + 1)..end;
+
     let points = surface.control_points();
-    let count = surface.v_knots().control_point_count();
-    let along = points.chunks(count).flat_map(|column| column.windows(2));
-    let along = along.map(|pair| (pair[1] - pair[0]).length());
-    let across = points.iter().zip(points.iter().skip(count));
-    let across = across.map(|(a, b)| (*b - *a).length());
-    let legs = along.chain(across).filter(|&leg| !tolerance.is_zero(leg));
-    let shortest = legs.fold(f64::INFINITY, f64::min);
+    let rows = surface.v_knots().control_point_count();
+    let near = |k: usize| spans.contains(&if is_u { k / rows } else { k % rows });
+    let along = (0..points.len()).filter(|k| k % rows + 1 < rows);
+    let along = along.map(|k| (k, k + 1));
+    let across = (rows..points.len()).map(|k| (k - rows, k));
+    let legs = along.chain(across).filter(|&(a, b)| near(a) && near(b));
+    let legs = legs.map(|(a, b)| (points[b] - points[a]).length());
+    let shortest = legs
+        .filter(|&leg| leg >= SHORTEST_LEG * tolerance.linear())
+        .fold(f64::INFINITY, f64::min);
     let reach = points.iter().flat_map(|p| [p.x, p.y, p.z]);
     let reach = reach.map(f64::abs).fold(1.0, f64::max);
-    // A leg between two points that are each off by the rounding turns by that
-    // much over its length.
-    let noise = CREASE_ROUNDOFFS * f64::EPSILON * reach / shortest;
-    let limit = tolerance.angular().max(noise).min(PI);
-
-    let (u, v) = (surface.u_domain(), surface.v_domain());
-    let scale = NormalScale::from_samples(surface, extent(points), u, v, SCALE_SAMPLES)?;
-    match find_surface_creases(surface, limit, &scale, tolerance) {
-        Ok(found) => Ok(found.creases.first().copied()),
-        Err(CreaseError::Geometry(error)) => Err(error.into()),
-        Err(CreaseError::Nurbs(error)) => Err(error.into()),
-        Err(CreaseError::InvalidAngle { angle }) => {
-            Err(ConstructError::InvalidCreaseAngle { angle }.into())
-        }
-    }
+    CREASE_ROUNDOFFS * f64::EPSILON * reach / shortest
 }
 
 /// The flat face on an end section.

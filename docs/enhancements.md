@@ -2872,27 +2872,33 @@ control points in every such loft. Option 3 needs a section type for circles.
 `a_bent_tube_of_circles_is_lofted_as_given` in
 `crates/kernel/tests/loft_boundaries.rs`).
 
-### Far from the origin, a short leg hides a crease elsewhere in a loft's side
+### A crease beside a very short leg can stay inside a loft's side
 
-**Limit.** A crease in a side is refused from the angular tolerance on, or from the
-angle that rounding can cause if that is larger. That angle is worked out once for
-the whole side, from its largest coordinate and the shortest leg of its control net.
-So one short leg loosens the check for all of the side. At 1 km from the origin,
-with a leg of 1e-4 mm, a crease of 1.4e-4 rad (0.008 degrees) is let through.
+**Limit.** `loft_solid` and `loft_sheet` look for creases by comparing the normals on
+the two sides of each knot line. Two things can hide one, both only beside a short
+leg of the control net:
 
-**When it matters.** For sections with details of less than a micrometre, hundreds
-of metres from the origin.
+- where a leg is so short that the normal on it is undefined, the line is not
+  looked at. In a segment of degree 1 with knots 0, 1, 2 and so on, a right-angled
+  corner beside a leg of 5e-6 mm is let through, at the default tolerance;
+- the limit is raised to the angle that rounding can cause there. It is 1.4e-4 rad
+  (0.008 degrees) beside a leg of 1e-4 mm that is 1 km from the origin, and 0.14 rad
+  (8 degrees) beside the shortest leg that counts, 1e-7 mm.
+
+**When it matters.** For sections with points almost on top of each other, as an
+imported or fitted curve can have.
 
 **Options**
 
-1. **Leave it.** Recommended: such a crease is smaller than what most uses of the
-   normal can tell.
-2. **Work out the angle for each knot line**, from the legs that meet there.
+1. **The caller takes out such points.** Recommended: they are closer together than
+   the tolerance, or nearly.
+2. **Compare the normals before and after a short span**, and not those on it.
 
-**Cost.** Option 2 is a search for all creases at the angular tolerance and a filter
-over them, in `first_crease` in `crates/kernel/src/loft.rs`.
+**Cost.** Option 2 is a change to `find_surface_creases` in
+`crates/nurbs/src/crease.rs`, which other callers use too.
 
-**Source.** Task P4-28, the PR that adds `loft_solid`.
+**Source.** Task P4-28, the PR that adds `loft_solid` (`rounding_at` in
+`crates/kernel/src/loft.rs`).
 
 ### Each operation runs on one thread
 

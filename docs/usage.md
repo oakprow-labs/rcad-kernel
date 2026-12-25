@@ -4302,10 +4302,12 @@ depends on where it comes from:
   `LoftBodyOptions::default().with_line_up(LineUpOptions::default().with_as_given(true))`.
   The sides then twist by as much as the starts differ. `ruled()` needs none of
   this.
+- **A circle between other curves in such a loft.** Cut all sections at the circle's
+  quarters.
 
-A cut works only if each section has one weight at its start and at all its cuts.
-Sections without weights do, and a circle does at its own quarters. A circle cut
-anywhere else is refused with `UnequalEndWeights`.
+A cut works only if each section has the same weight at its start and at all its
+cuts. That is so if all its weights are equal, and for a circle at its own quarters.
+A circle cut anywhere else is refused with `UnequalEndWeights`.
 
 Taking the sections as given also helps where lining up refuses them. A tube cut off
 at a slant of 45 degrees or more, with its start at the tip of the cut, can be

@@ -149,6 +149,17 @@ pub enum FitError {
         curve: ParameterRange,
         pcurve: ParameterRange,
     },
+    /// No map from a curve's parameter to `(u, v)` was given to fit a p-curve
+    /// to, and there is none that is known for the surface.
+    NoParameterMap,
+    /// The fit of a p-curve stopped with a `bound` on its 3D error over the
+    /// `tolerance`. It was fitted to `samples` samples, and more would have gone
+    /// over the limit, or closer together than `f64`s are.
+    PcurveBoundNotMet {
+        bound: f64,
+        tolerance: f64,
+        samples: usize,
+    },
 }
 
 impl From<NurbsError> for FitError {
@@ -352,6 +363,20 @@ impl fmt::Display for FitError {
                 pcurve.end(),
                 curve.start(),
                 curve.end()
+            ),
+            Self::NoParameterMap => write!(
+                f,
+                "no map from the curve's parameter to (u, v) was given, and none is known \
+                 for this surface"
+            ),
+            Self::PcurveBoundNotMet {
+                bound,
+                tolerance,
+                samples,
+            } => write!(
+                f,
+                "with {samples} samples the bound on the p-curve's 3D error is {bound}, \
+                 over the tolerance {tolerance}"
             ),
         }
     }

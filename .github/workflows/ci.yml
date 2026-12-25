@@ -132,11 +132,18 @@ jobs:
           bad = 0
           for job in ("test-macos", "test-windows", "test-i686"):
               seen = collections.defaultdict(set)
+              # A group counts only if the job has a test step and a doctest
+              # step for it.
+              runs = [s.get("run", "") for s in jobs[job]["steps"]]
+              keys = [k for k in ("crates", "alone")
+                      if all(any(cmd in r and "matrix." + k in r for r in runs)
+                             for cmd in ("cargo nextest run", "cargo test --doc"))]
               for e in jobs[job]["strategy"]["matrix"]["include"]:
-                  seen[e.get("os", job)].update(e["crates"].replace("-p ", "").split())
+                  groups = " ".join(e.get(k, "") for k in keys)
+                  seen[e.get("os", job)].update(groups.replace("-p ", "").split())
               for os_, got in seen.items():
                   for c in sorted(crates - got):
-                      print(f"::error::crate {c} is in no {job} group for {os_}"); bad = 1
+                      print(f"::error::crate {c} is in no {job} group for {os_} with a test and a doctest step"); bad = 1
           sys.exit(bad)
           '
 
@@ -234,6 +241,11 @@ jobs:
         run: cargo test --doc --all-features ${{ matrix.crates }}
 
   # Not part of the dev gate: main requires it (gate-main).
+  #
+  # A job spends about 30 s outside its tests, so small crates share one. The
+  # crates in `alone` get steps of their own, after the group's: built with the
+  # group, `fit` would get `geometry` with its `serde` feature on. The job keeps
+  # the name `nurbs` because the name is part of the cache key.
   test-windows:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
@@ -242,18 +254,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: nurbs, crates: "-p nurbs -p shape-checks -p test-bodies" }
+          - { os: windows-latest, name: nurbs, crates: "-p nurbs -p shape-checks -p test-bodies -p records -p numeric", alone: "-p fit" }
           - { os: windows-latest, name: construct, crates: "-p construct -p geometry -p kernel -p intersect" }
           - { os: windows-latest, name: topology, crates: "-p topology" }
-          - { os: windows-latest, name: fit, crates: "-p fit" }
-          - { os: windows-latest, name: records, crates: "-p records -p numeric" }
     runs-on: ${{ matrix.os }}
     steps:
-      # The runner is thrown away after the job, so stopping Defender from
-      # scanning every file the build writes costs nothing and saves time.
-      - name: Exclude the workspace from Defender
-        shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:USERPROFILE\.cargo, $env:USERPROFILE\.rustup
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
@@ -266,6 +271,13 @@ jobs:
         run: cargo nextest run --all-features --profile ci ${{ matrix.crates }}
       - name: Doctests
         run: cargo test --doc --all-features ${{ matrix.crates }}
+      # One command to a step: pwsh reports only the last one's exit code.
+      - name: Test (crates on their own)
+        if: ${{ !cancelled() && matrix.alone }}
+        run: cargo nextest run --all-features --profile ci ${{ matrix.alone }}
+      - name: Doctests (crates on their own)
+        if: ${{ !cancelled() && matrix.alone }}
+        run: cargo test --doc --all-features ${{ matrix.alone }}
 
   # 32-bit: catches code that assumes a 64-bit usize. Split as macOS is.
   test-i686:

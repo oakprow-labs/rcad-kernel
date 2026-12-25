@@ -360,17 +360,18 @@ fn a_steep_cut_from_rim_to_rim_keeps_the_whole_ellipse_when_moved() {
     }
 }
 
-/// Far from the origin the rounding is the whole tolerance. Up to half of it
-/// past the heights is not cut, and the p-curve takes it as part of its error.
+/// 100 km out the rounding is 4e-6 mm, under half of the tolerance: a plane
+/// that goes that little past the heights is not cut there, and the p-curve
+/// takes it as part of its error.
 #[test]
-fn an_ellipse_past_the_heights_by_half_the_tolerance_is_not_cut() {
-    let far = [0.0, 0.0, 5e8];
+fn an_ellipse_past_the_heights_by_the_rounding_far_out_is_not_cut() {
+    let far = [0.0, 0.0, 1e8];
     let t = tol().linear();
     // x + z = 0 about that point, so that z goes 2 to each side of it.
     let (sin, cos) = FRAC_PI_4.sin_cos();
     let flat = plane(frame(far, [sin, 0.0, cos], [cos, 0.0, -sin]), WIDE, WIDE);
     let axis = frame(far, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    for (share, closed) in [(0.499, true), (0.501, false)] {
+    for (share, closed) in [(0.3, true), (0.45, false)] {
         let heights = (-10.0, 2.0 - share * t);
         let round = cylinder(axis, 2.0, ParameterRange::FULL_TURN, heights);
         let result = solve(&flat, &round, tol());

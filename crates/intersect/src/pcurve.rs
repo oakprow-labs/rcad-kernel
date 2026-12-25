@@ -7,6 +7,7 @@ use geometry::{
     Point2, Point3, Surface, Vector2, Vector3, closed_form_pcurve,
 };
 use numeric::Tolerance;
+use nurbs::NurbsCurve2;
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -48,6 +49,10 @@ const ANGLE_SLACK: f64 = 1e-9;
 
 /// How many steps each smooth piece of a curve is sampled in.
 const STEPS: u32 = 64;
+
+/// How many times finer a closed form is sampled where its bound, and none of
+/// its samples, is over the tolerance.
+const FINER: u32 = 1024;
 
 /// A closed form's bound of at most this times the size of the shapes is
 /// rounding (`<=`).
@@ -127,13 +132,26 @@ fn closed_form_error(
     curve: &dyn Curve,
     surface: &Carrier<'_>,
     pcurve: &dyn Curve2,
+    asked: f64,
 ) -> Result<f64, GeometryError> {
+    if curve.as_any().is::<Line>() {
+        return Ok(sampled_error(curve, surface, pcurve, 1)?.0);
+    }
+    let (bound, worst) = sampled_error(curve, surface, pcurve, STEPS)?;
+    if bound <= asked || worst > asked {
+        return Ok(bound);
+    }
+    Ok(sampled_error(curve, surface, pcurve, STEPS * FINER)?.0)
+}
+
+/// The bound from `steps` steps, and the largest distance at their ends.
+fn sampled_error(
+    curve: &dyn Curve,
+    surface: &Carrier<'_>,
+    pcurve: &dyn Curve2,
+    steps: u32,
+) -> Result<(f64, f64), GeometryError> {
     let domain = curve.domain();
-    let steps = if curve.as_any().is::<Line>() {
-        1
-    } else {
-        STEPS
-    };
     let mut worst: f64 = 0.0;
     let mut second = 0.0;
     let mut size: f64 = 0.0;
@@ -152,13 +170,84 @@ fn closed_form_error(
     let h = domain.length() / f64::from(steps);
     size += (surface.frame().origin() - Point3::new(0.0, 0.0, 0.0)).length();
     size += centre_distance(curve);
-    Ok(without_rounding(worst + h * h / 8.0 * second, size))
+    Ok((without_rounding(worst + h * h / 8.0 * second, size), worst))
 }
 
 fn along(domain: ParameterRange, steps: u32) -> impl Iterator<Item = f64> {
     (0..=steps).map(move |i| {
         let t = domain.start() + domain.length() * f64::from(i) / f64::from(steps);
         t.min(domain.end())
+    })
+}
+
+/// How far an ellipse goes past the ends of the patch's heights, by more than
+/// a fit takes for the end itself; 0 for any other curve.
+fn past_heights(curve: &dyn Curve, patch: &Cylinder) -> f64 {
+    let Some(ellipse) = curve.as_any().downcast_ref::<Ellipse>() else {
+        return 0.0;
+    };
+    let (frame, base, heights) = (ellipse.frame(), patch.frame(), patch.v_domain());
+    let axis = base.z_axis();
+    let mean = (frame.origin() - base.origin()).dot(axis);
+    let cos = frame.x_axis().dot(axis) * ellipse.x_radius();
+    let sin = frame.y_axis().dot(axis) * ellipse.y_radius();
+    let domain = curve.domain();
+    let peak = sin.atan2(cos);
+    // The ends of the curve, and the highest and lowest points between them.
+    let turned = [peak, peak + PI].map(|t| t + ((domain.start() - t) / TAU).ceil() * TAU);
+    let past = [domain.start(), domain.end()]
+        .into_iter()
+        .chain(turned.into_iter().filter(|&t| t <= domain.end()))
+        .map(|t| mean + cos * t.cos() + sin * t.sin())
+        .fold(0.0, |past: f64, v| {
+            past.max(v - heights.end()).max(heights.start() - v)
+        });
+    let origin = Point3::new(0.0, 0.0, 0.0);
+    let size = (frame.origin() - origin).length()
+        + (base.origin() - origin).length()
+        + ellipse.x_radius().max(ellipse.y_radius())
+        + heights.start().abs().max(heights.end().abs());
+    if past > ROUNDING / 4.0 * size {
+        past
+    } else {
+        0.0
+    }
+}
+
+/// The fit for a curve that goes `past` the patch's heights: it is made on a
+/// taller cylinder, and its `v` is then drawn towards the middle of the patch
+/// until all of it is inside. The error takes what that moves it by.
+fn held_fit(
+    curve: &dyn Curve,
+    patch: &Cylinder,
+    past: f64,
+    tolerance: Tolerance,
+) -> Result<Pcurve, PcurveError> {
+    let asked = tolerance.linear();
+    let heights = patch.v_domain();
+    let (start, end) = (heights.start(), heights.end());
+    let margin = ROUNDING * start.abs().max(end.abs());
+    // Half of what is left for the fit, and half for what the fit is off by.
+    let room = 0.499 * (asked - past - margin);
+    if room <= 0.0 {
+        return Err(PcurveError::OffSurface { error: past });
+    }
+    let tall = ParameterRange::new(start - 2.0 * asked, end + 2.0 * asked)?;
+    let (frame, radius, turn) = (*patch.frame(), patch.radius(), patch.u_domain());
+    let taller = Cylinder::new(frame, radius, turn, tall, tolerance)?;
+    let wide = stand_in(curve, &taller, tolerance)?;
+    let limits = PcurveLimits::new(FitTolerance::new(room)?);
+    let fit = fit_pcurve(curve, &wide, None, limits)?;
+    let over = past + fit.bound + margin;
+    let (middle, half) = (start / 2.0 + end / 2.0, end / 2.0 - start / 2.0);
+    let points = fit.curve.control_points().iter();
+    let points = points.map(|p| Point2::new(p.u, middle + (p.v - middle) * (half / (half + over))));
+    let weights = fit.curve.weights().to_vec();
+    let held = NurbsCurve2::new(fit.curve.knots().clone(), points.collect(), weights)
+        .map_err(FitError::from)?;
+    Ok(Pcurve {
+        curve: Arc::new(held),
+        error: fit.bound + over,
     })
 }
 
@@ -216,7 +305,7 @@ pub(crate) fn intersection_pcurve(
     let carrier = Carrier::of(surface)?;
     let asked = tolerance.linear();
     if let Some(pcurve) = closed_form_pcurve(curve, surface, tolerance) {
-        let error = closed_form_error(curve, &carrier, pcurve.as_ref())?;
+        let error = closed_form_error(curve, &carrier, pcurve.as_ref(), asked)?;
         return if error <= asked {
             Ok(Pcurve {
                 curve: pcurve,
@@ -230,6 +319,10 @@ pub(crate) fn intersection_pcurve(
     let fit = match carrier {
         Carrier::Plane(plane) => fit_pcurve(curve, plane, None, limits)?,
         Carrier::Cylinder(patch) => {
+            let past = past_heights(curve, patch);
+            if past > 0.0 {
+                return held_fit(curve, patch, past, tolerance);
+            }
             let wide = stand_in(curve, patch, tolerance)?;
             fit_pcurve(curve, &wide, None, limits)?
         }

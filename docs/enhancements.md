@@ -4552,15 +4552,30 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 
-**What.** `intersect_curve_curve` looks for the places where a circle or an ellipse is nearest another curve among 64 samples of a turn, so two such places closer together than that are found as one. Between two sections of a cylinder the places where the distance along the cylinder turns are worked out as well, and what a curve's being off the cylinder adds is found by the samples. Beside a whole circle, the greatest distance over a part is bounded by the one from its cylinder and the one from its plane at once, which can be up to 1.4 times the true one where a curve is off both ways at different places: two points can then be given where the curves stay within the tolerance.
+**What.** `intersect_curve_curve` looks for the places where a circle or an ellipse is nearest another curve, and farthest from it, among 64 samples of a turn, so two such places closer together than that are found as one. Between two sections of a cylinder the places where the distance along the cylinder turns are worked out as well, and what a curve's being off the cylinder adds is found by the samples.
 
 **When it matters.** Only where curves are off their surface by about the tolerance. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 
 **Options**
 1. **Leave it** until part 2 of P5-36. Recommended: its search in space can take these pairs too.
-2. **Close in on the greatest distance from a circle** as between two sections.
+2. **Work out where the distance from a circle turns** in closed form, as the turns between two sections are.
 
 **Cost.** Option 2 changes the circle's branch in `crates/intersect/src/curve_curve/carrier.rs`, and needs a test at it.
+
+**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+
+## Two sections of a cylinder take milliseconds to meet
+
+**What.** `intersect_curve_curve` on two ellipses of a cylinder samples each curve and closes in on the turns of the samples, with a nearest-point search on the other ellipse at every step, which iterates in its turn. Four pairs timed in a release build took 3.5 to 4 ms each, and up to 60 ms has been seen.
+
+**When it matters.** Where a body has many such pairs to try, as a Boolean of many cylinders would.
+
+**Options**
+1. **Leave it** until a Boolean is timed. Recommended: nothing calls it in bulk yet.
+2. **Reject pairs early** that cannot come near, from their boxes or the gap between their planes.
+3. **Work out the distance between two sections along the cylinder** in closed form in place of the search.
+
+**Cost.** Option 2 is small; option 3 rewrites the two ellipses' branch in `crates/intersect/src/curve_curve/carrier.rs` and its tests.
 
 **Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 

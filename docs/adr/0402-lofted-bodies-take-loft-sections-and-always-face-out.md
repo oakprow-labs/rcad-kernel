@@ -71,4 +71,4 @@ Lines are as of [7b851d9](https://github.com/oakprow-labs/rcad-kernel/tree/7b851
 - Tests: crates/kernel/tests/loft.rs, crates/kernel/tests/loft_boundaries.rs, crates/construct/tests/line_up_smooth.rs and crates/construct/tests/line_up_smooth_boundaries.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-25): PR #PRNUM. `SharpSection` and `PointSection` now refuse only a sharp first or last section and a point that is not the last section; a sharp section between the ends and a point at the last section are built. A point at the first section is still refused until the second part of P4-29.
+Edit (2026-12-25): PR #408. `SharpSection` and `PointSection` now refuse only a sharp first or last section and a point that is not the last section; a sharp section between the ends and a point at the last section are built. A point at the first section is still refused until the second part of P4-29.

@@ -352,3 +352,15 @@ fn a_line_just_inside_a_circle_and_below_it_meets_it_where_both_together_are_nea
         ],
     );
 }
+
+#[test]
+fn an_arc_shorter_than_the_tolerance_is_not_a_closed_curve() {
+    // The whole circle and the line come nearest at angle 0, far from the
+    // arc, whose two ends are both within the tolerance of the line.
+    let x = 8.0 - 0.5 * BINARY;
+    let line = segment([x, -1.0, 0.0], [x, 1.0, 0.0]);
+    let start = (1.0 - 1.2 * BINARY / 8.0_f64).acos();
+    let tiny = arc(start, start + 0.5 * BINARY / 8.0);
+    let result = solve(&tiny, &line, &floor(), binary());
+    only_points(&result, &[(start, 1.0 + 8.0 * start.sin(), Tangent)]);
+}

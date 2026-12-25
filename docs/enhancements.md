@@ -4451,29 +4451,63 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **What.** A `Transversal` point of `CurveSurfaceIntersection` says that the curve crosses the surface, not from which side to which. The side is the sign of the curve's tangent against the surface's normal at the point.
 
-**When it matters.** When P5-27 classifies the pieces of an edge as inside or outside the other body: it has to know where each piece starts, and can get it by evaluating the tangent and normal itself.
+**When it matters.** When a caller follows a curve through a body, as a ray or the pieces of an edge: it has to know on which side each stretch is, and can get it by evaluating the tangent and normal itself.
 
 **Options**
-1. **Leave it** until P5-27 asks. Recommended: the information is one dot product from the curve and surface, and a field on `CurveSurfacePoint` is a cheap change under `#[non_exhaustive]`.
+1. **Leave it.** Recommended: the information is one dot product from the curve and surface, which `locate_solid.rs` in `kernel` takes for its rays (P5-27), and a field on `CurveSurfacePoint` is a cheap change under `#[non_exhaustive]`.
 2. **Add a `side` field** to `CurveSurfacePoint` now.
 
 **Cost.** Option 2 adds one field, set by a setter so that `new` keeps its arguments, and a sign to each solver.
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface.rs`).
 
-## A ray that starts within the tolerance of a face gets a point at its start
+## Whether a point is in a solid is not answered past a face of another kind, or in a very narrow place
 
-**What.** An end of a curve that is less than the tolerance from the surface's patch is reported as a point at the end's own parameter. It replaces the point of the stretch of the curve from that end that stays within the tolerance of the carrier, and takes its contact; it is `Tangent` if there is none. A ray cast from a point that is on a face, to within the tolerance, therefore gets a point at `t` = 0 for that face: `Transversal` if it crosses the carrier on that stretch, even exactly at its start, and `Tangent` if not. A ray that grazes a cylinder also gets `Tangent` if it comes nearest to the axis on that stretch, even if it crosses the wall there or starts exactly on it.
+**What.** `locate_in_solid` first asks whether the point is on a face, an edge or a vertex, and then follows up to 24 rays from it. Three cases give an error.
+1. A ray is judged only against planes and cylinders, though `intersect_curve_surface` is the only part that has to learn more. If every ray reaches the box around a face on another surface or is in doubt, the answer is `UnsupportedSurface` with that face. A point inside such a body nearly always gets it.
+2. If all 24 rays come within the tolerance of an edge, a vertex or a touch, the answer is `BudgetExceeded`. No case is known but bodies made for it, with an edge put on each ray. An edge 10 mm long and 10 mm away blocks about one direction in 7 million at the default tolerance, but the share grows as the point comes nearer: it is about one in 30 for one 10 tolerances away.
+3. Where the p-curves at a corner end further from the vertex than its tolerance, which `validate_geometry` accepts, the step between them can cut a part off the face. A point as near the vertex as those ends, and on no vertex or edge, gets `BudgetExceeded`.
 
-**When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop the rays that get a `Tangent` at their start, and count a crossing there for the others, so the answer could depend on the ray.
+A point on the long axis of an elliptical end, near its middle, is an error too (`Locate` with `AmbiguousNearest`): `locate_in_face` finds two places on the edge that are as near. Points more than 4 tolerances off the end are not affected.
+
+**When it matters.** (1) for a boolean with cones, spheres, tori and splines. (2) for P5-28, which can pick another point of the same group of faces. The ellipse for P5-28 as well, on the end of a cylinder cut at an angle.
 
 **Options**
-1. **P5-27 tests "on" a face with P5-18 before it casts a ray.** Recommended: "on" is an answer on its own, and rays are needed only for points that are on no face.
-2. **Add a "starts on the surface" mark to `CurveSurfacePoint`**, so that P5-27 can skip the start point of a ray and keep the others.
+1. **Take each surface into `Carrier` in `locate_solid.rs`** when the solver of its curves lands. Recommended. A carrier has to be a surface that the ray cannot leave, so for a spline surface it is another rule: the ray is also in doubt near the sides of the patch.
+2. **Try more directions**, from a fixed sequence, if a real body blocks all 24.
+3. **Let `locate_in_face` use either of two places on an ellipse that are as near and further than the tolerance**, as it does for the centre of a circle.
 
-**Cost.** Option 2 adds a field (or a `Contact` variant) under `#[non_exhaustive]`, and a rule for what the start of a ray that crosses at once means.
+**Cost.** Option 1: a branch in `Carrier::of` and in `distance_from_carrier` for each surface. Option 2: a longer constant and its tests. Option 3: a few lines in `crates/kernel/src/locate.rs`.
 
-**Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface.rs`).
+**Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
+
+## Beside an edge with p-curves off it, "on" and "off" can differ from the face within about the tolerance
+
+**What.** `locate_in_face` places a point against a face's p-curves, which may be up to the edge's tolerance from the edge. So `locate_in_solid` can call a point a little nearer a face than the tolerance inside or outside, or one a little further on it. Tries on prisms with moved edges and p-curves found the first from 0.89 tolerances and the second up to about 1.12. No point was put on the wrong side.
+
+**When it matters.** When P5-28 expects the on or off answer to follow the face's surface exactly beside such an edge.
+
+**Options**
+1. **Leave it.** Recommended: it is within the accuracy of the body itself, and no side is wrong.
+2. **Judge "on" near an edge against the edge's curve** instead of the p-curve, for points within a few tolerances of it.
+
+**Cost.** Option 2 is a second test in `crates/kernel/src/locate.rs` beside each edge.
+
+**Source.** P5-27 (`crates/kernel/src/locate.rs`).
+
+## Each question about a point in a solid measures every face again
+
+**What.** `locate_in_solid` takes the box around each face, and the curve box of each edge, on every call. `locate_in_face` then walks the boundary of each face that the ray hits, as the entry on many points on one face says.
+
+**When it matters.** When P5-28 asks about two points for each group of faces of a body with thousands of faces.
+
+**Options**
+1. **Keep the `Solid` value in `locate_solid.rs` for all points of one body.** Recommended for P5-28: it holds the boxes already, and only its constructor and one method have to be `pub(crate)`.
+2. **Search the boxes with a grid**, as `close_pairs` in `face_pairs.rs` does, so that a ray does not look at each of them.
+
+**Cost.** Option 1 moves a few lines from the function to a method. Option 2 is a walk of the ray through the grid.
+
+**Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
 
 ## A curve in the carrier of a surface is `LiesIn` even off the patch, and one that crosses the carrier off the patch is `Empty`
 

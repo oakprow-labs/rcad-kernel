@@ -208,6 +208,11 @@
 //! curves and surfaces belongs in the crates below, so that it can be tested
 //! without a body.
 
+// The corpus of hard cases, which a unit test includes, names this crate as an
+// integration test does.
+#[cfg(test)]
+extern crate self as kernel;
+
 mod boolean;
 mod check;
 mod extrude;
@@ -217,9 +222,15 @@ mod face_pairs;
 mod join;
 mod layered;
 mod locate;
+// Nothing calls this yet; the choice of the faces to keep (P5-28) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod locate_solid;
 mod locate_spline;
 mod loft;
 mod moved_profile;
+// Nothing calls this yet; finding where edges meet faces (P5-22) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod new_vertices;
 mod on_axis;
 mod operands;
 mod report;

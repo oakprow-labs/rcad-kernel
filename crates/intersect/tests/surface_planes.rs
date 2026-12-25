@@ -104,6 +104,20 @@ fn patches_that_meet_at_a_corner_alone_give_an_isolated_point() {
 }
 
 #[test]
+fn an_isolated_point_has_parameters_inside_the_domains() {
+    // The patches miss by less than the rounding, so that the middle of what
+    // they share is just outside both.
+    let flat = level(0.0, WIDE, (-10.0, 0.0));
+    let upright = wall(0.0, (1e-13, 10.0), WIDE);
+    let result = solve(&flat, &upright, tol());
+    let [point] = result.points() else {
+        panic!("{result:?}")
+    };
+    assert_eq!(point.uv_first.v, 0.0);
+    assert_eq!(point.uv_second.u, 1e-13);
+}
+
+#[test]
 fn a_shared_piece_shorter_than_the_tolerance_is_a_point() {
     let flat = level(0.0, WIDE, (-10.0, 0.0));
     for (overlap, curves) in [(2.0 * BINARY, 1), (BINARY, 1), (BINARY / 2.0, 0)] {

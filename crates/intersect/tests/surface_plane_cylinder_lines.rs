@@ -388,21 +388,36 @@ fn one_crossing_that_the_touching_line_misses_brings_both() {
     assert_eq!(contacts(&result), [Contact::Transversal; 2]);
 }
 
+#[test]
+fn the_touching_line_is_halfway_between_the_plane_and_the_cylinder() {
+    let gap = 0.8 * tol().linear();
+    for gap in [gap, -gap] {
+        // Narrow, so that no crossing line is inside the plane's patch.
+        let flat = wall_across(2.0 + gap, (-1e-3, 1e-3));
+        let result = solve(&flat, &round_of(2.0, ParameterRange::FULL_TURN), tol());
+        let line = upright_line(2.0 + gap / 2.0, 0.0, 0.0, 3.0);
+        let line = line.map(|p| Point3::new(p[0], p[1], p[2]));
+        assert_same_ends(&all_ends(&result), &[line], 1e-12);
+    }
+}
+
 /// A plane square to the x axis, a cut `deep` into the cylinder of radius
 /// 1024 about the z axis. The patch of the plane is turned by 30 degrees in
 /// itself, and is shorter than the cylinder, so that the lines of the cut end
 /// a long way from the touching line.
 ///
 /// The numbers are chosen so that every sum is exact: the plane's distance
-/// from the origin and its largest parameter, the radius and the largest
-/// height are 1024 - `deep`, 8, 1024 and 24 + `deep`. Their sum, `size`, is
-/// 2080, and `64 eps * size` is 65 * 2^-41, which is the `deep` to try.
-fn deep_in(deep: f64) -> (Plane, Cylinder) {
+/// from the origin and its largest parameter, the cylinder's distance from
+/// the origin, its radius and its largest height are 1024 - `deep`, 8,
+/// `lift`, 1024 and 24 + `lift` + `deep`. Their sum, `size`, is
+/// 2080 + 2 `lift`, and `64 eps * size` is the `deep` to try: 65 * 2^-41
+/// with no `lift`, and 69 * 2^-41 with a `lift` of 64.
+fn deep_in(deep: f64, lift: f64) -> (Plane, Cylinder) {
     let (sin, cos) = f64::sin_cos(FRAC_PI_6);
     let f = frame([1024.0 - deep, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, cos, sin]);
     let flat = plane(f, (-8.0, 8.0), (-8.0, 8.0));
-    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let height = 24.0 + deep;
+    let f = frame([0.0, 0.0, lift], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let height = 24.0 + lift + deep;
     let round = cylinder(f, 1024.0, ParameterRange::FULL_TURN, (-height, height));
     (flat, round)
 }
@@ -412,14 +427,40 @@ fn deep_in(deep: f64) -> (Plane, Cylinder) {
 // tangent plane is a cut that deep or less by rounding alone.
 #[test]
 fn a_cut_is_none_unless_it_is_deeper_than_the_rounding() {
+    let step = 2.0_f64.powi(-43);
+    for (lift, units) in [(0.0, 65.0), (64.0, 69.0)] {
+        let rounding = units * 2.0_f64.powi(-41);
+        for (deep, expected) in [
+            (rounding - step, &[Contact::Tangent][..]),
+            (rounding, &[Contact::Tangent]),
+            (rounding + step, &[Contact::Transversal; 2]),
+        ] {
+            let (flat, round) = deep_in(deep, lift);
+            for (first, second) in [
+                (&flat as &dyn Surface, &round as &dyn Surface),
+                (&round, &flat),
+            ] {
+                let result = solve(first, second, tol());
+                assert_eq!(contacts(&result), expected, "{lift} {deep}: {result:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cut_no_deeper_than_the_rounding_is_nothing_beside_the_touching_line() {
     let rounding = 65.0 * 2.0_f64.powi(-41);
     let step = 2.0_f64.powi(-43);
     for (deep, expected) in [
-        (rounding - step, &[Contact::Tangent][..]),
-        (rounding, &[Contact::Tangent]),
-        (rounding + step, &[Contact::Transversal; 2]),
+        (rounding - step, &[][..]),
+        (rounding, &[]),
+        (rounding + step, &[Contact::Transversal]),
     ] {
-        let (flat, round) = deep_in(deep);
+        let (_, round) = deep_in(deep, 0.0);
+        // The patch holds one line of the cut, and not the touching line.
+        let (at, half, _) = shallow(1024.0, deep);
+        let f = frame([at, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let flat = plane(f, (half / 2.0, 8.0), (-8.0, 8.0));
         for (first, second) in [
             (&flat as &dyn Surface, &round as &dyn Surface),
             (&round, &flat),

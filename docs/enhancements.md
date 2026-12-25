@@ -4209,7 +4209,9 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **What.** An integral starts from 8 pieces of 5 Gauss points each. An integrand with a feature that falls between those 40 samples of a range is taken not to have it, as with any rule that samples.
 
-**When it matters.** A surface or function with a feature narrow against its domain, such as a spline face with many knots.
+A piece with a knot inside it can likely also stop halving too early.
+
+**When it matters.** A surface or function with a feature narrow against its domain, such as a spline face with many knots. In a review's 400 random extrusions and revolutions, volumes of extruded cubic splines with 45 or more control points were up to 5.4e-8 off, relative, with no error returned, where the module asks for about 1e-10. The cause is not confirmed.
 
 **Options**
 1. **Cut the first pieces at the surface's knots.** Recommended.

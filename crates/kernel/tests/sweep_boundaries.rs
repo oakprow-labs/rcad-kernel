@@ -244,6 +244,18 @@ fn a_path_that_turns_back_on_itself_is_refused() {
     built(&outline, &hairpin, options(carried(), 1e-4), tolerance);
 }
 
+/// From -3 by 256 steps of a 256th of the way to -0.9 comes out one bit past it.
+#[test]
+fn a_path_whose_range_does_not_step_to_its_end_is_swept() {
+    let tolerance = Tolerance::default();
+    let turn = ParameterRange::new(-3.0, -0.9).unwrap();
+    let circle = arc(2.0, TAU);
+    let path = Circle::new(*circle.frame(), 2.0, turn, tolerance).unwrap();
+    let (start, along) = (path.evaluate(-3.0).unwrap(), path.tangent(-3.0, tolerance));
+    let outline = profile_with(ring(start, along.unwrap(), 0.5), vec![]);
+    built(&outline, &path, options(carried(), 1e-4), tolerance);
+}
+
 /// A path with no frame at its start, by either rule that can lack one, and a
 /// sweep that does not reach its tolerance.
 #[test]

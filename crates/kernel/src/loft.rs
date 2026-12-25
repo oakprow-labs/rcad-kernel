@@ -244,6 +244,12 @@ impl From<TopologyError> for LoftError {
 /// run, is taken from the later side, and [`Body::validate_geometry`] confirms
 /// that the other one meets it. With one segment it is the side's seam.
 ///
+/// The last section may be a [`LoftSection::point`], as the apex of a cone. The
+/// sides meet at one vertex there, with no edges and no cap, and each has a
+/// [collapsed-side marker](topology::CollapsedSideMarker) at it. That vertex is
+/// `RingVertex` of the last ring in the report, made for every position, and the
+/// ring has no `RingEdge`. A point at the first section is not built yet.
+///
 /// The sections may go either way round and from either end: every face's normal,
 /// with its sense, points out of the solid. A loft that comes out inside out as a
 /// whole is turned.
@@ -338,7 +344,8 @@ pub fn loft_solid(
 }
 
 /// The sides of [`loft_solid`] without its caps: a sheet that is open at both
-/// ends, whose front is the outside of the solid.
+/// ends, whose front is the outside of the solid. An end at a point is not open: the
+/// sides meet there.
 ///
 /// No section has to be flat, so [`LoftError::Cap`] is never returned. Where an
 /// end section is not flat, the outside is told by the cone from its first corner.
@@ -616,9 +623,9 @@ fn finish(
         let [start, end] = [(k == 0), (k == last)];
         let before = caps.filter(|_| start).and_then(|[cap, _]| cap.as_ref());
         let after = caps.filter(|_| end).and_then(|[_, cap]| cap.as_ref());
-        layered_ring(ring, before, after)
+        Ok(layered_ring(ring, before, after)?)
     });
-    let mut edges = edges.collect::<Result<Vec<_>, _>>()?.into_iter();
+    let mut edges = edges.collect::<Result<Vec<_>, LoftError>>()?.into_iter();
     let mut sides = loft.pieces().iter().map(layered_sides);
     let (Some(start), Some(first), Some(end)) = (edges.next(), sides.next(), edges.next()) else {
         return Err(ConstructError::NoSegments.into());
@@ -626,12 +633,18 @@ fn finish(
     let first = first?;
     let mut geometry = match caps {
         Some([from, to]) => {
-            let surface = |cap: &Option<Cap>| cap.as_ref().map(|cap| cap.surface.clone());
-            // The cap at a point is not read: any surface does for it.
-            let end_cap = surface(to).or_else(|| surface(from));
-            let end_cap = end_cap.ok_or(ConstructError::NoSegments)?;
-            let start_cap = surface(from).unwrap_or_else(|| end_cap.clone());
-            LayeredGeometry::solid(start, start_cap, first, end, end_cap)
+            // The cap at a point is not read: a side's surface stands in for it.
+            let side = loft
+                .pieces()
+                .first()
+                .and_then(|piece| piece.surfaces.first());
+            let side = side.ok_or(ConstructError::NoSegments)?;
+            let unread = LayeredSurface::new(Arc::new(side.clone()), true);
+            let surface = |cap: &Option<Cap>| {
+                cap.as_ref()
+                    .map_or_else(|| unread.clone(), |cap| cap.surface.clone())
+            };
+            LayeredGeometry::solid(start, surface(from), first, end, surface(to))
         }
         None => LayeredGeometry::sheet(start, first, end),
     };
@@ -672,20 +685,17 @@ fn layered_ring(
 /// The ring at the point where the last section is one: its vertex, and for each
 /// side a marker for the path along `v = 1`, which the loop of the side runs from its
 /// end to its start in `u`.
-fn point_ring(loft: &Loft, ring: &Ring) -> Result<LayeredRing, GeometryError> {
+fn point_ring(loft: &Loft, ring: &Ring) -> Result<LayeredRing, LoftError> {
     let sides = loft.pieces().last().map(|piece| piece.surfaces.as_slice());
     let mut markers = Vec::with_capacity(ring.len());
     for side in sides.unwrap_or_default() {
-        let path = straight(
-            (0.0, side.v_domain().end()),
-            Vector2::new(1.0, 0.0),
-            side.u_domain(),
-        )?;
+        let at = (0.0, side.v_domain().end());
+        let path = straight(at, Vector2::new(1.0, 0.0), side.u_domain())?;
         markers.push(CollapsedSideMarker::new(path, true));
     }
-    let point = ring.first().map_or(Point3::new(0.0, 0.0, 0.0), |segment| {
-        start_of(&segment.curve)
-    });
+    let Some(point) = ring.first().map(|segment| start_of(&segment.curve)) else {
+        return Err(ConstructError::NoSegments.into());
+    };
     Ok(LayeredRing::apex(point, markers))
 }
 

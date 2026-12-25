@@ -1065,7 +1065,9 @@ would not reduce the error, is then wrong. A helix in one piece (radius 10, rise
 up to 3.25 turns and refused at every quarter turn from 3.5 to 6. So are some
 single cubics with a tight bend: 76 of 3000 random ones, with a tube of 0.7 of the
 tightest radius and a tolerance of 1e-3, and all 76 are swept once the same curve
-has knots at its eighths.
+has knots at its eighths. A spline of several spans can stall too: 35 of 700
+random cubics with uneven knots, with spans up to 1000 to 1 in length, stalled at
+26 to 138 sections.
 
 **When it matters.** A spring or a thread given as one curve, or a hairpin.
 
@@ -1073,13 +1075,36 @@ has knots at its eighths.
 
 1. **Let a sweep add some sections before it can stall.** Recommended: with a
    floor of 64 on that count, every helix above and all of the first 600 cubics
-   were built. It only turns refusals into sweeps, but one test of `construct`
+   were built. It would not help a path that stalls with more than 64 sections
+   added. It only turns refusals into sweeps, but one test of `construct`
    pins the section count of a stall at the rounding floor, which would change.
 2. Start a piece with more steps where its tangent turns far. It changes the
    sections of sweeps that work today.
 3. Leave it to the caller, who gives the path more knots.
 
 **Source.** P4-17 part 1 (PR #248); found in P4-30.
+
+### A thin wall of a swept body can come out crossed
+
+**Limit.** `sweep_solid` and `sweep_sheet` fit each loop of the profile on its
+own, so a hole and the outside get different sections, and each side may be off by
+the tolerance. A wall thinner than twice the tolerance can then cross, and
+`validate` and `validate_geometry` both pass. An S bend with a tube of radius 1,
+a wall of 1e-3 mm and a tolerance of 2e-3 has the side of the hole 5.0e-4 mm
+outside the outer side. The widest wall seen crossed was about 0.75 of the
+tolerance, by a rougher measure.
+
+**When it matters.** A thin-walled tube swept with a loose tolerance.
+
+**Options**
+
+1. **One set of sections for all the loops.** Recommended: sides that stray the
+   same way should keep the wall. Not tried.
+2. Refuse a wall thinner than twice the tolerance. It needs the least distance
+   between the loops.
+3. Leave it to the caller, who asks for a tolerance well under the wall.
+
+**Source.** P4-30.
 
 ### A tilted profile is not swept
 
@@ -2956,9 +2981,12 @@ angle. On a helix of radius 10 and 0.7 of a turn, of 256 such parameters none is
 off by more than 1e-3 at the origin, 114 are at 100 mm and 228 at 1 km.
 
 **When it matters.** A sweep asks for frames at fractions of its spans, which can
-fall that close to a sample. Far from the origin this refuses plain sweeps, as
-`Stalled`: 9 of 600 random helices of under a turn at 10 m and at 1 km, none at
-the origin. No wrong body has been seen.
+fall that close to a sample. Away from the origin, from 100 mm on, this refuses
+plain sweeps, as `Stalled` or as `SweepFolds` with a false ratio. At 10 m and at
+1 km, 9 of 600 random helices of under a turn stalled. In another run of 1500, 6
+stalled and 4 were `SweepFolds` with ratios of 1.01 to 1.23 where the true ones
+are 0.68 to 0.89, each from a frame 1.2 to 3.0 rad off. None was at the origin,
+and no wrong body has been seen. A fix is being made in a change of its own.
 
 **Options**
 

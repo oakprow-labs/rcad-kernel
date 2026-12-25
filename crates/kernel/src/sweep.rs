@@ -173,6 +173,11 @@ impl From<LayeredError> for SweepError {
 /// the stored surfaces, not from the exact sweep, so the error opens no gap. Each
 /// loop of the profile is fitted on its own.
 ///
+/// So the sides of a hole and the outside get sections of their own, and each may
+/// be off by the sweep tolerance: a wall between them thinner than twice that can
+/// come out crossed, and the body still passes every check. Keep the tolerance
+/// well under the thinnest wall.
+///
 /// For now a smooth piece of the path that turns a long way can be refused with
 /// [`SweepToleranceNotMet`](ConstructError::SweepToleranceNotMet), such as a
 /// spiral of 3.5 turns in one piece. The same path with more knots is swept.

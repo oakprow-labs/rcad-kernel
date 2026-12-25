@@ -4813,13 +4813,16 @@ of the path.
 
 Every side is a `NurbsSurface`, fitted to the limits' tolerance, also along a
 straight path or a circle. The edges are taken from those surfaces, so the error
-of the fit opens no gap. Each loop of the profile is fitted on its own. The report
-has the same roles as an extrusion's.
+of the fit opens no gap. Each loop of the profile is fitted on its own, so a wall
+thinner than twice the tolerance can come out crossed. The report has the same
+roles as an extrusion's.
 
 A spiral of more than about three turns, given as one smooth curve, is refused for
 now with `SweepToleranceNotMet`. Give it as a spline with four or more knot spans
 a turn. A tolerance much coarser than the profile can leave a solid inside out,
-which is `Invalid`; a sheet has no inside and is built.
+which is `Invalid`; a sheet has no inside and is built. For now a path away from
+the origin can also be refused without cause, as `SweepToleranceNotMet` or
+`SweepFolds`, because of a fault in `PathFrames` that is being fixed separately.
 
 A `SweepError` is one of:
 

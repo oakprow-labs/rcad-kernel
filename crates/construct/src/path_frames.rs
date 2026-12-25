@@ -1,5 +1,5 @@
 use crate::frames::{
-    FrameError, angle_between_units, double_reflection, fixed_direction_frame, frenet_frame,
+    FrameError, angle_between_units, carry_along, fixed_direction_frame, frenet_frame,
 };
 use geometry::{Curve, Frame, GeometryError, Point3, Vector3};
 use numeric::Tolerance;
@@ -47,7 +47,9 @@ pub enum FrameRule {
 /// # Rotation-minimising sampling
 ///
 /// The frames of the rotation-minimising rule are carried from the start by
-/// double-reflection steps between samples. The samples are fixed by the path
+/// double-reflection steps between samples. A step is
+/// [`double_reflection`](crate::double_reflection), except that a step with no
+/// chord or no second mirror at all takes the smallest rotation too. The samples are fixed by the path
 /// and the tolerance alone, never by the start direction, nor by which
 /// parameters are asked for afterwards:
 ///
@@ -81,6 +83,9 @@ pub enum FrameRule {
 /// farthest away. So a frame, once given, is the same
 /// for any other parameters asked, in any order, and for a second `PathFrames`
 /// built the same way, bit for bit.
+///
+/// A loop smaller than `tol.linear()` is not seen as one: at the parameter
+/// where such a path returns, the frame can be turned by radians.
 ///
 /// # Other rules
 ///
@@ -172,7 +177,7 @@ impl<'a> PathFrames<'a> {
                 } else {
                     before
                 };
-                double_reflection(&from, point, tangent, self.tol)
+                carry_along(&from, point, tangent, self.tol)
             }
         }
     }
@@ -237,7 +242,7 @@ fn through_excursion(
         }
     }
     match farthest {
-        Some((probe, point)) => double_reflection(from, point, path.tangent(probe, tol)?, tol),
+        Some((probe, point)) => carry_along(from, point, path.tangent(probe, tol)?, tol),
         None => Ok(*from),
     }
 }
@@ -259,15 +264,15 @@ fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool,
         return stays_at(path, point_a, probes, tol);
     }
     let reference = Frame::new(point_a, tangent_a, smallest_axis(tangent_a), tol)?;
-    let one = double_reflection(&reference, point_b, tangent_b, tol)?;
+    let one = carry_along(&reference, point_b, tangent_b, tol)?;
     for probe in probes {
         if !(a < probe && probe < b) {
             continue;
         }
         let point = path.evaluate(probe)?;
         let tangent = path.tangent(probe, tol)?;
-        let part = double_reflection(&reference, point, tangent, tol)?;
-        let two = double_reflection(&part, point_b, tangent_b, tol)?;
+        let part = carry_along(&reference, point, tangent, tol)?;
+        let two = carry_along(&part, point_b, tangent_b, tol)?;
         if angle_between_units(one.x_axis(), two.x_axis()) > STEP_ERROR {
             return Ok(false);
         }
@@ -348,7 +353,7 @@ fn carried_frames(
     let mut frames = Vec::with_capacity(parameters.len());
     frames.push((first, frame));
     for &u in parameters.iter().skip(1) {
-        frame = double_reflection(&frame, path.evaluate(u)?, path.tangent(u, tol)?, tol)?;
+        frame = carry_along(&frame, path.evaluate(u)?, path.tangent(u, tol)?, tol)?;
         frames.push((u, frame));
     }
     Ok(frames)

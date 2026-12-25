@@ -146,22 +146,84 @@ fn reflect(vector: Vector3, mirror: Vector3, mirror_squared: f64) -> Vector3 {
     }
 }
 
+/// A second mirror no longer than this (`<=`) has no direction to rely on:
+/// the chord is then all but square to the sum of the two tangents, and the
+/// first reflection alone has nearly made the turn. An ordinary step has a
+/// second mirror of length near 2.
+const SHORT_MIRROR: f64 = 0.1;
+
+/// The difference of the new tangent and the old one reflected in the plane
+/// square to `chord`: what the second reflection of a step is made with.
+fn second_mirror(before: Vector3, after: Vector3, chord: Vector3) -> Vector3 {
+    after - reflect(before, chord, chord.dot(chord))
+}
+
+/// The direction of the sum of the unit tangents, or zero where they are
+/// reversed within the angular tolerance and the sum is only rounding.
+fn mean_tangent(before: Vector3, after: Vector3, tol: Tolerance) -> Vector3 {
+    let sum = before + after;
+    let length = sum.length();
+    if length <= tol.angular() {
+        Vector3::ZERO
+    } else {
+        sum * (1.0 / length)
+    }
+}
+
 /// What the first reflection of a step takes for a `chord` within the linear
 /// tolerance, between the unit tangents `before` and `after`. See
 /// [`double_reflection`].
 fn short_chord(chord: Vector3, before: Vector3, after: Vector3, tol: Tolerance) -> Vector3 {
-    let sum = before + after;
-    let length = sum.length();
-    let turned_far = chord == Vector3::ZERO && before.dot(after) <= 0.0;
-    if turned_far || length <= tol.angular() {
-        return Vector3::ZERO;
-    }
-    let mean = sum * (1.0 / length);
+    let mean = mean_tangent(before, after, tol);
     if chord.cross(mean).length() < chord.dot(mean) * (after - before).length() {
         chord
     } else {
         mean
     }
+}
+
+/// The two reflections of a step, the first in the plane square to `chord`, to
+/// the unit `tangent` at `point`.
+fn reflect_twice(
+    from: &Frame,
+    point: Point3,
+    tangent: Vector3,
+    chord: Vector3,
+    tol: Tolerance,
+) -> Result<Frame, FrameError> {
+    let normal = reflect(from.x_axis(), chord, chord.dot(chord));
+    let difference = second_mirror(from.z_axis(), tangent, chord);
+    let normal = reflect(normal, difference, difference.dot(difference));
+    Ok(Frame::new(point, tangent, normal, tol)?)
+}
+
+/// The unit tangent of a step to `point`, both checked.
+fn checked(point: Point3, tangent: Vector3) -> Result<Vector3, FrameError> {
+    let tangent = tangent.normalized()?;
+    if !point.is_finite() {
+        return Err(GeometryError::NonFinitePoint.into());
+    }
+    Ok(tangent)
+}
+
+/// [`double_reflection`] as a path's frames are carried: a step with no chord,
+/// or with no second mirror, turns with the tangent too.
+pub(crate) fn carry_along(
+    from: &Frame,
+    point: Point3,
+    tangent: Vector3,
+    tol: Tolerance,
+) -> Result<Frame, FrameError> {
+    let tangent = checked(point, tangent)?;
+    let before = from.z_axis();
+    let mut chord = point - from.origin();
+    if chord.length() <= tol.linear() {
+        chord = short_chord(chord, before, tangent, tol);
+    }
+    if second_mirror(before, tangent, chord).length() <= SHORT_MIRROR {
+        chord = mean_tangent(before, tangent, tol);
+    }
+    reflect_twice(from, point, tangent, chord, tol)
 }
 
 /// One step of the double-reflection method (Wang, Juttler, Zheng and Liu,
@@ -172,6 +234,13 @@ fn short_chord(chord: Vector3, before: Vector3, after: Vector3, tol: Tolerance) 
 /// square to the chord, the second in the plane square to the difference of the
 /// new tangent and the reflected old one. On a plane path the frame so turns
 /// with the tangent only, and the step is exact.
+///
+/// Where the second mirror, that difference, is no longer than 0.1 (`<=`), the
+/// chord is all but square to the sum of the two tangents, the difference has
+/// no direction to rely on, and `x` takes the smallest rotation from the old
+/// tangent to the new one. The one exception is a chord longer than
+/// `tol.linear()` whose second mirror is exactly zero, as for a step square to
+/// an unchanged tangent: the first reflection is then the whole step.
 ///
 /// A chord of length at most `tol.linear()` (`<=`) may be only rounding, with
 /// no direction to speak of. It is taken for rounding unless it points along
@@ -185,9 +254,11 @@ fn short_chord(chord: Vector3, before: Vector3, after: Vector3, tol: Tolerance) 
 /// is left out too: only the second reflection is made, which turns the part of
 /// `x` in the plane of the tangents the other way round.
 ///
+/// [`PathFrames`](crate::PathFrames) keeps neither exact answer, the zero chord
+/// nor the zero second mirror: its steps take the smallest rotation there too.
 /// Two ends cannot show a path that leaves and comes back between them, whose
-/// short chord may pass the test by chance. [`PathFrames`](crate::PathFrames)
-/// steps through a point in between there.
+/// short chord may pass the test by chance, so it also steps through a point in
+/// between there.
 ///
 /// The result is a pure function of its arguments, bit for bit.
 ///
@@ -201,18 +272,17 @@ pub fn double_reflection(
     tangent: Vector3,
     tol: Tolerance,
 ) -> Result<Frame, FrameError> {
-    let tangent = tangent.normalized()?;
-    if !point.is_finite() {
-        return Err(GeometryError::NonFinitePoint.into());
+    let unit = checked(point, tangent)?;
+    let before = from.z_axis();
+    let chord = point - from.origin();
+    let exact = if chord == Vector3::ZERO {
+        before.dot(unit) <= 0.0
+    } else {
+        chord.length() > tol.linear() && second_mirror(before, unit, chord) == Vector3::ZERO
+    };
+    if exact {
+        reflect_twice(from, point, unit, chord, tol)
+    } else {
+        carry_along(from, point, tangent, tol)
     }
-    let mut chord = point - from.origin();
-    if chord.length() <= tol.linear() {
-        chord = short_chord(chord, from.z_axis(), tangent, tol);
-    }
-    let chord_squared = chord.dot(chord);
-    let normal = reflect(from.x_axis(), chord, chord_squared);
-    let reflected_tangent = reflect(from.z_axis(), chord, chord_squared);
-    let difference = tangent - reflected_tangent;
-    let normal = reflect(normal, difference, difference.dot(difference));
-    Ok(Frame::new(point, tangent, normal, tol)?)
 }

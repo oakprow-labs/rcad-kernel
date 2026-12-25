@@ -2190,14 +2190,12 @@ parameter, and `Geometry(ParameterOutOfDomain)` for a parameter off the path.
 The Frenet frame is refused where the size of the part of the second derivative
 square to the tangent, times the domain's length squared over two, is at most
 the linear tolerance. `frenet_frame`, `fixed_direction_frame` and `double_reflection`
-(one step) are also public. A chord within the linear tolerance can be only
-rounding, as to a parameter just past a sample. A step uses such a chord only
-where it points along the two tangents, and otherwise turns `x` with the tangent
-by the smallest rotation; where the two tangents are reversed within the angular
-tolerance, `x` stays. A chord of exactly zero between tangents a right angle or
-more apart is left out, as a mirror of no length. Where the path has left a
-sample and come back to within that tolerance of it, `frame_at` steps through a
-point in between.
+(one step) are also public. One step turns `x` with the
+tangent, by the smallest rotation, where the chord gives no direction to rely
+on: where it may be only rounding, as to a parameter just past a sample, and
+where it is all but square to the two tangents, as halfway round some loops.
+The documentation of `double_reflection` gives the exact rules, and the two
+exact cases where the single function answers otherwise than a path does.
 
 ```rust
 use construct::{FrameRule, PathFrames};

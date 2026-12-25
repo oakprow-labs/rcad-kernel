@@ -150,9 +150,9 @@ fn tangent_and_turned(side: f64, r: f64) -> (Plane, Cylinder) {
 }
 
 /// Rounding alone puts the distance of a tangent plane from the axis a few
-/// ulps off the radius, which on a large radius is a cut a thousand times the
-/// tolerance wide: it is no cut, and the touching line is the result however
-/// the patch is turned.
+/// ulps off the radius, which on a large radius is a cut whose lines are tens
+/// of times the tolerance apart: it is no cut, and the touching line is the
+/// result however the patch is turned.
 #[test]
 fn a_tangent_plane_turned_in_itself_keeps_its_touching_line_when_moved() {
     let reach = 10.0 / FRAC_PI_6.cos();

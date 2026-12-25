@@ -395,8 +395,8 @@ fn one_crossing_that_the_touching_line_misses_brings_both() {
 ///
 /// The numbers are chosen so that every sum is exact: the plane's distance
 /// from the origin and its largest parameter, the radius and the largest
-/// height are 1024 - `deep`, 8, 1024 and 24 + `deep`. Their `size` is 2080,
-/// and `64 eps * size` is 65 * 2^-41, which is the `deep` to try.
+/// height are 1024 - `deep`, 8, 1024 and 24 + `deep`. Their sum, `size`, is
+/// 2080, and `64 eps * size` is 65 * 2^-41, which is the `deep` to try.
 fn deep_in(deep: f64) -> (Plane, Cylinder) {
     let (sin, cos) = f64::sin_cos(FRAC_PI_6);
     let f = frame([1024.0 - deep, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, cos, sin]);

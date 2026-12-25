@@ -322,51 +322,39 @@ fn foot_on(
     point: Point3,
     tolerance: Tolerance,
 ) -> Result<Point3, LocateError> {
-    if let Some(spline) = curve.as_any().downcast_ref::<NurbsCurve>() {
-        return Ok(crate::locate_spline::foot_on_curve(
-            spline, point, tolerance,
-        )?);
-    }
-    Ok(curve.evaluate(parameter_on(curve, point, tolerance)?)?)
-}
-
-/// The parameter of the point of the curve nearest to `point`, as [`foot_on`]
-/// has it. Two feet of a spline at the same distance are an error here.
-pub(crate) fn parameter_on(
-    curve: &(dyn Curve + Send + Sync),
-    point: Point3,
-    tolerance: Tolerance,
-) -> Result<f64, LocateError> {
     let any = curve.as_any();
     let exact = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
         .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
-    if let Some(line) = any.downcast_ref::<Line>() {
-        Ok(line.nearest_point(point)?.parameter)
+    let parameter = if let Some(line) = any.downcast_ref::<Line>() {
+        line.nearest_point(point)?.parameter
     } else if let Some(circle) = any.downcast_ref::<Circle>() {
         match circle.nearest_point(point, tolerance) {
-            Ok(found) => Ok(found.parameter),
+            Ok(found) => found.parameter,
             Err(GeometryError::AmbiguousNearest { .. }) => {
                 match circle.nearest_point(point, exact) {
-                    Ok(found) => Ok(found.parameter),
-                    Err(GeometryError::AmbiguousNearest { .. }) => Ok(circle.domain().start()),
-                    Err(e) => Err(e.into()),
+                    Ok(found) => found.parameter,
+                    Err(GeometryError::AmbiguousNearest { .. }) => circle.domain().start(),
+                    Err(e) => return Err(e.into()),
                 }
             }
-            Err(e) => Err(e.into()),
+            Err(e) => return Err(e.into()),
         }
     } else if let Some(ellipse) = any.downcast_ref::<Ellipse>() {
         match ellipse.nearest_point(point, tolerance) {
-            Ok(found) => Ok(found.parameter),
+            Ok(found) => found.parameter,
             Err(GeometryError::AmbiguousNearest { .. }) => {
-                Ok(ellipse.nearest_point(point, exact)?.parameter)
+                ellipse.nearest_point(point, exact)?.parameter
             }
-            Err(e) => Err(e.into()),
+            Err(e) => return Err(e.into()),
         }
     } else if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
-        Ok(spline.nearest_point(point, tolerance)?.parameter)
+        return Ok(crate::locate_spline::foot_on_curve(
+            spline, point, tolerance,
+        )?);
     } else {
-        Err(LocateError::UnsupportedCurve)
-    }
+        return Err(LocateError::UnsupportedCurve);
+    };
+    Ok(curve.evaluate(parameter)?)
 }
 
 /// How close a polyline keeps to its p-curve in `(u, v)`.

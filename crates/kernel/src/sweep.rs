@@ -37,7 +37,7 @@ pub enum SweepPlacement {
 /// How a profile is swept along a path.
 ///
 /// There is no `Default`: the tolerance in [`SweepLimits`] has none.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SweepBodyOptions {
     /// The rule for the frames that carry the profile.

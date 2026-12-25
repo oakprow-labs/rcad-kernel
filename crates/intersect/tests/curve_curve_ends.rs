@@ -372,16 +372,18 @@ fn whole_circles_apart_sideways_and_in_height_in_turn_are_a_stretch() {
     only_overlaps(&result, &[((0.0, TAU), (0.0, TAU), true)]);
 }
 
-/// Concentric circles 100 tolerances in radius. The arc of the larger one,
-/// which is followed, is shorter than the tolerance, and the part of the
-/// smaller beside it is not.
+/// Circles 100 tolerances in radius, their centres 0.9 of one apart. The arc of
+/// the larger, which is followed, is shorter than the tolerance. It lies inside
+/// the smaller circle, and the part of that beside it is not shorter.
 #[test]
 fn a_part_shorter_than_the_tolerance_on_the_followed_curve_only_is_a_point() {
     let radius = 100.0 * BINARY;
-    let half = 0.498 * BINARY / radius;
-    let short = ring(radius, PI - half, PI + half);
-    let inner = circle([0.0; 3], [0.0, 1.0, 0.0], radius - 0.9 * BINARY, (0.0, TAU));
-    let result = solve(&short, &inner, &floor(), binary());
+    let larger = radius + 0.001 * BINARY;
+    let half = 0.498 * BINARY / larger;
+    let centre = [-0.9 * BINARY, 0.0, 0.0];
+    let short = circle(centre, [1.0, 0.0, 0.0], larger, (-half, half));
+    let whole = circle([0.0; 3], [0.0, 1.0, 0.0], radius, (0.0, TAU));
+    let result = solve(&short, &whole, &floor(), binary());
     assert!(result.overlaps().is_empty(), "{result:?}");
     assert_eq!(result.points().len(), 1, "{result:?}");
 }

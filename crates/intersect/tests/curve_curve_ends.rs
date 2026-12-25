@@ -150,3 +150,18 @@ fn a_tilted_circle_is_nearest_a_segment_away_from_where_their_shadows_are() {
 fn a_tilted_circle_whose_shadow_is_near_all_round_meets_a_segment_twice() {
     assert_eq!(meetings_with_the_axis(&tilted(0.1, 0.5, 0.95)), 2);
 }
+
+/// The whole circle has its seam at 0.5 rad. The arc is of a circle 0.8 of the
+/// tolerance larger and to one side, which is within it of the whole circle
+/// about that angle and not all round. It ends at the seam, or a little short.
+#[test]
+fn an_arc_that_ends_at_the_seam_of_a_whole_curve_is_a_stretch() {
+    let whole = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0, (0.5, 0.5 + TAU));
+    for (from, to) in [(0.5, 1.5), (-0.5, 0.5), (-0.5, 0.4999)] {
+        let centre = [-0.8 * BINARY, 0.0, 0.0];
+        let arc = circle(centre, [1.0, 0.0, 0.0], 8.0 + 0.8 * BINARY, (from, to));
+        let result = solve(&whole, &arc, &floor(), binary());
+        assert!(result.points().is_empty(), "{result:?}");
+        assert_eq!(result.overlaps().len(), 1, "{result:?}");
+    }
+}

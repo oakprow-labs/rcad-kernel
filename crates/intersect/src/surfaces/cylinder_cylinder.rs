@@ -184,8 +184,10 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     let high = heights.end().min(reach[0].max(reach[1]));
     let middle = (low + high) / 2.0;
     // From the first axis to the second, in the first's cross-section there.
-    let point = two.origin() + other * ((middle - base) / lean);
-    let offset = point - (one.origin() + axis * middle);
+    // The origins are differenced first: a point built up far from the origin
+    // of space would round the offset, and with it where the lines are.
+    let between = two.origin() - one.origin();
+    let offset = between + other * ((middle - base) / lean) - axis * middle;
     // What rounding leaves along the axis would be magnified with the
     // direction, and move the lines along it.
     let offset = offset - axis * offset.dot(axis);
@@ -214,7 +216,7 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     };
     // Where the line halfway between the circles, at their nearest, is. Of one
     // inside the other the first is inside, since `order` puts the smaller
-    // radius first; equal ones are alike on both sides.
+    // radius first.
     let touch = if outside >= within {
         r + apart - s
     } else {
@@ -243,6 +245,22 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
             .collect()
     };
     let touching = || cut(towards * (touch / 2.0), Contact::Tangent, 1.0);
+    // Circles of one radius that cut by less than the tolerance are nearest
+    // where they cross, and neither side of the offset is the nearer for one
+    // line to stand on: which cylinder is first may change when both move.
+    let one_radius = within > outside && tolerance.is_zero(r - s);
+    let shallow = tolerance.is_zero(gap) && -gap > rounding(size);
+    if one_radius && shallow && !tolerance.is_zero(half) {
+        let lines: Vec<Piece> = crossing();
+        if !lines.is_empty() {
+            return Ok(lines);
+        }
+        // Where neither line of the cut is in both patches, they may still lie
+        // along each other on a side of the offset, and the two are alike.
+        let sides = [apart - s - r, apart + s + r];
+        let found = sides.map(|at| cut(towards * (at / 2.0), Contact::Tangent, 1.0));
+        return Ok(found.into_iter().flatten().collect());
+    }
     Ok(touching_or_crossing(
         gap, half, size, tolerance, touching, crossing,
     ))

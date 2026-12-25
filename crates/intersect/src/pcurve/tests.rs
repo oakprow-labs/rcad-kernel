@@ -437,6 +437,20 @@ fn a_frame_far_from_a_near_curve_rounds_to_zero() {
     assert_eq!(checked(&rim, &flat).error, 0.0);
 }
 
+/// Rounding grows with the distance of the curve's own centre from the world
+/// origin, even where the arc and the surface's frame are at it.
+#[test]
+fn an_exact_arc_near_the_origin_with_a_far_centre_rounds_to_zero() {
+    let tolerance = Tolerance::default();
+    for radius in [100.0, 1e3, 1e4] {
+        let centre = Point3::new(TILT.cos() * radius, 0.0, TILT.sin() * radius);
+        let flat = plane(oblique(Point3::new(0.0, 0.0, 0.0), 1.0), 2.0 * radius);
+        let arc = range(PI - 0.5 / radius, PI + 0.5 / radius);
+        let rim = Circle::new(oblique(centre, 1.0), radius, arc, tolerance).unwrap();
+        assert_eq!(checked(&rim, &flat).error, 0.0, "radius {radius}");
+    }
+}
+
 /// Three quarters of a turn in a thousandth of the domain: only the breaks say
 /// which way round the path goes.
 #[test]

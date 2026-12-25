@@ -189,6 +189,61 @@ fn a_path_with_a_corner_is_refused() {
     );
 }
 
+/// A corner can also be where the path stops and turns back, with no break for
+/// the frames to see: out along x and back, and the cusp of a cubic. A tight
+/// bend that is wider than the linear tolerance is no corner.
+#[test]
+fn a_path_that_turns_back_on_itself_is_refused() {
+    let tolerance = Tolerance::default();
+    let knots = |degree: usize| {
+        let knots = [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat();
+        KnotVector::new(degree, knots).unwrap()
+    };
+    let back = vec![p(0.0, 0.0, 0.0), p(10.0, 0.0, 0.0), p(2.0, 0.0, 0.0)];
+    let back = NurbsCurve::new(knots(2), back, vec![1.0; 3]).unwrap();
+    let cusp = [[0.0, 0.0], [10.0, 10.0], [0.0, 10.0], [10.0, 0.0]];
+    let cusp = cusp.map(|[x, y]| p(x, y, 0.0)).to_vec();
+    let cusp = NurbsCurve::new(knots(3), cusp, vec![1.0; 4]).unwrap();
+    let upright = FrameRule::FixedDirection(v(0.0, 0.0, 1.0));
+    for (path, along, turn) in [
+        (back, v(1.0, 0.0, 0.0), 5.0 / 9.0),
+        (cusp, v(1.0, 1.0, 0.0), 0.5),
+    ] {
+        let outline = profile_with(ring(p(0.0, 0.0, 0.0), along, 0.5), vec![]);
+        for rule in [carried(), upright] {
+            let error = refused(&outline, &path, options(rule, 1e-3), tolerance);
+            let SweepError::Construct(ConstructError::Frame(FrameError::Crease {
+                parameter,
+                angle,
+            })) = error
+            else {
+                panic!("{error:?}");
+            };
+            assert!((parameter - turn).abs() < 1e-3, "{parameter}");
+            assert!(angle > 3.0, "{angle}");
+        }
+    }
+    // Out and back a little to the side turns round a tip of radius d*d/29:
+    // under the linear tolerance it is a corner, and over it the sweep's own
+    // checks answer.
+    let outline = profile_with(ring(p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), 0.5), vec![]);
+    for (aside, corner) in [(0.001, true), (0.1, false)] {
+        let points = vec![p(0.0, 0.0, 0.0), p(10.0, 0.0, 0.0), p(2.0, aside, 0.0)];
+        let path = NurbsCurve::new(knots(2), points, vec![1.0; 3]).unwrap();
+        let error = refused(&outline, &path, options(upright, 1e-3), tolerance);
+        let crease = matches!(
+            error,
+            SweepError::Construct(ConstructError::Frame(FrameError::Crease { .. }))
+        );
+        assert_eq!(crease, corner, "{aside}: {error:?}");
+    }
+    // Half way round a circle of radius 0.1, and on.
+    let hairpin = arc(0.1, 1.5 * std::f64::consts::PI);
+    let along = v(0.0, 1.0, 0.0);
+    let outline = profile_with(ring(p(0.1, 0.0, 0.0), along, 0.02), vec![]);
+    built(&outline, &hairpin, options(carried(), 1e-4), tolerance);
+}
+
 /// A path with no frame at its start, by either rule that can lack one, and a
 /// sweep that does not reach its tolerance.
 #[test]

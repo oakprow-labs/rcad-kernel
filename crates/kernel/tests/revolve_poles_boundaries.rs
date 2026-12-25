@@ -407,22 +407,37 @@ fn a_pole_from_out_of_the_plane() {
     }
 }
 
-/// Whether a corner is on the axis is judged where the edges start. A side that ends
-/// across a gap from there goes to the axis with it.
+/// A pole is where both edges that meet there are `<` the linear tolerance from the
+/// axis. If one is not, neither of them is moved.
 #[test]
 fn a_gap_at_a_pole() {
-    let next_from = |start: f64, end: f64| {
+    let across = |end: f64, start: f64| {
         let mut curves = dome().curves;
         curves[1] = bezier(&[[3.0, 0.0], [3.0, 2.0], [end, 2.0]]);
         curves[2] = line(at(start, 2.0), at(0.0, 0.0));
-        profile(curves)
+        curves
     };
-    for end in [0.0, limit().next_down(), 1.4 * limit()] {
-        let dome = built(&next_from(0.5 * limit(), end));
-        assert_eq!(counts(dome.body()), [2, 2, 2, 2, 1], "{end}");
-        assert_eq!(seam(&dome, 1)[2].x, 0.0);
+    let near = 0.5 * limit();
+    for on in [0.0, limit().next_down()] {
+        for (end, start) in [(on, near), (near, on)] {
+            let dome = built(&profile(across(end, start)));
+            assert_eq!(counts(dome.body()), [2, 2, 2, 2, 1], "{end} {start}");
+            assert_eq!(seam(&dome, 1)[2].x, 0.0);
+        }
     }
-    assert_touches(&refused(&next_from(limit(), 0.5 * limit()), TAU), 0);
+    for off in [limit(), limit().next_up(), 1.4 * limit()] {
+        for (end, start) in [(off, near), (near, off)] {
+            assert_touches(&refused(&profile(across(end, start)), TAU), 0);
+        }
+    }
+
+    let loose = Tolerance::new(1e-2, 1e-11).unwrap();
+    for (end, start) in [(5e-3, 0.0), (0.0, 5e-3)] {
+        let curves = across(end, start);
+        let profile = Profile::new(curves, vec![], loose.angular(), loose).unwrap();
+        assert!(revolve(&profile, TAU, loose).is_ok());
+        assert_touches(&refused(&profile, TAU), 0);
+    }
 }
 
 /// A finer tolerance than the profile was made with refuses the gap in its rim.

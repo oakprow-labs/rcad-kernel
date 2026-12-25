@@ -4180,6 +4180,8 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **What.** `solid_angle` takes out the peak of its field with polar coordinates about the surface's nearest point to the query point, found from the best of a 17 × 17 grid of samples and polished by Gauss-Newton. The tests check it to within `1e-5` of 4π or 0 for a box and a cylinder down to a distance of `1e-7` mm (measured: under `1e-7`). Three limits remain. First, a surface with several local minima of the distance near the point (a thin torus, a point between two sheets of a spline, a point on the axis of a tall tube) has peaks the rule does not take out. The 17 × 17 grid finds a second local minimum nearer than a quarter of the surface's size and the oracle fails with `OracleError::Ambiguous`, and so refuses, instead of guessing. A minimum that falls between grid samples is not seen (not tried), and can then give a wrong angle, not only a timeout. Second, a point nearer than about `1e-9` of the body's size is under the rounding of the coordinates, and the angle there is rounding (and `1e-7` mm is the nearest the tests check). Third, for a point on a curved face the integrand is singular at the point and the result is only about right. A debug build takes 0.3 to 2 s a point.
 
+A point near a curved wall can also get an angle that is well off, with no error. In a review, a half cylinder of radius 0.361 mm seen from `1e-7` mm inside its wall, at (-1e4, 1.5e5, 1.5e5) mm, gave 11.355 where 4π is right, and a cylinder of radius 15.9 mm seen from 2.2e-7 mm inside gave 12.508.
+
 **When it matters.** Phase-5 tests whose points lie at the tolerance from a spline or a torus; a boolean test that asks for many points.
 
 **Options**
@@ -4190,6 +4192,36 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Cost.** Option 2 is a contained change in `measure.rs`: the foot becomes a list and each is a piece of the inner integral. Option 3 adds a second code path.
 
 **Source.** P5-9 (measure a body, in test support).
+
+### The oracle can miss structure finer than its first samples (test-bodies `measure`)
+
+**What.** An integral starts from 8 pieces of 5 Gauss points each. An integrand with a feature that falls between those 40 samples of a range is taken not to have it, as with any rule that samples.
+
+A piece with a knot inside it can likely also stop halving too early.
+
+**When it matters.** A surface or function with a feature narrow against its domain, such as a spline face with many knots. In a review's 400 random extrusions and revolutions, volumes of extruded cubic splines with 45 or more control points were up to 5.4e-8 off, relative, with no error returned, where the module asks for about 1e-10. The cause is not confirmed.
+
+**Options**
+1. **Cut the first pieces at the surface's knots.** Recommended.
+2. **Start from more pieces.** Every integral pays for it.
+
+**Cost.** A change in `integrate` and `round_loops`; bits of results move.
+
+**Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
+
+### The oracle can time out on a small face of a long body (test-bodies `measure`)
+
+**What.** The least error asked of an integral is the coordinates' rounding over the size of the whole body, not of the face. `face_integral` over a face that is small beside its body can then ask for less than the face's own rounding, and fail with `OracleError::TimedOut`. It is an error, not a wrong value, and `volume` and `area` of the same bodies were right. In a review, the flux from a vertex over the end face of a tilted block of 1000 by 0.1 by 0.1 mm at (7e5, -3e4, 12.5) mm timed out, as did that of one of 1000 by 1 by 1 mm at (1e5, 1e5, 1e5), and 58 of 7674 single-face fluxes of random thin blocks.
+
+**When it matters.** A test that measures one small face of a long, thin body far from the origin.
+
+**Options**
+1. **Take the floor of a single face across that face.** Recommended: `coordinate_noise` of the face's own vertices and edge middles, for `face_integral` only. Tried on the two end faces above, which then finished.
+2. **Keep it and document it.**
+
+**Cost.** Option 1 is a few lines in `coordinate_noise` and `face_integral` in `crates/test-bodies/src/measure.rs`, and a far end face as a test.
+
+**Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
 
 ### The measuring oracle does not read collapsed-side markers (test-bodies `measure`)
 
@@ -4682,20 +4714,6 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 **Cost.** Option 1 is two cases and their expected outcomes; no library code changes.
 
 **Source.** PR #334 (`crates/kernel/tests/hard_cases.rs`).
-
-## The round trip cannot measure a tilted box far from the origin
-
-**What.** `round_trip` compares volume and area by `test_bodies::measure` on both sides. For a 10 by 20 by 30 mm box, tilted, with its origin at (7e5, -3e4, 12.5) mm, the oracle runs out of its time budget, so the helper fails on a body that loads correctly. The same box at (1e3, -30, 12.5) mm takes under a second.
-
-**When it matters.** An end-to-end task of phase 5 that calls the helper on rotated operands hundreds of metres out.
-
-**Options**
-1. **Measure about a point of the body in the oracle's far cases.** Recommended: find where the integrator stalls and make it converge; the helper then needs no change.
-2. **Move both bodies to the origin before measuring.** A change in the helper only, but a rigid motion adds rounding of its own.
-
-**Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
-
-**Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
 
 ## A stationary point of higher order on a conic's distance from an axis is located only to about the cube root of the rounding
 

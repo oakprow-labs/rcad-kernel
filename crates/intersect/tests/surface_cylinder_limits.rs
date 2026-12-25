@@ -4,12 +4,15 @@
 
 use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, range, tol};
-use crate::surface_common::{Rng, checked, ends, solve};
+use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, solve};
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
-use geometry::{Cylinder, ParameterRange, Surface};
-use intersect::{Facing, SurfaceIntersection, intersect_surfaces};
-use std::f64::consts::{FRAC_PI_2, TAU};
+use geometry::{Cylinder, Line, ParameterRange, Surface};
+use intersect::{
+    Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
+};
+use numeric::Tolerance;
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, TAU};
 
 /// The facing and the deviation of a coincident result.
 fn one_surface(result: &SurfaceIntersection) -> (Facing, f64) {
@@ -225,6 +228,178 @@ fn coincidence_is_what_dense_samples_of_the_patches_say() {
         let dot = a.normal(u.start(), v.start()).unwrap().dot(out);
         if dot.abs() > 0.9 {
             assert_eq!(dot > 0.0, facing == Facing::Same, "{case}: {dot}");
+        }
+    }
+}
+
+/// The cylinder of radius `radius` about the axis through `origin` that leans
+/// `angle` from the z axis towards `(x, y)`, between the heights `-reach` and
+/// `reach`.
+fn leaning(origin: [f64; 3], angle: f64, [x, y]: [f64; 2], radius: f64, reach: f64) -> Cylinder {
+    let (sin, cos) = angle.sin_cos();
+    let f = frame(origin, [sin * x, sin * y, cos], [y, -x, 0.0]);
+    cylinder(f, radius, FULL, (-reach, reach))
+}
+
+fn are_lines(result: &SurfaceIntersection, contacts: &[Contact]) {
+    let found: Vec<Contact> = result.curves().iter().map(|c| c.contact).collect();
+    assert_eq!(found, contacts, "{result:?}");
+    assert!(
+        result
+            .curves()
+            .iter()
+            .all(|c| c.curve.as_any().is::<Line>())
+    );
+}
+
+#[test]
+fn the_axes_are_parallel_under_the_tolerance_and_not_at_it() {
+    let a = upright(0.0, 0.0, 2.0, FULL, (-1.5, 1.5));
+    let b = leaning([4.0, 0.0, 0.0], 1e-5, [0.0, 1.0], 3.0, 1.5);
+    // `s (h + s d)`, with the shorter height and the larger diameter.
+    let sine = a.frame().z_axis().cross(b.frame().z_axis()).length();
+    let at = sine * (3.0 + sine * 6.0);
+    for (first, second) in both_ways(&a, &b) {
+        let above = Tolerance::new(f64::from_bits(at.to_bits() + 1), 1e-11).unwrap();
+        are_lines(&solve(first, second, above), &[Contact::Transversal; 2]);
+        let exactly = Tolerance::new(at, 1e-11).unwrap();
+        let refused = intersect_surfaces(first, second, exactly);
+        assert_eq!(refused.unwrap_err(), IntersectError::UnsupportedSurface);
+    }
+}
+
+#[test]
+fn a_lean_that_flattens_a_wide_cross_section_is_not_parallel() {
+    // The height alone would let the lean pass; the diameter does not.
+    let a = upright(0.0, 0.0, 1e4, FULL, (-0.05, 0.05));
+    let b = leaning([1.2e4, 0.0, 0.0], 3e-5, [0.0, 1.0], 5e3, 0.05);
+    for (first, second) in both_ways(&a, &b) {
+        let refused = intersect_surfaces(first, second, tol());
+        assert_eq!(refused.unwrap_err(), IntersectError::UnsupportedSurface);
+    }
+}
+
+#[test]
+fn the_gap_of_parallel_axes_is_judged_halfway_along() {
+    // The axes near or part along the height, by 0.4 of the tolerance to each
+    // side of halfway.
+    let a = upright(0.0, 0.0, 2.0, FULL, (-5.0, 5.0));
+    for towards in [1.0, -1.0] {
+        for (gap, expected) in [(0.7, &[Contact::Tangent][..]), (1.3, &[])] {
+            let apart = 5.0 + gap * BINARY;
+            let b = leaning([apart, 0.0, 0.0], 0.08 * BINARY, [towards, 0.0], 3.0, 5.0);
+            for (first, second) in both_ways(&a, &b) {
+                let result = solve(first, second, binary_tol());
+                are_lines(&result, expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_of_two_cylinders_has_its_parameter_0_halfway_along() {
+    let a = upright(0.0, 0.0, 3.0, FULL, (1.0, 7.0));
+    let b = upright(5.0, 0.0, 4.0, FULL, (-1.0, 5.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = checked(first, second);
+        assert_eq!(result.curves().len(), 2, "{result:?}");
+        for curve in result.curves() {
+            let domain = curve.curve.domain();
+            assert_eq!((domain.start(), domain.end()), (-2.0, 2.0), "{result:?}");
+        }
+    }
+}
+
+#[test]
+fn a_line_of_a_flat_cut_is_kept_as_far_past_a_turn_as_rounding_moves_it() {
+    // The circles cross at an angle of 1e-5: rounding moves the lines 1e5
+    // times as far as it does the shapes.
+    let (radius, apart) = (100.0, 1e-3);
+    let x: f64 = apart / 2.0;
+    let angle = (radius * radius - x * x).sqrt().atan2(x);
+    let turn = range(angle + 1e-10, angle + 1.0);
+    let a = upright(0.0, 0.0, radius, turn, (0.0, 3.0));
+    let b = upright(apart, 0.0, radius, FULL, (0.0, 3.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, tol());
+        are_lines(&result, &[Contact::Transversal]);
+    }
+}
+
+#[test]
+fn a_touching_line_of_almost_one_pair_moves_with_the_shapes() {
+    // The axes meet halfway along, where nothing says on which side the line
+    // is but the first cylinder's frame.
+    let mut rng = Rng::new(1405);
+    let a = upright(0.0, 0.0, 2.0, FULL, (-3.0, 3.0));
+    let b = leaning([0.0; 3], 0.15 * BINARY, [1.0, 0.0], 2.0 + 0.8 * BINARY, 4.0);
+    let at_rest = solve(&a, &b, binary_tol());
+    are_lines(&at_rest, &[Contact::Tangent]);
+    let [curve] = at_rest.curves() else {
+        unreachable!()
+    };
+    for _ in 0..20 {
+        let motion = rng.motion();
+        let expected = ends(curve).map(|p| motion.apply_point(p).unwrap());
+        let found = solve(&moved(&a, &motion), &moved(&b, &motion), binary_tol());
+        assert_same_ends(&all_ends(&found), &[expected], BINARY);
+    }
+}
+
+#[test]
+fn one_axis_has_the_deviation_of_its_radii_alone_wherever_it_is() {
+    let mut rng = Rng::new(1406);
+    let a = upright(0.0, 0.0, 2.0, FULL, (0.0, 3.0));
+    let f = frame([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.6, 0.8, 0.0]);
+    let b = cylinder(f, 2.0, FULL, (0.0, 3.0));
+    for _ in 0..20 {
+        let motion = rng.motion();
+        let found = solve(&moved(&a, &motion), &moved(&b, &motion), tol());
+        let (_, deviation) = one_surface(&found);
+        assert!(deviation < 1e-14, "{deviation}");
+    }
+}
+
+#[test]
+fn an_ellipse_is_placed_under_the_tolerance_from_the_origin() {
+    // `64 EPSILON` times the reach of the ellipse, just under and just over.
+    let limit = tol().linear() / (64.0 * f64::EPSILON);
+    let (sin, cos) = FRAC_PI_3.sin_cos();
+    for (share, placed) in [(0.9, true), (1.1, false)] {
+        let origin = [share * limit, 0.0, 0.0];
+        let f = frame(origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let a = cylinder(f, 2.0, FULL, (-9.0, 9.0));
+        let f = frame(origin, [sin, 0.0, cos], [0.0, 1.0, 0.0]);
+        let b = cylinder(f, 2.0, FULL, (-9.0, 9.0));
+        for (first, second) in both_ways(&a, &b) {
+            match intersect_surfaces(first, second, tol()) {
+                Ok(found) if placed => assert_eq!(found.curves().len(), 2, "{found:?}"),
+                Err(IntersectError::ToleranceNotMet { .. }) if !placed => {}
+                other => panic!("{share}: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_turn_narrower_than_the_miss_is_found_about_the_cylinders_own_axis() {
+    // The ellipses are centred half the miss from each axis, so that the angle
+    // about their centre is further from that about the axis than the turn is
+    // long.
+    let (sin, cos) = FRAC_PI_3.sin_cos();
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let turn = range(0.5 - 2.5e-5, 0.5 + 2.5e-5);
+    let a = cylinder(f, 2.0, turn, (-9.0, 9.0));
+    let f = frame([0.0, 0.9 * BINARY, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
+    let b = cylinder(f, 2.0, FULL, (-9.0, 9.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, binary_tol());
+        assert!(result.curves().is_empty(), "{result:?}");
+        assert_eq!(result.points().len(), 2, "{result:?}");
+        for found in result.points() {
+            assert_eq!(found.kind, PointKind::Isolated);
+            let angle = found.point.y.atan2(found.point.x);
+            assert!((angle - 0.5).abs() < 2.5e-5 + 1e-12, "{angle}");
         }
     }
 }

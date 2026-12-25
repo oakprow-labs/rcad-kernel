@@ -4387,7 +4387,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** Where there is no closed form, `intersection_pcurve` leaves it to `fit_pcurve` to refuse a curve that is off its surface. A curve that is almost exactly the tolerance away is one of the harder requests `fit_pcurve` documents: a spline at a radius of 247 mm that is 9.87e-6 mm off, against a tolerance of 1e-5 mm, took 13 s in a release build to be refused.
 
-The same limit shows from the other side: a spline that is exactly on its cylinder but cut very steeply can be refused with `FitError::ToleranceNotMet` (`KnotBudget`, 1,000 knots). Of 1,200 random spline ellipses, 3 were refused, for example a radius of 762 mm at a tilt of 1.498 rad. The refusal is typed, not a wrong answer, and the same cuts as an `Ellipse` take the closed form.
+The same limit shows from the other side: a spline that is exactly on its cylinder but cut very steeply can be refused with `FitError::ToleranceNotMet` (`KnotBudget`, 1,000 knots). Of 1,200 random spline ellipses, 3 were refused, two of them exactly on the cylinder, for example a radius of 762 mm at a tilt of 1.498 rad. The refusal is typed, not a wrong answer, and the same cuts as an `Ellipse` were all fitted.
 
 **When it matters.** If P5-13 to P5-15 ask for p-curves of curves that are only barely on their surfaces.
 

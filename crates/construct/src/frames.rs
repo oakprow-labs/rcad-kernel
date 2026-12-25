@@ -152,7 +152,8 @@ fn reflect(vector: Vector3, mirror: Vector3, mirror_squared: f64) -> Vector3 {
 fn short_chord(chord: Vector3, before: Vector3, after: Vector3, tol: Tolerance) -> Vector3 {
     let sum = before + after;
     let length = sum.length();
-    if length <= tol.angular() {
+    let turned_far = chord == Vector3::ZERO && before.dot(after) <= 0.0;
+    if turned_far || length <= tol.angular() {
         return Vector3::ZERO;
     }
     let mean = sum * (1.0 / length);
@@ -180,7 +181,9 @@ fn short_chord(chord: Vector3, before: Vector3, after: Vector3, tol: Tolerance) 
 /// so `x` takes the smallest rotation from the old tangent to the new one. Where
 /// the length of the sum is at most `tol.angular()` (`<=`) the tangents are
 /// reversed, the sum is only rounding, and the first reflection is left out, so
-/// `x` stays.
+/// `x` stays. A chord of exactly zero from a right angle between the tangents on
+/// is left out too: only the second reflection is made, which turns the part of
+/// `x` in the plane of the tangents the other way round.
 ///
 /// Two ends cannot show a path that leaves and comes back between them, whose
 /// short chord may pass the test by chance. [`PathFrames`](crate::PathFrames)

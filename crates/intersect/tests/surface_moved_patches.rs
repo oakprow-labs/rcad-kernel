@@ -207,17 +207,21 @@ fn an_isolated_point_on_a_cylinder_has_the_parameters_of_both_surfaces() {
 }
 
 /// The point is on the edge of the turn, where the angle of a moved point can
-/// come out on either side of half a turn.
+/// come out on either side of it, and on a small cylinder by far more than
+/// the angle itself rounds.
 #[test]
 fn a_moved_isolated_point_on_the_edge_of_the_turn_keeps_its_angle() {
-    let round = upright(2.0, (-PI, 0.0), (0.0, 3.0));
-    let wall = across_x(-2.0, (-5.0, 5.0), (3.0, 8.0));
-    let mut rng = Rng::new(14);
-    for case in 0..400 {
-        let m = motion(&mut rng, case);
-        let (wall, round) = (wall.moved(&m).unwrap(), round.moved(&m).unwrap());
-        let (.., on_round) = only_point(&solve(wall.as_ref(), round.as_ref(), tol()));
-        assert!(near(on_round, (-PI, 3.0)), "{case}: {on_round:?}");
+    let r = 0.01;
+    let wall = across_x(-r, (-5.0, 5.0), (3.0, 8.0));
+    for (turn, u) in [((-PI, 0.0), -PI), ((0.0, PI), PI)] {
+        let round = upright(r, turn, (0.0, 3.0));
+        let mut rng = Rng::new(14);
+        for case in 0..400 {
+            let m = motion(&mut rng, case);
+            let (wall, round) = (wall.moved(&m).unwrap(), round.moved(&m).unwrap());
+            let (.., on_round) = only_point(&solve(wall.as_ref(), round.as_ref(), tol()));
+            assert!(near(on_round, (u, 3.0)), "{case}: {on_round:?}");
+        }
     }
 }
 
@@ -303,4 +307,38 @@ fn the_checker_rejects_a_coincidence_judged_on_the_second_patch() {
         matches!(found[..], [Violation::FalseCoincident { .. }]),
         "{found:?}"
     );
+}
+
+/// Rounding tilts moved parallel planes against each other, so that their
+/// carriers cross very far off.
+#[test]
+fn moved_parallel_planes_stay_apart() {
+    let flat = |z: f64| plane(frame([0.0, 0.0, z], UP, X), (-10.0, 10.0), (-10.0, 10.0));
+    let mut rng = Rng::new(15);
+    for gap in [1.5 * tol().linear(), 1e-3, 1.0] {
+        for case in 0..400 {
+            let m = motion(&mut rng, case);
+            let (one, two) = (flat(0.0).moved(&m).unwrap(), flat(gap).moved(&m).unwrap());
+            let result = solve(one.as_ref(), two.as_ref(), tol());
+            assert!(result.is_empty(), "{gap} {case}: {result:?}");
+        }
+    }
+}
+
+/// Far off and at a small angle, the rounding of the line is large, but never
+/// taken to be more than the tolerance.
+#[test]
+fn the_allowance_for_a_shallow_crossing_far_off_is_at_most_the_tolerance() {
+    let (sin, cos) = f64::sin_cos(1e-5);
+    let at = [1e4, 0.0, 0.0];
+    let flat = plane(frame(at, UP, X), (0.0, 10.0), (-10.0, 10.0));
+    for (short, count) in [(0.0, 1), (1.5 * tol().linear(), 0)] {
+        let slope = plane(
+            frame(at, [-sin, 0.0, cos], [cos, 0.0, sin]),
+            (short, 10.0),
+            (-10.0, 10.0),
+        );
+        let result = solve(&flat, &slope, tol());
+        assert_eq!(result.curves().len(), count, "{short}: {result:?}");
+    }
 }

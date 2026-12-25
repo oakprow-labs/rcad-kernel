@@ -665,3 +665,24 @@ fn axes_more_than_45_degrees_apart_are_never_parallel() {
         }
     }
 }
+
+#[test]
+fn a_rim_that_an_ellipse_passes_by_rounding_alone_has_its_p_curves() {
+    // The radius is 2 and the axes are 0.7 rad apart, so that the ellipses
+    // reach `2 / tan(0.35)` and `2 tan(0.35)` up the upright one. A rim that is
+    // that little below either is more than the fit takes for the rim itself.
+    let b = leaning([0.0; 3], 0.7, [1.0, 0.0], 2.0, 30.0);
+    let slope = 0.35_f64.tan();
+    for top in [2.0 / slope, 2.0 * slope] {
+        for past in (-15..=-11).flat_map(|e| [1.0, 3.0].map(|k| k * 10.0_f64.powi(e))) {
+            // The lower rim, 2 m down, widens what counts as rounding.
+            let a = upright(0.0, 0.0, 2.0, FULL, (-2000.0, top - past));
+            for (first, second) in both_ways(&a, &b) {
+                let result = intersect_surfaces(first, second, tol());
+                let result = result.unwrap_or_else(|error| panic!("{top} {past:e}: {error}"));
+                assert_eq!(result.curves().len(), 2, "{top} {past:e}: {result:?}");
+                check_intersection(first, second, &result, tol(), &CheckOptions::default());
+            }
+        }
+    }
+}

@@ -2172,8 +2172,11 @@ order, each reversed with `reversed()`, once per call.
   than an eighth of the linear tolerance, it starts at the knot.
   `StartMove::Parameter(t)` says it was moved with `with_start` to parameter `t`
   of the section as turned. A start within the linear tolerance of that point is
-  kept, and so is a start where the closing joint is a crease (`with_start`'s
-  `Crease`): the section stays as it is.
+  kept, and so is a start where the closing joint is a crease: the section stays
+  as it is. It is a crease if its angle is the angular tolerance or more (`>=`)
+  and also more than rounding can cause, which is 64 roundings of the largest
+  coordinate over the shorter control leg at the joint, legs under a hundredth of
+  the linear tolerance (`<`) not counted. An angle equal to that is a crease.
   Two different points that are equally near, to within the linear tolerance, are
   refused as `AmbiguousStart`, not broken by rounding.
 - `LineUpOptions::default().with_as_given(true)` skips all of that: the checks below still
@@ -4250,7 +4253,9 @@ circle, gives one side with a seam.
   It is short for degree 1;
 - `line_up` is what [lining up](#lining-up-sections) may do to the sections first.
   By default it may turn a later section round or move its start, never the
-  first one. Call `line_up_sections` yourself to see what it does.
+  first one. Call `line_up_sections` yourself to see what it does. A closed curve
+  with a corner where it starts keeps that start, so its side twists by as much
+  as the starts differ.
 
 A smooth loft has one layer of sides, however many sections it goes through, and
 only its end sections have edges. A ruled loft has a layer for each pair of

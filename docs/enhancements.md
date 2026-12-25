@@ -2897,8 +2897,14 @@ imported or fitted curve can have.
 **Cost.** Option 2 is a change to `find_surface_creases` in
 `crates/nurbs/src/crease.rs`, which other callers use too.
 
+`line_up_sections` uses the same limit where a section of one closed curve ends,
+to tell a crease from rounding. A real crease under it does not keep the start,
+and is then inside the curve. It also does not see the whole surface, only the
+section's own curve.
+
 **Source.** Task P4-28, the PR that adds `loft_solid` (`rounding_at` in
-`crates/kernel/src/loft.rs`).
+`crates/kernel/src/loft.rs`, `joint_rounding` in
+`crates/construct/src/sections/smooth.rs`).
 
 ### Each operation runs on one thread
 

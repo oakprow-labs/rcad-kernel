@@ -223,7 +223,9 @@ impl From<TopologyError> for LoftError {
 /// By default the sections are first lined up with [`line_up_sections`], which
 /// may turn a later section round or move its start. Call it yourself to see what
 /// it changes. Segment `i` of the body is segment `i` of the first section, which
-/// it never changes.
+/// it never changes. A section of one closed curve with a crease where it closes,
+/// more than rounding can cause there, keeps its start: its side twists by as much
+/// as the starts differ.
 ///
 /// The surfaces are those of [`loft_sections`], each a `NurbsSurface`: smooth
 /// across the sections by default, or straight from each section to the next with
@@ -484,7 +486,13 @@ fn first_crease(
         }
     };
     let mut creases = found.creases.into_iter();
-    Ok(creases.find(|crease| crease.angle >= rounding_at(surface, crease, tolerance)))
+    Ok(creases
+        .find(|crease| is_beyond_rounding(crease.angle, rounding_at(surface, crease, tolerance))))
+}
+
+/// Rounding can cause only angles `<` the one it allows.
+fn is_beyond_rounding(angle: f64, rounding: f64) -> bool {
+    angle >= rounding
 }
 
 /// The angle that rounding can cause at a knot line. A leg of the control net between
@@ -676,12 +684,17 @@ fn is_inside_out(body: &Body, rings: &[&Ring], tolerance: Tolerance) -> Result<b
         volume += sign * cone.0;
         error += cone.1;
     }
-    if volume.abs() - error >= least {
+    if has_inside(volume, error, least) {
         Ok(volume < 0.0)
     } else {
         let volume = volume.abs();
         Err(LoftError::NoInside { volume, area })
     }
+}
+
+/// Whether the volume is at least `least` even if it is off by its whole error.
+fn has_inside(volume: f64, error: f64, least: f64) -> bool {
+    volume.abs() - error >= least
 }
 
 /// What was measured, whether or not it is as accurate as was asked.
@@ -723,4 +736,27 @@ fn cone_volume(ring: &Ring) -> Result<(f64, f64), LoftError> {
         error += height.abs() * (area.bound() + 4.0 * f64::EPSILON * area.value().abs()) / 3.0;
     }
     Ok((volume, error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{has_inside, is_beyond_rounding};
+
+    #[test]
+    fn an_angle_equal_to_what_rounding_allows_is_a_crease() {
+        let allowed = 1e-9_f64;
+        assert!(!is_beyond_rounding(allowed.next_down(), allowed));
+        assert!(is_beyond_rounding(allowed, allowed));
+        assert!(is_beyond_rounding(allowed.next_up(), allowed));
+    }
+
+    #[test]
+    fn the_error_of_a_volume_counts_against_it() {
+        let (least, error) = (1.0, 0.25);
+        for sign in [-1.0, 1.0] {
+            assert!(!has_inside(sign * 1.25_f64.next_down(), error, least));
+            assert!(has_inside(sign * 1.25, error, least));
+            assert!(has_inside(sign * 1.25_f64.next_up(), error, least));
+        }
+    }
 }

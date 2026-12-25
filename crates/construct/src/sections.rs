@@ -139,6 +139,11 @@ type Joint = [f64; 3];
 /// [`ConstructError::Nurbs`], unchanged, except that a crease at the closing joint of a section
 /// of one segment only leaves its start where it is, and that errors in evaluating a curve are
 /// [`ConstructError::Geometry`].
+///
+/// The closing joint is a crease if its angle is `tolerance.angular()` or more (`>=`) and also
+/// at least what rounding can cause: 64 roundings of the largest coordinate over the shorter
+/// leg of the control polygon there, legs under a hundredth of `tolerance.linear()` (`<`) not
+/// counted. A smaller angle, as a circle far from the origin has, does not keep the start.
 pub fn line_up_sections(
     sections: &[Vec<NurbsCurve>],
     options: LineUpOptions,

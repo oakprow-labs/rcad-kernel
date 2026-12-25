@@ -75,13 +75,6 @@ impl<'a> Carrier<'a> {
         }
     }
 
-    fn radius(&self) -> f64 {
-        match self {
-            Self::Plane(_) => 0.0,
-            Self::Cylinder(cylinder) => cylinder.radius(),
-        }
-    }
-
     /// The point of the surface's carrier at `p`, which may be past the ends
     /// of the domain, and its first two derivatives along a path through `p`
     /// with the derivatives `d1` and `d2`.
@@ -147,7 +140,7 @@ fn closed_form_error(
         size = size.max((c.point() - Point3::new(0.0, 0.0, 0.0)).length());
     }
     let h = domain.length() / f64::from(steps);
-    size += (surface.frame().origin() - Point3::new(0.0, 0.0, 0.0)).length() + surface.radius();
+    size += (surface.frame().origin() - Point3::new(0.0, 0.0, 0.0)).length();
     Ok(without_rounding(worst + h * h / 8.0 * second, size))
 }
 

@@ -14,9 +14,11 @@ mod error;
 )]
 mod pcurve;
 mod result;
+mod surfaces;
 
 pub use curve_surface::{CurveSurfaceIntersection, CurveSurfacePoint, intersect_curve_surface};
 pub use error::IntersectError;
+pub use surfaces::intersect_surfaces;
 
 pub use result::{
     Contact, CurveParameter, Facing, IntersectionCurve, IntersectionPoint, PointKind,

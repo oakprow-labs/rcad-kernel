@@ -820,6 +820,18 @@ mod tests {
         }
     }
 
+    /// One step of `f64` inside the end of the stretch that has two places,
+    /// where for these radii rounding takes the cosine or sine of either past 1.
+    #[test]
+    fn a_place_is_given_at_the_end_of_the_stretch_that_has_two() {
+        let tau = std::f64::consts::TAU;
+        let (long, short) = (5.0_f64, 2.7);
+        let x = ((long * long - short * short) / long).next_down();
+        let on_x = Point3::new(x, 0.0, 0.0);
+        nearest_of(&oval(long, short, -1.0, 1.0), on_x);
+        nearest_of(&oval(short, long, 0.0, tau), Point3::new(0.0, x, 0.0));
+    }
+
     /// An arc that holds only one of the two places gives it, and one that holds
     /// neither gives the nearer of its ends.
     #[test]

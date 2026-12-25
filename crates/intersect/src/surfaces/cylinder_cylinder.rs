@@ -254,6 +254,14 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     let one_radius = within > outside && tolerance.is_zero(r - s);
     let shallow = tolerance.is_zero(gap) && -gap > rounding(size);
     if one_radius && shallow {
+        // Lines under the tolerance from the touching line are that line, as
+        // for other pairs. At exactly one radius of the tolerance or more
+        // they are never that near, so the radii tell the side the line is
+        // on, and moving both does not change it.
+        let one_line = tolerance.is_zero((across - touch / 2.0).hypot(half));
+        if let Some(line) = touching().filter(|_| one_line) {
+            return Ok(vec![line]);
+        }
         let lines: Vec<Piece> = crossing();
         if !lines.is_empty() {
             return Ok(lines);

@@ -110,7 +110,11 @@ use std::sync::Arc;
 ///   that line is inside both and the surfaces are less than `tol` (`<`)
 ///   apart. Towards the axis of the larger radius they are the distance of
 ///   the axes and the difference of the radii apart, which has to be less
-///   than `tol`; on the other side they always are that near.
+///   than `tol`; on the other side they always are that near. A very shallow
+///   cut of a thin pair is the exception: where both of its lines are less
+///   than `tol` (`<`) from the `Tangent` line on the side away from the axis
+///   of the larger radius, that line is the result, if it is inside both
+///   patches.
 ///
 ///   For other radii the lines that a touching line stands for can be much
 ///   further from it than for a plane. For radii `r` and `s`, one circle

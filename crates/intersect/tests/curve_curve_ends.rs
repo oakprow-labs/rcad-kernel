@@ -212,6 +212,26 @@ fn a_stretch_is_kept_when_a_segment_ends_just_past_the_other_and_to_one_side() {
     }
 }
 
+/// The rising segment ends 0.999 of the tolerance below the other, just past
+/// its start, where its whole line is the tolerance or more below.
+#[test]
+fn a_stretch_is_kept_when_the_other_whole_line_leaves_beside_an_end() {
+    let (from, to) = (0.1 * BINARY, 0.04);
+    for turn in TURNS {
+        let base = level(turn, 0.0, 0.05, 0.0);
+        let rising = segment(
+            [turn * from, -turn * 0.999 * BINARY, 0.0],
+            [turn * to, turn * 0.5 * BINARY, 0.0],
+        );
+        let result = solve(&base, &rising, &floor(), binary());
+        assert!(result.points().is_empty(), "{result:?}");
+        assert_eq!(result.overlaps().len(), 1, "{result:?}");
+        let covered = result.overlaps()[0].range_first;
+        assert!((covered.start() - from).abs() < 1e-6, "{result:?}");
+        assert!((covered.end() - to).abs() < 1e-6, "{result:?}");
+    }
+}
+
 #[test]
 fn a_stretch_is_kept_when_an_arc_ends_just_past_another_and_to_one_side() {
     let past = 0.5 * BINARY / 8.0;

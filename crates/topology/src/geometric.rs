@@ -142,7 +142,8 @@ impl fmt::Display for GeometricError {
                 match error {
                     MeasureError::ErrorNotReached(best) => write!(
                         f,
-                        "the volume, {}, is no larger than its error, {}",
+                        "the volume, {}, is no larger than its error, {}, \
+                         though the shape may still be good",
                         best.value(),
                         best.error()
                     ),
@@ -289,9 +290,12 @@ impl Body {
     /// shells are: until voids are modelled each is taken for an outer one, so
     /// the wall of a cavity is a fault, and a shell inside another that faces
     /// outward is not. The volume is an integral whose error is an estimate, as
-    /// [`Measure`] says. A good solid can be undecided if a spline face has
-    /// weights more than about 1000 times apart (see
-    /// [`signed_shell_volume`](Self::signed_shell_volume)). A
+    /// [`Measure`] says. So a good solid can be undecided: if a spline has
+    /// weights far apart, from about a hundred to a few thousand times depending
+    /// on the shape, or if the solid is only a few roundings of its coordinates
+    /// thick (see [`signed_shell_volume`](Self::signed_shell_volume)). The check
+    /// takes longer the more knots a spline face has in both directions: the
+    /// time goes with the number of pieces that they cut it into. A
     /// [`Sheet`](crate::BodyKind::Sheet) has no way out and is not judged, open
     /// or closed.
     ///

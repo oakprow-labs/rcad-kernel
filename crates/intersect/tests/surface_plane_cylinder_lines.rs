@@ -7,7 +7,7 @@ use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, expect_lines, solve};
 use geometry::{Cylinder, ParameterRange, Plane, Point3, Surface};
 use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
 /// The cylinder of radius 2 about the z axis, `u` over `turn`, z in `height`.
 fn upright(turn: ParameterRange, height: (f64, f64)) -> Cylinder {
@@ -386,4 +386,46 @@ fn one_crossing_that_the_touching_line_misses_brings_both() {
     .map(|l| l.map(|p| Point3::new(p[0], p[1], p[2])));
     assert_same_ends(&all_ends(&result), &lines, tol().linear());
     assert_eq!(contacts(&result), [Contact::Transversal; 2]);
+}
+
+/// A plane square to the x axis, a cut `deep` into the cylinder of radius
+/// 1024 about the z axis. The patch of the plane is turned by 30 degrees in
+/// itself, and is shorter than the cylinder, so that the lines of the cut end
+/// a long way from the touching line.
+///
+/// The numbers are chosen so that every sum is exact: the plane's distance
+/// from the origin and its largest parameter, the radius and the largest
+/// height are 1024 - `deep`, 8, 1024 and 24 + `deep`. Their `size` is 2080,
+/// and `64 eps * size` is 65 * 2^-41, which is the `deep` to try.
+fn deep_in(deep: f64) -> (Plane, Cylinder) {
+    let (sin, cos) = f64::sin_cos(FRAC_PI_6);
+    let f = frame([1024.0 - deep, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, cos, sin]);
+    let flat = plane(f, (-8.0, 8.0), (-8.0, 8.0));
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let height = 24.0 + deep;
+    let round = cylinder(f, 1024.0, ParameterRange::FULL_TURN, (-height, height));
+    (flat, round)
+}
+
+// A cut is a cut if it is deeper than `64 eps * size` (`>`): the distance of
+// a tangent plane from the axis is only that well known, and a moved
+// tangent plane is a cut that deep or less by rounding alone.
+#[test]
+fn a_cut_is_none_unless_it_is_deeper_than_the_rounding() {
+    let rounding = 65.0 * 2.0_f64.powi(-41);
+    let step = 2.0_f64.powi(-43);
+    for (deep, expected) in [
+        (rounding - step, &[Contact::Tangent][..]),
+        (rounding, &[Contact::Tangent]),
+        (rounding + step, &[Contact::Transversal; 2]),
+    ] {
+        let (flat, round) = deep_in(deep);
+        for (first, second) in [
+            (&flat as &dyn Surface, &round as &dyn Surface),
+            (&round, &flat),
+        ] {
+            let result = solve(first, second, tol());
+            assert_eq!(contacts(&result), expected, "{deep}: {result:?}");
+        }
+    }
 }

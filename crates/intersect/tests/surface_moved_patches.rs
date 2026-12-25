@@ -6,8 +6,8 @@ use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, expect_lines, solve};
 use geometry::{Cylinder, Plane, Point2, Point3, RigidTransform, Surface};
-use intersect::{IntersectError, PointKind, SurfaceIntersection, intersect_surfaces};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
+use intersect::{Contact, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI, TAU};
 
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 const X: [f64; 3] = [1.0, 0.0, 0.0];
@@ -128,6 +128,53 @@ fn a_cut_under_the_tolerance_keeps_its_shared_edge() {
         let round = upright(r, (angle, angle + 1.0), (0.0, 3.0));
         let flat = across_x(at, (half, 2.0 * r), (0.0, 3.0));
         keeps_lines_when_moved(&flat, &round, &lines(&[(at, half)], 0.0, 3.0), seed);
+    }
+}
+
+/// The plane x = `side * r`, tangent to the cylinder of radius `r` about z,
+/// its patch turned by 30 degrees in itself so that its edges slant across
+/// the touching line.
+fn tangent_and_turned(side: f64, r: f64) -> (Plane, Cylinder) {
+    let (sin, cos) = f64::sin_cos(FRAC_PI_6);
+    let at = [side * r, 0.0, 0.0];
+    let flat = plane(
+        frame(at, [side, 0.0, 0.0], [0.0, cos, sin]),
+        (-10.0, 10.0),
+        (-10.0, 10.0),
+    );
+    let middle = if side > 0.0 { 0.0 } else { PI };
+    (
+        flat,
+        upright(r, (middle - 3.0, middle + 3.0), (-50.0, 50.0)),
+    )
+}
+
+/// Rounding alone puts the distance of a tangent plane from the axis a few
+/// ulps off the radius, which on a large radius is a cut a thousand times the
+/// tolerance wide: it is no cut, and the touching line is the result however
+/// the patch is turned.
+#[test]
+fn a_tangent_plane_turned_in_itself_keeps_its_touching_line_when_moved() {
+    let reach = 10.0 / FRAC_PI_6.cos();
+    for (seed, r) in [(16, 2.0), (17, 100.0), (18, 1e3), (19, 1e4)] {
+        for side in [1.0, -1.0] {
+            let (flat, round) = tangent_and_turned(side, r);
+            let mut rng = Rng::new(seed);
+            for case in 0..400 {
+                let m = motion(&mut rng, case);
+                let (flat, round) = (flat.moved(&m).unwrap(), round.moved(&m).unwrap());
+                let expected = [[side * r, 0.0, -reach], [side * r, 0.0, reach]];
+                let moved = [expected.map(|p| moved_point(&m, p))];
+                for result in [
+                    solve(flat.as_ref(), round.as_ref(), tol()),
+                    solve(round.as_ref(), flat.as_ref(), tol()),
+                ] {
+                    let found: Vec<_> = result.curves().iter().map(|c| c.contact).collect();
+                    assert_eq!(found, [Contact::Tangent], "{r} {side} {case}: {result:?}");
+                    assert_same_ends(&all_ends(&result), &moved, tol().linear());
+                }
+            }
+        }
     }
 }
 

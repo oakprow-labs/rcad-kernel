@@ -94,7 +94,9 @@ impl Wave {
             breaks.extend([out - half, out + half]);
             End {
                 level: rise,
-                rounding: slack.past / 4.0,
+                // Also no less than what a touch is given: a circle
+                // standing for a tilted cut misses a corner by that much.
+                rounding: (slack.past / 4.0).max(slack.graze),
             }
         };
         let above = end(self.bounds.end() - self.mean, peak);

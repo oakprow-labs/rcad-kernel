@@ -1,0 +1,259 @@
+//! Where a leaning plane with a cylinder turns from one answer into another:
+//! at the tolerance and at the rounding, on each side.
+
+use crate::curve_roots::{BINARY, binary_tol};
+use crate::fixtures::{frame, plane, range, tol};
+use crate::support::{CheckOptions, Violation, intersection_violations};
+use crate::surface_common::{all_ends, assert_same_ends, checked, solve};
+use crate::surface_plane_cylinder_conics::{
+    WIDE, is_circle, is_ellipse, level, only_curve, round_of, samples, tilted,
+};
+use geometry::{Ellipse, ParameterRange, Plane, Point3, Surface};
+use intersect::{IntersectError, PointKind, intersect_surfaces};
+use std::f64::consts::{FRAC_PI_2, TAU};
+
+#[test]
+fn square_is_less_than_the_tolerance_over_the_diameter() {
+    // The normal (2^-30, 0, 1) is kept bit for bit, so that the sine of the
+    // lean is 2^-30 and the diameter times it is exactly the tolerance.
+    let sine = 2.0_f64.powi(-30);
+    let f = frame([0.0; 3], [sine, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let flat = plane(f, (-1e6, 1e6), (-1e6, 1e6));
+    let exactly = 524_288.0;
+    for (radius, circle) in [
+        (exactly - 2.0_f64.powi(-20), true),
+        (exactly, false),
+        (exactly + 2.0_f64.powi(-20), false),
+    ] {
+        let round = round_of(radius, range(0.0, 0.01), (-100.0, 100.0));
+        let result = solve(&flat, &round, binary_tol());
+        let curve = only_curve(&result);
+        assert_eq!(is_circle(curve), circle, "{radius}");
+        assert_eq!(is_ellipse(curve), !circle, "{radius}");
+    }
+}
+
+#[test]
+fn a_tilt_from_square_is_a_circle_up_to_the_tolerance() {
+    let round = round_of(2.0, ParameterRange::FULL_TURN, (0.0, 3.0));
+    let at = |share: f64| (share * tol().linear() / 4.0).asin();
+    for (angle, circle) in [
+        (1e-12, true),
+        (1e-11, true),
+        (1e-10, true),
+        (at(0.999), true),
+        (at(1.001), false),
+        (1e-5, false),
+    ] {
+        for angle in [angle, -angle] {
+            let flat = tilted(angle, 1.5, WIDE, WIDE);
+            for (first, second) in [
+                (&flat as &dyn Surface, &round as &dyn Surface),
+                (&round, &flat),
+            ] {
+                let result = checked(first, second);
+                let curve = only_curve(&result);
+                assert_eq!(is_circle(curve), circle, "{angle}");
+                assert!(curve.closed && curve.error <= tol().linear(), "{curve:?}");
+            }
+        }
+    }
+}
+
+/// The plane x = `at` leaning by `angle` off the z axis, about its line at
+/// z = 0.
+fn off_the_axis(at: f64, angle: f64, u: (f64, f64), v: (f64, f64)) -> Plane {
+    let (sin, cos) = angle.sin_cos();
+    plane(
+        frame([at, 0.0, 0.0], [cos, 0.0, sin], [0.0, 1.0, 0.0]),
+        u,
+        v,
+    )
+}
+
+#[test]
+fn a_plane_a_little_off_the_axis_is_a_very_long_ellipse() {
+    let angle: f64 = 1e-5;
+    let flat = off_the_axis(1.0, angle, WIDE, WIDE);
+    let round = round_of(2.0, ParameterRange::FULL_TURN, (0.0, 3.0));
+    for (first, second) in [
+        (&flat as &dyn Surface, &round as &dyn Surface),
+        (&round, &flat),
+    ] {
+        let result = checked(first, second);
+        assert_eq!(result.curves().len(), 2, "{result:?}");
+        for curve in result.curves() {
+            let ellipse = curve.curve.as_any().downcast_ref::<Ellipse>().unwrap();
+            assert!((ellipse.x_radius() * angle.sin() - 2.0).abs() < 1e-9);
+            assert!(!curve.closed && curve.error <= tol().linear());
+            for p in samples(curve) {
+                assert!((p.x.hypot(p.y) - 2.0).abs() < 1e-8, "{p:?}");
+                assert!((angle.cos() * (p.x - 1.0) + angle.sin() * p.z).abs() < 1e-8);
+                assert!((-1e-8..=3.0 + 1e-8).contains(&p.z), "{p:?}");
+            }
+        }
+        // x = 1 - z tan(angle) where the plane meets the cylinder.
+        let end = |z: f64, side: f64| {
+            let x = 1.0 - z * angle.tan();
+            Point3::new(x, side * (4.0 - x * x).sqrt(), z)
+        };
+        let ends = [1.0, -1.0].map(|side| [end(0.0, side), end(3.0, side)]);
+        assert_same_ends(&all_ends(&result), &ends, 1e-8);
+    }
+}
+
+#[test]
+fn an_ellipse_too_long_for_its_p_curve_is_a_typed_error() {
+    let flat = off_the_axis(5e3, 1e-7, (-1e4, 1e4), (-10.0, 2e3));
+    let round = round_of(1e4, ParameterRange::FULL_TURN, (0.0, 1e3));
+    let error = intersect_surfaces(&flat, &round, tol()).unwrap_err();
+    assert!(
+        matches!(error, IntersectError::ToleranceNotMet { .. }),
+        "{error:?}"
+    );
+}
+
+// The plane's cut reaches `r tan(angle)` to each side of its height on the
+// axis, and the circle is at an end of the cylinder while the cut reaches it.
+#[test]
+fn a_circle_past_an_end_by_the_tilt_is_at_that_end() {
+    let angle = (tol().linear() / 8.0).asin();
+    let reach = 2.0 * angle.tan();
+    let round = round_of(2.0, ParameterRange::FULL_TURN, (0.0, 3.0));
+    for (end, out) in [(3.0, 1.0), (0.0, -1.0)] {
+        let flat = tilted(angle, end + out * 0.999 * reach, WIDE, WIDE);
+        let result = checked(&flat, &round);
+        let curve = only_curve(&result);
+        assert!(is_circle(curve) && curve.closed);
+        assert!(curve.error <= tol().linear(), "{}", curve.error);
+        assert!(samples(curve).iter().all(|p| (p.z - end).abs() < 1e-12));
+
+        let flat = tilted(angle, end + out * 1.001 * reach, WIDE, WIDE);
+        let result = solve(&flat, &round, tol());
+        assert!(result.is_empty(), "{end}: {result:?}");
+        // Within the tolerance, though, as for a line just outside a patch.
+        let options = CheckOptions::default();
+        let found = intersection_violations(&flat, &round, &result, tol(), &options);
+        assert!(
+            matches!(found.first(), Some(Violation::UnreportedContact { .. })),
+            "{found:?}"
+        );
+    }
+}
+
+/// The exact numbers make every sum exact: the plane's distance from the
+/// origin and its largest parameter, 8, and the cylinder's radius, 4, and
+/// largest height, 16, sum to `z + 28`, and `64 eps` of that is between 176
+/// and 178 times 2^-48.
+#[test]
+fn a_circle_past_an_end_by_the_rounding_is_at_that_end() {
+    let step = 2.0_f64.powi(-48);
+    let round = round_of(4.0, ParameterRange::FULL_TURN, (0.0, 16.0));
+    for (past, found) in [(174.0, 1), (176.0, 1), (178.0, 0)] {
+        let flat = level(16.0 + past * step, (-8.0, 8.0), (-8.0, 8.0));
+        let result = solve(&flat, &round, tol());
+        assert_eq!(result.curves().len(), found, "{past}: {result:?}");
+        assert!(result.points().is_empty(), "{past}: {result:?}");
+    }
+}
+
+#[test]
+fn a_circle_past_the_edge_of_the_plane_by_the_rounding_touches_it() {
+    let step = 2.0_f64.powi(-50);
+    let round = round_of(4.0, ParameterRange::FULL_TURN, (0.0, 16.0));
+    // The sum is 9 + 4 + 16 = 29, and `64 eps` of it is 464 times 2^-50.
+    for (past, found) in [(463.0, 1), (464.0, 1), (465.0, 0)] {
+        let flat = level(1.0, (4.0 + past * step, 8.0), (-8.0, 8.0));
+        let result = solve(&flat, &round, tol());
+        assert_eq!(result.points().len(), found, "{past}: {result:?}");
+        assert!(result.curves().is_empty(), "{past}: {result:?}");
+    }
+}
+
+#[test]
+fn an_arc_shorter_than_the_tolerance_is_a_point() {
+    let round = round_of(2.0, ParameterRange::FULL_TURN, (0.0, 3.0));
+    for (share, curve) in [(0.999, false), (1.001, true)] {
+        // The arc is `share` of the tolerance long.
+        let half = share * BINARY / 4.0;
+        let flat = level(1.0, (2.0 * half.cos(), 5.0), WIDE);
+        let result = solve(&flat, &round, binary_tol());
+        assert_eq!(result.curves().len(), usize::from(curve), "{result:?}");
+        assert_eq!(result.points().len(), usize::from(!curve), "{result:?}");
+        for point in result.points() {
+            assert_eq!(point.kind, PointKind::Isolated);
+            assert!((point.point - Point3::new(2.0, 0.0, 1.0)).length() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn a_turn_short_of_whole_by_less_than_the_tolerance_is_closed() {
+    let flat = level(1.0, WIDE, WIDE);
+    for (share, closed) in [(0.999, true), (1.001, false)] {
+        // The chord over the gap in the turn is `share` of the tolerance.
+        let gap = share * BINARY / 2.0;
+        let round = round_of(2.0, range(gap, TAU), (0.0, 3.0));
+        let result = solve(&flat, &round, binary_tol());
+        let curve = only_curve(&result);
+        assert_eq!(curve.closed, closed, "{share}");
+        assert!((curve.curve.domain().length() - (TAU - gap)).abs() < 1e-9);
+    }
+}
+
+/// The plane through the origin with the normal `(x, 0, z)`.
+fn through_origin(x: f64, z: f64) -> Plane {
+    plane(frame([0.0; 3], [x, 0.0, z], [z, 0.0, -x]), WIDE, WIDE)
+}
+
+#[test]
+fn a_ring_shorter_than_the_tolerance_is_solved_up_to_45_degrees_from_square() {
+    let step = 2.0_f64.powi(-20);
+    let ring = round_of(2.0, ParameterRange::FULL_TURN, (0.0, BINARY * (1.0 - 1e-9)));
+    for (x, z, solved) in [
+        (1.0, 1.0 + step, true),
+        (1.0, 1.0, true),
+        (1.0, 1.0 - step, false),
+        (1.0, 0.0, false),
+    ] {
+        let result = intersect_surfaces(&through_origin(x, z), &ring, binary_tol());
+        match result {
+            Ok(found) if solved => assert!(!found.is_empty(), "{z}: {found:?}"),
+            Err(IntersectError::UnsupportedSurface) if !solved => {}
+            other => panic!("{x} {z}: {other:?}"),
+        }
+    }
+    // Exactly the tolerance is tall enough to lie along.
+    let tall = round_of(2.0, ParameterRange::FULL_TURN, (0.0, BINARY));
+    let found = solve(&through_origin(1.0, 0.0), &tall, binary_tol());
+    assert_eq!(found.curves().len(), 2, "{found:?}");
+}
+
+#[test]
+fn a_cylinder_thinner_than_the_tolerance_has_no_circle() {
+    let flat = level(1.0, WIDE, WIDE);
+    let thin = round_of(BINARY * (1.0 - 1e-9), ParameterRange::FULL_TURN, (0.0, 3.0));
+    let leaning = tilted(0.5, 1.0, WIDE, WIDE);
+    for flat in [&flat, &leaning] {
+        assert_eq!(
+            intersect_surfaces(flat, &thin, binary_tol()).unwrap_err(),
+            IntersectError::UnsupportedSurface
+        );
+    }
+    let round = round_of(BINARY, ParameterRange::FULL_TURN, (0.0, 3.0));
+    assert!(is_circle(only_curve(&solve(&flat, &round, binary_tol()))));
+}
+
+#[test]
+fn a_plane_exactly_along_the_axis_still_gives_lines() {
+    let wall = through_origin(FRAC_PI_2.sin(), 0.0);
+    let round = round_of(2.0, ParameterRange::FULL_TURN, (0.0, 3.0));
+    let result = checked(&wall, &round);
+    assert_eq!(result.curves().len(), 2, "{result:?}");
+    assert!(
+        result
+            .curves()
+            .iter()
+            .all(|c| !is_circle(c) && !is_ellipse(c))
+    );
+}

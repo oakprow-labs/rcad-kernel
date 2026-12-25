@@ -5,7 +5,7 @@ use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, expect_lines, solve};
-use geometry::{Cylinder, Plane, Point2, Point3, RigidTransform, Surface};
+use geometry::{Cylinder, Ellipse, Plane, Point2, Point3, RigidTransform, Surface};
 use intersect::{Contact, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI, TAU};
 
@@ -354,9 +354,15 @@ fn a_cylinder_shorter_than_the_tolerance_is_an_error() {
             "{angle} {height}"
         );
     };
-    for angle in [0.0, 1e-9, 0.3, FRAC_PI_2] {
-        refused(angle, BINARY * (1.0 - 1e-9));
-        refused(angle, BINARY / 2.0);
+    refused(FRAC_PI_2, BINARY * (1.0 - 1e-9));
+    refused(FRAC_PI_2, BINARY / 2.0);
+    // A plane nearer to square than to the axis cuts a short ring all the
+    // same.
+    for angle in [0.0, 1e-9, 0.3] {
+        for height in [BINARY * (1.0 - 1e-9), BINARY / 2.0] {
+            let result = solve(&tilted(angle), &ring(height), t);
+            assert!(!result.is_empty(), "{angle} {height}: {result:?}");
+        }
     }
     // A plane that holds the axis direction is along a cylinder of any height
     // from the tolerance up.
@@ -364,8 +370,14 @@ fn a_cylinder_shorter_than_the_tolerance_is_an_error() {
         let result = solve(&tilted(FRAC_PI_2), &ring(height), t);
         assert!(!result.is_empty(), "{height}: {result:?}");
     }
-    // It leans more than it lies along, though by less than the tolerance.
-    refused(50.0_f64.to_radians() + FRAC_PI_2, BINARY * 1.1);
+    // It leans more than it lies along, though by less than the tolerance:
+    // an ellipse, not lines.
+    let angle = 50.0_f64.to_radians() + FRAC_PI_2;
+    let result = solve(&tilted(angle), &ring(BINARY * 1.1), t);
+    assert!(!result.curves().is_empty(), "{result:?}");
+    for curve in result.curves() {
+        assert!(curve.curve.as_any().is::<Ellipse>(), "{result:?}");
+    }
 }
 
 /// The P5-11 checker measures a coincidence over the first patch, and this

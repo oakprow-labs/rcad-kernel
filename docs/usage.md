@@ -4275,10 +4275,8 @@ A `LoftError` is one of:
   closed ring;
 - `CornersMeet`: a corner moves less than the linear tolerance from one end of a
   layer to the other;
-- `Crease`: a side has a crease inside it, of the angular tolerance or more. A
-  section's own creases must be where two segments meet. So must a smooth joint
-  inside a segment, if the sections pass it at different speeds. Cut the sections
-  there with `split_sections_at`;
+- `Crease`: a side has a crease inside it, of the angular tolerance or more. See
+  below;
 - `Cap`: an end section is out of its plane by a tenth of the linear tolerance or
   more, or bounds no area. Only for a solid: the end sections of a sheet, and any
   section between, need not be flat;
@@ -4287,6 +4285,31 @@ A `LoftError` is one of:
 - `Layered` and `Invalid`, as for an extrusion.
 
 A loft that crosses itself or folds back is not found.
+
+A side is one face, so it may not have a crease inside. What to do about a `Crease`
+depends on where it comes from:
+
+- **A section has a crease itself.** Make it a place where two segments meet.
+- **The sections pass a smooth joint inside a segment at different speeds,** such as
+  the joint of two curves in one spline. Cut all sections there with
+  `split_sections_at`.
+- **Whole circles in a smooth loft of three or more sections.** A circle's knots and
+  weights must be at the same places as its neighbours'. They are, until lining up
+  moves a start by other than whole quarters of a turn. It does so if the circles
+  start in different directions, and also if their planes are tilted to each other,
+  as along a bent tube. Give the frames of the circles x axes that match, and take
+  the sections as they are given:
+  `LoftBodyOptions::default().with_line_up(LineUpOptions::default().with_as_given(true))`.
+  The sides then twist by as much as the starts differ. `ruled()` needs none of
+  this.
+
+A cut works only if each section has one weight at its start and at all its cuts.
+Sections without weights do, and a circle does at its own quarters. A circle cut
+anywhere else is refused with `UnequalEndWeights`.
+
+Taking the sections as given also helps where lining up refuses them. A tube cut off
+at a slant of 45 degrees or more, with its start at the tip of the cut, can be
+`AmbiguousStart`, since two points of the cut are equally near.
 
 ```text
 use construct::LoftSection;

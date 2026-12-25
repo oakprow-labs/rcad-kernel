@@ -261,9 +261,7 @@ impl From<TopologyError> for LoftError {
 ///   tolerance across a layer;
 /// - [`LoftError::Crease`] if a side has a crease inside it, of the angular
 ///   tolerance or more. Far from the origin, more is allowed for the rounding of
-///   the control points. A section's own creases must be where segments meet:
-///   [`split_at_creases`](NurbsCurve::split_at_creases) finds them. So must a
-///   smooth joint inside a segment, if the sections pass it at different speeds;
+///   the control points. See [Creases](#creases);
 /// - [`LoftError::Cap`] if a control point of an end section is
 ///   [`PLANARITY_FRACTION`](construct::PLANARITY_FRACTION) of the linear
 ///   tolerance or more out of its plane (`>=`), or if [`Profile`] refuses the
@@ -276,6 +274,29 @@ impl From<TopologyError> for LoftError {
 ///
 /// A loft that crosses itself or folds back through itself is not found. Its
 /// volume counts the parts that are turned the other way as negative.
+///
+/// # Creases
+///
+/// A side is one face, which has no crease inside. One comes from:
+/// - a crease in a section. It must be where two segments meet:
+///   [`split_at_creases`](NurbsCurve::split_at_creases) finds it;
+/// - a smooth joint inside a segment that the sections pass at different speeds;
+/// - circles, or other sections with weights, in a smooth loft of three or more
+///   sections, if their knots and weights are not at the same places.
+///
+/// Whole circles from [`NurbsCurve::from_circle`] have them at the same places until
+/// lining up moves a start by other than whole quarters of a turn. It does so if the
+/// circles start in different directions, and also if their planes are tilted to each
+/// other, as along a bend. Start them in directions that match and take them
+/// [`as_given`](LineUpOptions::as_given): then there is no crease, and the sides
+/// twist by as much as the starts differ. A ruled loft of them has none either.
+///
+/// Any crease can be made an edge by cutting all sections there with
+/// [`split_sections_at`], as long as each section has one weight at its start and at
+/// all its cuts. Sections without weights do, and a circle does at its own quarters.
+/// Else [`loft_sections`] refuses the pieces with
+/// [`UnequalEndWeights`](ConstructError::UnequalEndWeights). [`LoftError::Crease`] has
+/// the parameter in the domain of the first section's segment.
 ///
 /// [`split_sections_at`]: construct::split_sections_at
 pub fn loft_solid(

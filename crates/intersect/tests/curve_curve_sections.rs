@@ -5,7 +5,7 @@
 //! distance there is that height difference over the slope of the section, so
 //! the places asked for are worked out from the heights alone.
 
-use crate::curve_curve_support::{binary, can, circle, cut, segment, solve};
+use crate::curve_curve_support::{binary, can, circle, cut, floor, segment, solve};
 use crate::curve_roots::BINARY;
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange};
@@ -253,4 +253,23 @@ fn short_arcs_of_two_ellipses_have_a_stretch() {
     let result = solve(&arc(0.5), &arc(0.5002), &can(), binary());
     assert_eq!(result.points().len(), 0, "{result:?}");
     assert_eq!(result.overlaps().len(), 1, "{result:?}");
+}
+
+/// Two whole circles 1.5 of the tolerance apart are within it about angles
+/// pi/2 and -pi/2. Their seams are both inside the first of those parts, a
+/// chord of far more than the tolerance apart, and bound no stretch.
+#[test]
+fn the_seams_of_two_whole_curves_bound_no_stretch() {
+    let turned =
+        |x: f64, seam: f64| circle([x, 0.0, 0.0], [1.0, 0.0, 0.0], 8.0, (seam, seam + TAU));
+    let first = turned(0.0, 1.4);
+    let second = turned(1.5 * BINARY, 1.7);
+    let result = solve(&first, &second, &floor(), binary());
+    let angle = f64::acos(1.5 * BINARY / 16.0);
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    for (p, expected) in result.points().iter().zip([angle, TAU - angle]) {
+        assert!((p.parameter_first - expected).abs() < 0.01, "{result:?}");
+        assert_eq!(p.contact, Transversal, "{result:?}");
+    }
 }

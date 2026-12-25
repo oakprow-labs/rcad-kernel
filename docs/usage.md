@@ -4654,7 +4654,7 @@ Its end has one vertex, no edges and no cap, and every side that reaches it has 
 collapsed-side marker there, so a circle and a point give the cone's 2 vertices,
 2 edges and 2 faces. The report names the vertex as `RingVertex` of the last ring,
 made for every position of the segments, and has no `RingEdge` for that ring. A
-point at the first section, or between sections, is not built yet.
+point between sections is refused. A point at the first section is not built yet.
 
 It does not matter which way round the sections go, or which end comes first if
 neither is a point: the normals always point out. A point may be on either side of

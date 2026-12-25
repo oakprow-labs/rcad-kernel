@@ -75,7 +75,7 @@ pub enum LoftError {
     /// to split on one side of it.
     #[non_exhaustive]
     SharpSection { section: usize },
-    /// The section is a point. Only the first or the last section may be.
+    /// The section is a point. Only the last section may be, until part 2 of P4-29.
     #[non_exhaustive]
     PointSection { section: usize },
     /// Every control point of a segment, counted as it was given, is less than
@@ -262,8 +262,8 @@ impl From<TopologyError> for LoftError {
 ///
 /// In this order:
 /// - [`LoftError::SharpSection`] for a section that is marked sharp and is the first
-///   or the last, or [`LoftError::PointSection`] for a section that is a point, in
-///   the order of the sections, the first one being named;
+///   or the last, or [`LoftError::PointSection`] for a section that is a point and
+///   is not the last, in the order of the sections, the first one being named;
 /// - [`LoftError::ShortSegment`] for a segment whose control points are all less
 ///   than the linear tolerance from its first (`<`, so a distance equal to it is
 ///   accepted, as in all that follows);

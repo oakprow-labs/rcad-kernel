@@ -3,6 +3,7 @@
 
 use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, plane, range, tol};
+use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, expect_lines, solve};
 use geometry::{Cylinder, ParameterRange, Plane, Point3, Surface};
 use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
@@ -204,4 +205,168 @@ fn random_cylinders_keep_their_lines_when_swapped_and_when_moved() {
         let swapped = solve(round.as_ref(), flat.as_ref(), tol());
         assert_same_ends(&all_ends(&swapped), &expected, tol().linear());
     }
+}
+
+/// The plane x = `at` for y in `across`, z from 0 to 3.
+fn wall_across(at: f64, across: (f64, f64)) -> Plane {
+    let f = frame([at, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    plane(f, across, (0.0, 3.0))
+}
+
+fn round_of(radius: f64, turn: ParameterRange) -> Cylinder {
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    cylinder(f, radius, turn, (0.0, 3.0))
+}
+
+/// Where the plane x = `radius - deep` crosses the cylinder about z: its x,
+/// half the distance between the two lines, and the angle of the upper one.
+fn shallow(radius: f64, deep: f64) -> (f64, f64, f64) {
+    let at = radius - deep;
+    let half = ((radius - at) * (radius + at)).sqrt();
+    (at, half, half.atan2(at))
+}
+
+/// Both orders give the one line, and the checker passes it.
+fn expect_one_line(flat: &Plane, round: &Cylinder, line: [[f64; 3]; 2], contact: Contact) {
+    for (first, second) in [(flat as &dyn Surface, round as &dyn Surface), (round, flat)] {
+        let result = checked(first, second);
+        assert!(result.points().is_empty(), "{result:?}");
+        assert_same_ends(
+            &all_ends(&result),
+            &[line.map(|p| Point3::new(p[0], p[1], p[2]))],
+            tol().linear(),
+        );
+        assert_eq!(contacts(&result), [contact], "{result:?}");
+    }
+}
+
+#[test]
+fn a_shallow_cut_keeps_a_shared_edge_beside_the_touching_line() {
+    for radius in [2.0, 100.0, 1e4] {
+        for share in [0.5, 0.999, 1.001] {
+            let (at, half, angle) = shallow(radius, share * tol().linear());
+            let round = round_of(radius, range(angle, angle + 1.0));
+            let flat = wall_across(at, (half, 2.0 * radius));
+            let line = upright_line(at, half, 0.0, 3.0);
+            expect_one_line(&flat, &round, line, Contact::Transversal);
+        }
+    }
+}
+
+#[test]
+fn a_shallow_cut_keeps_a_crossing_when_the_turn_leaves_out_the_touching_line() {
+    for radius in [2.0, 100.0, 1e4] {
+        for share in [0.5, 0.999, 1.001] {
+            let (at, half, angle) = shallow(radius, share * tol().linear());
+            for from in [0.7, 0.01] {
+                let round = round_of(radius, range(from * angle, from * angle + 1.0));
+                let flat = wall_across(at, (-radius, 2.0 * radius));
+                let line = upright_line(at, half, 0.0, 3.0);
+                expect_one_line(&flat, &round, line, Contact::Transversal);
+            }
+        }
+    }
+}
+
+/// The plane x = `at`, turned in itself so that its edge runs from
+/// `y = start` at z = 0 downwards by `slope` for each millimetre of z, or,
+/// `mirrored`, from z = 3 upwards.
+fn slanted_edge(at: f64, start: f64, slope: f64, mirrored: bool) -> Plane {
+    let (sin, cos) = slope.atan().sin_cos();
+    let (z, rise) = if mirrored { (3.0, -sin) } else { (0.0, sin) };
+    let f = frame([at, 0.0, z], [1.0, 0.0, 0.0], [0.0, cos, rise]);
+    plane(f, (start * cos, 5.0), (-5.0, 5.0))
+}
+
+#[test]
+fn a_touching_line_that_stops_short_of_a_crossing_gives_way_to_it() {
+    // Small enough that the crossings are within the checker's reach of the
+    // touching line.
+    let (at, half, _) = shallow(2.0, 0.5 * tol().linear());
+    let round = round_of(2.0, ParameterRange::FULL_TURN);
+    let slope = half / 4.0;
+    // The touching line starts at z = `short`, the upper crossing at z = 0.
+    for (short, expected, from, y) in [
+        (1.5, Contact::Transversal, 0.0, half),
+        (1.001 * tol().linear(), Contact::Transversal, 0.0, half),
+        (
+            0.999 * tol().linear(),
+            Contact::Tangent,
+            0.999 * tol().linear(),
+            0.0,
+        ),
+    ] {
+        let x = if y == 0.0 { (at + 2.0) / 2.0 } else { at };
+        for mirrored in [false, true] {
+            let flat = slanted_edge(at, slope * short, slope, mirrored);
+            let (low, high) = if mirrored {
+                (0.0, 3.0 - from)
+            } else {
+                (from, 3.0)
+            };
+            expect_one_line(&flat, &round, upright_line(x, y, low, high), expected);
+        }
+    }
+}
+
+#[test]
+fn crossings_under_the_tolerance_from_the_touching_line_are_that_line() {
+    for (share, found) in [(0.999, 0), (1.001, 1)] {
+        // Each crossing is `share` of the tolerance to one side.
+        let deep = (share * tol().linear()).powi(2) / 4.0;
+        let (at, half, angle) = shallow(2.0, deep);
+        let round = round_of(2.0, range(angle / 2.0, 1.0));
+        let flat = wall_across(at, (-4.0, 4.0));
+        let result = solve(&flat, &round, tol());
+        assert_eq!(result.curves().len(), found, "{share} {half}: {result:?}");
+    }
+}
+
+#[test]
+fn a_leaning_short_cylinder_is_judged_by_its_distance_in_the_cross_section() {
+    let height = 1.5 * tol().linear();
+    let lean: f64 = 0.4;
+    let slope = (1.0 - lean * lean).sqrt();
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let round = cylinder(f, 2.0, ParameterRange::FULL_TURN, (0.0, height));
+    for side in [1.0, -1.0] {
+        let origin = [side * 2.0, 0.0, height / 2.0];
+        let f = frame(origin, [side * slope, 0.0, lean], [0.0, 1.0, 0.0]);
+        let flat = plane(f, (-5.0, 5.0), (-5.0, 5.0));
+        let line = upright_line(side * 2.0, 0.0, 0.0, height);
+        expect_one_line(&flat, &round, line, Contact::Tangent);
+    }
+}
+
+#[test]
+fn the_turn_allows_the_rounding_of_a_line_divided_by_the_radius() {
+    // About 4e-10 mm of rounding on a radius of 1e4 is no angle of 1e-10.
+    let round = round_of(1e4, range(1e-10, 1.0));
+    assert!(solve(&wall_across(1e4, (-5.0, 5.0)), &round, tol()).is_empty());
+    // About 1e-13 mm of rounding on a radius of 0.01 is an angle of 1e-11.
+    let round = round_of(0.01, range(5e-12, 1.0));
+    let line = upright_line(0.01, 0.0, 0.0, 3.0);
+    expect_one_line(
+        &wall_across(0.01, (-5.0, 5.0)),
+        &round,
+        line,
+        Contact::Tangent,
+    );
+}
+
+// The checker asks for the crossing lines once they are further from the
+// touching line than its own reach, 0.01 mm, however shallow the cut.
+#[test]
+fn the_checker_rejects_the_touching_line_of_a_wide_shallow_cut() {
+    let (at, _, _) = shallow(1e4, 0.5 * tol().linear());
+    let round = round_of(1e4, ParameterRange::FULL_TURN);
+    let flat = wall_across(at, (-1.0, 1.0));
+    let result = solve(&flat, &round, tol());
+    assert_eq!(contacts(&result), [Contact::Tangent], "{result:?}");
+    let options = CheckOptions::default();
+    let found = intersection_violations(&flat, &round, &result, tol(), &options);
+    assert!(
+        matches!(found.first(), Some(Violation::BranchMissing { .. })),
+        "{found:?}"
+    );
 }

@@ -117,6 +117,20 @@ fn a_shallow_cut_keeps_both_lines_on_the_edges() {
     }
 }
 
+/// The flat holds one crossing of a cut less than the tolerance deep, on an
+/// edge it shares with the turn, and not the touching line.
+#[test]
+fn a_cut_under_the_tolerance_keeps_its_shared_edge() {
+    for (seed, r) in [(9, 2.0), (10, 100.0), (11, 1e4)] {
+        let at = r - 0.5 * tol().linear();
+        let half = ((r - at) * (r + at)).sqrt();
+        let angle = f64::atan2(half, at);
+        let round = upright(r, (angle, angle + 1.0), (0.0, 3.0));
+        let flat = across_x(at, (half, 2.0 * r), (0.0, 3.0));
+        keeps_lines_when_moved(&flat, &round, &lines(&[(at, half)], 0.0, 3.0), seed);
+    }
+}
+
 #[test]
 fn a_line_just_past_the_turn_or_the_patch_is_not_found() {
     let round = upright(1.0, (1e-10, PI), (0.0, 5.0));
@@ -340,5 +354,16 @@ fn the_allowance_for_a_shallow_crossing_far_off_is_at_most_the_tolerance() {
         );
         let result = solve(&flat, &slope, tol());
         assert_eq!(result.curves().len(), count, "{short}: {result:?}");
+    }
+}
+
+#[test]
+fn the_rounding_of_a_line_comes_from_whichever_patch_reaches_furthest() {
+    // The line is 5e-10 past the end of a patch that starts 2e5 away.
+    let at = 1.0 + 5e-10;
+    let long = across_y(0.0, (-2e5, 1.0), (0.0, 3.0));
+    let near = across_x(at, (-5.0, 5.0), (0.0, 3.0));
+    for (first, second) in [(&long, &near), (&near, &long)] {
+        expect_lines(&checked(first, second), &lines(&[(at, 0.0)], 0.0, 3.0));
     }
 }

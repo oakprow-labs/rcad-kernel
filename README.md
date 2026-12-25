@@ -206,7 +206,7 @@ flowchart LR
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
-    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded and revolved bodies"]
+    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded, revolved<br/>and lofted bodies"]
     intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>result types"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]

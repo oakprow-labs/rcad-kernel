@@ -136,6 +136,19 @@ impl LoftSection {
         self.sharp = true;
         self
     }
+
+    /// The curves, one per segment. `None` for a point.
+    pub fn segments(&self) -> Option<&[NurbsCurve]> {
+        match &self.shape {
+            Shape::Curves(segments) => Some(segments),
+            Shape::Point(_) => None,
+        }
+    }
+
+    /// Whether the section is marked [`sharp`](Self::sharp).
+    pub fn is_sharp(&self) -> bool {
+        self.sharp
+    }
 }
 
 /// A surface through `sections`, given as `[section][segment]`: every section
@@ -282,9 +295,9 @@ pub(crate) fn fit_loft(
     let mut curve_sections = Vec::with_capacity(n);
     let mut columns: Vec<&[NurbsCurve]> = Vec::with_capacity(n);
     for (k, section) in sections.iter().enumerate() {
-        if let Shape::Curves(segments) = &section.shape {
+        if let Some(segments) = section.segments() {
             curve_sections.push(k);
-            columns.push(segments.as_slice());
+            columns.push(segments);
         }
     }
     let Some(first_curves) = columns.first() else {
@@ -302,7 +315,7 @@ pub(crate) fn fit_loft(
         });
     }
 
-    let end_curves = [curves_of(&sections[0]), curves_of(&sections[n - 1])];
+    let end_curves = [sections[0].segments(), sections[n - 1].segments()];
     let (s, e) = loft_ends::check_vectors(end_curves, ends, tolerance)?;
 
     // The pieces as `(first, last)` section indices, both inclusive.
@@ -491,14 +504,6 @@ fn fit_piece(
         sections: by_section,
         collapsed,
     })
-}
-
-/// The curves of a section, `None` for a point.
-fn curves_of(section: &LoftSection) -> Option<&[NurbsCurve]> {
-    match &section.shape {
-        Shape::Curves(segments) => Some(segments),
-        Shape::Point(_) => None,
-    }
 }
 
 /// The row of a point section next to `neighbour`: its knots, its weights bit

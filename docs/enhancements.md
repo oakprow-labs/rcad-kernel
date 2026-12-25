@@ -4180,6 +4180,8 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **What.** `solid_angle` takes out the peak of its field with polar coordinates about the surface's nearest point to the query point, found from the best of a 17 × 17 grid of samples and polished by Gauss-Newton. The tests check it to within `1e-5` of 4π or 0 for a box and a cylinder down to a distance of `1e-7` mm (measured: under `1e-7`). Three limits remain. First, a surface with several local minima of the distance near the point (a thin torus, a point between two sheets of a spline, a point on the axis of a tall tube) has peaks the rule does not take out. The 17 × 17 grid finds a second local minimum nearer than a quarter of the surface's size and the oracle fails with `OracleError::Ambiguous`, and so refuses, instead of guessing. A minimum that falls between grid samples is not seen (not tried), and can then give a wrong angle, not only a timeout. Second, a point nearer than about `1e-9` of the body's size is under the rounding of the coordinates, and the angle there is rounding (and `1e-7` mm is the nearest the tests check). Third, for a point on a curved face the integrand is singular at the point and the result is only about right. A debug build takes 0.3 to 2 s a point.
 
+A point near a curved wall can also get an angle that is well off, with no error. In a review, a half cylinder of radius 0.361 mm seen from `1e-7` mm inside its wall, at (-1e4, 1.5e5, 1.5e5) mm, gave 11.355 where 4π is right, and a cylinder of radius 15.9 mm seen from 2.2e-7 mm inside gave 12.508.
+
 **When it matters.** Phase-5 tests whose points lie at the tolerance from a spline or a torus; a boolean test that asks for many points.
 
 **Options**
@@ -4190,20 +4192,6 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Cost.** Option 2 is a contained change in `measure.rs`: the foot becomes a list and each is a piece of the inner integral. Option 3 adds a second code path.
 
 **Source.** P5-9 (measure a body, in test support).
-
-### The measuring oracle does not read collapsed-side markers (test-bodies `measure`)
-
-**What.** `test_bodies::measure` integrates along the halfedges of a loop only. `area` and `volume` take `F` from the start of the surface's `u` domain, so a path at constant `v`, or at that start, adds nothing and they are right without it. A side collapsed at any other constant `u` is missed: a flat face of area 2/3 collapsed at both ends of `u` measured 0. `solid_angle` near a surface integrates along rays from the nearest point instead, and there a path at constant `v` counts too: from `(0.05, 0.02, 0.97)`, inside the unit sphere near its pole, it gave 9.07 where 4π is right.
-
-**When it matters.** A test that uses the oracle on a body with such a side, or on a sphere or a cone near its pole or apex.
-
-**Options**
-1. **Add each marker's path as one more side** where the loop's p-curves are gathered, as `Body::face_area` does. Recommended, before a test relies on it there.
-2. **Refuse a body with a marker,** with a new `OracleError`.
-
-**Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs` and a test. A body needs its markers set for it to help.
-
-**Source.** Found while fixing the same omission in `face_area` (P4-19).
 
 ### The oracle can miss structure finer than its first samples (test-bodies `measure`)
 
@@ -4220,6 +4208,34 @@ A piece with a knot inside it can likely also stop halving too early.
 **Cost.** A change in `integrate` and `round_loops`; bits of results move.
 
 **Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
+
+### The oracle can time out on a small face of a long body (test-bodies `measure`)
+
+**What.** The least error asked of an integral is the coordinates' rounding over the size of the whole body, not of the face. `face_integral` over a face that is small beside its body can then ask for less than the face's own rounding, and fail with `OracleError::TimedOut`. It is an error, not a wrong value, and `volume` and `area` of the same bodies were right. In a review, the flux from a vertex over the end face of a tilted block of 1000 by 0.1 by 0.1 mm at (7e5, -3e4, 12.5) mm timed out, as did that of one of 1000 by 1 by 1 mm at (1e5, 1e5, 1e5), and 58 of 7674 single-face fluxes of random thin blocks.
+
+**When it matters.** A test that measures one small face of a long, thin body far from the origin.
+
+**Options**
+1. **Take the floor of a single face across that face.** Recommended: `coordinate_noise` of the face's own vertices and edge middles, for `face_integral` only. Tried on the two end faces above, which then finished.
+2. **Keep it and document it.**
+
+**Cost.** Option 1 is a few lines in `coordinate_noise` and `face_integral` in `crates/test-bodies/src/measure.rs`, and a far end face as a test.
+
+**Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
+
+### The measuring oracle does not read collapsed-side markers (test-bodies `measure`)
+
+**What.** `test_bodies::measure` integrates along the halfedges of a loop only. `area` and `volume` take `F` from the start of the surface's `u` domain, so a path at constant `v`, or at that start, adds nothing and they are right without it. A side collapsed at any other constant `u` is missed: a flat face of area 2/3 collapsed at both ends of `u` measured 0. `solid_angle` near a surface integrates along rays from the nearest point instead, and there a path at constant `v` counts too: from `(0.05, 0.02, 0.97)`, inside the unit sphere near its pole, it gave 9.07 where 4π is right.
+
+**When it matters.** A test that uses the oracle on a body with such a side, or on a sphere or a cone near its pole or apex.
+
+**Options**
+1. **Add each marker's path as one more side** where the loop's p-curves are gathered, as `Body::face_area` does. Recommended, before a test relies on it there.
+2. **Refuse a body with a marker,** with a new `OracleError`.
+
+**Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs` and a test. A body needs its markers set for it to help.
+
+**Source.** Found while fixing the same omission in `face_area` (P4-19).
 
 ## Loft end and neighbour tests lost cases when they were condensed
 

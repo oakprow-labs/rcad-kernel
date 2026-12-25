@@ -192,16 +192,17 @@ fn a_rim_that_passes_less_than_a_tolerance_over_an_edge_makes_one_vertex_on_both
 }
 
 #[test]
-fn a_rim_that_passes_an_edge_just_before_its_seam_is_not_missed() {
-    // The vertex at the drum's seam is then within the guard band of the pass.
-    for before in [0.01, 0.04] {
+fn a_rim_that_passes_an_edge_next_to_its_seam_is_not_missed() {
+    // In the last part of its turn, then in the first. The vertex at the drum's
+    // seam is so near that the pass is refused by the guard band.
+    for off in [0.04, 0.01, -0.01, -0.04] {
         for gap in [0.75 * T, 0.9 * T] {
-            let (a, b) = rim_over_a_bar(gap, FRAC_PI_2 - before);
+            let (a, b) = rim_over_a_bar(gap, FRAC_PI_2 + off);
             for (a, b) in [(&a, &b), (&b, &a)] {
                 let fault = refused(a, b);
                 assert!(
                     matches!(fault, BooleanFault::GuardBandViolation { .. }),
-                    "{before} {gap}: {fault:?}"
+                    "{off} {gap}: {fault:?}"
                 );
             }
         }

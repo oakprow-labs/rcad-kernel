@@ -3,6 +3,7 @@
 
 use crate::extrude::{Outline, line, outlines, placed, placed_outlines, profile, solid, vectors};
 use crate::revolve::{ANGLES, Axis, Section, upright};
+use crate::revolve_ring::{Closed, closed_splines};
 use crate::{revolve, revolve_on_axis};
 use construct::{Profile, ProfileCurve};
 use geometry::{Point3, RigidTransform, Vector3};
@@ -80,7 +81,7 @@ fn check_turns(axis: &Axis, profile: &Profile, section: &Section, full: bool) {
 fn every_revolved_solid_is_the_right_way_out() {
     let mut places = Placements::new(10, 100.0, Tolerance::default()).unwrap();
     let to = RigidTransform::new(places.general());
-    let clear = revolve::sections().into_iter().map(|s| (s, false));
+    let clear = revolve::sections().into_iter().map(|s| (s, true));
     let on_axis = revolve_on_axis::sections().into_iter().map(|s| (s, true));
     for (section, full) in clear.chain(on_axis) {
         for axis in [upright(), upright().reversed()] {
@@ -88,6 +89,17 @@ fn every_revolved_solid_is_the_right_way_out() {
             let there = here.iter().map(|curve| placed(curve, &to)).collect();
             check_turns(&axis, &profile(here), &section, full);
             check_turns(&axis.moved(&to), &profile(there), &section, full);
+        }
+    }
+    for Closed {
+        name,
+        curve,
+        moment,
+    } in closed_splines()
+    {
+        for axis in [upright(), upright().reversed()] {
+            let built = axis.solid(&profile(vec![curve.clone()]), TAU);
+            check(built, TAU * moment, &format!("{name} {axis:?}"));
         }
     }
 }

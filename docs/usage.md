@@ -3946,7 +3946,10 @@ does not say that the shape is bad. Two things lead to it:
   with the length of the solid. At 1 m a plate or a needle is decided down to
   less than 1e-10 mm. A spline face needs more if its lines of constant `u` and
   of constant `v` both run nearly along its length: a few billionths of the
-  length.
+  length. A thin ring or part turn with a large radius and far from the origin
+  is undecided much sooner than a plate. A section 0.0001 mm wide and 0.00003 mm
+  high, 1 m in radius and 10 m up the axis, is refused by `revolve_solid` at the
+  default tolerance, by a full turn and by 6.2 radians.
 
 It measures about a vertex of the shell, not about the origin of the model, and
 in a box turned to fit the shell. So a long thin solid needs no more points than
@@ -4496,14 +4499,22 @@ anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. Other curves, slanted lines and holes are
-errors for now, and so is a full turn of a profile that is clear of the axis,
-which would be a ring.
+square to it, which sweep a `Plane`. For a full turn it can also be one closed
+spline, which sweeps a `NurbsSurface`. Other curves, slanted lines and holes are
+errors for now.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
 is the angle. A full turn has no caps. Its cylinders have their seam where the
 profile was, and its planes have no seam.
+
+A full turn of a profile that is clear of the axis is a ring, which has a hole
+through it. A rectangle makes a washer, with two flat faces and two walls. A closed
+spline makes one face with two seams: the spline itself, and the circle where it
+closes, which is a spline as well. It may have a corner where it closes, but not
+elsewhere: `Profile::new` cuts a spline at its creases, and several pieces are an
+error for now. Far from the origin, rounding alone can look like a crease at the
+angular tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
 
 An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
@@ -4518,14 +4529,13 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
-  position;
+  position. One closed spline gives it for any angle but a full turn;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
-  across it;
+  across it. For a spline its control points are what counts;
 - `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
   from where it started, with its position and the distance. A very small turn
   does that, and so does one just short of a full turn;
-- `ClearOfAxis`: a full turn of a profile that is clear of the axis;
 - `TouchesAxis`: a full turn of a profile with a corner on the axis and no edge
   along it there, with its position. The solid would meet itself at that point;
 - `Cavity`: a full turn of a profile with edges on the axis that do not follow one
@@ -4537,8 +4547,12 @@ A `RevolveError` is one of:
   edge on the axis whose ends are less than the tolerance apart along it gives
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
-  is that short;
+  is that short. A spline gives it for a control point less than the tolerance from
+  the axis, with that distance;
 - `Layered` and `Invalid`, as for an extrusion.
+
+`ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of
+the axis, before rings were built.
 
 A profile that crosses itself is not found.
 
@@ -4567,7 +4581,13 @@ let made = revolve_solid(&profile, origin, up, FRAC_PI_2, tolerance, IdSource::n
 let volume = made.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
 
-// With an edge on the axis it can go all the way, and makes a cylinder.
+// All the way round it makes a ring: two flat faces and two walls.
+let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 16.0 * PI).abs() < 1e-9);
+assert_eq!(made.body().faces().len(), 4);
+
+// With an edge on the axis it makes a cylinder.
 let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
 let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
 let volume = made.body().volume(&MeasureOptions::default())?;

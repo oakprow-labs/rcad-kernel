@@ -806,6 +806,12 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
+`revolve_solid` also refuses a full turn of a closed spline with a control point
+less than the linear tolerance from the axis (`<`), on either side of it, with
+`RevolveError::Side` and that distance. So no ring comes nearer to the axis than
+the tolerance, but a curve that is clear of the axis is refused if its control
+polygon is not.
+
 **When it matters.** A curve that runs close to the axis, within about its own
 bulge, such as a fitted arc that nearly touches it.
 
@@ -818,7 +824,7 @@ bulge, such as a fitted arc that nearly touches it.
 
 **Cost.** Small for option 2 in `Profile::check_crossing`, plus the cap's rule.
 
-**Source.** PR #184, task P4-8 part 1.
+**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25.
 
 ### Revolutions: a profile that runs along the axis
 
@@ -911,7 +917,8 @@ No task in docs/plan.md asks for one.
 2. **Leave it to the caller,** who can take the caps off with
    `Body::remove_faces`, but then has to mend the report.
 
-**Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
+**Cost.** Small for a part turn. A full turn of a closed profile has no caps, so
+there is nothing to leave out.
 
 **Source.** PR #385, task P4-24 part 1.
 
@@ -976,10 +983,19 @@ one. A full turn gives `RevolveError::TouchesAxis`, or `RevolveError::Side` if a
 edge on the axis meets the end that is on it.
 
 An edge drawn within rounding of the linear tolerance from the axis can be built
-or refused, as rounding decides, about any axis. A refusal is one of the errors
-above, `RevolveError::ClearOfAxis` or `RevolveError::Cavity` on a full turn or,
-past the axis, `ProfileCrossesAxis`, in `RevolveError::Side` or in
-`RevolveError::Construct`.
+or refused, as rounding decides, about any axis. On a full turn it is then a solid
+without a hole or a ring with a very thin one. A refusal is one of the errors above,
+`RevolveError::Cavity` on a full turn or, past the axis, `ProfileCrossesAxis`, in
+`RevolveError::Side` or in `RevolveError::Construct`.
+
+A near edge can also be past the axis and off the plane of the rest of the profile,
+each by less than the linear tolerance, and still be at least the tolerance from the
+axis: 0.8 of it each way, for example. Then it is neither on the axis nor found to
+cross it. No body is made, but the error is `RevolveError::Invalid` with
+`WrongLoopWinding`, which does not name the cause. A part turn, such as 1 radian,
+gives the same error, so this is from P4-24 and not only for rings. Refusing a corner
+that is past the axis and not on it with `ProfileCrossesAxis`, in `Turn::new`, would
+name it.
 
 **When it matters.** For a profile whose edge was meant to be on the axis and is
 off by just the linear tolerance, `1e-5` mm by default. That is an input error
@@ -996,7 +1012,8 @@ more often than a shape.
 **Cost.** Option 2 is a second limit in `Turn::ends_on_axis`
 (`crates/kernel/src/revolve.rs`), and a stored tolerance on the vertices moved.
 
-**Source.** PR #386, task P4-24 part 2.
+**Source.** PR #386, task P4-24 part 2. The edge past the axis and off its plane was
+found with P4-25.
 
 ### A closed path's frames do not close
 
@@ -3743,6 +3760,8 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 **Source.** M1 part 2 (volume), PR #263. The small-body case from the release-4 stress run, PR #271.
 
 **Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the shell's distance from the origin and its length. Blocks, from a wide plate to a needle, are undecided when they are thinner than 2 to 64 roundings (`2^-53`) of the two added up: at most 7e-12 mm at 1 m and 7e-9 mm at 1 km. Solids between two bicubic patches need up to 260 of them. One kind of face needs more. If the lines of constant `u` and those of constant `v` both run nearly along a long thin face, its two derivatives are nearly parallel, and their cross product loses most of its digits. In needles whose height leans along them by half their length, that began at about 2e-9 of the length: at the default tolerance, a needle 1e-5 mm thick and over 5 m long. The more they lean, the sooner. `volume`, `shell_volume` and `face_volume` are as they were.
+
+**Update (P4-25).** The blocks above do not stand for thin rings and part turns with a large radius that are far from the origin: these are undecided much sooner. Measured with `revolve_solid` at the default tolerance, about an axis through the origin, by a full turn and by 6.2 radians, which gave the same verdicts. Sections are radial width by height, in mm. Refused at radius 1 m and 10 m up the axis: 0.0001 x 0.00003 and 0.00003 x 0.0001 (for the first, a volume of 1.9e-5 mm3 with an error of 4.7e-5). Refused at radius 10 m and 1 m up: the same two. Refused at radius 10 m and 10 m up: those two, 0.0001 x 0.0001, 0.001 x 0.00003 and 0.00003 x 0.001. None of these five sections was refused at radius 1 or 100 mm up to 10 m up the axis, at radius 1 m up to 1 m up, or at radius 10 m at the origin. The cause has not been established. **When it matters:** for a very thin washer or shim of a large radius, placed far from the origin. **Options:** find which term of the error grows, and tighten it (recommended); or leave it, since the refusal is safe and the caller can build nearer to the origin. **Source.** P4-25.
 
 
 ## Slack p-curves can turn the sign of a thin ring

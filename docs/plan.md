@@ -1491,7 +1491,7 @@ holds.
     axis at one point: refused on a full turn.
   _Size uncertain._ _Depends on: P4-8, P4-9, P4-21._
 
-- [ ] **P4-25. Rings.**
+- [x] **P4-25. Rings.**
   - A full turn of a profile clear of the axis, which has genus 1.
   - **Oracles:** a washer has two `Plane` and two `Cylinder` faces, with
     `V=4, E=6, F=4, L=6`; a spline profile of one closed segment gives

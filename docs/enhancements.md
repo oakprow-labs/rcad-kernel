@@ -3915,6 +3915,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
 
+## A fit just further than the tolerance from its cylinder is slow to be refused
+
+**What.** Where there is no closed form, `intersection_pcurve` leaves it to `fit_pcurve` to refuse a curve that is off its surface. A curve that is almost exactly the tolerance away is one of the harder requests `fit_pcurve` documents: a spline at a radius of 247 mm that is 9.87e-6 mm off, against a tolerance of 1e-5 mm, took 13 s in a release build to be refused.
+
+**When it matters.** If P5-13 to P5-15 ask for p-curves of curves that are only barely on their surfaces.
+
+**Options**
+1. **Leave it** until a producer shows such a curve. Recommended.
+2. **Measure the curve's distance to the surface at samples first**, and refuse without fitting when it is over the tolerance.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/pcurve.rs` and a test.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
 ## A pull request that changes only PROGRESS.md is not checked on the pull request
 
 **What.** `crates/topology/tests/progress_map.rs` checks the progress pictures in `docs/progress/`, the README's status words and the score in docs/PROGRESS.md against the feature table in PROGRESS.md. CI skips the test jobs for a pull request that changes only docs (`docs/` and root Markdown files, except README.md and docs/usage.md), so a pull request that edits only PROGRESS.md or the pictures runs no test. The merge queue's run (`merge_group`) does run the tests, but `dev-protect` requires only `check` and `deny`, so the queue merges without waiting for them. Once `dev gate` (#318) is a required check there, the queue catches the drift, after review rather than before.

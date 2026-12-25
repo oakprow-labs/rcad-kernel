@@ -222,7 +222,7 @@ pub fn intersect_curve_curve(
     if points.iter().any(|p| p.contact == Contact::Transversal) {
         let walked = (&walked.shape, walked.curve);
         let other = (&other.shape, other.curve);
-        if carrier::one_runs_along(walked, other, &meeting, &shared, tolerance)? {
+        if carrier::one_runs_along(walked, other, tolerance) {
             for p in &mut points {
                 p.contact = Contact::Tangent;
             }

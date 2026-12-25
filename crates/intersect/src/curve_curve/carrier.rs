@@ -220,43 +220,22 @@ pub(super) fn foot(of: &Shape, p: Point3, tolerance: Tolerance) -> Option<Point3
 }
 
 /// Whether one of two curves is all less than the tolerance from the whole
-/// line, circle or ellipse of the other. `meeting` is that of the first.
+/// line, circle or ellipse of the other. Each is measured the same way, so the
+/// answer does not depend on which comes first.
 pub(super) fn one_runs_along(
-    (walked, walked_curve): (&Shape, &dyn Curve),
-    (other, other_curve): (&Shape, &dyn Curve),
-    meeting: &Meeting,
-    on: &Shared,
+    one: (&Shape, &dyn Curve),
+    two: (&Shape, &dyn Curve),
     tolerance: Tolerance,
-) -> Result<bool, IntersectError> {
-    let domain = walked_curve.domain();
-    if tolerance.is_zero((meeting.deviation)(domain.start(), domain.end())) {
-        return Ok(true);
-    }
-    let domain = other_curve.domain();
-    let distance = |t: f64| {
-        let p = other_curve.evaluate(t).ok();
-        let apart = p.and_then(|p| Some((p - foot(walked, p, tolerance)?).length()));
-        apart.unwrap_or(f64::INFINITY)
+) -> bool {
+    let within = |(_, curve): (&Shape, &dyn Curve), (of, _): (&Shape, &dyn Curve)| {
+        let distance = |t: f64| {
+            let p = curve.evaluate(t).ok();
+            let apart = p.and_then(|p| Some((p - foot(of, p, tolerance)?).length()));
+            apart.unwrap_or(f64::INFINITY)
+        };
+        under(distance, curve.domain(), tolerance)
     };
-    if !under(distance, domain, tolerance) {
-        return Ok(false);
-    }
-    // Two curves of one kind are measured the same way both times: whichever
-    // is followed, the answer is the same.
-    let alike = match (walked, other) {
-        (Shape::Line(_), Shape::Line(_)) => true,
-        (Shape::Conic(a), Shape::Conic(b)) => a.is_circle() == b.is_circle(),
-        _ => false,
-    };
-    if !alike {
-        return Ok(true);
-    }
-    match meet(other, walked, on, tolerance) {
-        Ok(back) => Ok(tolerance.is_zero((back.deviation)(domain.start(), domain.end()))),
-        // The pair is solved one way round only: the samples stand.
-        Err(IntersectError::UnsupportedCurve) => Ok(true),
-        Err(error) => Err(error),
-    }
+    within(one, two) || within(two, one)
 }
 
 /// Whether `distance` is less than the tolerance all along `domain`: at samples

@@ -1764,7 +1764,7 @@ a test against sampled partials. A caller can then give a map. For `fit_pcurve` 
 - **Torus:** more than that. `v` is an angle about the circle in the middle of the tube, and
   the test that finds how far a part of the curve turns is for a straight axis.
 
-**Source.** PR #382 (task S7, slice 3), and PR #PRNUM (task S7, slice 6).
+**Source.** PR #382 (task S7, slice 3), and PR #401 (task S7, slice 6).
 
 ### A p-curve fit on a spline surface needs the caller's map
 
@@ -1785,7 +1785,7 @@ values from how it was made.
 
 **Cost.** Option 2 is a task of its own.
 
-**Source.** PR #PRNUM (task S7, slice 6).
+**Source.** PR #401 (task S7, slice 6).
 
 ### The bound on a p-curve's error is of first order beside a break of the surface
 
@@ -1904,7 +1904,7 @@ between the points of the check, and takes one ulp outside for an error.
 **Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
 `checked_at`, `crates/fit/src/pcurve_fit.rs`.
 
-**Source.** PR #393 (task S7, slice 5), and PR #PRNUM (task S7, slice 6).
+**Source.** PR #393 (task S7, slice 5), and PR #401 (task S7, slice 6).
 
 ### The maths library can decide which knots a fit gets
 

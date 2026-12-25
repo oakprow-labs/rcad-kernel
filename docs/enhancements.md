@@ -806,6 +806,12 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
+`revolve_solid` also refuses a full turn of a closed spline with a control point
+less than the linear tolerance from the axis (`<`), on either side of it, with
+`RevolveError::Side` and that distance. So no ring comes nearer to the axis than
+the tolerance, but a curve that is clear of the axis is refused if its control
+polygon is not.
+
 **When it matters.** A curve that runs close to the axis, within about its own
 bulge, such as a fitted arc that nearly touches it.
 
@@ -818,7 +824,7 @@ bulge, such as a fitted arc that nearly touches it.
 
 **Cost.** Small for option 2 in `Profile::check_crossing`, plus the cap's rule.
 
-**Source.** PR #184, task P4-8 part 1.
+**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25.
 
 ### Revolutions: a profile that runs along the axis
 
@@ -911,7 +917,8 @@ No task in docs/plan.md asks for one.
 2. **Leave it to the caller,** who can take the caps off with
    `Body::remove_faces`, but then has to mend the report.
 
-**Cost.** Small for a part turn. A full turn without caps is a ring (P4-25).
+**Cost.** Small for a part turn. A full turn of a closed profile has no caps, so
+there is nothing to leave out.
 
 **Source.** PR #385, task P4-24 part 1.
 
@@ -976,10 +983,19 @@ one. A full turn gives `RevolveError::TouchesAxis`, or `RevolveError::Side` if a
 edge on the axis meets the end that is on it.
 
 An edge drawn within rounding of the linear tolerance from the axis can be built
-or refused, as rounding decides, about any axis. A refusal is one of the errors
-above, `RevolveError::ClearOfAxis` or `RevolveError::Cavity` on a full turn or,
-past the axis, `ProfileCrossesAxis`, in `RevolveError::Side` or in
-`RevolveError::Construct`.
+or refused, as rounding decides, about any axis. On a full turn it is then a solid
+without a hole or a ring with a very thin one. A refusal is one of the errors above,
+`RevolveError::Cavity` on a full turn or, past the axis, `ProfileCrossesAxis`, in
+`RevolveError::Side` or in `RevolveError::Construct`.
+
+A near edge can also be past the axis and off the plane of the rest of the profile,
+each by less than the linear tolerance, and still be at least the tolerance from the
+axis: 0.8 of it each way, for example. Then it is neither on the axis nor found to
+cross it. No body is made, but the error is `RevolveError::Invalid` with
+`WrongLoopWinding`, which does not name the cause. A part turn, such as 1 radian,
+gives the same error, so this is from P4-24 and not only for rings. Refusing a corner
+that is past the axis and not on it with `ProfileCrossesAxis`, in `Turn::new`, would
+name it.
 
 **When it matters.** For a profile whose edge was meant to be on the axis and is
 off by just the linear tolerance, `1e-5` mm by default. That is an input error
@@ -996,7 +1012,8 @@ more often than a shape.
 **Cost.** Option 2 is a second limit in `Turn::ends_on_axis`
 (`crates/kernel/src/revolve.rs`), and a stored tolerance on the vertices moved.
 
-**Source.** PR #386, task P4-24 part 2.
+**Source.** PR #386, task P4-24 part 2. The edge past the axis and off its plane was
+found with P4-25.
 
 ### A closed path's frames do not close
 
@@ -1675,7 +1692,7 @@ first. It stays banded.
 
 ### Surface approximation makes two fits for each knot
 
-**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Where two choices tie exactly, rounding decides between them.
+**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Asking again with the reported `achieved` as the tolerance finds an earlier fit that is as near, if there is one. Of 24,000 random grids that stopped, 46% then took fewer knots, 49.5% gave the same fit and 4.5% stopped again. Those were all met by asking up to three more times, at up to 5.5 times the first `achieved`. Where two choices tie exactly, rounding decides between them.
 
 **When it matters.** For grids of hundreds of points each way that need many knots.
 
@@ -1684,8 +1701,9 @@ first. It stays banded.
 1. **Leave it.** Recommended.
 2. **Keep one direction's factorisation** while the other is tried, since only one changes.
 3. **Add several knots in a step.** Fewer passes, at the cost of more knots.
+4. **Report the best fit of all steps** at a stop, not the last. It changes what `achieved` means, and the curve functions would need it too.
 
-**Source.** PR #139.
+**Source.** PR #139, and PR #399 for asking again.
 
 ### No bound on a fitted surface between the grid points
 
@@ -1699,16 +1717,37 @@ first. It stays banded.
 
 ### Parameters from distances can fit badly
 
-**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does.
+**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does. It meets 1e-6 at every point of this data, with 10 knots by centripetal parameters and 6 by chord length, but with uniform ones it stops at 1.13e-6. Between the grid lines the surface is off by 1.1e-3 and 6.7e-3 in `z`.
 
 **When it matters.** For data with strongly uneven spacing whose own parameters are not known.
 
 **Options**
 
-1. **Leave it.** A caller who knows the parameters gives them. Recommended.
-2. **Correct the parameters** by projecting each point on the fit and fitting again (Hoschek, 1988), at the cost of several fits.
+1. **Leave it.** A caller who knows the parameters gives them, and one who does not asks for a tolerance. Recommended.
+2. **Correct the parameters.** Move each point's parameter to the nearest place on the fit, and fit again (Hoschek, 1988). On a grid a whole line shares one parameter. We tried two versions of our own that move one parameter for each line and hold the ends, on this data without knots, from centripetal parameters. Moving each line to its nearest place and fitting again took 325 rounds to reach 1e-6. Moving the parameters and the control points together, by Gauss-Newton, took 5 steps to reach 1e-12, but the first two steps put parameters out of order.
 
-**Source.** PR #140, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #140 and PR #399, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
+
+### Two grid lines a hair apart
+
+**Limit.** Two lines of a grid a very small `gap` apart can hardly determine a surface of degree 2 or more. Take lines at 0, 1/2, `1/2 + gap` and 1, at degree 2 with a knot at 1/2. An error in a value on the two near lines is then divided by `4 * gap` in a control point. At the smallest gap that is accepted there, about 3.5e-13, one unit in the last place of a value of 3 comes to 3e-4, and nothing reports it. Closer lines are refused as `RankDeficient`. How far an error goes depends on the other lines: with one more at 1/4 it is multiplied by only about 1.25, however small the gap.
+
+`approximate_surface` holds its tolerance at the points, and does not see what the surface does between them:
+
+- **The two lines disagree.** The surface climbs from one to the other within the gap, and swings out on both sides. On those four lines a `step` between the two puts a control point at about `step / (4 * gap)`, and the surface reaches half of that. A step of 1e-3 at a gap of 1e-6 gives 125, for points between 0 and 1, and no error. Only where the fit's own rounding is over the tolerance does it stop: for 1e-9, at gaps under about 3.5e-11.
+- **They agree.** Most fits are good, but not all. We tried 100,000 random grids with evenly spaced lines and 100,000 with lines at random places, at least 0.01 apart. Each had 5 to 10 lines from 0 to 1 with whole-number heights from 0 to 3, a second line of the same height 1e-6 after one of them, and a tolerance of 1e-9. All were met with one line instead of the two. With both and even spacing, 2.7% stopped at degree 2, since no line over the tolerance had a place beside it for another knot. At degree 3 only one grid stopped, but 0.26% got a control point more than 1,000 times as large. Uneven lines do worse at degree 3: 0.23% stopped and 2.7% swung that far. At degree 2 fewer of them stopped, 1.2%. At degree 3 the rank check can also stop the fit at gaps near 1e-7 to 1e-6, far above the 3.5e-13 of the example at degree 2: the six lines in the corpus swing at 3e-7 and stop at 2e-7.
+- **Degree 1 in both directions** has neither trouble, if enough knots are allowed. A knot then has a line of its own, and a point with knots at its lines and at the lines beside them is met exactly.
+
+**When it matters.** For grids put together from two pieces that both have the shared line, or from measurements.
+
+**Options**
+
+1. **The caller merges the two lines** before the fit. Recommended: `fit` does not know which gap is still real.
+2. **A higher limit,** which refuses more grids that are fitted well today. It does not help where `approximate_surface` stops for want of a place.
+3. **Report the size of the error** with the result, from an estimate of the condition number ("A rank check that can miss ill-conditioning"), or the distance between the points ("No bound on a fitted surface between the grid points"). Either would show the swing.
+4. **Give a fit that has no place left a knot at the nearest free one,** even if the line there is near enough. In the case that the corpus records, one more knot makes the fit exact. It changes only fits that stop today, and does nothing about the swing.
+
+**Source.** PR #399, the S3 cases of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### A fitted surface is not smooth at its pole
 
@@ -1740,7 +1779,8 @@ first. It stays banded.
 
 **Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
 to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
-`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`.
+`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`. So does `fit_pcurve`, with a map or
+without one.
 
 **When it matters.** When an edge on one of them has a fitted p-curve: an oblique
 ellipse on a cone, or most circles on a sphere or a torus.
@@ -1753,9 +1793,38 @@ ellipse on a cone, or most circles on a sphere or a torus.
    changes a public trait for one caller.
 
 **Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
-a test against sampled partials.
+a test against sampled partials. A caller can then give a map. For `fit_pcurve` to work out
+`(u, v)` itself, in `crates/fit/src/pcurve_map.rs`:
 
-**Source.** Task S7, slice 3.
+- **Cone:** a few lines. The angle is about the axis, as on a cylinder, and `v` is the
+  height. At the apex there is no angle.
+- **Sphere:** `u` as on a cylinder, and `v` from the height and the distance from the axis.
+  A path that ends at a pole has no `u` there, and one across a pole jumps by half a turn.
+- **Torus:** more than that. `v` is an angle about the circle in the middle of the tube, and
+  the test that finds how far a part of the curve turns is for a straight axis.
+
+**Source.** PR #382 (task S7, slice 3), and PR #401 (task S7, slice 6).
+
+### A p-curve fit on a spline surface needs the caller's map
+
+**Limit.** `fit_pcurve` without a map is `FitError::NoParameterMap` on a `NurbsSurface`.
+
+**When it matters.** An edge on a spline surface whose `(u, v)` nobody knows, such as a
+curve from a file that has no p-curve. An intersection, a loft or a revolution has the
+values from how it was made.
+
+**Options**
+
+1. **The caller makes a map from `NurbsSurface::nearest_point`.** Recommended until
+   something needs more. It takes the place of a map as it is, and a wrong foot shows in the
+   bound.
+2. **Do that inside `fit_pcurve`.** The nearest point can jump: over a seam, beside a crease
+   and where two feet are as near. So it needs a search that follows the curve, and has to
+   say what it does at a jump.
+
+**Cost.** Option 2 is a task of its own.
+
+**Source.** PR #401 (task S7, slice 6).
 
 ### The bound on a p-curve's error is of first order beside a break of the surface
 
@@ -1825,11 +1894,18 @@ An edge along the edge of the domain, or that touches it, can also be refused:
 
 - **An end of the map that is outside**, even by one ulp, is `FitError::Geometry`. So is a
   straight p-curve of degree 1 that rounds outside if it may have no knot.
-- **A map worked out from points in space, far from the world origin.** Rounding is taken
-  to be up to 64 EPSILON of the size of the `(u, v)` domain, but such a map rounds by the
-  distance from the origin. Of 3,000 cubics along the edges of faces of 1 to 30 mm, on
-  planes up to 10 m from it on each axis, 117 were `FitError::Geometry`. Slice 6 of S7 has
-  to allow for it.
+- **A caller's map that works out `(u, v)` from points in space, far from the world
+  origin.** Rounding is taken to be up to 64 EPSILON of the size of the `(u, v)` domain, but
+  such a map rounds by the distance from the origin. Of 3,000 sides of faces of 1 to 30 mm,
+  on planes up to 10 m from it on each axis, some 2,900 are `FitError::Geometry`. With the
+  exact values at the two ends it is 56 to 359, by the kind of curve and the degree.
+  Without a map, `fit_pcurve` allows for this itself on a plane and a cylinder.
+- **A path that touches the edge between the points of the check.** The error of the fit
+  can put the p-curve outside there, where it is not moved, and the bound cannot be taken.
+  If more samples do not mend that, it ends as `FitError::Geometry`, though the map is
+  inside everywhere. Option 3 mends it. This is rare: 23 of 40,000 exact maps of splines
+  on a plane that is just the box of their path, at a request of 1e-4 of its size, and
+  none at 1e-2.
 - **A break of the curve very close to an end that is on the edge.** The check takes
   points between the two, where the p-curve hardly moves with its control points. So the
   control points must move far to make up for one ulp, and the bound goes up by that. It
@@ -1845,8 +1921,9 @@ The last was measured on straight edges of about 1 m along an edge at 500 mm to 
 | 0.001 mm | 18 | 65 | 9.5e-7 mm | 1e-6 mm |
 | 0.0001 mm | 141 | 195 | 9.6e-7 mm | 1.6e-8 mm |
 
-**When it matters.** A small face far from the world origin. A curve with a sliver of a
-span at its end, along the edge of a domain. Also other code that evaluates a p-curve
+**When it matters.** A caller's map from points in space, for a small face far from the
+world origin. A path that touches the edge of a domain. A curve with a sliver of a span at
+its end, along the edge of a domain. Also other code that evaluates a p-curve
 between the points of the check, and takes one ulp outside for an error.
 
 **Options**
@@ -1857,7 +1934,8 @@ between the points of the check, and takes one ulp outside for an error.
 2. **Give the map's exact value along the edge**, where the caller knows that the edge is
    on it. That is for the second of the refusals, on any surface.
 3. **Hold the p-curve inside at its farthest points too**, which are where its derivative
-   in `u` or in `v` is 0.
+   in `u` or in `v` is 0. That is for a path that touches the edge between the points of
+   the check.
 4. **Keep the result of de Boor's step between the two values it blends.** Nothing would
    then round past the edge along it, for any spline, with a break close to an end or
    not. It changes the last bits of many points, for every caller.
@@ -1865,7 +1943,7 @@ between the points of the check, and takes one ulp outside for an error.
 **Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
 `checked_at`, `crates/fit/src/pcurve_fit.rs`.
 
-**Source.** PR #393 (task S7, slice 5).
+**Source.** PR #393 (task S7, slice 5), and PR #401 (task S7, slice 6).
 
 ### The maths library can decide which knots a fit gets
 
@@ -3171,21 +3249,37 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Source.** PR #195.
 
-### Merge queue runs save caches that no later run can read
+### The nightly run repeats the tests on 64-bit Linux only
 
-**Limit.** Each CI job with a `rust-cache` step saves its cargo cache when it finishes, unless it started from an exact match. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
+**Limit.** To find flaky tests, the nightly run repeats the whole suite ten times, on 64-bit Linux and without optimising for release. A test that is flaky only on Windows, macOS or 32-bit Linux, or only in release mode, is not repeated there. Doctests are not repeated either, because nextest does not run them. Ten rounds also miss rare failures: a test that fails once in 100 runs shows in about one night in ten.
 
-**When it matters.** Over the limit, GitHub deletes the caches that were read longest ago. That can remove one of `main`'s, which every PR and queue run restores from. The macOS ones are read least often, because the macOS jobs run only for changes going into `main`. A job without a cache still passes: it builds the third-party crates again.
+**When it matters.** When a test fails now and then on one of the other systems, or in CI after quiet nights.
 
 **Options**
 
-1. **Save no cache on queue runs**, with `save-if: ${{ github.event_name != 'merge_group' }}` on every `rust-cache` step. Recommended. It frees close to half the space, and saves a second or two per job.
-2. **Save only on `main`.** That frees the most, but a second push to a PR would no longer find the cache of the first.
-3. **Leave it.** Nothing fails today.
+1. **Leave it.** Recommended until such a test shows up.
+2. **Repeat the suite on Windows and 32-bit Linux too**, split by crate group as in CI.
+3. **Run more rounds** on Linux. Each one adds about a minute.
 
-**Cost.** Option 1 is one line on each of the seven cache steps in `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK.
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. Option 2 adds several jobs to each night.
 
-**Source.** PR #388.
+**Source.** PR #398.
+
+### A flaky test that passes the next night no longer holds back a release
+
+**Limit.** A failure in the nightly run's ten rounds holds back the `nightly-good` tag for that night only. The next night starts afresh and knows nothing of it. If that night passes, the commit gets its tag, and the report closes the nightly issue, whether or not the test was fixed. A test that fails once in 100 runs passes the next night about nine times in ten.
+
+**When it matters.** When nobody acts on the night's report before the next night, and a release then goes out with the flaky test in it.
+
+**Options**
+
+1. **Leave it**, and make an issue for each flaky test that the report names. Recommended while flaky tests are rare.
+2. **Hold back the tag until the test is fixed.** The report opens an issue for each flaky test, and the `tag` job waits until these issues are closed. A release then waits for a person to close them.
+3. **Ask for more than one good night** for the tag. It only makes a miss less likely, and every release waits longer.
+
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK.
+
+**Source.** PR #398.
 
 ### The merge queue trusts a record that a collaborator could fake
 
@@ -3704,6 +3798,8 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 **Source.** M1 part 2 (volume), PR #263. The small-body case from the release-4 stress run, PR #271.
 
 **Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the shell's distance from the origin and its length. Blocks, from a wide plate to a needle, are undecided when they are thinner than 2 to 64 roundings (`2^-53`) of the two added up: at most 7e-12 mm at 1 m and 7e-9 mm at 1 km. Solids between two bicubic patches need up to 260 of them. One kind of face needs more. If the lines of constant `u` and those of constant `v` both run nearly along a long thin face, its two derivatives are nearly parallel, and their cross product loses most of its digits. In needles whose height leans along them by half their length, that began at about 2e-9 of the length: at the default tolerance, a needle 1e-5 mm thick and over 5 m long. The more they lean, the sooner. `volume`, `shell_volume` and `face_volume` are as they were.
+
+**Update (P4-25).** The blocks above do not stand for thin rings and part turns with a large radius that are far from the origin: these are undecided much sooner. Measured with `revolve_solid` at the default tolerance, about an axis through the origin, by a full turn and by 6.2 radians, which gave the same verdicts. Sections are radial width by height, in mm. Refused at radius 1 m and 10 m up the axis: 0.0001 x 0.00003 and 0.00003 x 0.0001 (for the first, a volume of 1.9e-5 mm3 with an error of 4.7e-5). Refused at radius 10 m and 1 m up: the same two. Refused at radius 10 m and 10 m up: those two, 0.0001 x 0.0001, 0.001 x 0.00003 and 0.00003 x 0.001. None of these five sections was refused at radius 1 or 100 mm up to 10 m up the axis, at radius 1 m up to 1 m up, or at radius 10 m at the origin. The cause has not been established. **When it matters:** for a very thin washer or shim of a large radius, placed far from the origin. **Options:** find which term of the error grows, and tighten it (recommended); or leave it, since the refusal is safe and the caller can build nearer to the origin. **Source.** P4-25.
 
 
 ## Slack p-curves can turn the sign of a thin ring

@@ -1,5 +1,6 @@
-//! Revolved solids (P4-24). This file has part turns of a profile clear of the
-//! axis, and revolve_on_axis.rs has the rest. Checked here: volumes by Pappus's
+//! Revolved solids (P4-24, P4-25). This file has part turns of a profile clear of
+//! the axis, revolve_ring.rs has its full turns, and revolve_on_axis.rs has
+//! profiles with an edge on the axis. Checked here: volumes by Pappus's
 //! theorem, every point against the profile's own turned by Rodrigues' formula,
 //! and which face, edge and vertex comes from which edge of the profile.
 

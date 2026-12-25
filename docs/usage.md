@@ -17,7 +17,7 @@ extruded bodies and revolved bodies are marked `text` here, and run as doctests 
 | `geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
 | `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry`, except `Sphere`, and the splines in `nurbs` have one. |
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
-| `fit` | Fitting splines to points: `interpolate_curve` through every point and `least_squares_curve` near them on given knots, `approximate_curve` within a tolerance of them, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
+| `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Other kinds of curve or surface give an `IntersectError`. Also the result types for surface-surface intersection, which is not written yet. |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
@@ -1551,13 +1551,14 @@ one are different questions.
 ### A p-curve for an edge
 
 `fit_pcurve` gives an edge's curve `C` a p-curve `p` on a surface `S`, at the same
-parameter: `S(p(t))` is near `C(t)` for each `t`. It takes a function from `t` to
-`(u, v)`, which the caller has from the shapes: here the cylinder's angle is the
-ellipse's parameter. Without one the error is `FitError::NoParameterMap`.
+parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane and on a cylinder it works
+out `(u, v)` from the curve's points. First try `closed_form_pcurve`, which is exact where
+there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An ellipse cut
+obliquely from a cylinder has none:
 
 ```rust
 use fit::{FitTolerance, PcurveLimits, fit_pcurve};
-use geometry::{Cylinder, Ellipse, Frame, ParameterRange, Point2, Point3, Vector3};
+use geometry::{Cylinder, Ellipse, Frame, ParameterRange, Point3, Vector3, closed_form_pcurve};
 use numeric::Tolerance;
 
 // A cylinder of radius 10 cut by a plane at 45 degrees.
@@ -1576,10 +1577,15 @@ let heights = ParameterRange::new(-20.0, 20.0)?;
 let cylinder = Cylinder::new(upright, 10.0, turn, heights, tolerance)?;
 let ellipse = Ellipse::new(tilted, 200.0_f64.sqrt(), 10.0, turn, tolerance)?;
 
-let map = |t: f64| Point2::new(t, 10.0 * t.cos());
+assert!(closed_form_pcurve(&ellipse, &cylinder, tolerance).is_none());
 let limits = PcurveLimits::new(FitTolerance::new(1e-5)?);
-let fit = fit_pcurve(&ellipse, &cylinder, Some(&map), limits)?;
+let fit = fit_pcurve(&ellipse, &cylinder, None, limits)?;
 assert!(fit.bound <= 1e-5);
+
+// The cylinder's angle is the ellipse's parameter, and the height is a cosine of it.
+let p = fit.curve.point_at(2.0)?;
+assert!((p.u - 2.0).abs() < 1e-5);
+assert!((p.v - 10.0 * 2.0_f64.cos()).abs() < 1e-5);
 
 // The check of an edge against its faces is strict, so an edge stores the next
 // number up as its tolerance.
@@ -1587,6 +1593,15 @@ let stored = fit.bound.next_up();
 assert!(fit.bound < stored);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+On a cylinder a point gives `u` only up to whole turns. The path goes the right way round
+however fast the curve is, and it is on the lowest turn that has none of it before the
+start of the domain. A curve that meets the axis has no angle there, and the error is
+`GeometryError::AmbiguousNearest`.
+
+On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
+the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on
+a plane and on a cylinder too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
 
 `fit.bound` is a bound on the distance over the whole domain, not the largest at
 the samples, and it is measured against the curve, so a function that is off shows
@@ -1623,13 +1638,24 @@ every point that the check takes. If it finds none, it is an error, such as
 - A function that is outside only between all those points can still give a p-curve, which
   is then outside there too.
 
-Rounding is taken to go with the size of the domain. A function that works out `(u, v)`
-from points in space rounds by the size of those, which is more if the face is small and
-far from the origin. If the edge is known to be on the edge of the domain, let the
-function give exactly that value of `u` or `v`.
+For a function, rounding is taken to go with the size of the domain. One that works out
+`(u, v)` from points in space rounds by the size of those, which is more if the face is
+small and far from the origin. If the edge is known to be on the edge of the domain, let
+the function give exactly that value of `u` or `v`. Without a function this is done
+already: a `u` or a `v` that is off an end of the domain by no more than the points round
+is taken to be that end. So an edge along the edge of the domain fits, though the face is
+far from the origin.
 
-A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
-Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:
+A path that is found to cross the seam of a cylinder leaves the domain of a cylinder that
+ends there, and that is an error. Two kinds with both ends inside may be returned:
+
+- If the request is at least as large as the path goes across, a p-curve that stays in the
+  domain.
+- If the path goes across and back between the points that are looked at, a p-curve that
+  goes across there too, by however much the path does.
+
+Nothing is moved by a turn. To get the path as it is, give a cylinder whose `u` starts with
+the path instead:
 
 ```rust
 use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
@@ -1857,6 +1883,20 @@ assert_eq!(fit.surface.v_knots().control_point_count(), 2);
 The residual is measured at the points only. If the tolerance cannot be met, the
 error is `FitError::SurfaceToleranceNotMet`, with the reason, the largest
 distance that was left and the knots in each direction.
+
+### When data is hard to fit
+
+Most of these give no error, so check the result where it matters.
+
+| What you see | Why | What to do |
+|---|---|---|
+| A curve bulges or turns back between two points | The points are very unevenly spaced, or turn sharply. The smooth curve promises only to pass through them | Use `interpolate_curve_local`, which stays within a quarter of the gap |
+| A curve kinks or nearly stops where two points are a hair apart | What separates them is noise, and the fit makes it larger | Merge what is closer than the model's tolerance before the fit |
+| A surface swings far out between the points with no error, or its fit stops or gives `RankDeficient`, where two grid lines are a hair apart | A difference between the two lines is divided by their gap, and `approximate_surface` checks the points only. It can happen even if the two lines agree | Make one line of the two before the fit. `approximate_surface` at degree 1 in both directions also gets past them, if it may use enough knots |
+| A corner is cut | A fit repeats no knot, so it is within the tolerance at the points and not between them. `curve_sag_bound` shows it | Fit each side with the corner as its fixed end, and put them together with `NurbsCurve::join` |
+| A pole comes out as a small edge | Its points differ by more than rounding. A side that is one point to rounding is kept | Set the points of that side to one point before the fit |
+| `least_squares_surface` is far from its points | It gives the nearest surface for your knots and parameters, however far that is | Use the data's own parameters if you know them, or `approximate_surface`, which holds a tolerance at the points and says where the largest miss is |
+| The largest miss grows when `approximate_surface` may use more knots | A knot lowers the sum of the squares, not always the largest miss | Ask again with the error's `achieved` as the tolerance, or allow still more knots |
 
 ## Extruding a curve
 
@@ -3687,7 +3727,9 @@ domain have no tolerance. Check 4 allows for rounding on top of the edge's
 tolerance: `64 * f64::EPSILON` times the largest coordinate of the curve's
 point, taken as at least 1, so about `1.4e-14` mm near the origin and `1.4e-8`
 mm at 1 km. An edge storing the next `f64` above a distance worked out another
-way, as an import stores it, then passes at the kernel's tolerance. Checks 3,
+way, as an import stores it, then passes at the kernel's tolerance. So does an edge that
+stores the next `f64` above the bound that `fit_pcurve` or `pcurve_error_bound` gives,
+which can be equal to the distance. Checks 3,
 5 and 6 have no allowance. Checks 2 and 4, and check 5 at a collapsed side,
 sample each smooth piece of the edge at `Body::GEOMETRY_SAMPLES_PER_PIECE` (16)
 equal steps, so a bump between two samples is missed. Check 6 misses none on a
@@ -3918,7 +3960,10 @@ does not say that the shape is bad. Two things lead to it:
   with the length of the solid. At 1 m a plate or a needle is decided down to
   less than 1e-10 mm. A spline face needs more if its lines of constant `u` and
   of constant `v` both run nearly along its length: a few billionths of the
-  length.
+  length. A thin ring or part turn with a large radius and far from the origin
+  is undecided much sooner than a plate. A section 0.0001 mm wide and 0.00003 mm
+  high, 1 m in radius and 10 m up the axis, is refused by `revolve_solid` at the
+  default tolerance, by a full turn and by 6.2 radians.
 
 It measures about a vertex of the shell, not about the origin of the model, and
 in a box turned to fit the shell. So a long thin solid needs no more points than
@@ -4468,14 +4513,22 @@ anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. Other curves, slanted lines and holes are
-errors for now, and so is a full turn of a profile that is clear of the axis,
-which would be a ring.
+square to it, which sweep a `Plane`. For a full turn it can also be one closed
+spline, which sweeps a `NurbsSurface`. Other curves, slanted lines and holes are
+errors for now.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
 is the angle. A full turn has no caps. Its cylinders have their seam where the
 profile was, and its planes have no seam.
+
+A full turn of a profile that is clear of the axis is a ring, which has a hole
+through it. A rectangle makes a washer, with two flat faces and two walls. A closed
+spline makes one face with two seams: the spline itself, and the circle where it
+closes, which is a spline as well. It may have a corner where it closes, but not
+elsewhere: `Profile::new` cuts a spline at its creases, and several pieces are an
+error for now. Far from the origin, rounding alone can look like a crease at the
+angular tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
 
 An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
@@ -4490,14 +4543,13 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
-  position;
+  position. One closed spline gives it for any angle but a full turn;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
-  across it;
+  across it. For a spline its control points are what counts;
 - `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
   from where it started, with its position and the distance. A very small turn
   does that, and so does one just short of a full turn;
-- `ClearOfAxis`: a full turn of a profile that is clear of the axis;
 - `TouchesAxis`: a full turn of a profile with a corner on the axis and no edge
   along it there, with its position. The solid would meet itself at that point;
 - `Cavity`: a full turn of a profile with edges on the axis that do not follow one
@@ -4509,8 +4561,12 @@ A `RevolveError` is one of:
   edge on the axis whose ends are less than the tolerance apart along it gives
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
-  is that short;
+  is that short. A spline gives it for a control point less than the tolerance from
+  the axis, with that distance;
 - `Layered` and `Invalid`, as for an extrusion.
+
+`ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of
+the axis, before rings were built.
 
 A profile that crosses itself is not found.
 
@@ -4539,7 +4595,13 @@ let made = revolve_solid(&profile, origin, up, FRAC_PI_2, tolerance, IdSource::n
 let volume = made.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
 
-// With an edge on the axis it can go all the way, and makes a cylinder.
+// All the way round it makes a ring: two flat faces and two walls.
+let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 16.0 * PI).abs() < 1e-9);
+assert_eq!(made.body().faces().len(), 4);
+
+// With an edge on the axis it makes a cylinder.
 let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
 let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
 let volume = made.body().volume(&MeasureOptions::default())?;

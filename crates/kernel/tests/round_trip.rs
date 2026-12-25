@@ -21,6 +21,16 @@ const MEASURE_RELATIVE: f64 = 1e-9;
 /// Saves `body`, loads it back and checks that nothing was lost. Panics with
 /// the first difference. Returns the loaded body.
 pub fn round_trip(body: &Body, tolerance: Tolerance) -> Body {
+    let loaded = round_trip_unmeasured(body, tolerance);
+    if let Err(difference) = compare_measures(body, &loaded) {
+        panic!("the round trip failed: {difference}");
+    }
+    loaded
+}
+
+/// [`round_trip`] without the volume and area, for bodies that the independent
+/// measure takes too long on.
+pub fn round_trip_unmeasured(body: &Body, tolerance: Tolerance) -> Body {
     let saved = serde_json::to_string(&body.record().expect("the body can be saved"))
         .expect("a record can be written");
     let record: BodyRecord = serde_json::from_str(&saved).expect("a saved body can be read");
@@ -31,7 +41,7 @@ pub fn round_trip(body: &Body, tolerance: Tolerance) -> Body {
     loaded
         .validate_geometry(tolerance)
         .expect("the loaded geometry fits");
-    if let Err(difference) = compare(body, &loaded, tolerance) {
+    if let Err(difference) = compare_shapes(body, &loaded, tolerance) {
         panic!("the round trip failed: {difference}");
     }
     loaded
@@ -147,14 +157,18 @@ fn all_close(a: &[Point3], b: &[Point3], tolerance: Tolerance) -> bool {
 
 /// The first way in which `loaded` differs from `saved`.
 fn compare(saved: &Body, loaded: &Body, tolerance: Tolerance) -> Result<(), String> {
+    compare_shapes(saved, loaded, tolerance)?;
+    compare_measures(saved, loaded)
+}
+
+fn compare_shapes(saved: &Body, loaded: &Body, tolerance: Tolerance) -> Result<(), String> {
     check(saved.kind() == loaded.kind(), || "body kind".to_string())?;
     compare_vertices(saved, loaded, tolerance)?;
     compare_halfedges(saved, loaded, tolerance)?;
     compare_edges(saved, loaded, tolerance)?;
     compare_loops(saved, loaded)?;
     compare_faces(saved, loaded, tolerance)?;
-    compare_shells(saved, loaded)?;
-    compare_measures(saved, loaded)
+    compare_shells(saved, loaded)
 }
 
 fn compare_parents(

@@ -182,14 +182,14 @@ fn plates() -> Vec<Plate> {
 
 /// From the counts alone, by the Euler-Poincaré formula
 /// `V - E + F - (L - F) = 2 (S - G)`.
-fn genus(body: &Body) -> usize {
+pub fn genus(body: &Body) -> usize {
     let [v, e, f, l, s] = counts(body);
     let twice = (2 * s + e + l) - (v + 2 * f);
     assert_eq!(twice % 2, 0);
     twice / 2
 }
 
-fn assert_measured(measured: Measure, exact: f64, what: &str) {
+pub fn assert_measured(measured: Measure, exact: f64, what: &str) {
     let (value, error) = (measured.value(), measured.error());
     let off = (value - exact).abs();
     assert!(

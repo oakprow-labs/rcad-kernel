@@ -37,7 +37,7 @@ fn bits(p: Point2) -> [u64; 2] {
 /// Where the geometric check of a body samples an edge: the ends of each piece
 /// between two breaks of the curve or of the p-curve, and 15 points between them
 /// (`Body::GEOMETRY_SAMPLES_PER_PIECE` steps).
-fn checked_at(curve: &dyn Curve, pcurve: &NurbsCurve2) -> Vec<f64> {
+pub(crate) fn checked_at(curve: &dyn Curve, pcurve: &NurbsCurve2) -> Vec<f64> {
     let domain = curve.domain();
     let mut cuts = [curve.breaks(), pcurve.breaks(), vec![domain.end()]].concat();
     cuts.sort_by(f64::total_cmp);
@@ -700,8 +700,8 @@ fn a_map_past_the_edge_between_samples_gives_no_p_curve_that_the_check_refuses()
 ///
 /// The maths library decides the last bits of a fit, so no choice in these two may be close.
 /// At every point looked at, the p-curve and the map are more than 3e-5 inside or outside.
-/// The sample that gets a knot has an error at least 1% above that of the next one that would
-/// put it elsewhere, and each error and bound is at least 0.1% from its limit.
+/// The sample that gets a knot has an error at least 1% above that of the next one that
+/// would put it elsewhere, and each error and bound is at least 0.1% from its limit.
 #[test]
 fn a_p_curve_outside_where_the_map_is_too_is_fitted_to_more_samples_or_refused() {
     let mended = fit_cut_past_the_edge((1.8, 2.9), 1e-4, 5);

@@ -10,7 +10,10 @@
 //! - a plane that is just the rectangle, so that all four edges are straight and on
 //!   the edge of its domain;
 //! - a cylinder that is just as high as an oblique cut of it is low, so that the
-//!   path of the cut touches the edge of the domain between its ends.
+//!   path of the cut touches the edge of the domain between its ends;
+//! - tilted planes and cylinders up to 10 m from the origin that are just the face. The
+//!   fit works out `(u, v)` itself there, from points that round by far more than the size
+//!   of the face would.
 //!
 //! The body is the pillow of `geometric_rounding.rs`: two faces on the one surface,
 //! back to back, with the same four edges.
@@ -77,6 +80,18 @@ fn fitted_edge(
 ) -> EdgeGeometry {
     let limits = PcurveLimits::new(FitTolerance::new(1e-6).unwrap()).with_degree(degree);
     let fit = fit_pcurve(&curve, surface, Some(&map), limits).unwrap();
+    edge(curve, fit.curve)
+}
+
+/// The same without a map, on a plane or a cylinder.
+fn own_edge(
+    curve: impl Curve + Send + Sync + 'static,
+    surface: &dyn Surface,
+    degree: usize,
+) -> EdgeGeometry {
+    let limits = PcurveLimits::new(FitTolerance::new(1e-6).unwrap()).with_degree(degree);
+    let fit = fit_pcurve(&curve, surface, None, limits);
+    let fit = fit.unwrap_or_else(|error| panic!("degree {degree}: {error}"));
     edge(curve, fit.curve)
 }
 
@@ -260,6 +275,41 @@ fn cut_cylinder_body(degrees: f64, degree: usize) -> Body {
     pillow(cylinder, corners, sides)
 }
 
+/// Calls `check` with `count` random frames up to 10 m from the origin along each axis, and
+/// two ranges of 1 to 6 up to 20 from 0.
+fn far_from_the_origin(count: usize, mut check: impl FnMut(Frame, [ParameterRange; 2])) {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut between = |low: f64, high: f64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        low + (high - low) * ((state >> 11) as f64 / (1_u64 << 53) as f64)
+    };
+    for _ in 0..count {
+        let [origin, z, x] = [1e4, 1.0, 1.0].map(|size| [(); 3].map(|()| between(-size, size)));
+        let vector = |[x, y, z]: [f64; 3]| Vector3::new(x, y, z);
+        let origin = Point3::new(origin[0], origin[1], origin[2]);
+        let frame = Frame::new(origin, vector(z), vector(x), tol()).unwrap();
+        let ranges = [(); 2].map(|()| {
+            let start = between(-20.0, 20.0);
+            ParameterRange::new(start, start + between(1.0, 6.0)).unwrap()
+        });
+        check(frame, ranges);
+    }
+}
+
+/// The corners of the domain of `surface` in order, in space.
+fn domain_corners(surface: &dyn Surface) -> [Point3; 4] {
+    let (u, v) = (surface.u_domain(), surface.v_domain());
+    let corners = [
+        (u.start(), v.start()),
+        (u.end(), v.start()),
+        (u.end(), v.end()),
+        (u.start(), v.end()),
+    ];
+    corners.map(|(u, v)| surface.evaluate(u, v).unwrap())
+}
+
 /// Both rims are edges of the domain. Its ends are positive, negative and 0, and the
 /// `v` of the first is one that rounding put a fitted p-curve outside of.
 #[test]
@@ -314,6 +364,56 @@ fn a_cut_that_touches_the_edge_of_the_domain_passes_the_check() {
             assert_eq!(checked, Ok(()), "{degrees} degrees, degree {degree}");
         }
     }
+}
+
+#[test]
+fn a_tilted_rectangle_far_from_the_origin_passes_the_check_without_a_map() {
+    far_from_the_origin(60, |frame, [u, v]| {
+        let plane = Plane::new(frame, u, v, tol()).unwrap();
+        let corners = domain_corners(&plane);
+        for degree in [1, 3, 5] {
+            let side = |i: usize| {
+                let line = Line::between(corners[i], corners[(i + 1) % 4], tol()).unwrap();
+                own_edge(line, &plane, degree)
+            };
+            let body = pillow(plane, corners, [0, 1, 2, 3].map(side));
+            let what = format!("{frame:?}, {u:?} by {v:?}, degree {degree}");
+            assert_eq!(body.validate_geometry(tol()), Ok(()), "{what}");
+        }
+    });
+}
+
+/// The rims are arcs about the axis, and the sides are lines along it.
+#[test]
+fn a_tilted_cylinder_far_from_the_origin_passes_the_check_without_a_map() {
+    far_from_the_origin(60, |frame, [u, v]| {
+        for radius in [0.5, 30.0] {
+            let cylinder = Cylinder::new(frame, radius, u, v, tol()).unwrap();
+            let corners = domain_corners(&cylinder);
+            let (z, ends) = (frame.z_axis(), [u.start(), u.end()]);
+            // The arc at the height `v`, forwards, or backwards from the other end of `u`.
+            let rim = |v: f64, back: bool| {
+                let (sin, cos) = ends[usize::from(back)].sin_cos();
+                let x = frame.x_axis() * cos + frame.y_axis() * sin;
+                let up = if back { z * -1.0 } else { z };
+                let own = Frame::new(frame.origin() + z * v, up, x, tol()).unwrap();
+                let arc = ParameterRange::new(0.0, u.length()).unwrap();
+                Circle::new(own, radius, arc, tol()).unwrap()
+            };
+            let side = |i: usize, j: usize| Line::between(corners[i], corners[j], tol()).unwrap();
+            for degree in [1, 3, 5] {
+                let sides = [
+                    own_edge(rim(v.start(), false), &cylinder, degree),
+                    own_edge(side(1, 2), &cylinder, degree),
+                    own_edge(rim(v.end(), true), &cylinder, degree),
+                    own_edge(side(3, 0), &cylinder, degree),
+                ];
+                let body = pillow(cylinder, corners, sides);
+                let what = format!("{frame:?}, {u:?} by {v:?}, r = {radius}, degree {degree}");
+                assert_eq!(body.validate_geometry(tol()), Ok(()), "{what}");
+            }
+        }
+    });
 }
 
 /// `fit_pcurve` holds a p-curve inside at the points that the check samples. `fit` does

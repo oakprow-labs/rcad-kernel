@@ -272,7 +272,7 @@ fn a_hole_off_the_caps() {
 }
 
 /// A source with `left` IDs to give out: loading a record skips past its last.
-fn source_with(left: u64) -> IdSource {
+pub fn source_with(left: u64) -> IdSource {
     let mut record = Body::new(IdSource::new()).record().unwrap();
     record.last_id = StableId::new(u64::MAX - left);
     let source = IdSource::new();

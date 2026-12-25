@@ -11,7 +11,9 @@ on:
   # with the branch, once, as it will land. It skips the tests when the PR's
   # own run passed on exactly the same files (the proof step of the changes
   # job); otherwise everything runs (the event is not pull_request), but the
-  # macOS jobs and main gate only for main (see test-macos).
+  # macOS jobs and main gate only for main (see test-macos). Its jobs save no
+  # cargo caches, because no later run could read them. They restore those of
+  # main, which fit only while main's last run used the same Rust release.
   merge_group:
 
 # A new push to a PR, or to a bot branch, cancels its run still in progress.
@@ -131,6 +133,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
 
       - name: Format
         run: cargo fmt --all --check
@@ -228,6 +232,8 @@ jobs:
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --workspace --all-features --profile ci
       # nextest does not run doctests.
@@ -273,6 +279,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --all-features --profile ci ${{ matrix.crates }}
       - name: Doctests
@@ -305,6 +312,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --all-features --profile ci ${{ matrix.crates }}
       - name: Doctests
@@ -361,6 +369,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: i686-${{ matrix.name }}
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --all-features --profile ci --target i686-unknown-linux-gnu ${{ matrix.crates }}
       - name: Doctests
@@ -381,6 +390,8 @@ jobs:
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Test
         run: cargo nextest run --workspace --all-features --release --profile ci
       - name: Doctests
@@ -402,6 +413,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Build
         run: cargo build --workspace --lib --all-features --target ${{ matrix.target }}
 
@@ -494,8 +507,8 @@ jobs:
   # gate: success, or skipped as docs-only; fails closed. It runs only for a
   # change going into main (the same condition as test-macos). On a pull request
   # into main it also needs a green nightly on this exact commit: a
-  # nightly-good-* tag (made by nightly.yml only when every sweep, golden and
-  # mutation job passed) must point at the PR's head SHA.
+  # nightly-good-* tag (made by nightly.yml only when every sweep, the suite run
+  # ten times and every mutation job passed) must point at the PR's head SHA.
   #
   # Only a PR into main and main's merge group may leave a check named "main
   # gate": a dev merge group's commit becomes the head of the next PR into main,
@@ -563,6 +576,6 @@ jobs:
           if printf '%s\n' "$tags" | grep -q "^$HEAD_SHA "; then
             echo "Nightly green on $HEAD_SHA: $(printf '%s\n' "$tags" | grep "^$HEAD_SHA " | cut -d' ' -f2 | tr '\n' ' ')"
           else
-            echo "::error::no nightly-good-* tag points at $HEAD_SHA. Only a scheduled Nightly run on main's workflow tags a commit, and a manual run never does: wait for the next night (03:23 UTC) to test this commit, then rerun this check."
+            echo "::error::no nightly-good-* tag points at $HEAD_SHA. Only the first attempt of a scheduled Nightly run on main's workflow tags a commit, never a re-run or a manual run: wait for the next night (03:23 UTC) to test this commit, then rerun this check."
             exit 1
           fi

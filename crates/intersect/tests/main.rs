@@ -28,6 +28,8 @@ mod damaged;
 mod damaged_parts;
 mod result_types;
 mod surface_common;
+mod surface_cylinder_sweeps;
+mod surface_cylinders;
 mod surface_moved_patches;
 mod surface_plane_cylinder_conic_limits;
 mod surface_plane_cylinder_conic_sweeps;

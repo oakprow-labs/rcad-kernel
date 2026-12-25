@@ -469,7 +469,6 @@ fn in_the_frame_and_in_place_give_the_same_body() {
     }
 }
 
-/// A straight path is a push, whichever way the profile faces.
 /// A profile drawn behind the start of the path stays as far behind it in every
 /// frame, and the volume is still the area times the length of the path.
 #[test]
@@ -485,6 +484,7 @@ fn a_profile_behind_the_start_is_carried_as_it_is() {
     assert_volume_of_tube(&built, 0.25 * PI * PI, 1e-4, "behind");
 }
 
+/// A straight path is a push, whichever way the profile faces.
 #[test]
 fn a_straight_path_gives_a_prism_facing_out_either_way() {
     let tolerance = Tolerance::default();

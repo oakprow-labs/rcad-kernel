@@ -797,7 +797,7 @@ These tests expected `validate_geometry` to accept such a solid, and now expect 
 
 The other tests keep their expected values, and their bodies become sheets, since the checks they are about are the same for a solid and a sheet:
 
-- **Two faces back to back.** Many tests of the geometric checks use a body whose two faces lie on one surface with the same edges. It encloses nothing, and was a solid because `Body::new` makes one. The builders of these bodies now call `set_kind(BodyKind::Sheet)`: in `geometric_edges.rs`, `geometric_edges_boundaries.rs`, `geometric_loops.rs`, `geometric_loops_boundaries.rs`, `geometric_rounding.rs` and `geometric_samples.rs` in `crates/topology/tests`, and in `crates/kernel/tests/locate_corners.rs`.
+- **Two faces back to back.** Many tests of the geometric checks use a body whose two faces lie on one surface with the same edges. It encloses nothing, and was a solid because `Body::new` makes one. The builders of these bodies now call `set_kind(BodyKind::Sheet)`: in `geometric_edges.rs`, `geometric_edges_boundaries.rs`, `geometric_loops.rs`, `geometric_loops_boundaries.rs`, `geometric_rounding.rs`, `geometric_samples.rs` and `fitted_pcurve_on_the_edge.rs` in `crates/topology/tests`, and in `crates/kernel/tests/locate_corners.rs`.
 - **Bodies turned inside out on purpose.** `a_loop_that_follows_its_markers_passes` and `a_path_that_ends_one_step_from_its_neighbour_passes` in `collapsed_side_ends.rs`, and `a_marked_body_survives_saving_and_loading` and `a_marked_body_survives_json` in `collapsed_side_records.rs`, make the body a sheet when they invert it.
 
 Some helpers in `extrude.rs`, `revolve.rs` and `revolve_on_axis.rs` in `crates/kernel/tests` are now `pub`, for the new `right_way_out.rs` there.
@@ -923,6 +923,18 @@ In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrus
 
 In `crates/kernel/tests/usage.rs`, `the_guides_revolution_example_is_the_crates_doctest` is new and the others are unchanged.
 
+## Helpers of the p-curve boundary tests are shared (S7, part 4) — 2026-12-24
+
+In `crates/fit/tests/pcurve_boundaries.rs`, the helpers `tol`, `range`, `xy_frame`, `plane` and `x_line`, and the types `OpaqueCurve` and `OpaqueSurface`, are `pub(crate)`, for the new `pcurve_fit_boundaries.rs`. Every test there asserts what it did before.
+
+## The count of fit rounds leaves out the runs that hold a p-curve inside (S7, part 5) — 2026-12-24
+
+In `crates/fit/tests/pcurve_fit.rs`, the helper `rounds`, which splits what a fit asks its map for into rounds, keeps only the runs of 9 or more parameters, the fewest that a round asks for. `fit_pcurve` now asks the map again where a p-curve is at an edge of its surface's domain, to hold it inside, and `rounds` counted those short runs as rounds, so `a_p_curve_that_leaves_the_surface_between_samples_is_given_more` failed. The assertions and expected values of the tests that use the helper are as before. Some helpers and types there are `pub(crate)`, for the new `pcurve_domain_edge.rs`.
+
+## A test's cylinder goes on past the ends of its path (S7, part 5) — 2026-12-24
+
+In `crates/fit/tests/pcurve_fit.rs`, the path of `a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is` starts at `u = 0`, where the domain of its cylinder started too. The map works that out with an arc tangent, and with some maths libraries it is an ulp below 0. That is outside, so the fit was an error there. The cylinder now goes from -1 to 5 in `u`. The curves, the requests and the assertions are as before, and each fit takes as many samples as it did.
+
 ## Revolved profiles with an edge on the axis are built now (P4-24, part 2) — 2026-12-23
 
 Part 1 refused an edge less than the linear tolerance from the axis, and every full turn. A profile with an edge that near is built now, on a part turn and on a full one, so the first three of these tests in `crates/kernel/tests/revolve_boundaries.rs` expect a body where they expected an error, and the last two expect another error or message:
@@ -934,3 +946,18 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 - `errors_say_what_is_wrong`: the message for that error says that it is about a profile clear of the axis. The example of a `Side` error is an edge with one end on the axis, since one with both ends there is no longer an error.
 
 `an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.
+
+## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
+
+`least_squares_surface` now holds a side of the grid that is one point, so case S2 in `crates/fit/tests/corpus_hard_inputs.rs`, three quarters of a hemisphere, has new answers. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` recorded wrong ones. The new `s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards` has the right ones:
+
+| What | It was | It is |
+|---|---|---|
+| The control points of the pole's side | 1.7584e-3 apart in `x`, at `z` = 0.99929 | All of them the pole |
+| The largest miss | 3.5531225934755425e-2 | 3.5600316560898855e-2 |
+| The normal at the pole | Defined, `z` = -0.99960 | `UndefinedNormal` |
+| The normal beside the pole | Not checked | At least 0.9996 along the outward one |
+
+The largest miss is a little larger because holding the side leaves the fit less to choose from. Both misses were worked in exact rationals, apart from the crate. The new test also runs on the pole that `cos(pi / 2)` leaves spread by 6e-17, which only had its parameters checked before, and with three knots, where the miss is 5.199974971803874e-3.
+
+No old assertion is lost. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` keeps its name and its checks of the old answers, with the same values and tolerances, but now makes the surface from `least_squares_surface_control_points`, which still holds no side. Its checks of the parameters are now in the new test. No other existing test changed.

@@ -15,8 +15,8 @@ use fit::{
     RANK_RATIO_MIN, SurfaceLimits, approximate_curve, approximate_surface, grid_parameters,
     interpolate_curve, least_squares_surface, least_squares_surface_control_points,
 };
-use geometry::{Point3, Surface, Vector3};
-use nurbs::KnotVector;
+use geometry::{GeometryError, Point3, Surface, Vector3};
+use nurbs::{KnotVector, NurbsSurface};
 
 fn knots(degree: usize, interior: &[f64]) -> KnotVector {
     let mut k = vec![0.0; degree + 1];
@@ -302,32 +302,84 @@ fn sphere_cap(pole: bool) -> (usize, usize, Vec<Point3>) {
     (nu, nv, points)
 }
 
+/// The control points at the end of `v`, where the pole is.
+fn pole_side(surface: &NurbsSurface) -> Vec<Point3> {
+    let count = surface.v_knots().control_point_count();
+    let net = surface.control_points();
+    net.iter().skip(count - 1).step_by(count).copied().collect()
+}
+
+#[test]
+fn s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards() {
+    // Right: the pole is one point, so every control point of its side is that
+    // point. The normal there is undefined, and beside it the normal is near
+    // the sphere's, which points out. Current: just that, also when the pole is
+    // only nearly one point. The pole has no say in the parameters, which are
+    // evenly spaced. The surface misses the data by 0.036, not because of the
+    // pole but because one knot is too few for three quarters of a turn: with
+    // three knots it misses by 0.0052.
+    let (nu, nv, exact) = sphere_cap(true);
+    let near = sphere_cap(false).2;
+    assert!(near[6].x != near[13].x, "the pole is spread");
+    let recorded = [
+        (vec![0.5], 3.5600316560898855e-2),
+        (vec![0.25, 0.5, 0.75], 5.199974971803874e-3),
+    ];
+    for (interior, miss) in recorded {
+        let [a, b] = [&exact, &near].map(|points| {
+            let t = grid_parameters(points, nu, nv, Parameterization::default()).unwrap();
+            assert!((0..nu).all(|k| close(t.u[k], k as f64 / 8.0, 1e-8)));
+            assert!((0..nv).all(|l| close(t.v[l], l as f64 / 6.0, 1e-8)));
+            let (ku, kv) = (knots(3, &interior), knots(3, &[]));
+            let surface = least_squares_surface(ku, kv, &t.u, &t.v, points).unwrap();
+            assert!(pole_side(&surface).iter().all(|&p| p == points[nv - 1]));
+            let worst = worst_miss(&surface, &t.u, &t.v, points);
+            assert!(close(worst, miss, 1e-9), "{worst}");
+            surface
+        });
+        for (p, q) in a.control_points().iter().zip(b.control_points()) {
+            assert!((*p - *q).length() < 1e-14, "{p:?} {q:?}");
+        }
+        for surface in [a, b] {
+            for i in 0..=100 {
+                let u = f64::from(i) / 100.0;
+                assert_eq!(
+                    surface.normal(u, 1.0),
+                    Err(GeometryError::UndefinedNormal { u, v: 1.0 })
+                );
+                for off in [1e-3, 1e-6, 1e-9] {
+                    let normal = surface.normal(u, 1.0 - off).unwrap();
+                    let quarter = std::f64::consts::FRAC_PI_2;
+                    let (longitude, latitude) = (3.0 * quarter * u, quarter * (1.0 - off));
+                    let out = Vector3::new(
+                        latitude.cos() * longitude.cos(),
+                        latitude.cos() * longitude.sin(),
+                        latitude.sin(),
+                    );
+                    assert!(normal.dot(out) >= 0.9996, "{u} {off}: {normal:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn s2_a_pole_is_not_kept_and_its_normal_points_inwards() {
-    // Right: the pole is one point, so the net's last column should be that
-    // point in every control point. The normal there is undefined, and
-    // the right limit of the normal there is +z, out of the sphere. Current:
-    // the pole has no say in the parameters, which are evenly spaced, also
-    // when the pole is only nearly one point. The fit does not keep the pole:
-    // the control points of its side differ by 1.8e-3 in x and lie at
-    // z = 0.99929, and the surface misses the data by 0.036. It runs a little
+    // The fit of rows of numbers holds no side, since a side of equal numbers
+    // need not be a point. Its control points there differ by 1.8e-3 in x and
+    // lie at z = 0.99929, and its surface misses the data by 0.03553, a little
+    // less than the 0.03560 of the one that keeps the pole. It runs a little
     // past the pole, so the normal there is defined and points the wrong way:
     // within 0.03 of -z, into the sphere, turning by 0.057 along the side.
     let (nu, nv, points) = sphere_cap(true);
     let t = grid_parameters(&points, nu, nv, Parameterization::default()).unwrap();
-    let near = sphere_cap(false).2;
-    let t_near = grid_parameters(&near, nu, nv, Parameterization::default()).unwrap();
-    for t in [&t, &t_near] {
-        assert!((0..nu).all(|k| close(t.u[k], k as f64 / 8.0, 1e-8)));
-        assert!((0..nv).all(|l| close(t.v[l], l as f64 / 6.0, 1e-8)));
-    }
-
-    let surface =
-        least_squares_surface(knots(3, &[0.5]), knots(3, &[]), &t.u, &t.v, &points).unwrap();
-    let count = surface.v_knots().control_point_count();
-    let side: Vec<Point3> = (0..surface.u_knots().control_point_count())
-        .map(|i| surface.control_points()[i * count + count - 1])
-        .collect();
+    let (ku, kv) = (knots(3, &[0.5]), knots(3, &[]));
+    let rows: Vec<[f64; 3]> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let net = least_squares_surface_control_points(&ku, &kv, &t.u, &t.v, &rows).unwrap();
+    let net: Vec<Point3> = net.iter().map(|c| Point3::new(c[0], c[1], c[2])).collect();
+    let weights = vec![1.0; net.len()];
+    let surface = NurbsSurface::new(ku, kv, net, weights).unwrap();
+    let side = pole_side(&surface);
     let x: Vec<f64> = side.iter().map(|p| p.x).collect();
     let spread =
         x.iter().cloned().fold(f64::MIN, f64::max) - x.iter().cloned().fold(f64::MAX, f64::min);

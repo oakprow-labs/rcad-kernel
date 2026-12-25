@@ -4195,8 +4195,9 @@ with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that
 Half a circle given as a spline makes a ball with one face, one edge and two poles. An
 end less than the linear tolerance from the axis goes on to the axis itself, and with
 it the control points next to it that are as near, of which there can be at most one
-fewer than the spline's degree. All others have to stay the tolerance or more away, so
-a side cannot touch the axis at its middle.
+fewer than the spline's degree. If the spline ends farther off than that, there is no
+pole, also when the next edge starts on the axis across a gap. All other control points
+have to stay the tolerance or more away, so a side cannot touch the axis at its middle.
 
 The report has the same roles and positions as an extrusion's, with the circles as
 its uprights. What the two ends of a turn share is in ring 0, and so are the seams

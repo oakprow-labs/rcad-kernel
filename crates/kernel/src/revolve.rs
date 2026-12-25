@@ -174,7 +174,9 @@ impl From<LayeredError> for RevolveError {
 /// [marker](topology::CollapsedSideMarker) for the side of its (u, v) that is that
 /// point. The control points next to that end can be less than the linear tolerance
 /// from the axis (`<`) too, and then go on to it with the end. There can be at most one
-/// fewer of them than the spline's degree.
+/// fewer of them than the spline's degree. A spline whose own end is the linear
+/// tolerance or more from the axis has no pole there, also if the next edge starts on
+/// the axis across a gap.
 ///
 /// The report's roles are those of [`build_layered`], with one layer whose
 /// uprights are the circles. Their request index is the position in
@@ -364,7 +366,9 @@ struct Turn<'a> {
     full: bool,
     /// The way the profile sets off: a unit vector square to its plane.
     forward: Vector3,
-    /// How far from the axis each edge of the profile starts.
+    /// How far from the axis each edge of the profile starts or, if that is farther, the
+    /// spline before it ends. The end of a line before it does not count: rounding can put
+    /// it at the linear tolerance when the start is under that.
     radii: Vec<f64>,
     motion: Motion,
 }
@@ -384,6 +388,14 @@ impl<'a> Turn<'a> {
             points.push(start);
             if let ProfileEdge::Spline { curve, .. } = edge {
                 points.extend(curve.control_points());
+            }
+        }
+        for (segment, edge) in edges.iter().enumerate() {
+            if let ProfileEdge::Spline { curve, .. } = edge
+                && let Some(&end) = curve.control_points().last()
+            {
+                let corner = (segment + 1) % edges.len();
+                radii[corner] = radii[corner].max(axis.arm(end).1.length());
             }
         }
         let mut arms = Vec::with_capacity(points.len());

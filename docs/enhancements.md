@@ -1139,7 +1139,7 @@ than the range allows would meet it.
    tangents keeps a longer honest chord in use.
 2. Leave it: the tolerance is outside what the kernel supports.
 
-**Source.** The branch that fixed frames just past a sample.
+**Source.** The branch aws/path-frame-just-past-a-sample.
 
 ### A torus touching its axis
 

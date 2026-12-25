@@ -149,12 +149,13 @@ fn reflect(vector: Vector3, mirror: Vector3, mirror_squared: f64) -> Vector3 {
 /// What the first reflection of a step takes for a `chord` within the linear
 /// tolerance, between the unit tangents `before` and `after`. See
 /// [`double_reflection`].
-fn short_chord(chord: Vector3, before: Vector3, after: Vector3) -> Vector3 {
-    if before.dot(after) <= 0.0 {
+fn short_chord(chord: Vector3, before: Vector3, after: Vector3, tol: Tolerance) -> Vector3 {
+    let sum = before + after;
+    let length = sum.length();
+    if length <= tol.angular() {
         return Vector3::ZERO;
     }
-    let sum = before + after;
-    let mean = sum * (1.0 / sum.length());
+    let mean = sum * (1.0 / length);
     if chord.cross(mean).length() < chord.dot(mean) * (after - before).length() {
         chord
     } else {
@@ -176,9 +177,14 @@ fn short_chord(chord: Vector3, before: Vector3, after: Vector3) -> Vector3 {
 /// the sum of the two tangents, which a chord does in the limit: off it by an
 /// angle whose tangent is below (`<`) the length of the difference of the two
 /// unit tangents. In place of a chord that is rounding the step uses that sum,
-/// so `x` takes the smallest rotation from the old tangent to the new one. From
-/// a right angle between the tangents on, the sum may itself be only rounding,
-/// and a chord within the tolerance is left out with the first reflection.
+/// so `x` takes the smallest rotation from the old tangent to the new one. Where
+/// the length of the sum is at most `tol.angular()` (`<=`) the tangents are
+/// reversed, the sum is only rounding, and the first reflection is left out, so
+/// `x` stays.
+///
+/// Two ends cannot show a path that leaves and comes back between them, whose
+/// short chord may pass the test by chance. [`PathFrames`](crate::PathFrames)
+/// steps through a point in between there.
 ///
 /// The result is a pure function of its arguments, bit for bit.
 ///
@@ -198,7 +204,7 @@ pub fn double_reflection(
     }
     let mut chord = point - from.origin();
     if chord.length() <= tol.linear() {
-        chord = short_chord(chord, from.z_axis(), tangent);
+        chord = short_chord(chord, from.z_axis(), tangent, tol);
     }
     let chord_squared = chord.dot(chord);
     let normal = reflect(from.x_axis(), chord, chord_squared);

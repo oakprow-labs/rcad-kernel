@@ -75,7 +75,10 @@ pub enum FrameRule {
 ///
 /// The frame at a sample is one double-reflection step from the frame at the
 /// sample before it. The frame at a parameter between two samples is one step
-/// from the frame at the sample before it, so a frame, once given, is the same
+/// from the frame at the sample before it. Where its point is within
+/// `tol.linear()` of that sample's but a probe between them is not, the path has
+/// left and come back, and the frame takes two steps, through the probe that is
+/// farthest away. So a frame, once given, is the same
 /// for any other parameters asked, in any order, and for a second `PathFrames`
 /// built the same way, bit for bit.
 ///
@@ -154,7 +157,7 @@ impl<'a> PathFrames<'a> {
                 {
                     return Ok(frame);
                 }
-                let Some(&(_, before)) = after.checked_sub(1).and_then(|k| self.frames.get(k))
+                let Some(&(s, before)) = after.checked_sub(1).and_then(|k| self.frames.get(k))
                 else {
                     return Err(GeometryError::ParameterOutOfDomain {
                         parameter: u,
@@ -164,7 +167,12 @@ impl<'a> PathFrames<'a> {
                 };
                 let point = self.path.evaluate(u)?;
                 let tangent = self.path.tangent(u, self.tol)?;
-                double_reflection(&before, point, tangent, self.tol)
+                let from = if (point - before.origin()).length() <= self.tol.linear() {
+                    through_excursion(self.path, &before, s, u, self.tol)?
+                } else {
+                    before
+                };
+                double_reflection(&from, point, tangent, self.tol)
             }
         }
     }
@@ -205,6 +213,35 @@ fn smallest_axis(tangent: Vector3) -> Vector3 {
 /// cannot both lie a whole number of periods of a periodic path from `a`.
 const SECOND_PROBE: f64 = 0.381_966_011_250_105_1;
 
+/// The parameters between `a` and `b` at which a step is looked into.
+fn probes(a: f64, b: f64) -> [f64; 2] {
+    [0.5 * a + 0.5 * b, a + (b - a) * SECOND_PROBE]
+}
+
+/// `from`, the frame at `a`, carried to the probe towards `b` that is farthest
+/// from it, if any is farther than `tol.linear()`; else `from` itself.
+fn through_excursion(
+    path: &dyn Curve,
+    from: &Frame,
+    a: f64,
+    b: f64,
+    tol: Tolerance,
+) -> Result<Frame, FrameError> {
+    let mut farthest = None;
+    let mut distance = tol.linear();
+    for probe in probes(a, b) {
+        let point = path.evaluate(probe)?;
+        let away = (point - from.origin()).length();
+        if away > distance {
+            (farthest, distance) = (Some((probe, point)), away);
+        }
+    }
+    match farthest {
+        Some((probe, point)) => double_reflection(from, point, path.tangent(probe, tol)?, tol),
+        None => Ok(*from),
+    }
+}
+
 /// Whether the step from `a` to `b` is accepted as one. See [`PathFrames`].
 fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool, FrameError> {
     let middle = 0.5 * a + 0.5 * b;
@@ -215,7 +252,7 @@ fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool,
     if !(a < middle && middle < b) {
         return Ok(true);
     }
-    let probes = [middle, a + (b - a) * SECOND_PROBE];
+    let probes = probes(a, b);
     // There and back again is no turn, so the estimate cannot judge a step whose
     // ends meet.
     if (point_b - point_a).length() <= tol.linear() {

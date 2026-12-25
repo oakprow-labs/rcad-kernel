@@ -2193,7 +2193,9 @@ the linear tolerance. `frenet_frame`, `fixed_direction_frame` and `double_reflec
 (one step) are also public. A chord within the linear tolerance can be only
 rounding, as to a parameter just past a sample. A step uses such a chord only
 where it points along the two tangents, and otherwise turns `x` with the tangent
-by the smallest rotation.
+by the smallest rotation; where the two tangents are reversed within the angular
+tolerance, `x` stays. Where the path has left a sample and come back to within
+that tolerance of it, `frame_at` steps through a point in between.
 
 ```rust
 use construct::{FrameRule, PathFrames};

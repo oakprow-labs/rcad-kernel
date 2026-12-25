@@ -4385,7 +4385,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A very long ellipse is refused
 
-**What.** A plane almost along a cylinder's axis, but not so near that `intersect_surfaces` reads it as along, cuts an ellipse `r / cos a` long. Once `64 * f64::EPSILON` times its reach from the origin of space is the tolerance or more, its points are not known to within the tolerance, and the result is `ToleranceNotMet`: for a radius of 2 mm and a plane 1 mm from the axis, at tilts under about 4e-7 rad. The fit of the p-curve can refuse a long ellipse on a large cylinder sooner, and a steep one there takes seconds (836 knots, 5 s in a release build at a radius of 1e4 mm and 1.5 rad).
+**What.** A plane almost along a cylinder's axis, but not so near that `intersect_surfaces` reads it as along, cuts an ellipse `r / cos a` long. Once `64 * f64::EPSILON` times its reach from the origin of space is the tolerance or more, its points are not known to within the tolerance, and the result is `ToleranceNotMet`: for a radius of 2 mm and a plane 1 mm from the axis, at tilts under about 4e-9 rad with the default tolerance of 1e-5 mm. The fit of the p-curve can refuse a long ellipse on a large cylinder sooner, and a steep one there takes seconds (836 knots, 5 s in a release build at a radius of 1e4 mm and 1.5 rad).
 
 **When it matters.** When a tall cylinder meets a face that is meant to be along its axis and is off by a tiny angle, as imported walls can be.
 

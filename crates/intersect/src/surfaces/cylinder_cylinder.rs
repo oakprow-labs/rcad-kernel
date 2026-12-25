@@ -256,10 +256,15 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
             return Ok(lines);
         }
         // Where neither line of the cut is in both patches, they may still lie
-        // along each other on a side of the offset, and the two are alike.
-        let sides = [apart - s - r, apart + s + r];
-        let found = sides.map(|at| cut(towards * (at / 2.0), Contact::Tangent, 1.0));
-        return Ok(found.into_iter().flatten().collect());
+        // along each other on a side of the offset. Away from the second axis
+        // the surfaces are the depth of the cut apart; towards it they are
+        // the distance of the axes and the difference of the radii apart,
+        // which may be almost three tolerances.
+        let near = apart - s - r;
+        let far = tolerance.is_zero(apart + (s - r)).then_some(apart + s + r);
+        let sides = [Some(near), far].into_iter().flatten();
+        let found = sides.filter_map(|at| cut(towards * (at / 2.0), Contact::Tangent, 1.0));
+        return Ok(found.collect());
     }
     Ok(touching_or_crossing(
         gap, half, size, tolerance, touching, crossing,

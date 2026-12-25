@@ -505,11 +505,7 @@ fn the_side_towards_the_second_axis_touches_under_the_tolerance_and_not_at_it() 
     let step = BINARY / 1024.0;
     let (radius, difference) = (2.0, 0.125 * BINARY);
     let line: &[Contact] = &[Contact::Tangent];
-    for (between, expected) in [
-        (BINARY - step, line),
-        (BINARY, &[]),
-        (BINARY + step, &[]),
-    ] {
+    for (between, expected) in [(BINARY - step, line), (BINARY, &[]), (BINARY + step, &[])] {
         let apart = between - difference;
         let origin = [apart, 0.0, 1.5];
         let b = leaning(origin, 0.25 * BINARY, [1.0, 0.0], radius + difference, 1.5);

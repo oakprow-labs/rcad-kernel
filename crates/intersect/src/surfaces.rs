@@ -106,8 +106,11 @@ use std::sync::Arc;
 ///   cross, and neither side of the offset between them is the nearer one. So
 ///   where they cut by less than `tol`, and by more than the distances round
 ///   by, the lines of the cut that are inside both patches are the result. If
-///   neither is, a `Tangent` line on either side of the offset is, where it is
-///   inside.
+///   neither is, there is a `Tangent` line on each side of the offset where
+///   that line is inside both and the surfaces are less than `tol` (`<`)
+///   apart. Towards the axis of the larger radius they are the distance of
+///   the axes and the difference of the radii apart, which has to be less
+///   than `tol`; on the other side they always are that near.
 ///
 ///   For other radii the lines that a touching line stands for can be much
 ///   further from it than for a plane. For radii `r` and `s`, one circle

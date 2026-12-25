@@ -1353,8 +1353,11 @@ Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side
 of the offset between them is the nearer one. So where they cut by less than
 `T`, and by more than the distances round by, the result is the lines of the
-cut that are inside both patches, or if neither is, a `Tangent` line on either
-side of the offset, where that is inside.
+cut that are inside both patches. If neither is, there is a `Tangent` line on
+each side of the offset where that line is inside both and the surfaces are
+less than `T` apart. Towards the axis of the larger radius they are the
+distance of the axes and the difference of the radii apart, which has to be
+less than `T`; on the other side they always are that near.
 
 Where one cylinder of a different radius is inside the other, the lines that a
 touching line stands for can be much further from it than for a plane: with

@@ -294,8 +294,10 @@ impl Body {
     /// the sign of a convex shell, but they can that of a ring much thinner than
     /// it is wide (see `docs/enhancements.md`). The rounding of the coordinates
     /// does grow with that distance and with the length of the shell, and the
-    /// error covers it. It can hide the sign only of a shell that is a few
-    /// roundings of them thick, far below any tolerance.
+    /// error covers it. So the sign of a shell with next to no thickness is not
+    /// known: at 1 m that is less than 1e-10 mm, and for a spline face whose
+    /// parameter lines all run nearly along its length a few billionths of the
+    /// length.
     ///
     /// A rational face with uneven weights can have much of its extent within a
     /// small part of its parameters, where a few points miss it and agree. So
@@ -306,8 +308,12 @@ impl Body {
     /// that a long thin shell needs no more points than a cube does. That part
     /// is an estimate too. If the weights are far apart, the 128 points can be
     /// too few, and the sign of a good solid not known. How far depends on the
-    /// shape: mostly from a few thousand times, and from about a hundred for a
+    /// shape: mostly from about a thousand times, and from about a hundred for a
     /// prism with a very long thin base.
+    ///
+    /// The time goes with the number of pieces that knots cut the faces into,
+    /// which for a spline face with knots in both directions is every cell
+    /// between them.
     ///
     /// The volume means nothing for a body that fails
     /// [`validate`](Self::validate) or the other checks of

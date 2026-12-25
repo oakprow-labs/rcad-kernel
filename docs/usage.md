@@ -3691,18 +3691,37 @@ has no known sign and is `MeasureError::ErrorNotReached`, with that measure. The
 number itself is only good for the sign: use `shell_volume` for a volume to a
 target.
 
-A spline face whose weights are far apart runs most of its way within a small
-part of its parameters. The error allows for what the points miss there. For
-weights up to about 1000 times apart, enough points are added to decide. Further
-apart than that, a good solid can come out undecided, and `validate_geometry` and
-`extrude_solid` then refuse it with `GeometricError::ShellUndecided`.
+A good solid can still come out undecided. `validate_geometry`, `extrude_solid`
+and `revolve_solid` then refuse it with `GeometricError::ShellUndecided`, which
+does not say that the shape is bad. Two things lead to it:
 
-It measures about a vertex of the shell, not about the origin of the model, so it
-is as good far from the origin as the shape's own coordinates are. The error does
-not cover p-curves that are off their edges by less than the tolerance. They
-cannot turn the sign of a convex shell, but they can that of a thin ring: one of
-radius 100 mm and width 1 mm, if it is thinner than about 0.0013 mm and all its
-p-curves are off the wrong way by the default tolerance.
+- **A spline with weights far apart.** It runs most of its way within a small
+  part of its parameters. The error allows for what the points miss there, and
+  points are added, up to 128 a piece. How far apart is too far depends on the
+  shape. For most shapes it starts at about 1000 times. For a prism whose base is
+  long and thin it starts sooner: at a few hundred times if the base is 1000
+  times as long as wide, and at about 100 if it is 100,000 times.
+- **A solid with next to no thickness.** The error covers the rounding of the
+  coordinates, which grows with the distance from the origin of the model and
+  with the length of the solid. At 1 m a plate or a needle is decided down to
+  less than 1e-10 mm. A spline face needs more if its lines of constant `u` and
+  of constant `v` both run nearly along its length: a few billionths of the
+  length.
+
+It measures about a vertex of the shell, not about the origin of the model, and
+in a box turned to fit the shell. So a long thin solid needs no more points than
+a cube does. The error does not cover p-curves that are off their edges by less
+than the tolerance. They cannot turn the sign of a convex shell, but they can
+that of a thin ring: one of radius 100 mm and width 1 mm, if it is thinner than
+about 0.0013 mm and all its p-curves are off the wrong way by the default
+tolerance.
+
+The time goes with the number of pieces that knots cut the faces into. A spline
+face with knots in both directions has one for each cell between them. In a
+release build a solid between two bicubic faces takes 0.4 ms with one span each
+way, 18 ms with 10 by 10 and 1.6 s with 100 by 100, and many times that if the
+weights are far apart. `validate_geometry` takes that long too, and so does
+everything that calls it.
 
 `validate_geometry` calls it last, and a volume means nothing for a body that
 fails the checks before that. Call it directly to tell a cavity from a solid that

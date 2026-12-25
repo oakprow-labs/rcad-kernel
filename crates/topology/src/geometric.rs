@@ -290,12 +290,11 @@ impl Body {
     /// shells are: until voids are modelled each is taken for an outer one, so
     /// the wall of a cavity is a fault, and a shell inside another that faces
     /// outward is not. The volume is an integral whose error is an estimate, as
-    /// [`Measure`] says. So a good solid can be undecided: if a spline has
-    /// weights far apart, from about a hundred to a few thousand times depending
-    /// on the shape, or if the solid is only a few roundings of its coordinates
-    /// thick (see [`signed_shell_volume`](Self::signed_shell_volume)). The check
-    /// takes longer the more knots a spline face has in both directions: the
-    /// time goes with the number of pieces that they cut it into. A
+    /// [`Measure`] says. So a good solid can be undecided, if a spline has
+    /// weights far apart (from about a hundred or a thousand times, depending on
+    /// the shape) or if the solid has next to no thickness. The check takes far
+    /// longer than the others on a spline face with many knots in both
+    /// directions. See [`signed_shell_volume`](Self::signed_shell_volume). A
     /// [`Sheet`](crate::BodyKind::Sheet) has no way out and is not judged, open
     /// or closed.
     ///

@@ -3314,7 +3314,7 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 
 **Source.** M1 part 2 (volume), PR #263. The small-body case from the release-4 stress run, PR #271.
 
-**Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the distance: a flat plate is undecided when it is thinner than about 5 roundings (`2^-53`) of its distance from the origin, 6e-13 mm at 1 m and 6e-10 mm at 1 km. `volume`, `shell_volume` and `face_volume` are as they were.
+**Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the shell's distance from the origin and its length. Blocks, from a wide plate to a needle, are undecided when they are thinner than 2 to 64 roundings (`2^-53`) of the two added up: at most 7e-12 mm at 1 m and 7e-9 mm at 1 km. Solids between two bicubic patches need up to 260 of them. One kind of face needs more. If the lines of constant `u` and those of constant `v` both run nearly along a long thin face, its two derivatives are nearly parallel, and their cross product loses most of its digits. In needles whose height leans along them by half their length, that began at about 2e-9 of the length: at the default tolerance, a needle 1e-5 mm thick and over 5 m long. The more they lean, the sooner. `volume`, `shell_volume` and `face_volume` are as they were.
 
 
 ## Slack p-curves can turn the sign of a thin ring
@@ -3338,23 +3338,35 @@ A convex shell keeps its sign whatever the slack. The volume is measured about o
 
 ## A good solid can be undecided if a spline has weights far apart
 
-**Limit.** A rational piece with weights far apart runs most of its way within a small part of its parameters, beside an end: with weights 1, `W`, 1 it is about `1 / W` of them. Two counts of points that both step over that part agree on a volume that is wrong. `signed_shell_volume` finds that they did, in two ways. Each face together with the cone over its loops bounds a solid, so the moments of the two (the integrals of `x n`, `y n` and `z n`) show how far they are from closing up. And the steps along each piece of a loop have to add up to the way from its start to its end. What is missing goes into the error, and points are added, up to 128 a piece.
+**Limit.** A rational piece with weights far apart runs most of its way within a small part of its parameters, beside an end: with weights 1, `W`, 1 it is about `1 / W` of them. Two counts of points that both step over that part agree on a volume that is wrong. `signed_shell_volume` finds that they did, in two ways. Each face together with the cone over its loops bounds a solid, so the moments of the two (the integrals of `x n`, `y n` and `z n`) show how far they are from closing up. And the steps along each piece of a loop have to add up to the way from its start to its end. Both are taken in a box turned to fit the shell, in units of its sides. What is missing goes into the error, and points are added, up to 128 a piece.
 
-For weights up to about 1000 times apart that is enough. Further apart it is not always, and a good solid is `ShellUndecided`: `validate_geometry` refuses it, and so does `extrude_solid`, which built it before S9. Of about 720 random solids extruded from two Bézier curves of degree 2 to 6, none was undecided with weights up to 1000, 93 with weights up to 2000 and 333 with weights up to 5000. It also takes longer: tens of ms for a spline face with weights of 300, where one with equal weights takes under 1 ms.
+That is not always enough, and then a good solid is `ShellUndecided`: `validate_geometry` refuses it, and so does `extrude_solid`, which built it before S9. How far apart the weights can be depends on the shape. Random solids, with the weights up to so many times apart:
 
-Both ways are estimates, not proofs. A piece that leaves and comes back to the same place, all within the part that the points step over, would hide what it goes round. Of about 18,000 random solids with weights up to 1e12, whose volume was worked out by a rule that sees the ends, none got the wrong sign, and no volume found was off by more than its error.
+| Solids | None was undecided up to | Undecided above that |
+|---|---|---|
+| Extruded from two Bézier curves of degree 2 to 6: about as wide as high, thin and sheared, or tall | 2000 | 14 to 18 of 100 at 5000 |
+| Between two patches of degree 2 to 6, also stretched | 300 | 1 or 2 of 60 at 1000, about a twelfth at 3000 and a fifth at 10,000 |
+| Extruded, 100 times as long as wide | 300 | 12 of 60 at 1000 |
+| 1000 times as long as wide | 100 | 8 of 60 at 300, 43 at 1000 |
+| 10,000 times | 100 | 30 of 60 at 300 |
+| 100,000 times | 30 | 11 of 60 at 100, 40 at 300 |
+
+In the last four the long thin base lies turned in the (u, v) of its plane. The lines of constant `v` that the face is integrated along then run far outside it, and the parts outside cancel, but not what the points miss of them. It also takes longer: 11 ms for a spline face with weights of 300, where one with equal weights takes 0.4 ms.
+
+Both ways are estimates, not proofs. A piece that leaves and comes back to the same place, all within the part that the points step over, would hide what it goes round. Of about 15,000 random solids with such splines, with weights up to 1e12 and from a cube to a needle 1e9 times as long as thick, whose volume was worked out by a rule that sees the ends, none got the wrong sign, and no volume found was off by more than its error.
 
 **When it matters.** For a spline with extreme weights, from a file or a fit. The weights of a conic arc of up to a half turn in two pieces are between 0.7 and 1.
 
 **Options**
 
 1. **Points that crowd towards the ends of a piece,** at even steps of `ln(t / (1 - t))` (the tanh rule), from 32 points on. Tried on random solids like these: all were decided, between patches with weights up to 1e6 and extruded with weights up to 1e4, in less than half the time. But it failed on thin domes of degree 16 and more with equal weights, where Gauss points do well, so it needs a rule for when to use which. Recommended.
-2. **More than 128 points.** Each doubling reaches weights about four times as far apart and can take four times as long. With 256 points, 141 of 143 such solids with weights up to 5000 were decided, in at most about half a second each.
-3. **Leave it.**
+2. **On a plane, integrate along the short way of each loop.** The integrand there does not depend on the direction in (u, v), so the lines can run across a long thin face instead of along `u`. That is for the last four rows of the table, and can go with option 1.
+3. **More than 128 points.** Each doubling reaches weights about four times as far apart and can take four times as long.
+4. **Leave it.**
 
-**Cost.** Option 1 is one more rule in crates/topology/src/measure.rs, with no change to the API.
+**Cost.** Options 1 and 2 are in crates/topology/src/measure.rs, with no change to the API. Option 2 would also change the values of the public measures in their last digits, unless it is kept to the sign.
 
-**Source.** S9 and its review. crates/topology/tests/right_way_out_weights.rs has the cases.
+**Source.** S9 and its reviews. crates/topology/tests/right_way_out_weights.rs has the cases.
 
 
 ## Volume, area and a profile's area can be wrong if a spline has weights far apart
@@ -3380,34 +3392,46 @@ Both ways are estimates, not proofs. A piece that leaves and comes back to the s
 2. **Take a profile's area from `NurbsCurve2::chord_area`,** whose bound on its error holds for any weights that it accepts. Recommended for `Profile::new`, whatever is done for the rest.
 3. **Document it.**
 
-**Cost.** Option 1 is in crates/topology/src/measure.rs, for about a quarter more time. Option 2 is in crates/construct/src/profile.rs.
+**Cost.** Option 1 is in crates/topology/src/measure.rs, for a fifth to two fifths more time on small faces and next to none on large splines. Option 2 is in crates/construct/src/profile.rs.
 
 **Source.** Found in the review of S9; there before it.
 
 
 ## The sign of a shell's volume costs more on splines with many knots
 
-**What.** Check 7 of `validate_geometry` looks at each surface in a grid of points for each side of each face: 4 by 4 and 8 by 8 for each smooth piece of a side and each `u` interval of the surface between two breaks. It also looks at 8 points along each of those pieces. Timed in a release build, the whole of `validate_geometry` takes about four times as long as it did on planes and cylinders, and up to eleven times as long on splines:
+**What.** Check 7 of `validate_geometry` looks at each surface in a grid of points for each side of each face: 4 by 4 and 8 by 8 for each smooth piece of a side and each `u` interval of the surface between two breaks. It also looks at 8 points along each of those pieces. So on a spline with knots in both directions the time goes with the number of cells between them in (u, v), about 0.08 ms for each when there are many. Nothing before check 7 looks inside a face. The whole of `validate_geometry`, timed in a release build:
 
 | Body | Before S9 | With S9 |
 |---|---|---|
-| Block | 26 us | 99 us |
-| Cylinder | 9 us | 42 us |
-| Prism of 1000 sides | 7.0 ms | 27 ms |
-| Sphere of one spline face | 0.13 ms | 0.95 ms |
+| Block | 26 us | 117 us |
+| Cylinder | 9 us | 47 us |
+| Prism of 1000 sides | 7.1 ms | 33 ms |
+| Sphere of one spline face | 0.12 ms | 0.88 ms |
 | Extruded spline of 10 spans | 0.13 ms | 1.3 ms |
 | Extruded spline of 100 spans | 1.1 ms | 12 ms |
+| Two bicubic faces of 1 by 1 span | 0.05 ms | 0.43 ms |
+| 5 by 5 spans | 0.05 ms | 5.1 ms |
+| 10 by 10 | 0.05 ms | 18 ms |
+| 20 by 20 | 0.05 ms | 67 ms |
+| 50 by 50 | 0.05 ms | 0.40 s |
+| 100 by 100 | 0.05 ms | 1.6 s |
+| 10 by 10, one of the two with weights from 1 to 10 | 0.05 ms | 45 ms |
+| from 1 to 100 | 0.05 ms | 0.15 s |
+| from 1 to 1000 | 0.05 ms | 2.3 s |
 
-**When it matters.** For bodies of many spline faces with many knots each, checked after every operation, and for the operands of a boolean, which are checked in full.
+Uneven weights add counts of points, each four times as long as the last. If every face goes to 128 points a piece, that is 273 times the looks of the first two counts: 5 s for the 10 by 10 spans, and by calculation 7 minutes for 100 by 100.
+
+**When it matters.** For a body with a large freeform face, such as a scanned or fitted one, and for bodies of many spline faces, when they are checked after every operation. `extrude_solid` and `revolve_solid` check what they build, and `check_operands` both operands of a boolean. The surfaces that the first two make have knots in one direction, and none or few in the other.
 
 **Options**
 
 1. **Leave it** until a real model shows it. Recommended.
-2. **Start from the largest faces,** and stop once the rest cannot change the sign. It needs a bound on a face's part from its box.
-3. **Integrate polynomial pieces exactly,** with the count of points that their degree needs, once. Needs the degree from `Surface`.
-4. **Take the volume from the operation that built the body,** where it knows it. The check then no longer looks at the body itself.
+2. **Integrate polynomial pieces exactly,** with the count of points that their degree needs, once: 5 by 5 for a bicubic, in place of 4 by 4 and 8 by 8, so about a third of the time where the p-curves are straight. Needs the degree from `Surface`.
+3. **A limit on the looks in all,** past which a shell is undecided. That bounds the time, and refuses more good solids.
+4. **Start from the largest faces,** and stop once the rest cannot change the sign. It needs a bound on a face's part from its box.
+5. **Take the volume from the operation that built the body,** where it knows it. The check then no longer looks at the body itself.
 
-**Cost.** Options 2 and 3 are inside crates/topology/src/measure.rs, with no change to the API.
+**Cost.** Options 2 to 4 are inside crates/topology/src/measure.rs, with no change to the API.
 
 **Source.** S9.
 

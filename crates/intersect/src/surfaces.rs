@@ -101,11 +101,21 @@ use std::sync::Arc;
 ///   may still cut, and then the rules of a plane along the axis say when the
 ///   lines of the cut are the result.
 ///
-///   Those lines can be much further from the touching line than for a plane.
-///   For radii `r` and `s`, one circle inside the other, they are up to about
-///   `sqrt(2 r s tol / |r - s|)` to each side of it, and at most about the
-///   smaller radius: 141 mm for radii of 10000 and 9999.9 mm at the default
-///   tolerance, where one touching line is still the result.
+///   Radii that differ by less than `tol` (`<`) are one radius here. Circles
+///   of one radius that are not outside each other are nearest where they
+///   cross, and neither side of the offset between them is the nearer one. So
+///   where they cut by less than `tol`, and by more than the distances round
+///   by, and the lines of the cut are `tol` or more to each side of the
+///   touching line, those of the two that are inside both patches are the
+///   result. If neither is, a `Tangent` line on either side of the offset is,
+///   where it is inside.
+///
+///   For other radii the lines that a touching line stands for can be much
+///   further from it than for a plane. For radii `r` and `s`, one circle
+///   inside the other, they are up to about `sqrt(2 r s tol / |r - s|)` to
+///   each side of it, and at most about the smaller radius: 141 mm for radii
+///   of 10000 and 9999.9 mm at the default tolerance, where one touching line
+///   is still the result.
 /// - Otherwise, if the radii differ by less than `tol` (`<`) and the axes,
 ///   taken as lines, pass less than `tol` (`<`) from each other, they meet in
 ///   two ellipses in the two planes that halve the angle between the axes,
@@ -134,9 +144,10 @@ use std::sync::Arc;
 /// rounds by more than that. So does an ellipse so long, a plane almost along
 /// the axis of a tall cylinder or two tall cylinders almost along each other,
 /// that `64 eps` times its reach from the origin of space is `tol` or more.
-/// And it can happen where the radii of two cylinders differ by almost `tol`
-/// and their axes miss by almost `tol` at a slight angle, as the ellipses are
-/// then almost `tol` from a surface.
+/// The ellipses of two cylinders are up to about half the sum of the radius
+/// difference and the miss from a surface. Once that sum is about `tol`, a rim
+/// that cuts one can leave its p-curve half of `tol`, which is then not
+/// enough.
 pub fn intersect_surfaces(
     first: &dyn Surface,
     second: &dyn Surface,

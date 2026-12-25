@@ -1349,15 +1349,25 @@ Two cylinders are judged in this order:
   kind `Crossing` where two curves of the result go through them;
 - any other pair is `IntersectError::UnsupportedSurface`.
 
-Where one cylinder is inside the other, the lines that a touching line stands
-for can be much further from it than for a plane: with radii `r` and `s`, up
-to about `sqrt(2 r s T / |r - s|)` to each side, and at most about the smaller
-radius. With `T` of 1e-5 mm that is 0.4 mm for radii of 10 and 9.99 mm, and
-141 mm for radii of 10000 and 9999.9 mm, each still one `Tangent` line.
+Radii that differ by less than `T` are one radius here. Circles of one radius
+that are not outside each other are nearest where they cross, and neither side
+of the offset between them is the nearer one. So where they cut by less than
+`T`, and by more than the distances round by, the two lines of the cut are the
+result if they are `T` or more to each side of the touching line: those of the
+two that are inside both patches, or if neither is, a `Tangent` line on either
+side of the offset, where that is inside.
 
-Two cylinders whose radii differ by almost `T` and whose axes miss by almost
-`T` at a slight angle can be `IntersectError::ToleranceNotMet`: their ellipses
-are almost `T` from a surface.
+Where one cylinder of a different radius is inside the other, the lines that a
+touching line stands for can be much further from it than for a plane: with
+radii `r` and `s`, up to about `sqrt(2 r s T / |r - s|)` to each side, and at
+most about the smaller radius. With `T` of 1e-5 mm that is 0.4 mm for radii of
+10 and 9.99 mm, and 141 mm for radii of 10000 and 9999.9 mm, each still one
+`Tangent` line.
+
+The ellipses of two cylinders are up to about half the sum of the radius
+difference and the miss from a surface. Once that sum is about `T`, a rim that
+cuts an ellipse can leave its p-curve half of `T`, which is then not enough,
+and the pair is `IntersectError::ToleranceNotMet`.
 
 A curve is cut to the part inside both patches, up to rounding, so that a line
 can be outside one by up to twice `T` at the most, and a circle or an ellipse

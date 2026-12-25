@@ -18,9 +18,9 @@ pub(super) enum Shared {
 pub(super) struct Meeting<'a> {
     /// The crossings and touches, as points of the two whole curves.
     pub points: Vec<(Point3, Contact)>,
-    /// Places where the walked curve is nearest the other whole line in space:
-    /// not those of `points` if the two are off the surface by different
-    /// amounts.
+    /// Places where the walked curve is nearest the other whole line or circle
+    /// in space: not those of `points` if the two are off the surface by
+    /// different amounts.
     pub nearest: Vec<Point3>,
     /// The largest distance from the other whole curve of the walked one
     /// between two of its parameters.
@@ -70,10 +70,8 @@ pub(super) fn meet<'a>(
         (Shape::Conic(walked), &Shape::Line(other)) => {
             let normal = across(other, on)?;
             let whole = whole(walked)?;
-            let up = other.direction().cross(normal).normalized()?;
-            let height = plane::conic(&whole, other.origin(), up, tolerance)?;
-            let mut found = both(height, walked.domain, tolerance, |left| {
-                plane::conic(&whole, other.origin(), normal, left)
+            let mut found = crossings(tolerance, |within| {
+                plane::conic(&whole, other.origin(), normal, within)
             })?;
             // The distance from the line is that from the axis of a cylinder
             // of no radius.
@@ -85,45 +83,64 @@ pub(super) fn meet<'a>(
         (Shape::Conic(walked), Shape::Conic(other)) => {
             let whole = whole(walked)?;
             let (frame, flat) = (other.frame, matches!(on, Shared::Plane { .. }));
-            let in_its_plane = |found: &Found| {
-                let domain = whole.domain;
-                tolerance.is_zero((found.deviation)(domain.start(), domain.end()))
-            };
-            let found = if other.is_circle() {
-                // Two circles in one plane meet as on a plane, and others
+            let through = |within| plane::conic(&whole, frame.origin(), frame.z_axis(), within);
+            let height = through(tolerance)?.deviation;
+            let in_its_plane =
+                || tolerance.is_zero(height(whole.domain.start(), whole.domain.end()));
+            if other.is_circle() {
+                let across = |within| cylinder::conic(&whole, frame, other.x_radius, within);
+                let radial = across(tolerance)?.deviation;
+                // Two circles in one plane cross as on a plane, and others
                 // where one passes through the other's plane.
-                let through = plane::conic(&whole, frame.origin(), frame.z_axis(), tolerance)?;
-                if flat || in_its_plane(&through) {
-                    both(through, walked.domain, tolerance, |left| {
-                        cylinder::conic(&whole, frame, other.x_radius, left)
-                    })?
+                let mut found = if flat || in_its_plane() {
+                    crossings(tolerance, across)?
                 } else {
-                    through
-                }
-            } else {
-                let gap = walked.gap_to(other);
-                if tolerance.is_zero(gap) {
-                    return Ok(Meeting {
-                        points: Vec::new(),
-                        nearest: Vec::new(),
-                        deviation: Box::new(move |_, _| gap),
-                    });
-                }
-                if flat {
-                    return Err(IntersectError::UnsupportedCurve);
-                }
-                let found = plane::conic(&whole, frame.origin(), frame.z_axis(), tolerance)?;
-                // In the other's plane though not the same ellipse: near it on
-                // some of the way only, which is not solved.
-                if in_its_plane(&found) {
-                    return Err(IntersectError::UnsupportedCurve);
-                }
-                found
-            };
+                    crossings(tolerance, through)?
+                };
+                // The distance from the whole circle is the one to its
+                // cylinder and the one from its plane at once.
+                found.deviation =
+                    Box::new(move |from, to| radial(from, to).hypot(height(from, to)));
+                let nearest = nearest_to_circle(&whole, frame, other.x_radius);
+                return Ok(around(whole, found, nearest, tolerance));
+            }
+            let gap = walked.gap_to(other);
+            if tolerance.is_zero(gap) {
+                return Ok(Meeting {
+                    points: Vec::new(),
+                    nearest: Vec::new(),
+                    deviation: Box::new(move |_, _| gap),
+                });
+            }
+            // In the other's plane though not the same ellipse: near it on some
+            // of the way only, which is not solved.
+            if flat || in_its_plane() {
+                return Err(IntersectError::UnsupportedCurve);
+            }
+            let found = crossings(tolerance, through)?;
             Ok(around(whole, found, Vec::new(), tolerance))
         }
         _ => Err(IntersectError::UnsupportedCurve),
     }
+}
+
+/// The crossings and touches of what `solve` solves for. Within the tolerance
+/// a solver gives one touch for the crossings beside it, but the curves are
+/// apart by more than what it solves for, and may be near at those crossings
+/// and not at the touch: so each crossing is solved for by itself as well.
+fn crossings<'a>(
+    tolerance: Tolerance,
+    solve: impl Fn(Tolerance) -> Result<Found<'a>, IntersectError>,
+) -> Result<Found<'a>, IntersectError> {
+    let sharp = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular()).unwrap_or(tolerance);
+    let mut found = solve(tolerance)?;
+    found.roots.retain(|root| root.contact == Contact::Tangent);
+    let crossed = solve(sharp)?.roots;
+    let crossed = crossed
+        .into_iter()
+        .filter(|root| root.contact == Contact::Transversal);
+    found.roots.extend(crossed);
+    Ok(found)
 }
 
 /// The unit vector of the surface that is square to `line`.
@@ -169,28 +186,42 @@ fn lines<'a>(walked: &'a Line, other: &Line, normal: Vector3, tolerance: Toleran
     }
 }
 
-/// The meeting with a distance that is two at once: the one in the surface,
-/// which `across` solves for, and the one out of it, `out`. What the second
-/// takes of the tolerance, the first is not to have.
-fn both<'a>(
-    out: Found<'a>,
-    domain: ParameterRange,
-    tolerance: Tolerance,
-    across: impl FnOnce(Tolerance) -> Result<Found<'a>, IntersectError>,
-) -> Result<Found<'a>, IntersectError> {
-    let out = out.deviation;
-    let most = out(domain.start(), domain.end());
-    let tol = tolerance.linear();
-    let left = ((tol - most) * (tol + most)).sqrt();
-    // With nothing left, the two are not one inside and one outside: the
-    // whole tolerance then places the roots, and each is measured after.
-    let left = Tolerance::new(left, tolerance.angular()).unwrap_or(tolerance);
-    let across = across(left)?;
-    let inside = across.deviation;
-    Ok(Found {
-        roots: across.roots,
-        deviation: Box::new(move |from, to| inside(from, to).hypot(out(from, to))),
-    })
+/// Where the whole circle or ellipse is nearest the circle of `radius` about
+/// the z axis of `frame`: each place where the distance is least among samples
+/// of a turn, refined between its neighbours.
+fn nearest_to_circle(whole: &Conic, frame: &Frame, radius: f64) -> Vec<Root> {
+    const SAMPLES: usize = 64;
+    let distance = |t: f64| {
+        let from = whole.whole_point(t) - frame.origin();
+        let up = from.dot(frame.z_axis());
+        ((from - frame.z_axis() * up).length() - radius).hypot(up)
+    };
+    let step = TAU / SAMPLES as f64;
+    let start = whole.domain.start();
+    let values: Vec<f64> = (0..SAMPLES)
+        .map(|i| distance(start + step * i as f64))
+        .collect();
+    let least = |&i: &usize| {
+        let before = values[(i + SAMPLES - 1) % SAMPLES];
+        values[i] <= before && values[i] < values[(i + 1) % SAMPLES]
+    };
+    let refined = |i: usize| {
+        let at = start + step * i as f64;
+        let (mut low, mut high) = (at - step, at + step);
+        for _ in 0..64 {
+            let third = (high - low) / 3.0;
+            if distance(low + third) < distance(high - third) {
+                high -= third;
+            } else {
+                low += third;
+            }
+        }
+        Root {
+            parameter: start + (low - start).rem_euclid(TAU),
+            contact: Contact::Tangent,
+        }
+    };
+    (0..SAMPLES).filter(least).map(refined).collect()
 }
 
 /// The whole circle or ellipse, from the start of the arc.

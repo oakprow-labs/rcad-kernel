@@ -505,10 +505,14 @@ fn point(
     } else {
         Contact::Tangent
     };
+    // The middle of the roots that meet as the point does: the touch between
+    // two crossings, or one crossing.
+    let alike: Vec<_> = met.iter().filter(|c| c.contact == Some(contact)).collect();
     let walked_end = cluster.iter().find(|c| c.walked_end);
     let other_end = cluster.iter().find(|c| c.other_end);
     let chosen = walked_end
         .or(other_end)
+        .or_else(|| alike.get(alike.len() / 2).map(|&&c| c))
         .or_else(|| met.get(met.len() / 2).copied())
         .or(cluster.first());
     let Some(chosen) = chosen else {

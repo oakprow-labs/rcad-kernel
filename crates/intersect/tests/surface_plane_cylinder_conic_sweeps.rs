@@ -96,12 +96,12 @@ fn placed(rng: &mut Rng, case: usize) -> (Plane, Cylinder) {
     let radius = 10.0_f64.powf(rng.between(-2.0, 4.0));
     // Steep ellipses on large cylinders take thousands of knots to fit.
     let steepest = if radius > 100.0 { 0.4 } else { 1.3 };
-    let angle = rng.between(0.02, steepest) * if case % 2 == 0 { 1.0 } else { -1.0 };
+    let angle = rng.between(0.02, steepest) * if case.is_multiple_of(2) { 1.0 } else { -1.0 };
     let (sin, cos) = angle.sin_cos();
     // How far the cut goes above and below its middle.
     let rise = radius * angle.abs().tan();
     let heights = [(2.0, 2.0), (0.5, 0.8), (1.3, 0.3), (0.8, 2.0)][case / 2 % 4];
-    let turn = if case % 3 == 0 {
+    let turn = if case.is_multiple_of(3) {
         ParameterRange::FULL_TURN
     } else {
         let from = rng.between(-PI, PI);
@@ -140,7 +140,7 @@ fn random_leaning_planes_agree_with_the_rulings_when_swapped_and_when_moved() {
 
         let motion = rng.motion();
         expect_moved(&flat, &round, &result, &motion, case);
-        if case % 8 == 0 {
+        if case.is_multiple_of(8) {
             check_closely(&flat, &round);
             check_closely(&round, &flat);
         }

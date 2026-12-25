@@ -4,7 +4,9 @@
 //! Through the public API only. Written before the code.
 
 use crate::collapsed_bodies::{clamped, tol};
-use crate::right_way_out::{Shape, between, patch, signed_volume};
+use crate::right_way_out::{
+    Probe, Shape, between, between_on, bulge, patch, signed_volume, undecided,
+};
 use geometry::Point3;
 use nurbs::NurbsSurface;
 use std::sync::Arc;
@@ -13,6 +15,15 @@ use topology::{Body, GeometricError, Measure, MeasureError, MeasureOptions};
 /// Up to `DECIDED`, each solid here has to be decided. Above it, it may not be.
 const WEIGHTS: [f64; 3] = [300.0, 1e3, 1e6];
 const DECIDED: f64 = 1e3;
+
+/// Of the solids: as wide as high, a needle upright and one lying down, and a
+/// plate. The weights cost the same points on each.
+const SIZES: [[f64; 3]; 4] = [
+    [1.0, 1.0, 1.0],
+    [1e-3, 1e-3, 1e3],
+    [1e5, 1e-2, 1e-2],
+    [1e3, 1e3, 1e-3],
+];
 
 /// A Bézier patch with the control points and weights that `at` gives for
 /// their places in the net.
@@ -26,15 +37,16 @@ fn weighted(degree: usize, at: impl Fn([usize; 2]) -> ([f64; 3], f64)) -> Shape 
 
 /// A bicubic over the unit square, flat along its sides, whose four inner
 /// points have this weight and are where `inner` puts them. Each of its
-/// arguments is 0 or 1.
-fn bicubic(weight: f64, inner: impl Fn([usize; 2]) -> [f64; 3]) -> Shape {
+/// arguments is 0 or 1. Then stretched to `size`.
+fn bicubic(size: [f64; 3], weight: f64, inner: impl Fn([usize; 2]) -> [f64; 3]) -> Shape {
     weighted(3, |place| {
-        if place.iter().all(|i| (1..3).contains(i)) {
+        let ([x, y, z], weight) = if place.iter().all(|i| (1..3).contains(i)) {
             (inner(place.map(|i| i - 1)), weight)
         } else {
             let [x, y] = place.map(|i| i as f64 / 3.0);
             ([x, y, 0.0], 1.0)
-        }
+        };
+        ([x * size[0], y * size[1], z * size[2]], weight)
     })
 }
 
@@ -58,15 +70,14 @@ fn judged(body: &Body) -> Option<Measure> {
     }
 }
 
-/// That neither the solid nor its inverse is taken for the other, and that a
-/// volume that is found is within its error.
-fn assert_not_mistaken(mut body: Body, weight: f64) {
+/// That neither the solid nor its inverse is taken for the other. And up to
+/// `DECIDED` that the volume is found, and within its error of this one.
+fn assert_not_mistaken(mut body: Body, weight: f64, volume: f64) {
     let outward = judged(&body);
     if weight <= DECIDED {
-        let options = MeasureOptions::default().with_error(1e-3);
-        let (fine, found) = (body.volume(&options).unwrap(), outward.unwrap());
-        let off = (found.value() - fine.value()).abs();
-        assert!(off <= found.error() + fine.error(), "{weight} {found:?}");
+        let found = outward.unwrap();
+        let off = (found.value() - volume).abs();
+        assert!(off <= found.error(), "{weight} {volume} {found:?}");
     }
     body.invert().unwrap();
     let inward = judged(&body);
@@ -75,13 +86,29 @@ fn assert_not_mistaken(mut body: Body, weight: f64) {
     assert!(inward.is_none_or(|found| found.value() < 0.0), "{weight}");
 }
 
+/// The solid of each weight and size, whose volume goes with the size.
+fn assert_none_mistaken(solid: impl Fn([f64; 3], f64) -> Body) {
+    for weight in WEIGHTS {
+        let volume = if weight <= DECIDED {
+            let options = MeasureOptions::default().with_error(1e-4);
+            solid(SIZES[0], weight).volume(&options).unwrap().value()
+        } else {
+            f64::NAN
+        };
+        for size in SIZES {
+            let volume = volume * size.iter().product::<f64>();
+            assert_not_mistaken(solid(size, weight), weight, volume);
+        }
+    }
+}
+
 // All four inner points are over the middle, so the face is close to a pyramid.
 #[test]
 fn a_solid_under_a_strongly_weighted_peak_is_never_taken_for_its_inverse() {
-    let peak = |weight, height| bicubic(weight, |_| [0.5, 0.5, height]);
-    for weight in WEIGHTS {
-        assert_not_mistaken(between(peak(1.0, 1.0), peak(weight, 2.0)), weight);
-    }
+    assert_none_mistaken(|size, weight| {
+        let peak = |weight, height| bicubic(size, weight, |_| [0.5, 0.5, height]);
+        between_on([size[0], size[1]], peak(1.0, 1.0), peak(weight, 2.0))
+    });
 }
 
 // The inner points are over the corners of the square, so the face is close to
@@ -90,13 +117,13 @@ fn a_solid_under_a_strongly_weighted_peak_is_never_taken_for_its_inverse() {
 // which is less than there is under the other face.
 #[test]
 fn a_solid_whose_walls_are_missed_is_never_taken_for_its_inverse() {
-    let box_like = |weight, height| bicubic(weight, |[i, j]| [i as f64, j as f64, height]);
-    for weight in WEIGHTS {
-        let under = bicubic(1.0, |[i, j]| {
+    assert_none_mistaken(|size, weight| {
+        let over = bicubic(size, weight, |[i, j]| [i as f64, j as f64, 1.0]);
+        let under = bicubic(size, 1.0, |[i, j]| {
             [(1 + i) as f64 / 3.0, (1 + j) as f64 / 3.0, 1.7]
         });
-        assert_not_mistaken(between(under, box_like(weight, 1.0)), weight);
-    }
+        between_on([size[0], size[1]], under, over)
+    });
 }
 
 /// `patch(degree, at)` with the weights `a^i b^j`. That is the same surface with
@@ -136,4 +163,30 @@ fn the_error_covers_what_the_points_miss() {
             assert!(off <= found.error(), "{height} {speed:?} {found:?}");
         }
     }
+}
+
+/// A wedge over the unit square that rises to the parabola `2 v (1 - v)` over
+/// `x = 1 - wall`, and falls from there to nothing at `x = 1`.
+fn wedge(wall: f64) -> Shape {
+    let across = [0.0, 1.0 - wall, 1.0];
+    let net = (0..9).map(|k| (k / 3, k % 3));
+    let net = net.map(|(i, j)| Point3::new(across[i], j as f64 / 2.0, bulge(2)(i, j)));
+    let (u, v) = (clamped(1, &[1.0 - wall]), clamped(2, &[]));
+    Arc::new(NurbsSurface::new(u, v, net.collect(), vec![1.0; 9]).unwrap())
+}
+
+// The wall lies between the last point of every count and the end, and the
+// surface does not tell of its breaks, so all counts agree on what is left. The
+// wall has an area of a third and is at 1 from the vertex. What a flat part adds
+// to the volume shows at least √6 times over in the moments.
+#[test]
+fn the_error_covers_a_wall_that_no_count_sees() {
+    let (volume, wall) = (1.0 / 6.0, 1.0 / 9.0);
+    let told = signed_volume(&between(patch(1, 0.0), wedge(1e-5))).unwrap();
+    assert!((told.value() - volume).abs() <= told.error());
+
+    let hidden = Probe::new(wedge(1e-5), 0.0..0.0);
+    let best = undecided(&between(patch(1, 0.0), hidden), tol());
+    assert!((best.value() - (volume - wall)).abs() < 1e-4, "{best:?}");
+    assert!(best.error() >= 6.0_f64.sqrt() * wall, "{best:?}");
 }

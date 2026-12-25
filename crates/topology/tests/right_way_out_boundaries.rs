@@ -10,7 +10,7 @@ use crate::right_way_out::{
 use geometry::{Frame, Point2, Point3, RigidTransform, Vector2, Vector3};
 use numeric::Tolerance;
 use records::Curve2Record;
-use test_bodies::block;
+use test_bodies::{block, cylinder, half_cylinder};
 use topology::{Body, GeometricError, IdSource, Measure, MeasureOptions};
 
 /// A thickness of 2^-40, about 1e-12 mm.
@@ -129,6 +129,28 @@ fn a_plate_as_thin_as_the_tolerance_is_decided_all_over_the_model() {
             let thick = tol().linear() * (1.0 + 1e-3);
             let made = block([size, size, thick], &frame, tol()).unwrap();
             assert_right(made.body, made.facts.volume);
+        }
+    }
+}
+
+// Up to 5e10 times as long as thick. The rounding of the length alone, across
+// the length and along it again, is many times such a body's volume.
+#[test]
+fn a_long_thin_solid_is_decided_all_over_the_model() {
+    let thick = tol().linear() * 2.0;
+    for (frame, longest) in placements().iter().zip([1e6, 1e6, 9e5, 2e5]) {
+        for long in [1e3, 1e5, longest] {
+            for [wide, thick] in [[thick; 2], [1e-3; 2], [1.0, thick], [long, thick]] {
+                for made in [
+                    block([long, wide, thick], frame, tol()),
+                    block([thick, wide, long], frame, tol()),
+                    cylinder(thick, long, frame, tol()),
+                    half_cylinder(thick, long, frame, tol()),
+                ] {
+                    let made = made.unwrap();
+                    assert_right(made.body, made.facts.volume);
+                }
+            }
         }
     }
 }

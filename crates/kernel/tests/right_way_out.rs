@@ -163,7 +163,12 @@ fn a_solid_with_strongly_weighted_sides_is_never_called_inside_out() {
             ("square", square, 100.0),
         ] {
             let profile = profile(curves);
-            for vector in [Vector3::new(0.0, 0.0, 5.0), Vector3::new(0.0, 40.0, 0.25)] {
+            for vector in [
+                Vector3::new(0.0, 0.0, 5.0),
+                Vector3::new(0.0, 0.0, 1e5),
+                Vector3::new(0.0, 40.0, 0.25),
+                Vector3::new(90.0, -50.0, 2e-3),
+            ] {
                 let what = format!("{name} {weight} {vector:?}");
                 match extrude_solid(&profile, vector, t, IdSource::new()) {
                     Ok(built) => {

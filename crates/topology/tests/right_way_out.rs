@@ -6,7 +6,7 @@ use geometry::{
     BoundingBox, Circle, Circle2, Curve, Frame, GeometryError, Line, ParameterRange, Plane, Point2,
     Point3, RigidTransform, Surface, SurfaceDerivatives, Torus, Vector2, Vector3, Winding,
 };
-use nurbs::NurbsSurface;
+use nurbs::{KnotVector, NurbsSurface};
 use std::any::Any;
 use std::f64::consts::{PI, TAU};
 use std::ops::Range;
@@ -60,7 +60,7 @@ pub fn placements() -> Vec<Frame> {
 
 /// The bulge of `z = 1` over the unit square, 0 all along its sides: the inner
 /// control heights of a Bézier patch of this degree are 1.
-fn bulge(degree: usize) -> impl Fn(usize, usize) -> f64 {
+pub fn bulge(degree: usize) -> impl Fn(usize, usize) -> f64 {
     let inner = 1..degree;
     move |i, j| f64::from(u8::from(inner.contains(&i) && inner.contains(&j)))
 }
@@ -82,12 +82,25 @@ pub fn patch(degree: usize, at: f64) -> Shape {
 /// The solid over the unit square between `under`, whose face looks down, and
 /// `over`, both flat on the square's sides.
 pub fn between(under: Shape, over: Shape) -> Body {
+    between_on([1.0, 1.0], under, over)
+}
+
+/// The same over a rectangle of this size.
+pub fn between_on(size: [f64; 2], under: Shape, over: Shape) -> Body {
     let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-    let point = |i: usize| Point3::new(corners[i % 4][0], corners[i % 4][1], 0.0);
+    let point = |i: usize| {
+        let [x, y] = corners[i % 4];
+        Point3::new(x * size[0], y * size[1], 0.0)
+    };
     let side = |i: usize| {
         let (a, b) = (corners[i], corners[(i + 1) % 4]);
         let curve = Line::between(point(i), point(i + 1), tol()).unwrap();
-        let on = line2(a, [b[0] - a[0], b[1] - a[1]], curve.domain());
+        let long = curve.domain().length();
+        let on = line2(
+            a,
+            [(b[0] - a[0]) / long, (b[1] - a[1]) / long],
+            curve.domain(),
+        );
         EdgeGeometry {
             curve: Arc::new(curve),
             along: on.clone(),
@@ -411,11 +424,11 @@ fn a_solid_that_encloses_nothing_is_undecided() {
 }
 
 /// `shape`, which cannot be evaluated where `u` is in `blind`, and counts how
-/// often its derivatives are asked for.
+/// often its derivatives are asked for, wherever it is moved.
 pub struct Probe {
     shape: Shape,
     blind: Range<f64>,
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
 }
 
 impl Probe {
@@ -423,7 +436,7 @@ impl Probe {
         Arc::new(Self {
             shape,
             blind,
-            calls: AtomicUsize::new(0),
+            calls: Arc::default(),
         })
     }
 
@@ -478,7 +491,11 @@ impl Surface for Probe {
     }
 
     fn moved(&self, transform: &RigidTransform) -> Result<Shape, GeometryError> {
-        self.shape.moved(transform)
+        Ok(Arc::new(Self {
+            shape: self.shape.moved(transform)?,
+            blind: self.blind.clone(),
+            calls: self.calls.clone(),
+        }))
     }
 }
 
@@ -504,10 +521,18 @@ fn a_shell_on_a_surface_that_cannot_be_evaluated_is_undecided() {
 /// How often a face of the solid under `over` looks at its surface for the
 /// volume.
 fn calls(under: Shape, over: Shape) -> usize {
+    calls_at(&world(), under, over)
+}
+
+/// The same with the solid moved here.
+fn calls_at(frame: &Frame, under: Shape, over: Shape) -> usize {
     let probe = Probe::new(under, 0.0..0.0);
-    let body = between(probe.clone(), over);
+    let mut body = between(probe.clone(), over);
+    let go = RigidTransform::new(*frame);
+    body.transform(&go, tol()).unwrap();
+    let before = probe.calls();
     let _ = signed_volume(&body);
-    probe.calls()
+    probe.calls() - before
 }
 
 /// What a face of `between` is asked in all for these counts of points: `n` by
@@ -530,6 +555,31 @@ fn the_sign_costs_two_counts_of_points_where_they_are_enough() {
     assert_eq!(calls(patch(9, 1000.0), patch(9, 1000.0)), three);
 }
 
+// Nothing in between again, but thin. In units of its least side the rounding
+// of its coordinates counts a million times and more, and yet is no reason for
+// more points.
+#[test]
+fn more_points_are_not_asked_for_what_only_rounds() {
+    for frame in placements() {
+        let thin = || patch(9, 1e-6);
+        let calls = calls_at(&frame, thin(), thin());
+        assert!(calls <= looks(&[4, 8, 16]), "{calls}");
+    }
+}
+
+#[test]
+fn a_shell_that_is_only_a_point_is_undecided() {
+    for x in [0.0, 1000.0] {
+        let mut body = Body::new(IdSource::new());
+        body.make_vertex_face_shell(Point3::new(x, 0.0, 0.0), patch(1, 0.0))
+            .unwrap();
+        match signed_volume(&body) {
+            Err(MeasureError::ErrorNotReached(best)) => assert_eq!(best.value(), 0.0),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 // The floor is flat and through the vertex that it is measured from, so at any
 // count its part of the volume is 0. But it goes fast over a small part of its
 // parameters. At 8 points the integrals that show whether it closes with its
@@ -545,10 +595,62 @@ fn a_flat_face_gets_the_points_that_it_needs_to_close() {
     let (knots, weights) = (clamped(DEGREE, &[]), vec![1.0; net.len()]);
     let floor = NurbsSurface::new(knots.clone(), knots, net, weights);
     let floor: Shape = Arc::new(floor.unwrap());
-    let thin = patch(3, 1e-4);
-    assert_eq!(calls(floor.clone(), thin.clone()), looks(&[4, 8, 16]));
-    let measured = signed_volume(&between(floor, thin)).unwrap();
-    assert!((measured.value() - 0.25e-4).abs() <= measured.error());
+    let over = spike([0.5, 0.5]);
+    assert_eq!(calls(floor.clone(), over.clone()), looks(&[4, 8, 16]));
+    let measured = signed_volume(&between(floor, over)).unwrap();
+    assert!((measured.value() - SPIKE).abs() <= measured.error());
+}
+
+/// The volume under a [`spike`].
+const SPIKE: f64 = 0.05 * 0.05;
+
+/// Flat over the unit square but for a square of side 0.1 about this place,
+/// where it goes up to 1 in the middle.
+fn spike(at: [f64; 2]) -> Shape {
+    let along = at.map(|at| [0.0, at - 0.05, at, at + 0.05, 1.0]);
+    let [u, v] = along.map(|along| clamped(1, &along[1..4]));
+    raised([u, v], |i, j| [along[0][i], along[1][j]], 5, (2, 2))
+}
+
+/// A patch of this degree over the unit square, 0 but for the control point
+/// `up`, which is at 1. The volume under it is `1 / (degree + 1)²`.
+fn hill(degree: usize, up: (usize, usize)) -> Shape {
+    let along = |i: usize| i as f64 / degree as f64;
+    let knots = [clamped(degree, &[]), clamped(degree, &[])];
+    raised(knots, |i, j| [along(i), along(j)], degree + 1, up)
+}
+
+/// A surface with `n` by `n` control points over these places, all at 0 but the
+/// one at 1.
+fn raised(
+    [u, v]: [KnotVector; 2],
+    place: impl Fn(usize, usize) -> [f64; 2],
+    n: usize,
+    up: (usize, usize),
+) -> Shape {
+    let net = (0..n * n).map(|k| (k / n, k % n));
+    let net = net.map(|at| {
+        let [x, y] = place(at.0, at.1);
+        Point3::new(x, y, f64::from(u8::from(at == up)))
+    });
+    Arc::new(NurbsSurface::new(u, v, net.collect(), vec![1.0; n * n]).unwrap())
+}
+
+// Nothing on the loop of either face shows how high the solid is.
+#[test]
+fn a_solid_that_is_flat_but_in_one_place_is_decided() {
+    let spikes = [[0.5, 0.5], [0.2, 0.9], [0.93, 0.06]].map(|at| (spike(at), SPIKE));
+    let hills =
+        [(12, 12), (1, 1), (23, 1), (1, 23), (23, 23)].map(|up| (hill(24, up), 1.0 / 625.0));
+    for (i, (over, volume)) in spikes.into_iter().chain(hills).enumerate() {
+        let mut body = between(patch(1, 0.0), over);
+        for sign in [1.0, -1.0] {
+            let measured = signed_volume(&body).unwrap();
+            assert!((measured.value() - sign * volume).abs() <= measured.error());
+            assert!(8.0 * measured.error() <= volume, "{i} {measured:?}");
+            body.invert().unwrap();
+        }
+    }
 }
 
 /// Over the unit square, with one point pulled up to 1: flat pieces that meet
@@ -618,4 +720,5 @@ fn the_messages_name_the_shell_and_its_volume() {
     let shell = format!("{:?}", shells(&flat)[0]);
     assert!(message.contains(&shell), "{message}");
     assert!(message.contains("which way out"), "{message}");
+    assert!(message.contains("may still be good"), "{message}");
 }

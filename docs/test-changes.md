@@ -913,6 +913,14 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 | `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
 | `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
 
+## A sharp section and a point at the end are built now (P4-29, part 1) — 2026-12-25
+
+`loft_solid` and `loft_sheet` refused every sharp section and every point by name until P4-29, as the decisions file of PR 402 says. Part 1 builds a sharp section between the ends and a point at the last section, so one test in `crates/kernel/tests/loft_boundaries.rs` loses cases. Its name, its sections and the other cases are the same.
+
+- `sharp_sections_and_points_are_refused`: the sharp section in the middle (`at = 1`) and the point at the last place (`at = 2`) are not asked to be refused any more. What is left is a sharp first or last section, a point first or in the middle, and the first of them named when more than one is wrong. The cases that left are built by `crates/kernel/tests/loft_sharp.rs` and `crates/kernel/tests/loft_point.rs`. The test of the messages in that file, `errors_say_what_is_wrong`, is unchanged: its two cases are still refused, and the text of `SharpSection` and `PointSection` still has the words it looks for.
+
+`check_saved` in `crates/kernel/tests/loft.rs` is `pub`, for `loft_point.rs`. Nothing else in that file changed.
+
 ## Rings are built now (P4-25) — 2026-12-24
 
 A full turn of a profile clear of the axis was refused with `RevolveError::ClearOfAxis`. P4-25 builds it, so these tests in `crates/kernel/tests/revolve_boundaries.rs` change. The profiles and the angles are the same.

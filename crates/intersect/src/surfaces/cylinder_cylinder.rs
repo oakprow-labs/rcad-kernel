@@ -6,25 +6,38 @@ use super::Piece;
 use super::clip::{Allowance, Span, cylinder_reach, in_turn, rounding, touching_or_crossing};
 use super::plane_cylinder::Conic;
 use crate::curve_surface::{finite, shift_into};
-use crate::{Contact, IntersectError};
-use geometry::{Cylinder, Frame, Point3, Surface, Vector3};
+use crate::{Contact, Facing, IntersectError};
+use geometry::{Cylinder, Frame, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use std::f64::consts::PI;
 
-/// How far the patches are apart if the two count as one surface.
+/// How the normals lie and how far the patches are apart if the two count as
+/// one surface.
 pub(super) fn coincidence(
     first: &Cylinder,
     second: &Cylinder,
     tolerance: Tolerance,
-) -> Result<Option<f64>, IntersectError> {
+) -> Result<Option<(Facing, f64)>, IntersectError> {
     let rounding = rounding(cylinder_reach(first) + cylinder_reach(second));
     for (patch, carrier) in [(first, second), (second, first)] {
         let gap = finite(farthest_from(patch, carrier, rounding))?;
         if tolerance.is_zero(gap) {
-            return Ok(Some(gap));
+            return Ok(Some((facing(patch, carrier)?, gap)));
         }
     }
     Ok(None)
+}
+
+/// How the normals lie at the middle of `patch`, which is along `carrier`:
+/// against each other where one surface is outside the other.
+fn facing(patch: &Cylinder, carrier: &Cylinder) -> Result<Facing, IntersectError> {
+    let middle = |domain: ParameterRange| domain.start() + domain.length() / 2.0;
+    let (u, v) = (middle(patch.u_domain()), middle(patch.v_domain()));
+    let from = patch.evaluate(u, v)? - carrier.frame().origin();
+    let axis = carrier.frame().z_axis();
+    let out = from - axis * from.dot(axis);
+    let same = patch.normal(u, v)?.dot(out) > 0.0;
+    Ok(if same { Facing::Same } else { Facing::Opposite })
 }
 
 /// The largest distance from the patch of `one` to the carrier of `other`,

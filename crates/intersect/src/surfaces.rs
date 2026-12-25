@@ -86,8 +86,11 @@ use std::sync::Arc;
 ///   is more. So a conic is inside a patch to within `tol`.
 /// - Two cylinders are [`Coincident`](SurfaceIntersection::Coincident) if
 ///   every point of either patch is less than `tol` (`<`) from the other's
-///   carrier, with the deviation taken as for planes and the facing
-///   [`Same`](Facing::Same), the normals pointing away from the axis.
+///   carrier, with the deviation taken as for planes. The facing is that of
+///   the normals, which point away from the axes, at the middle of the patch
+///   that gives the deviation: [`Same`](Facing::Same) along one axis, and
+///   [`Opposite`](Facing::Opposite) for a patch along the outside of the
+///   other cylinder.
 /// - Otherwise their axes are parallel if they are less than 45 degrees apart
 ///   and `s (h + s d) < tol` (`<`), with `s` the sine of the angle between
 ///   them, `h` the height of the shorter patch and `d` the larger diameter.
@@ -146,10 +149,8 @@ pub fn intersect_surfaces(
             plane_cylinder::pieces(plane, cylinder, tolerance)?
         }
         (Kind::Cylinder(a), Kind::Cylinder(b)) => {
-            if let Some(deviation) = cylinder_cylinder::coincidence(a, b, tolerance)? {
-                // A cylinder's normal points away from its axis, whichever
-                // way that runs.
-                return Ok(SurfaceIntersection::coincident(Facing::Same, deviation));
+            if let Some((facing, deviation)) = cylinder_cylinder::coincidence(a, b, tolerance)? {
+                return Ok(SurfaceIntersection::coincident(facing, deviation));
             }
             let (pieces, at) = cylinder_cylinder::pieces(a, b, tolerance)?;
             crossings = at;

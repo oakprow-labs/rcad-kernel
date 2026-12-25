@@ -293,8 +293,17 @@ fn arcs_within_it_at_their_ends_and_middle_but_not_between_do_not_run_together()
     // tolerance, but at angle 0 the arcs are 1.06 of it apart.
     let (start, end) = (-0.2 * PI, 0.8 * PI);
     let (low, high) = askew(0.7, (start, end));
+    // Each point is an end of the higher arc and the place of the lower one
+    // nearest to it; the lower arc's own ends are past the higher arc's.
+    let low_beside = |t: f64| (8.0 * t.sin()).atan2(8.0 * t.cos() + 0.8 * BINARY);
     for on in [&floor() as &dyn Surface, &can()] {
         let result = solve(&low, &high, on, binary());
-        only_points(&result, &[(start, start, Tangent), (end, end, Transversal)]);
+        only_points(
+            &result,
+            &[
+                (low_beside(start), start, Tangent),
+                (low_beside(end), end, Transversal),
+            ],
+        );
     }
 }

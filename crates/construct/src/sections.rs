@@ -24,7 +24,8 @@
 //!   than a right angle between them), and then its list of segments is rotated to the start
 //!   of least twist.
 //! * A closed section of one segment, which has no joint to choose, starts at the point of the
-//!   curve nearest to the previous start, after moving the two sections' centres together.
+//!   curve nearest to the previous start, after moving the two sections' centres together. If
+//!   a knot is closer to that point than an eighth of the linear tolerance, it starts there.
 //!
 //! [`LineUpOptions::as_given`] turns all of this off: the sections are checked and come back as
 //! they are.
@@ -138,6 +139,13 @@ type Joint = [f64; 3];
 /// [`ConstructError::Nurbs`], unchanged, except that a crease at the closing joint of a section
 /// of one segment only leaves its start where it is, and that errors in evaluating a curve are
 /// [`ConstructError::Geometry`].
+///
+/// The closing joint is a crease if its angle is `tolerance.angular()` or more (`>=`) and also
+/// at least what rounding can cause: 64 roundings of the largest coordinate over the shorter
+/// leg of the control polygon there, legs under a hundredth of `tolerance.linear()` (`<`) not
+/// counted. A smaller angle, as a circle far from the origin has, does not keep the start.
+/// A start a rounding length from a knot of the curve itself is the one case that is not
+/// told from a crease: see `docs/enhancements.md`.
 pub fn line_up_sections(
     sections: &[Vec<NurbsCurve>],
     options: LineUpOptions,

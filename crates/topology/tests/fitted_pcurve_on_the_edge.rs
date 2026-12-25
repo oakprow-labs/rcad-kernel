@@ -27,7 +27,7 @@ use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
 use std::f64::consts::PI;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource};
+use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
 
 /// The angle that the cone is swept through, from 0.
 const END: f64 = 2.0;
@@ -167,6 +167,8 @@ fn pillow(
     let lone = body
         .make_vertex_face_shell(corners[0], Arc::new(surface))
         .unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(BodyKind::Sheet);
     let twin = |body: &Body, h| body.halfedges().get(h).unwrap().twin();
     let (mut last, mut first) = (Corner::LoneVertex(lone), None);
     let [a, b, c, closing] = sides;

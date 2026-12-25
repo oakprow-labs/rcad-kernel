@@ -13,12 +13,14 @@ autotests = false
 
 [dependencies]
 construct = { path = "../construct", version = "0.7.0" }
+intersect = { path = "../intersect", version = "0.7.0" }
 topology = { path = "../topology", version = "0.7.0" }
 geometry.workspace = true
 numeric.workspace = true
 nurbs.workspace = true
 
 [dev-dependencies]
+fit.workspace = true
 # The tests load the box fixture of `topology` as a real body.
 topology = { path = "../topology", version = "0.7.0", features = ["serde"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

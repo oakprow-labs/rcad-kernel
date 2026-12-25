@@ -387,3 +387,144 @@ fn the_guard_band_skips_two_vertices_of_one_operand() {
     let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
     assert_eq!(joined(&nodes).len(), 2);
 }
+
+/// The nodes in each of the six orders that they can be stored in.
+fn in_every_order(nodes: [Node; 3]) -> Vec<[Node; 3]> {
+    [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ]
+    .map(|order| order.map(|i| nodes[i].clone()))
+    .to_vec()
+}
+
+/// What a fault names where no node is a vertex of an operand.
+fn every_entity(nodes: &[Node]) -> Vec<EntityRef> {
+    let mut found: Vec<EntityRef> = nodes
+        .iter()
+        .flat_map(|n| n.of.into_iter().flatten())
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn a_chain_is_found_whichever_of_its_points_is_stored_first() {
+    let line = |end: f64| {
+        [
+            hit(1, p(0.0, 0.0, 0.0)),
+            hit(2, p(end / 2.0, 0.0, 0.0)),
+            hit(3, p(end, 0.0, 0.0)),
+        ]
+    };
+    for nodes in in_every_order(line(T.next_down())) {
+        let found = joined(&nodes);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].members, [0, 1, 2]);
+    }
+    for end in [T, T.next_up()] {
+        for nodes in in_every_order(line(end)) {
+            assert_eq!(
+                fault(&nodes),
+                BooleanFault::AmbiguousVertices {
+                    vertices: every_entity(&nodes)
+                },
+                "{end}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_point_near_two_that_are_apart_is_found_whichever_is_stored_first() {
+    // A is within the tolerance of B and of C, which are apart from each other.
+    let nodes = [
+        hit(1, p(0.0, 0.0, 0.0)),
+        hit(2, p(0.1 * T, 0.6 * T, 0.0)),
+        hit(3, p(0.2 * T, -0.6 * T, 0.0)),
+    ];
+    for nodes in in_every_order(nodes) {
+        assert_eq!(
+            fault(&nodes),
+            BooleanFault::AmbiguousVertices {
+                vertices: every_entity(&nodes)
+            }
+        );
+    }
+}
+
+#[test]
+fn points_join_whichever_order_a_far_point_between_them_is_stored_in() {
+    let nodes = [
+        hit(1, p(0.0, 0.0, 0.0)),
+        hit(2, p(5.0, 0.0, 0.0)),
+        hit(3, p(T / 2.0, 0.0, 0.0)),
+    ];
+    for nodes in in_every_order(nodes) {
+        let found: Vec<Vec<f64>> = joined(&nodes)
+            .iter()
+            .map(|group| {
+                let mut xs: Vec<f64> = group.members.iter().map(|&i| nodes[i].at.x).collect();
+                xs.sort_by(f64::total_cmp);
+                xs
+            })
+            .collect();
+        assert_eq!(found, [vec![0.0, T / 2.0], vec![5.0]]);
+    }
+}
+
+#[test]
+fn the_larger_of_two_tolerances_decides_whichever_node_is_first() {
+    let mut wide = old(0, 1, p(0.0, 0.0, 0.0));
+    wide.stored = Some(5.0 * T);
+    wide.reach = vec![(wide.at, wide.stored)];
+    for x in [3.0 * T, -3.0 * T] {
+        let point = hit(2, p(x, 0.0, 0.0));
+        for nodes in [[wide.clone(), point.clone()], [point, wide.clone()]] {
+            let found = joined(&nodes);
+            assert_eq!(found.len(), 1, "{x}");
+            assert_eq!(found[0].tolerance, Some(5.0 * T), "{x}");
+        }
+    }
+}
+
+#[test]
+fn the_ends_are_measured_from_the_vertex_and_not_from_a_point_that_joined_it() {
+    // From the point at 0.5 T the end is 0.75 T away; from the vertex 1.25 T.
+    let mut point = hit(2, p(0.5 * T, 0.0, 0.0));
+    point.reach.push((p(1.25 * T, 0.0, 0.0), None));
+    let vertex = old(0, 1, p(0.0, 0.0, 0.0));
+    for nodes in [[vertex.clone(), point.clone()], [point, vertex]] {
+        let found = joined(&nodes);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].at, p(0.0, 0.0, 0.0));
+        assert_eq!(found[0].tolerance, Some((1.25 * T).next_up()));
+    }
+}
+
+#[test]
+fn the_guard_band_is_measured_between_the_vertices_and_not_between_their_first_points() {
+    // The vertices are at 0.5 T and 100.5 T: exactly the band apart. The point
+    // at 0 that joined the first is 100.5 T from the second.
+    let nodes = [
+        hit(1, p(0.0, 0.0, 0.0)),
+        old(0, 2, p(0.5 * T, 0.0, 0.0)),
+        old(1, 3, p(100.5 * T, 0.0, 0.0)),
+    ];
+    for nodes in in_every_order(nodes) {
+        assert!(
+            matches!(
+                fault(&nodes),
+                BooleanFault::GuardBandViolation { second, distance, limit, .. }
+                    if second == EntityRef::vertex(id(3))
+                        && distance == 100.0 * T
+                        && limit == 100.0 * T
+            ),
+            "{nodes:?}"
+        );
+    }
+}

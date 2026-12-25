@@ -434,6 +434,25 @@ fn a_circle_for_a_tilted_cut_keeps_a_contact_at_a_corner() {
     assert_eq!(result.points().len(), 1, "{result:?}");
 }
 
+/// The turn ends at `q`, and the patch holds the circle from just past `q`.
+/// Where two cuts meet, a quarter of the rounding is allowed again: the sum of
+/// the plane's distance from the origin, its largest parameter, the radius and
+/// the largest height is 25.25, and `16 eps` of it is what is allowed.
+#[test]
+fn a_corner_missed_by_the_rounding_still_touches() {
+    let q = FRAC_PI_3;
+    let radius = 0.25;
+    let round = round_of(radius, range(0.0, q), (0.0, 16.0));
+    let allowed = 16.0 * f64::EPSILON * 25.25;
+    for (share, points) in [(0.9, 1), (1.1, 0)] {
+        let to = radius * q.cos() - share * allowed;
+        let flat = level(1.0, (-8.0, to), (-8.0, 8.0));
+        let result = solve(&flat, &round, tol());
+        assert!(result.curves().is_empty(), "{share}: {result:?}");
+        assert_eq!(result.points().len(), points, "{share}: {result:?}");
+    }
+}
+
 /// The patch holds the circle from `q` on, and the turn of the cylinder ends
 /// at `q`: rounding puts the two on either side of each other.
 #[test]

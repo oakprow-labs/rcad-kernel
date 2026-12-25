@@ -10,6 +10,7 @@ use super::*;
 use crate::{EntityRef, Kind};
 use construct::{Profile, ProfileCurve};
 use geometry::{Frame, Line, Vector3};
+use nurbs::{KnotVector, NurbsCurve};
 use std::collections::{BTreeMap, BTreeSet};
 use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder};
@@ -1005,6 +1006,42 @@ fn a_vertex_covers_the_point_at_which_it_cuts_an_edge_without_a_hit_of_its_own()
     }
 }
 
+#[test]
+fn an_edge_with_two_hits_at_one_vertex_is_listed_once_at_the_lesser_parameter() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let hit = |parameter| Hit {
+        side: 0,
+        edge: *shapes[0].edges.keys().next().unwrap(),
+        face: *shapes[1].faces.keys().next().unwrap(),
+        parameter,
+        at: p(0.0, 0.0, 0.0),
+        stored: None,
+        on_edge: None,
+    };
+    let group = Group {
+        members: vec![0, 1],
+        at: p(0.0, 0.0, 0.0),
+        tolerance: None,
+    };
+    for hits in [[hit(0.75), hit(0.5)], [hit(0.5), hit(0.75)]] {
+        let hits = [&hits[0], &hits[1]];
+        let vertex = describe(&shapes, &group, &hits, Vec::new()).unwrap();
+        let cut: Vec<f64> = vertex.edges.iter().map(|e| e.parameter).collect();
+        assert_eq!(cut, [0.5]);
+    }
+}
+
+#[test]
+fn the_parameter_of_the_point_of_a_spline_edge_nearest_to_a_point_is_found() {
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let poles = vec![p(0.0, 0.0, 0.0), p(2.0, 4.0, 0.0), p(4.0, 0.0, 0.0)];
+    let parabola = NurbsCurve::new(knots, poles, vec![1.0; 3]).unwrap();
+    // At 1/4 the parabola is at (1, 3/2), and the point is straight above it.
+    let found = parameter_on(&parabola, p(1.0, 1.5, T / 2.0), tolerance()).unwrap();
+    assert!((found - 0.25).abs() < T, "{found}");
+}
+
 // --- bodies ------------------------------------------------------------------
 
 fn frame(origin: Point3, z: Vector3, x: Vector3) -> Frame {
@@ -1543,4 +1580,42 @@ fn two_points_of_an_edge_that_only_a_loose_edge_joins_are_named_by_edges_and_fac
     };
     assert!(!vertices.is_empty());
     assert!(vertices.iter().all(|e| e.kind != Kind::Vertex));
+}
+
+#[test]
+fn an_edge_that_only_its_stored_tolerance_puts_in_a_face_is_refused() {
+    // The bottom of the small box is 3 tolerances over the top of the cube.
+    let low = 8.0 + 3.0 * T;
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (a, mut b) = pair(&cube, &boxed([2.0, 2.0, low], [4.0, 4.0, 12.0]));
+    assert!(found(&a, &b).is_empty());
+    loosen(&mut b, p(3.0, 2.0, low), 8.0 * T);
+    assert!(matches!(refused(&a, &b), BooleanFault::EdgeOnFace { .. }));
+}
+
+#[test]
+fn a_vertex_covers_the_ends_of_the_edges_of_both_bodies() {
+    // The second box's corner vertex is stored halfway from the ends of its
+    // edges to the first's: the vertex takes the first's position, and the
+    // ends are then past the 4 tolerances that the second's vertex stores.
+    let end = 8.0 + 3.0 * T;
+    let stored = 8.0 + 1.5 * T;
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (a, b) = pair(&cube, &boxed([end; 3], [16.0; 3]));
+    let mut record = b.record().unwrap();
+    let corner = record
+        .vertices
+        .iter_mut()
+        .find(|v| v.position == p(end, end, end))
+        .unwrap();
+    corner.position = p(stored, stored, stored);
+    corner.tolerance = Some(4.0 * T);
+    let b = Body::from_record(&record, IdSource::new(), tolerance()).unwrap();
+    b.validate_geometry(tolerance()).unwrap();
+    let vertices = found(&a, &b);
+    assert_eq!(vertices.len(), 1);
+    assert_eq!(vertices[0].position, p(8.0, 8.0, 8.0));
+    // The ends are sqrt 27 tolerances from the vertex.
+    let needed = vertices[0].tolerance.unwrap();
+    assert!(5.19 * T < needed && needed < 5.2 * T, "{needed}");
 }

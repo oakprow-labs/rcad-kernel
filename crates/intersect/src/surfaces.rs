@@ -44,7 +44,9 @@ use std::sync::Arc;
 ///   `h` to each side of the touching line, up to about `sqrt(2 r tol)`.
 ///   A cut no deeper than the distances round by (`<=`), `64 eps * size`
 ///   with `size` how far the patches reach from the origin of space, is no
-///   cut, however the patches are turned: the touching line is the result.
+///   cut, however the patches are turned: the touching line is the result,
+///   and `Empty` if the touching line is outside a patch, even where a line
+///   of the cut is inside both.
 ///   A deeper cut has its lines, and the touching line stands for them. If
 ///   `h >= tol` and one of them is inside both patches `tol` or more beyond
 ///   where the touching line is, or where the touching line is not inside at

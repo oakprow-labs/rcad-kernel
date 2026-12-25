@@ -3,7 +3,8 @@
 
 use crate::extrude::{assert_close, assert_volume, counts};
 use crate::loft::{
-    KINDS, Section, backwards, check_saved, circle, half_disc, mapped, p, polygon, row, square,
+    KINDS, Section, backwards, check_saved, circle, half_disc, mapped, p, polygon, row, spline,
+    square,
 };
 use crate::loft_point::{
     At, apex, area, assert_area, built, check_apex, check_no_cap, check_runs_to, check_valid,
@@ -358,13 +359,53 @@ fn open_sections_after_a_first_point_are_refused() {
     let lifted = mapped(&open, |q| p(q.x, q.y, 1.0));
     let top = apex(0.0, 0.0, 3.0);
     for sections in [
-        starting_at(top.clone(), &[open.clone()]),
+        starting_at(top.clone(), std::slice::from_ref(&open)),
         starting_at(top.clone(), &[open.clone(), lifted.clone()]),
-        between(top.clone(), &[open.clone()], apex(0.0, 0.0, -3.0)),
+        between(
+            top.clone(),
+            std::slice::from_ref(&open),
+            apex(0.0, 0.0, -3.0),
+        ),
     ] {
         for kind in KINDS {
             let error = built(&sections, &options, kind).unwrap_err();
             assert_eq!(error, LoftError::OpenSections, "{kind:?}");
+        }
+    }
+}
+
+/// A triangle that stops `gap` short of where it starts.
+fn gapped(gap: f64, z: f64) -> Section {
+    let corners = [
+        p(gap, 0.0, z),
+        p(4.0, 0.0, z),
+        p(4.0, 4.0, z),
+        p(0.0, 0.0, z),
+    ];
+    let pairs = corners.windows(2);
+    pairs.map(|pair| spline(1, pair.to_vec())).collect()
+}
+
+/// A gap `<` the linear tolerance counts as closed, and one of the tolerance or more
+/// is open, as it is for sections that no point precedes.
+#[test]
+fn a_gap_at_the_linear_tolerance_is_found_after_a_first_point() {
+    let options = LoftBodyOptions::default();
+    let linear = Tolerance::default().linear();
+    let (top, bottom) = (apex(2.0, 1.0, 3.0), apex(2.0, 1.0, -3.0));
+    for (gap, closed) in [
+        (linear.next_down(), true),
+        (linear, false),
+        (linear.next_up(), false),
+    ] {
+        let one = starting_at(top.clone(), &[gapped(gap, 0.0)]);
+        let both = between(top.clone(), &[gapped(gap, 0.0)], bottom.clone());
+        for (sections, kind) in [(one, BodyKind::Solid), (both, BodyKind::Sheet)] {
+            let result = built(&sections, &options, kind);
+            match result {
+                Err(LoftError::OpenSections) => assert!(!closed, "{gap}"),
+                other => assert!(closed, "{gap}: {other:?}"),
+            }
         }
     }
 }

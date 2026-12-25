@@ -7,6 +7,8 @@
 mod boolean_contract;
 mod extrude;
 mod extrude_boundaries;
+mod extrude_holes;
+mod extrude_holes_boundaries;
 mod hard_cases;
 mod layered;
 mod layered_sheet;

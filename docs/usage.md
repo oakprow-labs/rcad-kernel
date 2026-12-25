@@ -4278,7 +4278,11 @@ it. The start cap is always the one on the profile's plane, and every normal,
 with its face's sense, points out. On a sheet, whose front is what the sense
 gives, that is the side that would be outside the solid.
 
-Each edge of the profile's outer loop sweeps one side. A line gives a `Plane`, a
+Each hole of the profile is a tunnel through the solid, from cap to cap, and its
+walls face into the tunnel. The sheet of a profile with holes is one body with an
+open shell for each loop: the outer one first, and then the holes in their order.
+
+Each edge of the profile sweeps one side. A line gives a `Plane`, a
 circle or an arc pushed along its axis a `Cylinder`, and anything else a
 `NurbsSurface`. An arc pushed at an angle to its axis has splines for its two
 edges as well, since a spline side does not have the angle as its parameter. So
@@ -4290,60 +4294,72 @@ any spline side.
 In the report, a side, a ring edge, an upright and a vertex each carry the
 position of their edge in `profile.outer().edges()`. That is the order after the
 profile has turned a clockwise loop round and cut splines at their creases;
-`profile.outer().sources()` gives the caller's curve for each.
+`profile.outer().sources()` gives the caller's curve for each. The edges of the
+holes are counted on after those, hole by hole in the order of
+`profile.holes()`. If the outer loop has four edges, the first edge of the first
+hole is number 4.
 
 An `ExtrudeError` is one of:
 
-- `Holes`: the profile has holes, which are not built yet;
 - `Construct`: the vector has no direction, is at less than the angular tolerance
   to the profile's plane (`DirectionInProfilePlane`), or leaves the caps less
   than the linear tolerance apart (`ExtentBelowTolerance`). A height equal to
   the tolerance is accepted;
-- `Side`: the surface of one side was refused, with the position of its edge. A
-  side that is a spline cannot be longer than `nurbs::MAX_KNOT`, 2^20 mm or about
-  1.049 km. A curved side, a circle's included, is refused with
-  `DirectionInProfilePlane` if the push is at so low an angle to the plane that
-  the curve's control points, seen along it, are all less than the linear
-  tolerance from the line through the first control point and the one farthest
-  from it. So is a straight spline pushed almost along itself, when its control
-  points, seen along the push, are all that close to the first one. A side made
-  from a `Line` has no such limit;
+- `Side`: the surface of one side was refused, with the position of its edge,
+  counted as in the report. A side that is a spline cannot be longer than
+  `nurbs::MAX_KNOT`, 2^20 mm or about 1.049 km. A curved side, a circle's
+  included, is refused with `DirectionInProfilePlane` if the push is at so low
+  an angle to the plane that the curve's control points, seen along it, are all
+  less than the linear tolerance from the line through the first control point
+  and the one farthest from it. So is a straight spline pushed almost along
+  itself, when its control points, seen along the push, are all that close to
+  the first one. A side made from a `Line` has no such limit;
 - `Layered`: the faces could not be put together;
 - `Invalid`: the finished body failed `validate_geometry`, which every extrusion
   runs. A profile made with a looser tolerance than the one given here can do
   that.
 
-A profile that crosses itself is not found.
+`Holes` is no longer returned. It was for a profile with holes, before they were
+built.
+
+A profile that crosses itself is not found. Nor, in general, is a hole that meets
+the outer loop or another hole, or that is not inside the outer loop.
 
 ```text
 use construct::{Profile, ProfileCurve};
-use geometry::{Line, Point3, Vector3};
+use geometry::{GeometryError, Line, Point3, Vector3};
 use kernel::{Entry, LayeredRole, extrude_solid};
 use numeric::Tolerance;
+use std::collections::BTreeSet;
 use topology::{IdSource, MeasureOptions};
 
 let tolerance = Tolerance::default();
-let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
-let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
-let mut outline = Vec::new();
-for i in 0..4 {
-    let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
-    outline.push(ProfileCurve::Line(edge));
-}
-let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+let rectangle = |low: [f64; 2], high: [f64; 2]| -> Result<Vec<_>, GeometryError> {
+    let corners = [low, [high[0], low[1]], high, [low[0], high[1]]];
+    let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+    let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+    (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+};
+// 4 by 3 mm, with a hole of 1 by 1 mm.
+let outline = rectangle([0.0, 0.0], [4.0, 3.0])?;
+let hole = rectangle([1.0, 1.0], [2.0, 2.0])?;
+let profile = Profile::new(outline, vec![hole], tolerance.angular(), tolerance)?;
 
-// Down and to one side. The volume is the area times the height, 5 mm.
+// Down and to one side. The volume is the area, 11 mm², times the height, 5 mm.
 let vector = Vector3::new(1.0, 0.0, -5.0);
 let made = extrude_solid(&profile, vector, tolerance, IdSource::new())?;
 let volume = made.body().volume(&MeasureOptions::default())?;
-assert!((volume.value() - 60.0).abs() < 1e-9);
+assert!((volume.value() - 55.0).abs() < 1e-9);
 
-// The report has a side for each edge of the profile.
-let is_side = |entry: &Entry<LayeredRole>| {
-    matches!(entry, Entry::Made { role: LayeredRole::Side { .. }, .. })
-};
-let sides = made.report().entries().filter(|(_, entry)| is_side(entry));
-assert_eq!(sides.count(), 4);
+// The report has a side for each edge of the profile: four of the outline, and
+// then the four walls of the tunnel.
+let mut sides = BTreeSet::<usize>::new();
+for (_, entry) in made.report().entries() {
+    if let Entry::Made { role: LayeredRole::Side { .. }, request, .. } = entry {
+        sides.extend(request);
+    }
+}
+assert!(sides.into_iter().eq(0..8));
 ```
 
 ## Revolved bodies

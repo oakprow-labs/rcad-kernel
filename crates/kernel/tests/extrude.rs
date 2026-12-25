@@ -45,7 +45,7 @@ pub fn line(from: Point3, to: Point3) -> ProfileCurve {
     ProfileCurve::Line(Line::between(from, to, Tolerance::default()).unwrap())
 }
 
-fn arc(centre: Point3, radius: f64, from: f64, to: f64) -> Circle {
+pub fn arc(centre: Point3, radius: f64, from: f64, to: f64) -> Circle {
     let x = Vector3::new(1.0, 0.0, 0.0);
     let frame = Frame::new(centre, up(1.0), x, Tolerance::default()).unwrap();
     let turn = ParameterRange::new(from, to).unwrap();
@@ -166,7 +166,7 @@ fn outlines() -> Vec<Outline> {
 }
 
 /// Along the normal and against it, straight and at an angle.
-fn vectors() -> [Vector3; 5] {
+pub fn vectors() -> [Vector3; 5] {
     [
         up(5.0),
         up(-5.0),
@@ -185,7 +185,7 @@ pub fn solid(profile: &Profile, vector: Vector3) -> LayeredBody {
     extrude_solid(profile, vector, Tolerance::default(), IdSource::new()).unwrap()
 }
 
-fn sheet(profile: &Profile, vector: Vector3) -> LayeredBody {
+pub fn sheet(profile: &Profile, vector: Vector3) -> LayeredBody {
     extrude_sheet(profile, vector, Tolerance::default(), IdSource::new()).unwrap()
 }
 
@@ -264,6 +264,18 @@ pub fn normal_at(body: &Body, face: Handle<Face>, edge: StableId) -> Vector3 {
     }
 }
 
+/// The edges of the outer loop and then of each hole, each with the position of
+/// the one after it in its loop.
+pub fn edges_in_turn(profile: &Profile) -> Vec<(&ProfileEdge, usize)> {
+    let mut edges = Vec::new();
+    for bound in std::iter::once(profile.outer()).chain(profile.holes()) {
+        let (first, n) = (edges.len(), bound.edges().len());
+        let next = (1..=n).map(|i| first + i % n);
+        edges.extend(bound.edges().iter().zip(next));
+    }
+    edges
+}
+
 /// How a profile gets from the start of a body to its end.
 pub struct Move<'a> {
     pub point: &'a dyn Fn(Point3) -> Point3,
@@ -276,7 +288,7 @@ pub struct Move<'a> {
 /// where it is, which way each side faces, and the checks of `topology`.
 fn check_sides(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
     let body = built.body();
-    let edges = profile.outer().edges();
+    let edges = edges_in_turn(profile);
     let n = edges.len();
     let inventory = Inventory::of(body);
     built.report().check(&[], &inventory, n).unwrap();
@@ -284,8 +296,8 @@ fn check_sides(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
     body.validate_geometry(Tolerance::default()).unwrap();
 
     let ring = |ring, i| edge_id(built, LayeredRole::RingEdge { ring }, i);
-    let upright = |i| edge_id(built, LayeredRole::Upright { layer: 0 }, i % n);
-    for (i, edge) in edges.iter().enumerate() {
+    let upright = |i| edge_id(built, LayeredRole::Upright { layer: 0 }, i);
+    for (i, &(edge, next)) in edges.iter().enumerate() {
         let start = ends(edge.curve())[0];
         for (k, position) in [start, (to.point)(start)].into_iter().enumerate() {
             let id = made(
@@ -313,10 +325,10 @@ fn check_sides(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
         }
 
         let side = face(built, LayeredRole::Side { layer: 0 }, Some(i));
-        let round = [ring(0, i), upright(i + 1), ring(1, i), upright(i)];
+        let round = [ring(0, i), upright(next), ring(1, i), upright(i)];
         assert_eq!(edges_round(body, side), round.into());
-        // The outer loop goes anticlockwise about the profile's normal, so out
-        // is on its right.
+        // The outer loop goes anticlockwise about the profile's normal, and a
+        // hole clockwise, so out is on the right of both.
         let along = near.derivatives(middle(near), 1).unwrap().get(1).unwrap();
         let out = along.cross(profile.frame().z_axis());
         for (k, out) in [out, (to.vector)(out)].into_iter().enumerate() {
@@ -328,7 +340,7 @@ fn check_sides(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
     }
 }
 
-fn check_solid(profile: &Profile, vector: Vector3, what: &str) -> LayeredBody {
+pub fn check_solid(profile: &Profile, vector: Vector3, what: &str) -> LayeredBody {
     let built = solid(profile, vector);
     check_capped(
         profile,
@@ -350,9 +362,10 @@ fn straight_along<'a>(vector: Vector3, point: &'a dyn Fn(Point3) -> Point3) -> M
 /// A solid with a cap at each end.
 pub fn check_capped(profile: &Profile, to: &Move, built: &LayeredBody, what: &str) {
     let body = built.body();
-    let n = profile.outer().edges().len();
+    let (n, holes) = (edges_in_turn(profile).len(), profile.holes().len());
     assert_eq!(body.kind(), BodyKind::Solid);
-    assert_eq!(counts(body), [2 * n, 3 * n, n + 2, n + 2, 1], "{what}");
+    let loops = n + 2 + 2 * holes;
+    assert_eq!(counts(body), [2 * n, 3 * n, n + 2, loops, 1], "{what}");
     check_sides(profile, to, built, what);
     let normal = profile.frame().z_axis();
     let ways = [
@@ -373,13 +386,14 @@ pub fn check_capped(profile: &Profile, to: &Move, built: &LayeredBody, what: &st
     }
 }
 
-/// Two openings of `n` free halfedges each, and no caps.
-fn check_sheet(profile: &Profile, vector: Vector3, what: &str) {
+/// An open shell for each loop of the profile, with a free halfedge at both ends
+/// of each side, and no caps.
+pub fn check_sheet(profile: &Profile, vector: Vector3, what: &str) -> LayeredBody {
     let built = sheet(profile, vector);
     let body = built.body();
-    let n = profile.outer().edges().len();
+    let (n, holes) = (edges_in_turn(profile).len(), profile.holes().len());
     assert_eq!(body.kind(), BodyKind::Sheet);
-    assert_eq!(counts(body), [2 * n, 3 * n, n, n, 1], "{what}");
+    assert_eq!(counts(body), [2 * n, 3 * n, n, n, 1 + holes], "{what}");
     check_sides(
         profile,
         &straight_along(vector, &|p| p + vector),
@@ -399,6 +413,7 @@ fn check_sheet(profile: &Profile, vector: Vector3, what: &str) {
         .collect();
     rings.sort();
     assert_eq!(free, rings, "{what}");
+    built
 }
 
 /// The volume is the area times the height between the caps, which is not the

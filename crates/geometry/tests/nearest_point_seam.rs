@@ -169,6 +169,28 @@ fn vertices_of_tilted_ellipses_are_found_through_the_rounding_of_the_placement()
     }
 }
 
+#[test]
+fn feet_reached_only_through_the_grid_cells_next_to_angle_zero() {
+    for (a, b, x, y) in [(1000.0, 0.3, 987.0, 0.05), (100.0, 1.0, 99.0, 0.1)] {
+        for side in [1.0, -1.0] {
+            let domain = if side > 0.0 {
+                range(-2.0, 0.0)
+            } else {
+                range(0.0, 2.0)
+            };
+            let e = Ellipse::new(world(), a, b, domain, tol()).unwrap();
+            let p = Point3::new(x, side * y, 0.0);
+            let n = e.nearest_point(p, tol()).unwrap();
+            let sampled = sampled_distance(&e, p);
+            assert!(
+                (n.distance - sampled).abs() <= 1e-9,
+                "{a} {b} {side}: {} vs {sampled}",
+                n.distance
+            );
+        }
+    }
+}
+
 struct Random(u64);
 
 impl Random {

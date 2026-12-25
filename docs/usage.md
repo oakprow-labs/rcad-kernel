@@ -2169,9 +2169,11 @@ samples that depend on the path and the tolerance only: each smooth piece starts
 as 4 equal steps (`INITIAL_STEPS_PER_PIECE`), and a step is halved while one
 step differs by more than `STEP_ERROR` (1e-12 rad) from two steps through its
 midpoint, or from two through a point 0.382 of the way along it (a difference of
-exactly `STEP_ERROR` is accepted), unless its chord is at most the linear
-tolerance. The second point keeps a step that holds
-whole turns of a helix from reading as no twist. A frame at a parameter between two
+exactly `STEP_ERROR` is accepted). A step whose chord is at most the linear
+tolerance is judged by the two points instead: it is accepted if both are within
+that tolerance of its start, and halved if the path leaves and comes back. The
+second point keeps a step that holds whole turns of a helix from reading as no
+twist. A frame at a parameter between two
 samples is one step from the sample before it, so a frame never depends on which
 other parameters were asked, or in what order, and a second `PathFrames` on the
 same input gives the same frames bit for bit. `samples()` lists the parameters.
@@ -2188,7 +2190,10 @@ parameter, and `Geometry(ParameterOutOfDomain)` for a parameter off the path.
 The Frenet frame is refused where the size of the part of the second derivative
 square to the tangent, times the domain's length squared over two, is at most
 the linear tolerance. `frenet_frame`, `fixed_direction_frame` and `double_reflection`
-(one step) are also public.
+(one step) are also public. A chord within the linear tolerance can be only
+rounding, as to a parameter just past a sample. A step uses such a chord only
+where it points along the two tangents, and otherwise turns `x` with the tangent
+by the smallest rotation.
 
 ```rust
 use construct::{FrameRule, PathFrames};

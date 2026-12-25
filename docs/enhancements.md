@@ -1120,6 +1120,27 @@ points to hide it.
 
 **Source.** PR #182, task P4-16 part 2.
 
+### A frame step's rounding can be longer than the linear tolerance
+
+**Limit.** `double_reflection` takes a chord for rounding only within the linear
+tolerance. Rounding in a point grows with the size of the coordinates, about
+1e-10 mm at 1 km, so with a linear tolerance under that, or a path far outside
+the tolerance's dynamic range, a chord just past a sample is longer than the
+tolerance, is used, and can turn the frame by any angle.
+
+**When it matters.** Not within the dynamic range of docs/design.md, where
+rounding stays far under the tolerance. A caller who sets a tolerance far finer
+than the range allows would meet it.
+
+**Options**
+
+1. **Take a chord for rounding up to some roundings of the largest coordinate
+   too.** Recommended if it is ever met: the test that a chord points along the
+   tangents keeps a longer honest chord in use.
+2. Leave it: the tolerance is outside what the kernel supports.
+
+**Source.** The branch that fixed frames just past a sample.
+
 ### A torus touching its axis
 
 **Limit.** `Torus::new` refuses a torus whose smallest distance from the axis

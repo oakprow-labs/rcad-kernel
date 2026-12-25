@@ -207,7 +207,7 @@ fn the_point_may_be_on_either_side_and_the_base_either_way_round() {
             circle(2.0, 0.0),
         ] {
             let top = p(0.0, 0.0, z);
-            let sections = ending_at(&[base.clone()], LoftSection::point(top));
+            let sections = ending_at(std::slice::from_ref(&base), LoftSection::point(top));
             let solid = built(&sections, &options, BodyKind::Solid).unwrap();
             let expected = if base.len() == 1 { 4.0 * PI } else { 4.0 };
             assert_volume(&solid, expected, "either side");
@@ -399,7 +399,7 @@ fn only_the_last_section_may_be_a_point() {
         }
     }
     // A point cannot be sharp: there is nothing to split at an end.
-    let sharp = ending_at(&[a.clone()], top().sharp());
+    let sharp = ending_at(std::slice::from_ref(&a), top().sharp());
     let error = built(&sharp, &options, BodyKind::Solid).unwrap_err();
     assert!(matches!(error, LoftError::SharpSection { section: 1, .. }));
     // And a point alone is no loft.
@@ -415,7 +415,7 @@ fn placed_pyramids(mut places: Placements, slack: f64, what: &str) {
         for (base, volume) in [(square(2.0, 0.0), 4.0), (circle(2.0, 0.0), 4.0 * PI)] {
             let top = at(p(0.0, 0.0, 3.0));
             let base = mapped(&base, at);
-            let sections = ending_at(&[base.clone()], LoftSection::point(top));
+            let sections = ending_at(std::slice::from_ref(&base), LoftSection::point(top));
             for kind in KINDS {
                 let body = built(&sections, &options, kind).unwrap();
                 check_point(&body, top, base.len(), 1, what);

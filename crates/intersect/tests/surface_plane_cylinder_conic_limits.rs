@@ -429,7 +429,14 @@ fn a_cut_that_meets_a_patch_at_the_end_of_the_turn_alone_keeps_its_point() {
         let wide = (-2.0 * radius, 2.0 * radius);
         let q = FRAC_PI_3;
         let flat = level(1.0, (-2.0 * radius, radius * q.cos()), wide);
-        for turn in [range(0.0, q), range(q - 1.0, q)] {
+        // Ends a turn away round too, as an angle that is moved there rounds.
+        let turns = [
+            range(0.0, q),
+            range(q - 1.0, q),
+            range(TAU, TAU + q),
+            range(q - 1.0 - TAU, q - TAU),
+        ];
+        for turn in turns {
             // Inside the patch from `q` on, and inside the turn up to `q`.
             let round = round_of(radius, turn, (0.0, 3.0));
             let at = Point3::new(radius * q.cos(), radius * q.sin(), 1.0);
@@ -444,6 +451,64 @@ fn a_cut_that_meets_a_patch_at_the_end_of_the_turn_alone_keeps_its_point() {
                 let off = point.point - m.apply_point(at).unwrap();
                 assert!(off.length() < tol().linear(), "{radius} {case}");
             }
+        }
+    }
+}
+
+// The rounding allows a cut a little past the edge, where the arc is flat for
+// hundreds of millimetres: another bound's cut in that stretch is not where the
+// arc ends.
+#[test]
+fn an_arc_ends_at_the_edge_of_the_patch_not_at_a_later_cut_within_the_rounding() {
+    let (radius, lean): (f64, f64) = (10.0, 1.1e-5);
+    let from = radius - 0.001 * tol().linear();
+    let depth = radius - from;
+    let end = (depth * (2.0 * radius - depth)).sqrt() / lean.tan();
+    let wall = wall_from(lean, from);
+    // The upper height, past the arc's own end of about 40 mm.
+    for height in [200.0, 500.0, 1500.0] {
+        let round = round_of(radius, ParameterRange::FULL_TURN, (-500.0, height));
+        let result = solve(&wall, &round, tol());
+        let ends = [-end, end].map(|z| on_the_silhouette(radius, lean, z));
+        assert_same_ends(&all_ends(&result), &[ends], tol().linear());
+    }
+}
+
+// Past an end by up to half the tolerance is rounding, where the rounding is
+// that large: a near-axis wall.
+#[test]
+fn a_conic_is_not_cut_up_to_half_the_tolerance_past_an_end() {
+    let (radius, lean) = (10.0, 1.1e-5);
+    let round = round_of(radius, ParameterRange::FULL_TURN, (-3000.0, 3000.0));
+    let (sin, cos) = f64::sin_cos(lean);
+    for (share, arcs) in [(0.49, 1), (0.51, 2)] {
+        // `u` along y, up to `share` of the tolerance inside the silhouette.
+        let f = frame([0.0; 3], [cos, 0.0, sin], [0.0, 1.0, 0.0]);
+        let to = radius - share * tol().linear();
+        let wall = plane(f, (0.0, to), (-4e4, 4e4));
+        let result = solve(&wall, &round, tol());
+        assert_eq!(result.curves().len(), arcs, "{share}: {result:?}");
+        for curve in result.curves() {
+            let past = samples(curve).iter().map(|p| p.y - to).fold(0.0, f64::max);
+            assert!(past < tol().linear(), "{share}: {past}");
+        }
+    }
+}
+
+// An edge on the silhouette itself, moved: rounding puts it on either side,
+// and a long ellipse has millimetres of arc within that.
+#[test]
+fn a_moved_wall_on_the_silhouette_keeps_its_point() {
+    let mut rng = Rng::new(1328);
+    for (radius, lean) in [(10.0, 1.1e-5), (1.0, 2.8e-5)] {
+        let wall = wall_from(lean, radius);
+        let round = round_of(radius, ParameterRange::FULL_TURN, (-2e3, 2e3));
+        for case in 0..50 {
+            let m = rng.motion();
+            let (wall, round) = (wall.moved(&m).unwrap(), round.moved(&m).unwrap());
+            let result = solve(wall.as_ref(), round.as_ref(), tol());
+            assert!(result.curves().is_empty(), "{radius} {case}: {result:?}");
+            assert_eq!(result.points().len(), 1, "{radius} {case}");
         }
     }
 }

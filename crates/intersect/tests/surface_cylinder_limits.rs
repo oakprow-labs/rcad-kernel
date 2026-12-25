@@ -422,3 +422,24 @@ fn a_touching_line_of_equal_radii_is_away_from_the_second_axis() {
         }
     }
 }
+
+#[test]
+fn a_touching_line_inside_stands_for_lines_far_from_it() {
+    // One circle inside the other and cutting it by 0.9 of the tolerance: the
+    // lines of the cut are 134 mm to each side of the one returned.
+    let (radius, other) = (9999.9, 1e4);
+    let apart = other - radius + 0.9 * tol().linear();
+    let a = upright(0.0, 0.0, radius, FULL, (0.0, 3.0));
+    let b = upright(-apart, 0.0, other, FULL, (0.0, 3.0));
+    let x = (other * other - radius * radius - apart * apart) / (2.0 * apart);
+    let y = ((radius - x) * (radius + x)).sqrt();
+    assert!((y - 134.0).abs() < 1.0, "{y}");
+    for (first, second) in both_ways(&a, &b) {
+        // The checker would miss the lines of the cut.
+        let result = solve(first, second, tol());
+        are_lines(&result, &[Contact::Tangent]);
+        for p in all_ends(&result).concat() {
+            assert!(p.y.abs() < 1e-9, "{p:?}");
+        }
+    }
+}

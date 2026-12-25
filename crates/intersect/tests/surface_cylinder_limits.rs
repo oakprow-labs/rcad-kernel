@@ -332,7 +332,11 @@ fn a_touching_line_of_almost_one_pair_moves_with_the_shapes() {
     // is but the first cylinder's frame.
     let mut rng = Rng::new(1405);
     let a = upright(0.0, 0.0, 2.0, FULL, (-3.0, 3.0));
-    let b = leaning([0.0; 3], 0.15 * BINARY, [1.0, 0.0], 2.0 + 0.8 * BINARY, 4.0);
+    // The second's origin is not where the axes meet, so that moving the two
+    // leaves rounding between them there.
+    let (sin, cos) = (0.15 * BINARY).sin_cos();
+    let f = frame([-sin, 0.0, -cos], [sin, 0.0, cos], [0.0, 1.0, 0.0]);
+    let b = cylinder(f, 2.0 + 0.8 * BINARY, FULL, (-3.0, 5.0));
     let at_rest = solve(&a, &b, binary_tol());
     are_lines(&at_rest, &[Contact::Tangent]);
     let [curve] = at_rest.curves() else {
@@ -361,19 +365,18 @@ fn one_axis_has_the_deviation_of_its_radii_alone_wherever_it_is() {
 }
 
 #[test]
-fn an_ellipse_is_placed_under_the_tolerance_from_the_origin() {
-    // `64 EPSILON` times the reach of the ellipse, just under and just over.
+fn a_long_ellipse_is_placed_only_while_its_reach_rounds_under_the_tolerance() {
+    // `64 EPSILON` times the major radius `r / sin(a / 2)`, just under and
+    // just over. The patches are short, so that their p-curves alone would be
+    // within the tolerance at both.
     let limit = tol().linear() / (64.0 * f64::EPSILON);
-    let (sin, cos) = FRAC_PI_3.sin_cos();
     for (share, placed) in [(0.9, true), (1.1, false)] {
-        let origin = [share * limit, 0.0, 0.0];
-        let f = frame(origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-        let a = cylinder(f, 2.0, FULL, (-9.0, 9.0));
-        let f = frame(origin, [sin, 0.0, cos], [0.0, 1.0, 0.0]);
-        let b = cylinder(f, 2.0, FULL, (-9.0, 9.0));
+        let a = upright(0.0, 0.0, 2.0, FULL, (-5e3, 5e3));
+        let angle = 2.0 * (2.0 / (share * limit)).asin();
+        let b = leaning([0.0; 3], angle, [1.0, 0.0], 2.0, 5e3);
         for (first, second) in both_ways(&a, &b) {
             match intersect_surfaces(first, second, tol()) {
-                Ok(found) if placed => assert_eq!(found.curves().len(), 2, "{found:?}"),
+                Ok(found) if placed => assert!(!found.curves().is_empty(), "{found:?}"),
                 Err(IntersectError::ToleranceNotMet { .. }) if !placed => {}
                 other => panic!("{share}: {other:?}"),
             }

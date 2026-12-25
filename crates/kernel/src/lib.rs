@@ -207,6 +207,9 @@ mod locate_solid;
 mod locate_spline;
 mod loft;
 mod moved_profile;
+// Nothing calls this yet; finding where edges meet faces (P5-22) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod new_vertices;
 mod on_axis;
 mod operands;
 mod report;

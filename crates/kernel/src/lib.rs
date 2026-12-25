@@ -247,6 +247,7 @@ mod operands;
 mod report;
 mod revolve;
 mod ring;
+mod sweep;
 
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
@@ -264,3 +265,4 @@ pub use loft::{LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};
 pub use revolve::{RevolveError, revolve_solid};
+pub use sweep::{SweepBodyOptions, SweepError, SweepPlacement, sweep_sheet, sweep_solid};

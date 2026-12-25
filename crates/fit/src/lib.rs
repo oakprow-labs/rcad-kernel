@@ -96,6 +96,7 @@ mod least_squares;
 mod parameters;
 mod pcurve_bound;
 mod pcurve_fit;
+mod pcurve_map;
 mod sag;
 mod schoenberg_whitney;
 mod shared_knots;

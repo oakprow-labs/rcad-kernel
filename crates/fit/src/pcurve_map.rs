@@ -1,0 +1,316 @@
+//! The `(u, v)` of the points of a curve on a plane or a cylinder, for a fit that is given
+//! no map.
+
+use crate::FitError;
+use crate::pcurve_bound::{CurveBounds, SurfaceBounds};
+use geometry::{Curve, ParameterRange, Point2, Surface};
+
+struct Coordinate {
+    domain: ParameterRange,
+    size: f64,
+}
+
+impl Coordinate {
+    fn held(&self, value: f64) -> f64 {
+        value
+    }
+}
+
+struct Part {
+    to: f64,
+    angle: f64,
+}
+
+pub(crate) struct OwnMap<'a> {
+    curve: &'a dyn Curve,
+    u: Coordinate,
+    v: Coordinate,
+    parts: Vec<Part>,
+}
+
+impl<'a> OwnMap<'a> {
+    pub(crate) fn new(
+        _curve: &'a dyn Curve,
+        _surface: &dyn Surface,
+        _c: &CurveBounds,
+        _s: &SurfaceBounds,
+    ) -> Result<Self, FitError> {
+        Err(FitError::NoParameterMap)
+    }
+
+    pub(crate) fn at(&self, _t: f64) -> Result<Point2, FitError> {
+        Err(FitError::NoParameterMap)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pcurve_bound::{curve_bounds, surface_bounds};
+    use geometry::{
+        Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Point3, Vector3,
+    };
+    use numeric::Tolerance;
+    use nurbs::{KnotVector, NurbsCurve};
+    use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
+
+    fn range(start: f64, end: f64) -> ParameterRange {
+        ParameterRange::new(start, end).unwrap()
+    }
+
+    /// The map of `curve` on the cylinder of radius 1 about the z axis, over a whole turn.
+    fn map_of(curve: &dyn Curve) -> Result<OwnMap<'_>, FitError> {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let surface = Cylinder::new(frame, 1.0, turn, range(-1.0, 1.0), tolerance).unwrap();
+        let (c, s) = (curve_bounds(curve)?, surface_bounds(&surface)?);
+        OwnMap::new(curve, &surface, &c, &s)
+    }
+
+    /// The spline over `[0, 1]` of one piece with the control points `points` at height 0.
+    fn piece(points: &[[f64; 2]], weights: &[f64]) -> NurbsCurve {
+        let degree = points.len() - 1;
+        let knots = [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat();
+        let points = points.iter().map(|&[x, y]| Point3::new(x, y, 0.0));
+        let knots = KnotVector::new(degree, knots).unwrap();
+        NurbsCurve::new(knots, points.collect(), weights.to_vec()).unwrap()
+    }
+
+    /// The middle of the parabola is on the x axis, and its ends are straight above and
+    /// below the axis of the cylinder, or a little beside that. A part spans less than half
+    /// a turn (`<`), so with the ends exactly half a turn apart it is cut in two.
+    #[test]
+    fn a_part_that_spans_half_a_turn_or_more_is_cut() {
+        let little = 2.0_f64.powi(-40);
+        for (beside, count) in [(little, 1), (0.0, 2), (-little, 2)] {
+            for side in [1.0, -1.0] {
+                let points = [[beside, -1.0], [2.0, 0.0], [beside, 1.0]];
+                let curve = piece(&points.map(|[x, y]| [side * x, y]), &[1.0; 3]);
+                let map = map_of(&curve).unwrap();
+                assert_eq!(map.parts.len(), count, "{beside} on the side {side}");
+            }
+        }
+    }
+
+    /// Half a turn is about 3.14.
+    #[test]
+    fn an_arc_of_half_a_turn_or_more_is_cut() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        for (length, count) in [(3.1, 1), (3.2, 2), (6.2, 2)] {
+            let arc = Ellipse::new(frame, 1.0, 1.0, range(0.5, 0.5 + length), tolerance).unwrap();
+            assert_eq!(map_of(&arc).unwrap().parts.len(), count, "{length}");
+        }
+    }
+
+    /// An ellipse of radii 10 and 1, with the axis of the cylinder inside it, close to a tip.
+    /// The two ends of these arcs are on the same side of the axis as the middle, but the arc
+    /// goes round the axis between the middle and an end. The first two are whole turns, and
+    /// the others are a little under half a turn, 2.8 of 3.14.
+    #[test]
+    fn an_arc_that_goes_round_the_axis_and_comes_back_is_cut() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(-9.7, 0.0, 0.0), up, x, tolerance).unwrap();
+        for (start, end) in [
+            (-PI / 2.0, 1.5 * PI),
+            (-1.5 * PI, PI / 2.0),
+            (-0.7, 2.1),
+            (-2.1, 0.7),
+        ] {
+            let arc = Ellipse::new(frame, 10.0, 1.0, range(start, end), tolerance).unwrap();
+            let map = map_of(&arc).unwrap();
+            let steps = 2000;
+            let at = |i| start + (end - start) * f64::from(i) / f64::from(steps);
+            for i in 0..steps {
+                let step = map.at(at(i + 1)).unwrap().u - map.at(at(i)).unwrap().u;
+                assert!(step > 0.0 && step < 0.1, "{step} at {}", at(i));
+            }
+        }
+    }
+
+    /// The angle is 0 in the middle of both, and just under a whole turn at an end. On the
+    /// turn below, that end is outside the domain. The first only touches the seam in its
+    /// middle, and the second is on it up to there.
+    #[test]
+    fn a_path_that_goes_back_from_the_seam_is_at_the_end_of_the_domain() {
+        let touches = piece(&[[1.0, -0.1], [1.0, 0.1], [1.0, -0.1]], &[1.0; 3]);
+        let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0]).unwrap();
+        let points = [0.0, 0.0, 0.0, -0.1].map(|y| Point3::new(1.0, y, 0.0));
+        let leaves = NurbsCurve::new(knots, points.to_vec(), vec![1.0; 4]).unwrap();
+        for curve in [touches, leaves] {
+            let map = map_of(&curve).unwrap();
+            assert_eq!(map.parts.len(), 1);
+            assert_eq!(map.at(0.5).unwrap().u, TAU);
+            let end = map.at(1.0).unwrap().u;
+            assert!((end - (TAU - 0.1_f64.atan())).abs() < 1e-15, "{end}");
+        }
+    }
+
+    /// There is no `f64` between the two ends to say which way round it goes. The start takes
+    /// the place of the middle, so a quarter of a turn is too much (`<`).
+    #[test]
+    fn a_curve_too_fast_for_neighbouring_parameters_has_no_angle() {
+        let knots = [[1.0; 3], [1.0_f64.next_up(); 3]].concat();
+        let knots = KnotVector::new(2, knots).unwrap();
+        for (x, known) in [(0.1, true), (0.0, false), (-0.1, false)] {
+            let points = [[1.0, 0.0], [1.0, 1.0], [x, 1.0]];
+            let points = points.map(|[x, y]| Point3::new(x, y, 0.0)).to_vec();
+            let curve = NurbsCurve::new(knots.clone(), points, vec![1.0; 3]).unwrap();
+            let map = map_of(&curve);
+            if known {
+                let end = map.unwrap().at(1.0_f64.next_up()).unwrap();
+                assert!((end.u - x.recip().atan()).abs() < 1e-15, "{end:?}");
+            } else {
+                let point = Point3::new(1.0, 0.0, 0.0);
+                let error = GeometryError::AmbiguousNearest { point };
+                assert_eq!(map.err(), Some(FitError::Geometry(error)));
+            }
+        }
+    }
+
+    /// The points of the line are added up from up to 9, and those of the cylinder from 8.
+    /// A radian of it is 8 long.
+    #[test]
+    fn an_angle_rounds_by_less_on_a_larger_cylinder() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let surface = Cylinder::new(frame, 8.0, turn, range(0.0, 1.0), tolerance).unwrap();
+        let line = Line::new(Point3::new(8.0, 0.0, 0.0), up, range(0.0, 1.0), tolerance).unwrap();
+        let bounds = (
+            curve_bounds(&line).unwrap(),
+            surface_bounds(&surface).unwrap(),
+        );
+        let map = OwnMap::new(&line, &surface, &bounds.0, &bounds.1).unwrap();
+        assert_eq!([map.u.size, map.v.size], [17.0 / 8.0, 17.0]);
+    }
+
+    /// Three turns in the 12 quarters of a circle's spline. The angle goes on, and is the
+    /// same whatever it was asked for before.
+    #[test]
+    fn the_angle_goes_on_over_several_turns_in_any_order() {
+        let corners = [
+            [1.0, 0.0],
+            [1.0, 1.0],
+            [0.0, 1.0],
+            [-1.0, 1.0],
+            [-1.0, 0.0],
+            [-1.0, -1.0],
+            [0.0, -1.0],
+            [1.0, -1.0],
+        ];
+        for sign in [1.0, -1.0] {
+            let points = (0..25).map(|i| corners[i % 8]);
+            let points = points.map(|[x, y]| Point3::new(x, sign * y, 0.0)).collect();
+            let weights = (0..25).map(|i| if i % 2 == 0 { 1.0 } else { FRAC_1_SQRT_2 });
+            let inner = (1..12).flat_map(|i| [f64::from(i); 2]);
+            let knots: Vec<f64> = [0.0; 3].into_iter().chain(inner).chain([12.0; 3]).collect();
+            let knots = KnotVector::new(2, knots).unwrap();
+            let curve = NurbsCurve::new(knots, points, weights.collect()).unwrap();
+            let map = map_of(&curve).unwrap();
+            let start = map.at(0.0).unwrap().u;
+            // Every tenth, out of order.
+            for i in (0..=120).map(|i| i * 7 % 121) {
+                let t = f64::from(i) / 10.0;
+                // The quarter is the square of the complex line from 1 to exp(i pi / 4).
+                let (quarter, x) = (t.floor(), t.fract());
+                let half = (x * FRAC_1_SQRT_2).atan2(1.0 - x + x * FRAC_1_SQRT_2);
+                let angle = sign * (quarter * PI / 2.0 + 2.0 * half);
+                let u = map.at(t).unwrap().u;
+                assert!((u - start - angle).abs() < 1e-13, "{u} at {t}");
+            }
+        }
+    }
+
+    /// The line up the cylinder at `x`. `32 eps` of the terms that it and the surface are
+    /// added up from, `x + 1` and 1, is a few digits over `2^-46`. That close to the axis
+    /// a point has no angle (`<=`).
+    #[test]
+    fn a_curve_that_meets_the_axis_has_no_angle() {
+        let most = 2.0_f64.powi(-46) + 2.0_f64.powi(-93);
+        let tolerance = Tolerance::default();
+        for (x, known) in [
+            (0.0, false),
+            (most.next_down(), false),
+            (most, false),
+            (most.next_up(), true),
+        ] {
+            let point = Point3::new(x, 0.0, 0.0);
+            let up = Vector3::new(0.0, 0.0, 1.0);
+            let line = Line::new(point, up, range(0.0, 1.0), tolerance).unwrap();
+            let map = map_of(&line);
+            if known {
+                assert_eq!(map.unwrap().at(0.5).unwrap(), Point2::new(0.0, 0.5));
+            } else {
+                let error = GeometryError::AmbiguousNearest { point };
+                assert_eq!(map.err(), Some(FitError::Geometry(error)));
+            }
+        }
+    }
+
+    /// The end of the domain at 4 is off by up to `32 eps` of 12 and 4, which is `2^-43`,
+    /// and that at -2 by `32 eps` of 12 and 2. A value that close, on either side, is taken
+    /// to be the end (`<=`).
+    #[test]
+    fn a_value_beside_an_end_by_rounding_only_is_the_end() {
+        let coordinate = Coordinate {
+            domain: range(-2.0, 4.0),
+            size: 12.0,
+        };
+        for (end, most) in [(4.0, 2.0_f64.powi(-43)), (-2.0, 14.0 * 2.0_f64.powi(-47))] {
+            for side in [1.0, -1.0] {
+                let at: f64 = end + side * most;
+                let further = if side > 0.0 {
+                    at.next_up()
+                } else {
+                    at.next_down()
+                };
+                let closer = if side > 0.0 {
+                    at.next_down()
+                } else {
+                    at.next_up()
+                };
+                assert_eq!(coordinate.held(closer), end);
+                assert_eq!(coordinate.held(at), end);
+                assert_eq!(coordinate.held(further), further);
+            }
+        }
+    }
+
+    /// Both ends are within reach of rounding, so it is the nearer one.
+    #[test]
+    fn a_value_beside_both_ends_is_the_nearer() {
+        let (start, end) = (1.0, 1.0 + 8.0 * f64::EPSILON);
+        let coordinate = Coordinate {
+            domain: range(start, end),
+            size: 1.0,
+        };
+        for (steps, nearer) in [(-1.0, start), (3.0, start), (5.0, end), (9.0, end)] {
+            assert_eq!(coordinate.held(1.0 + steps * f64::EPSILON), nearer);
+        }
+    }
+
+    #[test]
+    fn a_whole_turn_starts_on_the_seam() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        for (up, ends) in [(up, [0.0, TAU]), (up * -1.0, [TAU, 0.0])] {
+            let frame = Frame::new(origin, up, x, tolerance).unwrap();
+            let turn = ParameterRange::FULL_TURN;
+            let ellipse = Ellipse::new(frame, 1.0, 1.0, turn, tolerance).unwrap();
+            let map = map_of(&ellipse).unwrap();
+            assert_eq!([0.0, TAU].map(|t| map.at(t).unwrap().u), ends);
+        }
+    }
+}

@@ -37,7 +37,7 @@ fn bits(p: Point2) -> [u64; 2] {
 /// Where the geometric check of a body samples an edge: the ends of each piece
 /// between two breaks of the curve or of the p-curve, and 15 points between them
 /// (`Body::GEOMETRY_SAMPLES_PER_PIECE` steps).
-fn checked_at(curve: &dyn Curve, pcurve: &NurbsCurve2) -> Vec<f64> {
+pub(crate) fn checked_at(curve: &dyn Curve, pcurve: &NurbsCurve2) -> Vec<f64> {
     let domain = curve.domain();
     let mut cuts = [curve.breaks(), pcurve.breaks(), vec![domain.end()]].concat();
     cuts.sort_by(f64::total_cmp);

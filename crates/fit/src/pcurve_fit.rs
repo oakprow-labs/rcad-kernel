@@ -826,6 +826,31 @@ mod tests {
         }
     }
 
+    /// `v` ends at 2, and the p-curve is `inner / 2` there in its middle. One move is at most
+    /// half of the domain, 2, so it takes `inner` to `(inner - 2) / 2`, and from 10 to 4. That
+    /// is on the edge. So from 46 it takes 3 moves, which is the most, and from 94 it would
+    /// take 4.
+    #[test]
+    fn a_p_curve_is_moved_up_to_3_times() {
+        let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+        let map = |_| Ok(Point2::new(0.0, 0.0));
+        for (inner, moved) in [
+            (4.0, 4.0),
+            (10.0, 4.0),
+            (22.0, 4.0),
+            (46.0, 4.0),
+            (94.0, 10.0),
+        ] {
+            let points = [0.0, inner, 0.0].map(|v| Point2::new(0.0, v)).to_vec();
+            let pcurve = NurbsCurve2::new(knots.clone(), points, vec![1.0; 3]).unwrap();
+            let held = held_inside(pcurve, &small_plane(), &map, &[], &[0.5]).unwrap();
+            assert!(
+                (held.control_points()[1].v - moved).abs() < 1e-12,
+                "{inner}"
+            );
+        }
+    }
+
     /// The p-curve is constant in the coordinate that is past the edge. One ulp is enough, as
     /// it is for the check of a body, and the end itself is inside (`<=`).
     #[test]

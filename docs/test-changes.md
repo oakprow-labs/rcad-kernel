@@ -912,6 +912,12 @@ In `crates/fit/tests/pcurve_boundaries.rs`, the helpers `tol`, `range`, `xy_fram
 
 In `crates/fit/tests/pcurve_fit.rs`, the helper `rounds`, which splits what a fit asks its map for into rounds, keeps only the runs of 9 or more parameters, the fewest that a round asks for. `fit_pcurve` now asks the map again where a p-curve is at an edge of its surface's domain, to hold it inside, and `rounds` counted those short runs as rounds, so `a_p_curve_that_leaves_the_surface_between_samples_is_given_more` failed. The assertions and expected values of the tests that use the helper are as before. Some helpers and types there are `pub(crate)`, for the new `pcurve_domain_edge.rs`.
 
+## A plane needs no map to fit a p-curve to (S7, part 6) — 2026-12-25
+
+`fit_pcurve` now works out `(u, v)` itself on a plane and on a cylinder. In `crates/fit/tests/pcurve_fit_boundaries.rs`, `the_errors_come_in_order` expected `NoParameterMap` for a plane without a map. It now expects that for a flat spline surface, from the new helper `unit_square`, and also that a wrong degree comes first there. Its other cases are as before.
+
+In `crates/fit/tests/pcurve_domain_edge.rs`, the helper `checked_at` is `pub(crate)`, for the new `pcurve_without_a_map.rs`. In `crates/topology/tests/fitted_pcurve_on_the_edge.rs`, two tests and their helpers are new, and the others are as before.
+
 ## Revolved profiles with an edge on the axis are built now (P4-24, part 2) — 2026-12-23
 
 Part 1 refused an edge less than the linear tolerance from the axis, and every full turn. A profile with an edge that near is built now, on a part turn and on a full one, so the first three of these tests in `crates/kernel/tests/revolve_boundaries.rs` expect a body where they expected an error, and the last two expect another error or message:

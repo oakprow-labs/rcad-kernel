@@ -378,6 +378,14 @@ fn along(t: f64) -> Point2 {
     Point2::new(t, 0.0)
 }
 
+/// The square of the plane `z = 0` between 0 and 1, as a spline.
+fn unit_square() -> NurbsSurface {
+    let unit = || KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+    let net = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)];
+    let net = net.map(|(u, v)| Point3::new(u, v, 0.0)).to_vec();
+    NurbsSurface::new(unit(), unit(), net, vec![1.0; 4]).unwrap()
+}
+
 #[test]
 fn degrees_from_1_to_the_most_a_spline_may_have_are_accepted() {
     for degree in [1, 2, 7, 8, 9, MAX_DEGREE] {
@@ -410,8 +418,21 @@ fn the_errors_come_in_order() {
         let curve_only = fit_line((true, false), 3, map);
         assert_eq!(curve_only, Err(FitError::UnsupportedSurface));
     }
-    let no_map = fit_line((true, true), 3, None);
-    assert_eq!(no_map, Err(FitError::NoParameterMap));
+    // A plane needs no map, so this is on a spline.
+    let line = x_line(0.0, 8.0);
+    let no_map = |degree| {
+        fit_pcurve(
+            &line,
+            &unit_square(),
+            None,
+            limits(1e-6).with_degree(degree),
+        )
+    };
+    assert_eq!(no_map(3), Err(FitError::NoParameterMap));
+    assert_eq!(
+        no_map(0),
+        Err(NurbsError::InvalidDegree { degree: 0 }.into())
+    );
     let not_finite = fit_line((true, true), 3, Some(nowhere));
     assert_eq!(not_finite, Err(FitError::NonFinitePoint { index: 0 }));
 }

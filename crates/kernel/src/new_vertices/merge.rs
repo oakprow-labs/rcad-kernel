@@ -19,7 +19,7 @@ pub(super) struct Node {
     /// The entity of each operand that it is on.
     pub(super) of: [Option<EntityRef>; 2],
     /// The points that a vertex made of this node must cover, each with the
-    /// tolerance stored on what ends there.
+    /// tolerance stored on what ends there. `at` is always one of them.
     pub(super) reach: Vec<(Point3, Option<f64>)>,
 }
 

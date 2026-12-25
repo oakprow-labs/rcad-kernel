@@ -6,7 +6,7 @@
 use super::merge::{Group, Node, join};
 use super::*;
 use crate::EntityRef;
-use geometry::Point3;
+use geometry::{GeometryError, Point3};
 use numeric::Tolerance;
 use topology::StableId;
 
@@ -380,6 +380,20 @@ fn points_of_the_two_operands_must_be_over_the_guard_band_apart() {
         ));
     }
     assert_eq!(joined(&at(exact.next_up())).len(), 2);
+}
+
+#[test]
+fn a_point_that_is_not_finite_is_reported_before_any_fault_is_judged() {
+    let limit = tolerance().max_entity_linear();
+    for y in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut nodes = loose(limit).to_vec();
+        nodes.extend([hit(3, p(1.0, 0.0, 0.0)), hit(4, p(1.0, y, 0.0))]);
+        assert_eq!(
+            join(&nodes, tolerance()),
+            Err(NewVertexError::Geometry(GeometryError::Overflow)),
+            "{y}"
+        );
+    }
 }
 
 /// The nodes in each of the six orders that they can be stored in.

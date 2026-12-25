@@ -112,7 +112,7 @@ pub fn two_arms() -> Section {
 }
 
 /// With one edge on the axis, or more in a row.
-fn sections() -> Vec<Section> {
+pub fn sections() -> Vec<Section> {
     vec![rod(), shaft(), blind_bore(), grooved_rod(), split_rod()]
 }
 

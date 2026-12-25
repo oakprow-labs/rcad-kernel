@@ -92,3 +92,5 @@ Line numbers are as of 4a82054.
 - The stopping rule is our own. S. Chevillard, J. Harrison, M. Joldes, C. Lauter, "Efficient and accurate computation of upper bounds of approximation errors", 2011, https://www.cl.cam.ac.uk/~jrh13/papers/approx.pdf, supports only the idea of a bound with a guaranteed relative factor.
 - For the higher-order remainder of the bound: K. Hormann, C. Yap, Y. S. Zhang, "Range Functions of Any Convergence Order and their Amortized Complexity Analysis", 2023, https://par.nsf.gov/servlets/purl/10557073; and C. de Boor's notes on spline errors, https://ftp1.cs.wisc.edu/Approx/splerr.pdf.
 - No other kernel's code was read.
+
+Edit (2026-12-24): PR #393 lifts two limits given above. A p-curve along the edge of the surface's domain, or touching it, is now held inside, and a sample that is outside by rounding only is no longer an error at once. The entry "A p-curve along the edge of its surface's domain is often refused" in docs/enhancements.md is replaced by "A fitted p-curve is held inside its surface's domain only where the check samples it".

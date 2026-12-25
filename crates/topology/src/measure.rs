@@ -1,6 +1,7 @@
 //! Area and volume by integrals on the exact shapes. A face's area is the
 //! integral of `|S_u × S_v|` over its region of (u, v), and its contribution
-//! to the volume, by the divergence theorem, that of `S · (S_u × S_v) / 3`;
+//! to the volume, by the divergence theorem, that of `S · (S_u × S_v) / 3`
+//! (or of `(S - p) · (S_u × S_v) / 3` for a point `p`, over a closed shell);
 //! by Green's theorem either is a sum
 //! over the loops of the face, each an integral along its p-curves of
 //! `F(u, v) dv`, where `F` is the integral of the integrand along `u` from a
@@ -12,7 +13,7 @@
 //! sides that cancel or add as the loop says.
 
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
-use geometry::{Curve2, GeometryError, Point2, Side, Surface};
+use geometry::{Curve2, GeometryError, Point2, Point3, Side, Surface, Vector3};
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -29,6 +30,25 @@ const EVALUATION_ROUNDOFFS: f64 = 8.0;
 /// The fewest points per piece that the first estimate uses. The count doubles
 /// until the target is met or [`MeasureOptions::max_points`] is passed.
 const FIRST_POINTS: usize = 4;
+
+/// How many times its error the volume of a shell is to be before
+/// [`Body::signed_shell_volume`] stops adding points. The sign needs no more
+/// than once; the rest is a margin, as the error is an estimate.
+const SIGN_MARGIN: f64 = 8.0;
+
+/// The most points per piece for a sign: 16 384 looks at the surface for each
+/// piece. On a smooth piece each doubling about squares the relative error, so
+/// that a face settles long before this, unless a break was missed.
+const SIGN_MAX_POINTS: usize = 128;
+
+/// Where a shell's [`Extent`] is looked for along a piece of a loop, and along a
+/// part of an inner integral. Not at a half: from one side of a closed face to
+/// the other, that is a plane of symmetry.
+const LOOKS: [f64; 2] = [0.2, 0.8];
+
+/// The origin of the model, which every public volume is measured about but a
+/// shell's sign.
+const MODEL_ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
 
 /// A measured quantity and a bound on how far it can be from the exact one.
 ///
@@ -208,7 +228,7 @@ impl Body {
     /// [`face_area`](Self::face_area) does.
     pub fn face_volume(&self, face: Handle<Face>, options: &MeasureOptions) -> Result<Measure> {
         options.check()?;
-        self.face_measure(face, options, Integrand::Volume)
+        self.face_measure(face, options, Integrand::Volume(MODEL_ORIGIN))
     }
 
     /// The area of a shell: the sum of its faces', each to an equal share of
@@ -245,8 +265,104 @@ impl Body {
             faces.iter().copied(),
             faces.len(),
             options,
-            Integrand::Volume,
+            Integrand::Volume(MODEL_ORIGIN),
         )
+    }
+
+    /// The volume of a shell, in mm³, as accurately as its sign needs: positive
+    /// if its faces point out of it, and negative if they point in, as for a
+    /// shell turned inside out or the wall of a cavity.
+    /// [`validate_geometry`](Self::validate_geometry) judges a solid by it.
+    ///
+    /// Both signs are `Ok`, and a result's error is always strictly less than
+    /// its size, so `value() < 0.0` is all there is to ask. If the best volume
+    /// found is no larger than its error, the sign is not known, and the result
+    /// is [`MeasureError::ErrorNotReached`] with that measure. The value is for
+    /// its sign only: [`shell_volume`](Self::shell_volume) gives a volume to a
+    /// target.
+    ///
+    /// There is no target to give, because none is right for every shell: a
+    /// plate's volume goes to zero with its thickness, however large the plate.
+    /// Points are added until the error is at most an eighth of the volume
+    /// found, each face being held to an equal share of that, or until the
+    /// error is mostly rounding, or there are 128 a piece.
+    ///
+    /// Unlike [`shell_volume`](Self::shell_volume) it measures about a vertex of
+    /// the shell, so that p-curves that are off their edges by less than the
+    /// tolerance do not count for more the farther the shell is from the origin
+    /// of the model. The error does not cover such p-curves. They cannot turn
+    /// the sign of a convex shell, but they can that of a ring much thinner than
+    /// it is wide (see `docs/enhancements.md`). The rounding of the coordinates
+    /// does grow with that distance and with the length of the shell, and the
+    /// error covers it. So the sign of a shell with next to no thickness is not
+    /// known: at 1 m that is less than 1e-10 mm, and for a spline face whose
+    /// parameter lines all run nearly along its length a few billionths of the
+    /// length.
+    ///
+    /// A rational face with uneven weights can have much of its extent within a
+    /// small part of its parameters, where a few points miss it and agree. So
+    /// the error here has a part that [`Measure`] does not speak of: how far
+    /// each face, at the points taken, is from bounding a solid together with
+    /// the cone over its loops, and how much of its loops the points miss. It
+    /// is measured in a box turned to fit the shell, in units of its sides, so
+    /// that a long thin shell needs no more points than a cube does. That part
+    /// is an estimate too. If the weights are far apart, the 128 points can be
+    /// too few, and the sign of a good solid not known. How far depends on the
+    /// shape: mostly from about a thousand times, and from about a hundred for a
+    /// prism with a very long thin base.
+    ///
+    /// The time goes with the number of pieces that knots cut the faces into,
+    /// which for a spline face with knots in both directions is every cell
+    /// between them.
+    ///
+    /// The volume means nothing for a body that fails
+    /// [`validate`](Self::validate) or the other checks of
+    /// [`validate_geometry`](Self::validate_geometry). Fails as
+    /// [`shell_volume`](Self::shell_volume) does otherwise.
+    pub fn signed_shell_volume(&self, shell: Handle<crate::Shell>) -> Result<Measure> {
+        let faces = self.shells.get(shell)?.faces();
+        if self.kind == BodyKind::Sheet || self.is_open(faces)? {
+            return Err(MeasureError::NoVolume);
+        }
+        let about = match self.halfedges_of(faces)?.first() {
+            Some(&halfedge) => {
+                let origin = self.halfedges.get(halfedge)?.origin;
+                self.vertices.get(origin)?.position
+            }
+            None => MODEL_ORIGIN,
+        };
+        let faces = faces
+            .iter()
+            .map(|&face| self.face_integral(face, Integrand::Volume(about)));
+        let mut faces = faces.collect::<Result<Vec<_>>>()?;
+        let mut points = Vec::new();
+        for face in &faces {
+            face.look(&mut points)?;
+        }
+        let extent = Extent::new(about, &points);
+        for face in &mut faces {
+            face.double_in(&extent)?;
+        }
+        loop {
+            let sum = total(faces.iter().map(|face| Ok(face.last)), f64::INFINITY)?;
+            let target = sum.value.abs() / SIGN_MARGIN;
+            let share = target / faces.len() as f64;
+            let mut doubled = false;
+            if sum.error > target {
+                for face in &mut faces {
+                    if face.last.error > share
+                        && !face.settled
+                        && 2 * face.points <= SIGN_MAX_POINTS
+                    {
+                        face.double_in(&extent)?;
+                        doubled = true;
+                    }
+                }
+            }
+            if !doubled {
+                return with_a_sign(sum);
+            }
+        }
     }
 
     /// The area of a body: the sum of its faces', each to an equal share of
@@ -276,7 +392,12 @@ impl Body {
             return Err(MeasureError::NoVolume);
         }
         let faces = self.faces.iter().map(|(face, _)| face);
-        self.sum(faces, self.faces.len(), options, Integrand::Volume)
+        self.sum(
+            faces,
+            self.faces.len(),
+            options,
+            Integrand::Volume(MODEL_ORIGIN),
+        )
     }
 
     /// The halfedges in the loops of the faces.
@@ -335,6 +456,21 @@ impl Body {
         options: &MeasureOptions,
         integrand: Integrand,
     ) -> Result<Measure> {
+        let mut integral = self.face_integral(face, integrand)?;
+        let mut best = Measure::new(0.0, f64::INFINITY);
+        while 2 * integral.points <= options.max_points {
+            let measure = integral.double()?;
+            if measure.error <= options.error {
+                return Ok(measure);
+            }
+            if measure.error < best.error {
+                best = measure;
+            }
+        }
+        Err(MeasureError::ErrorNotReached(best))
+    }
+
+    fn face_integral(&self, face: Handle<Face>, integrand: Integrand) -> Result<FaceIntegral<'_>> {
         let face = self.faces.get(face)?;
         let plans = [face.outer]
             .into_iter()
@@ -345,38 +481,17 @@ impl Body {
             Integrand::Area if !face.same_sense => -1.0,
             _ => 1.0,
         };
-
-        let mut previous: Option<f64> = None;
-        let mut best = Measure::new(0.0, f64::INFINITY);
-        let mut points = FIRST_POINTS;
-        while points <= options.max_points {
-            let rule = Rule::new(points);
-            let (mut value, mut absolute, mut reach) = (0.0, 0.0, 0.0);
-            for plan in &plans {
-                let part = plan.integrate(face.surface(), &rule, integrand)?;
-                value += part.value;
-                absolute += part.absolute;
-                reach += part.reach;
-            }
-            value *= sense;
-            if let Some(coarse) = previous {
-                let rounding = (2 * points + 32) as f64 * UNIT_ROUNDOFF * absolute
-                    + EVALUATION_ROUNDOFFS * UNIT_ROUNDOFF * reach;
-                let error = (value - coarse).abs() + rounding;
-                if !value.is_finite() || !error.is_finite() {
-                    return Err(MeasureError::NonFinite);
-                }
-                if error <= options.error {
-                    return Ok(Measure::new(value, error));
-                }
-                if error < best.error {
-                    best = Measure::new(value, error);
-                }
-            }
-            previous = Some(value);
-            points *= 2;
-        }
-        Err(MeasureError::ErrorNotReached(best))
+        let mut integral = FaceIntegral {
+            surface: face.surface(),
+            plans,
+            integrand,
+            sense,
+            points: FIRST_POINTS,
+            last: Measure::new(0.0, f64::INFINITY),
+            settled: false,
+        };
+        integral.last.value = integral.at(&Rule::new(FIRST_POINTS))?.value;
+        Ok(integral)
     }
 
     /// The pieces of one loop to integrate along.
@@ -407,6 +522,118 @@ impl Body {
             }
         }
         Ok(plan)
+    }
+}
+
+/// The measure, if it is strictly larger than its error, so that the exact value
+/// has its sign.
+fn with_a_sign(measure: Measure) -> Result<Measure> {
+    if measure.value.abs() > measure.error {
+        Ok(measure)
+    } else {
+        Err(MeasureError::ErrorNotReached(measure))
+    }
+}
+
+/// The integral over a face, at one count of points per piece after another.
+struct FaceIntegral<'a> {
+    surface: &'a dyn Surface,
+    plans: Vec<LoopPlan<'a>>,
+    integrand: Integrand,
+    sense: f64,
+    /// The count that gave `last`.
+    points: usize,
+    last: Measure,
+    /// Whether the last doubling changed no more than rounding can, so that
+    /// another would not lower the error.
+    settled: bool,
+}
+
+impl FaceIntegral<'_> {
+    fn at(&self, rule: &Rule) -> Result<Sum> {
+        let mut sum = Sum::default();
+        for plan in &self.plans {
+            let on = |u, v| self.integrand.at(self.surface, u, v);
+            sum.add(plan.integrate(self.surface, rule, on)?, 1.0);
+        }
+        sum.value *= self.sense;
+        Ok(sum)
+    }
+
+    /// The measure with twice the points, whose error is the change from the
+    /// last count and a bound on rounding.
+    fn double(&mut self) -> Result<Measure> {
+        let rule = Rule::new(2 * self.points);
+        let sum = self.at(&rule)?;
+        self.take(&rule, sum, 0.0)
+    }
+
+    /// The same for the sign of a shell, whose error also counts how far the
+    /// face is from closing up with the cone over its loops, and how much of
+    /// the loops the points miss. The two together bound a solid, however the
+    /// face bends, so [`Moments::skew`] of both is zero but for what the points
+    /// miss.
+    fn double_in(&mut self, shell: &Extent) -> Result<()> {
+        let rule = Rule::new(2 * self.points);
+        let (mut seen, mut missed) = (Seen::default(), 0.0);
+        for plan in &self.plans {
+            let on = |u, v| shell.at(self.surface, u, v);
+            seen.add(plan.integrate(self.surface, &rule, on)?, 1.0);
+            missed += plan.close(self.surface, &rule, shell, &mut seen.moments)?;
+        }
+        let Seen { sum, moments } = seen;
+        let unseen = moments.skew() + missed * shell.volume();
+        self.take(&rule, sum, unseen)?;
+        self.settled &= unseen <= rule.roundoff() * shell.steepness() * moments.size;
+        Ok(())
+    }
+
+    /// Makes `sum` the last measure, with this much more in its error.
+    fn take(&mut self, rule: &Rule, sum: Sum, more: f64) -> Result<Measure> {
+        let rounding =
+            rule.roundoff() * sum.absolute + EVALUATION_ROUNDOFFS * UNIT_ROUNDOFF * sum.reach;
+        let change = (sum.value - self.last.value).abs();
+        let error = change + more + rounding;
+        if !sum.value.is_finite() || !error.is_finite() {
+            return Err(MeasureError::NonFinite);
+        }
+        self.points = rule.nodes.len();
+        self.last = Measure::new(sum.value, error);
+        self.settled = change <= rounding;
+        Ok(self.last)
+    }
+
+    /// Adds some of the points that the integral can look at: three on each piece
+    /// of the loops, and from each of them two in every part of its inner
+    /// integral, unless the piece is at one `v` and has none.
+    fn look(&self, points: &mut Vec<Point3>) -> Result<()> {
+        let u_breaks = self.surface.u_breaks();
+        let mut add = |u, v| -> Result<()> {
+            let (u, v) = clamp(self.surface, u, v);
+            points.push(self.surface.evaluate(u, v)?);
+            Ok(())
+        };
+        for plan in &self.plans {
+            for piece in &plan.pieces {
+                for &(from, to) in &piece.ranges {
+                    let on = |part: f64| piece.pcurve.evaluate(from + part * (to - from));
+                    let on = [on(0.0)?, on(LOOKS[0])?, on(LOOKS[1])?];
+                    let level = on.iter().all(|at| at.v == on[0].v);
+                    for at in on {
+                        add(at.u, at.v)?;
+                        if level {
+                            continue;
+                        }
+                        for pair in plan.cuts(&u_breaks, at.u).windows(2) {
+                            for part in LOOKS {
+                                add(pair[0] + part * (pair[1] - pair[0]), at.v)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -442,16 +669,14 @@ fn total(faces: impl Iterator<Item = Result<Measure>>, target: f64) -> Result<Me
 enum Integrand {
     /// `|S_u × S_v|`.
     Area,
-    /// `S · (S_u × S_v) / 3`, about the origin of the model.
-    Volume,
+    /// `(S - p) · (S_u × S_v) / 3`, about this point `p`.
+    Volume(Point3),
 }
 
 impl Integrand {
     fn at(self, surface: &dyn Surface, u: f64, v: f64) -> Result<Sum> {
-        let derivatives = surface.derivatives(u, v, 1)?;
-        let normal = match (derivatives.get(1, 0), derivatives.get(0, 1)) {
-            (Some(du), Some(dv)) => du.cross(dv),
-            _ => return Ok(Sum::default()),
+        let Some((_, normal)) = normal_at(surface, u, v)? else {
+            return Ok(Sum::default());
         };
         Ok(match self {
             Self::Area => Sum {
@@ -459,20 +684,23 @@ impl Integrand {
                 absolute: normal.length(),
                 reach: 0.0,
             },
-            Self::Volume => {
-                let p = surface.evaluate(u, v)?;
-                let terms = [p.x * normal.x, p.y * normal.y, p.z * normal.z];
-                Sum {
-                    value: terms.iter().sum::<f64>() / 3.0,
-                    absolute: terms.iter().map(|t| t.abs()).sum::<f64>() / 3.0,
-                    reach: (p.x.abs() * normal.x.abs()
-                        + p.y.abs() * normal.y.abs()
-                        + p.z.abs() * normal.z.abs())
-                        / 3.0,
-                }
-            }
+            Self::Volume(about) => Sum::volume(surface.evaluate(u, v)?, normal, about),
         })
     }
+}
+
+/// The surface's point as its derivatives give it, and `S_u × S_v`.
+fn normal_at(surface: &dyn Surface, u: f64, v: f64) -> Result<Option<(Point3, Vector3)>> {
+    let on = surface.derivatives(u, v, 1)?;
+    Ok(match (on.get(1, 0), on.get(0, 1)) {
+        (Some(du), Some(dv)) => Some((on.point(), du.cross(dv))),
+        _ => None,
+    })
+}
+
+/// What a [`Rule`] adds up.
+trait Terms: Default {
+    fn add(&mut self, other: Self, weight: f64);
 }
 
 /// The value of an integral and the sum of the magnitudes of its terms, from
@@ -486,6 +714,186 @@ struct Sum {
     reach: f64,
 }
 
+impl Sum {
+    /// The term of a volume about this point.
+    fn volume(p: Point3, normal: Vector3, about: Point3) -> Self {
+        let from = p - about;
+        let terms = [from.x * normal.x, from.y * normal.y, from.z * normal.z];
+        Self {
+            value: terms.iter().sum::<f64>() / 3.0,
+            absolute: terms.iter().map(|t| t.abs()).sum::<f64>() / 3.0,
+            reach: (p.x.abs() * normal.x.abs()
+                + p.y.abs() * normal.y.abs()
+                + p.z.abs() * normal.z.abs())
+                / 3.0,
+        }
+    }
+}
+
+impl Terms for Sum {
+    fn add(&mut self, other: Self, weight: f64) {
+        self.value += weight * other.value;
+        self.absolute += weight.abs() * other.absolute;
+        self.reach += weight.abs() * other.reach;
+    }
+}
+
+/// The volume of what the points see of a face, with the moments that show
+/// whether they see all of it.
+#[derive(Default)]
+struct Seen {
+    sum: Sum,
+    moments: Moments,
+}
+
+impl Terms for Seen {
+    fn add(&mut self, other: Self, weight: f64) {
+        self.sum.add(other.sum, weight);
+        self.moments.add(other.moments, weight);
+    }
+}
+
+/// A box about a shell, turned to fit it: as long, as wide and as thick as some
+/// points of the shell show it to be.
+///
+/// The moments of a shell are taken along its axes, in units of its sides. A
+/// long thin shell then counts as a cube does. Along the axes of the model its
+/// length would count in every one of them, and with it the rounding of its
+/// coordinates, which is many times its volume. The skew of a part that is
+/// missed is at least √6 times its volume along any axes and in any units, if
+/// the part is flat.
+struct Extent {
+    about: Point3,
+    /// Longest first. None is less than the rounding of a point.
+    sides: [f64; 3],
+    /// Each axis over its side, for the coordinates of a step.
+    steps: [Vector3; 3],
+    /// Each axis times its side, for those of an area.
+    areas: [Vector3; 3],
+}
+
+impl Extent {
+    /// From `about` the first axis is towards the farthest point, the second
+    /// towards the one farthest from the first axis.
+    fn new(about: Point3, points: &[Point3]) -> Self {
+        let mut from: Vec<_> = points.iter().map(|&p| p - about).collect();
+        let reach = from.iter().map(|p| p.length()).fold(0.0, f64::max);
+        let least = UNIT_ROUNDOFF * (reach + (about - MODEL_ORIGIN).length());
+        let least = if least > 0.0 { least } else { 1.0 };
+        let model = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)];
+        from.extend(model.map(|(x, y, z)| Vector3::new(x, y, z) * least));
+        let mut farthest = || {
+            let far = from.iter().copied().fold(Vector3::ZERO, |far, p| {
+                if p.length() > far.length() { p } else { far }
+            });
+            let axis = far * (1.0 / far.length());
+            for p in &mut from {
+                *p = *p - axis * axis.dot(*p);
+            }
+            (axis, far.length())
+        };
+        let (first, long) = farthest();
+        let (second, wide) = farthest();
+        // Once more, since what is left of a long vector is mostly rounding.
+        let second = second - first * first.dot(second);
+        let second = second * (1.0 / second.length());
+        let third = first.cross(second);
+        let thick = from.iter().map(|p| third.dot(*p).abs()).fold(0.0, f64::max);
+        Self {
+            about,
+            sides: [long, wide, thick],
+            steps: [
+                first * (1.0 / long),
+                second * (1.0 / wide),
+                third * (1.0 / thick),
+            ],
+            areas: [first * long, second * wide, third * thick],
+        }
+    }
+
+    fn volume(&self) -> f64 {
+        self.sides.iter().product()
+    }
+
+    /// A step between two points, in units of the sides.
+    fn step(&self, v: Vector3) -> Vector3 {
+        let [x, y, z] = self.steps;
+        Vector3::new(x.dot(v), y.dot(v), z.dot(v))
+    }
+
+    /// An area across the sides, so that its dot product with a step is as it
+    /// was.
+    fn area(&self, n: Vector3) -> Vector3 {
+        let [x, y, z] = self.areas;
+        Vector3::new(x.dot(n), y.dot(n), z.dot(n))
+    }
+
+    fn at(&self, surface: &dyn Surface, u: f64, v: f64) -> Result<Seen> {
+        let Some((p, normal)) = normal_at(surface, u, v)? else {
+            return Ok(Seen::default());
+        };
+        Ok(Seen {
+            sum: Sum::volume(p, normal, self.about),
+            moments: Moments::of(self.step(p - self.about), self.area(normal)),
+        })
+    }
+
+    /// How far a point is from the origin of the model or along the shell, over
+    /// the least side: how many times the rounding of a coordinate counts for
+    /// more in units of the sides.
+    fn steepness(&self) -> f64 {
+        ((self.about - MODEL_ORIGIN).length() + self.sides[0]) / self.sides[2]
+    }
+}
+
+/// The integrals of `x n`, `y n` and `z n` over a surface, for its points
+/// `(x, y, z)` from some origin and its normals `n`.
+#[derive(Clone, Copy)]
+struct Moments {
+    rows: [Vector3; 3],
+    /// The integral of `|(x, y, z)| |n|`, from which rounding is bounded.
+    size: f64,
+}
+
+impl Default for Moments {
+    fn default() -> Self {
+        Self {
+            rows: [Vector3::ZERO; 3],
+            size: 0.0,
+        }
+    }
+}
+
+impl Moments {
+    fn of(p: Vector3, n: Vector3) -> Self {
+        Self {
+            rows: [n * p.x, n * p.y, n * p.z],
+            size: p.length() * n.length(),
+        }
+    }
+
+    fn add(&mut self, other: Self, weight: f64) {
+        for (row, more) in self.rows.iter_mut().zip(other.rows) {
+            *row = *row + more * weight;
+        }
+        self.size += weight.abs() * other.size;
+    }
+
+    /// How far these are from the moments of a closed surface. Those are its
+    /// volume three times on the diagonal, being its volume measured along
+    /// each axis, and zero elsewhere.
+    fn skew(&self) -> f64 {
+        let [x, y, z] = self.rows;
+        let volume = (x.x + y.y + z.z) / 3.0;
+        let off = [
+            x - Vector3::new(volume, 0.0, 0.0),
+            y - Vector3::new(0.0, volume, 0.0),
+            z - Vector3::new(0.0, 0.0, volume),
+        ];
+        off.iter().map(|row| row.dot(*row)).sum::<f64>().sqrt()
+    }
+}
+
 #[derive(Default)]
 struct LoopPlan<'a> {
     /// The `u` that each inner integral starts from.
@@ -494,60 +902,118 @@ struct LoopPlan<'a> {
 }
 
 impl LoopPlan<'_> {
-    fn integrate(&self, surface: &dyn Surface, rule: &Rule, integrand: Integrand) -> Result<Sum> {
+    /// The integral of `on(u, v)` over what the loop goes round.
+    fn integrate<T: Terms>(
+        &self,
+        surface: &dyn Surface,
+        rule: &Rule,
+        on: impl Fn(f64, f64) -> Result<T>,
+    ) -> Result<T> {
         let u_breaks = surface.u_breaks();
-        let mut total = Sum::default();
+        let mut total = T::default();
         for piece in &self.pieces {
             for &(from, to) in &piece.ranges {
                 let part = rule.integrate(from, to, |t| {
                     let dv = piece.pcurve.derivatives(t, 1)?.get(1).map_or(0.0, |d| d.v);
                     if dv == 0.0 {
-                        return Ok(Sum::default());
+                        return Ok(T::default());
                     }
                     let at = piece.pcurve.evaluate(t)?;
                     let (u, v) = clamp(surface, at.u, at.v);
-                    let inner = self.inner(surface, &u_breaks, rule, integrand, (u, v))?;
-                    Ok(Sum {
-                        value: piece.sign * inner.value * dv,
-                        absolute: inner.absolute * dv.abs(),
-                        reach: inner.reach * dv.abs(),
-                    })
+                    let inner = self.inner(surface, &u_breaks, rule, &on, (u, v))?;
+                    let mut sum = T::default();
+                    sum.add(inner, piece.sign * dv);
+                    Ok(sum)
                 })?;
-                total.value += part.value;
-                total.absolute += part.absolute;
-                total.reach += part.reach;
+                total.add(part, 1.0);
             }
         }
         Ok(total)
     }
 
-    /// The integral of the area element along `u` from the loop's origin to
-    /// `u`, at this `v`, split at the surface's breaks in between.
-    fn inner(
+    /// Adds the moments of the cone from the shell's vertex over the loop, on
+    /// the side that closes the face: `-p (p × dp) / 3` along it, for `p` its
+    /// points from there.
+    ///
+    /// Returns how much of the loop the points miss, in units of the shell's
+    /// sides: a length `d` of that has about `d` times the box's volume of the
+    /// cone. On a piece it is `d = |b - a - ∑ dp|`, from its start `a` to its
+    /// end `b`. It counts for `d² / (d + ∑ |dp|)`: for all of itself where the
+    /// points see next to nothing of the piece, and for little where they see
+    /// most of it, since there the moments show what is missed. For next to
+    /// nothing where it is only rounding.
+    fn close(
+        &self,
+        surface: &dyn Surface,
+        rule: &Rule,
+        shell: &Extent,
+        moments: &mut Moments,
+    ) -> Result<f64> {
+        let volume = shell.volume();
+        let mut missed = 0.0;
+        for piece in &self.pieces {
+            let point = |t: f64| -> Result<Vector3> {
+                let at = piece.pcurve.evaluate(t)?;
+                let (u, v) = clamp(surface, at.u, at.v);
+                Ok(shell.step(surface.evaluate(u, v)? - shell.about))
+            };
+            for &(from, to) in &piece.ranges {
+                let (mut left, mut seen) = (point(to)? - point(from)?, 0.0);
+                for (t, weight) in rule.over(from, to) {
+                    let along = piece.pcurve.derivatives(t, 1)?;
+                    let (u, v) = clamp(surface, along.point().u, along.point().v);
+                    let on = surface.derivatives(u, v, 1)?;
+                    if let (Some(along), Some(du), Some(dv)) =
+                        (along.get(1), on.get(1, 0), on.get(0, 1))
+                    {
+                        let step = shell.step((du * along.u + dv * along.v) * weight);
+                        left = left - step;
+                        seen += step.length();
+                        let p = shell.step(on.point() - shell.about);
+                        let mut cone = Moments::of(p, p.cross(step) * volume);
+                        cone.size = p.length() * step.length() * volume;
+                        moments.add(cone, -piece.sign / 3.0);
+                    }
+                }
+                let left = left.length();
+                if left > 0.0 {
+                    missed += left * left / (left + seen);
+                }
+            }
+        }
+        Ok(missed)
+    }
+
+    /// The integral of `on` along `u` from the loop's origin to `u`, at this
+    /// `v`, split at the surface's breaks in between.
+    fn inner<T: Terms>(
         &self,
         surface: &dyn Surface,
         u_breaks: &[f64],
         rule: &Rule,
-        integrand: Integrand,
+        on: impl Fn(f64, f64) -> Result<T>,
         (u, v): (f64, f64),
-    ) -> Result<Sum> {
-        let (low, high) = (self.origin.min(u), self.origin.max(u));
+    ) -> Result<T> {
         let direction = if u >= self.origin { 1.0 } else { -1.0 };
+        let mut total = T::default();
+        for pair in self.cuts(u_breaks, u).windows(2) {
+            let part = rule.integrate(pair[0], pair[1], |s| {
+                let (s, v) = clamp(surface, s, v);
+                on(s, v)
+            })?;
+            total.add(part, direction);
+        }
+        Ok(total)
+    }
+
+    /// The loop's origin and `u`, in order, with the surface's breaks between
+    /// them.
+    fn cuts(&self, u_breaks: &[f64], u: f64) -> Vec<f64> {
+        let (low, high) = (self.origin.min(u), self.origin.max(u));
         let mut cuts = vec![low];
         cuts.extend(u_breaks.iter().copied().filter(|&b| b > low && b < high));
         cuts.push(high);
-        let mut total = Sum::default();
-        for pair in cuts.windows(2) {
-            let part = rule.integrate(pair[0], pair[1], |s| {
-                let (s, v) = clamp(surface, s, v);
-                integrand.at(surface, s, v)
-            })?;
-            total.value += part.value;
-            total.absolute += part.absolute;
-            total.reach += part.reach;
-        }
-        total.value *= direction;
-        Ok(total)
+        cuts
     }
 }
 
@@ -749,14 +1215,27 @@ impl Rule {
         Self { nodes, weights }
     }
 
-    fn integrate(&self, from: f64, to: f64, mut f: impl FnMut(f64) -> Result<Sum>) -> Result<Sum> {
+    /// The relative rounding of a sum over a rule, or over one inside another.
+    fn roundoff(&self) -> f64 {
+        (2 * self.nodes.len() + 32) as f64 * UNIT_ROUNDOFF
+    }
+
+    /// The points and weights between two parameters.
+    fn over(&self, from: f64, to: f64) -> impl Iterator<Item = (f64, f64)> {
         let (middle, half) = (0.5 * (from + to), 0.5 * (to - from));
-        let mut total = Sum::default();
-        for (x, w) in self.nodes.iter().zip(&self.weights) {
-            let term = f(middle + half * x)?;
-            total.value += w * half * term.value;
-            total.absolute += w * half.abs() * term.absolute;
-            total.reach += w * half.abs() * term.reach;
+        let both = self.nodes.iter().zip(&self.weights);
+        both.map(move |(x, w)| (middle + half * x, w * half))
+    }
+
+    fn integrate<T: Terms>(
+        &self,
+        from: f64,
+        to: f64,
+        mut f: impl FnMut(f64) -> Result<T>,
+    ) -> Result<T> {
+        let mut total = T::default();
+        for (t, weight) in self.over(from, to) {
+            total.add(f(t)?, weight);
         }
         Ok(total)
     }
@@ -801,6 +1280,51 @@ mod tests {
         ] {
             let faces = [missed(1.0, 1.0), Err(other), Ok(Measure::new(1.0, 0.0))];
             assert_eq!(total(faces.into_iter(), 1.0), Err(other));
+        }
+    }
+
+    #[test]
+    fn a_sign_needs_more_than_the_error() {
+        for sign in [1.0, -1.0] {
+            let of = |size: f64| Measure::new(sign * size, 0.5);
+            for undecided in [0.0, 0.5_f64.next_down(), 0.5] {
+                let measure = of(undecided);
+                let missed = MeasureError::ErrorNotReached(measure);
+                assert_eq!(with_a_sign(measure), Err(missed));
+            }
+            let over = of(0.5_f64.next_up());
+            assert_eq!(with_a_sign(over), Ok(over));
+        }
+        let nothing = Measure::new(0.0, 0.0);
+        let missed = MeasureError::ErrorNotReached(nothing);
+        assert_eq!(with_a_sign(nothing), Err(missed));
+    }
+
+    #[test]
+    fn moments_are_skew_in_every_part_that_no_closed_surface_has() {
+        let skew = |rows: [[f64; 3]; 3]| {
+            let rows = rows.map(|[x, y, z]| Vector3::new(x, y, z));
+            let moments = Moments {
+                rows,
+                ..Moments::default()
+            };
+            moments.skew()
+        };
+        for volume in [5.0, 0.0, -5.0] {
+            let mut closed = [[0.0; 3]; 3];
+            for (i, row) in closed.iter_mut().enumerate() {
+                row[i] = volume;
+            }
+            assert_eq!(skew(closed), 0.0);
+            for (i, j) in (0..9).map(|k| (k / 3, k % 3)) {
+                for change in [3.0, -3.0] {
+                    let mut open = closed;
+                    open[i][j] += change;
+                    // On the diagonal a third of it goes into the volume.
+                    let expected = if i == j { 6.0_f64.sqrt() } else { 3.0 };
+                    assert!((skew(open) - expected).abs() < 1e-12, "{open:?}");
+                }
+            }
         }
     }
 

@@ -19,7 +19,8 @@ use topology::{Body, BodyKind, Entities, StableId};
 ///    [`Tolerance::max_entity_linear`] of the options' tolerance (exactly at
 ///    it passes), else [`InvalidOperandCause::ToleranceOverLimit`].
 /// 3. Each passes [`Body::validate_geometry`] at the options' tolerance, else
-///    [`InvalidOperandCause::Invalid`].
+///    [`InvalidOperandCause::Invalid`]. A solid that is inside out does not,
+///    and until voids are modelled nor does one with a cavity.
 /// 4. They share no ID of a vertex, an edge or a face, else
 ///    [`InvalidOperandCause::SharedId`], naming the lowest, vertices first.
 /// 5. The two together are at most [`Tolerance::max_extent`] across (exactly

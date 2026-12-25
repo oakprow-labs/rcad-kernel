@@ -1428,6 +1428,11 @@ for (p, &t) in points.iter().zip(&params) {
 If the tolerance cannot be met, the error is `FitError::ToleranceNotMet`, with
 the reason and the largest distance that was left.
 
+At degree 2 or more, a corner in the points is rounded off between them, and
+takes many knots to get close to. To keep the corner itself, fit the points on each
+side of it as a curve of its own, with the corner as an `EndCondition::Fixed` of
+both, and join the two with `NurbsCurve::join`.
+
 `approximate_curves_shared` fits several curves on one knot vector, each to its
 own points, and `approximate_curves_shared_2d` does so in `(u, v)`. All must
 start at one parameter and end at one parameter.
@@ -1598,6 +1603,77 @@ the error is `FitError::PcurveBoundNotMet`, with that bound, or
 `FitError::ToleranceNotMet` if the fit itself ran out of knots or samples. An edge that is
 itself off the surface is best given a tolerance of more than twice that distance.
 Between once and twice, the fit takes more samples, and may be refused.
+
+An edge can run along the edge of its surface's domain, as the rim of a revolved
+spline does, or touch it on the way. Rounding, or the error of the fit, would then put
+points of the p-curve outside, where the check of a body refuses them. So `fit_pcurve`
+moves the control points away from that edge. A p-curve that it returns is inside at
+every point that the check takes. If it finds none, it is an error, such as
+`FitError::Geometry`.
+
+- The first and the last control point stay as the function gave them. So a function that
+  is outside at one of the two ends is an error, even if it is only by rounding.
+- A straight p-curve of degree 1 along the edge gets a knot in the middle, since it has no
+  other point to move. With `with_max_interior_knots(0)` it cannot have one, and it is an
+  error if it rounds outside.
+- Where the function itself is outside by more than rounding, nothing is moved. A p-curve
+  that is then as far outside at a sample of the fit is an error at once. One that is
+  outside at another point of the check is fitted again with more samples, and it is an
+  error if they do not mend it.
+- A function that is outside only between all those points can still give a p-curve, which
+  is then outside there too.
+
+Rounding is taken to go with the size of the domain. A function that works out `(u, v)`
+from points in space rounds by the size of those, which is more if the face is small and
+far from the origin. If the edge is known to be on the edge of the domain, let the
+function give exactly that value of `u` or `v`.
+
+A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
+Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:
+
+```rust
+use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
+use geometry::{
+    Curve, Cylinder, Ellipse, Frame, ParameterRange, Point2, Point3, Surface, Vector3,
+};
+use numeric::Tolerance;
+use std::f64::consts::TAU;
+
+let tolerance = Tolerance::default();
+let origin = Point3::new(0.0, 0.0, 0.0);
+let up = Vector3::new(0.0, 0.0, 1.0);
+let upright = Frame::new(origin, up, Vector3::new(1.0, 0.0, 0.0), tolerance)?;
+let tilted = Frame::new(
+    origin,
+    Vector3::new(-1.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 1.0),
+    tolerance,
+)?;
+let heights = ParameterRange::new(-20.0, 20.0)?;
+let over = |u| Cylinder::new(upright, 10.0, u, heights, tolerance);
+
+// From 5 rad to 8 rad, and the seam is at a whole turn, 6.28.
+let arc = ParameterRange::new(5.0, 8.0)?;
+let ellipse = Ellipse::new(tilted, 200.0_f64.sqrt(), 10.0, arc, tolerance)?;
+let map = |t: f64| Point2::new(t, 10.0 * t.cos());
+let limits = PcurveLimits::new(FitTolerance::new(1e-5)?);
+
+let whole = over(ParameterRange::FULL_TURN)?;
+let refused = fit_pcurve(&ellipse, &whole, Some(&map), limits);
+assert!(matches!(refused, Err(FitError::Geometry(_))));
+
+let fit = fit_pcurve(&ellipse, &over(arc)?, Some(&map), limits)?;
+let end = fit.curve.point_at(8.0)?;
+assert_eq!(end.u, 8.0);
+// A turn back it is on the other cylinder.
+let back = whole.evaluate(end.u - TAU, end.v)?;
+assert!((back - ellipse.evaluate(8.0)?).length() < 1e-5);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Whoever reads that p-curve on the other cylinder takes `u` modulo a turn. A body does
+not: the surface of a face must hold the p-curves of its edges. So there the edge is
+split at the seam, or the face is on the cylinder that starts with the path.
 
 ### How far a p-curve is from its curve
 
@@ -3562,9 +3638,10 @@ of the face beside it. Nothing checks where a free halfedge lies.
 ### Geometric validity
 
 `validate_geometry(tolerance)` asks what `validate` leaves out: whether the
-shapes of a body fit one another. It runs `validate` first, and returns its
-error as `GeometricError::Structure`. Then it checks, each over the whole body
-before the next, and returns the first fault as a `GeometricError::Misfit`:
+shapes of a body fit one another, and whether a solid is the right way out. It
+runs `validate` first, and returns its error as `GeometricError::Structure`.
+Then it checks, each over the whole body before the next, and returns the first
+fault, for checks 1 to 6 as a `GeometricError::Misfit`:
 
 1. each p-curve has exactly its edge's parameter range
    (`MisfitKind::PcurveRange`);
@@ -3589,7 +3666,16 @@ before the next, and returns the first fault as a `GeometricError::Misfit`:
    (`MisfitKind::PcurveOutsideSurface`), and the surface along it stays at the
    vertex (`MisfitKind::CollapsedSideOffVertex`): all of it strictly within the
    vertex's own tolerance. A looser edge beside it does not count. The entity is
-   the halfedge the marker is on, and the parameter is where it starts.
+   the halfedge the marker is on, and the parameter is where it starts;
+7. every shell of a solid has a positive volume, as `signed_shell_volume` gives
+   it (see [Which way out a shell is](#which-way-out-a-shell-is)). A negative
+   one is `GeometricError::ShellInsideOut`, with the shell and its volume. One
+   that is no larger than its error, or that cannot be measured, is
+   `GeometricError::ShellUndecided`, with the shell and the reason: neither
+   valid nor inside out. A sheet is not judged. Until cavities are modelled
+   every shell is taken for an outer one, so the wall of a cavity is
+   `ShellInsideOut`. Two shells that cross, or one inside another that faces
+   outward, are not found.
 
 A `Misfit` has the same fields for every kind: the `entity` where it was
 noticed, the `distance` (in millimetres, or in parameter units for the first
@@ -3637,11 +3723,12 @@ bit for bit in its record.
 
 Only a whole body can be inverted. Flipping the senses with `set_face_sense`
 alone leaves the loops as they were, and `validate()` then fails with
-`Fault::WrongLoopWinding`. An inverted solid describes the space outside it.
-It passes `validate()`, which does not say which side is outside, so it is a
-step inside an operation, not a result. `invert` fails only with
-`TopologyError::StaleHandle`, when a link it follows is not in the body, and
-then changes nothing.
+`Fault::WrongLoopWinding`. An inverted solid describes the space outside it, so
+it is a step inside an operation, not a result. It passes `validate()`, which
+does not say which side is outside. `validate_geometry` does, and refuses it with
+`GeometricError::ShellInsideOut` (before release 8 it passed). `invert` fails
+only with `TopologyError::StaleHandle`, when a link it follows is not in the
+body, and then changes nothing.
 
 ```rust
 use numeric::Tolerance;
@@ -3801,6 +3888,87 @@ use topology::MeasureOptions;
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let volume = made.body.volume(&MeasureOptions::default().with_error(1e-9))?;
 assert!((volume.value() - 6.0).abs() <= volume.error());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+#### Which way out a shell is
+
+`body.signed_shell_volume(shell)` gives the volume of a shell only as accurately
+as its sign needs: positive if its faces point out of it, negative if they point
+in, as for the wall of a cavity. It takes no options. It adds points until the
+error is at most an eighth of the volume it finds, or until more points do not
+help, so a thin plate is measured as finely as it needs and a cube is quick. The
+error of a result is always less than its size. A volume no larger than its error
+has no known sign and is `MeasureError::ErrorNotReached`, with that measure. The
+number itself is only good for the sign: use `shell_volume` for a volume to a
+target.
+
+A good solid can still come out undecided. `validate_geometry`, `extrude_solid`
+and `revolve_solid` then refuse it with `GeometricError::ShellUndecided`, which
+does not say that the shape is bad. Two things lead to it:
+
+- **A spline with weights far apart.** It runs most of its way within a small
+  part of its parameters. The error allows for what the points miss there, and
+  points are added, up to 128 a piece. How far apart is too far depends on the
+  shape. For most shapes it starts at about 1000 times. For a prism whose base is
+  long and thin it starts sooner: at a few hundred times if the base is 1000
+  times as long as wide, and at about 100 if it is 100,000 times.
+- **A solid with next to no thickness.** The error covers the rounding of the
+  coordinates, which grows with the distance from the origin of the model and
+  with the length of the solid. At 1 m a plate or a needle is decided down to
+  less than 1e-10 mm. A spline face needs more if its lines of constant `u` and
+  of constant `v` both run nearly along its length: a few billionths of the
+  length.
+
+It measures about a vertex of the shell, not about the origin of the model, and
+in a box turned to fit the shell. So a long thin solid needs no more points than
+a cube does. The error does not cover p-curves that are off their edges by less
+than the tolerance. They cannot turn the sign of a convex shell, but they can
+that of a thin ring: one of radius 100 mm and width 1 mm, if it is thinner than
+about 0.0013 mm and all its p-curves are off the wrong way by the default
+tolerance.
+
+The time goes with the number of pieces that knots cut the faces into. A spline
+face with knots in both directions has one for each cell between them. In a
+release build a solid between two bicubic faces takes 0.4 ms with one span each
+way, 18 ms with 10 by 10 and 1.6 s with 100 by 100, and many times that if the
+weights are far apart. `validate_geometry` takes that long too, and so does
+everything that calls it.
+
+`validate_geometry` calls it last, and a volume means nothing for a body that
+fails the checks before that. Call it directly to tell a cavity from a solid that
+is inside out:
+
+```rust
+use geometry::{Frame, Point3, Vector3};
+use numeric::Tolerance;
+use test_bodies::{block, world};
+use topology::GeometricError;
+
+let t = Tolerance::default();
+let mut body = block([10.0; 3], &world(), t)?.body;
+let inside = Frame::new(
+    Point3::new(3.0, 3.0, 3.0),
+    Vector3::new(0.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 0.0),
+    t,
+)?;
+let mut cavity = block([4.0; 3], &inside, t)?.body;
+cavity.invert()?;
+body.copy_from_with_new_ids(&cavity)?;
+
+let mut inward = Vec::new();
+for (shell, _) in body.shells().iter() {
+    if body.signed_shell_volume(shell)?.value() < 0.0 {
+        inward.push(shell);
+    }
+}
+assert_eq!(inward.len(), 1);
+let found = body.validate_geometry(t);
+assert!(matches!(
+    found,
+    Err(GeometricError::ShellInsideOut { shell, .. }) if shell == inward[0]
+));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

@@ -132,6 +132,37 @@ fn sections_off_the_axis_part_where_the_offsets_put_them() {
     }
 }
 
+/// The heights differ by `6.1 - 5 cos` of the angle, times the tolerance. At
+/// slope 10 the curves are under the tolerance apart on either side of angle 0,
+/// and 1.1 of it apart there, on a part under a tenth of a radian wide.
+#[test]
+fn a_narrow_parting_where_two_sections_are_level_keeps_two_points() {
+    for seam in SEAMS {
+        let first = section(8.0, 0.0, 10.0, seam);
+        let second = section(8.0, 6.1 * BINARY, 10.0 - 5.0 * BINARY / 8.0, seam);
+        let result = solve(&first, &second, &can(), binary());
+        at_angles(&result, &[0.596, -0.596], Tangent, 1e-2);
+    }
+}
+
+/// Sections about centres off the axis to opposite sides, along x. Their
+/// heights differ by `0.8 - 0.3 cos` of the angle, times the tolerance, so
+/// they never cross, and by their sideways offsets too they are over the
+/// tolerance apart at angle 0 and near only well to either side of it.
+#[test]
+fn sections_off_the_axis_come_near_away_from_where_their_heights_do() {
+    let off = 0.475 * BINARY;
+    let first = section_about(8.0, [off, 0.0, 0.0], 0.1, 0.0);
+    let second = section_about(
+        8.0,
+        [-off, 0.0, 0.8 * BINARY],
+        0.1 - 0.3 * BINARY / 8.0,
+        0.0,
+    );
+    let result = solve(&first, &second, &can(), binary());
+    at_angles(&result, &[1.2545, 5.0287], Tangent, 1e-2);
+}
+
 /// A circle or an ellipse in a plane beside the cylinder of `radius` at angle
 /// 0, about the point at height `height`, turned by `tilt` out of that plane.
 fn flat(

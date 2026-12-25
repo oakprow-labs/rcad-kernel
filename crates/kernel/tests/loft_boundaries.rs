@@ -694,6 +694,34 @@ fn circles_that_start_apart_are_cut_at_their_quarters() {
     check(&built, &ends, BodyKind::Solid, "quarters");
 }
 
+/// Far from the origin, rounding alone turns the tangents where a circle closes by more
+/// than the angular tolerance, which must not keep its start where it was.
+#[test]
+fn a_circle_turned_far_from_the_origin_is_lined_up() {
+    for (radius, off) in [(1.0, 1e5), (1.0, 1e6), (10.0, 1e6), (0.1, 1e4)] {
+        for tilt in [0.0, 0.7] {
+            for k in 1..12 {
+                let turn = 0.5 * f64::from(k);
+                let (sin, cos) = f64::sin_cos(tilt);
+                let second = turned(&circle(radius, 3.0 * radius), turn);
+                let sections = [circle(radius, 0.0), second].map(|section| {
+                    mapped(&section, |q| {
+                        let (y, z) = (q.y * cos - q.z * sin, q.y * sin + q.z * cos);
+                        p(q.x + off, y + off, z + off)
+                    })
+                });
+                let built = both(&row(&sections), LoftBodyOptions::ruled()).unwrap();
+                let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+                let expected = 3.0 * PI * radius * radius * radius;
+                assert!(
+                    (volume.value() - expected).abs() < 1e-3 * expected + volume.error(),
+                    "{radius} {off} {tilt} {turn} {volume:?}"
+                );
+            }
+        }
+    }
+}
+
 /// Circles of 1 along a sixth of a ring of 5, each starting `seam` round from the
 /// outermost point.
 fn elbow(seam: f64) -> Vec<Section> {

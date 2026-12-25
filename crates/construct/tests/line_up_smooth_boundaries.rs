@@ -25,8 +25,9 @@
 //! is: a start, not an end.
 
 use crate::common::section_limits::*;
+use crate::common::sections::conic_section;
 use construct::{ConstructError, LinedUp, SectionChange, StartMove};
-use nurbs::NurbsError;
+use nurbs::{NurbsCurve, NurbsError};
 
 fn parameter_of(lined: &LinedUp) -> f64 {
     assert!(!lined.changes[1].turned);
@@ -239,6 +240,92 @@ fn a_crease_at_exactly_the_angular_tolerance_leaves_the_start_and_one_ulp_over_i
     let t = parameter_of(&lined);
     assert!(b.domain().start() < t && t < b.domain().end());
     assert_ne!(lined.sections[1], sections[1]);
+}
+
+// ---------------------------------------------------------------- rounding at the joint: `<`
+// Far from the origin, rounding alone turns the tangents at the closing joint by more than the
+// angular tolerance. An angle under 64 roundings of the largest coordinate over the shorter leg
+// there is no crease, and the start moves.
+
+/// `section`, moved by `off` along each axis.
+fn far(section: &Section, off: f64) -> Section {
+    let curve = &section[0];
+    let points = curve.control_points().iter();
+    let points = points.map(|q| pt([q.x + off, q.y + off, q.z + off]));
+    let knots = curve.knots().clone();
+    vec![NurbsCurve::new(knots, points.collect(), curve.weights().to_vec()).unwrap()]
+}
+
+/// The largest coordinate is 2^20 mm and the shorter leg 3.5 mm, so the limit is a bend of
+/// 2^-26 mm, to 4 parts in a million.
+#[test]
+fn a_bend_that_rounding_can_cause_does_not_keep_the_start() {
+    let off = pow2(20);
+    for (part, rounding) in [(0.5, true), (0.9, true), (1.1, false), (2.0, false)] {
+        let mover = far(&mover_bent(0.5, part * pow2(-26)), off);
+        assert!(
+            matches!(
+                mover[0].with_start(1.5, tol(LINEAR, ANGULAR)),
+                Err(NurbsError::Crease { .. })
+            ),
+            "fixture {part}"
+        );
+        let lined = run_default(&[far(&plain_a(), off), mover]).unwrap();
+        assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{part}");
+    }
+}
+
+/// A leg `<` a hundredth of the linear tolerance does not count: one of 2^-20 mm, 2^20 mm
+/// from the origin, would let through an angle of 2^-6.
+#[test]
+fn a_leg_under_a_hundredth_of_the_linear_tolerance_allows_no_rounding() {
+    let (off, leg, ulp) = (pow2(20), pow2(-20), pow2(-32));
+    let linear = 100.0 * leg;
+    assert_eq!(0.01 * linear, leg);
+    for (leg, angle, rounding) in [
+        (leg - ulp, 0.015, false),
+        (leg, 0.015, true),
+        (leg, 0.017, false),
+        (leg + ulp, 0.015, true),
+    ] {
+        let (sin, cos): (f64, f64) = (angle, 1.0);
+        let mover = polyline_segment(&[
+            [0.5, 1.0, 1.0],
+            [-4.0, 1.0, 1.0],
+            [-4.0, -1.0, 1.0],
+            [4.0, -1.0, 1.0],
+            [4.0, 1.0, 1.0],
+            [0.5 + leg * cos, 1.0 + leg * sin, 1.0],
+            [0.5, 1.0, 1.0],
+        ]);
+        let sections = [far(&plain_a(), off), far(&mover, off)];
+        let lined = run(&sections, linear, ANGULAR).unwrap();
+        assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{leg:e} {angle}");
+    }
+}
+
+#[test]
+fn circles_far_from_the_origin_are_started_where_the_one_before_starts() {
+    for (radius, off) in [(1.0, 1e5), (1.0, 1e6), (10.0, 1e6), (0.01, 1e3)] {
+        let mut creased = 0;
+        for k in 1..20 {
+            let theta = 0.3 * f64::from(k);
+            let second = conic_section([0.0, 0.0, 3.0 * radius], radius, radius, theta);
+            let second = far(&second, off);
+            let half = second[0].domain().end() / 2.0;
+            let found = second[0].with_start(half, tol(LINEAR, ANGULAR));
+            creased += u32::from(matches!(found, Err(NurbsError::Crease { .. })));
+            let first = far(&conic_section([0.0; 3], radius, radius, 0.0), off);
+            let lined = run_default(&[first, second]).unwrap();
+            let start = lined.sections[1][0].control_points()[0];
+            let expected = [radius + off, off, 3.0 * radius + off];
+            assert!(
+                dist(start, pt(expected)) < 1e-6,
+                "{radius} {off} {theta} {start:?}"
+            );
+        }
+        assert!(creased > 0, "fixture {radius} {off}");
+    }
 }
 
 // ---------------------------------------------------------------- ambiguity: `|d2 - d1| < linear`

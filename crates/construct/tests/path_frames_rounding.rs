@@ -44,13 +44,13 @@ fn place(distance: f64) -> Point3 {
 type Local = fn(f64, usize) -> Vector3;
 
 /// A curve of the test, given by its offset from `origin`.
-struct Custom {
+struct Custom<L = Local> {
     origin: Point3,
     domain: ParameterRange,
-    local: Local,
+    local: L,
 }
 
-impl Curve for Custom {
+impl<L: Fn(f64, usize) -> Vector3 + 'static> Curve for Custom<L> {
     fn moved(
         &self,
         _: &geometry::RigidTransform,
@@ -793,4 +793,182 @@ fn profile_of(circle: &Circle) -> NurbsCurve {
         vec![1.0; 4],
     )
     .unwrap()
+}
+
+/// The `k`th derivative at `u` of the polynomial with these coefficients, the
+/// constant first.
+fn polynomial(coefficients: &[f64], u: f64, k: usize) -> f64 {
+    (k..coefficients.len()).rev().fold(0.0, |sum, i| {
+        let falling: f64 = (i - k + 1..=i).map(|n| n as f64).product();
+        sum * u + falling * coefficients[i]
+    })
+}
+
+/// `x = (1 - u^2)^2`, `y = u (1 - u^2) (1/2 - u^2)`: back at `u = 1` at the
+/// point and tangent of `u = -1`, and halfway the tangent is the same again and
+/// square to the chord.
+fn square_local<const TILTED: bool>(u: f64, k: usize) -> Vector3 {
+    let x = polynomial(&[1.0, 0.0, -2.0, 0.0, 1.0], u, k);
+    let y = polynomial(&[0.0, 0.5, 0.0, -1.5, 0.0, 1.0], u, k);
+    if TILTED {
+        in_plane(x, y, 0.0)
+    } else {
+        v(x, y, 0.0)
+    }
+}
+
+/// Ten along `cos u` and five along `sin 2 u`: a figure of eight.
+fn eight_local(u: f64, k: usize) -> Vector3 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let x = 10.0 * (u + quarter * k as f64).cos();
+    let y = 5.0 * 2f64.powi(k as i32) * (2.0 * u + quarter * (k as f64 - 1.0)).cos();
+    in_plane(x, y, 0.0)
+}
+
+/// A step whose chord is square to the sum of its tangents says nothing about
+/// how the frame turns, however long it is: the step to a probe halfway round,
+/// or from a sample to a point half a period on.
+#[test]
+fn a_chord_square_to_the_tangents_does_not_turn_the_frame() {
+    let paths: [(&str, Local, (f64, f64), f64, Vector3); 3] = [
+        (
+            "tilted return",
+            square_local::<true>,
+            (-1.0, 7.4),
+            1.0,
+            in_plane(0.2, 0.9, 0.3),
+        ),
+        (
+            "flat return",
+            square_local::<false>,
+            (-1.0, 7.4),
+            1.0,
+            v(0.2, 0.9, 0.3),
+        ),
+        (
+            "figure of eight",
+            eight_local,
+            (0.0, 3.0 * TAU),
+            0.0,
+            in_plane(0.2, 0.9, 0.3),
+        ),
+    ];
+    for (name, local, (low, high), back, start) in paths {
+        for distance in DISTANCES {
+            let path = Custom {
+                origin: place(distance),
+                domain: ParameterRange::new(low, high).unwrap(),
+                local,
+            };
+            let rule = FrameRule::RotationMinimising { start };
+            let frames = PathFrames::new(&path, rule, tol()).unwrap();
+            let mut asked = around_samples(&path);
+            asked.extend(around(back, path.domain.length()));
+            for &s in frames.samples() {
+                asked.extend(around(s + std::f64::consts::PI, path.domain.length()));
+            }
+            let asked = in_order(asked, path.domain);
+            let what = format!("{name} at {distance}");
+            for (&u, x) in asked.iter().zip(integrated(&path, start, &asked)) {
+                assert_frame(&frames.frame_at(u).unwrap(), &path, u, x, 1e-6, &what);
+            }
+        }
+    }
+}
+
+/// Where the second mirror, the new tangent less the reflected old one, is no
+/// longer than 0.1 (`<=`), its direction is not trusted and the frame turns with
+/// the tangent. The middle tangent has a second mirror of exactly that length.
+#[test]
+fn a_second_mirror_is_too_short_at_or_below_a_tenth() {
+    let from = Frame::new(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0), tol()).unwrap();
+    let tilted = |length: f64| {
+        let c = 1.0 - length * length / 2.0;
+        v(0.0, (1.0 - c * c).sqrt(), c)
+    };
+    for (after, x) in [
+        (tilted(0.1 * (1.0 - 1e-9)), 1.0),
+        (v(0.0, 0.099_874_921_777_190_9, 0.995), 1.0),
+        (tilted(0.1 * (1.0 + 1e-9)), -1.0),
+    ] {
+        let to = double_reflection(&from, p(1.0, 0.0, 0.0), after, tol()).unwrap();
+        assert!((to.x_axis() - v(x, 0.0, 0.0)).length() < 1e-12, "{after:?}");
+    }
+}
+
+/// The parameter asked of [`marked`], and the two probes between the sample at
+/// 0 and it.
+const ASKED: f64 = 0.8;
+const PROBES: [f64; 2] = [0.5 * ASKED, ASKED * 0.381_966_011_250_105_1];
+
+/// A line along x, except that at [`ASKED`] and at the two probes the point and
+/// tangent are these. No sample or probe of the sampling is at any of them.
+fn marked(marks: [(Vector3, Vector3); 3]) -> Custom<impl Fn(f64, usize) -> Vector3> {
+    let local = move |u: f64, k: usize| {
+        let at = [ASKED, PROBES[0], PROBES[1]].iter().position(|&m| m == u);
+        match (at, k) {
+            (Some(i), 0) => marks[i].0,
+            (Some(i), 1) => marks[i].1,
+            (None, 0) => v(u, 0.0, 0.0),
+            (None, 1) => v(1.0, 0.0, 0.0),
+            _ => v(0.0, 0.0, 0.0),
+        }
+    };
+    Custom {
+        origin: p(0.0, 0.0, 0.0),
+        domain: ParameterRange::new(0.0, 4.0).unwrap(),
+        local,
+    }
+}
+
+/// The step through a probe is taken where the point asked is within the linear
+/// tolerance of the sample (`<=`) and a probe is farther than that (`<`), and it
+/// goes through the farthest probe.
+#[test]
+fn the_step_round_an_excursion_is_through_the_farthest_probe_past_the_tolerance() {
+    let linear = tol().linear();
+    let target = v(1.0, 0.5, 0.5);
+    let tangents = [v(1.0, 1.0, 0.0), v(1.0, 0.0, 1.0)];
+    let start = v(0.0, 1.0, 0.0);
+    // The distances from the sample of the point asked and of the two probes,
+    // and the probe the step goes through.
+    let cases = [
+        (linear, [1.0, 0.0], Some(0)),
+        (linear.next_up(), [1.0, 0.0], None),
+        (0.0, [linear, 0.0], None),
+        (0.0, [linear.next_up(), 0.0], Some(0)),
+        (0.0, [0.0, linear], None),
+        (0.0, [0.0, linear.next_up()], Some(1)),
+        (0.0, [1.0, 2.0 * linear], Some(0)),
+        (0.0, [2.0 * linear, 1.0], Some(1)),
+    ];
+    for (asked, away, through) in cases {
+        let offsets = [v(0.0, away[0], 0.0), v(0.0, 0.0, away[1])];
+        let point = v(asked, 0.0, 0.0);
+        let path = marked([
+            (point, target),
+            (offsets[0], tangents[0]),
+            (offsets[1], tangents[1]),
+        ]);
+        let rule = FrameRule::RotationMinimising { start };
+        let frames = PathFrames::new(&path, rule, tol()).unwrap();
+        assert_eq!(frames.samples()[1], 1.0);
+        let first = frames.frame_at(0.0).unwrap();
+        let carried = |from: &Frame, to: Vector3, tangent: Vector3| {
+            double_reflection(from, p(to.x, to.y, to.z), tangent, tol()).unwrap()
+        };
+        let ways = [
+            carried(&first, point, target),
+            carried(&carried(&first, offsets[0], tangents[0]), point, target),
+            carried(&carried(&first, offsets[1], tangents[1]), point, target),
+        ];
+        let expected = ways[through.map_or(0, |i| i + 1)].x_axis();
+        let got = frames.frame_at(ASKED).unwrap().x_axis();
+        let what = format!("{asked:e} {away:?}");
+        assert!(angle(got, expected) < 1e-12, "{what}");
+        assert!(
+            ways.iter().any(|f| angle(f.x_axis(), expected) > 1e-3),
+            "{what}: no other way differs"
+        );
+    }
 }

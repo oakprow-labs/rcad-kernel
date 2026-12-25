@@ -71,10 +71,11 @@ impl LoftBodyOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LoftError {
-    /// The section is marked sharp. Lifted by P4-29.
+    /// The section is marked sharp and is the first or the last: there is nothing
+    /// to split on one side of it.
     #[non_exhaustive]
     SharpSection { section: usize },
-    /// The section is a point. Lifted by P4-29.
+    /// The section is a point. Only the first or the last section may be.
     #[non_exhaustive]
     PointSection { section: usize },
     /// Every control point of a segment, counted as it was given, is less than
@@ -133,10 +134,13 @@ impl fmt::Display for LoftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SharpSection { section } => {
-                write!(f, "section {section} is sharp, which is not supported")
+                write!(f, "section {section} is sharp but is at an end of the loft")
             }
             Self::PointSection { section } => {
-                write!(f, "section {section} is a point, which is not supported")
+                write!(
+                    f,
+                    "section {section} is a point which is not supported there"
+                )
             }
             Self::ShortSegment {
                 section,
@@ -232,8 +236,11 @@ impl From<TopologyError> for LoftError {
 /// across the sections by default, or straight from each section to the next with
 /// [`LoftBodyOptions::ruled`]. A ruled loft has a layer of sides for each pair of
 /// neighbouring sections, and a smooth one has one layer, so only its end
-/// sections have edges. The edges are the sections' curves as [`loft_sections`]
-/// made them compatible. The edge between two sides, where the segments' ends
+/// sections have edges. A section between the ends that is marked
+/// [`sharp`](LoftSection::sharp) ends one layer and starts the next, as in
+/// [`loft_sections`]: each layer is fitted on its own, smooth inside and with a
+/// crease at that section, which has edges too. The edges are the sections' curves
+/// as [`loft_sections`] made them compatible. The edge between two sides, where the segments' ends
 /// run, is taken from the later side, and [`Body::validate_geometry`] confirms
 /// that the other one meets it. With one segment it is the side's seam.
 ///
@@ -248,14 +255,16 @@ impl From<TopologyError> for LoftError {
 /// # Errors
 ///
 /// In this order:
-/// - [`LoftError::SharpSection`] or [`LoftError::PointSection`] for the first
-///   section that is one;
+/// - [`LoftError::SharpSection`] for a section that is marked sharp and is the first
+///   or the last, or [`LoftError::PointSection`] for a section that is a point, in
+///   the order of the sections, the first one being named;
 /// - [`LoftError::ShortSegment`] for a segment whose control points are all less
 ///   than the linear tolerance from its first (`<`, so a distance equal to it is
 ///   accepted, as in all that follows);
 /// - [`LoftError::Construct`] with what [`line_up_sections`] and then
 ///   [`loft_sections`] refuse, such as sections with different numbers of
-///   segments, or fewer than two;
+///   segments, or fewer than two, or a degree that a layer between sharp
+///   sections is too short for;
 /// - [`LoftError::OpenSections`] if the last segment ends the linear tolerance or
 ///   more from the start of the first;
 /// - [`LoftError::EndsCoincide`] for a ring: every control point of the last
@@ -344,9 +353,10 @@ fn fit(
     options: LoftBodyOptions,
     tolerance: Tolerance,
 ) -> Result<Loft, LoftError> {
+    let last = sections.len().saturating_sub(1);
     let mut given = Vec::with_capacity(sections.len());
     for (section, shape) in sections.iter().enumerate() {
-        if shape.is_sharp() {
+        if shape.is_sharp() && (section == 0 || section == last) {
             return Err(LoftError::SharpSection { section });
         }
         let Some(segments) = shape.segments() else {
@@ -369,12 +379,12 @@ fn fit(
     let lined_up = line_up_sections(&given, options.line_up, tolerance)?;
     let ruled = options.fit.degree == Some(1);
     let inner = 1..given.len().saturating_sub(1);
-    let sections = lined_up.sections.into_iter().enumerate();
-    let sections: Vec<_> = sections
+    let lined_up = lined_up.sections.into_iter().enumerate();
+    let sections: Vec<_> = lined_up
         .map(|(k, segments)| {
             let section = LoftSection::curves(segments);
             // A crease splits the loft, and no face may have one inside.
-            if ruled && inner.contains(&k) {
+            if sections[k].is_sharp() || (ruled && inner.contains(&k)) {
                 section.sharp()
             } else {
                 section

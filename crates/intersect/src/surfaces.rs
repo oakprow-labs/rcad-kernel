@@ -42,16 +42,20 @@ use std::sync::Arc;
 ///
 ///   A plane that touches may still cut, by less than `tol`, in two lines
 ///   `h` to each side of the touching line, up to about `sqrt(2 r tol)`.
-///   The touching line stands for them. If `h >= tol` and one of them is
-///   inside both patches `tol` or more beyond where the touching line is, or
-///   where the touching line is not inside at all, the lines of the cut that
-///   are inside are the result instead, as
+///   A cut no deeper than the distances round by (`<=`), `64 eps * size`
+///   with `size` how far the patches reach from the origin of space, is no
+///   cut, however the patches are turned: the touching line is the result.
+///   A deeper cut has its lines, and the touching line stands for them. If
+///   `h >= tol` and one of them is inside both patches `tol` or more beyond
+///   where the touching line is, or where the touching line is not inside at
+///   all, the lines of the cut that are inside are the result instead, as
 ///   [`Transversal`](Contact::Transversal) lines.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
-/// allowed to move a line further the smaller the angle between the carriers,
-/// though never by more than `tol`. A part
-/// shorter than `tol` (`<`) is an
+/// allowed to move a line further the smaller the angle between the
+/// carriers. A line may start up to `tol` from the edge of a patch it is
+/// along, and drift by as much again along it, so a line is inside a patch
+/// to within twice `tol` at the most. A part shorter than `tol` (`<`) is an
 /// [isolated point](crate::PointKind::Isolated).
 ///
 /// # Errors

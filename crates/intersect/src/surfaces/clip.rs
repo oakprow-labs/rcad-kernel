@@ -8,6 +8,12 @@ use numeric::Tolerance;
 /// What a sum of numbers of size `s` may round by is at most `ROUNDING * s`.
 const ROUNDING: f64 = 64.0 * f64::EPSILON;
 
+/// How far off a distance between shapes `size` from the origin of space may
+/// be by rounding alone.
+pub(super) fn rounding(size: f64) -> f64 {
+    ROUNDING * size
+}
+
 /// What rounding may move a line by.
 #[derive(Clone, Copy)]
 pub(super) struct Allowance {
@@ -20,9 +26,10 @@ pub(super) struct Allowance {
 impl Allowance {
     /// For shapes `size` from the origin of space, whose carriers cross at an
     /// angle with the sine `sine`: the smaller it is, the further the line
-    /// moves. Never more than the tolerance.
+    /// moves. The length is never more than the tolerance, though a line
+    /// along an edge that starts that far from it may drift by as much again.
     pub(super) fn new(size: f64, sine: f64, tolerance: Tolerance) -> Self {
-        let length = (ROUNDING * size / sine).min(tolerance.linear());
+        let length = (rounding(size) / sine).min(tolerance.linear());
         Self {
             length,
             // Under `sqrt(1/2)`, so that no line is along both axes.
@@ -64,11 +71,13 @@ impl Span {
         slack: 0.0,
     };
 
+    /// The domain itself, whose ends are exact: the rounding is in the span of
+    /// the plane that it is put together with.
     pub(super) fn over(domain: ParameterRange) -> Self {
         Self {
             from: domain.start(),
             to: domain.end(),
-            slack: ROUNDING * farthest(domain),
+            slack: 0.0,
         }
     }
 

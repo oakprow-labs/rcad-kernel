@@ -1,7 +1,7 @@
 //! A plane along the axis of a cylinder: two lines, a touching line or
 //! nothing.
 
-use super::clip::{Allowance, Span, farthest, on_plane, reach};
+use super::clip::{Allowance, Span, farthest, on_plane, reach, rounding};
 use super::{Piece, turned_by};
 use crate::curve_surface::{finite, shift_into};
 use crate::{Contact, IntersectError};
@@ -75,9 +75,9 @@ pub(super) fn pieces(
         return Ok(crossings());
     }
     let touching = cut(towards * (radius + gap / 2.0), Contact::Tangent, 1.0);
-    // Lines of a cut that are less than the tolerance from the touching line
-    // are that line.
-    if tolerance.is_zero(half) {
+    // A cut no deeper than the distances round by is none, and lines of a cut
+    // that are less than the tolerance from the touching line are that line.
+    if -gap <= rounding(size) || tolerance.is_zero(half) {
         return Ok(touching.into_iter().collect());
     }
     // Further off, the touching line stands for them only where it is inside

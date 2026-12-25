@@ -56,4 +56,4 @@ Lines are as of 006edb3.
 - Tests: crates/kernel/tests/revolve_on_axis.rs and crates/kernel/tests/revolve_boundaries.rs (`rounding_beside_the_axis_leaves_no_plane` for the wider planes).
 - No other kernel was consulted.
 
-Edit (2026-12-24): PR #PRNUM builds the full turn of a profile clear of the axis, so `RevolveError::ClearOfAxis` is no longer returned. It stays defined, though no release has carried it and this file says that P4-25 deletes it: names in the public API are only added for now, and `ExtrudeError::Holes` was kept in the same way.
+Edit (2026-12-24): PR #400 builds the full turn of a profile clear of the axis, so `RevolveError::ClearOfAxis` is no longer returned. It stays defined, though no release has carried it and this file says that P4-25 deletes it: names in the public API are only added for now, and `ExtrudeError::Holes` was kept in the same way.

@@ -130,21 +130,30 @@ impl CurveCurveIntersection {
 /// The curves are a [`Line`](geometry::Line), a [`Circle`] or an [`Ellipse`],
 /// and the surface a [`Plane`] or a [`Cylinder`], of which only the carrier
 /// counts and not its domains. Each curve is to lie in it, as
-/// [`intersect_curve_surface`] judges that. Two different ellipses on a plane
-/// are not solved yet.
+/// [`intersect_curve_surface`] judges that.
+///
+/// Some pairs are not solved yet, unless the two whole curves are one to within
+/// the tolerance:
+///
+/// - two ellipses on a plane;
+/// - two ellipses on a cylinder, where one stays less than the tolerance from
+///   the other's plane all the way round;
+/// - two circles or ellipses on a cylinder, where either does not go round its
+///   axis, as a small loop beside a large cylinder can lie on it without doing.
 ///
 /// Two places are one if they are less than the linear tolerance apart; every
 /// comparison is strict.
 ///
-/// - A **stretch** is a part of the curves, bounded by ends of either, along
-///   which one stays less than the tolerance from the whole line, circle or
-///   ellipse of the other, and on the other curve. On each curve its two ends,
-///   or its middle and an end, are the tolerance or more apart: a part exactly
-///   as long as the tolerance is a stretch, and a shorter one a point. A
-///   stretch is cut at every end of either curve, the seam of a whole circle or
-///   ellipse among them, so that each of its ranges is in one piece.
-///   Two ellipses have stretches only if they are the same ellipse, within the
-///   tolerance.
+/// - A **stretch** is a part of the curves along which one stays less than the
+///   tolerance from the whole line, circle or ellipse of the other, and on the
+///   other curve. It is bounded by ends of open curves, or is all of a whole
+///   one. On each curve its two ends, or its middle and an end, are the
+///   tolerance or more apart: a part exactly as long as the tolerance is a
+///   stretch, and a shorter one a point. The seam of a whole circle or ellipse
+///   is no end: it cuts a stretch, as every end of either curve does, so that
+///   each range is in one piece, and bounds none by itself. Two ellipses that
+///   are not one have a stretch only where ends of their arcs bound a part
+///   that stays that near.
 /// - A **point** is anywhere else the curves are less than the tolerance apart:
 ///   where the whole curves cross or touch, and at an end of either curve. The
 ///   points of one part that stays that near are one, at an end of a curve if
@@ -152,22 +161,22 @@ impl CurveCurveIntersection {
 ///   points. Near a shallow crossing the curves stay within the tolerance for
 ///   a long way, and are one point all the same unless ends of the curves
 ///   bound that part on both sides.
-/// - A point's [`contact`](CurveCurvePoint::contact) says how the whole curves
-///   meet there: [`Transversal`](Contact::Transversal) if they cross, even
-///   where a curve ends there or just short of it, and
+/// - A point's [`contact`](CurveCurvePoint::contact) says how the curves meet
+///   there: [`Transversal`](Contact::Transversal) if they cross, and
 ///   [`Tangent`](Contact::Tangent) if they touch, or cross twice without
 ///   getting the tolerance apart between, or come near without crossing, or
 ///   if one curve is all within the tolerance of the other's whole line,
-///   circle or ellipse.
+///   circle or ellipse. A crossing counts if both curves reach it, or end less
+///   than the tolerance short of it: an arc that ends between two shallow
+///   crossings has the one it reaches, and crosses.
 ///
 /// Swapping the curves swaps the parameters and gives the same result.
 ///
 /// # Errors
 ///
 /// [`IntersectError::UnsupportedSurface`] if `on` is of another kind.
-/// [`IntersectError::UnsupportedCurve`] if a curve is, or for two different
-/// ellipses on a plane, or two on a cylinder that are within the tolerance on
-/// some of the way but are not the same.
+/// [`IntersectError::UnsupportedCurve`] if a curve is, or for a pair that is
+/// not solved, as above.
 /// [`IntersectError::CurveNotOnSurface`] if a curve is the tolerance or more
 /// from the surface somewhere. [`IntersectError::Geometry`] if a distance is
 /// too large for an `f64`, or a circle or an ellipse that bends more tightly
@@ -352,27 +361,11 @@ fn assemble(
     tolerance: Tolerance,
 ) -> Result<(Vec<CurveCurvePoint>, Vec<CurveOverlap>), IntersectError> {
     let domain = walked.curve.domain();
-    let mut breaks = Vec::new();
-    for end in [other.curve.domain().start(), other.curve.domain().end()] {
-        breaks.extend(walked.near(other.curve.evaluate(end)?, tolerance)?);
-    }
-    breaks.sort_by(f64::total_cmp);
-    let mut kept = vec![domain.start()];
-    for t in breaks {
-        if !walked.short(kept[kept.len() - 1], t, tolerance)? {
-            kept.push(t);
-        }
-    }
-    if kept.len() > 1 && walked.short(kept[kept.len() - 1], domain.end(), tolerance)? {
-        kept.pop();
-    }
-    kept.push(domain.end());
-
     let mut shared = Vec::new();
     let mut overlaps = Vec::new();
-    for part in kept.windows(2) {
-        if let Some(overlap) = stretch(walked, other, meeting, (part[0], part[1]), tolerance)? {
-            shared.push((part[0], part[1]));
+    for part in between_ends(walked, other, meeting, tolerance)? {
+        if let Some(overlap) = stretch(walked, other, part, tolerance)? {
+            shared.push(part);
             overlaps.push(overlap);
         }
     }
@@ -431,6 +424,67 @@ fn assemble(
     Ok((points, overlaps))
 }
 
+/// The parts of the walked curve, between neighbouring ends of either curve,
+/// that the ends bound: those of a run of parts near the other curve that has
+/// an end of an open curve at both sides of it, or is all of a closed curve.
+/// The seam of a whole circle or ellipse cuts a run and does not end it.
+fn between_ends(
+    walked: &Side,
+    other: &Side,
+    meeting: &Meeting,
+    tolerance: Tolerance,
+) -> Result<Vec<(f64, f64)>, IntersectError> {
+    let domain = walked.curve.domain();
+    let closed = walked.is_closed(tolerance);
+    let other_open = !other.is_closed(tolerance);
+    let mut breaks = Vec::new();
+    for end in [other.curve.domain().start(), other.curve.domain().end()] {
+        breaks.extend(walked.near(other.curve.evaluate(end)?, tolerance)?);
+    }
+    breaks.sort_by(f64::total_cmp);
+    // Each cut, and whether it is an end of an open curve.
+    let mut cuts = vec![(domain.start(), !closed)];
+    for t in breaks {
+        let last = cuts.len() - 1;
+        if walked.short(cuts[last].0, t, tolerance)? {
+            cuts[last].1 |= other_open;
+        } else {
+            cuts.push((t, other_open));
+        }
+    }
+    let mut at_end = !closed;
+    if cuts.len() > 1 && walked.short(cuts[cuts.len() - 1].0, domain.end(), tolerance)? {
+        at_end |= cuts.pop().is_some_and(|(_, is_end)| is_end);
+    }
+    cuts.push((domain.end(), at_end));
+    let parts = cuts.len() - 1;
+    if closed {
+        let either = cuts[0].1 || cuts[parts].1;
+        (cuts[0].1, cuts[parts].1) = (either, either);
+    }
+
+    let mut near: Vec<bool> = cuts
+        .windows(2)
+        .map(|w| tolerance.is_zero((meeting.deviation)(w[0].0, w[1].0)))
+        .collect();
+    // A part that no end of an open curve separates from a part further off is
+    // on a run that goes on out of the tolerance.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..parts {
+            let runs_off = (!cuts[i].1 && !near[(i + parts - 1) % parts])
+                || (!cuts[i + 1].1 && !near[(i + 1) % parts]);
+            if near[i] && runs_off {
+                near[i] = false;
+                changed = true;
+            }
+        }
+    }
+    let bounded = cuts.windows(2).zip(near).filter(|&(_, near)| near);
+    Ok(bounded.map(|(w, _)| (w[0].0, w[1].0)).collect())
+}
+
 /// Where the curves are near each other: at the crossings and touches of the
 /// whole curves, and at the ends of each.
 fn candidates(
@@ -464,11 +518,6 @@ fn candidates(
             found.push(c);
         }
     }
-    // A closed curve that is all within the tolerance of the other whole one
-    // has no crossing and may have no stretch: then its seam stands for it.
-    if walked.is_closed(tolerance) {
-        found.extend(at(walked.curve.domain().start())?);
-    }
     for end in walked.ends(tolerance) {
         if let Some(mut c) = at(end)? {
             c.walked_end = true;
@@ -483,6 +532,12 @@ fn candidates(
             c.other_end = true;
             found.push(c);
         }
+    }
+    // A closed curve that is all within the tolerance of the other whole one
+    // has no crossing and may have no stretch: then its seam stands for it.
+    // Anywhere else the point would move with the seam.
+    if found.is_empty() && walked.is_closed(tolerance) {
+        found.extend(at(walked.curve.domain().start())?);
     }
     Ok(found)
 }
@@ -528,16 +583,15 @@ fn point(
     Ok(Some(CurveCurvePoint::new(at, chosen.walked, s, contact)))
 }
 
-/// The stretch of the walked curve from `from` to `to`, two neighbouring ends
-/// of either curve, if the curves run together along it.
+/// The stretch of the walked curve from `from` to `to`, a part near the other
+/// curve that ends bound, if it is long enough and on the other curve.
 fn stretch(
     walked: &Side,
     other: &Side,
-    meeting: &Meeting,
     (from, to): (f64, f64),
     tolerance: Tolerance,
 ) -> Result<Option<CurveOverlap>, IntersectError> {
-    if walked.short(from, to, tolerance)? || !tolerance.is_zero((meeting.deviation)(from, to)) {
+    if walked.short(from, to, tolerance)? {
         return Ok(None);
     }
     let middle = 0.5 * (from + to);

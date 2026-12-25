@@ -5,7 +5,7 @@ mod carrier;
 pub(crate) mod cylinder;
 pub(crate) mod plane;
 mod spline;
-mod trig;
+pub(crate) mod trig;
 
 use crate::{Contact, IntersectError};
 use geometry::{
@@ -355,7 +355,12 @@ fn shift_between(angle: f64, start: f64, end: f64) -> Option<f64> {
 /// that is `gap` outside it and turns back at the angles in `turning`, each
 /// with the gap there. Measuring those points again at another turn could put
 /// one within the tolerance here and not in the solver, or the reverse.
-fn farthest(gap: impl Fn(f64) -> f64, turning: &[(f64, f64)], from: f64, to: f64) -> f64 {
+pub(crate) fn farthest(
+    gap: impl Fn(f64) -> f64,
+    turning: &[(f64, f64)],
+    from: f64,
+    to: f64,
+) -> f64 {
     let between = |a: f64, b: f64| {
         let inside = move |&&(t, _): &&(f64, f64)| shift_between(t, a, b).is_some();
         turning.iter().filter(inside).map(|&(_, g)| g.abs())

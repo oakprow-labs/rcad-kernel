@@ -2,9 +2,9 @@
 //! surface they share: where it crosses or touches it, and how far from it it
 //! gets.
 
-use crate::curve_surface::{Conic, Found, Root, Shape, cylinder, plane};
+use crate::curve_surface::{Conic, Found, Root, Shape, cylinder, farthest, plane, trig};
 use crate::{Contact, IntersectError};
-use geometry::{Curve, Frame, Line, ParameterRange, Point3, Vector3};
+use geometry::{Curve, Ellipse, Frame, Line, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
 use std::f64::consts::TAU;
 
@@ -18,9 +18,9 @@ pub(super) enum Shared {
 pub(super) struct Meeting<'a> {
     /// The crossings and touches, as points of the two whole curves.
     pub points: Vec<(Point3, Contact)>,
-    /// Places where the walked curve is nearest the other whole line or circle
-    /// in space: not those of `points` if the two are off the surface by
-    /// different amounts.
+    /// Places where the walked curve is nearest the other whole curve in space:
+    /// not those of `points` if the two are off the surface by different
+    /// amounts, or if they come near without crossing where one is steep.
     pub nearest: Vec<Point3>,
     /// The largest distance from the other whole curve of the walked one
     /// between two of its parameters.
@@ -45,6 +45,20 @@ impl Conic<'_> {
     fn stretched(&self, v: Vector3) -> Vector3 {
         let (x, y) = (self.frame.x_axis(), self.frame.y_axis());
         x * (x.dot(v) * self.x_radius) + y * (y.dot(v) * self.y_radius)
+    }
+
+    /// Whether the axis of a cylinder goes through the inside of the circle or
+    /// ellipse as seen along it, as it does for a section of that cylinder.
+    fn goes_round(&self, origin: Point3, axis: Vector3) -> bool {
+        let flat = |v: Vector3| axis.cross(v.cross(axis));
+        let centre = flat(self.frame.origin() - origin);
+        let x = flat(self.frame.x_axis()) * self.x_radius;
+        let y = flat(self.frame.y_axis()) * self.y_radius;
+        // The axis is at `centre + u x + v y`: inside if `u^2 + v^2 < 1`.
+        let area = axis.dot(x.cross(y));
+        let u = axis.dot(y.cross(centre));
+        let v = axis.dot(centre.cross(x));
+        u.hypot(v) < area.abs()
     }
 
     /// A bound on the distance from either ellipse to the other.
@@ -81,6 +95,14 @@ pub(super) fn meet<'a>(
             Ok(around(whole, found, space.roots, tolerance))
         }
         (Shape::Conic(walked), Shape::Conic(other)) => {
+            // The searches below follow curves round a cylinder. Others that
+            // lie on it are small loops, whose meetings they can miss.
+            if let Shared::Cylinder { origin, axis } = *on
+                && !tolerance.is_zero(walked.gap_to(other))
+                && !(walked.goes_round(origin, axis) && other.goes_round(origin, axis))
+            {
+                return Err(IntersectError::UnsupportedCurve);
+            }
             let whole = whole(walked)?;
             let (frame, flat) = (other.frame, matches!(on, Shared::Plane { .. }));
             let through = |within| plane::conic(&whole, frame.origin(), frame.z_axis(), within);
@@ -101,7 +123,12 @@ pub(super) fn meet<'a>(
                 // cylinder and the one from its plane at once.
                 found.deviation =
                     Box::new(move |from, to| radial(from, to).hypot(height(from, to)));
-                let nearest = nearest_to_circle(&whole, frame, other.x_radius);
+                let to_circle = |t: f64| {
+                    let from = whole.whole_point(t) - frame.origin();
+                    let up = from.dot(frame.z_axis());
+                    ((from - frame.z_axis() * up).length() - other.x_radius).hypot(up)
+                };
+                let nearest = least(to_circle, whole.domain.start());
                 return Ok(around(whole, found, nearest, tolerance));
             }
             let gap = walked.gap_to(other);
@@ -112,13 +139,37 @@ pub(super) fn meet<'a>(
                     deviation: Box::new(move |_, _| gap),
                 });
             }
-            // In the other's plane though not the same ellipse: near it on some
-            // of the way only, which is not solved.
-            if flat || in_its_plane() {
+            // Two ellipses that are not one are not solved on a plane, nor on a
+            // cylinder where one keeps to the other's plane all the way round.
+            let Shared::Cylinder { axis, .. } = *on else {
+                return Err(IntersectError::UnsupportedCurve);
+            };
+            if in_its_plane() {
                 return Err(IntersectError::UnsupportedCurve);
             }
-            let found = crossings(tolerance, through)?;
-            Ok(around(whole, found, Vec::new(), tolerance))
+            let mut found = crossings(tolerance, through)?;
+            let full = ParameterRange::FULL_TURN;
+            let ellipse = Ellipse::new(*frame, other.x_radius, other.y_radius, full, tolerance)?;
+            // A point with no single nearest one is nowhere near.
+            let to_ellipse = move |t: f64| {
+                let nearest = ellipse.nearest_point(whole.whole_point(t), tolerance);
+                nearest.map_or(f64::INFINITY, |n| n.distance)
+            };
+            let start = whole.domain.start();
+            let turns = turns(&whole, axis, frame)?;
+            let mut nearest = least(to_ellipse, start);
+            let contact = Contact::Tangent;
+            nearest.extend(turns.iter().map(|&parameter| Root { parameter, contact }));
+            // Where the distance is greatest: exactly at the turns, and by
+            // samples for what the curves being off the cylinder adds to it.
+            let samples = (0..16).map(|i| start + TAU * f64::from(i) / 16.0);
+            let checked: Vec<(f64, f64)> = turns
+                .into_iter()
+                .chain(samples)
+                .map(|t| (t, to_ellipse(t)))
+                .collect();
+            found.deviation = Box::new(move |from, to| farthest(to_ellipse, &checked, from, to));
+            Ok(around(whole, found, nearest, tolerance))
         }
         _ => Err(IntersectError::UnsupportedCurve),
     }
@@ -186,22 +237,41 @@ fn lines<'a>(walked: &'a Line, other: &Line, normal: Vector3, tolerance: Toleran
     }
 }
 
-/// Where the whole circle or ellipse is nearest the circle of `radius` about
-/// the z axis of `frame`: each place where the distance is least among samples
-/// of a turn, refined between its neighbours.
-fn nearest_to_circle(whole: &Conic, frame: &Frame, radius: f64) -> Vec<Root> {
+/// The parameters of `walked`, a section of the cylinder about `axis`, where
+/// its distance from the section in the plane of `other`, taken on the
+/// cylinder, is stationary away from their crossings.
+///
+/// With `h` the height of the point above that plane and `p` the part of the
+/// plane's normal along the radius there, that distance is
+/// `|h| / sqrt(1 - p^2)`. Both `h = a + b cos t + c sin t` and
+/// `p = d cos t + e sin t`, so it is stationary at the zeros of
+/// `h' - p (h' p - h p')`, which is of the second degree.
+fn turns(walked: &Conic, axis: Vector3, other: &Frame) -> Result<Vec<f64>, IntersectError> {
+    let normal = other.z_axis();
+    let outward = |v: Vector3| axis.cross(v.cross(axis)).normalized();
+    let a = (walked.frame.origin() - other.origin()).dot(normal);
+    let b = walked.x_radius * walked.frame.x_axis().dot(normal);
+    let c = walked.y_radius * walked.frame.y_axis().dot(normal);
+    let d = outward(walked.frame.x_axis())?.dot(normal);
+    let e = outward(walked.frame.y_axis())?.dot(normal);
+    let k = c * d - b * e;
+    let zeros = trig::zeros(c - k * d, -b - k * e, a * d * e, 0.5 * a * (e * e - d * d));
+    let start = walked.domain.start();
+    let placed = zeros
+        .into_iter()
+        .map(|t| start + (t - start).rem_euclid(TAU));
+    Ok(placed.collect())
+}
+
+/// Where `distance`, along a turn from `start`, is least: each place where it
+/// is least among samples, refined between its neighbours.
+fn least(distance: impl Fn(f64) -> f64, start: f64) -> Vec<Root> {
     const SAMPLES: usize = 64;
-    let distance = |t: f64| {
-        let from = whole.whole_point(t) - frame.origin();
-        let up = from.dot(frame.z_axis());
-        ((from - frame.z_axis() * up).length() - radius).hypot(up)
-    };
     let step = TAU / SAMPLES as f64;
-    let start = whole.domain.start();
     let values: Vec<f64> = (0..SAMPLES)
         .map(|i| distance(start + step * i as f64))
         .collect();
-    let least = |&i: &usize| {
+    let lowest = |&i: &usize| {
         let before = values[(i + SAMPLES - 1) % SAMPLES];
         values[i] <= before && values[i] < values[(i + 1) % SAMPLES]
     };
@@ -221,7 +291,7 @@ fn nearest_to_circle(whole: &Conic, frame: &Frame, radius: f64) -> Vec<Root> {
             contact: Contact::Tangent,
         }
     };
-    (0..SAMPLES).filter(least).map(refined).collect()
+    (0..SAMPLES).filter(lowest).map(refined).collect()
 }
 
 /// The whole circle or ellipse, from the start of the arc.

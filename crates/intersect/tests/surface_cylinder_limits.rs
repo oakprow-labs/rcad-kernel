@@ -13,7 +13,7 @@ use intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
 use numeric::Tolerance;
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI, TAU};
 
 /// The facing and the deviation of a coincident result.
 fn one_surface(result: &SurfaceIntersection) -> (Facing, f64) {
@@ -577,5 +577,91 @@ fn lines_of_large_cylinders_of_nearly_one_radius_are_on_both() {
         let radii = [radius, radius + difference];
         assert_eq!(lines_and_points(radii, apart, (0.0, 10.0)), [(2, 0); 2]);
         assert_eq!(lines_and_points(radii, apart, (10.0, 20.0)), [(0, 2); 2]);
+    }
+}
+
+#[test]
+fn an_arc_that_ends_just_short_of_a_crossing_goes_through_it() {
+    // Two cylinders of radius 2 at right angles: the ellipses cross at
+    // `(0, 2, 0)` and `(0, -2, 0)`, and the turn of the first stops 0.7 of the
+    // tolerance of each arc short of both.
+    let t = tol().linear();
+    let short = 0.25 * t;
+    let turn = range(FRAC_PI_2 + short, 3.0 * FRAC_PI_2 - short);
+    let a = upright(0.0, 0.0, 2.0, turn, (-5.0, 5.0));
+    let b = leaning([0.0; 3], FRAC_PI_2, [1.0, 0.0], 2.0, 5.0);
+    for (first, second) in both_ways(&a, &b) {
+        let result = checked(first, second);
+        assert_eq!(result.curves().len(), 2, "{result:?}");
+        assert_eq!(result.points().len(), 2, "{result:?}");
+        for found in result.points() {
+            assert_eq!(found.kind, PointKind::Crossing);
+            assert_eq!(found.on_curves.len(), 2, "{result:?}");
+            for on in &found.on_curves {
+                let curve = &result.curves()[on.curve].curve;
+                let gap = (curve.evaluate(on.parameter).unwrap() - found.point).length();
+                assert!(gap > 0.5 * t && gap < t, "{gap}: {result:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_ellipse_is_allowed_the_rounding_of_its_flat_angle_at_a_rim() {
+    // At 0.01 rad between the axes the long ellipse climbs to `r / tan(a / 2)`,
+    // and is rounded 200 times as far as the shapes. A rim that much above its
+    // top is still touched.
+    let angle: f64 = 0.01;
+    let top = 2.0 / (angle / 2.0).tan();
+    let a = upright(0.0, 0.0, 2.0, FULL, (top + 1e-9, 500.0));
+    let b = leaning([0.0; 3], angle, [1.0, 0.0], 2.0, 600.0);
+    for (first, second) in both_ways(&a, &b) {
+        let result = checked(first, second);
+        assert!(result.curves().is_empty(), "{result:?}");
+        let [found] = result.points() else {
+            panic!("{result:?}")
+        };
+        assert!((found.point.z - top).abs() < 1e-9, "{result:?}");
+    }
+}
+
+#[test]
+fn a_turn_is_met_by_the_angle_about_its_axis_to_second_order() {
+    // Cylinders four tolerances in radius whose axes miss by most of one: the
+    // ellipses' own angle is off that about an axis by a tenth of a radian,
+    // and the second order of that is more than this turn is long.
+    let radius = 4.0 * BINARY;
+    let turn = range(FRAC_PI_4 - 2.5e-3, FRAC_PI_4 + 2.5e-3);
+    let a = upright(0.0, 0.0, radius, turn, (-1.0, 1.0));
+    let (sin, cos) = FRAC_PI_3.sin_cos();
+    let f = frame([0.0, 0.9 * BINARY, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
+    let b = cylinder(f, radius, FULL, (-1.0, 1.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, binary_tol());
+        assert_eq!(result.points().len(), 2, "{result:?}");
+        for found in result.points() {
+            let angle = found.point.y.atan2(found.point.x);
+            assert!((angle - FRAC_PI_4).abs() < 2.5e-3 + 1e-12, "{angle}");
+        }
+    }
+}
+
+#[test]
+fn axes_more_than_45_degrees_apart_are_never_parallel() {
+    // Cylinders so small that any lean moves them by less than the tolerance.
+    let radius = 0.2 * BINARY;
+    let height = (0.0, 0.5 * BINARY);
+    let a = upright(0.0, 0.0, radius, FULL, height);
+    for (degrees, parallel) in [(44.0_f64, true), (46.0, false)] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let f = frame([10.0 * BINARY, 0.0, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
+        let b = cylinder(f, radius, FULL, height);
+        for (first, second) in both_ways(&a, &b) {
+            match intersect_surfaces(first, second, binary_tol()) {
+                Ok(found) if parallel => assert!(found.is_empty(), "{found:?}"),
+                Err(IntersectError::UnsupportedSurface) if !parallel => {}
+                other => panic!("{degrees}: {other:?}"),
+            }
+        }
     }
 }

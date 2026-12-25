@@ -4520,6 +4520,20 @@ As for planes, a pair that is one surface only where both patches reach, and nei
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 
+## A patch slit where two cylinders touch can get one curve twice
+
+**What.** Where both lines of a shallow cut of two cylinders of one radius are less than the tolerance `T` from the touching line, the result is that line. A patch that does not hold it keeps the lines of the cut as before. So a turn that is a full one but for a slit narrower than `T`, just where the touching line is, gets two `Transversal` lines less than `T` apart, which the P5-11 checker reports as `DuplicateBranch`.
+
+**When it matters.** Hardly: it takes a thin pipe, a very shallow cut and a slit narrower than the tolerance in just that place.
+
+**Options**
+1. **Leave it.** Recommended: both lines are within `T` of both surfaces.
+2. **Give only one of the two** where they are less than `T` apart.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/cylinder_cylinder.rs` and a test.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
 ## The cylinder for a fit across the seam is chosen from samples
 
 **What.** `intersection_pcurve` fits on a cylinder whose `u` is one turn about the curve's path, which it finds from 64 steps in each smooth piece of the curve. A curve that goes half a turn or more between two samples, or over more than a turn in all, can fall outside that turn, and the fit is then an error; the p-curve is never wrong, since its bound is measured. A path within a turn of the largest angle a domain may have (`ParameterRange::MAX_ANGLE`) is `AngleOutOfRange`.

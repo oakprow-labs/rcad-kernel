@@ -1,0 +1,280 @@
+//! Two cylinders. One surface; parallel axes: two lines, a touching line or
+//! nothing; equal radii with axes that meet: two ellipses. No other pair is
+//! solved.
+
+use super::Piece;
+use super::clip::{Allowance, Span, cylinder_reach, in_turn, rounding, touching_or_crossing};
+use super::plane_cylinder::Conic;
+use crate::curve_surface::{finite, shift_into};
+use crate::{Contact, IntersectError};
+use geometry::{Cylinder, Frame, Point3, Surface, Vector3};
+use numeric::Tolerance;
+use std::f64::consts::PI;
+
+/// How far the patches are apart if the two count as one surface.
+pub(super) fn coincidence(
+    first: &Cylinder,
+    second: &Cylinder,
+    tolerance: Tolerance,
+) -> Result<Option<f64>, IntersectError> {
+    let rounding = rounding(cylinder_reach(first) + cylinder_reach(second));
+    for (patch, carrier) in [(first, second), (second, first)] {
+        let gap = finite(farthest_from(patch, carrier, rounding))?;
+        if tolerance.is_zero(gap) {
+            return Ok(Some(gap));
+        }
+    }
+    Ok(None)
+}
+
+/// The largest distance from the patch of `one` to the carrier of `other`,
+/// for axes that lean little to each other. An offset of the axes of no more
+/// than `rounding` is none.
+fn farthest_from(one: &Cylinder, other: &Cylinder, rounding: f64) -> f64 {
+    let (frame, radius) = (one.frame(), one.radius());
+    let axis = other.frame().z_axis();
+    let flat = |v: Vector3| v - axis * v.dot(axis);
+    // From the other axis to the point of this one at `v`, in the other's
+    // cross-section, is `start + drift * v`.
+    let start = flat(frame.origin() - other.frame().origin());
+    let drift = flat(frame.z_axis());
+    let offset = |v: f64| {
+        let offset = start + drift * v;
+        if offset.length() <= rounding {
+            Vector3::ZERO
+        } else {
+            offset
+        }
+    };
+    let heights = one.v_domain();
+    let ends = [heights.start(), heights.end()];
+    // The distance is largest or smallest at an end of the turn, or towards
+    // or away from an offset, the lean or the square to both axes.
+    let turn = one.u_domain();
+    let mut angles = vec![turn.start(), turn.end()];
+    let square = axis.cross(frame.z_axis());
+    for towards in [offset(ends[0]), offset(ends[1]), drift, square] {
+        let angle = towards
+            .dot(frame.y_axis())
+            .atan2(towards.dot(frame.x_axis()));
+        let inside = [angle, angle + PI].map(|a| shift_into(a, turn));
+        angles.extend(inside.into_iter().flatten());
+    }
+    let mut worst: f64 = 0.0;
+    for u in angles {
+        let (sin, cos) = u.sin_cos();
+        let out = frame.x_axis() * cos + frame.y_axis() * sin;
+        // Where the ruling comes nearest to the other axis.
+        let speed = drift.dot(drift);
+        let nearest = (speed > 0.0).then(|| {
+            let v = -(start + flat(out) * radius).dot(drift) / speed;
+            v.clamp(ends[0], ends[1])
+        });
+        for v in ends.into_iter().chain(nearest) {
+            let offset = offset(v);
+            // The length of `offset + flat(out) * radius`, written so that it
+            // is the radius itself for one axis.
+            let along = radius * out.dot(axis);
+            let squared = (radius - along) * (radius + along)
+                + offset.dot(offset)
+                + 2.0 * radius * offset.dot(out);
+            worst = worst.max((squared.max(0.0).sqrt() - other.radius()).abs());
+        }
+    }
+    worst
+}
+
+/// The pieces of two cylinders that are not one surface, and the points where
+/// two of their curves cross.
+pub(super) fn pieces(
+    first: &Cylinder,
+    second: &Cylinder,
+    tolerance: Tolerance,
+) -> Result<(Vec<Piece>, Vec<Point3>), IntersectError> {
+    // One order whichever way round they come, so that both give one result.
+    let (a, b) = if order(second) < order(first) {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    if parallel(a, b, tolerance) {
+        Ok((lines(a, b, tolerance)?, Vec::new()))
+    } else {
+        ellipses(a, b, tolerance)
+    }
+}
+
+/// Everything that tells one cylinder from another.
+fn order(cylinder: &Cylinder) -> [f64; 14] {
+    let (frame, u, v) = (cylinder.frame(), cylinder.u_domain(), cylinder.v_domain());
+    let (o, z, x) = (frame.origin(), frame.z_axis(), frame.x_axis());
+    let (radius, turn, height) = (cylinder.radius(), u.length(), v.length());
+    [
+        radius,
+        height,
+        turn,
+        o.x,
+        o.y,
+        o.z,
+        z.x,
+        z.y,
+        z.z,
+        x.x,
+        x.y,
+        x.z,
+        u.start(),
+        v.start(),
+    ]
+}
+
+/// Whether the axes are parallel over the patches: less than 45 degrees apart
+/// and `s (h + s d) < tol`, with `s` the sine of the angle between them, `h`
+/// the height of the shorter patch and `d` the larger diameter. A lean moves a
+/// point by `s h` along the patches, and flattens a cross-section by less than
+/// `s^2 d`.
+fn parallel(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> bool {
+    let (one, two) = (a.frame().z_axis(), b.frame().z_axis());
+    let sine = one.cross(two).length();
+    let height = a.v_domain().length().min(b.v_domain().length());
+    let diameter = 2.0 * a.radius().max(b.radius());
+    sine < one.dot(two).abs() && tolerance.is_zero(sine * (height + sine * diameter))
+}
+
+/// The lines of two cylinders with parallel axes, along the first's.
+fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>, IntersectError> {
+    let (one, two) = (a.frame(), b.frame());
+    let (axis, other) = (one.z_axis(), two.z_axis());
+    let (r, s) = (a.radius(), b.radius());
+    let (heights, others) = (a.v_domain(), b.v_domain());
+    let size = cylinder_reach(a) + cylinder_reach(b);
+    // Halfway along the part of the first axis that both patches reach.
+    let lean = axis.dot(other);
+    let base = (two.origin() - one.origin()).dot(axis);
+    let reach = [others.start(), others.end()].map(|v| base + v * lean);
+    let low = heights.start().max(reach[0].min(reach[1]));
+    let high = heights.end().min(reach[0].max(reach[1]));
+    let middle = (low + high) / 2.0;
+    // From the first axis to the second, in the first's cross-section there.
+    let point = two.origin() + other * ((middle - base) / lean);
+    let offset = point - (one.origin() + axis * middle);
+    let apart = finite(offset.length())?;
+    let (apart, towards) = if apart <= rounding(size) {
+        (0.0, one.x_axis())
+    } else {
+        (apart, offset * (1.0 / apart))
+    };
+    let side = axis.cross(towards);
+    // How far apart the two circles are, outside each other or one inside.
+    let outside = apart - (r + s);
+    let within = (r - s).abs() - apart;
+    let gap = outside.max(within);
+    // The lines of a cut are `across` towards the second axis, and `half` to
+    // each side.
+    let (across, half) = if apart > 0.0 {
+        let across = ((apart - s) * (apart + s) + r * r) / (2.0 * apart);
+        let factors = [-outside, -within, apart + r + s, apart + (r - s).abs()];
+        let product: f64 = factors.iter().map(|f| f.max(0.0).sqrt()).product();
+        (across, product / (2.0 * apart))
+    } else {
+        (0.0, 0.0)
+    };
+    // Where the line halfway between the circles, at their nearest, is.
+    let touch = if outside >= within {
+        r + apart - s
+    } else if r >= s {
+        r + apart + s
+    } else {
+        apart - s - r
+    };
+    // The part inside both patches of the line at `from_axis` from the first
+    // axis, where the surfaces cross at an angle of this sine.
+    let cut = |from_axis: Vector3, contact, sine| {
+        let allowance = Allowance::new(size, sine, tolerance);
+        let origin = one.origin() + from_axis;
+        let from_other = origin + axis * middle - two.origin();
+        let from_other = from_other - other * from_other.dot(other);
+        if !in_turn(a, from_axis, allowance) || !in_turn(b, from_other, allowance) {
+            return None;
+        }
+        let start = (origin - two.origin()).dot(other);
+        let ends = [others.start(), others.end()].map(|v| (v - start) / lean);
+        let span = Span::over(heights).and(Span::between(ends, allowance.length));
+        span.piece(origin, axis, contact).map(Piece::centred)
+    };
+    let crossing = || {
+        let sine = (apart * half / (r * s)).min(1.0);
+        [half, -half]
+            .into_iter()
+            .filter_map(|aside| cut(towards * across + side * aside, Contact::Transversal, sine))
+            .collect()
+    };
+    let touching = || cut(towards * (touch / 2.0), Contact::Tangent, 1.0);
+    Ok(touching_or_crossing(
+        gap, half, size, tolerance, touching, crossing,
+    ))
+}
+
+/// The two ellipses of cylinders of one radius whose axes meet, and the two
+/// points where they cross.
+fn ellipses(
+    a: &Cylinder,
+    b: &Cylinder,
+    tolerance: Tolerance,
+) -> Result<(Vec<Piece>, Vec<Point3>), IntersectError> {
+    let (one, two) = (a.frame(), b.frame());
+    let (axis, other) = (one.z_axis(), two.z_axis());
+    let normal = axis.cross(other);
+    let square = normal.dot(normal);
+    let between = two.origin() - one.origin();
+    // How far the two axes, as lines, pass from each other.
+    let miss = between.dot(normal) / square.sqrt();
+    let equal = tolerance.is_zero(a.radius() - b.radius());
+    let thin = tolerance.is_zero(a.radius().min(b.radius()));
+    if !equal || thin || !tolerance.is_zero(miss) {
+        return Err(IntersectError::UnsupportedSurface);
+    }
+    // Halfway between the nearest points of the two axes.
+    let along = |line: Vector3| between.cross(line).dot(normal) / square;
+    let near = one.origin() + axis * along(other);
+    let far = two.origin() + other * along(axis);
+    let centre = near + (far - near) * 0.5;
+    let turned = other * axis.dot(other).signum();
+    let side = axis.cross(turned).normalized()?;
+    let radius = (a.radius() + b.radius()) / 2.0;
+    let size = cylinder_reach(a) + cylinder_reach(b);
+    let bounds = [
+        (axis, one.origin(), a.v_domain()),
+        (other, two.origin(), b.v_domain()),
+    ];
+    // From each axis to the ellipses' centre, which is halfway between them.
+    let off = [one, two].map(|frame| {
+        let (from, axis) = (centre - frame.origin(), frame.z_axis());
+        let off = from - axis * from.dot(axis);
+        if off.length() <= rounding(size) {
+            Vector3::ZERO
+        } else {
+            off
+        }
+    });
+    let mut pieces = Vec::new();
+    // The ellipses are in the two planes that halve the angle between the
+    // axes. Each comes with its major and minor directions, turning as the
+    // first cylinder's `u` does, and the cosine of the angle between its
+    // plane's normal and the axes.
+    for (major, minor, cosine) in [
+        (axis + turned, side, (axis - turned).length() / 2.0),
+        (axis - turned, side * -1.0, (axis + turned).length() / 2.0),
+    ] {
+        let frame = Frame::new(centre, major.cross(minor), major, tolerance)?;
+        let conic = Conic::ellipse(frame, finite(radius / cosine)?, radius);
+        let turns = [conic.turn(a, off[0]), conic.turn(b, off[1])];
+        let allowance = Allowance::new(size, cosine, tolerance);
+        let found = conic.inside(&bounds, &turns, allowance, 0.0, size, tolerance);
+        if !found.is_empty() && !conic.placed(tolerance) {
+            return Err(IntersectError::ToleranceNotMet {});
+        }
+        pieces.extend(found);
+    }
+    let crossings = [radius, -radius].map(|out| centre + side * out);
+    Ok((pieces, crossings.to_vec()))
+}

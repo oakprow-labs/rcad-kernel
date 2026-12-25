@@ -353,13 +353,13 @@ fn an_unsupported_surface_and_a_spent_budget_are_faults_of_the_boolean() {
 // --- where edges pass ----------------------------------------------------------
 
 /// A box whose first edge passes 0.74 of a tolerance from the top edge of the
-/// cube of side 8 at `x = 8`, at `y`, inside and over it, and crosses the top
+/// cube of side 8 at `x = 8`, at `y = 4`, inside and over it, and crosses the top
 /// face 0.93 tolerances in from that edge, 2.7 tolerances further along y.
-fn dipping(y: f64) -> Body {
+fn dipping() -> Body {
     // The slope of the edge's run across the cube's edge, and of that run.
     let (across, up, slant) = (0.6, 0.8, 0.2_f64);
     let along = Vector3::new(across * slant, -(1.0 - slant * slant).sqrt(), up * slant);
-    let passing = p(8.0 - 0.74 * T * up, y, 8.0 + 0.74 * T * across);
+    let passing = p(8.0 - 0.74 * T * up, 4.0, 8.0 + 0.74 * T * across);
     let level = Vector3::new(0.0, 0.0, 1.0) - along * along.z;
     let level = level * (1.0 / level.length());
     let side = level.cross(along);
@@ -381,7 +381,7 @@ fn dipping(y: f64) -> Body {
 
 #[test]
 fn an_edge_that_crosses_a_face_on_an_edge_has_one_point_there_though_it_passes_nearer() {
-    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &dipping(4.0));
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &dipping());
     for (a, b) in [(&a, &b), (&b, &a)] {
         let vertices = found(a, b);
         let near: Vec<_> = vertices
@@ -397,17 +397,43 @@ fn an_edge_that_crosses_a_face_on_an_edge_has_one_point_there_though_it_passes_n
 }
 
 #[test]
-fn an_edge_that_crosses_a_face_on_a_corner_has_one_point_there_though_it_passes_nearer() {
-    // The edge crosses the top face 0.97 tolerances from the corner, and passes
-    // the edge along y 3 tolerances from it. The cube's planes end where its
-    // faces do.
-    let (mut a, b) = pair(&extruded_cube(), &dipping(8.0 - 3.0 * T));
-    let corner = p(8.0, 8.0, 8.0);
-    loosen_vertex(&mut a, corner, 8.0 * T);
-    for (a, b) in [(&a, &b), (&b, &a)] {
-        let vertices = found(a, b);
-        let vertex = vertices.iter().find(|v| v.position == corner).unwrap();
-        assert_eq!(vertex.edges.len(), 4);
+fn a_crossing_of_two_edges_stands_for_where_they_pass_within_the_guard_band() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let ids = [0, 1].map(|s| shapes[s].edges.keys().copied().collect::<Vec<_>>());
+    let ends = |s: usize| shapes[s].edges[&ids[s][0]].ends;
+    let away = |s: usize| {
+        let mut vertices = shapes[s].body.vertices().iter();
+        vertices.find(|(v, _)| !ends(s).contains(v)).unwrap().0
+    };
+    let band = tolerance().guard_band();
+    for from in [0, 1] {
+        let to = 1 - from;
+        let stands = |edge: StableId, x: f64, on: Option<StableId>, corner| {
+            let hit = Hit {
+                side: from,
+                edge,
+                face: *shapes[to].faces.keys().next().unwrap(),
+                parameter: 0.5,
+                at: p(x, 0.0, 0.0),
+                stored: None,
+                on_edge: on.map(|on| (on, 0.25)),
+                corner,
+            };
+            let at = p(0.0, 0.0, 0.0);
+            crossed(&shapes, &[hit], (0, ids[0][0]), ids[1][0], at, tolerance())
+        };
+        let (own, other) = (ids[from][0], Some(ids[to][0]));
+        assert!(stands(own, band, other, None), "{from}");
+        assert!(!stands(own, band.next_up(), other, None), "{from}");
+        for end in ends(to) {
+            assert!(stands(own, band, None, Some(end)), "{from}");
+            assert!(!stands(own, band.next_up(), None, Some(end)), "{from}");
+        }
+        assert!(!stands(own, 0.0, None, Some(away(to))), "{from}");
+        assert!(!stands(own, 0.0, None, None), "{from}");
+        assert!(!stands(own, 0.0, Some(ids[to][1]), None), "{from}");
+        assert!(!stands(ids[from][1], 0.0, other, None), "{from}");
     }
 }
 

@@ -12,7 +12,7 @@ use geometry::{GeometryError, Point3, Surface, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
-use merge::{Group, Node, coincide, join};
+use merge::{Group, Node, join};
 use numeric::Tolerance;
 use std::collections::{BTreeMap, BTreeSet};
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError, Vertex};
@@ -152,8 +152,8 @@ struct Hit {
     /// The edge of the face that the point is on, and the parameter nearest to
     /// the point.
     on_edge: Option<(StableId, f64)>,
-    /// Whether the point is on an edge or a vertex of the face.
-    on_boundary: bool,
+    /// The vertex of the face that the point is on.
+    corner: Option<Handle<Vertex>>,
 }
 
 /// Whether a curve whose tangent is at this slope to a surface (the cosine of
@@ -163,12 +163,12 @@ fn runs_along(slope: f64) -> bool {
     slope.abs() <= 1.0 / Tolerance::GUARD_BAND
 }
 
-/// The hits of the edges against the faces, and the edges that lie in the
-/// carrier of one.
-type Met = (Vec<Hit>, Vec<(usize, StableId, StableId)>);
-
 /// For each operand, its edges with the faces of the other that each can meet.
 type ToMeet = [BTreeSet<(StableId, StableId)>; 2];
+
+/// The hits of the edges against the faces, the edges that lie in the carrier
+/// of one, and what was met.
+type Met = (Vec<Hit>, Vec<(usize, StableId, StableId)>, ToMeet);
 
 fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError> {
     let [first, second] = shapes;
@@ -212,6 +212,10 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                         second: names[1],
                     }));
                 }
+                let corner = match place {
+                    PointInFace::OnVertex(vertex) => Some(vertex),
+                    _ => None,
+                };
                 let on_edge = match place {
                     PointInFace::OnEdge(on) => {
                         let curve = other.body.edges().get(on)?.curve();
@@ -227,13 +231,12 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                     at: hit.point,
                     stored: edge.tolerance(),
                     on_edge,
-                    on_boundary: place != PointInFace::Inside,
+                    corner,
                 });
             }
         }
     }
-    hits.extend(passing(shapes, &todo, &hits, tolerance)?);
-    Ok((hits, lying))
+    Ok((hits, lying, todo))
 }
 
 /// A point for each place where an edge passes within the tolerance of an edge
@@ -259,7 +262,7 @@ fn passing(
             let reach = widened(widened(tolerance, edge.tolerance())?, on.tolerance())?;
             for (parameter, on_parameter) in passes(edge.curve(), on.curve(), reach)? {
                 let at = edge.curve().evaluate(parameter)?;
-                if !has_point(met, (side, edge_id), on_id, at, reach)? {
+                if !crossed(shapes, met, (side, edge_id), on_id, at, reach) {
                     found.push(Hit {
                         side,
                         edge: edge_id,
@@ -268,7 +271,7 @@ fn passing(
                         at,
                         stored: edge.tolerance(),
                         on_edge: Some((on_id, on_parameter)),
-                        on_boundary: true,
+                        corner: None,
                     });
                 }
             }
@@ -277,31 +280,28 @@ fn passing(
     Ok(found)
 }
 
-/// Whether the crossings have the point already: the two edges have one within
-/// the guard band of it, found from either, or the edge has one there on the
-/// boundary of a face.
-fn has_point(
+/// Whether a crossing of the two edges, found from either, stands for a point
+/// where they pass: one within the guard band of it that is on the other edge,
+/// or on a vertex at its end.
+fn crossed(
+    shapes: &[Shape; 2],
     met: &[Hit],
     (side, edge): (usize, StableId),
     on: StableId,
     at: Point3,
     reach: Tolerance,
-) -> Result<bool, NewVertexError> {
-    for hit in met {
-        let of = |edge_side, id, other| {
-            hit.side == edge_side && hit.edge == id && hit.on_edge.is_some_and(|(e, _)| e == other)
+) -> bool {
+    met.iter().any(|hit| {
+        let of = |from: usize, edge: StableId, other: StableId| {
+            let ends = &shapes[1 - from].edges[&other].ends;
+            hit.side == from
+                && hit.edge == edge
+                && (hit.on_edge.is_some_and(|(on, _)| on == other)
+                    || hit.corner.is_some_and(|corner| ends.contains(&corner)))
         };
-        if (of(side, edge, on) || of(1 - side, on, edge))
+        (of(side, edge, on) || of(1 - side, on, edge))
             && (hit.at - at).length() <= reach.guard_band()
-        {
-            return Ok(true);
-        }
-        let own = hit.side == side && hit.edge == edge;
-        if own && hit.on_boundary && coincide(hit.at, at, reach)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    })
 }
 
 /// Whether a point marked as a touch is one. An end of an edge that only stops
@@ -511,8 +511,9 @@ pub(crate) fn new_vertices(
     tolerance: Tolerance,
 ) -> Result<Vec<NewVertex>, NewVertexError> {
     let shapes = [Shape::new(first)?, Shape::new(second)?];
-    let (hits, lying) = meet(&shapes, tolerance)?;
+    let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
     check_lying(&shapes, &hits, &lying, tolerance)?;
+    hits.extend(passing(&shapes, &todo, &hits, tolerance)?);
     let (nodes, old) = nodes(&shapes, &hits)?;
     let mut found = Vec::new();
     for group in join(&nodes, tolerance)? {

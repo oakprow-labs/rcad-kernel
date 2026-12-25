@@ -960,7 +960,7 @@ fn an_edge_that_a_point_is_on_without_a_hit_of_its_own_is_cut_there() {
         at: p(0.0, 0.0, 0.0),
         stored: None,
         on_edge: Some((on, 0.25)),
-        on_boundary: true,
+        corner: None,
     };
     let group = Group {
         members: vec![0],
@@ -1001,7 +1001,7 @@ fn a_vertex_covers_the_point_at_which_it_cuts_an_edge_without_a_hit_of_its_own()
             at: curve.evaluate(4.0).unwrap() + aside * off,
             stored: None,
             on_edge: Some((b.edges().id(handle).unwrap(), 4.0)),
-            on_boundary: true,
+            corner: None,
         };
         let (all, _) = nodes(&shapes, &[beside]).unwrap();
         let found = join(&all, tolerance()).unwrap();
@@ -1022,7 +1022,7 @@ fn an_edge_with_two_hits_at_one_vertex_is_listed_once_at_the_lesser_parameter() 
         at: p(0.0, 0.0, 0.0),
         stored: None,
         on_edge: None,
-        on_boundary: false,
+        corner: None,
     };
     let group = Group {
         members: vec![0, 1],
@@ -1052,7 +1052,7 @@ fn an_edge_that_ends_at_an_old_vertex_is_listed_at_that_end_whatever_its_points_
             at: p(0.0, 0.0, 0.0),
             stored: None,
             on_edge: None,
-            on_boundary: false,
+            corner: None,
         };
         let group = Group {
             members: vec![0, 1],
@@ -1080,7 +1080,7 @@ fn the_parameter_of_an_edge_is_from_its_own_point_and_not_from_one_on_it() {
         at: p(0.0, 0.0, 0.0),
         stored: None,
         on_edge,
-        on_boundary: false,
+        corner: None,
     };
     let own = hit(0, edge, 0.5, None);
     let across = hit(1, other, 0.75, Some((edge, 0.25)));
@@ -1108,7 +1108,7 @@ fn a_point_on_an_edge_of_a_face_is_named_by_that_edge_and_not_the_face() {
         at: p(0.0, 0.0, 0.0),
         stored: None,
         on_edge: Some((on, 0.25)),
-        on_boundary: true,
+        corner: None,
     };
     let node = hit_node(&shapes, &hit).unwrap();
     assert_eq!(

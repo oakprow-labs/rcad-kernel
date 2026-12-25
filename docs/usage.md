@@ -1310,9 +1310,13 @@ A plane that touches may still cut, by less than `T`, in two lines up to about
 `sqrt(2 r T)` to each side of the one touching line, which stands for them. If
 they are `T` or more to each side, and one is inside both patches `T` or more
 beyond where the touching line is, the result is instead those of the two that
-are inside.
+are inside. A cut no deeper than the distances round by (`<=`) is none, and
+the touching line is the result however the patches are turned: that is
+`64 * f64::EPSILON` times how far the patches reach from the origin of space,
+about 3e-10 mm for shapes 10 m out.
 
-A curve is cut to the part inside both patches, and a part shorter than `T` is
+A curve is cut to the part inside both patches, up to rounding, so that it can
+be outside one by up to twice `T` at the most, and a part shorter than `T` is
 an isolated point.
 
 ## Fitting

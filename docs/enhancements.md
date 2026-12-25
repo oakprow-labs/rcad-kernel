@@ -3929,6 +3929,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
 
+## A cut about as deep as the rounding is lost, or its lines are poorly placed
+
+**What.** A plane's distance from a cylinder's axis is only known to about `64 * f64::EPSILON * size`, with `size` how far the patches reach from the origin of space: 3e-11 mm for shapes 1 m out and 3e-10 mm at 10 m. That is about how far rounding shifts two surfaces against each other when they are moved rigidly. `intersect_surfaces` reads a cut no deeper than that as touching, whatever it was before the move, though on a radius of 1e4 mm its lines can be 2e-3 mm apart, 240 times the tolerance. A cut a few times deeper has lines whose place is uncertain by about as much: a depth `d` known to `e` puts a line `sqrt(2 r d)` from the touching line to within about `sqrt(2 r d) e / (2 d)`, which for a radius of 1e4 mm and a depth of 1e-9 mm can be about the tolerance. In 10 of 1200 solves (600 random moves of up to 10 m, each in both orders) of a cut that deep, the lines came out more than twice the tolerance from those of the unmoved surfaces. The rounding allowed for a line is capped at the tolerance, so a shared edge on such a line can be lost. A cut between the rounding at the origin and the rounding far out is a cut at one and touching at the other.
+
+**When it matters.** As for a shallow cut, on large faces far from the origin: P5-22 and P5-28 building edges on nearly touching faces of a large tank.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces themselves are only that accurate, so no result can be better.
+2. **Refuse a cut between the rounding and some multiple of it**, as `ToleranceNotMet`, so that a caller knows the lines are not settled. A change of the public error's meaning.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/plane_cylinder.rs` and a test, and a new case for every caller of `intersect_surfaces` to handle.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
 ## Planes that are one only where both patches reach are reported as crossing
 
 **What.** Two planes are `Coincident` if one whole patch is less than the tolerance from the other's plane. Two patches that overlap in part, tilted so that the gap stays under the tolerance over the overlap but not over either whole patch, give the line where the carriers cross instead, whose position is poorly determined.

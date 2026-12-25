@@ -266,9 +266,6 @@ fn random_points_are_inside_where_the_solid_angle_is_the_whole_sphere() {
 
 /// How far from the boundary the points beside it are, in tolerances. Exactly 1
 /// is for the tests above: a general placement rounds.
-///
-/// With enough other seeds a point just under the tolerance over a round face,
-/// beside its rim, is found off it (docs/enhancements.md).
 const BESIDE: [f64; 6] = [0.0, 0.5, 0.999, 1.001, 2.0, 100.0];
 
 #[test]

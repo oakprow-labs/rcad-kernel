@@ -12,7 +12,7 @@ use test_bodies::placements::Placements;
 use topology::{GeometricError, IdSource, MisfitKind};
 
 /// Turned about the y axis.
-fn revolve(
+pub fn revolve(
     profile: &Profile,
     angle: f64,
     tolerance: Tolerance,
@@ -22,7 +22,7 @@ fn revolve(
     revolve_solid(profile, up.origin, up.direction, angle, tolerance, ids)
 }
 
-fn refused(profile: &Profile, angle: f64) -> RevolveError {
+pub fn refused(profile: &Profile, angle: f64) -> RevolveError {
     revolve(profile, angle, Tolerance::default()).unwrap_err()
 }
 
@@ -55,20 +55,21 @@ fn assert_on_axis(error: &RevolveError, side: usize) {
     assert!(on_axis, "{error:?}");
 }
 
-fn assert_unsupported(error: &RevolveError, side: usize) {
+pub fn assert_unsupported(error: &RevolveError, side: usize) {
     let unsupported =
         matches!(error, RevolveError::UnsupportedSide { segment, .. } if *segment == side);
     assert!(unsupported, "{error:?}");
 }
 
-fn construct_error(error: impl Into<ConstructError>) -> RevolveError {
+pub fn construct_error(error: impl Into<ConstructError>) -> RevolveError {
     RevolveError::Construct(error.into())
 }
 
 #[test]
 fn a_full_turn_and_one_ulp_either_side() {
     let profile = upright().profile(&washer().corners);
-    assert_eq!(refused(&profile, TAU), RevolveError::ClearOfAxis);
+    let built = revolve(&profile, TAU, Tolerance::default()).unwrap();
+    assert_eq!(counts(built.body()), [4, 6, 4, 6, 1]);
 
     let over = TAU.next_up();
     let domain = ParameterRange::new(0.0, over).unwrap();
@@ -109,7 +110,8 @@ fn a_full_turn_about_an_edge_and_one_ulp_either_side() {
 }
 
 /// An edge `<` the linear tolerance from the axis is gone after a full turn. At
-/// the tolerance the profile is clear of the axis.
+/// the tolerance the profile is clear of the axis, and makes a ring with a hole that
+/// wide.
 #[test]
 fn a_full_turn_of_an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
     let limit = Tolerance::default().linear();
@@ -119,14 +121,13 @@ fn a_full_turn_of_an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
         assert_eq!(radii(&built), [3.0]);
     }
     for near in [limit, limit.next_up()] {
-        assert_eq!(
-            refused(&rectangle(near, 3.0), TAU),
-            RevolveError::ClearOfAxis
-        );
+        let built = revolve(&rectangle(near, 3.0), TAU, Tolerance::default()).unwrap();
+        assert_eq!(counts(built.body()), [4, 6, 4, 6, 1]);
+        assert_eq!(radii(&built), [near, 3.0]);
     }
 }
 
-fn assert_touches(error: &RevolveError, at: usize) {
+pub fn assert_touches(error: &RevolveError, at: usize) {
     let touches = matches!(error, RevolveError::TouchesAxis { corner, .. } if *corner == at);
     assert!(touches, "{error:?}");
 }
@@ -143,7 +144,8 @@ fn a_profile_that_meets_the_axis_at_one_point_has_no_full_turn() {
         assert_unsupported(&refused(&tip(x), 1.0), 0);
     }
     for x in [limit, limit.next_up()] {
-        assert_eq!(refused(&tip(x), TAU), RevolveError::ClearOfAxis);
+        // Clear of the axis, it is the kind of the sides on a full turn too.
+        assert_unsupported(&refused(&tip(x), TAU), 0);
     }
 
     // Beside an edge on the axis, from corner 5 to corner 0.
@@ -305,7 +307,7 @@ fn an_edge_as_far_from_the_axis_as_the_linear_tolerance() {
 
 /// `side` is refused for a length `<` the linear tolerance: its own, or the
 /// distance of its only end that near the axis.
-fn assert_short(error: &RevolveError, side: usize, extent: f64) {
+pub fn assert_short(error: &RevolveError, side: usize, extent: f64) {
     let RevolveError::Side { segment, error, .. } = error else {
         panic!("{error:?}")
     };
@@ -760,7 +762,7 @@ fn errors_say_what_is_wrong() {
         ConstructError::InvalidAngle { angle: 0.0 }.to_string()
     );
     assert_eq!(
-        said(TAU),
+        RevolveError::ClearOfAxis.to_string(),
         "a full turn of a profile clear of the axis is not supported yet"
     );
     let tip = upright().profile(&[[0.0, 1.0], [3.0, 0.0], [3.0, 2.0]]);

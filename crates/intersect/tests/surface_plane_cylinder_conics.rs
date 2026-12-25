@@ -321,3 +321,67 @@ fn a_cut_from_rim_to_rim_keeps_the_whole_ellipse_when_moved() {
         assert!(curve.closed && is_ellipse(curve), "{case}: {result:?}");
     }
 }
+
+/// Steep cuts from rim to rim: rounding leaves the ellipse past the heights by
+/// far more than the fit of a p-curve takes for the end of a domain.
+#[test]
+fn a_steep_cut_from_rim_to_rim_keeps_the_whole_ellipse_when_moved() {
+    let mut rng = Rng::new(1324);
+    for (radius, height) in [(1.0, 500.0), (1.0, 1000.0), (2.0, 1000.0), (5.0, 3000.0)] {
+        let round = round_of(radius, ParameterRange::FULL_TURN, (-height, height));
+        // z = -x height / radius.
+        let slope: f64 = height / radius;
+        let f = frame([0.0; 3], [slope, 0.0, 1.0], [1.0, 0.0, -slope]);
+        let along = (-2.0 * height, 2.0 * height);
+        let flat = plane(f, along, (-2.0 * radius, 2.0 * radius));
+        for case in 0..20 {
+            let m = rng.motion();
+            let (flat, round) = (flat.moved(&m).unwrap(), round.moved(&m).unwrap());
+            let result = solve(flat.as_ref(), round.as_ref(), tol());
+            let curve = only_curve(&result);
+            assert!(curve.closed && is_ellipse(curve), "{radius} {case}");
+            assert!(curve.error <= tol().linear(), "{}", curve.error);
+            // The p-curve stays in the cylinder's domain and on the ellipse.
+            let domain = curve.curve.domain();
+            for i in 0..=1000 {
+                let t = domain.start() + domain.length() * f64::from(i) / 1000.0;
+                let t = t.min(domain.end());
+                let uv = curve.pcurve_second.evaluate(t).unwrap();
+                assert!(
+                    round.v_domain().check(uv.v).is_ok(),
+                    "{radius} {case}: {uv:?}"
+                );
+                let turns = (uv.u / TAU).floor() * TAU;
+                let on = round.evaluate(uv.u - turns, uv.v).unwrap();
+                let off = (on - curve.curve.evaluate(t).unwrap()).length();
+                assert!(off <= curve.error + 1e-9, "{radius} {case} {t}: {off}");
+            }
+        }
+    }
+}
+
+/// Far from the origin the rounding is the whole tolerance. Up to half of it
+/// past the heights is not cut, and the p-curve takes it as part of its error.
+#[test]
+fn an_ellipse_past_the_heights_by_half_the_tolerance_is_not_cut() {
+    let far = [0.0, 0.0, 5e8];
+    let t = tol().linear();
+    // x + z = 0 about that point, so that z goes 2 to each side of it.
+    let (sin, cos) = FRAC_PI_4.sin_cos();
+    let flat = plane(frame(far, [sin, 0.0, cos], [cos, 0.0, -sin]), WIDE, WIDE);
+    let axis = frame(far, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    for (share, closed) in [(0.499, true), (0.501, false)] {
+        let heights = (-10.0, 2.0 - share * t);
+        let round = cylinder(axis, 2.0, ParameterRange::FULL_TURN, heights);
+        let result = solve(&flat, &round, tol());
+        let curve = only_curve(&result);
+        assert_eq!(curve.closed, closed, "{share}: {result:?}");
+        assert!(curve.error <= t, "{share}: {}", curve.error);
+        let domain = curve.curve.domain();
+        for i in 0..=1000 {
+            let at = domain.start() + domain.length() * f64::from(i) / 1000.0;
+            let uv = curve.pcurve_second.evaluate(at.min(domain.end())).unwrap();
+            assert!(round.v_domain().check(uv.v).is_ok(), "{share}: {uv:?}");
+        }
+    }
+}

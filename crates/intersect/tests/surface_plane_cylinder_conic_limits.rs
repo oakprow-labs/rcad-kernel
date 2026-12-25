@@ -4,13 +4,13 @@
 use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
-use crate::surface_common::{all_ends, assert_same_ends, checked, solve};
+use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, solve};
 use crate::surface_plane_cylinder_conics::{
     WIDE, is_circle, is_ellipse, level, only_curve, round_of, samples, tilted,
 };
-use geometry::{Ellipse, ParameterRange, Plane, Point3, Surface};
+use geometry::{Cylinder, Ellipse, ParameterRange, Plane, Point3, Surface};
 use intersect::{IntersectError, PointKind, intersect_surfaces};
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, TAU};
 
 #[test]
 fn square_is_less_than_the_tolerance_over_the_diameter() {
@@ -116,8 +116,10 @@ fn an_ellipse_is_refused_where_its_points_round_by_the_tolerance() {
             other => panic!("{share}: {other:?}"),
         }
     }
-    // A wall that misses the cylinder is nothing however little it leans.
-    let flat = off_the_axis(10.0, 0.1 * limit, WIDE, (-1e4, 2e4));
+    // A wall that misses the cylinder is nothing however little it leans: here
+    // the tilt over the height is past the tolerance, and the ellipse is one
+    // that would be refused.
+    let flat = off_the_axis(10.0, 0.5 * limit, WIDE, (-1e4, 2e4));
     assert!(solve(&flat, &round, tol()).is_empty());
 }
 
@@ -275,4 +277,173 @@ fn a_plane_exactly_along_the_axis_still_gives_lines() {
             .iter()
             .all(|c| !is_circle(c) && !is_ellipse(c))
     );
+}
+
+/// The plane through the y axis that leans `lean` off the z axis, `u` along y
+/// from `from`.
+fn wall_from(lean: f64, from: f64) -> Plane {
+    let (sin, cos) = lean.sin_cos();
+    let f = frame([0.0; 3], [cos, 0.0, sin], [0.0, 1.0, 0.0]);
+    plane(f, (from, 40.0), (-4e4, 4e4))
+}
+
+/// The point at the height `z` of the cylinder's side that faces +y, on
+/// `wall_from`: x = -z tan(lean) there.
+fn on_the_silhouette(radius: f64, lean: f64, z: f64) -> Point3 {
+    let x = -z * lean.tan();
+    Point3::new(x, ((radius - x) * (radius + x)).sqrt(), z)
+}
+
+/// Near-axis walls whose edge is at the cylinder's silhouette, each as the
+/// radius, the tilt and the cylinder's heights. The ellipse is so long that an
+/// edge less than the tolerance inside the silhouette holds hundreds of
+/// millimetres of it.
+const SILHOUETTES: [(f64, f64, (f64, f64)); 4] = [
+    (10.0, 1.1e-5, (-3600.0, 3600.0)),
+    (10.0, 1.1e-5, (-500.0, 2e4)),
+    (10.0, 1.1e-5, (-2e4, 2e4)),
+    (1.0, 2.8e-5, (-440.0, 440.0)),
+];
+
+/// The wall, the cylinder and the ends of the arc that `y >= from` keeps,
+/// where the edge is `0.99` of the tolerance inside the silhouette.
+fn at_the_silhouette(
+    radius: f64,
+    lean: f64,
+    heights: (f64, f64),
+) -> (Plane, Cylinder, [Point3; 2]) {
+    let from = radius - 0.99 * tol().linear();
+    let depth = radius - from;
+    // |x| <= sqrt(depth (2 radius - depth)) is where y >= from.
+    let end = (depth * (2.0 * radius - depth)).sqrt() / lean.tan();
+    let ends = [heights.0.max(-end), heights.1.min(end)];
+    let round = round_of(radius, ParameterRange::FULL_TURN, heights);
+    let ends = ends.map(|z| on_the_silhouette(radius, lean, z));
+    (wall_from(lean, from), round, ends)
+}
+
+#[test]
+fn a_wall_at_the_silhouette_of_a_long_ellipse_cuts_it_where_its_edge_is() {
+    for (radius, lean, heights) in SILHOUETTES {
+        let (wall, round, ends) = at_the_silhouette(radius, lean, heights);
+        for (first, second) in [
+            (&wall as &dyn Surface, &round as &dyn Surface),
+            (&round, &wall),
+        ] {
+            let result = solve(first, second, tol());
+            assert_same_ends(&all_ends(&result), &[ends], tol().linear());
+            let curve = only_curve(&result);
+            assert!(!curve.closed && curve.error <= tol().linear(), "{curve:?}");
+            for p in samples(curve) {
+                assert!(p.y > wall.u_domain().start() - tol().linear(), "{p:?}");
+            }
+        }
+    }
+}
+
+// An end of such an arc moves by millions of times what the edge of the wall is
+// rounded by, so it is held to ten times the tolerance, not to the tolerance.
+#[test]
+fn a_moved_wall_at_the_silhouette_keeps_its_arc() {
+    let mut rng = Rng::new(1326);
+    for (radius, lean, heights) in SILHOUETTES {
+        let (wall, round, ends) = at_the_silhouette(radius, lean, heights);
+        for case in 0..25 {
+            let m = rng.motion();
+            let (wall, round) = (wall.moved(&m).unwrap(), round.moved(&m).unwrap());
+            let result = solve(wall.as_ref(), round.as_ref(), tol());
+            let ends = ends.map(|p| m.apply_point(p).unwrap());
+            assert_eq!(result.curves().len(), 1, "{radius} {case}: {result:?}");
+            assert_same_ends(&all_ends(&result), &[ends], 10.0 * tol().linear());
+        }
+    }
+}
+
+#[test]
+fn a_wall_just_past_the_silhouette_touches_it_in_a_point() {
+    let (radius, lean) = (10.0, 1.1e-5);
+    for heights in [(-150.0, 150.0), (-2e4, 2e4)] {
+        let round = round_of(radius, ParameterRange::FULL_TURN, heights);
+        for (share, points) in [(0.5, 1), (0.99, 1), (1.01, 0)] {
+            let wall = wall_from(lean, radius + share * tol().linear());
+            let result = solve(&wall, &round, tol());
+            assert!(result.curves().is_empty(), "{share}: {result:?}");
+            assert_eq!(result.points().len(), points, "{share}: {result:?}");
+            for point in result.points() {
+                let off = point.point - Point3::new(0.0, radius, 0.0);
+                assert!(off.length() < 1e-6, "{point:?}");
+            }
+        }
+    }
+}
+
+// A held circle is off the plane by up to `2 r sin a`, which is under the
+// tolerance for every circle: the bound of its p-curve has to be as close.
+#[test]
+fn a_held_circle_is_returned_up_to_the_tilt_that_makes_it_an_ellipse() {
+    for radius in [0.01, 2.0, 100.0, 1e4] {
+        let wide = (-2.0 * radius, 2.0 * radius);
+        let round = round_of(radius, ParameterRange::FULL_TURN, (0.0, 3.0));
+        for share in [0.999, 0.999_999_9] {
+            let angle = (share * tol().linear() / (2.0 * radius)).asin();
+            let reach = radius * angle.tan();
+            for (end, out) in [(3.0, 1.0), (0.0, -1.0)] {
+                for past in [0.9999, 1.0] {
+                    let flat = tilted(angle, end + out * past * reach, wide, wide);
+                    let result = solve(&flat, &round, tol());
+                    let curve = only_curve(&result);
+                    assert!(is_circle(curve) && curve.closed, "{radius} {share}");
+                    assert!(curve.error <= tol().linear(), "{}", curve.error);
+                    assert!(samples(curve).iter().all(|p| (p.z - end).abs() < 1e-12));
+                }
+            }
+        }
+    }
+}
+
+// The circle that stands for a slightly tilted cut is within `r a^2` of it in
+// the plane: a patch that the cut meets meets the circle too.
+#[test]
+fn a_circle_for_a_tilted_cut_meets_what_the_cut_meets() {
+    let (radius, angle): (f64, f64) = (3.0, 1.6e-6);
+    let round = round_of(radius, ParameterRange::FULL_TURN, (0.0, 3.0));
+    // The cut reaches `u = r / cos a`, where this patch starts.
+    let flat = tilted(angle, 1.5, (radius / angle.cos(), 5.0), WIDE);
+    let result = solve(&flat, &round, tol());
+    assert!(result.curves().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 1, "{result:?}");
+    // And the circle reaches `u = r cos a`: a patch that ends there, or by
+    // less than `r a^2` short of it, holds all of the cut's circle.
+    let flat = tilted(angle, 1.5, (-5.0, radius * angle.cos() - 2e-12), WIDE);
+    let result = solve(&flat, &round, tol());
+    let curve = only_curve(&result);
+    assert_eq!(curve.curve.domain(), ParameterRange::FULL_TURN);
+}
+
+/// The patch holds the circle from `q` on, and the turn of the cylinder ends
+/// at `q`: rounding puts the two on either side of each other.
+#[test]
+fn a_cut_that_meets_a_patch_at_the_end_of_the_turn_alone_keeps_its_point() {
+    let mut rng = Rng::new(1327);
+    for radius in [0.01, 2.0, 1e3] {
+        let wide = (-2.0 * radius, 2.0 * radius);
+        let q = FRAC_PI_3;
+        let flat = level(1.0, (-2.0 * radius, radius * q.cos()), wide);
+        for turn in [range(0.0, q), range(q - 1.0, q)] {
+            // Inside the patch from `q` on, and inside the turn up to `q`.
+            let round = round_of(radius, turn, (0.0, 3.0));
+            let at = Point3::new(radius * q.cos(), radius * q.sin(), 1.0);
+            for case in 0..100 {
+                let m = rng.motion();
+                let (flat, round) = (flat.moved(&m).unwrap(), round.moved(&m).unwrap());
+                let result = solve(flat.as_ref(), round.as_ref(), tol());
+                assert!(result.curves().is_empty(), "{radius} {case}: {result:?}");
+                let [point] = result.points() else {
+                    panic!("{radius} {case}: {result:?}")
+                };
+                let off = point.point - m.apply_point(at).unwrap();
+                assert!(off.length() < tol().linear(), "{radius} {case}");
+            }
+        }
+    }
 }

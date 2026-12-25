@@ -116,7 +116,10 @@ fn placed(rng: &mut Rng, case: usize) -> (Plane, Cylinder) {
     } else {
         -wide
     };
-    let f = frame([0.0; 3], [sin, 0.0, cos], [cos, 0.0, -sin]);
+    // The same plane, facing with the axis or against it.
+    let side = if case % 16 < 8 { 1.0 } else { -1.0 };
+    let normal = [side * sin, 0.0, side * cos];
+    let f = frame([0.0; 3], normal, [cos, 0.0, -sin]);
     (plane(f, (low, wide), (-wide, wide)), round)
 }
 

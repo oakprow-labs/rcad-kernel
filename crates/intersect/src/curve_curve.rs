@@ -150,13 +150,13 @@ impl CurveCurveIntersection {
 ///   one. The curves are less than the tolerance apart at both ends of it:
 ///   where one ends past the end or the seam of the other, and to one side, so
 ///   that the two offsets put that end the tolerance or more from the other,
-///   the stretch ends where the other does. On each curve its two ends, or its middle and an end, are the
-///   tolerance or more apart: a part exactly as long as the tolerance is a
-///   stretch, and a shorter one a point. The seam of a whole circle or ellipse
-///   is no end: it cuts a stretch, as every end of either curve does, so that
-///   each range is in one piece, and bounds none by itself. Two ellipses that
-///   are not one have a stretch only where ends of their arcs bound a part
-///   that stays that near.
+///   the stretch ends where the other does. On each curve its two ends, or its
+///   middle and an end, are the tolerance or more apart: a part exactly as long
+///   as the tolerance is a stretch, and a shorter one a point. The seam of a
+///   whole circle or ellipse is no end: it cuts a stretch, as every end of
+///   either curve does, so that each range is in one piece, and bounds none by
+///   itself. Two ellipses that are not one have a stretch only where ends of
+///   their arcs bound a part that stays that near.
 /// - A **point** is anywhere else the curves are less than the tolerance apart:
 ///   where the whole curves cross or touch, and at an end of either curve. The
 ///   points of one part that stays that near are one, at an end of a curve if

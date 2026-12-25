@@ -13,6 +13,9 @@
 //! - [`interpolate_curve`] and [`interpolate_curve_2d`] give the curve of a
 //!   chosen degree through every point, with optional derivatives at its
 //!   ends. [`interpolation_knots`] makes the knots they use.
+//! - [`interpolate_curve_local`] and [`interpolate_curve_local_2d`] also pass
+//!   through every point, and stay within a quarter of the distance between two
+//!   neighbours from the line between them, however uneven the spacing.
 //! - [`least_squares_curve`] and [`least_squares_curve_2d`] give the curve
 //!   on given knots that is nearest to the points. At each end, an
 //!   [`EndCondition`] can fix the position and any number of derivatives up
@@ -28,7 +31,8 @@
 //! both directions, and [`least_squares_surface`] gives the surface on given
 //! knots that is nearest to the points. [`approximate_surface`] chooses the
 //! knots too, adding them in the direction that needs them until the surface is
-//! within a [`FitTolerance`] of every point.
+//! within a [`FitTolerance`] of every point. Both keep a side of the grid that is
+//! one point, such as a pole.
 //!
 //! For an edge on a surface, [`fit_pcurve`] fits a p-curve at the edge's own
 //! parameter, with a bound on how far it is from the edge in space.
@@ -36,7 +40,7 @@
 //!
 //! [`interpolate_control_points`], [`least_squares_control_points`] and
 //! [`least_squares_surface_control_points`] do the same for rows of any number
-//! of coordinates, such as weighted points.
+//! of coordinates, such as weighted points. The last keeps no side.
 //! Beneath them are:
 //!
 //! - [`BandedLeastSquares`] solves the banded least-squares systems a fit
@@ -93,6 +97,7 @@ mod error;
 mod grid;
 mod interpolation;
 mod least_squares;
+mod local_interpolation;
 mod parameters;
 mod pcurve_bound;
 mod pcurve_fit;
@@ -120,6 +125,7 @@ pub use interpolation::{
 pub use least_squares::{
     EndCondition, least_squares_control_points, least_squares_curve, least_squares_curve_2d,
 };
+pub use local_interpolation::{interpolate_curve_local, interpolate_curve_local_2d};
 pub use parameters::Parameterization;
 pub use pcurve_bound::pcurve_error_bound;
 pub use pcurve_fit::{PcurveFit, PcurveLimits, fit_pcurve};

@@ -103,21 +103,19 @@ fn a_vector_without_a_direction_is_refused() {
     }
 }
 
+/// Holes are built (`extrude_holes.rs`), so `ExtrudeError::Holes` is not returned,
+/// not even with a bad vector.
 #[test]
-fn a_profile_with_holes_is_refused() {
+fn a_profile_is_not_refused_for_its_holes() {
     let tolerance = Tolerance::default();
     let square = |x: f64| polygon(&[at(x, 1.0), at(x + 1.0, 1.0), at(x + 1.0, 2.0), at(x, 2.0)]);
     for holes in 0..3 {
         let inner = [0.5, 2.0].map(square).into_iter().take(holes).collect();
         let outer = rectangle().curves;
         let profile = Profile::new(outer, inner, tolerance.angular(), tolerance).unwrap();
-        // Holes come before a bad vector.
-        for vector in [up(1.0), Vector3::ZERO] {
-            let error = extrude(&profile, vector, tolerance).err();
-            let refused =
-                matches!(error, Some(ExtrudeError::Holes { count, .. }) if count == holes);
-            assert_eq!(refused, holes > 0, "{error:?}");
-        }
+        assert!(extrude(&profile, up(1.0), tolerance).is_ok());
+        let none = ExtrudeError::Construct(GeometryError::InvalidDirection.into());
+        assert_eq!(refused(&profile, Vector3::ZERO), none);
     }
 }
 

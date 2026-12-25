@@ -2,12 +2,15 @@
 //!
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
 //! then booleans and the feature tree. So far [`extrude_solid`] and
-//! [`extrude_sheet`] push a profile without holes along a vector, and
-//! [`revolve_solid`] turns one about an axis in its plane, all the way only if it
-//! has an edge on that axis. Every operation returns its body with one shared
-//! kind of change report, a [`Report`]: what became of each entity of the
-//! operands, and where each entity of the result came from. [`Report::check`]
-//! proves one complete, and [`Report::join`] makes one report of two steps.
+//! [`extrude_sheet`] push a profile, with any holes, along a vector, and
+//! [`revolve_solid`] turns one without holes about an axis in its plane, part of
+//! the way or all of it. Every operation returns its body with one shared kind of
+//! change report, a [`Report`]: what became of each entity of the operands, and
+//! where each entity of the result came from. [`Report::check`] proves one
+//! complete, and [`Report::join`] makes one report of two steps.
+//!
+//! [`loft_solid`] and [`loft_sheet`] put a side for each segment through a row of
+//! closed sections, smooth across them or straight from each to the next.
 //!
 //! # Example
 //!
@@ -60,33 +63,39 @@
 //!
 //! ```
 //! use construct::{Profile, ProfileCurve};
-//! use geometry::{Line, Point3, Vector3};
+//! use geometry::{GeometryError, Line, Point3, Vector3};
 //! use kernel::{Entry, LayeredRole, extrude_solid};
 //! use numeric::Tolerance;
+//! use std::collections::BTreeSet;
 //! use topology::{IdSource, MeasureOptions};
 //!
 //! let tolerance = Tolerance::default();
-//! let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
-//! let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
-//! let mut outline = Vec::new();
-//! for i in 0..4 {
-//!     let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
-//!     outline.push(ProfileCurve::Line(edge));
-//! }
-//! let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+//! let rectangle = |low: [f64; 2], high: [f64; 2]| -> Result<Vec<_>, GeometryError> {
+//!     let corners = [low, [high[0], low[1]], high, [low[0], high[1]]];
+//!     let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+//!     let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+//!     (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+//! };
+//! // 4 by 3 mm, with a hole of 1 by 1 mm.
+//! let outline = rectangle([0.0, 0.0], [4.0, 3.0])?;
+//! let hole = rectangle([1.0, 1.0], [2.0, 2.0])?;
+//! let profile = Profile::new(outline, vec![hole], tolerance.angular(), tolerance)?;
 //!
-//! // Down and to one side. The volume is the area times the height, 5 mm.
+//! // Down and to one side. The volume is the area, 11 mm², times the height, 5 mm.
 //! let vector = Vector3::new(1.0, 0.0, -5.0);
 //! let made = extrude_solid(&profile, vector, tolerance, IdSource::new())?;
 //! let volume = made.body().volume(&MeasureOptions::default())?;
-//! assert!((volume.value() - 60.0).abs() < 1e-9);
+//! assert!((volume.value() - 55.0).abs() < 1e-9);
 //!
-//! // The report has a side for each edge of the profile.
-//! let is_side = |entry: &Entry<LayeredRole>| {
-//!     matches!(entry, Entry::Made { role: LayeredRole::Side { .. }, .. })
-//! };
-//! let sides = made.report().entries().filter(|(_, entry)| is_side(entry));
-//! assert_eq!(sides.count(), 4);
+//! // The report has a side for each edge of the profile: four of the outline, and
+//! // then the four walls of the tunnel.
+//! let mut sides = BTreeSet::<usize>::new();
+//! for (_, entry) in made.report().entries() {
+//!     if let Entry::Made { role: LayeredRole::Side { .. }, request, .. } = entry {
+//!         sides.extend(request);
+//!     }
+//! }
+//! assert!(sides.into_iter().eq(0..8));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -117,7 +126,13 @@
 //! let volume = made.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 4.0 * PI).abs() < 1e-9);
 //!
-//! // With an edge on the axis it can go all the way, and makes a cylinder.
+//! // All the way round it makes a ring: two flat faces and two walls.
+//! let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 16.0 * PI).abs() < 1e-9);
+//! assert_eq!(made.body().faces().len(), 4);
+//!
+//! // With an edge on the axis it makes a cylinder.
 //! let profile = Profile::new(rectangle(0.0)?, vec![], tolerance.angular(), tolerance)?;
 //! let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
 //! let volume = made.body().volume(&MeasureOptions::default())?;
@@ -126,10 +141,56 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # Example: a lofted solid
+//!
+//! ```
+//! use construct::LoftSection;
+//! use geometry::{Line, Point3};
+//! use kernel::{LoftBodyOptions, loft_solid};
+//! use numeric::Tolerance;
+//! use nurbs::NurbsCurve;
+//! use topology::{IdSource, MeasureOptions};
+//!
+//! let tolerance = Tolerance::default();
+//! // A square of 2 `half` by 2 `half`, `z` up: one segment for each side.
+//! let square = |half: f64, z: f64| -> Result<LoftSection, Box<dyn std::error::Error>> {
+//!     let corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
+//!     let corners = corners.map(|(x, y)| Point3::new(x, y, z));
+//!     let mut segments = Vec::new();
+//!     for i in 0..4 {
+//!         let side = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
+//!         segments.push(NurbsCurve::from_line(&side)?);
+//!     }
+//!     Ok(LoftSection::curves(segments))
+//! };
+//! let sections = [square(1.0, 0.0)?, square(2.0, 3.0)?, square(1.0, 6.0)?];
+//!
+//! // Straight between the sections: two frustums of 28 mm³, with a crease where they
+//! // meet. There are four sides to each, and two caps.
+//! let options = LoftBodyOptions::ruled();
+//! let ruled = loft_solid(&sections, options, tolerance, IdSource::new())?;
+//! assert_eq!(ruled.body().faces().len(), 10);
+//! let volume = ruled.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 56.0).abs() < 1e-9);
+//!
+//! // Smooth across the middle section, it has one side for each segment and bulges.
+//! let options = LoftBodyOptions::default();
+//! let smooth = loft_solid(&sections, options, tolerance, IdSource::new())?;
+//! assert_eq!(smooth.body().faces().len(), 6);
+//! let volume = smooth.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 68.8).abs() < 1e-9);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The crate is above [`topology`], which stores and checks a body and has the
 //! Euler operators that these operations are made of. Mathematics on bare
 //! curves and surfaces belongs in the crates below, so that it can be tested
 //! without a body.
+
+// The corpus of hard cases, which a unit test includes, names this crate as an
+// integration test does.
+#[cfg(test)]
+extern crate self as kernel;
 
 mod boolean;
 mod check;
@@ -140,12 +201,17 @@ mod face_pairs;
 mod join;
 mod layered;
 mod locate;
+// Nothing calls this yet; the choice of the faces to keep (P5-28) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod locate_solid;
 mod locate_spline;
+mod loft;
 mod moved_profile;
 mod on_axis;
 mod operands;
 mod report;
 mod revolve;
+mod ring;
 
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
@@ -159,6 +225,7 @@ pub use layered::{
     LayeredSides, LayeredSurface, build_layered,
 };
 pub use locate::{LocateError, PointInFace, locate_in_face};
+pub use loft::{LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};
 pub use revolve::{RevolveError, revolve_solid};

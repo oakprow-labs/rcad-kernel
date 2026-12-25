@@ -1,11 +1,15 @@
 //! Checks that the shapes of a [`Body`] fit one another: that its p-curves
 //! lie on their surfaces, its vertices at the ends of its curves, and its
-//! curves on its surfaces. [`Body::validate`] decides none of this.
+//! curves on its surfaces. And that a solid is the right way out.
+//! [`Body::validate`] decides none of this.
 
 use crate::collapsed::check_path;
 use crate::measure::UNIT_ROUNDOFF;
 use crate::validate::{at_larger, follow};
-use crate::{Body, Edge, Entity, Fault, HalfEdge, Handle, LoopBoundary, ValidationError};
+use crate::{
+    Body, BodyKind, Edge, Entity, Fault, HalfEdge, Handle, LoopBoundary, Measure, MeasureError,
+    Shell, ValidationError,
+};
 use geometry::{Curve2, GeometryError, ParameterRange, Point2, Surface, Vector2};
 use numeric::{Tolerance, coincident};
 use std::fmt;
@@ -20,6 +24,24 @@ pub enum GeometricError {
     Structure(ValidationError),
     /// Two shapes do not fit.
     Misfit(Misfit),
+    /// The volume of a shell of a solid is negative: its faces point into the
+    /// material. Until voids are modelled every shell is taken for an outer
+    /// one, so this is what the wall of a cavity gives too.
+    #[non_exhaustive]
+    ShellInsideOut {
+        shell: Handle<Shell>,
+        /// From [`Body::signed_shell_volume`].
+        volume: Measure,
+    },
+    /// Which way out a shell of a solid is cannot be told: its volume is no
+    /// larger than its error, or cannot be measured.
+    #[non_exhaustive]
+    ShellUndecided {
+        shell: Handle<Shell>,
+        /// Why [`Body::signed_shell_volume`] has no answer. With
+        /// [`MeasureError::ErrorNotReached`], the volume and the error.
+        error: MeasureError,
+    },
 }
 
 /// Two shapes that do not fit, and where it was noticed.
@@ -108,6 +130,26 @@ impl fmt::Display for GeometricError {
                     m.entity, m.distance, m.parameter
                 )
             }
+            Self::ShellInsideOut { shell, volume } => {
+                write!(
+                    f,
+                    "{shell:?}: inside out, with a volume of {}",
+                    volume.value()
+                )
+            }
+            Self::ShellUndecided { shell, error } => {
+                write!(f, "{shell:?}: cannot tell which way out it is: ")?;
+                match error {
+                    MeasureError::ErrorNotReached(best) => write!(
+                        f,
+                        "the volume, {}, is no larger than its error, {}, \
+                         though the shape may still be good",
+                        best.value(),
+                        best.error()
+                    ),
+                    other => other.fmt(f),
+                }
+            }
         }
     }
 }
@@ -151,7 +193,7 @@ impl Body {
     /// [`validate`](Self::validate) does not: that each p-curve has its edge's
     /// parameter range and stays in its surface's domain, that each vertex is
     /// at the end of its edge's curve, and that the surface at each p-curve is
-    /// at the curve.
+    /// at the curve. And that every shell of a solid is the right way out.
     ///
     /// Runs [`validate`](Self::validate) first. If that fails, its error comes
     /// back as [`GeometricError::Structure`] and nothing else is checked.
@@ -171,7 +213,12 @@ impl Body {
     /// 6. the path of each [marker](crate::CollapsedSideMarker) stays in the
     ///    surface's domain ([`MisfitKind::PcurveOutsideSurface`]), and the
     ///    surface along it stays at the vertex
-    ///    ([`MisfitKind::CollapsedSideOffVertex`]).
+    ///    ([`MisfitKind::CollapsedSideOffVertex`]);
+    /// 7. every shell of a solid has a positive
+    ///    [volume](Self::signed_shell_volume): a negative one is
+    ///    [`GeometricError::ShellInsideOut`], and one that is no larger than its
+    ///    error, or that cannot be measured,
+    ///    [`GeometricError::ShellUndecided`].
     ///
     /// Every comparison of positions is [`numeric::coincident`], so strictly
     /// closer than the limit, decided exactly; a distance exactly at the limit
@@ -239,8 +286,22 @@ impl Body {
     /// way, cut at the path's own breaks. Nor does this find a face that crosses
     /// itself or another. Bounds that cannot miss are for phase 5.
     ///
-    /// A shape that cannot be evaluated where a check needs it is
-    /// [`MisfitKind::NotEvaluable`], with an infinite distance.
+    /// Check 7 is last, since a volume means nothing while a loop is open. It
+    /// goes shell by shell, because a block with a cavity turned the wrong way
+    /// still has a positive volume as a whole. It does not look at where the
+    /// shells are: until voids are modelled each is taken for an outer one, so
+    /// the wall of a cavity is a fault, and a shell inside another that faces
+    /// outward is not. The volume is an integral whose error is an estimate, as
+    /// [`Measure`] says. So a good solid can be undecided, if a spline has
+    /// weights far apart (from about a hundred or a thousand times, depending on
+    /// the shape) or if the solid has next to no thickness. The check takes far
+    /// longer than the others on a spline face with many knots in both
+    /// directions. See [`signed_shell_volume`](Self::signed_shell_volume). A
+    /// [`Sheet`](crate::BodyKind::Sheet) has no way out and is not judged, open
+    /// or closed.
+    ///
+    /// A shape that cannot be evaluated where one of the checks 1 to 6 needs it
+    /// is [`MisfitKind::NotEvaluable`], with an infinite distance.
     pub fn validate_geometry(&self, tolerance: Tolerance) -> Result<(), GeometricError> {
         self.validate(tolerance)?;
         let sides = self.sides()?;
@@ -256,7 +317,8 @@ impl Body {
             self.check_surface_at_pcurve(side, points, tolerance)?;
         }
         self.check_corners(tolerance)?;
-        self.check_collapsed_sides(&sides, tolerance)
+        self.check_collapsed_sides(&sides, tolerance)?;
+        self.check_way_out()
     }
 
     /// Every halfedge on a face, in storage order.
@@ -435,6 +497,21 @@ impl Body {
             check_path(marker.pcurve(), side.surface, vertex.position, at).map_err(
                 |(kind, distance)| side.at(kind, distance, start_parameter(side.edge, side.handle)),
             )?;
+        }
+        Ok(())
+    }
+
+    /// That every shell of a solid has a positive volume.
+    fn check_way_out(&self) -> Result<(), GeometricError> {
+        if self.kind != BodyKind::Solid {
+            return Ok(());
+        }
+        for (shell, _) in self.shells.iter() {
+            match self.signed_shell_volume(shell) {
+                Ok(volume) if volume.value() > 0.0 => {}
+                Ok(volume) => return Err(GeometricError::ShellInsideOut { shell, volume }),
+                Err(error) => return Err(GeometricError::ShellUndecided { shell, error }),
+            }
         }
         Ok(())
     }

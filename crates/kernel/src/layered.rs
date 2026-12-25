@@ -1,6 +1,7 @@
 //! The one routine that makes extruded, lofted and swept bodies: rings of
 //! edges stacked in layers, with side faces between them. A cap at each end
-//! makes a solid. Without them it is a sheet, open at both ends.
+//! makes a solid. Without them it is a sheet, open at both ends. Each hole is
+//! another such stack inside the first, from cap to cap.
 
 use crate::boolean::counts;
 use crate::report::{EntityRef, Entry, Report};
@@ -84,13 +85,66 @@ impl LayeredSides {
     }
 }
 
-/// All the geometry of a layered body, for [`build_layered`].
-#[non_exhaustive]
-pub struct LayeredGeometry {
+/// The rings and sides of one loop, from the start to the end.
+struct Tube {
     start: LayeredRing,
     /// The sides of each layer, with the ring at its end. A sheet has at least
     /// one. The caps of a solid with none share the start ring.
     layers: Vec<(LayeredSides, LayeredRing)>,
+}
+
+impl Tube {
+    fn segments(&self) -> usize {
+        self.start.points.len()
+    }
+
+    /// Checks that there are as many layers as `layers`, and every list against
+    /// the points of the start ring.
+    fn check(&self, layers: usize) -> Result<(), LayeredError> {
+        let segments = self.segments();
+        if segments < MIN_SEGMENTS {
+            return Err(LayeredError::TooFewSegments {
+                found: segments,
+                minimum: MIN_SEGMENTS,
+            });
+        }
+        let first = (LayeredPart::RingEdges { ring: 0 }, self.start.edges.len());
+        let later = (0..layers).flat_map(|layer| {
+            let ring = layer + 1;
+            // A layer that is missing has nothing in its lists.
+            let found = self.layers.get(layer).map_or([0; 4], |(sides, end)| {
+                [
+                    end.points.len(),
+                    end.edges.len(),
+                    sides.uprights.len(),
+                    sides.surfaces.len(),
+                ]
+            });
+            let parts = [
+                LayeredPart::RingPoints { ring },
+                LayeredPart::RingEdges { ring },
+                LayeredPart::Uprights { layer },
+                LayeredPart::Sides { layer },
+            ];
+            parts.into_iter().zip(found)
+        });
+        let mut lists = std::iter::once(first).chain(later);
+        match lists.find(|&(_, found)| found != segments) {
+            Some((part, found)) => Err(LayeredError::WrongCount {
+                part,
+                found,
+                expected: segments,
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// All the geometry of a layered body, for [`build_layered`].
+#[non_exhaustive]
+pub struct LayeredGeometry {
+    outer: Tube,
+    holes: Vec<Tube>,
     /// At the start and at the end. A sheet has none.
     caps: Option<[LayeredSurface; 2]>,
 }
@@ -105,11 +159,7 @@ impl LayeredGeometry {
         end: LayeredRing,
         end_cap: LayeredSurface,
     ) -> Self {
-        Self {
-            start,
-            layers: vec![(sides, end)],
-            caps: Some([start_cap, end_cap]),
-        }
+        Self::stack(start, vec![(sides, end)], [start_cap, end_cap])
     }
 
     /// A solid of any number of layers.
@@ -119,8 +169,8 @@ impl LayeredGeometry {
         caps: [LayeredSurface; 2],
     ) -> Self {
         Self {
-            start,
-            layers,
+            outer: Tube { start, layers },
+            holes: Vec::new(),
             caps: Some(caps),
         }
     }
@@ -128,9 +178,10 @@ impl LayeredGeometry {
     /// A sheet of one layer, open at both ends.
     /// [`with_layer`](Self::with_layer) adds more.
     pub fn sheet(start: LayeredRing, sides: LayeredSides, end: LayeredRing) -> Self {
+        let layers = vec![(sides, end)];
         Self {
-            start,
-            layers: vec![(sides, end)],
+            outer: Tube { start, layers },
+            holes: Vec::new(),
             caps: None,
         }
     }
@@ -143,49 +194,40 @@ impl LayeredGeometry {
     /// the end cap.
     #[must_use]
     pub fn with_layer(mut self, sides: LayeredSides, end: LayeredRing) -> Self {
-        self.layers.push((sides, end));
+        self.outer.layers.push((sides, end));
         self
     }
 
-    /// Checks every list against the points of the start ring, and returns the
-    /// number of segments.
-    fn segments(&self) -> Result<usize, LayeredError> {
-        let segments = self.start.points.len();
-        if segments < MIN_SEGMENTS {
-            return Err(LayeredError::TooFewSegments {
-                found: segments,
-                minimum: MIN_SEGMENTS,
-            });
-        }
-        let first = (LayeredPart::RingEdges { ring: 0 }, self.start.edges.len());
-        let layers = self.layers.iter().enumerate();
-        let later = layers.flat_map(|(layer, (sides, end))| {
-            let ring = layer + 1;
-            [
-                (LayeredPart::RingPoints { ring }, end.points.len()),
-                (LayeredPart::RingEdges { ring }, end.edges.len()),
-                (LayeredPart::Uprights { layer }, sides.uprights.len()),
-                (LayeredPart::Sides { layer }, sides.surfaces.len()),
-            ]
-        });
-        let mut lists = std::iter::once(first).chain(later);
-        match lists.find(|&(_, found)| found != segments) {
-            Some((part, found)) => Err(LayeredError::WrongCount {
-                part,
-                found,
-                expected: segments,
-            }),
-            None => Ok(segments),
-        }
+    /// Adds a hole, inside the rings that are there and clear of every other hole.
+    /// In a solid it is a tunnel from cap to cap, and in a sheet an open shell of
+    /// its own.
+    ///
+    /// Its rings go clockwise seen from the end of the stack, so that the solid is
+    /// on the same side of them as of the outer ones, and it has as many layers.
+    /// Everything else is as for the outer rings.
+    #[must_use]
+    pub(crate) fn with_hole(
+        mut self,
+        start: LayeredRing,
+        layers: Vec<(LayeredSides, LayeredRing)>,
+    ) -> Self {
+        self.holes.push(Tube { start, layers });
+        self
+    }
+
+    /// The outer one first.
+    fn tubes(&self) -> impl Iterator<Item = &Tube> {
+        std::iter::once(&self.outer).chain(&self.holes)
     }
 }
 
 /// What an entity of a layered body is. Rings and layers are numbered from 0 at
 /// the start; layer `k` is between rings `k` and `k + 1`.
 ///
-/// The request of a layered body is the segments of its ring. The entry of a
-/// side or a ring edge names its segment `i`. That of an upright or a vertex
-/// names its point `i`, where segment `i` starts. A cap names nothing.
+/// The request of a layered body is the segments of its outer ring, and after them
+/// those of each hole in turn. The entry of a side or a ring edge names its segment
+/// `i`. That of an upright or a vertex names its point `i`, where segment `i`
+/// starts. A cap names nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum LayeredRole {
@@ -231,10 +273,10 @@ impl fmt::Display for LayeredPart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LayeredError {
-    /// The start ring has `found` points; exactly `minimum` is accepted.
+    /// A start ring has `found` points; exactly `minimum` is accepted.
     #[non_exhaustive]
     TooFewSegments { found: usize, minimum: usize },
-    /// A list does not have one item for each point of the start ring.
+    /// A list does not have one item for each point of its start ring.
     #[non_exhaustive]
     WrongCount {
         part: LayeredPart,
@@ -315,10 +357,10 @@ impl fmt::Debug for LayeredBody {
 /// It guarantees the structure and not the geometry, as the operators do. That
 /// the curves, p-curves and surfaces meet, and that the rings agree with the
 /// face senses, is for the caller to check with [`Body::validate_geometry`].
-/// Neither it nor [`Body::validate`] finds a solid that is inside out as a
-/// whole, with rings and senses both turned: check that [`Body::volume`] is
-/// positive. Nor do they find a stack that folds back through itself, whose
-/// volume can be positive too: give the rings in their order along the stack.
+/// It also finds a solid that is inside out as a whole, with rings and senses
+/// both turned, which [`Body::validate`] does not. Neither finds a stack that
+/// folds back through itself, whose volume can still be positive: give the rings
+/// in their order along the stack.
 /// The rings of a sheet may go either way round: that says which side is its
 /// front, and [`Body::invert`] turns it over.
 ///
@@ -336,39 +378,37 @@ pub fn build_layered(
     geometry: LayeredGeometry,
     ids: IdSource,
 ) -> Result<LayeredBody, LayeredError> {
-    let segments = geometry.segments()?;
-    let LayeredGeometry {
-        start,
-        layers,
-        caps,
-    } = geometry;
+    let layers = geometry.tubes().map(|tube| tube.layers.len()).max();
+    let layers = layers.unwrap_or_default();
+    geometry.tubes().try_for_each(|tube| tube.check(layers))?;
+    let outer = &geometry.outer;
     // The operators need a face at each end. A sheet's are removed once its
     // sides are there, so any surface does for them.
-    let [start_cap, end_cap] = match &caps {
+    let [start_cap, end_cap] = match &geometry.caps {
         Some([start, end]) => [start, end],
-        None => [&layers[0].0.surfaces[0]; 2],
-    };
-    // The face past a ring is the end cap, or starts as the last side of the
-    // layer there: `add_layer` cuts the other sides off it.
-    let past = |ring: usize| {
-        let layer = layers.get(ring);
-        let face = layer.map_or(end_cap, |(sides, _)| &sides.surfaces[segments - 1]);
-        face.surface.clone()
+        None => [&outer.layers[0].0.surfaces[0]; 2],
     };
 
     let mut body = Body::new(ids);
-    let start_loop = body.make_vertex_face_shell(start.points[0], start_cap.surface.clone())?;
-    let feet = close_ring(&mut body, Corner::LoneVertex(start_loop), &start, past(0))?;
-    let (mut rings, mut risers) = (vec![feet], Vec::with_capacity(layers.len()));
-    let mut below = &start;
-    for (layer, (sides, end)) in layers.iter().enumerate() {
-        let past = past(layer + 1);
-        let [heads, rising] = add_layer(&mut body, &rings[layer], below, sides, end, past)?;
-        rings.push(heads);
-        risers.push(rising);
-        below = end;
+    let surface = start_cap.surface.clone();
+    let start_loop = body.make_vertex_face_shell(outer.start.points[0], surface)?;
+    let walls = add_tube(&mut body, Corner::LoneVertex(start_loop), outer, end_cap)?;
+    let on_start = body.halfedges().get(walls.rings[0][0])?.twin();
+    let on_end = walls.rings[layers][0];
+    let mut drawn = vec![walls];
+    for hole in &geometry.holes {
+        drawn.push(add_tunnel(&mut body, on_start, on_end, hole, end_cap)?);
     }
 
+    let mut faces = Vec::new();
+    if geometry.caps.is_some() {
+        faces.push((on_start, start_cap, LayeredRole::StartCap, None));
+        faces.push((on_end, end_cap, LayeredRole::EndCap, None));
+    } else {
+        let ends = [face_of(&body, on_start)?, face_of(&body, on_end)?];
+        body.remove_faces(&ends)?;
+        body.set_kind(BodyKind::Sheet);
+    }
     let mut report = Report::new();
     let mut made = |entity, role, index: Option<usize>| {
         let entry = Entry::Made {
@@ -378,37 +418,30 @@ pub fn build_layered(
         };
         report.set(entity, entry);
     };
-    for (ring, halfedges) in rings.iter().enumerate() {
-        for (i, &halfedge) in halfedges.iter().enumerate() {
-            let halfedge = body.halfedges().get(halfedge)?;
-            let vertex = EntityRef::vertex(body.vertices().id(halfedge.origin())?);
-            let edge = EntityRef::edge(body.edges().id(halfedge.edge())?);
-            made(vertex, LayeredRole::RingVertex { ring }, Some(i));
-            made(edge, LayeredRole::RingEdge { ring }, Some(i));
+    let mut first = 0;
+    for (tube, drawn) in geometry.tubes().zip(&drawn) {
+        for (ring, halfedges) in drawn.rings.iter().enumerate() {
+            for (i, &halfedge) in (first..).zip(halfedges) {
+                let halfedge = body.halfedges().get(halfedge)?;
+                let vertex = EntityRef::vertex(body.vertices().id(halfedge.origin())?);
+                let edge = EntityRef::edge(body.edges().id(halfedge.edge())?);
+                made(vertex, LayeredRole::RingVertex { ring }, Some(i));
+                made(edge, LayeredRole::RingEdge { ring }, Some(i));
+            }
         }
-    }
-    for (layer, risers) in risers.iter().enumerate() {
-        for (i, &riser) in risers.iter().enumerate() {
-            let edge = body.halfedges().get(riser)?.edge();
-            let edge = EntityRef::edge(body.edges().id(edge)?);
-            made(edge, LayeredRole::Upright { layer }, Some(i));
+        for (layer, risers) in drawn.risers.iter().enumerate() {
+            for (i, &riser) in (first..).zip(risers) {
+                let edge = body.halfedges().get(riser)?.edge();
+                let edge = EntityRef::edge(body.edges().id(edge)?);
+                made(edge, LayeredRole::Upright { layer }, Some(i));
+            }
         }
-    }
-    let on_start = body.halfedges().get(rings[0][0])?.twin();
-    let on_end = rings[layers.len()][0];
-    let mut faces = Vec::new();
-    if caps.is_some() {
-        faces.push((on_start, start_cap, LayeredRole::StartCap, None));
-        faces.push((on_end, end_cap, LayeredRole::EndCap, None));
-    } else {
-        let ends = [face_of(&body, on_start)?, face_of(&body, on_end)?];
-        body.remove_faces(&ends)?;
-        body.set_kind(BodyKind::Sheet);
-    }
-    for (layer, (feet, (sides, _))) in rings.iter().zip(&layers).enumerate() {
-        for (i, (&foot, surface)) in feet.iter().zip(&sides.surfaces).enumerate() {
-            faces.push((foot, surface, LayeredRole::Side { layer }, Some(i)));
+        for (layer, (feet, (sides, _))) in drawn.rings.iter().zip(&tube.layers).enumerate() {
+            for (i, (&foot, surface)) in (first..).zip(feet.iter().zip(&sides.surfaces)) {
+                faces.push((foot, surface, LayeredRole::Side { layer }, Some(i)));
+            }
         }
+        first += tube.segments();
     }
     for (halfedge, surface, role, index) in faces {
         let face = face_of(&body, halfedge)?;
@@ -416,6 +449,65 @@ pub fn build_layered(
         made(EntityRef::face(body.faces().id(face)?), role, index);
     }
     Ok(LayeredBody { body, report })
+}
+
+/// Where a tube is in the body.
+struct Drawn {
+    /// The halfedges along each ring, on the face past it.
+    rings: Vec<Vec<Handle<HalfEdge>>>,
+    /// Those up the uprights of each layer.
+    risers: Vec<Vec<Handle<HalfEdge>>>,
+}
+
+/// Builds a tube from the vertex at `at`, which is point 0 of its start ring. The
+/// face past its last ring is on the surface of `end_cap`.
+fn add_tube(
+    body: &mut Body,
+    at: Corner,
+    tube: &Tube,
+    end_cap: &LayeredSurface,
+) -> Result<Drawn, TopologyError> {
+    // The face past a ring is the end cap, or starts as the last side of the
+    // layer there: `add_layer` cuts the other sides off it.
+    let past = |ring: usize| {
+        let layer = tube.layers.get(ring);
+        let face = layer.map_or(end_cap, |(sides, _)| &sides.surfaces[tube.segments() - 1]);
+        face.surface.clone()
+    };
+    let feet = close_ring(body, at, &tube.start, past(0))?;
+    let (mut rings, mut risers) = (vec![feet], Vec::with_capacity(tube.layers.len()));
+    let mut below = &tube.start;
+    for (layer, (sides, end)) in tube.layers.iter().enumerate() {
+        let [heads, rising] = add_layer(body, &rings[layer], below, sides, end, past(layer + 1))?;
+        rings.push(heads);
+        risers.push(rising);
+        below = end;
+    }
+    Ok(Drawn { rings, risers })
+}
+
+/// Builds a hole from the start cap to the end cap, which are the faces of
+/// `on_start` and `on_end`. It is a hole with a floor until the floor, which lies
+/// on the end cap, is taken out and its loop goes to the cap: that makes the
+/// tunnel.
+fn add_tunnel(
+    body: &mut Body,
+    on_start: Handle<HalfEdge>,
+    on_end: Handle<HalfEdge>,
+    hole: &Tube,
+    end_cap: &LayeredSurface,
+) -> Result<Drawn, TopologyError> {
+    // An edge from the outer ring holds the hole's until that is there. Any curve
+    // does for it.
+    let bridge = shared(&hole.start.edges[0]);
+    let bridge = body.make_edge_vertex(Corner::Before(on_start), hole.start.points[0], bridge)?;
+    let at = Corner::Before(body.halfedges().get(bridge)?.twin());
+    let drawn = add_tube(body, at, hole, end_cap)?;
+    body.kill_edge_make_hole(bridge)?;
+    let floor = drawn.rings[hole.layers.len()][0];
+    let end = face_of(body, on_end)?;
+    body.kill_face_make_handle(floor, end, None)?;
+    Ok(drawn)
 }
 
 /// Draws a ring from the vertex at `at`, which is its point 0, and closes it
@@ -497,8 +589,14 @@ fn shared(edge: &EdgeGeometry) -> EdgeGeometry {
 }
 
 /// The face a halfedge is on. Fails for a free one.
-fn face_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<Handle<Face>, TopologyError> {
+pub(crate) fn face_of(
+    body: &Body,
+    halfedge: Handle<HalfEdge>,
+) -> Result<Handle<Face>, TopologyError> {
     let parent = body.halfedges().get(halfedge)?.parent_loop();
     let parent = parent.ok_or(TopologyError::FreeHalfEdge)?;
     Ok(body.loops().get(parent)?.face())
 }
+
+#[cfg(test)]
+mod tests;

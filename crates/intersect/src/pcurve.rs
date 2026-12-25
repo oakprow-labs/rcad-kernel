@@ -3,8 +3,8 @@
 
 use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
 use geometry::{
-    Curve, Curve2, Cylinder, Frame, GeometryError, Line, ParameterRange, Plane, Point2, Point3,
-    Surface, Vector2, Vector3, closed_form_pcurve,
+    Circle, Curve, Curve2, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane,
+    Point2, Point3, Surface, Vector2, Vector3, closed_form_pcurve,
 };
 use numeric::Tolerance;
 use std::f64::consts::{PI, TAU};
@@ -106,6 +106,16 @@ fn without_rounding(bound: f64, size: f64) -> f64 {
     if bound <= ROUNDING * size { 0.0 } else { bound }
 }
 
+/// The distance of the centre of a circle or an ellipse from the world origin.
+fn centre_distance(curve: &dyn Curve) -> f64 {
+    let any = curve.as_any();
+    let frame = any
+        .downcast_ref::<Circle>()
+        .map(Circle::frame)
+        .or_else(|| any.downcast_ref::<Ellipse>().map(Ellipse::frame));
+    frame.map_or(0.0, |f| (f.origin() - Point3::new(0.0, 0.0, 0.0)).length())
+}
+
 /// An upper bound on `|S(p(t)) - C(t)|` for a closed form `p`.
 ///
 /// For a line the difference is affine in `t`, so its ends bound it. For a
@@ -141,6 +151,7 @@ fn closed_form_error(
     }
     let h = domain.length() / f64::from(steps);
     size += (surface.frame().origin() - Point3::new(0.0, 0.0, 0.0)).length();
+    size += centre_distance(curve);
     Ok(without_rounding(worst + h * h / 8.0 * second, size))
 }
 

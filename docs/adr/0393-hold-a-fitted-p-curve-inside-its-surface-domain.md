@@ -96,4 +96,4 @@ Line numbers are as of 7e3f101.
 - Earlier decisions: [PR #315](0315-intersection-result-holds-curves-and-points.md), [PR #382](0382-bound-the-3d-error-of-a-p-curve.md) and [PR #392](0392-fit-a-p-curve-with-a-bound-of-at-most-twice-its-error.md).
 - No other kernel's code was read.
 
-Edit (2026-12-25): PR #PRNUM allows for the rounding of points far from the world origin where `fit_pcurve` makes the map itself, on a plane and on a cylinder. `EDGE_SLACK` stays as it is, and so does what a caller's map may be off by. Of 3,000 sides of faces up to 10 m from the origin, a map worked out from points in space is refused for 56 to 359 if it has the exact values at the two ends, and for some 2,900 if it has not.
+Edit (2026-12-25): PR #401 allows for the rounding of points far from the world origin where `fit_pcurve` makes the map itself, on a plane and on a cylinder. `EDGE_SLACK` stays as it is, and so does what a caller's map may be off by. Of 3,000 sides of faces up to 10 m from the origin, a map worked out from points in space is refused for 56 to 359 if it has the exact values at the two ends, and for some 2,900 if it has not.

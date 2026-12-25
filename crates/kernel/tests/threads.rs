@@ -5,7 +5,7 @@ use crate::extrude::{arch, disc, profile, rectangle, solid, up};
 use construct::Profile;
 use kernel::{
     BooleanError, BooleanOptions, BooleanResult, ExtrudeError, LayeredBody, LayeredGeometry,
-    RevolveError,
+    LoftBodyOptions, LoftError, RevolveError,
 };
 use std::thread;
 use topology::{Body, BodyRecord, IdSource};
@@ -25,6 +25,8 @@ fn bodies_and_the_input_and_results_of_operations_cross_threads() {
     crosses_threads::<BooleanResult>();
     crosses_threads::<BooleanError>();
     crosses_threads::<ExtrudeError>();
+    crosses_threads::<LoftBodyOptions>();
+    crosses_threads::<LoftError>();
     crosses_threads::<RevolveError>();
 }
 

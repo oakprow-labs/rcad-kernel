@@ -335,6 +335,28 @@ fn places_on_both_sides_of_the_gap_of_a_closed_circle_are_one_point() {
     }
 }
 
+/// The first arc's ends are 1.25 tolerances apart, and the second starts
+/// between them. Which of the two arcs is followed decides whether the places
+/// at the first's two ends are joined, so a motion must not change it.
+#[test]
+fn a_half_turn_of_both_arcs_leaves_the_points_as_they_are() {
+    let angle = BINARY / 8.0;
+    let [drawn, turned] = TURNS.map(|turn| {
+        let x = [turn, 0.0, 0.0];
+        let first = circle([0.0; 3], x, 8.0, (0.0, TAU - 1.25 * angle));
+        let centre = [turn * 0.2 * BINARY, 0.0, 0.0];
+        let domain = (-2.1 * angle, TAU - 6.1 * angle);
+        let second = circle(centre, x, 8.0 - 0.9 * BINARY, domain);
+        solve(&first, &second, &floor(), binary())
+    });
+    assert_eq!(drawn.points().len(), turned.points().len(), "{turned:?}");
+    for (p, q) in drawn.points().iter().zip(turned.points()) {
+        assert_eq!(p.contact, q.contact, "{turned:?}");
+        let along = (p.parameter_first - q.parameter_first).abs();
+        assert!(along < angle, "{drawn:?} {turned:?}");
+    }
+}
+
 /// Both circles are 0.8 of the tolerance apart at every angle: sideways where
 /// they are level, and in height where they are not.
 #[test]

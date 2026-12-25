@@ -201,7 +201,7 @@ struct FastArc {
 }
 
 impl FastArc {
-    const DEGREE: usize = 20;
+    const DEGREE: usize = 18;
 
     fn angle(&self, t: f64) -> f64 {
         0.2 + 6.0 * (-self.decay * t).exp_m1() / (-self.decay).exp_m1()

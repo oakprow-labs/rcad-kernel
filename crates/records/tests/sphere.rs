@@ -181,7 +181,10 @@ fn a_sphere_record_is_built_frame_first_then_u_then_v_then_the_shape() {
     );
     // And the shape's own rules report as the constructor does.
     assert!(matches!(
-        error(record(frame_record(), whole_u(), whole_v(), -1.0), tolerance()),
+        error(
+            record(frame_record(), whole_u(), whole_v(), -1.0),
+            tolerance()
+        ),
         Some(RecordError::Geometry(GeometryError::InvalidRadius { .. }))
     ));
     let past_pole = RangeRecord {
@@ -189,7 +192,10 @@ fn a_sphere_record_is_built_frame_first_then_u_then_v_then_the_shape() {
         end: FRAC_PI_2.next_up(),
     };
     assert!(matches!(
-        error(record(frame_record(), whole_u(), past_pole, 1.0), tolerance()),
+        error(
+            record(frame_record(), whole_u(), past_pole, 1.0),
+            tolerance()
+        ),
         Some(RecordError::Geometry(
             GeometryError::LatitudeOutOfRange { .. }
         ))
@@ -212,17 +218,19 @@ fn a_sphere_record_with_its_widest_circle_at_the_tolerance_is_refused() {
     // On a band above the equator the widest circle is R cos(v) at the lower
     // end; the rule is `<=`, as in the constructor.
     let band = |tolerance: f64| {
-        let v = 1.0_f64;
         let record = SurfaceRecord::Sphere {
             frame: frame_record(),
             radius: 1.0,
             u_domain: whole_u(),
-            v_domain: RangeRecord { start: v, end: 1.2 },
+            v_domain: RangeRecord {
+                start: 0.2,
+                end: 1.5,
+            },
         };
         let tolerance = Tolerance::new(tolerance, Tolerance::default().angular()).unwrap();
         record.build(tolerance)
     };
-    let widest = 1.0_f64.cos();
+    let widest = 0.2_f64.cos();
     assert!(band(widest.next_down()).is_ok());
     for linear in [widest, widest.next_up()] {
         assert!(matches!(

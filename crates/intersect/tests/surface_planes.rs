@@ -282,3 +282,46 @@ fn random_pairs_keep_their_line_when_swapped_and_when_moved() {
         assert_same_ends(&all_ends(&found), &moved, tol().linear());
     }
 }
+
+/// How far a p-curve is outside the plane's domain at its ends.
+fn outside(pcurve: &dyn geometry::Curve2, patch: &Plane) -> f64 {
+    let (u, v) = (patch.u_domain(), patch.v_domain());
+    let past = |x: f64, domain: ParameterRange| (domain.start() - x).max(x - domain.end());
+    let domain = pcurve.domain();
+    [domain.start(), domain.end()]
+        .into_iter()
+        .map(|t| {
+            let at = pcurve.evaluate(t).unwrap();
+            past(at.u, u).max(past(at.v, v)).max(0.0)
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Planes this near to parallel cross at a line that rounding moves by the
+/// tolerance, and the line may drift by as much again along an edge that it
+/// starts that near: it is found up to the tolerance from the edge (`<`), and
+/// at the other end it is outside the patch by up to twice the tolerance.
+#[test]
+fn a_line_along_an_edge_is_outside_the_patch_by_at_most_twice_the_tolerance() {
+    let t = tol().linear();
+    let (sin, cos) = (2e-9_f64).sin_cos();
+    // The second patch is turned in itself, so that its edge runs across the
+    // line by 4.9e-6 over each 1e4 mm.
+    let (turn_sin, turn_cos) = (4.9e-10_f64).sin_cos();
+    let first = level(0.0, (-1e4, 1e4), (-1e4, 1e4));
+    let slanted = |start: f64| {
+        let x = [cos * turn_cos, turn_sin, sin * turn_cos];
+        let f = frame([0.0; 3], [-sin, 0.0, cos], x);
+        plane(f, (start, 1e4), (-1e4, 1e4))
+    };
+    let reached = |share: f64| solve(&first, &slanted(share * t), tol());
+    assert!(reached(1.0001).is_empty());
+    let found = reached(0.9999);
+    let [curve] = found.curves() else {
+        panic!("{found:?}")
+    };
+    let patches = [&first, &slanted(0.9999 * t)];
+    let past = outside(curve.pcurve_first.as_ref(), patches[0])
+        .max(outside(curve.pcurve_second.as_ref(), patches[1]));
+    assert!(past > t && past <= 2.0 * t, "{}", past / t);
+}

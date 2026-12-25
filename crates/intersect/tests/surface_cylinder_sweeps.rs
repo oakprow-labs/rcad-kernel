@@ -15,7 +15,7 @@ use std::f64::consts::{PI, TAU};
 /// oracle to ask for it, in millimetres.
 const MARGIN: f64 = 1e-7;
 
-fn moved(c: &Cylinder, motion: &RigidTransform) -> Cylinder {
+pub fn moved(c: &Cylinder, motion: &RigidTransform) -> Cylinder {
     let moved = c.moved(motion).unwrap();
     *moved.as_any().downcast_ref().unwrap()
 }

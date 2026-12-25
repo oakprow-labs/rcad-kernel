@@ -12,10 +12,10 @@ use intersect::{
 };
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI, TAU};
 
-const FULL: ParameterRange = ParameterRange::FULL_TURN;
+pub const FULL: ParameterRange = ParameterRange::FULL_TURN;
 
 /// The cylinder of radius `radius` about the upright axis through `(x, y)`.
-fn upright(x: f64, y: f64, radius: f64, turn: ParameterRange, height: (f64, f64)) -> Cylinder {
+pub fn upright(x: f64, y: f64, radius: f64, turn: ParameterRange, height: (f64, f64)) -> Cylinder {
     let f = frame([x, y, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     cylinder(f, radius, turn, height)
 }

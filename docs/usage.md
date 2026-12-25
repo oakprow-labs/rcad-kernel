@@ -4647,7 +4647,8 @@ fitted on its own, smooth inside and creased at the sharp section, which has edg
 A degree that is given has to fit the shortest layer. Every side is a
 `NurbsSurface`. An edge between two sides is taken from one of them, and
 `validate_geometry` confirms the other. The report has the same roles as an
-extrusion's, with the segments of the first section as the positions.
+extrusion's, with the segments of the first section that is not a point as the
+positions.
 
 The first section or the last, or both, may be a `LoftSection::point`, as the apex of
 a cone or a pyramid. Its end has one vertex, no edges and no cap, and every side that

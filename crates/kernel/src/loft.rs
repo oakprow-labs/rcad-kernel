@@ -63,7 +63,7 @@ impl LoftBodyOptions {
 }
 
 /// Why sections were not lofted. Sections are numbered from 0 in the order given,
-/// and segments and corners as in the first section.
+/// and segments and corners as in the first section that is not a point.
 ///
 /// A variant that a later task lifts stays defined and is no longer returned.
 /// Matching on a variant with named fields needs `..`, so that fields can be
@@ -227,11 +227,11 @@ impl From<TopologyError> for LoftError {
 ///
 /// By default the sections are first lined up with [`line_up_sections`], which
 /// may turn a later section round or move its start. Call it yourself to see what
-/// it changes. Segment `i` of the body is segment `i` of the first section, which
-/// it never changes. A section of one closed curve with a crease where it closes,
-/// more than rounding can cause there, keeps its start: its side twists by as much
-/// as the starts differ. That holds except for a start a rounding length from a knot of its
-/// own curve: see `docs/enhancements.md`.
+/// it changes. Segment `i` of the body is segment `i` of the first section that is
+/// not a point, which it never changes. A section of one closed curve with a crease
+/// where it closes, more than rounding can cause there, keeps its start: its side
+/// twists by as much as the starts differ. That holds except for a start a rounding
+/// length from a knot of its own curve: see `docs/enhancements.md`.
 ///
 /// The surfaces are those of [`loft_sections`], each a `NurbsSurface`: smooth
 /// across the sections by default, or straight from each section to the next with

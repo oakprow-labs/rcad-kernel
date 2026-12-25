@@ -158,10 +158,11 @@ impl From<LayeredError> for SweepError {
 /// The profile is placed by [`SweepBodyOptions::placement`] and then keeps its
 /// place in the path's frames, which follow [`SweepBodyOptions::rule`]. It must
 /// be square to the path at the start: its plane may hold neither the tangent
-/// nor lean to it. The path may pass through it or beside it. The start cap is
-/// on the profile's plane and the end cap on that plane carried to the end of
-/// the path, and every face's normal, with its sense, points out of the solid.
-/// Each hole of the profile is a tunnel from cap to cap.
+/// nor lean to it. The path may pass through it or beside it, and the profile
+/// may lie ahead of the start or behind it. The start cap is on the profile's
+/// plane and the end cap on that plane carried to the end of the path, and every
+/// face's normal, with its sense, points out of the solid. Each hole of the
+/// profile is a tunnel from cap to cap.
 ///
 /// Each edge of the profile sweeps one side, a
 /// [`NurbsSurface`](nurbs::NurbsSurface) fitted by [`sweep`], also where the

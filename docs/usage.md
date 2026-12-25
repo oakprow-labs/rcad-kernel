@@ -4807,8 +4807,9 @@ coordinates are those of the frame at the start: the origin on the path, `x` and
 `y` the frame's axes and `z` the tangent.
 
 The profile must be square to the path at its start, within the linear tolerance.
-The path may run through it or beside it. Through its centroid, the volume is the
-area times the length of the path.
+The path may run through it or beside it, and the profile may lie ahead of the
+start or behind it. Through its centroid, the volume is the area times the length
+of the path.
 
 Every side is a `NurbsSurface`, fitted to the limits' tolerance, also along a
 straight path or a circle. The edges are taken from those surfaces, so the error

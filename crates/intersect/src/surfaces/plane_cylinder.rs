@@ -169,9 +169,9 @@ fn across(
     let turn = Turn {
         domain: cylinder.u_domain(),
         phase,
-        slack: short / radius,
     };
-    let ranges = inside(&waves, &turn, Slack { short, past, graze });
+    let near = |a, b| tolerance.is_zero((conic.point(b) - conic.point(a)).length());
+    let ranges = inside(&waves, &turn, Slack { short, past, graze }, near);
     // A point of the ellipse is rounded in proportion to how far the ellipse
     // reaches, and one rounded by the tolerance is on neither surface.
     let extent = (conic.frame.origin() - Point3::new(0.0, 0.0, 0.0)).length() + conic.x_radius;

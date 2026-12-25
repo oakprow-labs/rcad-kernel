@@ -1,7 +1,6 @@
 //! Which parts of a circle or an ellipse are inside both patches, as ranges of
 //! its parameter.
 
-use super::turned_by;
 use crate::curve_surface::shift_into;
 use geometry::ParameterRange;
 use std::f64::consts::{PI, TAU};
@@ -30,19 +29,34 @@ pub(super) struct Slack {
     pub(super) graze: f64,
 }
 
-/// What of a wave is taken as in its range: `cos * cos t + sin * sin t` from
-/// `-below` to `above`.
+/// How far one way from its mean a wave is taken as in its range: up to
+/// `level`, and `rounding` more where the arc asked about is shorter than the
+/// tolerance, as where two cuts meet.
+#[derive(Clone, Copy)]
+struct End {
+    level: f64,
+    rounding: f64,
+}
+
+impl End {
+    fn holds(self, value: f64, short: bool) -> bool {
+        value <= self.level + if short { self.rounding } else { 0.0 }
+    }
+}
+
+/// A wave, `cos * cos t + sin * sin t` about its mean, and the two ends of
+/// its range.
 struct Cut {
     cos: f64,
     sin: f64,
-    below: f64,
-    above: f64,
+    below: End,
+    above: End,
 }
 
 impl Cut {
-    fn holds(&self, t: f64) -> bool {
+    fn holds(&self, t: f64, short: bool) -> bool {
         let value = self.cos * t.cos() + self.sin * t.sin();
-        value <= self.above && -value <= self.below
+        self.above.holds(value, short) && self.below.holds(-value, short)
     }
 }
 
@@ -53,26 +67,35 @@ impl Wave {
         let amplitude = self.cos.hypot(self.sin);
         let peak = self.sin.atan2(self.cos);
         // One end of the range: `rise` from the mean, out of the range, which
-        // the coordinate goes furthest towards at `out`. Gives how far that
-        // way the coordinate is taken as in the range.
+        // the coordinate goes furthest towards at `out`.
         let mut end = |rise: f64, out: f64| {
             let past = amplitude - rise;
             let into = amplitude + rise;
+            let exactly = |level| End {
+                level,
+                rounding: 0.0,
+            };
             if past <= slack.past {
-                return f64::INFINITY;
+                return exactly(f64::INFINITY);
             }
             if into < -slack.short {
-                return f64::NEG_INFINITY;
+                return exactly(f64::NEG_INFINITY);
             }
             if into <= slack.graze {
                 breaks.push(out + PI);
-                return -amplitude + slack.graze;
+                return End {
+                    level: -amplitude,
+                    rounding: slack.graze,
+                };
             }
-            // Where the coordinate is at the end itself: a level past it would
-            // move the end of a long, flat arc by far more than the level.
+            // The break is where the coordinate is at the end itself: one past
+            // it would move the end of a long, flat arc by far more than that.
             let half = 2.0 * past.sqrt().atan2(into.sqrt());
             breaks.extend([out - half, out + half]);
-            rise + slack.past / 4.0
+            End {
+                level: rise,
+                rounding: slack.past / 4.0,
+            }
         };
         let above = end(self.bounds.end() - self.mean, peak);
         let below = end(self.mean - self.bounds.start(), peak + PI);
@@ -86,20 +109,15 @@ impl Wave {
 }
 
 /// The cylinder's `u` domain, for a conic whose point at `t` is at the angle
-/// `phase + t`, to within `slack` radians.
+/// `phase + t`.
 pub(super) struct Turn {
     pub(super) domain: ParameterRange,
     pub(super) phase: f64,
-    pub(super) slack: f64,
 }
 
 impl Turn {
     fn holds(&self, t: f64) -> bool {
-        let angle = self.phase + t;
-        shift_into(angle, self.domain).is_some()
-            || [self.domain.start(), self.domain.end()]
-                .iter()
-                .any(|&end| turned_by(angle, end) <= self.slack)
+        shift_into(self.phase + t, self.domain).is_some()
     }
 
     fn breaks(&self, out: &mut Vec<f64>) {
@@ -111,8 +129,14 @@ impl Turn {
 
 /// The ranges of the parameter where the conic is in every range and in the
 /// turn, up to rounding: each starts in `[0, TAU]` and is at most a turn
-/// long. One of no length is a single point.
-pub(super) fn inside(waves: &[Wave], turn: &Turn, slack: Slack) -> Vec<(f64, f64)> {
+/// long. One of no length is a single point. `short` says whether the conic
+/// moves by less than the tolerance from one parameter to another.
+pub(super) fn inside(
+    waves: &[Wave],
+    turn: &Turn,
+    slack: Slack,
+    short: impl Fn(f64, f64) -> bool,
+) -> Vec<(f64, f64)> {
     let mut breaks = Vec::new();
     let cuts: Vec<Cut> = waves
         .iter()
@@ -123,10 +147,10 @@ pub(super) fn inside(waves: &[Wave], turn: &Turn, slack: Slack) -> Vec<(f64, f64
         *t = t.rem_euclid(TAU);
     }
     breaks.sort_by(f64::total_cmp);
-    let holds = |t: f64| turn.holds(t) && cuts.iter().all(|cut| cut.holds(t));
+    let holds = |t: f64, short| turn.holds(t) && cuts.iter().all(|cut| cut.holds(t, short));
     let count = breaks.len();
     if count == 0 {
-        return if holds(0.0) {
+        return if holds(0.0, false) {
             vec![(0.0, TAU)]
         } else {
             Vec::new()
@@ -142,7 +166,11 @@ pub(super) fn inside(waves: &[Wave], turn: &Turn, slack: Slack) -> Vec<(f64, f64
     };
     // Whether the conic is inside all the way from a break to the next.
     let after: Vec<bool> = (0..count)
-        .map(|i| holds((at(i) + at(i + 1)) / 2.0))
+        .map(|i| {
+            let (from, to) = (at(i), at(i + 1));
+            let middle = (from + to) / 2.0;
+            holds(middle, short(from, middle) && short(middle, to))
+        })
         .collect();
     if after.iter().all(|&inside| inside) {
         return vec![(0.0, TAU)];
@@ -156,7 +184,7 @@ pub(super) fn inside(waves: &[Wave], turn: &Turn, slack: Slack) -> Vec<(f64, f64
         while after[end % count] {
             end += 1;
         }
-        if end > start || holds(at(start)) {
+        if end > start || holds(at(start), true) {
             ranges.push((at(start), at(end)));
         }
     }

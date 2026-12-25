@@ -14,3 +14,4 @@ mod dev_only;
 mod integrals;
 mod membership;
 mod placements;
+mod revolved_splines;

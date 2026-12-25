@@ -7,8 +7,9 @@
 
 use super::merge::{Group, Node, join};
 use super::*;
-use crate::EntityRef;
-use geometry::{Frame, Vector3};
+use crate::{EntityRef, Kind};
+use construct::{Profile, ProfileCurve};
+use geometry::{Frame, Line, Vector3};
 use std::collections::{BTreeMap, BTreeSet};
 use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder};
@@ -389,7 +390,7 @@ fn points_of_the_two_operands_must_be_over_the_guard_band_apart() {
 }
 
 #[test]
-fn a_point_that_is_not_finite_is_reported_before_any_fault_is_judged() {
+fn a_point_that_is_not_finite_beside_another_is_reported_before_any_fault_is_judged() {
     let limit = tolerance().max_entity_linear();
     for y in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut nodes = loose(limit).to_vec();
@@ -400,6 +401,31 @@ fn a_point_that_is_not_finite_is_reported_before_any_fault_is_judged() {
             "{y}"
         );
     }
+}
+
+#[test]
+fn a_node_that_is_not_finite_is_an_overflow_though_it_lists_nothing_to_reach() {
+    for y in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut lone = hit(1, p(0.0, y, 0.0));
+        lone.reach.clear();
+        assert_eq!(
+            join(&[lone], tolerance()),
+            Err(NewVertexError::Geometry(GeometryError::Overflow)),
+            "{y}"
+        );
+    }
+}
+
+#[test]
+fn a_vertex_covers_the_point_of_a_node_that_lists_nothing_to_reach() {
+    let mut wide = hit(1, p(0.0, 0.0, 0.0));
+    wide.stored = Some(5.0 * T);
+    wide.reach = vec![(wide.at, wide.stored)];
+    let mut bare = hit(2, p(3.0 * T, 0.0, 0.0));
+    bare.reach.clear();
+    let found = joined(&[wide, bare]);
+    assert_eq!(found[0].members, [0, 1]);
+    assert_eq!(found[0].tolerance, Some((3.0 * T).next_up()));
 }
 
 /// The nodes in each of the six orders that they can be stored in.
@@ -944,6 +970,41 @@ fn an_edge_that_a_point_is_on_without_a_hit_of_its_own_is_cut_there() {
     assert!(vertex.faces.len() >= 4);
 }
 
+#[test]
+fn a_vertex_covers_the_point_at_which_it_cuts_an_edge_without_a_hit_of_its_own() {
+    let off = 3.0 * T;
+    for (stored, needed) in [
+        (None, Some(off.next_up())),
+        (Some(off), Some(off.next_up())),
+        (Some(off.next_up()), None),
+    ] {
+        let (a, mut b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+        let (handle, _) = b.edges().iter().next().unwrap();
+        b.set_edge_tolerance(handle, stored).unwrap();
+        let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+        let curve = b.edges().get(handle).unwrap().curve();
+        let along = curve.tangent(4.0, tolerance()).unwrap();
+        let aside = if along.x == 0.0 {
+            Vector3::new(1.0, 0.0, 0.0)
+        } else {
+            Vector3::new(0.0, 1.0, 0.0)
+        };
+        let beside = Hit {
+            side: 0,
+            edge: *shapes[0].edges.keys().next().unwrap(),
+            face: *shapes[1].faces.keys().next().unwrap(),
+            parameter: 0.5,
+            at: curve.evaluate(4.0).unwrap() + aside * off,
+            stored: None,
+            on_edge: Some((b.edges().id(handle).unwrap(), 4.0)),
+        };
+        let (all, _) = nodes(&shapes, &[beside]).unwrap();
+        let found = join(&all, tolerance()).unwrap();
+        let group = found.iter().find(|g| g.members.contains(&0)).unwrap();
+        assert_eq!(group.tolerance, needed, "{stored:?}");
+    }
+}
+
 // --- bodies ------------------------------------------------------------------
 
 fn frame(origin: Point3, z: Vector3, x: Vector3) -> Frame {
@@ -1028,6 +1089,70 @@ fn brute_force(a: ([f64; 3], [f64; 3]), b: ([f64; 3], [f64; 3])) -> BTreeSet<[u6
     crossings
 }
 
+/// Entities of the two bodies, as `(side, ID)`.
+type Sided = BTreeSet<(usize, u64)>;
+
+fn side_of(side: Operand) -> usize {
+    usize::from(side == Operand::Second)
+}
+
+/// The edges and faces that a vertex lists.
+fn on_of(vertex: &NewVertex, bodies: [&Body; 2]) -> (Sided, Sided) {
+    let edges = vertex.edges.iter().map(|e| {
+        let side = side_of(e.side);
+        (side, bodies[side].edges().id(e.edge).unwrap().get())
+    });
+    let faces = vertex.faces.iter().map(|&(side, face)| {
+        let side = side_of(side);
+        (side, bodies[side].faces().id(face).unwrap().get())
+    });
+    (edges.collect(), faces.collect())
+}
+
+/// Every edge and face of two boxes that a point is on, from the positions of
+/// their corners alone: each lies along the axes, so it fills the box around
+/// its corners.
+fn on_by_every_edge_and_face(bodies: [&Body; 2], at: Point3) -> (Sided, Sided) {
+    let holds = |corners: &[Point3]| {
+        let at = [at.x, at.y, at.z];
+        (0..3).all(|k| {
+            let along = corners.iter().map(|c| [c.x, c.y, c.z][k]);
+            along.clone().fold(f64::INFINITY, f64::min) <= at[k]
+                && at[k] <= along.fold(f64::NEG_INFINITY, f64::max)
+        })
+    };
+    let (mut edges, mut faces) = (Sided::new(), Sided::new());
+    for (side, body) in bodies.into_iter().enumerate() {
+        let halfedge = |handle| body.halfedges().get(handle).unwrap();
+        let corner = |handle| {
+            let origin = halfedge(handle).origin();
+            body.vertices().get(origin).unwrap().position()
+        };
+        for (handle, edge) in body.edges().iter() {
+            let ends = [edge.halfedge(), halfedge(edge.halfedge()).twin()].map(corner);
+            if holds(&ends) {
+                edges.insert((side, body.edges().id(handle).unwrap().get()));
+            }
+        }
+        for (handle, face) in body.faces().iter() {
+            let bound = body.loops().get(face.outer_loop()).unwrap().boundary();
+            let topology::LoopBoundary::HalfEdges(first) = bound else {
+                panic!("a box face with no edges");
+            };
+            let mut corners = vec![corner(first)];
+            let mut next = halfedge(first).next();
+            while next != first {
+                corners.push(corner(next));
+                next = halfedge(next).next();
+            }
+            if holds(&corners) {
+                faces.insert((side, body.faces().id(handle).unwrap().get()));
+            }
+        }
+    }
+    (edges, faces)
+}
+
 #[test]
 fn two_boxes_that_cross_at_a_corner_have_six_new_vertices() {
     let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
@@ -1105,6 +1230,18 @@ fn random_boxes_cross_where_the_brute_force_says_and_swapping_changes_nothing() 
             described(&vertices, [&a, &b]),
             described(&swapped, [&b, &a])
         );
+        for vertex in &vertices {
+            assert_eq!(
+                on_of(vertex, [&a, &b]),
+                on_by_every_edge_and_face([&a, &b], vertex.position),
+                "{one:?} {other:?}"
+            );
+            for on in &vertex.edges {
+                let body = [&a, &b][side_of(on.side)];
+                let curve = body.edges().get(on.edge).unwrap().curve();
+                assert_eq!(curve.evaluate(on.parameter).unwrap(), vertex.position);
+            }
+        }
         crossed += vertices.len();
     }
     assert!(crossed > 300, "{crossed}");
@@ -1240,4 +1377,170 @@ fn an_edge_in_the_plane_of_a_face_that_it_does_not_reach_is_no_contact() {
     let drum = round(2.0, 4.0, &upright([0.0; 3]));
     let (a, b) = pair(&drum, &boxed([1.75, 1.75, 4.0], [4.0, 4.0, 8.0]));
     assert!(found(&a, &b).is_empty());
+}
+
+#[test]
+fn an_edge_that_runs_across_a_face_in_its_plane_is_refused() {
+    // A bar on top of the cube that sticks out at both ends: no end of an edge
+    // of either is in a face of the other.
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert!(matches!(refused(a, b), BooleanFault::EdgeOnFace { .. }));
+    }
+}
+
+#[test]
+fn a_tangent_contact_names_the_entity_of_the_first_operand_first() {
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let along = Vector3::new(1.0, 0.0, 0.0);
+    let drum = round(
+        2.0,
+        4.0,
+        &frame(p(2.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, 1.0)),
+    );
+    for (a, b, kinds) in [
+        (&cube, &drum, (Kind::Face, Kind::Edge)),
+        (&drum, &cube, (Kind::Edge, Kind::Face)),
+    ] {
+        let (a, b) = pair(a, b);
+        let BooleanFault::TangentContact { first, second } = refused(&a, &b) else {
+            panic!("not a tangent contact");
+        };
+        assert_eq!((first.kind, second.kind), kinds);
+    }
+}
+
+#[test]
+fn corners_that_only_a_loose_tolerance_joins_are_one_new_vertex() {
+    // The corners are 2 sqrt 3 tolerances apart, and no edge of one body
+    // reaches a face of the other.
+    let low = 8.0 + 2.0 * T;
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (a, mut b) = pair(&cube, &boxed([low; 3], [16.0; 3]));
+    let (corner, _) = b
+        .vertices()
+        .iter()
+        .find(|(_, v)| v.position() == p(low, low, low))
+        .unwrap();
+    assert!(matches!(
+        refused(&a, &b),
+        BooleanFault::GuardBandViolation { .. }
+    ));
+    b.set_vertex_tolerance(corner, Some(8.0 * T)).unwrap();
+    let vertices = found(&a, &b);
+    assert_eq!(vertices.len(), 1);
+    let vertex = &vertices[0];
+    assert_eq!(vertex.position, p(8.0, 8.0, 8.0));
+    assert_eq!(vertex.tolerance, Some(8.0 * T));
+    let sides: Vec<Operand> = vertex.old.iter().map(|&(side, _)| side).collect();
+    assert_eq!(sides, [Operand::First, Operand::Second]);
+    assert_eq!((vertex.edges.len(), vertex.faces.len()), (6, 6));
+}
+
+/// The direction of the edge of [`tilted`] that passes the upright edge of the
+/// cube of side 8 at `(8, 8)`.
+fn across() -> Vector3 {
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    Vector3::new(s, -s, 0.0)
+}
+
+/// A box outside the upright edge of the cube of side 8 at `(8, 8)`, with one
+/// edge level at `z = 4`, `off` out from it, and the two faces at that edge at
+/// 45 degrees to the level; and the middle of that edge.
+fn tilted(off: f64) -> (Body, Point3) {
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let middle = p(8.0 + off * s, 8.0 + off * s, 4.0);
+    let place = frame(middle - across() * 2.0, Vector3::new(0.5, 0.5, s), across());
+    let body = block([4.0, 2.0, 2.0], &place, tolerance()).unwrap().body;
+    (body, middle)
+}
+
+/// Stores `tolerance` on the edge of `body` whose middle is at `middle`.
+fn loosen(body: &mut Body, middle: Point3, tolerance: f64) {
+    let (handle, _) = body
+        .edges()
+        .iter()
+        .find(|(_, edge)| {
+            let curve = edge.curve();
+            let domain = curve.domain();
+            let at = curve.evaluate(0.5 * (domain.start() + domain.end()));
+            (at.unwrap() - middle).length() < T / 1024.0
+        })
+        .unwrap();
+    body.set_edge_tolerance(handle, Some(tolerance)).unwrap();
+}
+
+#[test]
+fn two_edges_that_cross_make_one_new_vertex_on_both() {
+    let (other, _) = tilted(0.0);
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &other);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let vertices = found(a, b);
+        assert_eq!(vertices.len(), 1);
+        let vertex = &vertices[0];
+        assert!((vertex.position - p(8.0, 8.0, 4.0)).length() < T / 1024.0);
+        assert_eq!((vertex.edges.len(), vertex.faces.len()), (2, 4));
+        assert_eq!(vertex.tolerance, None);
+    }
+}
+
+/// The cube of side 8 as an extrusion, whose planes end where its faces do.
+fn extruded_cube() -> Body {
+    let corners = [
+        p(0.0, 0.0, 0.0),
+        p(8.0, 0.0, 0.0),
+        p(8.0, 8.0, 0.0),
+        p(0.0, 8.0, 0.0),
+    ];
+    let curves = (0..4)
+        .map(|i| {
+            let side = Line::between(corners[i], corners[(i + 1) % 4], tolerance());
+            ProfileCurve::Line(side.unwrap())
+        })
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = Vector3::new(0.0, 0.0, 8.0);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+#[test]
+fn a_vertex_is_within_tolerance_of_every_edge_that_it_cuts() {
+    // The loose upright edge of the cube finds the faces of the other box. That
+    // box's edge, 3 tolerances out, meets no face of the cube, and passes the
+    // vertex sqrt 18 tolerances away.
+    let (other, _) = tilted(3.0 * T);
+    let (mut a, b) = pair(&extruded_cube(), &other);
+    loosen(&mut a, p(8.0, 8.0, 4.0), 8.0 * T);
+    let vertices = found(&a, &b);
+    assert_eq!(vertices.len(), 1);
+    let vertex = &vertices[0];
+    assert_eq!(vertex.edges.len(), 2);
+    for on in &vertex.edges {
+        let body = [&a, &b][side_of(on.side)];
+        let edge = body.edges().get(on.edge).unwrap();
+        let at = edge.curve().evaluate(on.parameter).unwrap();
+        let reach = edge
+            .tolerance()
+            .unwrap_or(T)
+            .max(vertex.tolerance.unwrap_or(T));
+        assert!((at - vertex.position).length() < reach, "{vertex:?}");
+    }
+    let needed = vertex.tolerance.unwrap();
+    assert!(4.24 * T < needed && needed < 4.25 * T, "{needed}");
+}
+
+#[test]
+fn two_points_of_an_edge_that_only_a_loose_edge_joins_are_named_by_edges_and_faces() {
+    // The cube's upright edge meets the two faces at the loose edge 6
+    // tolerances apart, and both points are within its 8.
+    let (other, middle) = tilted(3.0 * T);
+    let (a, mut b) = pair(&boxed([0.0; 3], [8.0; 3]), &other);
+    loosen(&mut b, middle, 8.0 * T);
+    let BooleanFault::AmbiguousVertices { vertices } = refused(&a, &b) else {
+        panic!("not ambiguous");
+    };
+    assert!(!vertices.is_empty());
+    assert!(vertices.iter().all(|e| e.kind != Kind::Vertex));
 }

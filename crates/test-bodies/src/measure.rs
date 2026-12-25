@@ -34,8 +34,9 @@
 //! 1260-1262). It is used up to `s = 4 d / chord`, where the surface may bend
 //! away from its tangent plane; beyond that `s` is integrated as it is.
 //!
-//! Every integral is adaptive Gauss-Legendre with five points to a relative
-//! error of about `1e-10`. Where the integrand is linear the result is the
+//! Every integral is adaptive Gauss-Legendre with five points, asked for a
+//! relative error of about `1e-10`, which a spline with many knots can miss
+//! (docs/enhancements.md). Where the integrand is linear the result is the
 //! midpoint rule, which is exact for it, and so exact in floating point for a
 //! box with integer corners. That it is linear is not told from the midpoint
 //! rule's own samples, which can all fall on one symmetry of a circle: the
@@ -48,7 +49,8 @@
 //! for relative to the integral itself. So no integral is asked for less than
 //! the rounding of what it is the difference of: `|f|` with the normal turned
 //! onto each axis, times `coordinate_noise`. Halving could not reach less, and
-//! would run until the budget ends.
+//! would run until the budget ends. The field of a solid angle has no bound at
+//! its point, which may be on a face, so there the scale is the whole sphere.
 
 use geometry::{Curve2, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use std::cell::Cell;
@@ -384,6 +386,11 @@ fn halfedges_of(body: &Body, face: Handle<Face>) -> Result<Vec<Handle<HalfEdge>>
 /// `f(S(u, v), S_u × S_v)`. The second argument is the surface's normal scaled
 /// by the area element, whichever way the face's sense says the solid is.
 ///
+/// `f` is also called with a normal of the same length along each axis, to find
+/// the rounding that its values carry. A value that is not finite there is left
+/// out. A large one raises the least error asked for, so `f` should be no
+/// larger there than for the surface's own normal.
+///
 /// The region is the one the face's loops say: the area is positive for a face
 /// whose loops wind the way its [sense](Face::same_sense) says.
 pub fn face_integral(
@@ -669,7 +676,8 @@ fn size_of(
 /// what `f` is the difference of. That is the integral of `|f|` with the normal
 /// turned onto each axis in turn, for a flux at least that of the field's
 /// length, which does not vanish where the field lies in the surface or the
-/// faces' own fluxes cancel.
+/// faces' own fluxes cancel. Not for a field that has no bound on the body: a
+/// sample next to its singularity would make this as large as it likes.
 fn rounding_of(
     body: &Body,
     faces: &[(Handle<Face>, f64)],
@@ -685,6 +693,7 @@ fn rounding_of(
         ]
         .into_iter()
         .map(|axis| f(p, axis).abs())
+        .filter(|size| size.is_finite())
         .sum()
     };
     let relative = coordinate_noise(body)?.max(LINEAR);
@@ -722,10 +731,14 @@ fn weighted(
     f: &dyn Fn(Point3, Vector3) -> f64,
     rule: Rule,
 ) -> Result<f64> {
-    let rule = Rule {
-        least: rounding_of(body, faces, f, rule)?,
-        ..rule
+    let least = match rule.from {
+        // The field of a solid angle has no bound at its point, so turned off a
+        // face it lies in it has no integral to sample. The angle's own size,
+        // the whole sphere, serves as the scale.
+        Some(_) => coordinate_noise(body)?.max(LINEAR) * 2.0 * TAU,
+        None => rounding_of(body, faces, f, rule)?,
     };
+    let rule = Rule { least, ..rule };
     let size = size_of(body, faces, f, rule)?;
     let mut total = 0.0;
     for &(face, weight) in faces {
@@ -788,21 +801,39 @@ pub fn solid_angle(body: &Body, from: &Point3) -> Result<f64> {
 /// [`solid_angle`] with the given time to do it in, after which it fails with
 /// [`OracleError::TimedOut`].
 pub fn solid_angle_within(body: &Body, from: &Point3, budget: Duration) -> Result<f64> {
-    let field = |p: Point3| {
-        let offset = p - *from;
-        let r = offset.length();
-        if r == 0.0 {
-            Vector3::new(0.0, 0.0, 0.0)
-        } else {
-            offset * (1.0 / (r * r * r))
-        }
-    };
+    let flat = in_the_tangent_plane(body, from);
+    let field = |p: Point3, normal: Vector3| seen(p - *from, normal, flat);
     let rule = Rule {
         accuracy: SOLID_ANGLE,
         from: Some(*from),
         least: 0.0,
     };
-    within(budget, || flux(body, &field, rule))
+    let faces = all_faces(body, |_| 1.0);
+    within(budget, || weighted(body, &faces, &field, rule))
+}
+
+/// The solid angle per unit of (u, v) of a surface at `offset` from the point,
+/// with the area element `normal`. Nothing where the point is no more than
+/// `flat` off the tangent plane: a height that is only rounding, divided by a
+/// small `r³`, is as large as it likes next to a point that is on the surface.
+fn seen(offset: Vector3, normal: Vector3, flat: f64) -> f64 {
+    let r = offset.length();
+    let height = offset.dot(normal);
+    if r == 0.0 || height.abs() <= flat * normal.length() {
+        0.0
+    } else {
+        height / (r * r * r)
+    }
+}
+
+/// The height over a surface's tangent plane up to which `from` is in that
+/// plane, to within the rounding of the coordinates.
+fn in_the_tangent_plane(body: &Body, from: &Point3) -> f64 {
+    let largest = |p: Point3| p.x.abs().max(p.y.abs()).max(p.z.abs());
+    let magnitude = body.vertices().iter().fold(largest(*from), |most, (_, v)| {
+        most.max(largest(v.position()))
+    });
+    64.0 * f64::EPSILON * magnitude
 }
 
 /// Whether the solid angle seen from `from` is over 2π. Not reliable for a
@@ -933,5 +964,21 @@ mod tests {
         let found = rounding_of(&built.body, &faces, &area, EXACT_RULE).unwrap();
         let wanted = 3.0 * LINEAR * size_of(&built.body, &faces, &area, EXACT_RULE).unwrap();
         assert!((found - wanted).abs() <= 1e-9 * wanted, "{found}");
+    }
+
+    #[test]
+    fn a_point_no_more_than_the_rounding_off_a_tangent_plane_is_in_it() {
+        let flat: f64 = 0.25;
+        let normal = Vector3::new(0.0, 0.0, 2.0);
+        for (height, inside) in [
+            (flat.next_down(), true),
+            (flat, true),
+            (flat.next_up(), false),
+        ] {
+            for height in [height, -height] {
+                let found = seen(Vector3::new(0.0, 0.0, height), normal, flat);
+                assert_eq!(found == 0.0, inside, "{height}");
+            }
+        }
     }
 }

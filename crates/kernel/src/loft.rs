@@ -250,9 +250,11 @@ impl From<TopologyError> for LoftError {
 /// cap, and each has a [collapsed-side marker](topology::CollapsedSideMarker) at it.
 /// That vertex is `RingVertex` of that ring in the report, made for every position,
 /// and the ring has no `RingEdge`. A smooth loft from a point to a point, with no
-/// sharp section between, has one layer and no ring at all: its sides run from vertex
-/// to vertex. A point takes no part in lining up, so the errors of that count the
-/// curve sections after a first point one less than they are given.
+/// sharp section between, has one layer, and neither end of it has edges: its sides
+/// run from vertex to vertex. A point takes no part in lining up or in making the
+/// segments compatible, so the `index` of an error from either counts the curve
+/// sections only, which after a first point is one less than the section's place in
+/// `sections`.
 ///
 /// The sections may go either way round and from either end: every face's normal,
 /// with its sense, points out of the solid. A loft that comes out inside out as a
@@ -274,8 +276,12 @@ impl From<TopologyError> for LoftError {
 /// - [`LoftError::Construct`] with what [`line_up_sections`] and then
 ///   [`loft_sections`] refuse, such as sections with different numbers of
 ///   segments, or fewer than two, or a degree that a layer between sharp
-///   sections is too short for. The index of one from lining up counts only the
-///   curve sections, so it is one less than the section's place after a first point;
+///   sections is too short for. The index of one from lining up, or of one of
+///   [`make_compatible`](construct::make_compatible) that [`loft_sections`] passes on,
+///   counts only the curve sections, so it is one less than the section's place after
+///   a first point. The others, such as [`LoftError::ShortSegment`],
+///   [`LoftError::Cap`] and [`ConstructError::SectionsTooClose`], name the section as
+///   it was given;
 /// - [`LoftError::OpenSections`] if the last segment ends the linear tolerance or
 ///   more from the start of the first;
 /// - [`LoftError::EndsCoincide`] for a ring: every control point of the last
@@ -429,7 +435,8 @@ fn points_at_ends(loft: &Loft) -> [bool; 2] {
     ]
 }
 
-/// The sections that have edges: the ends of the pieces.
+/// The first section of the first piece and the last of each piece: the rings of the
+/// body, which a point makes one vertex of, with no edges.
 fn rings(loft: &Loft) -> Vec<&Ring> {
     let start = loft.pieces().first();
     let start = start.and_then(|piece| piece.sections.first());

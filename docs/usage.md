@@ -4656,12 +4656,14 @@ reaches it has a collapsed-side marker there, so a circle and a point give the c
 2 vertices, 2 edges and 2 faces. The report names the vertex as `RingVertex` of that
 ring, 0 or the last, made for every position of the segments, and has no `RingEdge`
 for that ring. A point between sections is refused. With a point at each end, a smooth
-loft that has no sharp section between them has one layer and no ring at all: its
-sides run from one vertex to the other, so a circle between two points gives 2
-vertices, 1 edge and 1 face. A ruled one, or one with a sharp section, has the ring of
-that section. A point is no part of lining up, so a `Construct` error from it counts the
-curve sections only: after a point at the first section, section `k` of the error is
-section `k + 1` of the row.
+loft that has no sharp section between them has one layer, and neither end of it has
+edges: its sides run from one vertex to the other, so a circle between two points gives
+2 vertices, 1 edge and 1 face. A ruled one, or one with a sharp section, has the ring of
+that section. A point is no part of lining up or of making the segments compatible, so
+a `Construct` error from either, such as `SegmentCount` or `UnequalEndWeights`, counts
+the curve sections only: after a point at the first section, section `k` of the error is
+section `k + 1` of the row. The other errors name the section as it was given:
+`SectionsTooClose`, `ShortSegment` and `Cap`.
 
 It does not matter which way round the sections go, or which end comes first: the
 normals always point out. A point may be on either side of the base.

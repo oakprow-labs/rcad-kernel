@@ -40,11 +40,14 @@ fn place(distance: f64) -> Point3 {
     p(0.48 * distance, -0.6 * distance, 0.64 * distance)
 }
 
+/// The `k`th derivative of a curve's offset at `u`.
+type Local = fn(f64, usize) -> Vector3;
+
 /// A curve of the test, given by its offset from `origin`.
 struct Custom {
     origin: Point3,
     domain: ParameterRange,
-    local: fn(f64, usize) -> Vector3,
+    local: Local,
 }
 
 impl Curve for Custom {
@@ -445,11 +448,23 @@ fn a_chord_is_rounding_at_or_below_the_linear_tolerance() {
 #[test]
 fn a_rounding_chord_turns_the_frame_with_the_tangent() {
     let from = along_x();
-    let here = from.origin();
+    let point = from.origin() + v(0.0, 0.0, 1e-12);
     for turn in [0.3, 1.5, std::f64::consts::FRAC_PI_2, 1.6, 2.5, 3.1] {
         let (s, c) = f64::sin_cos(turn);
-        let to = double_reflection(&from, here, v(c, s, 0.0), tol()).unwrap();
+        let to = double_reflection(&from, point, v(c, s, 0.0), tol()).unwrap();
         assert!((to.x_axis() - v(-s, c, 0.0)).length() < 1e-12, "{turn}");
+    }
+}
+
+/// A chord of exactly zero says nothing about the path: below a right angle
+/// between the tangents the step takes the smallest rotation, and from a right
+/// angle on only the second reflection, as it always has.
+#[test]
+fn a_zero_chord_turns_with_the_tangent_only_below_a_right_angle() {
+    let from = along_x();
+    for (along, x) in [(1e-9, v(-1.0, 0.0, 0.0)), (0.0, v(1.0, 0.0, 0.0))] {
+        let to = double_reflection(&from, from.origin(), v(along, 1.0, 0.0), tol()).unwrap();
+        assert!((to.x_axis() - x).length() < 1e-8, "along {along:e}");
     }
 }
 
@@ -458,6 +473,7 @@ fn a_rounding_chord_turns_the_frame_with_the_tangent() {
 #[test]
 fn a_reversal_is_up_to_the_angular_tolerance() {
     let from = along_x();
+    let point = from.origin() + v(0.0, 0.0, 1e-12);
     let angular = tol().angular();
     for (short, turned) in [
         (0.0, false),
@@ -466,7 +482,7 @@ fn a_reversal_is_up_to_the_angular_tolerance() {
         (angular.next_up(), true),
         (1e-9, true),
     ] {
-        let to = double_reflection(&from, from.origin(), v(-1.0, short, 0.0), tol()).unwrap();
+        let to = double_reflection(&from, point, v(-1.0, short, 0.0), tol()).unwrap();
         let x = if turned {
             v(-short, -1.0, 0.0)
         } else {
@@ -529,7 +545,7 @@ fn in_plane(x: f64, y: f64, z: f64) -> Vector3 {
 
 #[test]
 fn a_path_that_comes_back_to_a_sample_keeps_its_frame() {
-    let paths: [(&str, fn(f64, usize) -> Vector3); 8] = [
+    let paths: [(&str, Local); 8] = [
         ("crossing at 147", crossing_local::<3>),
         ("crossing at 127", crossing_local::<5>),
         ("crossing at 90", crossing_local::<10>),
@@ -588,7 +604,7 @@ fn returns_local<const AT_MIDDLE: bool>(u: f64, k: usize) -> Vector3 {
 
 #[test]
 fn either_probe_alone_shows_that_a_path_has_left() {
-    let paths: [(&str, fn(f64, usize) -> Vector3); 2] = [
+    let paths: [(&str, Local); 2] = [
         ("back at the middle", returns_local::<true>),
         ("back at the second probe", returns_local::<false>),
     ];
@@ -637,7 +653,7 @@ fn thrice_local<const AT_MIDDLE: bool>(u: f64, k: usize) -> Vector3 {
 
 #[test]
 fn either_probe_alone_carries_a_frame_round_an_excursion() {
-    let paths: [(&str, fn(f64, usize) -> Vector3); 2] = [
+    let paths: [(&str, Local); 2] = [
         ("back at the middle", thrice_local::<true>),
         ("back at the second probe", thrice_local::<false>),
     ];
@@ -710,7 +726,7 @@ fn a_path_that_crosses_itself_sweeps() {
     let rule = FrameRule::RotationMinimising {
         start: v(0.2, 0.9, 0.3),
     };
-    let paths: [(u32, fn(f64, usize) -> Vector3); 3] = [
+    let paths: [(u32, Local); 3] = [
         (96, flat_local::<9>),
         (118, flat_local::<6>),
         (147, flat_local::<3>),

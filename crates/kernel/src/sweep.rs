@@ -167,9 +167,15 @@ impl From<LayeredError> for SweepError {
 /// Each edge of the profile sweeps one side, a
 /// [`NurbsSurface`](nurbs::NurbsSurface) fitted by [`sweep`], also where the
 /// path is straight or a circle. So its error is that function's: at most
-/// [`SweepLimits::tolerance`] where it is measured, and not proved between. The
-/// edges are taken from the stored surfaces, not from the exact sweep, so the
-/// error opens no gap. Each loop of the profile is fitted on its own.
+/// [`SweepLimits::tolerance`] where it is measured, and not proved between. Its
+/// fold test looks at the same places only, so a profile that passes the centre
+/// of curvature by a little between them is not found. The edges are taken from
+/// the stored surfaces, not from the exact sweep, so the error opens no gap. Each
+/// loop of the profile is fitted on its own.
+///
+/// For now a smooth piece of the path that turns a long way can be refused with
+/// [`SweepToleranceNotMet`](ConstructError::SweepToleranceNotMet), such as a
+/// spiral of 3.5 turns in one piece. The same path with more knots is swept.
 ///
 /// The report's roles are those of [`build_layered`](crate::build_layered), with
 /// one layer. Their request index is the position in `profile.outer().edges()`,
@@ -201,7 +207,8 @@ impl From<LayeredError> for SweepError {
 ///   from where it started (`<`);
 /// - [`SweepError::Layered`] if the body has no IDs left;
 /// - [`SweepError::Invalid`] if the body fails `validate_geometry` with
-///   `tolerance`.
+///   `tolerance`, as a solid does that a sweep tolerance much coarser than the
+///   profile has left inside out.
 ///
 /// A body that meets itself away from where the path bends is not found: a path
 /// that comes back beside itself closer than the profile is wide, or a profile
@@ -221,7 +228,8 @@ pub fn sweep_solid(
 /// sheet body with an open shell for each loop: the outer one first, and then the
 /// holes in their order.
 ///
-/// Everything else is as for the solid, errors included.
+/// Everything else is as for the solid, errors included, but a sheet has no
+/// inside and is not refused for coming out inside out.
 pub fn sweep_sheet(
     profile: &Profile,
     path: &dyn Curve,
@@ -322,8 +330,6 @@ fn segments(
         .collect()
 }
 
-/// Refuses a profile that is not in a plane square to the path at its start.
-/// Only then does it fold exactly where [`sweep`] says it does.
 /// The equal steps of each smooth piece of a path in which [`check_turns`]
 /// looks for a reversal.
 const TURN_STEPS: u32 = 256;
@@ -361,6 +367,8 @@ fn check_turns(path: &dyn Curve, tolerance: Tolerance) -> Result<(), SweepError>
     Ok(())
 }
 
+/// Refuses a profile that is not in a plane square to the path at its start.
+/// Only then does it fold exactly where [`sweep`] says it does.
 fn check_square(
     loops: &[Vec<NurbsCurve>],
     plane: &Frame,

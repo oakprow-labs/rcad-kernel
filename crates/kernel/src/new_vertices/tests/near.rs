@@ -1,0 +1,350 @@
+//! Faces and edges that pass within the tolerance of each other where neither
+//! crosses the other, and the contacts that only one end, one vertex or one
+//! tolerance shows.
+
+use super::*;
+use crate::face_pairs::FacePairError;
+use geometry::{ParameterRange, Plane};
+use intersect::intersect_curve_surface;
+use std::f64::consts::FRAC_1_SQRT_2;
+
+/// The largest gap below the tolerance, over a face at `z = 8`.
+fn just_under() -> f64 {
+    (8.0 + T).next_down() - 8.0
+}
+
+/// The gaps over a face at `z = 8` that are not a contact.
+fn apart() -> [f64; 3] {
+    [T, (8.0 + T).next_up() - 8.0, 1.5 * T]
+}
+
+/// The points and vectors of a body as it is, or moved to `place`.
+struct Moved(Option<Frame>);
+
+impl Moved {
+    fn along(&self, [x, y, z]: [f64; 3]) -> Vector3 {
+        match &self.0 {
+            None => Vector3::new(x, y, z),
+            Some(place) => place.x_axis() * x + place.y_axis() * y + place.z_axis() * z,
+        }
+    }
+
+    fn at(&self, [x, y, z]: [f64; 3]) -> Point3 {
+        match &self.0 {
+            None => p(x, y, z),
+            Some(place) => place.origin() + self.along([x, y, z]),
+        }
+    }
+}
+
+fn some_places() -> Vec<Moved> {
+    let mut places = Placements::new(17, 50.0, tolerance()).unwrap();
+    (0..8).map(|_| Moved(Some(places.general()))).collect()
+}
+
+/// Two triangular prisms that cross at right angles, their flat faces on `z = 8`
+/// and `8 + gap`, over a square of side 16. The faces at each edge of the square
+/// leave the flat one at the slope `rise / 8`.
+fn wedges(moved: &Moved, rise: f64, gap: f64) -> (Body, Body) {
+    let z = 8.0 + gap;
+    let first = extruded(
+        &[
+            [0.0, -20.0, 8.0],
+            [16.0, -20.0, 8.0],
+            [8.0, -20.0, 8.0 - rise],
+        ]
+        .map(|c| moved.at(c)),
+        moved.along([0.0, 50.0, 0.0]),
+    );
+    let second = extruded(
+        &[[-20.0, 0.0, z], [-20.0, 16.0, z], [-20.0, 8.0, z + rise]].map(|c| moved.at(c)),
+        moved.along([60.0, 0.0, 0.0]),
+    );
+    pair(&first, &second)
+}
+
+fn assert_on_each_other(a: &Body, b: &Body, what: &str) {
+    for (a, b) in [(a, b), (b, a)] {
+        let fault = refused(a, b);
+        assert!(
+            matches!(fault, BooleanFault::EdgeOnFace { .. }),
+            "{what}: {fault:?}"
+        );
+    }
+}
+
+#[test]
+fn faces_with_acute_edges_less_than_a_tolerance_apart_are_refused() {
+    for rise in [4.0, 8.0] {
+        for gap in [0.0, 0.5 * T, 0.75 * T, 0.9 * T, just_under()] {
+            let (a, b) = wedges(&Moved(None), rise, gap);
+            assert_on_each_other(&a, &b, &format!("{rise} {gap}"));
+        }
+        for moved in some_places() {
+            for gap in [0.75 * T, 0.9 * T] {
+                let (a, b) = wedges(&moved, rise, gap);
+                assert_on_each_other(&a, &b, &format!("turned {rise} {gap}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn faces_with_acute_edges_a_tolerance_or_more_apart_give_no_vertex() {
+    for rise in [4.0, 8.0] {
+        for gap in apart() {
+            let (a, b) = wedges(&Moved(None), rise, gap);
+            assert!(found(&a, &b).is_empty(), "{rise} {gap}");
+            assert!(found(&b, &a).is_empty(), "{rise} {gap}");
+        }
+    }
+}
+
+/// A bar of square section along x, its top edge at `z = 8`.
+fn bar_below(moved: &Moved) -> Body {
+    let s = FRAC_1_SQRT_2;
+    let place = frame(
+        moved.at([-4.0, 0.0, 8.0]),
+        moved.along([0.0, s, -s]),
+        moved.along([1.0, 0.0, 0.0]),
+    );
+    block([8.0, 2.0, 2.0], &place, tolerance()).unwrap().body
+}
+
+/// The same along y, its bottom edge `gap` above the other's top one, so that
+/// all four faces at the two edges are at 45 degrees to the level.
+fn crossed_bars(moved: &Moved, gap: f64) -> (Body, Body) {
+    let s = FRAC_1_SQRT_2;
+    let place = frame(
+        moved.at([0.0, -4.0, 8.0 + gap]),
+        moved.along([s, 0.0, s]),
+        moved.along([0.0, 1.0, 0.0]),
+    );
+    let over = block([8.0, 2.0, 2.0], &place, tolerance()).unwrap().body;
+    pair(&bar_below(moved), &over)
+}
+
+/// A drum that leans 45 degrees over the bar below, the lowest point of its
+/// bottom rim `gap` above the middle of the bar's top edge.
+fn rim_over_a_bar(gap: f64) -> (Body, Body) {
+    let s = FRAC_1_SQRT_2;
+    let out = Vector3::new(s, 0.0, -s);
+    // The seam is off level, so that the lowest point is at no round angle.
+    let seam = Vector3::new(0.0, 0.3_f64.cos(), 0.0) + out * 0.3_f64.sin();
+    let place = frame(
+        p(0.0, 0.0, 8.0 + gap) - out * 2.0,
+        Vector3::new(s, 0.0, s),
+        seam,
+    );
+    pair(&bar_below(&Moved(None)), &round(2.0, 4.0, &place))
+}
+
+/// One new vertex within the tolerance of both edges that it is on, the same
+/// whichever operand is first.
+fn assert_one_crossing(a: &Body, b: &Body, at: Point3, what: &str) {
+    let vertices = found(a, b);
+    assert_eq!(vertices.len(), 1, "{what}");
+    let vertex = &vertices[0];
+    assert!((vertex.position - at).length() < 1.5 * T, "{what}");
+    assert_eq!((vertex.edges.len(), vertex.faces.len()), (2, 4), "{what}");
+    assert_eq!(vertex.tolerance, None, "{what}");
+    assert!(vertex.old.is_empty(), "{what}");
+    for on in &vertex.edges {
+        let body = [a, b][side_of(on.side)];
+        let curve = body.edges().get(on.edge).unwrap().curve();
+        let there = curve.evaluate(on.parameter).unwrap();
+        assert!((there - vertex.position).length() < T, "{what}");
+    }
+    assert_eq!(positions(&vertices), positions(&found(b, a)), "{what}");
+}
+
+#[test]
+fn edges_that_pass_less_than_a_tolerance_apart_make_one_vertex_on_both() {
+    for gap in [0.0, 0.3 * T, 0.75 * T, 0.9 * T, just_under()] {
+        let (a, b) = crossed_bars(&Moved(None), gap);
+        assert_one_crossing(&a, &b, p(0.0, 0.0, 8.0), &format!("{gap}"));
+    }
+    for moved in some_places() {
+        for gap in [0.75 * T, 0.9 * T] {
+            let (a, b) = crossed_bars(&moved, gap);
+            let at = moved.at([0.0, 0.0, 8.0]);
+            assert_one_crossing(&a, &b, at, &format!("turned {gap}"));
+        }
+    }
+    for gap in apart() {
+        let (a, b) = crossed_bars(&Moved(None), gap);
+        assert!(found(&a, &b).is_empty(), "{gap}");
+        assert!(found(&b, &a).is_empty(), "{gap}");
+    }
+}
+
+#[test]
+fn a_rim_that_passes_less_than_a_tolerance_over_an_edge_makes_one_vertex_on_both() {
+    for gap in [0.75 * T, 0.9 * T] {
+        let (a, b) = rim_over_a_bar(gap);
+        assert_one_crossing(&a, &b, p(0.0, 0.0, 8.0), &format!("{gap}"));
+    }
+    let (a, b) = rim_over_a_bar(1.5 * T);
+    assert!(found(&a, &b).is_empty());
+}
+
+/// A cube of side 2 that stands on its corner number `corner`, `gap` over the
+/// middle of the top of the cube of side 8, or, with `up` -1, inside the cube
+/// and as far under it.
+fn on_corner(corner: usize, up: f64, gap: f64) -> (Body, Body, Point3) {
+    let (r2, r3) = (2.0_f64.sqrt(), 3.0_f64.sqrt());
+    let unit = |x: f64, y: f64, z: f64| {
+        Vector3::new(x, y, z * up) * (1.0 / (x * x + y * y + z * z).sqrt())
+    };
+    // Three sides of a corner, right-handed where `up` is 1.
+    let mut sides = [
+        unit(2.0, 0.0, r2),
+        unit(-r2, r3 * r2, 2.0),
+        unit(-1.0, -r3, r2),
+    ];
+    // Each side of the block leaves the corner along its axis or against it.
+    let signs = [0, 1, 2].map(|k| if corner >> k & 1 == 0 { 1.0 } else { -1.0 });
+    if signs.iter().product::<f64>() * up < 0.0 {
+        sides.swap(0, 1);
+    }
+    let axes = [0, 1, 2].map(|k| sides[k] * signs[k]);
+    let at = p(4.0, 4.0, 8.0 + up * gap);
+    let origin = [0, 1, 2].iter().fold(at, |origin, &k| {
+        if corner >> k & 1 == 0 {
+            origin
+        } else {
+            origin - axes[k] * 2.0
+        }
+    });
+    let place = frame(origin, axes[2], axes[0]);
+    let other = block([2.0; 3], &place, tolerance()).unwrap().body;
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &other);
+    (a, b, at)
+}
+
+#[test]
+fn any_corner_on_a_face_from_either_side_is_one_new_vertex() {
+    for corner in 0..8 {
+        for up in [1.0, -1.0] {
+            for gap in [0.0, T / 2.0] {
+                let what = format!("{corner} {up} {gap}");
+                let (a, b, at) = on_corner(corner, up, gap);
+                let vertices = found(&a, &b);
+                assert_eq!(vertices.len(), 1, "{what}");
+                let vertex = &vertices[0];
+                assert!((vertex.position - at).length() < T / 1024.0, "{what}");
+                assert_eq!(vertex.old.len(), 1, "{what}");
+                assert_eq!((vertex.edges.len(), vertex.faces.len()), (3, 4), "{what}");
+                assert_eq!(vertex.tolerance, None, "{what}");
+            }
+        }
+    }
+}
+
+/// Stores `tolerance` on the vertex of `body` at `at`.
+fn loosen_vertex(body: &mut Body, at: Point3, tolerance: f64) {
+    let (handle, _) = body
+        .vertices()
+        .iter()
+        .find(|(_, v)| v.position() == at)
+        .unwrap();
+    body.set_vertex_tolerance(handle, Some(tolerance)).unwrap();
+}
+
+#[test]
+fn an_edge_that_only_a_loose_corner_reaches_is_on_the_vertex() {
+    // The second box's upright edge enters the cube through its top, 3 sqrt 2
+    // tolerances from the corner.
+    let near = 8.0 - 3.0 * T;
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let (mut a, b) = pair(&cube, &boxed([6.0, 6.0, 6.0], [near, near, 10.0]));
+    let corner = p(8.0, 8.0, 8.0);
+    loosen_vertex(&mut a, corner, 8.0 * T);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let vertices = found(a, b);
+        let vertex = vertices.iter().find(|v| v.position == corner).unwrap();
+        assert_eq!(vertex.old.len(), 1);
+        assert_eq!(vertex.edges.len(), 4);
+        assert_eq!(vertex.tolerance, Some(8.0 * T));
+    }
+}
+
+#[test]
+fn a_circle_that_touches_a_face_at_its_corner_is_a_tangent_contact() {
+    // A drum that leans over the corner of the cube, the lowest point of its
+    // bottom rim on the corner itself.
+    let axis = Vector3::new(1.0, 2.0, 2.0) * (1.0 / 3.0);
+    let down = Vector3::new(0.0, 0.0, -1.0);
+    let out = down - axis * axis.dot(down);
+    let out = out * (1.0 / out.length());
+    let corner = p(8.0, 8.0, 8.0);
+    let seam = axis.cross(out) * 0.3_f64.cos() + out * 0.3_f64.sin();
+    let drum = round(1.0, 2.0, &frame(corner - out, axis, seam));
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let fault = refused(a, b);
+        assert!(
+            matches!(fault, BooleanFault::TangentContact { .. }),
+            "{fault:?}"
+        );
+    }
+}
+
+/// The IDs of the edges of `body` with an end at `at`.
+fn edges_at(body: &Body, at: Point3) -> BTreeSet<StableId> {
+    let shape = Shape::new(body).unwrap();
+    let ends = |bound: &Bound| {
+        bound
+            .ends
+            .iter()
+            .any(|&v| body.vertices().get(v).unwrap().position() == at)
+    };
+    shape
+        .edges
+        .iter()
+        .filter(|(_, bound)| ends(bound))
+        .map(|(&id, _)| id)
+        .collect()
+}
+
+#[test]
+fn a_lying_edge_reaches_a_face_at_whichever_end_is_at_a_loose_corner() {
+    // A bar flat on the plane of the cube's top, pointing away from one corner
+    // and 3 sqrt 2 tolerances from it, to the one side and to the other.
+    let off = 3.0 * T;
+    for (corner, near, low, high) in [(8.0, 8.0 + off, 8.0 + off, 12.0), (0.0, -off, -4.0, -off)] {
+        let cube = boxed([0.0; 3], [8.0; 3]);
+        let bar = boxed([low, 8.0 + off, 8.0], [high, 12.0, 10.0]);
+        let (mut a, b) = pair(&cube, &bar);
+        loosen_vertex(&mut a, p(corner, 8.0, 8.0), 8.0 * T);
+        let BooleanFault::EdgeOnFace { edge, .. } = refused(&a, &b) else {
+            panic!("not an edge on a face");
+        };
+        // Of the bar's two level edges that end at the corner, the first.
+        let first = edges_at(&b, p(near, 8.0 + off, 8.0))
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(edge, EntityRef::edge(first), "{corner}");
+    }
+}
+
+#[test]
+fn an_unsupported_surface_and_a_spent_budget_are_faults_of_the_boolean() {
+    let face = EntityRef::face(id(7));
+    assert_eq!(
+        NewVertexError::from(FacePairError::UnsupportedSurface(face)),
+        NewVertexError::Fault(BooleanFault::UnsupportedSurface { face })
+    );
+    // A spline too long for any parameter to place its crossing.
+    let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+    let ends = vec![p(0.0, 0.0, -1e15), p(0.0, 0.0, 2e15)];
+    let line = NurbsCurve::new(knots, ends, vec![1.0; 2]).unwrap();
+    let wide = ParameterRange::new(-10.0, 10.0).unwrap();
+    let plane = Plane::new(upright([0.0; 3]), wide, wide, tolerance()).unwrap();
+    let spent = intersect_curve_surface(&line, &plane, tolerance()).unwrap_err();
+    assert_eq!(
+        NewVertexError::from(spent),
+        NewVertexError::Fault(BooleanFault::BudgetExceeded {})
+    );
+}

@@ -5,6 +5,8 @@
 //! Where the boxes cross is found by a second method, `brute_force`, that
 //! uses nothing of `kernel` or `intersect`.
 
+mod near;
+
 use super::merge::{Group, Node, join};
 use super::*;
 use crate::{EntityRef, Kind};
@@ -1033,6 +1035,83 @@ fn an_edge_with_two_hits_at_one_vertex_is_listed_once_at_the_lesser_parameter() 
 }
 
 #[test]
+fn an_edge_that_ends_at_an_old_vertex_is_listed_at_that_end_whatever_its_points_say() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let (&edge, bound) = shapes[0].edges.first_key_value().unwrap();
+    let domain = a.edges().get(bound.handle).unwrap().curve().domain();
+    for (end, parameter) in [domain.start(), domain.end()].into_iter().enumerate() {
+        let hit = Hit {
+            side: 0,
+            edge,
+            face: *shapes[1].faces.keys().next().unwrap(),
+            parameter: 0.5 * (domain.start() + domain.end()),
+            at: p(0.0, 0.0, 0.0),
+            stored: None,
+            on_edge: None,
+        };
+        let group = Group {
+            members: vec![0, 1],
+            at: hit.at,
+            tolerance: None,
+        };
+        let old = vec![(0, bound.ends[end])];
+        let vertex = describe(&shapes, &group, &[&hit], old).unwrap();
+        let listed = vertex.edges.iter().find(|e| e.edge == bound.handle);
+        assert_eq!(listed.unwrap().parameter, parameter);
+    }
+}
+
+#[test]
+fn the_parameter_of_an_edge_is_from_its_own_point_and_not_from_one_on_it() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let edge = *shapes[0].edges.keys().next().unwrap();
+    let other = *shapes[1].edges.keys().next().unwrap();
+    let hit = |side: usize, edge, parameter, on_edge| Hit {
+        side,
+        edge,
+        face: *shapes[1 - side].faces.keys().next().unwrap(),
+        parameter,
+        at: p(0.0, 0.0, 0.0),
+        stored: None,
+        on_edge,
+    };
+    let own = hit(0, edge, 0.5, None);
+    let across = hit(1, other, 0.75, Some((edge, 0.25)));
+    let group = Group {
+        members: vec![0, 1],
+        at: own.at,
+        tolerance: None,
+    };
+    let vertex = describe(&shapes, &group, &[&own, &across], Vec::new()).unwrap();
+    let cut: Vec<_> = vertex.edges.iter().map(|e| (e.side, e.parameter)).collect();
+    assert_eq!(cut, [(Operand::First, 0.5), (Operand::Second, 0.75)]);
+}
+
+#[test]
+fn a_point_on_an_edge_of_a_face_is_named_by_that_edge_and_not_the_face() {
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let edge = *shapes[0].edges.keys().next().unwrap();
+    let on = *shapes[1].edges.keys().next().unwrap();
+    let hit = Hit {
+        side: 0,
+        edge,
+        face: *shapes[1].faces.keys().next().unwrap(),
+        parameter: 0.5,
+        at: p(0.0, 0.0, 0.0),
+        stored: None,
+        on_edge: Some((on, 0.25)),
+    };
+    let node = hit_node(&shapes, &hit).unwrap();
+    assert_eq!(
+        node.of,
+        [Some(EntityRef::edge(edge)), Some(EntityRef::edge(on))]
+    );
+}
+
+#[test]
 fn the_parameter_of_the_point_of_a_spline_edge_nearest_to_a_point_is_found() {
     let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
     let poles = vec![p(0.0, 0.0, 0.0), p(2.0, 4.0, 0.0), p(4.0, 0.0, 0.0)];
@@ -1522,6 +1601,20 @@ fn two_edges_that_cross_make_one_new_vertex_on_both() {
     }
 }
 
+/// The polygon with these corners pushed along `by`.
+fn extruded(corners: &[Point3], by: Vector3) -> Body {
+    let curves = (0..corners.len())
+        .map(|i| {
+            let next = corners[(i + 1) % corners.len()];
+            let side = Line::between(corners[i], next, tolerance());
+            ProfileCurve::Line(side.unwrap())
+        })
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let made = crate::extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
 /// The cube of side 8 as an extrusion, whose planes end where its faces do.
 fn extruded_cube() -> Body {
     let corners = [
@@ -1530,16 +1623,7 @@ fn extruded_cube() -> Body {
         p(8.0, 8.0, 0.0),
         p(0.0, 8.0, 0.0),
     ];
-    let curves = (0..4)
-        .map(|i| {
-            let side = Line::between(corners[i], corners[(i + 1) % 4], tolerance());
-            ProfileCurve::Line(side.unwrap())
-        })
-        .collect();
-    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
-    let up = Vector3::new(0.0, 0.0, 8.0);
-    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
-    pair(made.body(), made.body()).0
+    extruded(&corners, Vector3::new(0.0, 0.0, 8.0))
 }
 
 #[test]

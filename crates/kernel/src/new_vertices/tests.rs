@@ -122,68 +122,6 @@ fn points_without_a_vertex_take_the_least_of_their_positions() {
     assert_eq!(joined(&nodes)[0].at, nodes[1].at);
 }
 
-/// The second operand's vertex `near` from the first's, whose stored tolerance
-/// is the limit, with an edge that ends `end` from the first's vertex.
-fn loose(end: f64) -> [Node; 2] {
-    let limit = tolerance().max_entity_linear();
-    let mut second = old(1, 2, p(8.0 * T, 0.0, 0.0));
-    second.stored = Some(limit);
-    second.reach = vec![(second.at, Some(limit)), (p(end, 0.0, 0.0), None)];
-    [old(0, 1, p(0.0, 0.0, 0.0)), second]
-}
-
-#[test]
-fn a_tolerance_at_the_growth_limit_passes_and_one_over_does_not() {
-    let limit = tolerance().max_entity_linear();
-    assert_eq!(joined(&loose(0.0))[0].tolerance, Some(limit));
-    // The end must be strictly within the vertex's tolerance.
-    assert_eq!(joined(&loose(limit.next_down()))[0].tolerance, Some(limit));
-    for end in [limit, limit.next_up()] {
-        assert_eq!(
-            fault(&loose(end)),
-            BooleanFault::ToleranceExceeded {
-                from: vec![EntityRef::vertex(id(1)), EntityRef::vertex(id(2))]
-            },
-            "{end}"
-        );
-    }
-}
-
-#[test]
-fn an_end_beyond_the_tolerance_loosens_the_vertex_to_just_past_it() {
-    let mut first = old(0, 1, p(0.0, 0.0, 0.0));
-    first.reach.push((p(3.0 * T, 4.0 * T, 0.0), None));
-    let found = joined(&[first])[0].tolerance.unwrap();
-    assert_eq!(found, (5.0 * T).next_up());
-}
-
-#[test]
-fn points_of_the_two_operands_must_be_over_the_guard_band_apart() {
-    let at = |far: f64| {
-        [
-            old(0, 1, p(0.0, 0.0, 0.0)),
-            old(1, 2, p(60.0 * T, far, 0.0)),
-        ]
-    };
-    let exact = 80.0 * T;
-    for far in [exact.next_down(), exact] {
-        assert!(matches!(
-            fault(&at(far)),
-            BooleanFault::GuardBandViolation { first, second, limit, .. }
-                if first == EntityRef::vertex(id(1))
-                    && second == EntityRef::vertex(id(2))
-                    && limit == 100.0 * T
-        ));
-    }
-    assert_eq!(joined(&at(exact.next_up())).len(), 2);
-}
-
-#[test]
-fn the_guard_band_skips_two_vertices_of_one_operand() {
-    let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
-    assert_eq!(joined(&nodes).len(), 2);
-}
-
 #[test]
 fn the_guard_band_holds_with_the_second_operands_vertex_to_the_left() {
     let at = |far: f64| {
@@ -306,4 +244,66 @@ fn an_end_whose_rounded_length_is_the_growth_limit_is_covered_by_the_limit() {
     let mut first = old(0, 1, p(0.0, 0.0, 0.0));
     first.reach.push((end, None));
     assert_eq!(joined(&[first])[0].tolerance, Some(limit));
+}
+
+/// The second operand's vertex `near` from the first's, whose stored tolerance
+/// is the limit, with an edge that ends `end` from the first's vertex.
+fn loose(end: f64) -> [Node; 2] {
+    let limit = tolerance().max_entity_linear();
+    let mut second = old(1, 2, p(8.0 * T, 0.0, 0.0));
+    second.stored = Some(limit);
+    second.reach = vec![(second.at, Some(limit)), (p(end, 0.0, 0.0), None)];
+    [old(0, 1, p(0.0, 0.0, 0.0)), second]
+}
+
+#[test]
+fn a_tolerance_at_the_growth_limit_passes_and_one_over_does_not() {
+    let limit = tolerance().max_entity_linear();
+    assert_eq!(joined(&loose(0.0))[0].tolerance, Some(limit));
+    // The end must be strictly within the vertex's tolerance.
+    assert_eq!(joined(&loose(limit.next_down()))[0].tolerance, Some(limit));
+    for end in [limit, limit.next_up()] {
+        assert_eq!(
+            fault(&loose(end)),
+            BooleanFault::ToleranceExceeded {
+                from: vec![EntityRef::vertex(id(1)), EntityRef::vertex(id(2))]
+            },
+            "{end}"
+        );
+    }
+}
+
+#[test]
+fn an_end_beyond_the_tolerance_loosens_the_vertex_to_just_past_it() {
+    let mut first = old(0, 1, p(0.0, 0.0, 0.0));
+    first.reach.push((p(3.0 * T, 4.0 * T, 0.0), None));
+    let found = joined(&[first])[0].tolerance.unwrap();
+    assert_eq!(found, (5.0 * T).next_up());
+}
+
+#[test]
+fn points_of_the_two_operands_must_be_over_the_guard_band_apart() {
+    let at = |far: f64| {
+        [
+            old(0, 1, p(0.0, 0.0, 0.0)),
+            old(1, 2, p(60.0 * T, far, 0.0)),
+        ]
+    };
+    let exact = 80.0 * T;
+    for far in [exact.next_down(), exact] {
+        assert!(matches!(
+            fault(&at(far)),
+            BooleanFault::GuardBandViolation { first, second, limit, .. }
+                if first == EntityRef::vertex(id(1))
+                    && second == EntityRef::vertex(id(2))
+                    && limit == 100.0 * T
+        ));
+    }
+    assert_eq!(joined(&at(exact.next_up())).len(), 2);
+}
+
+#[test]
+fn the_guard_band_skips_two_vertices_of_one_operand() {
+    let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
+    assert_eq!(joined(&nodes).len(), 2);
 }

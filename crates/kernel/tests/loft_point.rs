@@ -3,7 +3,8 @@
 
 use crate::extrude::{assert_close, assert_volume, counts, edge_id, face, get};
 use crate::loft::{
-    KINDS, Section, backwards, build, check_saved, circle, mapped, p, polygon, row, square,
+    KINDS, Section, backwards, build, check_saved, circle, half_disc, mapped, p, polygon, row,
+    square,
 };
 use construct::{LoftOptions, LoftSection};
 use fit::Parameterization;
@@ -16,7 +17,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::f64::consts::PI;
 use test_bodies::measure;
 use test_bodies::placements::Placements;
-use topology::{Body, BodyKind, Face, Handle};
+use topology::{Body, BodyKind, Face, Handle, MeasureOptions};
 
 fn apex(x: f64, y: f64, z: f64) -> LoftSection {
     LoftSection::point(p(x, y, z))
@@ -47,6 +48,21 @@ fn markers(body: &Body) -> Vec<(Point3, Handle<Face>)> {
         (at, bound.face())
     };
     marked.map(place).collect()
+}
+
+/// The area by `topology`, which a circle's side takes less time to measure with
+/// than the independent measure.
+fn area(body: &Body) -> f64 {
+    body.area(&MeasureOptions::default()).unwrap().value()
+}
+
+fn assert_area(built: &LayeredBody, expected: f64, what: &str) {
+    let area = built.body().area(&MeasureOptions::default()).unwrap();
+    let slack = 1e-9 * expected;
+    assert!(
+        (area.value() - expected).abs() <= area.error() + slack,
+        "{what}: {area:?}"
+    );
 }
 
 fn free_edges(body: &Body) -> usize {
@@ -169,8 +185,7 @@ fn a_circle_and_a_point_make_a_cone() {
     check_point(&solid, top, 1, 1, "cone");
     check_uprights(&solid, top, 1, 1);
     assert_volume(&solid, 4.0 * PI, "cone");
-    let area = measure::area(solid.body()).unwrap();
-    assert_close(area, 4.0 * PI + 2.0 * PI * 13.0_f64.sqrt(), "area");
+    assert_area(&solid, 4.0 * PI + 2.0 * PI * 13.0_f64.sqrt(), "cone");
     check_saved(&solid, 1);
 
     let sheet = built(&sections, &options, BodyKind::Sheet).unwrap();
@@ -199,8 +214,36 @@ fn the_point_may_be_on_either_side_and_the_base_either_way_round() {
             check_point(&solid, top, base.len(), 1, "either side");
             let sheet = built(&sections, &options, BodyKind::Sheet).unwrap();
             check_point(&sheet, top, base.len(), 1, "either side");
-            let both = [&solid, &sheet].map(|body| measure::area(body.body()).unwrap());
-            assert!(both[0] > both[1]);
+            let both = [&solid, &sheet].map(|body| area(body.body()));
+            assert!(both[0] > both[1], "either side");
+        }
+    }
+}
+
+/// Bases of one to four segments: a vertex for each and one for the point, an edge
+/// for each of them and an upright to the point, a side for each and the base.
+#[test]
+fn a_base_of_a_few_segments_makes_a_pointed_solid() {
+    let top = p(0.0, 0.0, 3.0);
+    let corners = [p(0.0, 0.0, 0.0), p(2.0, 0.0, 0.0), p(0.0, 2.0, 0.0)];
+    let bases = [
+        (circle(2.0, 0.0), 4.0 * PI),
+        (half_disc(2.0, 0.0), 2.0 * PI),
+        (polygon(&corners), 2.0),
+        (square(2.0, 0.0), 4.0),
+    ];
+    for (base, area) in bases {
+        let n = base.len();
+        let sections = ending_at(&[base], LoftSection::point(top));
+        for (kind, cap) in [(BodyKind::Solid, 1), (BodyKind::Sheet, 0)] {
+            let body = built(&sections, &LoftBodyOptions::default(), kind).unwrap();
+            let faces = n + cap;
+            assert_eq!(counts(body.body()), [n + 1, 2 * n, faces, faces, 1]);
+            check_point(&body, top, n, 1, "few segments");
+            if kind == BodyKind::Solid {
+                // The base's area times the height, over 3.
+                assert_volume(&body, area, "few segments");
+            }
         }
     }
 }

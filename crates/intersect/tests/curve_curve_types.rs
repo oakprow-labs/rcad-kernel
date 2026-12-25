@@ -64,6 +64,15 @@ fn a_curve_off_the_surface_is_refused() {
     assert!(error.to_string().contains("surface"), "{error}");
 }
 
+/// A line through the surface is near it in one place, and is not on it.
+#[test]
+fn a_curve_through_the_surface_is_refused() {
+    let base = round(0.0, 0.0, 8.0);
+    let through = segment([0.0, 0.0, -1.0], [10.0, 0.0, 1.0]);
+    let error = refused(&base, &through, &floor());
+    assert_eq!(error, IntersectError::CurveNotOnSurface);
+}
+
 #[test]
 fn a_spline_is_not_solved_yet() {
     let line = segment([0.0; 3], [10.0, 0.0, 0.0]);

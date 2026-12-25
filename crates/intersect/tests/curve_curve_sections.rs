@@ -1,0 +1,225 @@
+//! Sections of a cylinder that are nearly one another, and curves that lie on
+//! it without going round its axis.
+//!
+//! Two sections differ in height by a chosen function of the angle, and their
+//! distance there is that height difference over the slope of the section, so
+//! the places asked for are worked out from the heights alone.
+
+use crate::curve_curve_support::{binary, can, circle, cut, segment, solve};
+use crate::curve_roots::BINARY;
+use crate::fixtures::{frame, range, tol};
+use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange};
+use intersect::Contact::{self, Tangent, Transversal};
+use intersect::{CurveCurveIntersection, IntersectError, intersect_curve_curve};
+use numeric::Tolerance;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+const SEAMS: [f64; 4] = [0.0, 1.0, PI, -2.0];
+
+/// The cylinder of `radius` about the z axis.
+fn drum(radius: f64) -> Cylinder {
+    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    Cylinder::new(
+        f,
+        radius,
+        ParameterRange::FULL_TURN,
+        range(-50.0, 50.0),
+        tol(),
+    )
+    .unwrap()
+}
+
+/// The points of that cylinder at height `height + slope * x`, with the seam at
+/// the angle `seam`. The parameter is the angle about the axis.
+fn section(radius: f64, height: f64, slope: f64, seam: f64) -> Ellipse {
+    section_about(radius, [0.0, 0.0, height], slope, seam)
+}
+
+/// As `section`, about `centre`, which may be off the axis.
+fn section_about(radius: f64, centre: [f64; 3], slope: f64, seam: f64) -> Ellipse {
+    let f = frame(centre, [-slope, 0.0, 1.0], [1.0, 0.0, slope]);
+    let long = radius * slope.hypot(1.0);
+    Ellipse::new(f, long, radius, range(seam, seam + TAU), tol()).unwrap()
+}
+
+/// Points only, one at each angle about the axis in `angles`, to within
+/// `within` on each curve.
+fn at_angles(result: &CurveCurveIntersection, angles: &[f64], contact: Contact, within: f64) {
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), angles.len(), "{result:?}");
+    let near = |a: f64, b: f64| {
+        let d = (a - b).rem_euclid(TAU);
+        d.min(TAU - d) < within
+    };
+    for &angle in angles {
+        let found = result.points().iter().any(|p| {
+            near(p.parameter_first, angle)
+                && near(p.parameter_second, angle)
+                && p.contact == contact
+        });
+        assert!(found, "{result:?} lacks {angle}");
+    }
+}
+
+/// The heights differ by `a - b cos` of the angle, times the tolerance: the
+/// curves cross where it is zero, and are more than the tolerance apart at both
+/// places where they are level, at angles 0 and pi.
+#[test]
+fn near_equal_sections_that_part_between_their_crossings_cross_twice() {
+    let t = tol().linear();
+    for (radius, slope, a, b) in [
+        (100.0, 10.0, 1.0, 9.7),
+        (100.0, 1.0, 0.35, 1.65),
+        (8.0, 1.0, 0.35, 1.65),
+        (8.0, 2.0, 0.35, 1.65),
+        (8.0, 3.0, 0.35, 1.65),
+        (8.0, 10.0, 1.0, 9.7),
+    ] {
+        let crossing = f64::acos(a / b);
+        for seam in SEAMS {
+            let first = section(radius, 0.0, slope, seam);
+            let second = section(radius, a * t, slope - b * t / radius, seam);
+            let result = solve(&first, &second, &drum(radius), tol());
+            at_angles(&result, &[crossing, -crossing], Transversal, 1e-6);
+        }
+    }
+}
+
+/// The heights differ by `8 - 4 cos` of the angle, times the tolerance, and so
+/// never agree. At slope 10 the curves are still under the tolerance apart
+/// where they are steep, and over it where they are level.
+#[test]
+fn sections_that_come_near_only_where_they_are_steep_touch_there() {
+    let apart = |angle: f64| (8.0 - 4.0 * angle.cos()) / (10.0 * angle.sin()).hypot(1.0);
+    let (mut low, mut high) = (0.2, FRAC_PI_2);
+    for _ in 0..100 {
+        let third = (high - low) / 3.0;
+        if apart(low + third) < apart(high - third) {
+            high -= third;
+        } else {
+            low += third;
+        }
+    }
+    assert!(apart(low) < 0.75 && apart(0.0) > 3.0 && apart(PI) > 3.0);
+    for seam in SEAMS {
+        let first = section(8.0, 0.0, 10.0, seam);
+        let second = section(8.0, 8.0 * BINARY, 10.0 - 4.0 * BINARY / 8.0, seam);
+        let result = solve(&first, &second, &can(), binary());
+        at_angles(&result, &[low, -low], Tangent, 1e-2);
+    }
+}
+
+/// Two sections about centres 0.45 of the tolerance off the axis to opposite
+/// sides. Their heights leave them under the tolerance apart between the two
+/// crossings on one way round, and the sideways offset puts them over it at an
+/// angle away from where the heights differ most.
+#[test]
+fn sections_off_the_axis_part_where_the_offsets_put_them() {
+    let (sin, cos) = 1.208_f64.sin_cos();
+    let off = 0.45 * BINARY;
+    let first = section_about(8.0, [off * cos, off * sin, 0.0], 1.0, 0.0);
+    let second = section_about(
+        8.0,
+        [-off * cos, -off * sin, 0.1499 * BINARY],
+        1.0 - 0.9746 * BINARY / 8.0,
+        0.0,
+    );
+    let result = solve(&first, &second, &can(), binary());
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    for (p, angle) in result.points().iter().zip([1.0685, 5.2147]) {
+        assert!((p.parameter_first - angle).abs() < 0.01, "{result:?}");
+        assert_eq!(p.contact, Transversal, "{result:?}");
+    }
+}
+
+/// A circle or an ellipse in a plane beside the cylinder of `radius` at angle
+/// 0, about the point at height `height`, turned by `tilt` out of that plane.
+fn flat(
+    radius: f64,
+    (y, height): (f64, f64),
+    (long, short): (f64, f64),
+    tilt: f64,
+    tolerance: Tolerance,
+) -> Box<dyn Curve> {
+    let f = frame([radius, y, height], [1.0, 0.0, tilt], [0.0, 1.0, 0.0]);
+    let whole = ParameterRange::FULL_TURN;
+    if long == short {
+        Box::new(Circle::new(f, long, whole, tolerance).unwrap())
+    } else {
+        Box::new(Ellipse::new(f, long, short, whole, tolerance).unwrap())
+    }
+}
+
+fn not_solved(a: &dyn Curve, b: &dyn Curve, on: &Cylinder, tolerance: Tolerance) {
+    for (first, second) in [(a, b), (b, a)] {
+        let result = intersect_curve_curve(first, second, on, tolerance);
+        assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
+    }
+}
+
+/// A small loop beside a large cylinder lies on it within the tolerance, at
+/// any turn about its own normal. It does not go round the axis, and its
+/// meetings are not solved.
+#[test]
+fn loops_that_do_not_go_round_the_axis_are_not_solved() {
+    for (radius, tolerance, size) in [(8.0, binary(), 0.1), (1e4, tol(), 0.0447)] {
+        let on = drum(radius);
+        let z = 0.0;
+        let through_centre = section(radius, z - 0.3 * radius, 0.3, 0.0);
+        let level = circle([0.0, 0.0, z], [1.0, 0.0, 0.0], radius, (0.0, TAU));
+        for tilt in [0.0, 1e-4 * size] {
+            let round = flat(radius, (0.0, z), (size, size), tilt, tolerance);
+            let oval = flat(radius, (0.0, z), (size, size / 2.0), tilt, tolerance);
+            let small = flat(
+                radius,
+                (0.5 * size, z),
+                (0.6 * size, 0.6 * size),
+                tilt,
+                tolerance,
+            );
+            let across = flat(radius, (0.3 * size, z), (0.5 * size, size), tilt, tolerance);
+            for loop_ in [&round, &oval] {
+                not_solved(&**loop_, &through_centre, &on, tolerance);
+                not_solved(&**loop_, &level, &on, tolerance);
+            }
+            not_solved(&*round, &*small, &on, tolerance);
+            not_solved(&*oval, &*across, &on, tolerance);
+        }
+    }
+}
+
+#[test]
+fn a_loop_runs_along_itself_and_meets_a_line() {
+    let on = drum(8.0);
+    let round = flat(8.0, (0.0, 0.0), (0.1, 0.1), 0.0, binary());
+    let result = solve(&*round, &*round, &on, binary());
+    assert_eq!(result.points().len(), 0, "{result:?}");
+    assert_eq!(result.overlaps().len(), 1, "{result:?}");
+    let across = segment([8.0, -0.12, 0.0], [8.0, 0.12, 0.0]);
+    let result = solve(&across, &*round, &on, binary());
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    assert!(
+        result.points().iter().all(|p| p.contact == Transversal),
+        "{result:?}"
+    );
+}
+
+/// Arcs of two sections that cross shallowly run together along the whole of
+/// the shorter part, though the whole ellipses are not one.
+#[test]
+fn short_arcs_of_two_ellipses_have_a_stretch() {
+    let arc = |slope: f64| {
+        let e = cut(4.0, slope);
+        Ellipse::new(
+            *e.frame(),
+            e.x_radius(),
+            e.y_radius(),
+            range(FRAC_PI_2 - 0.005, FRAC_PI_2 + 0.005),
+            tol(),
+        )
+        .unwrap()
+    };
+    let result = solve(&arc(0.5), &arc(0.5002), &can(), binary());
+    assert_eq!(result.points().len(), 0, "{result:?}");
+    assert_eq!(result.overlaps().len(), 1, "{result:?}");
+}

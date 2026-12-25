@@ -370,3 +370,20 @@ fn the_checker_rejects_the_touching_line_of_a_wide_shallow_cut() {
         "{found:?}"
     );
 }
+
+#[test]
+fn one_crossing_that_the_touching_line_misses_brings_both() {
+    let (at, half, _) = shallow(2.0, 0.5 * tol().linear());
+    let round = round_of(2.0, ParameterRange::FULL_TURN);
+    // The upper crossing starts at z = 0, the touching line at z = 1 and the
+    // lower crossing at z = 2.
+    let flat = slanted_edge(at, half, half, false);
+    let result = checked(&flat, &round);
+    let lines = [
+        upright_line(at, half, 0.0, 3.0),
+        upright_line(at, -half, 2.0, 3.0),
+    ]
+    .map(|l| l.map(|p| Point3::new(p[0], p[1], p[2])));
+    assert_same_ends(&all_ends(&result), &lines, tol().linear());
+    assert_eq!(contacts(&result), [Contact::Transversal; 2]);
+}

@@ -8,6 +8,11 @@
 
 mod curve_surface;
 mod error;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "its first callers are tasks P5-13 to P5-15")
+)]
+mod pcurve;
 mod result;
 
 pub use curve_surface::{CurveSurfaceIntersection, CurveSurfacePoint, intersect_curve_surface};

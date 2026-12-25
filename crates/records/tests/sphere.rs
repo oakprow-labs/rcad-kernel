@@ -204,7 +204,7 @@ fn a_sphere_record_is_built_frame_first_then_u_then_v_then_the_shape() {
 
 #[test]
 fn a_sphere_record_is_refused_at_the_tolerance_it_is_built_with() {
-    // The radius is refused when it is below the linear tolerance: `<`.
+    // The radius is refused when it is at or below the linear tolerance: `<=`.
     let record = sphere_record(1e-3);
     let at = |linear: f64| Tolerance::new(linear, tolerance().angular()).unwrap();
     assert!(record.build(tolerance()).is_ok());

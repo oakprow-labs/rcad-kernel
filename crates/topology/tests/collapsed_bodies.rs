@@ -363,7 +363,7 @@ pub fn sphere_from(south: f64, apex: Point3) -> Body {
     body
 }
 
-/// `sphere()` on a rational spline, which has a record; a `Sphere` has none.
+/// `sphere()` on a rational spline, which has a record, like a `Sphere`.
 /// `u` and `v` are the parameters of a spline circle, not angles.
 pub fn spline_sphere() -> Body {
     let half = range(SOUTH, NORTH);

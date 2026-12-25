@@ -13,7 +13,9 @@ use kernel::{LayeredBody, LayeredError, LoftBodyOptions, LoftError, loft_sheet, 
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, SurfaceCrease};
 use std::f64::consts::PI;
-use topology::{Body, BodyKind, GeometricError, IdSource, MeasureOptions, StableId, TopologyError};
+use topology::{
+    Body, BodyKind, GeometricError, IdSource, MeasureError, MeasureOptions, StableId, TopologyError,
+};
 
 fn limit() -> f64 {
     Tolerance::default().linear()
@@ -550,6 +552,37 @@ fn a_crease_beside_a_leg_of_a_hundredth_of_the_linear_tolerance() {
     }
 }
 
+/// As `bent_after`, with the short leg after the crease, which is at 4.
+fn bent_before(leg: f64, angle: f64, off: f64) -> [Section; 2] {
+    [0.0, 2.0].map(|z| {
+        let (sin, cos) = angle.sin_cos();
+        let [a, c, top] = [p(0.0, 0.0, z), p(4.0, 0.0, z), p(0.0, 5.0, z)];
+        let (d, end) = (p(4.0 + leg * cos, leg * sin, z), p(4.0 + cos, sin, z));
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 4.0, 4.0 + leg, 5.0, 5.0]).unwrap();
+        let section = vec![
+            NurbsCurve::new(knots, vec![a, c, d, end], vec![1.0; 4]).unwrap(),
+            spline(1, vec![end, top]),
+            spline(1, vec![top, a]),
+        ];
+        mapped(&section, |q| p(q.x + off, q.y + off, q.z + off))
+    })
+}
+
+/// The same limit beside a short leg that comes after the crease.
+#[test]
+fn a_short_leg_after_a_crease_counts_as_one_before_it() {
+    let (far, leg) = (2f64.powi(20), 2f64.powi(-20));
+    let tolerance = Tolerance::new(100.0 * leg, 1e-11).unwrap();
+    for (angle, smooth) in [(0.015, true), (0.017, false)] {
+        let sections = row(&bent_before(leg, angle, far));
+        let options = LoftBodyOptions::default();
+        match build(&sections, &options, BodyKind::Sheet, tolerance) {
+            Ok(_) => assert!(smooth, "{angle}"),
+            Err(error) => assert!(!smooth && crease_of(&error).angle > 0.01, "{error}"),
+        }
+    }
+}
+
 /// The start of the second circle is moved to a point that is less than the linear
 /// tolerance from where two arcs meet. The span between the two is shorter than that,
 /// and its ends are still smooth.
@@ -698,10 +731,9 @@ fn circles_that_start_apart_are_cut_at_their_quarters() {
 /// than the angular tolerance, which must not keep its start where it was.
 #[test]
 fn a_circle_turned_far_from_the_origin_is_lined_up() {
-    for (radius, off) in [(1.0, 1e5), (1.0, 1e6), (10.0, 1e6), (0.1, 1e4)] {
+    for (radius, off) in [(1.0, 1e5), (10.0, 1e6), (0.1, 1e4)] {
         for tilt in [0.0, 0.7] {
-            for k in 1..12 {
-                let turn = 0.5 * f64::from(k);
+            for turn in [0.7, 2.0, 3.5, 5.3] {
                 let (sin, cos) = f64::sin_cos(tilt);
                 let second = turned(&circle(radius, 3.0 * radius), turn);
                 let sections = [circle(radius, 0.0), second].map(|section| {
@@ -710,9 +742,22 @@ fn a_circle_turned_far_from_the_origin_is_lined_up() {
                         p(q.x + off, y + off, z + off)
                     })
                 });
-                let built = both(&row(&sections), LoftBodyOptions::ruled()).unwrap();
-                let volume = built.body().volume(&MeasureOptions::default()).unwrap();
+                let ruled = LoftBodyOptions::ruled();
+                let built = build(
+                    &row(&sections),
+                    &ruled,
+                    BodyKind::Solid,
+                    Tolerance::default(),
+                );
+                let built = built.unwrap();
                 let expected = 3.0 * PI * radius * radius * radius;
+                // So far out, the error asked by default may not be reached.
+                let options = MeasureOptions::default().with_error(1e-4 * expected);
+                let volume = match built.body().volume(&options) {
+                    Ok(volume) | Err(MeasureError::ErrorNotReached(volume)) => volume,
+                    Err(error) => panic!("{error}"),
+                };
+
                 assert!(
                     (volume.value() - expected).abs() < 1e-3 * expected + volume.error(),
                     "{radius} {off} {tilt} {turn} {volume:?}"

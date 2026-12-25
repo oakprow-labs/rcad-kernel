@@ -1552,7 +1552,7 @@ holds.
     limit: refused for a solid and accepted for a sheet.
   _Depends on: P4-9, P4-10, P4-11, P4-13, P4-21._
 
-- [ ] **P4-29. Lofted bodies with sharp sections and point ends.**
+- [x] **P4-29. Lofted bodies with sharp sections and point ends.**
   - A sharp section is an extra layer. A point end has one vertex, no cap, and a
     marker on each side face.
   - **Oracles:** a square and a point give a pyramid's counts and volume; a

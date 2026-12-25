@@ -4835,7 +4835,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **What.** `intersect_curve_surface` gives one point for each stretch of a curve that stays less than the tolerance from the surface. A spline fitted to a curve in the surface leaves the band and comes back wherever its error passes the tolerance, so one edge that was meant to lie in the surface gives many `Tangent` points and no `LiesIn`. An oblique ellipse in a cylinder of radius 10 mm, written as 50 cubics, is off the wall by up to 0.65 of the default tolerance and lies in it. If the cylinder is moved sideways by one tolerance, the same edge gives 20 `Tangent` points. With 64 cubics, off by up to 0.24, it gives 14.
 
-**When it matters.** When P5-22 meets a spline edge of an earlier boolean with the face it was cut from: it reads a `Tangent` as a contact to refuse.
+**When it matters.** When a spline edge of an earlier boolean meets the face it was cut from and stores less than its error: P5-22 calls with the stored tolerance, and reads a `Tangent` as a contact to refuse.
 
 **Options**
 1. **P5-22 calls with the edge's stored tolerance**, which covers the error of the fit. Recommended: the edge says how far off it may be, and the result is then `LiesIn`.
@@ -4879,7 +4879,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 - one that starts up to about 1e-5 mm after its highest point, on a plane through that point, is `Transversal`, though it starts just under the plane and moves away;
 - one that starts up to about 5e-11 mm after its highest point, past the plane, is `Tangent`, though it only crosses it.
 
-**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone.
+**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone. It takes an end that leaves the surface at a slope over 1/100 for a vertex either way; at a shallower one rounding still decides between a vertex and `TangentContact`.
 
 **Options**
 1. **Let P5-22 decide such a vertex from the faces around it**, and not from the contact of the end. Recommended: an edge that stops on a face neither crosses nor touches it by itself.

@@ -4205,17 +4205,17 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
 
-### A face whose integral cancels to rounding can run the oracle out of time (test-bodies `measure`)
+### The oracle can miss structure finer than its first samples (test-bodies `measure`)
 
-**What.** `face_integral` scales its tolerance by the size of the integrals of the faces it is given. For one face on which the integrand is zero but for rounding, such as the flux of `p - apex` through the side of a cone, that size is itself rounding, halving never meets it, and the call fails with `OracleError::TimedOut` after its budget. `volume` sums every face, so the other faces set the scale there. The same limit holds for any sampled rule in the other direction: an integrand with structure finer than the 40 first samples of a range can be missed.
+**What.** An integral starts from 8 pieces of 5 Gauss points each. An integrand with a feature that falls between those 40 samples of a range is taken not to have it, as with any rule that samples.
 
-**When it matters.** A test that asks for the flux through one such face alone.
+**When it matters.** A surface or function with a feature narrow against its domain, such as a spline face with many knots.
 
 **Options**
-1. **Take the floor of the tolerance from the surface's size and the field's** as well as from the integrals. Recommended.
-2. **Stop halving where halving no longer shrinks the difference.**
+1. **Cut the first pieces at the surface's knots.** Recommended.
+2. **Start from more pieces.** Every integral pays for it.
 
-**Cost.** Either is a few lines in `integrate` or `round_loops`, with bits of results that depend on where halving stops to be looked through.
+**Cost.** A change in `integrate` and `round_loops`; bits of results move.
 
 **Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
 
@@ -4696,20 +4696,6 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 **Cost.** Option 1 is two cases and their expected outcomes; no library code changes.
 
 **Source.** PR #334 (`crates/kernel/tests/hard_cases.rs`).
-
-## The round trip cannot measure a tilted box far from the origin
-
-**What.** `round_trip` compares volume and area by `test_bodies::measure` on both sides. For a 10 by 20 by 30 mm box, tilted, with its origin at (7e5, -3e4, 12.5) mm, the oracle runs out of its time budget, so the helper fails on a body that loads correctly. The same box at (1e3, -30, 12.5) mm takes under a second.
-
-**When it matters.** An end-to-end task of phase 5 that calls the helper on rotated operands hundreds of metres out.
-
-**Options**
-1. **Measure about a point of the body in the oracle's far cases.** Recommended: find where the integrator stalls and make it converge; the helper then needs no change.
-2. **Move both bodies to the origin before measuring.** A change in the helper only, but a rigid motion adds rounding of its own.
-
-**Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
-
-**Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
 
 ## A stationary point of higher order on a conic's distance from an axis is located only to about the cube root of the rounding
 

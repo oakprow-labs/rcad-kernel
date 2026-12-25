@@ -89,6 +89,8 @@ fn a_helix_that_repeats_at_every_sample_is_not_taken_for_a_straight_path() {
 
     let limits = SweepLimits::new(FitTolerance::new(1e-3).unwrap());
     let rule = FrameRule::FixedDirection(Vector3::new(0.0, 0.0, 1.0));
+    // Today it is refused: a spiral this long in one piece is not built
+    // (docs/enhancements.md). If it ever is, its sides must follow the helix.
     match sweep(&[ring], &path, rule, limits, tolerance) {
         Err(ConstructError::SweepToleranceNotMet { .. }) => {}
         Ok(swept) => {
@@ -107,10 +109,19 @@ fn a_helix_that_repeats_at_every_sample_is_not_taken_for_a_straight_path() {
     }
 }
 
-/// Straight up the z axis, but `off` to the side close to the parameter that the
-/// first of its four initial spans is looked at between the samples.
+/// Straight up the z axis, in four initial spans of 1, but `off[k]` to the side
+/// close to the parameter that span `k` is looked at between the samples, and
+/// with a bend of radius 0.1 there in span `bent`.
 struct Aside {
-    off: f64,
+    off: [f64; 4],
+    bent: Option<usize>,
+}
+
+impl Aside {
+    /// The span whose look between the samples is at `u`.
+    fn looked_at(u: f64) -> Option<usize> {
+        (0..4).find(|&k| (u - k as f64 - 0.381_966_011_25).abs() < 1e-9)
+    }
 }
 
 impl Curve for Aside {
@@ -120,20 +131,26 @@ impl Curve for Aside {
 
     fn evaluate(&self, u: f64) -> Result<Point3, GeometryError> {
         self.domain().check(u)?;
-        let there = (u - 0.381_966_011_25).abs() < 1e-9;
-        let x = if there { self.off } else { 0.0 };
+        let x = Self::looked_at(u).map_or(0.0, |k| self.off[k]);
         Ok(Point3::new(x, 0.0, u))
     }
 
     fn derivatives(&self, u: f64, order: usize) -> Result<CurveDerivatives, GeometryError> {
-        CurveDerivatives::from_fn(self.evaluate(u)?, order, |k| {
-            Vector3::new(0.0, 0.0, if k == 1 { 1.0 } else { 0.0 })
+        let bend = match Self::looked_at(u) {
+            Some(span) if Some(span) == self.bent => 10.0,
+            _ => 0.0,
+        };
+        CurveDerivatives::from_fn(self.evaluate(u)?, order, |k| match k {
+            1 => Vector3::new(0.0, 0.0, 1.0),
+            2 => Vector3::new(bend, 0.0, 0.0),
+            _ => Vector3::new(0.0, 0.0, 0.0),
         })
     }
 
     fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
         let low = Point3::new(0.0, 0.0, 0.0);
-        BoundingBox::from_corners(low, Point3::new(self.off, 0.0, 4.0))
+        let far = self.off.into_iter().fold(0.0, f64::max);
+        BoundingBox::from_corners(low, Point3::new(far, 0.0, 4.0))
     }
 
     fn restricted(
@@ -153,7 +170,7 @@ impl Curve for Aside {
     }
 }
 
-fn past_the_side(tolerance: f64, added: usize) -> Result<Sweep, ConstructError> {
+fn along(path: &Aside, tolerance: f64, added: usize) -> Result<Sweep, ConstructError> {
     let origin = Point3::new(0.0, 0.0, 0.0);
     let (up, x) = (Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0));
     let start = Frame::new(origin, up, x, Tolerance::default()).unwrap();
@@ -163,8 +180,16 @@ fn past_the_side(tolerance: f64, added: usize) -> Result<Sweep, ConstructError> 
     let limits = SweepLimits::new(FitTolerance::new(tolerance).unwrap());
     let limits = limits.with_max_added_sections(added);
     let rule = FrameRule::FixedDirection(x);
-    let path = Aside { off: 0.01 };
-    sweep(&[ring], &path, rule, limits, Tolerance::default())
+    sweep(&[ring], path, rule, limits, Tolerance::default())
+}
+
+/// 0.01 aside at the look of the first span.
+fn past_the_side(tolerance: f64, added: usize) -> Result<Sweep, ConstructError> {
+    let path = Aside {
+        off: [0.01, 0.0, 0.0, 0.0],
+        bent: None,
+    };
+    along(&path, tolerance, added)
 }
 
 #[test]
@@ -192,4 +217,47 @@ fn twice_the_tolerance_between_the_samples_passes_and_more_is_split() {
     // The span is split, and no parameter that is then looked at is aside.
     let swept = past_the_side(under, usize::MAX).unwrap();
     assert_eq!(swept.section_parameters, [0.0, 0.5, 1.0, 2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn every_span_is_looked_at_and_the_largest_error_counts() {
+    for (off, largest) in [
+        ([0.0, 0.0, 0.01, 0.0], 0.01),
+        ([0.0, 0.0, 0.0, 0.01], 0.01),
+        ([0.02, 0.0, 0.01, 0.0], 0.02),
+        ([0.01, 0.0, 0.02, 0.0], 0.02),
+    ] {
+        let path = Aside { off, bent: None };
+        let error = along(&path, 1e-6, 0).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ConstructError::SweepToleranceNotMet { achieved, .. }
+                    if (achieved - largest).abs() < 1e-12
+            ),
+            "{off:?}: {error}"
+        );
+    }
+}
+
+/// The path is straight at every section and sample, so only the look between
+/// them sees the bend, which the tube of 0.5 reaches five times over.
+#[test]
+fn a_fold_seen_only_between_the_samples_is_refused() {
+    for span in 0..4 {
+        let path = Aside {
+            off: [0.0; 4],
+            bent: Some(span),
+        };
+        let error = along(&path, 1e-6, 0).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ConstructError::SweepFolds { parameter, extent_ratio }
+                    if Aside::looked_at(parameter) == Some(span)
+                        && (extent_ratio - 5.0).abs() < 1e-9
+            ),
+            "{span}: {error}"
+        );
+    }
 }

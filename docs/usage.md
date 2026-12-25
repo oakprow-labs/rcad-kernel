@@ -4303,7 +4303,8 @@ Only `Line`, `Circle`, `Ellipse`, `NurbsCurve`, `Line2`, `Circle2`, `Ellipse2`,
 `NurbsCurve2`, `Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus` and `NurbsSurface`
 have records. `records` recognises a shape by downcasting it through
 `as_any()`, and a shape it does not know has none. A body that uses another
-`Curve`, `Curve2` or `Surface` cannot be saved, and `record()` fails with `TopologyError::NoGeometryRecord`.
+`Curve`, `Curve2` or `Surface` cannot be saved, and `record()` fails with
+`TopologyError::NoGeometryRecord`.
 
 A spline comes back bit for bit: its degree, knots, points and weights are
 stored as given and rebuilt by the same constructor. `build` fails with a

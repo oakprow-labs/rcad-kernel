@@ -17,3 +17,5 @@ Task P4-19, part 3: saving and loading the marker of a collapsed side. The recor
 - Prior art: none consulted.
 
 Sources: docs/plan.md:1399-1419 (P4-19); docs/design.md:418 ("Degenerate boundaries"); docs/decisions/PR-351.md; docs/decisions/PR-246.md; tests in crates/topology/tests/collapsed_side_records.rs.
+
+Edit (2026-12-25): PR #PRNUM. The sphere now has a record, `SurfaceRecord::Sphere`, so a body on an analytic sphere is saved. The first bullet above no longer holds; the test that said so was replaced.

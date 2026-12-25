@@ -4,15 +4,16 @@
 
 use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, range, tol};
+use crate::support::{CheckOptions, check_intersection};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, solve};
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
-use geometry::{Cylinder, Line, ParameterRange, Point3, Surface};
+use geometry::{Cylinder, Line, ParameterRange, Point3, RigidTransform, Surface};
 use intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
 use numeric::Tolerance;
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
 /// The facing and the deviation of a coincident result.
 fn one_surface(result: &SurfaceIntersection) -> (Facing, f64) {
@@ -45,10 +46,10 @@ fn a_patch_along_the_outside_of_the_other_cylinder_faces_it() {
 #[test]
 fn lines_of_cylinders_that_are_almost_one_stay_at_the_heights_of_the_patch() {
     let mut rng = Rng::new(1403);
-    // Radius, the difference of the radii, the distance of the axes and the
-    // angle between them.
-    for (radius, difference, apart, lean) in
-        [(9000.0, 6e-6, 1.2e-5, 0.0), (700.0, 9e-6, 1e-8, 5e-8)]
+    // Radius, the difference of the radii, the distance of the axes, the
+    // angle between them and how many lines there are.
+    for (radius, difference, apart, lean, lines) in
+        [(9000.0, 6e-6, 1.2e-5, 0.0, 2), (700.0, 9e-6, 1e-8, 5e-8, 1)]
     {
         let a = upright(0.0, 0.0, radius, FULL, (-42.0, 42.0));
         let (sin, cos) = f64::sin_cos(lean);
@@ -60,15 +61,15 @@ fn lines_of_cylinders_that_are_almost_one_stay_at_the_heights_of_the_patch() {
             let f = a.frame();
             for (first, second) in both_ways(&a, &b) {
                 let result = solve(first, second, tol());
-                let [curve] = result.curves() else {
-                    panic!("{radius} {case}: {result:?}")
-                };
-                let mut heights = ends(curve).map(|p| (p - f.origin()).dot(f.z_axis()));
-                heights.sort_by(f64::total_cmp);
-                assert!(
-                    (heights[0] + 42.0).abs() < 1e-8 && (heights[1] - 42.0).abs() < 1e-8,
-                    "{radius} {case}: {heights:?}"
-                );
+                assert_eq!(result.curves().len(), lines, "{radius} {case}: {result:?}");
+                for curve in result.curves() {
+                    let mut heights = ends(curve).map(|p| (p - f.origin()).dot(f.z_axis()));
+                    heights.sort_by(f64::total_cmp);
+                    assert!(
+                        (heights[0] + 42.0).abs() < 1e-8 && (heights[1] - 42.0).abs() < 1e-8,
+                        "{radius} {case}: {heights:?}"
+                    );
+                }
             }
         }
     }
@@ -407,18 +408,97 @@ fn a_turn_narrower_than_the_miss_is_found_about_the_cylinders_own_axis() {
     }
 }
 
+/// Two cylinders of one radius about axes that are 0.8 of the tolerance apart
+/// halfway up and part by 0.9 of it over the height: not one surface, and a
+/// cut by less than the tolerance.
+fn equal_pair(radius: f64, height: f64, turn: ParameterRange) -> (Cylinder, Cylinder) {
+    let t = tol().linear();
+    let a = upright(0.0, 0.0, radius, turn, (0.0, height));
+    let (sin, cos) = (0.9 * t / height).sin_cos();
+    let f = frame([0.35 * t, 0.0, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
+    (a, cylinder(f, radius, turn, (0.0, height)))
+}
+
+/// The lines along the z axis through these points, between the heights 0 and
+/// `height`.
+fn standing(at: &[[f64; 2]], height: f64) -> Vec<[Point3; 2]> {
+    let line = |[x, y]: &[f64; 2]| [0.0, height].map(|z| Point3::new(*x, *y, z));
+    at.iter().map(line).collect()
+}
+
 #[test]
-fn a_touching_line_of_equal_radii_is_away_from_the_second_axis() {
-    // Circles of one radius are alike on both sides: the line is on the side
-    // away from the second axis, as that of one circle inside another.
-    let a = upright(0.0, 0.0, 2.0, FULL, (-3.0, 3.0));
-    let apart = 0.9 * BINARY;
-    let b = leaning([apart, 0.0, 0.0], 0.15 * BINARY, [1.0, 0.0], 2.0, 4.0);
-    for (first, second) in both_ways(&a, &b) {
-        let result = solve(first, second, binary_tol());
-        are_lines(&result, &[Contact::Tangent]);
-        for p in all_ends(&result).concat() {
-            assert!((p.x - (apart / 2.0 - 2.0)).abs() < 1e-12, "{p:?}");
+fn equal_radii_that_cut_by_less_than_the_tolerance_move_with_the_shapes() {
+    let mut rng = Rng::new(1407);
+    let t = tol().linear();
+    // The circles cross square to the axes' offset. Rounding turns that
+    // direction by more the further out the shapes are, and a wide cylinder
+    // carries its lines further for it.
+    for (radius, height, within) in [(2.0, 3.0, t), (2.0, 100.0, t), (50.0, 100.0, 1e-3)] {
+        let (a, b) = equal_pair(radius, height, FULL);
+        let expected = standing(&[[0.4 * t, radius], [0.4 * t, -radius]], height);
+        let at_rest = solve(&a, &b, tol());
+        are_lines(&at_rest, &[Contact::Transversal; 2]);
+        assert_same_ends(&all_ends(&at_rest), &expected, t);
+        check_intersection(&a, &b, &at_rest, tol(), &CheckOptions::default());
+        let half_turn = frame([0.0; 3], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]);
+        let motions = std::iter::once(RigidTransform::new(half_turn));
+        for motion in motions.chain((0..50).map(|_| rng.motion())) {
+            let moved_to = |p: Point3| motion.apply_point(p).unwrap();
+            let expected: Vec<_> = expected.iter().map(|l| l.map(moved_to)).collect();
+            let (a, b) = (moved(&a, &motion), moved(&b, &motion));
+            for (first, second) in both_ways(&a, &b) {
+                let found = solve(first, second, tol());
+                assert_same_ends(&all_ends(&found), &expected, within);
+                on_both(&found, &a, &b);
+            }
+        }
+    }
+}
+
+#[test]
+fn equal_radii_on_strips_that_miss_the_cut_touch_on_the_side_of_the_strips() {
+    // Neither line of the cut, square to the offset, is on the strips.
+    for (middle, x) in [(0.0, 2.0), (PI, -2.0)] {
+        let (a, b) = equal_pair(2.0, 3.0, range(middle - 0.1, middle + 0.1));
+        for (first, second) in both_ways(&a, &b) {
+            let result = solve(first, second, tol());
+            are_lines(&result, &[Contact::Tangent]);
+            assert_same_ends(
+                &all_ends(&result),
+                &standing(&[[x, 0.0]], 3.0),
+                tol().linear(),
+            );
+            on_both(&result, &a, &b);
+        }
+    }
+    // Half a turn has one line of the cut, and that is the result.
+    let (a, b) = equal_pair(2.0, 3.0, range(0.0, PI));
+    let result = checked(&a, &b);
+    are_lines(&result, &[Contact::Transversal]);
+    assert_same_ends(
+        &all_ends(&result),
+        &standing(&[[0.0, 2.0]], 3.0),
+        tol().linear(),
+    );
+}
+
+#[test]
+fn radii_under_the_tolerance_apart_are_one_radius_for_a_shallow_cut() {
+    let step = BINARY / 1024.0;
+    let cases = [
+        (BINARY - step, &[Contact::Transversal; 2][..]),
+        (BINARY, &[Contact::Tangent]),
+        (BINARY + step, &[Contact::Tangent]),
+    ];
+    for (difference, expected) in cases {
+        let a = upright(0.0, 0.0, 2.0, FULL, (0.0, 3.0));
+        // A cut half the tolerance deep, and none: the smaller circle then
+        // touches from inside, on the side away from the larger's axis.
+        for (depth, expected) in [(0.5 * BINARY, expected), (0.0, &[Contact::Tangent])] {
+            let b = upright(difference + depth, 0.0, 2.0 + difference, FULL, (0.0, 3.0));
+            for (first, second) in both_ways(&a, &b) {
+                are_lines(&solve(first, second, binary_tol()), expected);
+            }
         }
     }
 }

@@ -224,6 +224,8 @@ fn build(spec: &Spec) -> Built {
     let rest = body
         .make_vertex_face_shell(point(spec.pos[0]), spec.surface.clone())
         .unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(topology::BodyKind::Sheet);
     let twin = |body: &Body, h| body.halfedges().get(h).unwrap().twin();
     let h0 = body
         .make_edge_vertex(Corner::LoneVertex(rest), point(spec.pos[1]), geometry(0))
@@ -409,6 +411,8 @@ fn disc(
     let rest = body
         .make_vertex_face_shell(Point3::new(x, 0.0, 0.0), plane)
         .unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(topology::BodyKind::Sheet);
     let h = body
         .make_edge_face(
             Corner::LoneVertex(rest),

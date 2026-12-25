@@ -783,6 +783,25 @@ S3b (#295, merged into `gpullela/dev` after #293 was written) checks that the p-
 
 The other tests that use these helpers (`a_real_gap_over_the_stored_value_still_fails`, `a_vertex_off_its_curve_gets_no_allowance`, `an_honest_square_passes_at_every_height`, `pcurve_vertex_storing_4s_does_not_widen_the_check` and the rest of the `shifted` cases) get the same bodies, and their results are unchanged. With the allowance set to 0 in `check_surface_at_pcurve`, all nine fail with `PcurveOffCurve`, none with `PcurvesApart`, so they still test the allowance.
 
+## A solid must be the right way out (S9) — 2026-12-24
+
+`Body::validate_geometry` now also refuses a solid with a shell that is inside out (`GeometricError::ShellInsideOut`), or whose way out cannot be told because its volume is no larger than its error (`ShellUndecided`). It accepted both before. A sheet is not judged.
+
+These tests expected `validate_geometry` to accept such a solid, and now expect the new faults. The solids are the same:
+
+| Test | It was | It is |
+|---|---|---|
+| `an_inside_out_solid_passes_the_checks_with_a_negative_volume` in `crates/kernel/tests/layered.rs` | `Ok` | `ShellInsideOut`. `validate` is still `Ok`, and the volume is the same |
+| `a_stack_downwards_is_inside_out` in `layered_stack.rs` and `a_round_stack_downwards_is_inside_out` in `layered_small.rs` there, through the shared `check` | `Ok` | `ShellInsideOut`, wherever the volume that the test worked out by hand is negative. `Ok` as before where it is positive |
+| `every_json_fixture_passes` in `crates/topology/tests/geometric_edges.rs`, for `two_sided_square.json` and `two_sided_square_split.json` | `Ok` | `ShellUndecided` as saved, which is as a solid, since the two faces of that square are in one place. `Ok` once the test makes it a sheet |
+
+The other tests keep their expected values, and their bodies become sheets, since the checks they are about are the same for a solid and a sheet:
+
+- **Two faces back to back.** Many tests of the geometric checks use a body whose two faces lie on one surface with the same edges. It encloses nothing, and was a solid because `Body::new` makes one. The builders of these bodies now call `set_kind(BodyKind::Sheet)`: in `geometric_edges.rs`, `geometric_edges_boundaries.rs`, `geometric_loops.rs`, `geometric_loops_boundaries.rs`, `geometric_rounding.rs`, `geometric_samples.rs` and `fitted_pcurve_on_the_edge.rs` in `crates/topology/tests`, and in `crates/kernel/tests/locate_corners.rs`.
+- **Bodies turned inside out on purpose.** `a_loop_that_follows_its_markers_passes` and `a_path_that_ends_one_step_from_its_neighbour_passes` in `collapsed_side_ends.rs`, and `a_marked_body_survives_saving_and_loading` and `a_marked_body_survives_json` in `collapsed_side_records.rs`, make the body a sheet when they invert it.
+
+Some helpers in `extrude.rs`, `revolve.rs` and `revolve_on_axis.rs` in `crates/kernel/tests` are now `pub`, for the new `right_way_out.rs` there.
+
 ## The P5-1 trial sews with `Body::sew_edges` (P5-7, part 3) — 2026-12-16
 
 The trial `sew` in `crates/topology/src/sew_or_count/mod.rs`, which joined two free cycles by rewriting private fields, now calls `Body::sew_edges` for each pair of halfedges, with the two vertices of the halfedge on the first cycle as survivors. Its cycle walk, its check that the cycles are of equal length and its check that each merged pair of vertices is at one position stay. The eight tests in `sew_or_count/cases.rs` and `sew_or_count/hole.rs` are unchanged: the same counts, volumes, `validate()` and kept IDs, and all pass. The bodies may differ in which halfedge is an edge's own and which halfedge a vertex names as outgoing; `realize` builds the geometry from whichever halfedge is the edge's own, so no check reads the difference. The trial `split_edge` is unchanged. No assertion was weakened or removed.
@@ -898,6 +917,16 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
 
+## Extruded profiles with holes are built now (P4-23) — 2026-12-24
+
+`a_profile_with_holes_is_refused` in `crates/kernel/tests/extrude_boundaries.rs` expected `ExtrudeError::Holes`, with the right count, for a profile with one or two holes, before any fault of the vector. P4-23 builds such a profile. In the same place, with the same profiles, is now `a_profile_is_not_refused_for_its_holes`: with none, one and two holes a good vector gives a solid and a sheet, and a zero vector is refused as it is without holes.
+
+That the holes are really built is checked in `crates/kernel/tests/extrude_holes.rs`, above all by `every_plate_goes_every_way_as_a_solid`, `every_plate_goes_every_way_as_a_sheet`, `the_genus_is_the_number_of_holes`, `areas_of_straight_plates`, `the_area_of_a_leaning_plate_with_flat_walls` and `the_wall_of_a_round_hole_is_a_cylinder_that_faces_its_axis`. The test that is also called `a_profile_with_holes_is_refused` in `crates/kernel/tests/revolve_boundaries.rs` is unchanged: a revolution still refuses holes.
+
+In `crates/kernel/tests/extrude.rs`, `check_sides`, `check_capped` and `check_sheet` go over the edges of every loop of the profile, and expect a loop in each cap, or an open shell, for each hole. For a profile without holes, which is every one that used them before, they assert what they did, with the same expected values and limits. Some helpers are `pub`, for `extrude_holes.rs` to share.
+
+The example of extruded bodies in docs/usage.md and `crates/kernel/src/lib.rs` has a hole of 1 by 1 mm in its rectangle now, so its volume is 55 and not 60, and it checks the numbers of the eight sides and not only that there are four.
+
 ## The extrusion tests' checks take any move of the profile (P4-24) — 2026-12-23
 
 In `crates/kernel/tests/extrude.rs`, `check_sides` took the vector of the extrusion. It now takes a `Move`, which says where a point and a direction of the profile end up and which way it sets off, so that the tests of revolved solids can use the same checks. The part of `check_solid` that looks at the caps is now `check_capped`, for the same reason, and some helpers are `pub`. For an extrusion the move adds the vector to a point and leaves a direction alone, so every extrusion test asserts what it did before, with the same expected values and limits.
@@ -933,3 +962,33 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 - `errors_say_what_is_wrong`: the message for that error says that it is about a profile clear of the axis. The example of a `Side` error is an edge with one end on the axis, since one with both ends there is no longer an error.
 
 `an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.
+
+## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
+
+`least_squares_surface` now holds a side of the grid that is one point, so case S2 in `crates/fit/tests/corpus_hard_inputs.rs`, three quarters of a hemisphere, has new answers. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` recorded wrong ones. The new `s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards` has the right ones:
+
+| What | It was | It is |
+|---|---|---|
+| The control points of the pole's side | 1.7584e-3 apart in `x`, at `z` = 0.99929 | All of them the pole |
+| The largest miss | 3.5531225934755425e-2 | 3.5600316560898855e-2 |
+| The normal at the pole | Defined, `z` = -0.99960 | `UndefinedNormal` |
+| The normal beside the pole | Not checked | At least 0.9996 along the outward one |
+
+The largest miss is a little larger because holding the side leaves the fit less to choose from. Both misses were worked in exact rationals, apart from the crate. The new test also runs on the pole that `cos(pi / 2)` leaves spread by 6e-17, which only had its parameters checked before, and with three knots, where the miss is 5.199974971803874e-3.
+
+No old assertion is lost. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` keeps its name and its checks of the old answers, with the same values and tolerances, but now makes the surface from `least_squares_surface_control_points`, which still holds no side. Its checks of the parameters are now in the new test. No other existing test changed.
+
+## New right answers for the curve cases of the fitting corpus — 2026-12-24
+
+Four curve cases in `crates/fit/tests/corpus_hard_inputs.rs` stated a right answer that was wrong, or more than was asked for. Their comments are reworded. No recorded number was removed, changed or loosened, and every old assertion is still made.
+
+| Test | The right answer was | It is | Why |
+|---|---|---|---|
+| `c1_uneven_spacing_overshoots_whatever_the_exponent` | Between `y` = 0 and `y` = 1 | Between two neighbours only forward, and within a quarter of their distance from the line between them | A curve that promises to stay in the range of its points has to stop at the tip of a hairpin |
+| `c2_points_a_hair_apart_are_fitted_by_centripetal_and_refused_by_chord_length` | Both points are fitted | The caller merges them first | The direction between two points closer than the tolerance is noise, and a curve through both follows it |
+| `c3_a_hairpin_overshoots_its_turn_by_a_fixed_fraction` | Not beyond `x` = 1, and `y` in [0, `h`] | As the first | At (1, 0) `x` would be greatest and `y` least, so both derivatives would be 0 and the curve would stop |
+| `c3_a_corner_in_dense_data_takes_many_knots_at_degree_3` | One knot repeated three times | Within the tolerance at every point. A caller who wants the corner fits each side and joins them | That is what an approximation is asked for |
+
+The first also records how far the curves go in `x` now. New tests beside these check the new answers: with `interpolate_curve_local` for uneven points and the hairpin, with the two points merged, and with the corner fitted as two sides. They also record what a point a hair away does to each curve.
+
+The tests share new helpers for the points and the curves, with the same input as before. `assert_promises` in `crates/fit/tests/local_interpolation.rs` is now `pub`, so that the corpus can use it. No other existing test changed.

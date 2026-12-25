@@ -1315,6 +1315,50 @@ data in it. If the parameters are too uneven for that, it is
 `interpolate_control_points` are the two steps on their own, for rows of any
 number of coordinates, such as weighted points.
 
+With degree 3 that curve is smooth, but between points that are very unevenly spaced
+it can bulge or turn back. `interpolate_curve_local` also passes through every
+point, and between two neighbours it only moves forward, within a quarter of their
+distance from the line between them. The price is that its curvature jumps at each
+point, and that on smooth, evenly spaced points it is less accurate: with 128 steps
+along a sine it is off by up to 5.3e-6, and the smooth curve by 4.6e-8. So use
+`interpolate_curve` for points taken evenly from a smooth shape, and the local curve
+for uneven ones. `interpolate_curve_local_2d` does the same in a surface's `(u, v)`.
+
+```rust
+use fit::{Parameterization, interpolate_curve, interpolate_curve_local};
+use geometry::Point3;
+
+// Four points close together on a level line, then two far away, rising to y = 1.
+let points = [
+    Point3::new(0.0, 0.0, 0.0),
+    Point3::new(0.001, 0.0, 0.0),
+    Point3::new(0.002, 0.0, 0.0),
+    Point3::new(0.003, 0.0, 0.0),
+    Point3::new(0.5, 0.5, 0.0),
+    Point3::new(1.0, 1.0, 0.0),
+];
+let params = Parameterization::default().parameters(&points)?;
+let smooth = interpolate_curve(3, &params, &points, &[], &[])?;
+let local = interpolate_curve_local(&points)?;
+
+let (mut smooth_top, mut local_top) = (0.0f64, 0.0f64);
+for i in 0..=1000 {
+    let t = f64::from(i) / 1000.0;
+    smooth_top = smooth_top.max(smooth.point_at(t)?.y);
+    local_top = local_top.max(local.point_at(t)?.y);
+}
+assert!(smooth_top > 1.018);
+assert!(local_top <= 1.0);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The local curve takes no parameters: point `i` is at the `i`-th of
+`Parameterization::CHORD_LENGTH.parameters(&points)`, which keeps it accurate on
+uneven points of a smooth shape. It can leave the range of the points by up to a
+quarter of a gap, at a sharp corner. Merge points that are closer together than the
+model's tolerance first, since the direction from one to the other is noise and the
+curve follows it.
+
 `least_squares_curve` gives the curve on your knots that is nearest to your
 points, and `least_squares_curve_2d` does the same in a surface's `(u, v)`. Each
 end is free, or fixed to a position and any number of derivatives up to the
@@ -1383,6 +1427,11 @@ for (p, &t) in points.iter().zip(&params) {
 
 If the tolerance cannot be met, the error is `FitError::ToleranceNotMet`, with
 the reason and the largest distance that was left.
+
+At degree 2 or more, a corner in the points is rounded off between them, and
+takes many knots to get close to. To keep the corner itself, fit the points on each
+side of it as a curve of its own, with the corner as an `EndCondition::Fixed` of
+both, and join the two with `NurbsCurve::join`.
 
 `approximate_curves_shared` fits several curves on one knot vector, each to its
 own points, and `approximate_curves_shared_2d` does so in `(u, v)`. All must
@@ -1731,8 +1780,9 @@ assert_eq!(t.v, [0.0, 0.25, 0.5, 1.0]);
 ```
 
 `least_squares_surface` gives the surface on given knots that is nearest to the
-points. No boundary is fixed, so its corners are near the grid's, not on them.
-An error about the parameters of one direction names it.
+points. No boundary is fixed, so its corners are near the grid's, not on them,
+unless a side of the grid is one point. An error about the parameters of one
+direction names it.
 
 ```rust
 use fit::least_squares_surface;
@@ -1754,6 +1804,41 @@ let surface = least_squares_surface(u_knots, v_knots, &t, &t, &points)?;
 assert_eq!(surface.control_points().len(), 6);
 let p = surface.point_at(0.3, 0.8)?;
 assert!((p - Point3::new(0.3, 0.8, 0.24)).length() < 1e-14);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A side of the grid that is one point, such as the pole of a sphere, stays one
+point: every control point of that side is the first of its points. Its points
+may differ by rounding, up to `16 * f64::EPSILON` times the largest coordinate of
+the grid. There is no normal on such a side. Beside it the normal is near that of
+the shape, but not exactly, since the fit doesn't make the surface smooth there.
+`approximate_surface`, below, does the same, and can need a few more knots for
+it. The functions for rows of numbers, such as
+`least_squares_surface_control_points`, don't keep a side.
+
+```rust
+use fit::least_squares_surface;
+use geometry::{Point3, Surface};
+use nurbs::KnotVector;
+use std::f64::consts::FRAC_PI_2;
+
+// A quarter turn of a unit hemisphere, seven by seven points. The last line
+// along v is the pole, where cos(pi / 2) leaves x and y at about 6e-17.
+let t: Vec<f64> = (0..7).map(|i| f64::from(i) / 6.0).collect();
+let mut points = Vec::new();
+for u in &t {
+    for v in &t {
+        let (longitude, latitude) = (FRAC_PI_2 * u, FRAC_PI_2 * v);
+        let r = latitude.cos();
+        points.push(Point3::new(r * longitude.cos(), r * longitude.sin(), latitude.sin()));
+    }
+}
+let knots = KnotVector::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])?;
+let surface = least_squares_surface(knots.clone(), knots, &t, &t, &points)?;
+let pole = points[6];
+assert!(surface.control_points().iter().skip(3).step_by(4).all(|&c| c == pole));
+assert!(surface.normal(0.5, 1.0).is_err());
+assert!(surface.normal(0.5, 0.999)?.z > 0.999);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -3571,9 +3656,10 @@ of the face beside it. Nothing checks where a free halfedge lies.
 ### Geometric validity
 
 `validate_geometry(tolerance)` asks what `validate` leaves out: whether the
-shapes of a body fit one another. It runs `validate` first, and returns its
-error as `GeometricError::Structure`. Then it checks, each over the whole body
-before the next, and returns the first fault as a `GeometricError::Misfit`:
+shapes of a body fit one another, and whether a solid is the right way out. It
+runs `validate` first, and returns its error as `GeometricError::Structure`.
+Then it checks, each over the whole body before the next, and returns the first
+fault, for checks 1 to 6 as a `GeometricError::Misfit`:
 
 1. each p-curve has exactly its edge's parameter range
    (`MisfitKind::PcurveRange`);
@@ -3598,7 +3684,16 @@ before the next, and returns the first fault as a `GeometricError::Misfit`:
    (`MisfitKind::PcurveOutsideSurface`), and the surface along it stays at the
    vertex (`MisfitKind::CollapsedSideOffVertex`): all of it strictly within the
    vertex's own tolerance. A looser edge beside it does not count. The entity is
-   the halfedge the marker is on, and the parameter is where it starts.
+   the halfedge the marker is on, and the parameter is where it starts;
+7. every shell of a solid has a positive volume, as `signed_shell_volume` gives
+   it (see [Which way out a shell is](#which-way-out-a-shell-is)). A negative
+   one is `GeometricError::ShellInsideOut`, with the shell and its volume. One
+   that is no larger than its error, or that cannot be measured, is
+   `GeometricError::ShellUndecided`, with the shell and the reason: neither
+   valid nor inside out. A sheet is not judged. Until cavities are modelled
+   every shell is taken for an outer one, so the wall of a cavity is
+   `ShellInsideOut`. Two shells that cross, or one inside another that faces
+   outward, are not found.
 
 A `Misfit` has the same fields for every kind: the `entity` where it was
 noticed, the `distance` (in millimetres, or in parameter units for the first
@@ -3648,11 +3743,12 @@ bit for bit in its record.
 
 Only a whole body can be inverted. Flipping the senses with `set_face_sense`
 alone leaves the loops as they were, and `validate()` then fails with
-`Fault::WrongLoopWinding`. An inverted solid describes the space outside it.
-It passes `validate()`, which does not say which side is outside, so it is a
-step inside an operation, not a result. `invert` fails only with
-`TopologyError::StaleHandle`, when a link it follows is not in the body, and
-then changes nothing.
+`Fault::WrongLoopWinding`. An inverted solid describes the space outside it, so
+it is a step inside an operation, not a result. It passes `validate()`, which
+does not say which side is outside. `validate_geometry` does, and refuses it with
+`GeometricError::ShellInsideOut` (before release 8 it passed). `invert` fails
+only with `TopologyError::StaleHandle`, when a link it follows is not in the
+body, and then changes nothing.
 
 ```rust
 use numeric::Tolerance;
@@ -3812,6 +3908,87 @@ use topology::MeasureOptions;
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let volume = made.body.volume(&MeasureOptions::default().with_error(1e-9))?;
 assert!((volume.value() - 6.0).abs() <= volume.error());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+#### Which way out a shell is
+
+`body.signed_shell_volume(shell)` gives the volume of a shell only as accurately
+as its sign needs: positive if its faces point out of it, negative if they point
+in, as for the wall of a cavity. It takes no options. It adds points until the
+error is at most an eighth of the volume it finds, or until more points do not
+help, so a thin plate is measured as finely as it needs and a cube is quick. The
+error of a result is always less than its size. A volume no larger than its error
+has no known sign and is `MeasureError::ErrorNotReached`, with that measure. The
+number itself is only good for the sign: use `shell_volume` for a volume to a
+target.
+
+A good solid can still come out undecided. `validate_geometry`, `extrude_solid`
+and `revolve_solid` then refuse it with `GeometricError::ShellUndecided`, which
+does not say that the shape is bad. Two things lead to it:
+
+- **A spline with weights far apart.** It runs most of its way within a small
+  part of its parameters. The error allows for what the points miss there, and
+  points are added, up to 128 a piece. How far apart is too far depends on the
+  shape. For most shapes it starts at about 1000 times. For a prism whose base is
+  long and thin it starts sooner: at a few hundred times if the base is 1000
+  times as long as wide, and at about 100 if it is 100,000 times.
+- **A solid with next to no thickness.** The error covers the rounding of the
+  coordinates, which grows with the distance from the origin of the model and
+  with the length of the solid. At 1 m a plate or a needle is decided down to
+  less than 1e-10 mm. A spline face needs more if its lines of constant `u` and
+  of constant `v` both run nearly along its length: a few billionths of the
+  length.
+
+It measures about a vertex of the shell, not about the origin of the model, and
+in a box turned to fit the shell. So a long thin solid needs no more points than
+a cube does. The error does not cover p-curves that are off their edges by less
+than the tolerance. They cannot turn the sign of a convex shell, but they can
+that of a thin ring: one of radius 100 mm and width 1 mm, if it is thinner than
+about 0.0013 mm and all its p-curves are off the wrong way by the default
+tolerance.
+
+The time goes with the number of pieces that knots cut the faces into. A spline
+face with knots in both directions has one for each cell between them. In a
+release build a solid between two bicubic faces takes 0.4 ms with one span each
+way, 18 ms with 10 by 10 and 1.6 s with 100 by 100, and many times that if the
+weights are far apart. `validate_geometry` takes that long too, and so does
+everything that calls it.
+
+`validate_geometry` calls it last, and a volume means nothing for a body that
+fails the checks before that. Call it directly to tell a cavity from a solid that
+is inside out:
+
+```rust
+use geometry::{Frame, Point3, Vector3};
+use numeric::Tolerance;
+use test_bodies::{block, world};
+use topology::GeometricError;
+
+let t = Tolerance::default();
+let mut body = block([10.0; 3], &world(), t)?.body;
+let inside = Frame::new(
+    Point3::new(3.0, 3.0, 3.0),
+    Vector3::new(0.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 0.0),
+    t,
+)?;
+let mut cavity = block([4.0; 3], &inside, t)?.body;
+cavity.invert()?;
+body.copy_from_with_new_ids(&cavity)?;
+
+let mut inward = Vec::new();
+for (shell, _) in body.shells().iter() {
+    if body.signed_shell_volume(shell)?.value() < 0.0 {
+        inward.push(shell);
+    }
+}
+assert_eq!(inward.len(), 1);
+let found = body.validate_geometry(t);
+assert!(matches!(
+    found,
+    Err(GeometricError::ShellInsideOut { shell, .. }) if shell == inward[0]
+));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -4218,7 +4395,11 @@ it. The start cap is always the one on the profile's plane, and every normal,
 with its face's sense, points out. On a sheet, whose front is what the sense
 gives, that is the side that would be outside the solid.
 
-Each edge of the profile's outer loop sweeps one side. A line gives a `Plane`, a
+Each hole of the profile is a tunnel through the solid, from cap to cap, and its
+walls face into the tunnel. The sheet of a profile with holes is one body with an
+open shell for each loop: the outer one first, and then the holes in their order.
+
+Each edge of the profile sweeps one side. A line gives a `Plane`, a
 circle or an arc pushed along its axis a `Cylinder`, and anything else a
 `NurbsSurface`. An arc pushed at an angle to its axis has splines for its two
 edges as well, since a spline side does not have the angle as its parameter. So
@@ -4230,60 +4411,72 @@ any spline side.
 In the report, a side, a ring edge, an upright and a vertex each carry the
 position of their edge in `profile.outer().edges()`. That is the order after the
 profile has turned a clockwise loop round and cut splines at their creases;
-`profile.outer().sources()` gives the caller's curve for each.
+`profile.outer().sources()` gives the caller's curve for each. The edges of the
+holes are counted on after those, hole by hole in the order of
+`profile.holes()`. If the outer loop has four edges, the first edge of the first
+hole is number 4.
 
 An `ExtrudeError` is one of:
 
-- `Holes`: the profile has holes, which are not built yet;
 - `Construct`: the vector has no direction, is at less than the angular tolerance
   to the profile's plane (`DirectionInProfilePlane`), or leaves the caps less
   than the linear tolerance apart (`ExtentBelowTolerance`). A height equal to
   the tolerance is accepted;
-- `Side`: the surface of one side was refused, with the position of its edge. A
-  side that is a spline cannot be longer than `nurbs::MAX_KNOT`, 2^20 mm or about
-  1.049 km. A curved side, a circle's included, is refused with
-  `DirectionInProfilePlane` if the push is at so low an angle to the plane that
-  the curve's control points, seen along it, are all less than the linear
-  tolerance from the line through the first control point and the one farthest
-  from it. So is a straight spline pushed almost along itself, when its control
-  points, seen along the push, are all that close to the first one. A side made
-  from a `Line` has no such limit;
+- `Side`: the surface of one side was refused, with the position of its edge,
+  counted as in the report. A side that is a spline cannot be longer than
+  `nurbs::MAX_KNOT`, 2^20 mm or about 1.049 km. A curved side, a circle's
+  included, is refused with `DirectionInProfilePlane` if the push is at so low
+  an angle to the plane that the curve's control points, seen along it, are all
+  less than the linear tolerance from the line through the first control point
+  and the one farthest from it. So is a straight spline pushed almost along
+  itself, when its control points, seen along the push, are all that close to
+  the first one. A side made from a `Line` has no such limit;
 - `Layered`: the faces could not be put together;
 - `Invalid`: the finished body failed `validate_geometry`, which every extrusion
   runs. A profile made with a looser tolerance than the one given here can do
   that.
 
-A profile that crosses itself is not found.
+`Holes` is no longer returned. It was for a profile with holes, before they were
+built.
+
+A profile that crosses itself is not found. Nor, in general, is a hole that meets
+the outer loop or another hole, or that is not inside the outer loop.
 
 ```text
 use construct::{Profile, ProfileCurve};
-use geometry::{Line, Point3, Vector3};
+use geometry::{GeometryError, Line, Point3, Vector3};
 use kernel::{Entry, LayeredRole, extrude_solid};
 use numeric::Tolerance;
+use std::collections::BTreeSet;
 use topology::{IdSource, MeasureOptions};
 
 let tolerance = Tolerance::default();
-let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
-let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
-let mut outline = Vec::new();
-for i in 0..4 {
-    let edge = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
-    outline.push(ProfileCurve::Line(edge));
-}
-let profile = Profile::new(outline, vec![], tolerance.angular(), tolerance)?;
+let rectangle = |low: [f64; 2], high: [f64; 2]| -> Result<Vec<_>, GeometryError> {
+    let corners = [low, [high[0], low[1]], high, [low[0], high[1]]];
+    let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+    let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+    (0..4).map(|i| edge(i).map(ProfileCurve::Line)).collect()
+};
+// 4 by 3 mm, with a hole of 1 by 1 mm.
+let outline = rectangle([0.0, 0.0], [4.0, 3.0])?;
+let hole = rectangle([1.0, 1.0], [2.0, 2.0])?;
+let profile = Profile::new(outline, vec![hole], tolerance.angular(), tolerance)?;
 
-// Down and to one side. The volume is the area times the height, 5 mm.
+// Down and to one side. The volume is the area, 11 mm², times the height, 5 mm.
 let vector = Vector3::new(1.0, 0.0, -5.0);
 let made = extrude_solid(&profile, vector, tolerance, IdSource::new())?;
 let volume = made.body().volume(&MeasureOptions::default())?;
-assert!((volume.value() - 60.0).abs() < 1e-9);
+assert!((volume.value() - 55.0).abs() < 1e-9);
 
-// The report has a side for each edge of the profile.
-let is_side = |entry: &Entry<LayeredRole>| {
-    matches!(entry, Entry::Made { role: LayeredRole::Side { .. }, .. })
-};
-let sides = made.report().entries().filter(|(_, entry)| is_side(entry));
-assert_eq!(sides.count(), 4);
+// The report has a side for each edge of the profile: four of the outline, and
+// then the four walls of the tunnel.
+let mut sides = BTreeSet::<usize>::new();
+for (_, entry) in made.report().entries() {
+    if let Entry::Made { role: LayeredRole::Side { .. }, request, .. } = entry {
+        sides.extend(request);
+    }
+}
+assert!(sides.into_iter().eq(0..8));
 ```
 
 ## Revolved bodies

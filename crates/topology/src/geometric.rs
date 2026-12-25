@@ -184,11 +184,13 @@ impl Body {
     /// taken as at least 1. The limit is that sum, rounded to nearest. The
     /// allowance is there because a stored value can be the next `f64` above
     /// the same distance worked out in `f64` another way, as an import stores
-    /// it; it is about `1.4e-8` mm at 1 km from the origin. A vertex gets no
-    /// allowance. An effective tolerance is the session's `tolerance`, widened
-    /// to the stored value if that is larger. The range and the domain have no
-    /// tolerance: one ulp is a fault. A halfedge that is free has no p-curve
-    /// and is not checked.
+    /// it; it is about `1.4e-8` mm at 1 km from the origin. An edge whose
+    /// tolerance is a bound on that distance, such as the one of
+    /// `fit::fit_pcurve`, stores the next `f64` above the bound, since the
+    /// distance can be equal to it. A vertex gets no allowance. An effective
+    /// tolerance is the session's `tolerance`, widened to the stored value if
+    /// that is larger. The range and the domain have no tolerance: one ulp is a
+    /// fault. A halfedge that is free has no p-curve and is not checked.
     ///
     /// Check 5 walks every loop that has edges from the halfedge its boundary
     /// names, each corner in turn and the last back to the first; a loop of

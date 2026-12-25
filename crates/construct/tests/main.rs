@@ -50,6 +50,7 @@ mod loft_sharp_boundaries;
 mod loft_sharp_mismatch;
 mod path_frames;
 mod path_frames_boundaries;
+mod path_frames_rounding;
 mod profile;
 mod profile_area;
 mod profile_full_turn_reversal;

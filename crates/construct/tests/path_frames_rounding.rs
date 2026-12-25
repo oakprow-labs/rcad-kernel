@@ -1,0 +1,421 @@
+//! Frames where the step that carries them is only rounding: a parameter an ulp
+//! or so past a sample, breaks an ulp apart, a path that comes back to a point
+//! it has left.
+//!
+//! Oracle: the rotation-minimising equation `x' = -(x . T') T`, integrated here
+//! by the fourth-order Runge-Kutta rule from the path's derivatives, and the
+//! definitions of the two pointwise rules.
+
+use construct::{FrameRule, PathFrames, SweepLimits, double_reflection, sweep};
+use fit::FitTolerance;
+use geometry::{
+    BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange,
+    Point3, Vector3,
+};
+use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsCurve};
+use std::any::Any;
+use std::f64::consts::TAU;
+
+fn tol() -> Tolerance {
+    Tolerance::default()
+}
+
+fn p(x: f64, y: f64, z: f64) -> Point3 {
+    Point3::new(x, y, z)
+}
+
+fn v(x: f64, y: f64, z: f64) -> Vector3 {
+    Vector3::new(x, y, z)
+}
+
+fn angle(a: Vector3, b: Vector3) -> f64 {
+    a.cross(b).length().atan2(a.dot(b))
+}
+
+/// Where the paths are put: at the origin and 100 mm, 10 m and 1 km from it.
+const DISTANCES: [f64; 4] = [0.0, 100.0, 1.0e4, 1.0e6];
+
+fn place(distance: f64) -> Point3 {
+    p(0.48 * distance, -0.6 * distance, 0.64 * distance)
+}
+
+/// A curve of the test, given by its offset from `origin`.
+struct Custom {
+    origin: Point3,
+    domain: ParameterRange,
+    local: fn(f64, usize) -> Vector3,
+}
+
+impl Curve for Custom {
+    fn moved(
+        &self,
+        _: &geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, GeometryError> {
+        unimplemented!("not moved in this test")
+    }
+
+    fn domain(&self) -> ParameterRange {
+        self.domain
+    }
+
+    fn evaluate(&self, u: f64) -> Result<Point3, GeometryError> {
+        self.domain.check(u)?;
+        Ok(self.origin + (self.local)(u, 0))
+    }
+
+    fn derivatives(&self, u: f64, order: usize) -> Result<CurveDerivatives, GeometryError> {
+        CurveDerivatives::from_fn(self.evaluate(u)?, order, |k| (self.local)(u, k))
+    }
+
+    fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
+        let o = self.origin;
+        BoundingBox::from_corners(
+            p(o.x - 100.0, o.y - 100.0, o.z - 100.0),
+            p(o.x + 100.0, o.y + 100.0, o.z + 100.0),
+        )
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn restricted(
+        &self,
+        _: ParameterRange,
+        _: Tolerance,
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, GeometryError> {
+        unimplemented!("not restricted in this test")
+    }
+}
+
+/// Radius 10, rise 3 per radian.
+fn helix_local(u: f64, k: usize) -> Vector3 {
+    let (s, c) = u.sin_cos();
+    let rise = match k {
+        0 => 3.0 * u,
+        1 => 3.0,
+        _ => 0.0,
+    };
+    let (x, y) = match k % 4 {
+        0 => (c, s),
+        1 => (-s, c),
+        2 => (-c, -s),
+        _ => (s, -c),
+    };
+    v(10.0 * x, 10.0 * y, rise)
+}
+
+fn helix(distance: f64) -> Custom {
+    Custom {
+        origin: place(distance),
+        domain: ParameterRange::new(0.0, 0.7 * TAU).unwrap(),
+        local: helix_local,
+    }
+}
+
+fn arc(distance: f64) -> Circle {
+    let frame = Frame::new(place(distance), v(1.0, 2.0, 2.0), v(2.0, 1.0, -2.0), tol()).unwrap();
+    Circle::new(frame, 10.0, ParameterRange::new(0.3, 4.0).unwrap(), tol()).unwrap()
+}
+
+fn line(distance: f64) -> Line {
+    Line::new(
+        place(distance),
+        v(2.0, 3.0, 6.0),
+        ParameterRange::new(0.0, 12.0).unwrap(),
+        tol(),
+    )
+    .unwrap()
+}
+
+fn spline_with_knots(distance: f64, interior: [f64; 4]) -> NurbsCurve {
+    let o = place(distance);
+    let points = (0..8)
+        .map(|i| {
+            let t = f64::from(i);
+            p(
+                o.x + 3.0 * t.cos(),
+                o.y + 3.0 * t.sin(),
+                o.z + 1.5 * t + 0.1 * t * t,
+            )
+        })
+        .collect();
+    let mut knots = vec![0.0; 4];
+    knots.extend(interior);
+    knots.extend([5.0; 4]);
+    NurbsCurve::new(KnotVector::new(3, knots).unwrap(), points, vec![1.0; 8]).unwrap()
+}
+
+/// The unit tangent and its derivative by the parameter.
+fn tangent_and_rate(path: &dyn Curve, u: f64) -> (Vector3, Vector3) {
+    let d = path.derivatives(u, 2).unwrap();
+    let first = d.get(1).unwrap();
+    let speed = first.length();
+    let t = first * (1.0 / speed);
+    let second = d.get(2).unwrap();
+    (t, (second - t * second.dot(t)) * (1.0 / speed))
+}
+
+/// The rotation-minimising `x` at each of `parameters`, ascending, from `start`.
+fn integrated(path: &dyn Curve, start: Vector3, parameters: &[f64]) -> Vec<Vector3> {
+    let domain = path.domain();
+    let largest = domain.length() / 4000.0;
+    let rate = |u: f64, x: Vector3| {
+        let (t, dt) = tangent_and_rate(path, u);
+        t * -x.dot(dt)
+    };
+    let square = |u: f64, x: Vector3| {
+        let t = tangent_and_rate(path, u).0;
+        (x - t * x.dot(t)).normalized().unwrap()
+    };
+    let breaks = path.breaks();
+    let mut u = domain.start();
+    let mut x = square(u, start);
+    let mut out = Vec::new();
+    for &target in parameters {
+        while u < target {
+            let mut next = (u + largest).min(target);
+            if let Some(&b) = breaks.iter().find(|&&b| u < b && b < next) {
+                next = b;
+            }
+            let h = next - u;
+            // Inside the step, so that a break is met from its own side.
+            let low = u + h * 1e-9;
+            let high = next - h * 1e-9;
+            let k1 = rate(low, x);
+            let k2 = rate(u + 0.5 * h, x + k1 * (0.5 * h));
+            let k3 = rate(u + 0.5 * h, x + k2 * (0.5 * h));
+            let k4 = rate(high, x + k3 * h);
+            x = x + (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (h / 6.0);
+            u = next;
+            x = square(u, x);
+        }
+        out.push(x);
+    }
+    out
+}
+
+/// The samples, and either side of each: 1 to 8 ulps, and 1e-12 to 1e-6 of the
+/// domain.
+fn around_samples(path: &dyn Curve) -> Vec<f64> {
+    let domain = path.domain();
+    let start = v(0.3, -1.0, 0.2);
+    let frames = PathFrames::new(path, FrameRule::RotationMinimising { start }, tol()).unwrap();
+    let mut out = Vec::new();
+    for &s in frames.samples() {
+        let (mut up, mut down) = (s, s);
+        out.push(s);
+        for _ in 0..8 {
+            up = up.next_up();
+            down = down.next_down();
+            out.extend([up, down]);
+        }
+        for k in 6..=12 {
+            let step = domain.length() * 10f64.powi(-k);
+            out.extend([s + step, s - step]);
+        }
+    }
+    out.retain(|&u| domain.start() <= u && u <= domain.end());
+    out.sort_by(f64::total_cmp);
+    out.dedup();
+    out
+}
+
+#[track_caller]
+fn assert_frame(frame: &Frame, path: &dyn Curve, u: f64, x: Vector3, bound: f64, what: &str) {
+    let t = path.tangent(u, tol()).unwrap();
+    assert!(angle(frame.z_axis(), t) < 1e-14, "{what}: z at {u}");
+    assert!(
+        frame.x_axis().dot(frame.z_axis()).abs() < 1e-14,
+        "{what}: {u}"
+    );
+    assert!((frame.x_axis().length() - 1.0).abs() < 1e-14, "{what}: {u}");
+    let y = frame.z_axis().cross(frame.x_axis());
+    assert!((frame.y_axis() - y).length() < 1e-14, "{what}: y at {u}");
+    let off = angle(frame.x_axis(), x);
+    assert!(off < bound, "{what}: x is off by {off:e} rad at u = {u:?}");
+}
+
+/// Every rule that the path has, at every parameter around the samples.
+fn check_every_rule(path: &dyn Curve, what: &str, frenet: bool, bound: f64) {
+    let start = v(0.3, -1.0, 0.2);
+    let asked = around_samples(path);
+    let rmf = PathFrames::new(path, FrameRule::RotationMinimising { start }, tol()).unwrap();
+    for (&u, x) in asked.iter().zip(integrated(path, start, &asked)) {
+        let frame = rmf.frame_at(u).unwrap();
+        assert_frame(&frame, path, u, x, bound, what);
+    }
+    let fixed = PathFrames::new(path, FrameRule::FixedDirection(start), tol()).unwrap();
+    let principal = PathFrames::new(path, FrameRule::Frenet, tol()).unwrap();
+    for &u in &asked {
+        let (t, rate) = tangent_and_rate(path, u);
+        let x = (start - t * start.dot(t)).normalized().unwrap();
+        assert_frame(&fixed.frame_at(u).unwrap(), path, u, x, 1e-12, what);
+        if frenet {
+            let x = rate.normalized().unwrap();
+            assert_frame(&principal.frame_at(u).unwrap(), path, u, x, 1e-7, what);
+        }
+    }
+}
+
+#[test]
+fn a_helix_has_its_frame_on_either_side_of_every_sample() {
+    for distance in DISTANCES {
+        check_every_rule(
+            &helix(distance),
+            &format!("helix at {distance}"),
+            true,
+            1e-8,
+        );
+    }
+}
+
+#[test]
+fn an_arc_has_its_frame_on_either_side_of_every_sample() {
+    for distance in DISTANCES {
+        check_every_rule(&arc(distance), &format!("arc at {distance}"), true, 1e-8);
+    }
+}
+
+#[test]
+fn a_line_has_its_frame_on_either_side_of_every_sample() {
+    for distance in DISTANCES {
+        check_every_rule(&line(distance), &format!("line at {distance}"), false, 1e-8);
+    }
+}
+
+#[test]
+fn a_spline_has_its_frame_on_either_side_of_every_sample() {
+    for distance in DISTANCES {
+        let spline = spline_with_knots(distance, [1.0, 2.0, 3.0, 4.0]);
+        check_every_rule(&spline, &format!("spline at {distance}"), true, 1e-7);
+    }
+}
+
+/// Two knots a few ulps apart leave a piece whose steps are only rounding, so
+/// the samples after it are carried across such steps.
+#[test]
+fn samples_carried_across_breaks_ulps_apart_stay_right() {
+    for distance in DISTANCES {
+        for gap in [1u64, 4, 16, 1000] {
+            let near = f64::from_bits(2.0f64.to_bits() + gap);
+            let spline = spline_with_knots(distance, [1.0, 2.0, near, 4.0]);
+            let what = format!("knots {gap} ulps apart at {distance}");
+            check_every_rule(&spline, &what, false, 1e-7);
+        }
+    }
+}
+
+/// Four loops of a closed curve that is not plane, one loop to each initial
+/// step: each step ends where it began, with the tangent it began with.
+fn loops_local(u: f64, k: usize) -> Vector3 {
+    let wave = |f: f64, x: f64| {
+        let (s, c) = x.sin_cos();
+        let value = match k % 4 {
+            0 => s,
+            1 => c,
+            2 => -s,
+            _ => -c,
+        };
+        value * f.powi(k as i32)
+    };
+    let quarter = std::f64::consts::FRAC_PI_2;
+    v(
+        10.0 * wave(1.0, u + quarter),
+        10.0 * wave(1.0, u),
+        3.0 * wave(2.0, 2.0 * u),
+    )
+}
+
+#[test]
+fn a_step_that_ends_where_it_began_is_still_resolved() {
+    for distance in DISTANCES {
+        let loops = Custom {
+            origin: place(distance),
+            domain: ParameterRange::new(0.0, 4.0 * TAU).unwrap(),
+            local: loops_local,
+        };
+        check_every_rule(&loops, &format!("loops at {distance}"), false, 1e-7);
+    }
+}
+
+/// A frame at the origin with `x` along y and `z` along x.
+fn along_x() -> Frame {
+    Frame::new(p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0), tol()).unwrap()
+}
+
+/// A chord square to an unchanged tangent: the double reflection flips `x`,
+/// and a chord that is only rounding must not.
+#[test]
+fn a_chord_is_rounding_at_or_below_the_linear_tolerance() {
+    let linear = tol().linear();
+    let from = along_x();
+    for (length, x) in [
+        (0.0, 1.0),
+        (linear.next_down(), 1.0),
+        (linear, 1.0),
+        (linear.next_up(), -1.0),
+    ] {
+        let to = double_reflection(&from, p(0.0, length, 0.0), from.z_axis(), tol()).unwrap();
+        assert_eq!(to.x_axis(), v(0.0, x, 0.0), "chord {length:e}");
+    }
+}
+
+/// Where the chord is only rounding the frame takes the smallest rotation from
+/// the old tangent to the new one while they are less than a right angle apart,
+/// and keeps the single reflection from a right angle on, where their sum may
+/// be only rounding.
+#[test]
+fn a_rounding_chord_turns_the_frame_with_the_tangent() {
+    let from = along_x();
+    let here = from.origin();
+    for (along, x) in [(1e-9, v(-1.0, 0.0, 0.0)), (0.0, v(1.0, 0.0, 0.0))] {
+        let to = double_reflection(&from, here, v(along, 1.0, 0.0), tol()).unwrap();
+        assert!((to.x_axis() - x).length() < 1e-8, "along {along:e}");
+    }
+    // Turned back, with rounding in the sum of the two tangents.
+    for noise in [0.0, 1e-16, -1e-16] {
+        let back = v(-1.0, noise, noise);
+        let to = double_reflection(&from, here, back, tol()).unwrap();
+        assert!((to.x_axis() - from.x_axis()).length() < 1e-15, "{noise:e}");
+    }
+}
+
+/// Helices of under a turn far from the origin, which were refused as stalled.
+#[test]
+fn a_helix_sweeps_as_well_far_from_the_origin_as_at_it() {
+    let limits = SweepLimits::new(FitTolerance::new(1e-4).unwrap());
+    let rule = FrameRule::RotationMinimising {
+        start: v(0.3, -1.0, 0.2),
+    };
+    let mut refused = Vec::new();
+    for distance in DISTANCES {
+        for k in 0..40 {
+            let mut path = helix(distance);
+            let turns = 0.3 + 0.0171 * f64::from(k);
+            path.domain = ParameterRange::new(0.0, turns * TAU).unwrap();
+            let frames = PathFrames::new(&path, rule, tol()).unwrap();
+            let start = frames.frame_at(0.0).unwrap();
+            let circle = Circle::new(start, 1.0, ParameterRange::FULL_TURN, tol()).unwrap();
+            let profile = [profile_of(&circle)];
+            if let Err(error) = sweep(&profile, &path, rule, limits, tol()) {
+                refused.push((distance, k, error));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+/// A square profile in the plane square to the path's start.
+fn profile_of(circle: &Circle) -> NurbsCurve {
+    let points = [0.0, 0.25, 0.5, 0.75]
+        .map(|f| circle.evaluate(f * TAU).unwrap())
+        .to_vec();
+    NurbsCurve::new(
+        KnotVector::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).unwrap(),
+        points,
+        vec![1.0; 4],
+    )
+    .unwrap()
+}

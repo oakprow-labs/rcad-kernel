@@ -14,6 +14,16 @@ use std::fmt;
 /// The fractions of a span at which the error of a sweep is measured.
 const SAMPLE_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
 
+/// One more fraction, `(3 - sqrt 5) / 2`, looked at before a sweep is accepted.
+/// It is irrational, so a path that comes back to the same place a whole number
+/// of times between the samples cannot also do so up to here.
+const CHECK_FRACTION: f64 = 0.381_966_011_250_105_1;
+
+/// How many times the tolerance the loft may be off at [`CHECK_FRACTION`]
+/// (`>` is refused). A loft that follows the path is no worse there than at the
+/// samples, so this only finds one that missed it.
+const CHECK_MARGIN: f64 = 2.0;
+
 /// When a sweep is good enough, and how many sections it may add to get there.
 ///
 /// There is no `Default`: the tolerance has none (PR #87), and a made-up one
@@ -118,6 +128,11 @@ pub struct Sweep {
 /// placement by [`PathFrames`], and is not proved between them.** The frames'
 /// own error is not part of it.
 ///
+/// Three samples can all miss a path that repeats itself between them, such as a
+/// helix of many turns. So before a sweep is accepted, the loft is also looked at
+/// once in every span at the fraction `(3 - sqrt 5) / 2`. Where it is more than
+/// twice the tolerance off there, that error counts and the span is split.
+///
 /// The span holding the worst sample is split at its midpoint, the loft is
 /// fitted again and the error is measured again, one section at a time, until
 /// the sampled error is at most the tolerance (`<=`: equal passes), the budget is
@@ -182,7 +197,7 @@ pub fn sweep(
     let mut sections_at_reset = initial;
     loop {
         let loft = loft_at(&layout.curves, &layout.v(), tolerance)?;
-        let measured = layout.measure(&loft, &frames, &start, &folds)?;
+        let measured = layout.measure(&loft, &frames, &start, &folds, goal)?;
         let sections = layout.parameters.len();
         if added == 0 {
             reference = measured.error;
@@ -417,13 +432,16 @@ impl Layout {
         self.samples.insert(at, None);
     }
 
-    /// The largest error of `loft` at the samples, the lowest one on a tie.
+    /// The largest error of `loft` at the samples, the lowest one on a tie. If
+    /// that meets `goal`, the largest at [`CHECK_FRACTION`] where one is more
+    /// than [`CHECK_MARGIN`] times `goal`.
     fn measure(
         &mut self,
         loft: &Loft,
         frames: &PathFrames<'_>,
         start: &Frame,
         folds: &FoldCheck<'_>,
+        goal: f64,
     ) -> Result<Measured, ConstructError> {
         let piece = &loft.pieces()[0];
         let first = self.parameters[0];
@@ -469,15 +487,25 @@ impl Layout {
             };
             for (&t, frame) in times.iter().zip(&sample_frames) {
                 let v = ((t - first) / (last - first)).min(1.0);
-                let mut error = 0.0_f64;
-                for column in &columns {
-                    for (curve, local) in column {
-                        let want = from_local(frame, *local);
-                        let got = curve.point_at(v)?;
-                        error = error.max(distance_between(got, want));
-                    }
-                }
+                let error = strays(&columns, v, frame)?;
                 if error > worst.error {
+                    worst = Measured {
+                        error,
+                        parameter: t,
+                        span,
+                    };
+                }
+            }
+        }
+        if worst.error <= goal {
+            for span in 0..self.parameters.len() - 1 {
+                let (a, b) = (self.parameters[span], self.parameters[span + 1]);
+                let t = a + (b - a) * CHECK_FRACTION;
+                let frame = frames.frame_at(t)?;
+                folds.check(t, &frame)?;
+                let v = ((t - first) / (last - first)).min(1.0);
+                let error = strays(&columns, v, &frame)?;
+                if error > CHECK_MARGIN * goal && error > worst.error {
                     worst = Measured {
                         error,
                         parameter: t,
@@ -488,6 +516,21 @@ impl Layout {
         }
         Ok(worst)
     }
+}
+
+/// The largest distance, at `v`, between a column of the loft's net and the
+/// control point it follows, placed by `frame`.
+fn strays(
+    columns: &[Vec<(NurbsCurve, [f64; 3])>],
+    v: f64,
+    frame: &Frame,
+) -> Result<f64, ConstructError> {
+    let mut error = 0.0_f64;
+    for (curve, local) in columns.iter().flatten() {
+        let want = from_local(frame, *local);
+        error = error.max(distance_between(curve.point_at(v)?, want));
+    }
+    Ok(error)
 }
 
 /// The domain of the path cut at its breaks, each piece in

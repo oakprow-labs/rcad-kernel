@@ -7,7 +7,7 @@
 
 use super::{Conic, Found, Root, farthest, finite, trig, within};
 use crate::{Contact, IntersectError};
-use geometry::{Curve, Cylinder, Line, ParameterRange, Vector3};
+use geometry::{Curve, Cylinder, Frame, Line, ParameterRange, Vector3};
 use numeric::Tolerance;
 use std::f64::consts::TAU;
 
@@ -63,13 +63,14 @@ pub(super) fn line<'a>(
     })
 }
 
-/// A circle or an ellipse with a cylinder.
-pub(super) fn conic<'a>(
+/// A circle or an ellipse with the cylinder of `radius` about the z axis of
+/// `frame`.
+pub(crate) fn conic<'a>(
     conic: &Conic<'a>,
-    cylinder: &Cylinder,
+    frame: &Frame,
+    radius: f64,
     tolerance: Tolerance,
 ) -> Result<Found<'a>, IntersectError> {
-    let (frame, radius) = (cylinder.frame(), cylinder.radius());
     let axis = frame.z_axis();
     let flat = |v: Vector3| axis.cross(v.cross(axis));
     let centre = flat(conic.frame.origin() - frame.origin());

@@ -4,7 +4,7 @@
 
 use super::{Conic, Found, Root, farthest, finite, shift_into, within};
 use crate::{Contact, IntersectError};
-use geometry::{Curve, Line, Plane};
+use geometry::{Curve, Line, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use std::f64::consts::PI;
 
@@ -31,12 +31,14 @@ pub(super) fn line<'a>(line: &'a Line, plane: &'a Plane) -> Result<Found<'a>, In
     })
 }
 
-pub(super) fn conic<'a>(
+/// A circle or an ellipse with the plane through `origin` with this unit
+/// `normal`.
+pub(crate) fn conic<'a>(
     conic: &Conic<'a>,
-    plane: &Plane,
+    origin: Point3,
+    normal: Vector3,
     tolerance: Tolerance,
 ) -> Result<Found<'a>, IntersectError> {
-    let (origin, normal) = (plane.frame().origin(), plane.frame().z_axis());
     let frame = conic.frame;
     let a = finite((frame.origin() - origin).dot(normal))?;
     let b = conic.x_radius * frame.x_axis().dot(normal);

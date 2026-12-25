@@ -263,15 +263,15 @@ fn stationary_angles(a: f64, b: f64, x: f64, y: f64) -> ([f64; 8], usize) {
     let curve = |u: f64| -k * (2.0 * u).cos() + a * x * u.cos() + b * y * u.sin();
     let cell = TAU / CELLS as f64;
     let negative: [bool; CELLS] = std::array::from_fn(|i| curve(i as f64 * cell) < 0.0);
-    let mut turns = [(0.0, 0.0); 16];
-    let mut n_turns = 0;
+    let mut extrema = [(0.0, 0.0); 16];
+    let mut n_extrema = 0;
     for i in 0..CELLS {
         let next = (i + 1) % CELLS;
-        if negative[i] != negative[next] && n_turns < turns.len() {
+        if negative[i] != negative[next] && n_extrema < extrema.len() {
             let lo = if next == 0 { -cell } else { i as f64 * cell };
             let u = bisect(curve, lo, lo + cell, negative[i]);
-            turns[n_turns] = (u, slope(u));
-            n_turns += 1;
+            extrema[n_extrema] = (u, slope(u));
+            n_extrema += 1;
         }
     }
     let mut roots = ([0.0; 8], 0);
@@ -288,8 +288,8 @@ fn stationary_angles(a: f64, b: f64, x: f64, y: f64) -> ([f64; 8], usize) {
             roots.1 += 1;
         }
     };
-    let turns = &turns[..n_turns];
-    for (&(mut lo, g_lo), &(hi, g_hi)) in turns.iter().zip(turns.iter().cycle().skip(1)) {
+    let extrema = &extrema[..n_extrema];
+    for (&(mut lo, g_lo), &(hi, g_hi)) in extrema.iter().zip(extrema.iter().cycle().skip(1)) {
         if lo >= hi {
             lo -= TAU;
         }

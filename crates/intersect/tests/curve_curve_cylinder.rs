@@ -6,7 +6,8 @@ use crate::curve_curve_support::{
     binary, can, circle, cut, only_overlaps, only_points, segment, solve,
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
-use geometry::{Circle, Curve, Line};
+use crate::fixtures::tol;
+use geometry::{Circle, Curve, Ellipse, Line, ParameterRange};
 use intersect::Contact::{Tangent, Transversal};
 use intersect::{IntersectError, intersect_curve_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -150,4 +151,51 @@ fn coplanar_circles_off_centre_cross_on_a_cylinder() {
         &result,
         &[(t, u, Transversal), (TAU - t, TAU - u, Transversal)],
     );
+}
+
+/// The angle where the ellipse `cut(BINARY, 1.99 * BINARY / 8.0)` passes
+/// through the plane `z = 0`: it dips 0.99 of the tolerance below it at angle
+/// pi, and is three tolerances above it at angle 0.
+fn dip() -> (f64, [(f64, f64, intersect::Contact); 2]) {
+    let slope = 1.99 * BINARY / 8.0;
+    let t = (-1.0 / 1.99_f64).acos();
+    (
+        slope,
+        [(t, t, Transversal), (TAU - t, TAU - t, Transversal)],
+    )
+}
+
+#[test]
+fn an_ellipse_that_dips_just_under_a_ring_of_another_radius_meets_it_where_it_passes() {
+    // At the bottom of the dip the radii and the height together are more than
+    // the tolerance apart.
+    let (slope, expected) = dip();
+    let wide = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0 + 0.4 * BINARY, (0.0, TAU));
+    let result = solve(&cut(BINARY, slope), &wide, &can(), binary());
+    only_points(&result, &expected);
+}
+
+#[test]
+fn ellipses_that_cross_shallowly_off_the_cylinder_meet_where_they_pass() {
+    // The second is tilted and 0.5 of the tolerance outside the cylinder. The
+    // first passes through its plane where its height above it, of one
+    // tolerance and twice that as a cosine, is zero. At the deepest it is
+    // under by less than the tolerance, but further than it from the ellipse.
+    let under = cut(0.0, 0.2);
+    let scale = 1.0 + 0.5 * BINARY / 8.0;
+    let wide = Ellipse::new(
+        *under.frame(),
+        under.x_radius() * scale,
+        under.y_radius() * scale,
+        ParameterRange::FULL_TURN,
+        tol(),
+    )
+    .unwrap();
+    let over = cut(BINARY, 0.2 + 2.0 * BINARY / 8.0);
+    let result = solve(&over, &wide, &can(), binary());
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    for (p, angle) in result.points().iter().zip([2.0 * PI / 3.0, 4.0 * PI / 3.0]) {
+        assert!((p.parameter_first - angle).abs() < 0.01, "{result:?}");
+        assert_eq!(p.contact, Transversal, "{result:?}");
+    }
 }

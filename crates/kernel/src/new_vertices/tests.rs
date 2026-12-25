@@ -528,3 +528,362 @@ fn the_guard_band_is_measured_between_the_vertices_and_not_between_their_first_p
         );
     }
 }
+
+/// Numbers from a linear congruential generator.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % n
+    }
+
+    fn shuffle<E>(&mut self, items: &mut [E]) {
+        for i in (1..items.len()).rev() {
+            items.swap(i, self.below(i as u64 + 1) as usize);
+        }
+    }
+}
+
+/// One whole unit of the brute force, in millimetres: an eighth of `T`.
+const UNIT: f64 = T / 8.0;
+/// The tolerance, the growth limit and the guard band, in units.
+const TOL: i64 = 8;
+const GROWTH: i64 = 80;
+const BAND: i64 = 800;
+
+/// A node on a lattice of whole units, so that its distances are integers.
+#[derive(Debug, Clone)]
+struct Spec {
+    id: u64,
+    at: [i64; 3],
+    stored: Option<i64>,
+    old: Option<usize>,
+    on: [bool; 2],
+    end: Option<([i64; 3], Option<i64>)>,
+}
+
+fn lattice(c: [i64; 3]) -> Point3 {
+    p(c[0] as f64 * UNIT, c[1] as f64 * UNIT, c[2] as f64 * UNIT)
+}
+
+fn millimetres(units: Option<i64>) -> Option<f64> {
+    units.map(|k| k as f64 * UNIT)
+}
+
+fn node(spec: &Spec) -> Node {
+    let at = lattice(spec.at);
+    let entity = |side: usize| match spec.old {
+        Some(_) => EntityRef::vertex(id(spec.id)),
+        None if side == 0 => EntityRef::edge(id(spec.id)),
+        None => EntityRef::face(id(spec.id + 1000)),
+    };
+    let stored = millimetres(spec.stored);
+    let mut reach = vec![(at, stored)];
+    reach.extend(
+        spec.end
+            .map(|(end, stored)| (lattice(end), millimetres(stored))),
+    );
+    Node {
+        at,
+        stored,
+        old: spec.old,
+        of: [0, 1].map(|side| spec.on[side].then(|| entity(side))),
+        reach,
+    }
+}
+
+fn stored_units(random: &mut Random) -> Option<i64> {
+    match random.below(10) {
+        0..=4 => None,
+        5..=7 => Some(TOL + random.below(9) as i64),
+        8 => Some(TOL + random.below(33) as i64),
+        _ => Some(TOL + random.below(77) as i64),
+    }
+}
+
+/// Nodes in one cluster of the first operand, or in two clusters about the
+/// guard band apart, one for each operand.
+fn random_specs(random: &mut Random, two_operands: bool) -> Vec<Spec> {
+    let count = 2 + random.below(6);
+    let spread = [4, 8, 14][random.below(3) as usize];
+    let farthest = [12, 40, 90][random.below(3) as usize];
+    let gap = 770 + random.below(60) as i64;
+    (1..=count)
+        .map(|id| {
+            let side = if two_operands {
+                random.below(2) as usize
+            } else {
+                0
+            };
+            let mut at = [0; 3];
+            for c in &mut at {
+                *c = random.below(spread + 1) as i64;
+            }
+            at[0] += side as i64 * gap;
+            let old = match random.below(8) {
+                0..=2 => Some(side),
+                3 if two_operands => Some(1 - side),
+                _ => None,
+            };
+            let mut on = [side == 0, side == 1];
+            if let Some(operand) = old {
+                on = [operand == 0, operand == 1];
+            } else if two_operands && random.below(8) == 0 {
+                on = [true, true];
+            }
+            let end = (random.below(2) == 0).then(|| {
+                let mut end = at;
+                for c in &mut end {
+                    *c += random.below(2 * farthest + 1) as i64 - farthest as i64;
+                }
+                let stored = (random.below(4) == 0).then(|| TOL + random.below(17) as i64);
+                (end, stored)
+            });
+            Spec {
+                id,
+                at,
+                stored: stored_units(random),
+                old,
+                on,
+                end,
+            }
+        })
+        .collect()
+}
+
+fn squared(a: [i64; 3], b: [i64; 3]) -> i64 {
+    (0..3).map(|k| (a[k] - b[k]).pow(2)).sum()
+}
+
+/// What the nodes of `specs[members]` are named by in a fault.
+fn named(specs: &[Spec], members: &[usize]) -> Vec<EntityRef> {
+    let of = |vertices_only: bool| {
+        let mut found: Vec<EntityRef> = members
+            .iter()
+            .filter(|&&i| specs[i].old.is_some() || !vertices_only)
+            .flat_map(|&i| node(&specs[i]).of.into_iter().flatten())
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    };
+    let vertices = of(true);
+    if vertices.is_empty() {
+        of(false)
+    } else {
+        vertices
+    }
+}
+
+#[derive(Debug)]
+struct Want {
+    members: Vec<usize>,
+    at: [i64; 3],
+    tolerance: Option<f64>,
+}
+
+/// The vertices of `specs`, found by looking at every pair and every end with
+/// whole numbers, or the fault that comes first.
+fn brute_force(specs: &[Spec]) -> Result<Vec<Want>, BooleanFault> {
+    let count = specs.len();
+    let strictly = |spec: &Spec| spec.stored.unwrap_or(0).max(TOL);
+    let near = |i: usize, j: usize| {
+        let wider = strictly(&specs[i]).max(strictly(&specs[j]));
+        squared(specs[i].at, specs[j].at) < wider * wider
+    };
+
+    // Each node is put in a chain by the first node that reaches it.
+    let mut taken = vec![false; count];
+    let mut chains: Vec<Vec<usize>> = Vec::new();
+    for first in 0..count {
+        if taken[first] {
+            continue;
+        }
+        taken[first] = true;
+        let mut members = vec![first];
+        let mut next = 0;
+        while next < members.len() {
+            let i = members[next];
+            next += 1;
+            for j in (0..count)
+                .filter(|&j| !taken[j] && near(i, j))
+                .collect::<Vec<_>>()
+            {
+                taken[j] = true;
+                members.push(j);
+            }
+        }
+        members.sort_unstable();
+        chains.push(members);
+    }
+    for members in &chains {
+        let apart = members
+            .iter()
+            .any(|&i| members.iter().any(|&j| i != j && !near(i, j)));
+        if apart {
+            return Err(BooleanFault::AmbiguousVertices {
+                vertices: named(specs, members),
+            });
+        }
+    }
+
+    let mut wants = Vec::new();
+    for members in chains {
+        let best = |&&i: &&usize| (specs[i].old.unwrap_or(2), specs[i].at);
+        let at = specs[*members.iter().min_by_key(best).unwrap()].at;
+        let mut tolerance: Option<f64> = None;
+        let mut over = false;
+        let mut need = |value: f64| tolerance = Some(tolerance.map_or(value, |t| t.max(value)));
+        for &i in &members {
+            let spec = &specs[i];
+            if let (Some(_), Some(stored)) = (spec.old, spec.stored) {
+                over |= stored > GROWTH;
+                need(stored as f64 * UNIT);
+            }
+            for (point, stored) in [Some((spec.at, spec.stored)), spec.end]
+                .into_iter()
+                .flatten()
+            {
+                let gap = squared(at, point);
+                let limit = stored.unwrap_or(0).max(TOL);
+                if gap >= limit * limit {
+                    over |= gap >= GROWTH * GROWTH;
+                    need((gap as f64).sqrt() * UNIT);
+                }
+            }
+        }
+        if over {
+            return Err(BooleanFault::ToleranceExceeded {
+                from: named(specs, &members),
+            });
+        }
+        wants.push(Want {
+            members,
+            at,
+            tolerance,
+        });
+    }
+    wants.sort_by_key(|want| want.at);
+
+    let side_name = |want: &Want, side: usize| {
+        want.members
+            .iter()
+            .filter_map(|&i| node(&specs[i]).of[side])
+            .min()
+    };
+    for (i, a) in wants.iter().enumerate() {
+        for b in &wants[i + 1..] {
+            let pair = match (
+                side_name(a, 0),
+                side_name(b, 1),
+                side_name(a, 1),
+                side_name(b, 0),
+            ) {
+                (Some(first), Some(second), _, _) | (_, _, Some(second), Some(first)) => {
+                    (first, second)
+                }
+                _ => continue,
+            };
+            let gap = squared(a.at, b.at);
+            if gap <= BAND * BAND {
+                return Err(BooleanFault::GuardBandViolation {
+                    first: pair.0,
+                    second: pair.1,
+                    distance: (gap as f64).sqrt() * UNIT,
+                    limit: BAND as f64 * UNIT,
+                });
+            }
+        }
+    }
+    Ok(wants)
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-13 * b.abs()
+}
+
+/// How `join` and the brute force came out, after checking that they agree.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Outcome {
+    Joined,
+    Ambiguous,
+    Exceeded,
+    Band,
+}
+
+fn agree(specs: &[Spec]) -> Outcome {
+    let nodes: Vec<Node> = specs.iter().map(node).collect();
+    let found = join(&nodes, tolerance());
+    let want = brute_force(specs);
+    let same = match (&found, &want) {
+        (Ok(found), Ok(want)) => {
+            found.len() == want.len()
+                && found.iter().zip(want).all(|(found, want)| {
+                    found.members == want.members
+                        && found.at == lattice(want.at)
+                        && match (found.tolerance, want.tolerance) {
+                            (None, None) => true,
+                            (Some(found), Some(want)) => close(found, want),
+                            _ => false,
+                        }
+                })
+        }
+        (
+            Err(NewVertexError::Fault(BooleanFault::GuardBandViolation {
+                first,
+                second,
+                distance,
+                limit,
+            })),
+            Err(BooleanFault::GuardBandViolation {
+                first: want_first,
+                second: want_second,
+                distance: want_distance,
+                limit: want_limit,
+            }),
+        ) => {
+            first == want_first
+                && second == want_second
+                && limit == want_limit
+                && close(*distance, *want_distance)
+        }
+        (Err(NewVertexError::Fault(found)), Err(want)) => found == want,
+        _ => false,
+    };
+    assert!(same, "{found:?} against {want:?}\nfor {specs:#?}");
+    match want {
+        Ok(_) => Outcome::Joined,
+        Err(BooleanFault::AmbiguousVertices { .. }) => Outcome::Ambiguous,
+        Err(BooleanFault::ToleranceExceeded { .. }) => Outcome::Exceeded,
+        Err(_) => Outcome::Band,
+    }
+}
+
+#[test]
+fn joining_agrees_with_a_brute_force_on_whole_numbers_whichever_way_the_nodes_are_stored() {
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    let mut seen = [0usize; 4];
+    let mut merged = 0;
+    for case in 0..20_000 {
+        let mut specs = random_specs(&mut random, case % 2 == 1);
+        let outcome = agree(&specs);
+        seen[outcome as usize] += 1;
+        if outcome == Outcome::Joined {
+            merged += brute_force(&specs)
+                .unwrap()
+                .iter()
+                .filter(|want| want.members.len() > 1)
+                .count();
+        }
+        random.shuffle(&mut specs);
+        assert_eq!(agree(&specs), outcome);
+    }
+    assert!(
+        seen.iter().all(|&n| n >= 1000) && merged >= 3000,
+        "{seen:?} {merged}"
+    );
+}

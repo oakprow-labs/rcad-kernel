@@ -3,9 +3,44 @@
 use super::Piece;
 use crate::Contact;
 use geometry::{ParameterRange, Plane, Point3, Surface, Vector3};
+use numeric::Tolerance;
 
 /// What a sum of numbers of size `s` may round by is at most `ROUNDING * s`.
 const ROUNDING: f64 = 64.0 * f64::EPSILON;
+
+/// What rounding may move a line by.
+#[derive(Clone, Copy)]
+pub(super) struct Allowance {
+    /// Across the line.
+    pub(super) length: f64,
+    /// In its direction, as how far it goes across an edge per millimetre.
+    speed: f64,
+}
+
+impl Allowance {
+    /// For shapes `size` from the origin of space, whose carriers cross at an
+    /// angle with the sine `sine`: the smaller it is, the further the line
+    /// moves. Never more than the tolerance.
+    pub(super) fn new(size: f64, sine: f64, tolerance: Tolerance) -> Self {
+        let length = (ROUNDING * size / sine).min(tolerance.linear());
+        Self {
+            length,
+            // Under `sqrt(1/2)`, so that no line is along both axes.
+            speed: (length / size).min(0.5),
+        }
+    }
+}
+
+/// How far a patch of the plane is from the origin of space, at most.
+pub(super) fn reach(plane: &Plane) -> f64 {
+    let (u, v) = (plane.u_domain(), plane.v_domain());
+    (plane.frame().origin() - Point3::new(0.0, 0.0, 0.0)).length() + farthest(u).max(farthest(v))
+}
+
+/// The largest magnitude of a parameter in the domain.
+pub(super) fn farthest(domain: ParameterRange) -> f64 {
+    domain.start().abs().max(domain.end().abs())
+}
 
 /// The parameters of a line from `from` to `to`, none of them if `to` is
 /// before `from` by more than `slack`, the rounding of the two.
@@ -33,7 +68,7 @@ impl Span {
         Self {
             from: domain.start(),
             to: domain.end(),
-            slack: ROUNDING * domain.start().abs().max(domain.end().abs()),
+            slack: ROUNDING * farthest(domain),
         }
     }
 
@@ -63,18 +98,19 @@ impl Span {
 
 /// The part of the line, taken as lying in the plane, that is inside the
 /// patch.
-pub(super) fn on_plane(plane: &Plane, origin: Point3, direction: Vector3) -> Span {
+pub(super) fn on_plane(
+    plane: &Plane,
+    origin: Point3,
+    direction: Vector3,
+    allowance: Allowance,
+) -> Span {
     let frame = plane.frame();
     let offset = origin - frame.origin();
-    let reach = |d: ParameterRange| d.start().abs().max(d.end().abs());
-    let size = (frame.origin() - Point3::new(0.0, 0.0, 0.0)).length()
-        + offset.length()
-        + reach(plane.u_domain()).max(reach(plane.v_domain()));
-    let slack = ROUNDING * size;
+    let slack = allowance.length;
     let within = |axis: Vector3, domain: ParameterRange| {
         let (start, speed) = (offset.dot(axis), direction.dot(axis));
         // A line along an edge: it is inside all the way or not at all.
-        if speed.abs() <= ROUNDING {
+        if speed.abs() <= allowance.speed {
             let inside = start >= domain.start() - slack && start <= domain.end() + slack;
             return if inside { Span::ALL } else { Span::NONE };
         }

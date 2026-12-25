@@ -1,11 +1,11 @@
 //! A plane along the axis of a cylinder: two lines, a touching line or
 //! nothing.
 
-use super::Piece;
-use super::clip::{Span, on_plane};
+use super::clip::{Allowance, Span, farthest, on_plane, reach};
+use super::{Piece, turned_by};
 use crate::curve_surface::{finite, shift_into};
 use crate::{Contact, IntersectError};
-use geometry::{Cylinder, Plane, Surface};
+use geometry::{Cylinder, Plane, Point3, Surface};
 use numeric::Tolerance;
 
 pub(super) fn pieces(
@@ -18,11 +18,16 @@ pub(super) fn pieces(
     let heights = cylinder.v_domain();
     // How much the plane's distance from the axis changes per millimetre.
     let lean = normal.dot(axis);
-    if !tolerance.is_zero(lean * heights.length()) {
-        return Err(IntersectError::UnsupportedSurface);
-    }
     let across = normal - axis * lean;
     let slope = across.length();
+    // A cylinder shorter than the tolerance has no direction to lie along,
+    // and a plane that leans more than it lies along is not along it either.
+    if tolerance.is_zero(heights.length())
+        || !tolerance.is_zero(lean * heights.length())
+        || slope <= lean.abs()
+    {
+        return Err(IntersectError::UnsupportedSurface);
+    }
     let middle = round.origin() + axis * (heights.start() + heights.length() / 2.0);
     let height = finite((middle - flat.origin()).dot(normal))?;
     let radius = cylinder.radius();
@@ -34,22 +39,35 @@ pub(super) fn pieces(
     // From the axis towards the plane, and square to that in the section.
     let towards = across * (-height.signum() / slope);
     let side = axis.cross(towards);
-    let (offsets, contact) = if tolerance.is_zero(gap) {
+    // `sine` is that of the angle at which the section's circle crosses the
+    // plane: rounding moves the lines of a shallow cut further.
+    let (offsets, contact, sine) = if tolerance.is_zero(gap) {
         let halfway = towards * (radius + gap / 2.0);
-        (vec![halfway], Contact::Tangent)
+        (vec![halfway], Contact::Tangent, 1.0)
     } else {
         let along = towards * distance;
-        let aside = side * ((radius - distance) * (radius + distance)).sqrt();
-        (vec![along + aside, along - aside], Contact::Transversal)
+        let half = ((radius - distance) * (radius + distance)).sqrt();
+        let aside = side * half;
+        let offsets = vec![along + aside, along - aside];
+        (offsets, Contact::Transversal, half / radius)
     };
+    let size = reach(plane)
+        + (round.origin() - Point3::new(0.0, 0.0, 0.0)).length()
+        + radius
+        + farthest(heights);
+    let allowance = Allowance::new(size, sine, tolerance);
+    let turn = cylinder.u_domain();
     let mut pieces = Vec::new();
     for offset in offsets {
         let angle = offset.dot(round.y_axis()).atan2(offset.dot(round.x_axis()));
-        if shift_into(angle, cylinder.u_domain()).is_none() {
+        let on_edge = [turn.start(), turn.end()]
+            .iter()
+            .any(|&end| turned_by(angle, end) <= allowance.length / radius);
+        if shift_into(angle, turn).is_none() && !on_edge {
             continue;
         }
         let origin = round.origin() + offset;
-        let span = on_plane(plane, origin, axis).and(Span::over(heights));
+        let span = on_plane(plane, origin, axis, allowance).and(Span::over(heights));
         pieces.extend(span.piece(origin, axis, contact));
     }
     Ok(pieces)

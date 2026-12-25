@@ -12,6 +12,7 @@ use crate::{
 };
 use geometry::{Cylinder, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
 use numeric::Tolerance;
+use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// Where `first` meets `second`, as a tolerant intersection of the patches
@@ -29,15 +30,19 @@ use std::sync::Arc;
 ///   is less than `tol`, and over the second patch if not. Otherwise they
 ///   meet in the line where the carriers cross, or in nothing if the carriers
 ///   are parallel.
-/// - A plane lies along a cylinder's axis if its distance from the axis
-///   changes by less than `tol` (`<`) over the height of the cylinder. Its
+/// - A plane lies along a cylinder's axis if a point that moves along the
+///   axis by the height of the cylinder changes its distance from the plane
+///   by less than `tol` (`<`), the height is `tol` or more, and the plane is
+///   less than 45 degrees from the axis. Its
 ///   gap is then judged halfway up: with `q` the distance from the axis, in
 ///   the cross-section, to the plane, and `r` the radius, they miss if
 ///   `q - r >= tol`, touch along one [`Tangent`](Contact::Tangent) line if
 ///   `|q - r| < tol`, and cross in two lines if `q - r <= -tol`. The touching
 ///   line is halfway between the plane and the cylinder.
 ///
-/// A line is cut to the part inside both patches, up to rounding. A part
+/// A line is cut to the part inside both patches, up to rounding, which is
+/// allowed to move a line further the smaller the angle between the carriers,
+/// though never by more than `tol`. A part
 /// shorter than `tol` (`<`) is an
 /// [isolated point](crate::PointKind::Isolated).
 ///
@@ -61,7 +66,7 @@ pub fn intersect_surfaces(
                 let facing = if same { Facing::Same } else { Facing::Opposite };
                 return Ok(SurfaceIntersection::coincident(facing, deviation));
             }
-            plane_plane::pieces(a, b)?
+            plane_plane::pieces(a, b, tolerance)?
         }
         (Kind::Plane(plane), Kind::Cylinder(cylinder))
         | (Kind::Cylinder(cylinder), Kind::Plane(plane)) => {
@@ -126,11 +131,24 @@ impl<'a> Kind<'a> {
                 let offset = point - f.origin();
                 let angle = offset.dot(f.y_axis()).atan2(offset.dot(f.x_axis()));
                 let domain = cylinder.u_domain();
-                let u = shift_into(angle, domain).unwrap_or_else(|| clamp(angle, domain));
+                let u = shift_into(angle, domain).unwrap_or_else(|| {
+                    let (start, end) = (domain.start(), domain.end());
+                    if turned_by(angle, start) < turned_by(angle, end) {
+                        start
+                    } else {
+                        end
+                    }
+                });
                 Point2::new(u, clamp(offset.dot(f.z_axis()), cylinder.v_domain()))
             }
         }
     }
+}
+
+/// How far apart two angles are, the shorter way round.
+fn turned_by(a: f64, b: f64) -> f64 {
+    let turn = (a - b).rem_euclid(TAU);
+    turn.min(TAU - turn)
 }
 
 fn curve(

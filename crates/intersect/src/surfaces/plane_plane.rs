@@ -1,7 +1,7 @@
 //! Two planes: one surface, a line or nothing.
 
 use super::Piece;
-use super::clip::on_plane;
+use super::clip::{Allowance, on_plane, reach};
 use crate::curve_surface::finite;
 use crate::{Contact, IntersectError};
 use geometry::{Plane, Surface};
@@ -37,7 +37,11 @@ fn farthest(patch: &Plane, carrier: &Plane) -> Result<f64, IntersectError> {
 }
 
 /// The line where the carriers cross, cut to both patches.
-pub(super) fn pieces(first: &Plane, second: &Plane) -> Result<Vec<Piece>, IntersectError> {
+pub(super) fn pieces(
+    first: &Plane,
+    second: &Plane,
+    tolerance: Tolerance,
+) -> Result<Vec<Piece>, IntersectError> {
     let (a, b) = (first.frame(), second.frame());
     let cross = a.z_axis().cross(b.z_axis());
     let Ok(direction) = cross.normalized() else {
@@ -49,8 +53,10 @@ pub(super) fn pieces(first: &Plane, second: &Plane) -> Result<Vec<Piece>, Inters
     if !origin.is_finite() {
         return Ok(Vec::new());
     }
-    let one = on_plane(first, origin, direction);
-    let two = on_plane(second, origin, direction);
+    let size = reach(first) + reach(second);
+    let allowance = Allowance::new(size, cross.length(), tolerance);
+    let one = on_plane(first, origin, direction, allowance);
+    let two = on_plane(second, origin, direction, allowance);
     Ok(one
         .and(two)
         .piece(origin, direction, Contact::Transversal)

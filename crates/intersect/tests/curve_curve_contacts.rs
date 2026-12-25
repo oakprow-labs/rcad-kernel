@@ -82,6 +82,21 @@ fn a_segment_all_within_the_tolerance_of_a_circle_touches_it() {
     }
 }
 
+/// The chord starts half the tolerance inside the circle, goes deeper to just
+/// over the tolerance at a place between its samples, and comes out half the
+/// tolerance past it.
+#[test]
+fn a_segment_too_deep_only_between_its_samples_still_crosses() {
+    let ring = round(0.0, 0.0, 8.0);
+    let y = 8.0 - JUST_OVER;
+    let at = |radius: f64| (radius * radius - y * y).sqrt();
+    let (from, to) = (-at(8.0 - 0.5 * BINARY), at(8.0 + 0.5 * BINARY));
+    let chord = between(1.0, [from, y], [to, y]);
+    let result = solve(&chord, &ring, &floor(), binary());
+    let crossings = result.points().iter().filter(|p| p.contact == Transversal);
+    assert_eq!(crossings.count(), 1, "{result:?}");
+}
+
 /// A circle of radius 4 about `(4, 8)` crosses that of radius 8 about the
 /// origin at a right angle at `(0, 8)`, its angle pi.
 #[test]

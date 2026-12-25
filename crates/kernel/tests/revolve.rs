@@ -103,7 +103,7 @@ fn split_washer() -> Section {
     }
 }
 
-fn sections() -> Vec<Section> {
+pub fn sections() -> Vec<Section> {
     vec![washer(), flange(), pulley(), grooved_bore(), split_washer()]
 }
 

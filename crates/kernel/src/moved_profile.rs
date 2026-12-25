@@ -90,9 +90,21 @@ impl Motion {
         Ok(LayeredGeometry::sheet(feet, sides, heads))
     }
 
-    /// The caps, on the profile's plane and where the motion takes it. The rings
-    /// go anticlockwise about its normal, so the normal points into the stack at
-    /// the start and out of it at the end.
+    /// Adds what a hole of the profile sweeps to [`solid`](Self::solid) or
+    /// [`sheet`](Self::sheet).
+    pub fn with_hole(
+        &self,
+        geometry: LayeredGeometry,
+        segments: &[Segment],
+        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+    ) -> Result<LayeredGeometry, GeometryError> {
+        let (feet, sides, heads) = self.rings_and_sides(segments, upright)?;
+        Ok(geometry.with_hole(feet, vec![(sides, heads)]))
+    }
+
+    /// The caps, on the profile's plane and where the motion takes it. The outer
+    /// rings go anticlockwise about its normal, so the normal points into the
+    /// stack at the start and out of it at the end.
     pub fn caps(&self, profile: &Profile) -> Result<[LayeredSurface; 2], GeometryError> {
         let plane = cap(profile, self.tolerance)?;
         let end = plane.moved(&self.transform)?;
@@ -163,7 +175,8 @@ pub(crate) fn straight(
 
 /// The profile's plane, as large as the outer loop and wider by twice the linear
 /// tolerance, so that no p-curve is outside: a turn draws an edge on to its axis
-/// from less than that tolerance away, and the rest is for rounding.
+/// from less than that tolerance away, and the rest is for rounding. The holes are
+/// inside the outer loop.
 fn cap(profile: &Profile, tolerance: Tolerance) -> Result<Plane, GeometryError> {
     let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     let mut include = |p: Point2, reach: f64| {

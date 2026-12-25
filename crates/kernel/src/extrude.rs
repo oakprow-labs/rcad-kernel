@@ -1,10 +1,10 @@
-//! Extruded bodies: a planar profile pushed along a vector.
+//! Extruded bodies: a planar profile, with any holes, pushed along a vector.
 
 use crate::layered::{LayeredBody, LayeredError, LayeredGeometry, LayeredSurface};
 use crate::moved_profile::{Motion, Segment, SharedCurve, straight};
 use construct::{
-    ConstructError, ExtrudedSurface, Extrusion, ParameterMap, Profile, ProfileEdge, extrude_circle,
-    extrude_line, extrude_spline,
+    ConstructError, ExtrudedSurface, Extrusion, ParameterMap, Profile, ProfileEdge, ProfileLoop,
+    extrude_circle, extrude_line, extrude_spline,
 };
 use geometry::{
     Curve, Curve2, Frame, GeometryError, Line, ParameterRange, Point3, RigidTransform, Surface,
@@ -24,13 +24,14 @@ use topology::{GeometricError, IdSource};
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ExtrudeError {
-    /// The profile has holes, which are not built yet. Lifted by P4-23.
+    /// The profile has holes, which were not built at first. No longer returned.
     #[non_exhaustive]
     Holes { count: usize },
     /// The vector was refused, or a cap could not be made.
     Construct(ConstructError),
-    /// The side that edge `segment` of the profile's outer loop sweeps could
-    /// not be made.
+    /// The side that edge `segment` of the profile sweeps could not be made. The
+    /// edges are counted as in the report: those of the outer loop, and after them
+    /// those of each hole in turn.
     #[non_exhaustive]
     Side {
         segment: usize,
@@ -85,9 +86,10 @@ impl From<LayeredError> for ExtrudeError {
 ///
 /// The start cap is on the profile's plane, and the end cap is `vector` away.
 /// The vector may point to either side of the plane and be at an angle to it;
-/// every face's normal, with its sense, points out of the solid.
+/// every face's normal, with its sense, points out of the solid. Each hole of the
+/// profile is a tunnel from cap to cap, and its walls face into the tunnel.
 ///
-/// Each edge of the profile's outer loop sweeps one side: a line a `Plane`, a
+/// Each edge of the profile sweeps one side: a line a `Plane`, a
 /// circle or an arc pushed along its axis a `Cylinder`, and anything else a
 /// `NurbsSurface`. The edges at both ends are the profile's own curves, except
 /// for a circle whose side is a spline. Its edges are then splines too, so that
@@ -97,33 +99,37 @@ impl From<LayeredError> for ExtrudeError {
 ///
 /// The report's roles are those of [`build_layered`](crate::build_layered), with
 /// one layer. Their request index is the position in `profile.outer().edges()`,
-/// also when the profile turned the caller's loop round.
-/// `profile.outer().sources()` gives the caller's curve for it.
+/// also when the profile turned the caller's loop round. The edges of the holes are
+/// counted on from there, hole by hole in the order of `profile.holes()`. The
+/// loop's `sources()` gives the caller's curve for each.
 ///
 /// # Errors
 ///
 /// In this order:
-/// - [`ExtrudeError::Holes`] for a profile with holes;
 /// - [`ExtrudeError::Construct`] with `Geometry(InvalidDirection)` for a vector
 ///   that is zero or not finite, with [`ConstructError::DirectionInProfilePlane`]
 ///   for one at less than the angular tolerance to the profile's plane, and with
 ///   `Geometry(ExtentBelowTolerance)` if the caps would be less than the linear
 ///   tolerance apart, measured square to them (`<`, so a height equal to it is
 ///   accepted, up to rounding);
-/// - [`ExtrudeError::Side`] with what [`extrude_line`], [`extrude_circle`] or
-///   [`extrude_spline`] refuses. A side that is a spline cannot be longer than
-///   `nurbs::MAX_KNOT`, about 1.049 km. A curved side, a circle's included, gives
-///   [`ConstructError::DirectionInProfilePlane`] for a push at so low an angle to
-///   the plane that the curve's control points, seen along it, are all less than
-///   the linear tolerance from the line through the first control point and the
-///   one farthest from it. So does a straight spline pushed almost along itself,
-///   when its control points, seen along the push, are all that close to the
-///   first one. A side made from a `Line` has no such limit;
+/// - [`ExtrudeError::Side`] for the first edge that [`extrude_line`],
+///   [`extrude_circle`] or [`extrude_spline`] refuses. A side that is a spline
+///   cannot be longer than `nurbs::MAX_KNOT`, about 1.049 km. A curved side, a
+///   circle's included, gives [`ConstructError::DirectionInProfilePlane`] for a
+///   push at so low an angle to the plane that the curve's control points, seen
+///   along it, are all less than the linear tolerance from the line through the
+///   first control point and the one farthest from it. So does a straight spline
+///   pushed almost along itself, when its control points, seen along the push, are
+///   all that close to the first one. A side made from a `Line` has no such limit;
 /// - [`ExtrudeError::Layered`] if the body has no IDs left;
 /// - [`ExtrudeError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`, such as for a profile that was made with a looser one.
 ///
-/// A profile that crosses itself is not found, here or by `Profile`.
+/// [`ExtrudeError::Holes`] is no longer returned.
+///
+/// A profile that crosses itself is not found, here or by `Profile`. Nor, in
+/// general, is a hole that meets the outer loop or another hole, or that is not
+/// inside the outer loop.
 pub fn extrude_solid(
     profile: &Profile,
     vector: Vector3,
@@ -131,14 +137,16 @@ pub fn extrude_solid(
     ids: IdSource,
 ) -> Result<LayeredBody, ExtrudeError> {
     let push = Push::new(profile, vector, tolerance)?;
-    let segments = push.segments(profile)?;
+    let (outer, holes) = push.segments(profile)?;
     let caps = push.motion.caps(profile)?;
-    let geometry = push.motion.solid(caps, &segments, |foot| push.up(foot))?;
-    push.finish(geometry, ids)
+    let geometry = push.motion.solid(caps, &outer, |foot| push.up(foot))?;
+    push.finish(geometry, &holes, ids)
 }
 
 /// The sides of [`extrude_solid`] without its caps: a sheet that is open at both
-/// ends, whose front is the outside of the solid.
+/// ends, whose front is the outside of the solid. A profile with holes gives one
+/// sheet body with an open shell for each loop: the outer one first, and then the
+/// holes in their order.
 ///
 /// Everything else is as for the solid, errors included.
 pub fn extrude_sheet(
@@ -148,9 +156,9 @@ pub fn extrude_sheet(
     ids: IdSource,
 ) -> Result<LayeredBody, ExtrudeError> {
     let push = Push::new(profile, vector, tolerance)?;
-    let segments = push.segments(profile)?;
-    let geometry = push.motion.sheet(&segments, |foot| push.up(foot))?;
-    push.finish(geometry, ids)
+    let (outer, holes) = push.segments(profile)?;
+    let geometry = push.motion.sheet(&outer, |foot| push.up(foot))?;
+    push.finish(geometry, &holes, ids)
 }
 
 /// A vector that was checked against a profile.
@@ -164,10 +172,6 @@ struct Push {
 
 impl Push {
     fn new(profile: &Profile, vector: Vector3, tolerance: Tolerance) -> Result<Self, ExtrudeError> {
-        let count = profile.holes().len();
-        if count > 0 {
-            return Err(ExtrudeError::Holes { count });
-        }
         let direction = vector.normalized()?;
         let normal = profile.frame().z_axis();
         let to_plane = normal.dot(direction).abs();
@@ -193,14 +197,24 @@ impl Push {
         })
     }
 
-    fn segments(&self, profile: &Profile) -> Result<Vec<Segment>, ExtrudeError> {
-        let edges = profile.outer().edges().iter().enumerate();
-        edges
-            .map(|(segment, edge)| {
-                let swept = self.sweep(edge, profile.frame());
-                swept.map_err(|error| ExtrudeError::Side { segment, error })
-            })
-            .collect()
+    /// What the outer loop sweeps, and each hole.
+    fn segments(
+        &self,
+        profile: &Profile,
+    ) -> Result<(Vec<Segment>, Vec<Vec<Segment>>), ExtrudeError> {
+        let mut count = 0..;
+        let mut sweep = |bound: &ProfileLoop| -> Result<Vec<Segment>, ExtrudeError> {
+            let edges = bound.edges().iter().zip(&mut count);
+            edges
+                .map(|(edge, segment)| {
+                    let swept = self.sweep(edge, profile.frame());
+                    swept.map_err(|error| ExtrudeError::Side { segment, error })
+                })
+                .collect()
+        };
+        let outer = sweep(profile.outer())?;
+        let holes: Result<_, _> = profile.holes().iter().map(sweep).collect();
+        Ok((outer, holes?))
     }
 
     fn sweep(&self, edge: &ProfileEdge, frame: &Frame) -> Result<Segment, ConstructError> {
@@ -261,9 +275,15 @@ impl Push {
 
     fn finish(
         &self,
-        geometry: LayeredGeometry,
+        mut geometry: LayeredGeometry,
+        holes: &[Vec<Segment>],
         ids: IdSource,
     ) -> Result<LayeredBody, ExtrudeError> {
+        for hole in holes {
+            geometry = self
+                .motion
+                .with_hole(geometry, hole, |foot| self.up(foot))?;
+        }
         let built = self.motion.build(geometry, ids)?;
         let checked = built.body().validate_geometry(self.motion.tolerance);
         checked.map_err(|error| ExtrudeError::Invalid { error })?;

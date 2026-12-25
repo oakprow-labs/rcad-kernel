@@ -7,6 +7,8 @@
 mod boolean_contract;
 mod extrude;
 mod extrude_boundaries;
+mod extrude_holes;
+mod extrude_holes_boundaries;
 mod hard_cases;
 mod layered;
 mod layered_sheet;
@@ -25,6 +27,7 @@ mod report_join;
 mod revolve;
 mod revolve_boundaries;
 mod revolve_on_axis;
+mod right_way_out;
 mod round_trip;
 mod threads;
 mod usage;

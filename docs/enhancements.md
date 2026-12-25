@@ -3076,7 +3076,7 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Cost.** Options 2 and 3 change `.github/workflows/ci.yml`, a protected file, so they need the owner's OK.
 
-**Source.** PR #PRNUM.
+**Source.** PR #394.
 
 ### The Scorecard action's container is pinned by tag, and its report leaves out some checks
 

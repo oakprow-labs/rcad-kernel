@@ -495,6 +495,81 @@ fn a_crease_is_found_in_any_side() {
     }
 }
 
+/// Like `bent`, with a joint at `joint` before the bend, and `off` from the origin along
+/// each axis. The parameter of the first segment is its length.
+fn bent_after(joint: f64, angle: f64, off: f64) -> [Section; 2] {
+    [0.0, 2.0].map(|z| {
+        let [end, top] = [p(4.0 + angle.cos(), angle.sin(), z), p(0.0, 5.0, z)];
+        let [a, b, c] = [0.0, joint, 4.0].map(|x| p(x, 0.0, z));
+        let knots = KnotVector::new(1, vec![0.0, 0.0, joint, 4.0, 5.0, 5.0]).unwrap();
+        let section = vec![
+            NurbsCurve::new(knots, vec![a, b, c, end], vec![1.0; 4]).unwrap(),
+            spline(1, vec![end, top]),
+            spline(1, vec![top, a]),
+        ];
+        mapped(&section, |q| p(q.x + off, q.y + off, q.z + off))
+    })
+}
+
+/// 1 km from the origin, rounding turns a leg of 1e-4 mm by about 1e-6 rad. That is let
+/// through where the leg is, and not at a crease elsewhere in the same side.
+#[test]
+fn a_short_leg_does_not_hide_a_crease_elsewhere() {
+    let sections = |angle| bent_after(1e-4, angle, 1e6 / 3.0);
+    let straight = sections(0.0);
+    let built = both(&row(&straight), LoftBodyOptions::default()).unwrap();
+    check(&built, &straight, BodyKind::Solid, "straight");
+    for angle in [1e-6, 5e-5] {
+        let crease = crease_of(&refused(&row(&sections(angle))));
+        assert_eq!(crease.parameter, 4.0);
+        assert!((crease.angle - angle).abs() < 1e-8, "{crease:?}");
+    }
+}
+
+/// Beside a leg of 2^-20 mm that is 2^20 mm from the origin, 64 roundings are an angle of
+/// 2^-6. A leg `<` a hundredth of the linear tolerance does not count. A cap cannot have
+/// one so short.
+#[test]
+fn a_crease_beside_a_leg_of_a_hundredth_of_the_linear_tolerance() {
+    let (far, leg) = (2f64.powi(20), 2f64.powi(-20));
+    let tolerance = Tolerance::new(100.0 * leg, 1e-11).unwrap();
+    assert_eq!(0.01 * tolerance.linear(), leg);
+    let ulp = 2f64.powi(-32);
+    for (leg, angle, smooth) in [
+        (leg - ulp, 0.015, false),
+        (leg, 0.015, true),
+        (leg, 0.017, false),
+        (leg + ulp, 0.015, true),
+    ] {
+        let sections = row(&bent_after(4.0 - leg, angle, far));
+        let options = LoftBodyOptions::default();
+        match build(&sections, &options, BodyKind::Sheet, tolerance) {
+            Ok(_) => assert!(smooth, "{leg} {angle}"),
+            Err(error) => assert!(!smooth && crease_of(&error).angle > 0.01, "{error}"),
+        }
+    }
+}
+
+/// The start of the second circle is moved to a point that is less than the linear
+/// tolerance from where two arcs meet. The span between the two is shorter than that,
+/// and its ends are still smooth.
+#[test]
+fn ruled_circles_that_start_just_off_a_quarter() {
+    for (radius, slack) in [(1.0, 1e-4), (100.0, 1e-2)] {
+        for part in [0.124, 0.126, 0.13, 0.2, 0.5, 0.99, 1.01] {
+            for off in [part, -part].map(|part| part * limit() / radius) {
+                let second = turned(&circle(radius, 3.0), PI / 2.0 + off);
+                let sections = row(&[circle(radius, 0.0), second]);
+                let ruled = both(&sections, LoftBodyOptions::ruled());
+                let ruled = ruled.unwrap_or_else(|error| panic!("{radius} {part} {error}"));
+                let volume = ruled.body().volume(&MeasureOptions::default()).unwrap();
+                let expected = 3.0 * PI * radius * radius;
+                assert!((volume.value() - expected).abs() < slack, "{volume:?}");
+            }
+        }
+    }
+}
+
 /// Two arcs that meet smoothly at (2, 0), at `angle` to the x axis. The first
 /// gets there at `speed` and the second leaves at 1.
 fn joined(angle: f64, speed: f64, z: f64) -> Section {

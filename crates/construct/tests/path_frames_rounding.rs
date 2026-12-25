@@ -825,12 +825,15 @@ fn eight_local(u: f64, k: usize) -> Vector3 {
     in_plane(x, y, 0.0)
 }
 
+/// A path's name, shape and domain, a parameter to ask around, and the start.
+type Returning = (&'static str, Local, (f64, f64), f64, Vector3);
+
 /// A step whose chord is square to the sum of its tangents says nothing about
 /// how the frame turns, however long it is: the step to a probe halfway round,
 /// or from a sample to a point half a period on.
 #[test]
 fn a_chord_square_to_the_tangents_does_not_turn_the_frame() {
-    let paths: [(&str, Local, (f64, f64), f64, Vector3); 3] = [
+    let paths: [Returning; 3] = [
         (
             "tilted return",
             square_local::<true>,

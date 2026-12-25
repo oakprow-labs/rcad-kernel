@@ -107,14 +107,15 @@ fn a_speck_with_no_single_nearest_point_is_an_error() {
 }
 
 /// An arc shorter than the tolerance has two ends all the same, and its point
-/// is at one of them.
+/// is at one of them. It is all within the tolerance of the segment's line, so
+/// it touches it.
 #[test]
 fn a_tiny_arc_across_a_segment_has_its_point_at_an_end() {
     let half = 0.25 * BINARY / 8.0;
     let tiny = arc(FRAC_PI_2 - half, FRAC_PI_2 + half);
     let line = segment([0.0, 7.0, 0.0], [0.0, 9.0, 0.0]);
     let result = solve(&tiny, &line, &floor(), binary());
-    only_points(&result, &[(FRAC_PI_2 - half, 1.0, Transversal)]);
+    only_points(&result, &[(FRAC_PI_2 - half, 1.0, Tangent)]);
 }
 
 /// A circle tilted out of the floor about an axis along the segment: at angle

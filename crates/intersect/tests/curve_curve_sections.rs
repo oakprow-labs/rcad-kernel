@@ -111,6 +111,51 @@ fn sections_that_come_near_only_where_they_are_steep_touch_there() {
     }
 }
 
+/// As above, with the sideways offsets putting the curves no more than 1.0045
+/// of the tolerance apart, at an angle away from where the heights turn.
+#[test]
+fn sections_off_the_axis_that_part_barely_over_the_tolerance_keep_two_points() {
+    let (sin, cos) = 1.01915_f64.sin_cos();
+    let off = 0.45 * BINARY;
+    let first = section_about(8.0, [off * cos, off * sin, 0.0], 0.5, 0.0);
+    let second = section_about(
+        8.0,
+        [-off * cos, -off * sin, 0.15585 * BINARY],
+        0.5 - 0.78949 * BINARY / 8.0,
+        0.0,
+    );
+    let result = solve(&first, &second, &can(), binary());
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    for (p, angle) in result.points().iter().zip([1.0517, 5.2315]) {
+        assert!((p.parameter_first - angle).abs() < 0.01, "{result:?}");
+    }
+}
+
+/// The sideways offsets move the angle where the curves are furthest apart, to
+/// 1.027 of the tolerance, away from where the heights turn: it is found only
+/// by closing in on it.
+#[test]
+fn sections_off_the_axis_that_part_between_the_turns_keep_two_points() {
+    let (sin, cos) = (-1.38_f64).sin_cos();
+    let off = 0.23 * BINARY;
+    let first = section_about(8.0, [off * cos, off * sin, 0.0], 1.4, 0.0);
+    // Above the first by `(0.72 - 1.66 cos(angle + 0.11)) * BINARY`.
+    let (gx, gy) = (
+        1.4 - 1.66 * BINARY * 0.11_f64.cos() / 8.0,
+        1.66 * BINARY * 0.11_f64.sin() / 8.0,
+    );
+    let slope = gx.hypot(gy);
+    let f = frame(
+        [-off * cos, -off * sin, 0.72 * BINARY],
+        [-gx, -gy, 1.0],
+        [gx, gy, slope * slope],
+    );
+    let long = 8.0 * slope.hypot(1.0);
+    let second = Ellipse::new(f, long, 8.0, ParameterRange::FULL_TURN, tol()).unwrap();
+    let result = solve(&first, &second, &can(), binary());
+    at_angles(&result, &[1.01, 5.05], Transversal, 2e-2);
+}
+
 /// Two sections about centres 0.45 of the tolerance off the axis to opposite
 /// sides. Their heights leave them under the tolerance apart between the two
 /// crossings on one way round, and the sideways offset puts them over it at an
@@ -145,6 +190,34 @@ fn a_narrow_parting_where_two_sections_are_level_keeps_two_points() {
         let result = solve(&first, &second, &can(), binary());
         at_angles(&result, &[0.596, -0.596], Tangent, 1e-2);
     }
+}
+
+/// The same at slope 100, where the part over the tolerance is a hundredth of a
+/// radian wide, and samples of a turn pass it by.
+#[test]
+fn a_parting_narrower_than_the_samples_of_a_turn_keeps_two_points() {
+    for seam in SEAMS {
+        let first = section(8.0, 0.0, 100.0, seam);
+        let second = section(8.0, 51.1 * BINARY, 100.0 - 50.0 * BINARY / 8.0, seam);
+        let result = solve(&first, &second, &can(), binary());
+        assert!(result.overlaps().is_empty(), "{result:?}");
+        assert_eq!(result.points().len(), 2, "{result:?}");
+        assert!(
+            result.points().iter().all(|p| p.contact == Tangent),
+            "{result:?}"
+        );
+    }
+}
+
+/// At slope 1990, `1001.1 - 1000 cos` of the angle leaves the curves 1.1 of the
+/// tolerance apart at angle 0 and nearest at 0.047 to either side of it: two
+/// places closer together than a sample step.
+#[test]
+fn two_nearest_places_closer_than_the_samples_are_both_found() {
+    let first = section(8.0, 0.0, 1990.0, 0.04);
+    let second = section(8.0, 1001.1 * BINARY, 1990.0 - 1000.0 * BINARY / 8.0, 0.04);
+    let result = solve(&first, &second, &can(), binary());
+    at_angles(&result, &[0.047, -0.047], Tangent, 1e-2);
 }
 
 /// Sections about centres off the axis to opposite sides, along x. Their

@@ -707,6 +707,98 @@ fn radii_under_the_tolerance_apart_are_one_radius_for_a_shallow_cut() {
 }
 
 #[test]
+fn a_very_thin_pair_of_one_radius_has_one_line_for_a_cut_under_the_tolerance() {
+    // Radii of 0.01 mm that are 0.9 of the tolerance apart, cut 1e-12 mm deep:
+    // the lines of the cut are half a tolerance from the touching line, on the
+    // side away from the second axis.
+    let (radius, difference) = (0.01, 9e-6);
+    let apart = difference + 1e-12;
+    let a = upright(0.0, 0.0, radius, FULL, (0.0, 3.0));
+    let b = upright(apart, 0.0, radius + difference, FULL, (0.0, 3.0));
+    let at = -(2.0 * radius + difference - apart) / 2.0;
+    for (first, second) in both_ways(&a, &b) {
+        let result = checked(first, second);
+        are_lines(&result, &[Contact::Tangent]);
+        assert_same_ends(&all_ends(&result), &standing(&[[at, 0.0]], 3.0), 1e-12);
+    }
+    // A patch that holds a line of the cut and not the touching line keeps it.
+    let a = upright(0.0, 0.0, radius, range(PI + 2e-4, PI + 1.0), (0.0, 3.0));
+    for (first, second) in both_ways(&a, &b) {
+        are_lines(&solve(first, second, tol()), &[Contact::Transversal]);
+    }
+}
+
+#[test]
+fn lines_of_a_cut_of_one_radius_are_one_under_the_tolerance_and_not_at_it() {
+    // Radii of 6825 and 7930 units with the axes 1135 apart: two right
+    // triangles share the side of 1680, so the lines of the cut are that far
+    // to each side.
+    let unit = 1.0 / f64::from(1_u32 << 20);
+    let (r, s, apart) = (6825.0 * unit, 7930.0 * unit, 1135.0 * unit);
+    // As they are worked out, to the last bit.
+    let factors = [
+        r + s - apart,
+        apart - (s - r),
+        apart + r + s,
+        apart + (s - r),
+    ];
+    let half = factors.map(f64::sqrt).iter().product::<f64>() / (2.0 * apart);
+    assert!((half - 1680.0 * unit).abs() < 1e-9 * unit, "{half}");
+    let a = upright(0.0, 0.0, r, FULL, (0.0, 3.0));
+    let b = upright(apart, 0.0, s, FULL, (0.0, 3.0));
+    let touching = standing(&[[-6810.0 * unit, 0.0]], 3.0);
+    let crossing = standing(&[[-6615.0 * unit, half], [-6615.0 * unit, -half]], 3.0);
+    let next = |to: i64| f64::from_bits(half.to_bits().checked_add_signed(to).unwrap());
+    let with = |linear| Tolerance::new(linear, 1e-11).unwrap();
+    for (linear, one) in [(next(-1), false), (half, false), (next(1), true)] {
+        let (contacts, expected): (&[Contact], _) = if one {
+            (&[Contact::Tangent], &touching)
+        } else {
+            (&[Contact::Transversal; 2], &crossing)
+        };
+        for (first, second) in both_ways(&a, &b) {
+            let result = solve(first, second, with(linear));
+            are_lines(&result, contacts);
+            assert_same_ends(&all_ends(&result), expected, 1e-12);
+        }
+    }
+    // The one line moves with the shapes.
+    let mut rng = Rng::new(1411);
+    for _ in 0..20 {
+        let motion = rng.motion();
+        let moved_to = |p: Point3| motion.apply_point(p).unwrap();
+        let expected: Vec<_> = touching.iter().map(|l| l.map(moved_to)).collect();
+        let (a, b) = (moved(&a, &motion), moved(&b, &motion));
+        for (first, second) in both_ways(&a, &b) {
+            let found = solve(first, second, with(1.01 * half));
+            are_lines(&found, &[Contact::Tangent]);
+            assert_same_ends(&all_ends(&found), &expected, 1e-7);
+        }
+    }
+}
+
+#[test]
+fn only_radii_of_twice_the_tolerance_or_more_have_one_line_for_two_near_ones() {
+    // Lines 0.9 of the tolerance to each side of the touching line, of radii
+    // 0.75 of it apart.
+    let step = BINARY / 1024.0;
+    let difference = 0.75 * BINARY;
+    for (radius, lines) in [
+        (2.0 * BINARY - step, &[Contact::Transversal; 2][..]),
+        (2.0 * BINARY, &[Contact::Tangent]),
+        (2.0 * BINARY + step, &[Contact::Tangent]),
+    ] {
+        let other = radius + difference;
+        let depth = (0.9 * BINARY).powi(2) * difference / (2.0 * radius * other);
+        let a = upright(0.0, 0.0, radius, FULL, (0.0, 3.0));
+        let b = upright(difference + depth, 0.0, other, FULL, (0.0, 3.0));
+        for (first, second) in both_ways(&a, &b) {
+            are_lines(&solve(first, second, binary_tol()), lines);
+        }
+    }
+}
+
+#[test]
 fn a_touching_line_inside_stands_for_lines_far_from_it() {
     // One circle inside the other and cutting it by 0.9 of the tolerance: the
     // lines of the cut are 134 mm to each side of the one returned.

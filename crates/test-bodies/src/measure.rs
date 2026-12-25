@@ -35,9 +35,18 @@
 //! away from its tangent plane; beyond that `s` is integrated as it is.
 //!
 //! Every integral is adaptive Gauss-Legendre with five points to a relative
-//! error of about `1e-10`. A piece on which the integrand is linear is done by
-//! the midpoint rule, which is exact for it, and so exact in floating point for
-//! a box with integer corners.
+//! error of about `1e-10`. Where the integrand is linear the result is the
+//! midpoint rule, which is exact for it, and so exact in floating point for a
+//! box with integer corners. That it is linear is not told from the midpoint
+//! rule's own samples, which can all fall on one symmetry of a circle: the
+//! Gauss sum of the first pieces, at points that are no simple fractions of the
+//! range, has to agree with it to within rounding.
+//!
+//! A position carries the rounding of its coordinates, which for a small body
+//! far from the origin is more than the error asked for. No integral is asked
+//! for less than that rounding relative to the body's size
+//! (`coordinate_noise`): halving could not reach it, and would run until the
+//! budget ends.
 
 use geometry::{Curve2, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use std::cell::Cell;
@@ -128,11 +137,14 @@ const SOLID_ANGLE: Accuracy = (1e-9, 1e-10);
 struct Rule {
     accuracy: Accuracy,
     from: Option<Point3>,
+    /// The body's [`coordinate_noise`], which [`weighted`] fills in.
+    noise: f64,
 }
 
 const EXACT_RULE: Rule = Rule {
     accuracy: EXACT,
     from: None,
+    noise: 0.0,
 };
 
 /// The time one measure may take before it fails with
@@ -222,9 +234,31 @@ struct Tol {
     /// The relative difference between two estimates of a piece under which
     /// halving it again only adds noise.
     noise: f64,
-    /// Whether an integrand that two midpoint rules agree on is taken as
-    /// linear. Not near a peak, which two samples can step over.
+    /// Whether an integrand may be taken as linear, and integrated by the
+    /// midpoint rule (see [`linear`]). Not near a peak.
     shortcut: bool,
+}
+
+/// How far the midpoint rule may be from the Gauss sum of the first pieces,
+/// relative to the integral of `|f|`, and still be the result: the rounding of
+/// that sum.
+const LINEAR: f64 = 64.0 * f64::EPSILON;
+
+/// Whether the midpoint rule's `midpoint` is the integral that the Gauss sum
+/// `sum` found, where `size` is the integral of `|f|`.
+fn linear(midpoint: f64, sum: f64, size: f64) -> bool {
+    (midpoint - sum).abs() <= LINEAR * size
+}
+
+/// The midpoint rule over `[from, to]`, if the rules over its two halves add up
+/// to the same: what a linear integrand gives, and also one whose three samples
+/// happen to lie on a line.
+fn midpoint_rule(from: f64, to: f64, f: &mut dyn FnMut(f64) -> Result<f64>) -> Result<Option<f64>> {
+    let middle = from + (to - from) / 2.0;
+    let whole = (to - from) * f(middle)?;
+    let halves = (middle - from) * f(from + (middle - from) / 2.0)?
+        + (to - middle) * f(middle + (to - middle) / 2.0)?;
+    Ok((whole == halves).then_some(whole))
 }
 
 /// One integral over `[from, to]`, to `relative` of the integral of `|f|`, but
@@ -235,15 +269,11 @@ fn integrate(from: f64, to: f64, tol: Tol, f: &mut dyn FnMut(f64) -> Result<f64>
     if from == to {
         return Ok(0.0);
     }
-    if tol.shortcut {
-        let middle = from + (to - from) / 2.0;
-        let whole = (to - from) * f(middle)?;
-        let halves = (middle - from) * f(from + (middle - from) / 2.0)?
-            + (to - middle) * f(middle + (to - middle) / 2.0)?;
-        if whole == halves {
-            return Ok(whole);
-        }
-    }
+    let midpoint = if tol.shortcut {
+        midpoint_rule(from, to, f)?
+    } else {
+        None
+    };
     let step = (to - from) / f64::from(FIRST_PIECES);
     let mut scale = 0.0;
     let mut cuts = Vec::new();
@@ -252,6 +282,15 @@ fn integrate(from: f64, to: f64, tol: Tol, f: &mut dyn FnMut(f64) -> Result<f64>
         let (value, size) = gauss(a, b, f)?;
         scale += size;
         cuts.push((a, b, value));
+    }
+    if let Some(midpoint) = midpoint
+        && linear(
+            midpoint,
+            cuts.iter().map(|&(_, _, value)| value).sum(),
+            scale,
+        )
+    {
+        return Ok(midpoint);
     }
     let tolerance = (tol.relative * scale).min(tol.ceiling).max(tol.floor);
     let mut total = 0.0;
@@ -487,8 +526,10 @@ fn round_loops(
         Some(from) => nearest(surface, &from)?,
         None => None,
     };
-    // The integrand is only as exact as the point's distance is, in rounding.
-    let noise = foot.as_ref().map_or(0.0, |foot| foot.noise);
+    // The integrand is only as exact as the point's distance is, in rounding,
+    // and as the positions it is taken at.
+    let noise = foot.as_ref().map_or(0.0, |foot| foot.noise).max(rule.noise);
+    let least = FLOOR.max(rule.noise);
     let accuracy = (
         rule.accuracy.0.max(noise),
         rule.accuracy.1.max(noise / 10.0),
@@ -553,9 +594,9 @@ fn round_loops(
             }
         }
         // What the outer integral takes of error from these.
-        let floor = FLOOR * size.unwrap_or(0.0) / (weight.abs() * length);
+        let floor = least * size.unwrap_or(0.0) / (weight.abs() * length);
         let ceiling =
-            (accuracy.0 / 100.0).max(FLOOR) * size.unwrap_or(0.0) / (weight.abs() * length);
+            (accuracy.0 / 100.0).max(least) * size.unwrap_or(0.0) / (weight.abs() * length);
         let mut flow = 0.0;
         for (from, to, mut inner) in pieces {
             flow += match size {
@@ -597,7 +638,7 @@ fn round_loops(
                 Tol {
                     relative: accuracy.0,
                     ceiling: f64::INFINITY,
-                    floor: FLOOR * size,
+                    floor: least * size,
                     noise: ROUNDING.max(4.0 * accuracy.1),
                     shortcut: foot.is_none(),
                 },
@@ -622,6 +663,30 @@ fn size_of(
     Ok(size)
 }
 
+/// The rounding of a position relative to the body's size: a few roundings of
+/// the largest coordinate over the distance across the vertices and the middles
+/// of the edges.
+fn coordinate_noise(body: &Body) -> Result<f64> {
+    let mut points: Vec<Point3> = body.vertices().iter().map(|(_, v)| v.position()).collect();
+    for (_, edge) in body.edges().iter() {
+        let curve = edge.curve();
+        let domain = curve.domain();
+        points.push(curve.evaluate(domain.start() + domain.length() / 2.0)?);
+    }
+    let Some(&first) = points.first() else {
+        return Ok(0.0);
+    };
+    let (far, across) = points.iter().fold((0.0_f64, 0.0_f64), |(far, across), p| {
+        let largest = p.x.abs().max(p.y.abs()).max(p.z.abs());
+        (far.max(largest), across.max((*p - first).length()))
+    });
+    Ok(if across > 0.0 {
+        4.0 * f64::EPSILON * far / across
+    } else {
+        0.0
+    })
+}
+
 /// The integrals about the loops of each face, each times its weight, added.
 fn weighted(
     body: &Body,
@@ -629,6 +694,10 @@ fn weighted(
     f: &dyn Fn(Point3, Vector3) -> f64,
     rule: Rule,
 ) -> Result<f64> {
+    let rule = Rule {
+        noise: coordinate_noise(body)?,
+        ..rule
+    };
     let size = size_of(body, faces, f, rule)?;
     let mut total = 0.0;
     for &(face, weight) in faces {
@@ -703,6 +772,7 @@ pub fn solid_angle_within(body: &Body, from: &Point3, budget: Duration) -> Resul
     let rule = Rule {
         accuracy: SOLID_ANGLE,
         from: Some(*from),
+        noise: 0.0,
     };
     within(budget, || flux(body, &field, rule))
 }
@@ -711,4 +781,66 @@ pub fn solid_angle_within(body: &Body, from: &Point3, budget: Duration) -> Resul
 /// point on the boundary: there it is 2π on a flat face, and rounding decides.
 pub fn contains(body: &Body, from: &Point3) -> Result<bool> {
     Ok(solid_angle(body, from)? > TAU)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    fn tol() -> Tol {
+        Tol {
+            relative: EXACT.0,
+            ceiling: f64::INFINITY,
+            floor: 0.0,
+            noise: ROUNDING,
+            shortcut: true,
+        }
+    }
+
+    /// `1 + ((x - 1)(x - 2)(x - 3))²`, with `x` from 0 to 4 over the range, is
+    /// 1 at the middle and at the middles of the halves, and integrates to
+    /// `4 + 1712/105` in `x`.
+    #[test]
+    fn an_integrand_that_is_flat_at_the_midpoint_samples_is_not_linear() {
+        let ranges = [
+            (0.0, 4.0),
+            (0.0, FRAC_PI_2),
+            (0.0, PI),
+            (0.0, TAU),
+            (-PI, PI),
+            (1.0, 1.01),
+        ];
+        for (from, to) in ranges {
+            let width: f64 = to - from;
+            let mut f = |t: f64| {
+                let x = 4.0 * ((t - from) / width);
+                let g = (x - 1.0) * (x - 2.0) * (x - 3.0);
+                Ok(1.0 + g * g)
+            };
+            let found = integrate(from, to, tol(), &mut f).unwrap();
+            let wanted = width / 4.0 * (4.0 + 1712.0 / 105.0);
+            assert!(
+                (found - wanted).abs() <= 1e-10 * wanted,
+                "{from} to {to}: {found}, not {wanted}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_linear_integrand_keeps_the_exact_midpoint_rule() {
+        let found = integrate(0.0, 4.0, tol(), &mut |t| Ok(2.0 * t + 1.0)).unwrap();
+        assert_eq!(found, 20.0);
+        let through_zero = integrate(-3.0, 3.0, tol(), &mut |t| Ok(t)).unwrap();
+        assert_eq!(through_zero, 0.0);
+    }
+
+    #[test]
+    fn the_midpoint_rule_stands_up_to_and_at_the_rounding_of_the_gauss_sum() {
+        for (ulps, stands) in [(63.0, true), (64.0, true), (65.0, false)] {
+            let off = ulps * f64::EPSILON;
+            assert_eq!(linear(1.0 + off, 1.0, 1.0), stands, "{ulps}");
+            assert_eq!(linear(1.0, 1.0 + off, 1.0), stands, "{ulps}");
+        }
+    }
 }

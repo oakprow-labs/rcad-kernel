@@ -295,6 +295,25 @@ fn an_isolated_point_is_in_the_middle_of_its_short_piece() {
     assert!((point.z - (3.0 - overlap / 2.0)).abs() < 1e-12, "{point:?}");
 }
 
+// Part 1's clamp: the lines are inside both patches by rounding alone, and the
+// parameters of their points are still in the domains.
+#[test]
+fn a_point_at_the_end_of_the_cylinder_keeps_a_height_inside_it() {
+    let wall = plane(
+        frame([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        (-5.0, 5.0),
+        (-5.0, 0.0),
+    );
+    let round = upright(2.0, (0.0, TAU), (1e-13, 3.0));
+    let result = solve(&wall, &round, tol());
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    for point in result.points() {
+        assert!((point.point.z - 5e-14).abs() < 1e-20, "{point:?}");
+        assert_eq!(point.uv_first.v, 0.0, "{point:?}");
+        assert_eq!(point.uv_second.v, 1e-13, "{point:?}");
+    }
+}
+
 /// A wall that leans by less than the tolerance over the height: the lines
 /// are on the cylinder and off the wall, so only the wall's p-curve has an
 /// error.

@@ -4399,7 +4399,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## The ends of a long arc near a cylinder's silhouette are poorly placed
 
-**What.** A long ellipse meets an edge that runs along the side of its cylinder at a very flat angle. Rounding the edge or the surfaces by `d` moves the arc's end by up to about `d / (sin x sin a)`, with `x` the angle round the cylinder from where the ellipse turns back and `a` the angle between the plane's normal and the axis. On a radius of 1 mm, a tilt of 2.8e-5 rad and an edge 1e-5 mm inside the silhouette, that is 8e6 times `d`: after a move of 10 m the end can be several tolerances from where it was. Where an edge is within the rounding of the farthest the ellipse goes, the two are taken to touch in a point, which may leave out millimetres of arc that the exact shapes share.
+**What.** A long ellipse meets an edge that runs along the side of its cylinder at a very flat angle. Rounding the edge or the surfaces by `d` moves the arc's end by up to about `d / (sin x cos a)`, with `x` the angle round the cylinder from where the ellipse turns back and `a` the angle between the plane's normal and the axis, whose cosine is small for a plane nearly along the axis. On a radius of 1 mm, a tilt of 2.8e-5 rad and an edge 1e-5 mm inside the silhouette, that is 8e6 times `d`: after a move of 10 m the end can be several tolerances from where it was. Where an edge is within the rounding of the farthest the ellipse goes, the two are taken to touch in a point, which may leave out millimetres of arc that the exact shapes share.
 
 **When it matters.** When the face operations split a long face along such a curve and match its end to a vertex.
 

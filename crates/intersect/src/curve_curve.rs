@@ -259,7 +259,8 @@ impl<'a> Side<'a> {
     }
 
     /// Whether this curve comes before `other`: a line before a circle before
-    /// an ellipse, and then by the numbers that make it.
+    /// an ellipse, then by radii and domain, which a rigid motion leaves as
+    /// they are, and only then by where the curve lies.
     fn comes_before(&self, other: &Side) -> bool {
         let (rank, numbers) = self.key();
         let (other_rank, others) = other.key();
@@ -270,21 +271,23 @@ impl<'a> Side<'a> {
 
     fn key(&self) -> (u8, Vec<f64>) {
         let domain = self.curve.domain();
-        let (rank, mut numbers) = match &self.shape {
+        let (rank, radii, place) = match &self.shape {
             Shape::Line(line) => {
                 let (o, d) = (line.origin(), line.direction());
-                (0, vec![o.x, o.y, o.z, d.x, d.y, d.z])
+                (0, [0.0; 2], vec![o.x, o.y, o.z, d.x, d.y, d.z])
             }
             Shape::Conic(conic) => {
                 let (o, x) = (conic.frame.origin(), conic.frame.x_axis());
                 let y = conic.frame.y_axis();
-                let mut numbers = vec![o.x, o.y, o.z, x.x, x.y, x.z, y.x, y.y, y.z];
-                numbers.extend([conic.x_radius, conic.y_radius]);
-                (if conic.is_circle() { 1 } else { 2 }, numbers)
+                let place = vec![o.x, o.y, o.z, x.x, x.y, x.z, y.x, y.y, y.z];
+                let rank = if conic.is_circle() { 1 } else { 2 };
+                (rank, [conic.x_radius, conic.y_radius], place)
             }
-            Shape::Spline(_) => (3, Vec::new()),
+            Shape::Spline(_) => (3, [0.0; 2], Vec::new()),
         };
+        let mut numbers = radii.to_vec();
         numbers.extend([domain.start(), domain.end()]);
+        numbers.extend(place);
         (rank, numbers)
     }
 

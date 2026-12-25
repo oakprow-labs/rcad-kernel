@@ -497,6 +497,59 @@ fn equal_radii_on_strips_that_miss_the_cut_touch_on_the_side_of_the_strips() {
 }
 
 #[test]
+fn the_side_towards_the_second_axis_touches_under_the_tolerance_and_not_at_it() {
+    // Radii an eighth of the tolerance apart. Halfway up, the surfaces are
+    // that and the distance of the axes apart towards the second axis, and
+    // the distance of the axes less that away from it. The second axis leans
+    // so that they are not one surface on either side.
+    let step = BINARY / 1024.0;
+    let (radius, difference) = (2.0, 0.125 * BINARY);
+    let line: &[Contact] = &[Contact::Tangent];
+    for (between, expected) in [
+        (BINARY - step, line),
+        (BINARY, &[]),
+        (BINARY + step, &[]),
+    ] {
+        let apart = between - difference;
+        let origin = [apart, 0.0, 1.5];
+        let b = leaning(origin, 0.25 * BINARY, [1.0, 0.0], radius + difference, 1.5);
+        for (middle, x, expected) in [
+            (0.0, radius + between / 2.0, expected),
+            (PI, (apart - difference) / 2.0 - radius, line),
+        ] {
+            let turn = range(middle - 0.1, middle + 0.1);
+            let a = upright(0.0, 0.0, radius, turn, (0.0, 3.0));
+            for (first, second) in both_ways(&a, &b) {
+                let result = solve(first, second, binary_tol());
+                are_lines(&result, expected);
+                // The rims of the second lean, so that the heights of the
+                // ends are not compared.
+                for p in all_ends(&result).concat() {
+                    assert!((p.x - x).hypot(p.y) < 1e-8, "{p:?} {x}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_patch_that_the_surfaces_miss_on_that_side_gets_nothing() {
+    // A quarter turn towards the second axis, which is 1.6 and 2.3 tolerances
+    // from the other cylinder halfway round.
+    let a = upright(0.0, 0.0, 50.0, range(-FRAC_PI_4, FRAC_PI_4), (0.0, 100.0));
+    for apart in [8.001e-6, 1.5e-5] {
+        let b = upright(apart, 0.0, 50.0 + 8e-6, FULL, (0.0, 100.0));
+        for (first, second) in both_ways(&a, &b) {
+            let result = intersect_surfaces(first, second, tol());
+            assert!(
+                matches!(&result, Ok(found) if found.is_empty()),
+                "{apart}: {result:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn equal_radii_apart_by_their_sum_or_cut_within_rounding_touch_along_one_line() {
     // Outside each other the line is halfway between the axes, whichever
     // cylinder is first.

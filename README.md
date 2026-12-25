@@ -242,7 +242,7 @@ joins two crates, a direct one is left out.
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
 | [`intersect`](crates/intersect) 🚧 | Where a line, circle, ellipse or spline meets a plane or a cylinder, and the result types for surface-surface intersection, which is not written yet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
-| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, and builds layered solids and sheets from rings of given geometry. The sides of a turned profile are planes and cylinders, and by a full turn also splines, if the profile has an edge on the axis or is one closed spline. It has the change report that each operation returns, with its checker and a join of two steps |
+| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, and builds layered solids and sheets from rings of given geometry. The sides of a turned profile are planes and cylinders, and by a full turn also splines, if the profile has an edge on the axis or is one closed spline. A spline next to a cylinder is not built yet. It has the change report that each operation returns, with its checker and a join of two steps |
 
 Every crate sets `publish = false`; none is released. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
 

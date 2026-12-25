@@ -1023,11 +1023,14 @@ found with P4-25.
 ### The end of a line can be moved to the axis from farther off than the tolerance
 
 **Limit.** `revolve_solid` judges a corner of the profile by where the next edge
-starts. If that is on the axis, a line square to the axis that ends there is moved to
-the axis with it, also when its own end is the linear tolerance or more away, across a
-gap. A profile made with a tolerance of 1e-2 and turned with 1e-5 had such an end moved
-by 5e-3, and `validate_geometry` passed the body, since it does not see the profile. A
-spline that ends that far off is refused with `RevolveError::TouchesAxis`.
+starts. If that is on the axis, a line that ends there, square to the axis or along it,
+is taken to end on the axis with it, also when its own end is the linear tolerance or
+more away, across a gap. A line square to the axis is moved there. A line along the
+axis is on it, so it sweeps nothing, and its end becomes the pole beside a spline that
+starts there. A profile made with a tolerance of 1e-2 and turned with 1e-5 had such an
+end moved by 5e-3, and `validate_geometry` passed the body, since it does not see the
+profile. A spline that ends that far off is refused with `RevolveError::TouchesAxis`,
+or with `RevolveError::Side` if the edge on the axis is in two pieces.
 
 **When it matters.** For a profile that was made with a looser tolerance than it is
 turned with. With one tolerance for both, the end moves by less than twice that.

@@ -841,6 +841,19 @@ In `crates/kernel/tests/locate.rs`, `a_face_whose_only_boundary_is_a_vertex_has_
 
 `a_circle_with_a_cylinder_is_not_solved_yet` in `crates/intersect/tests/curve_surface_types.rs` (from #322) asserted `UnsupportedCurve` for a pair this PR now solves, so it is removed, with the `Circle` and `Cylinder` imports only it used. It was a placeholder for the missing case, not a check of behaviour that stays. `a_curve_that_is_not_a_line_circle_or_ellipse_is_unsupported` still covers `UnsupportedCurve`, and the new `crates/intersect/tests/curve_conic_cylinder.rs` covers the solved pair. No other test changed.
 
+## A leaning plane with a cylinder is solved (P5-13, part 2) — 2026-12-25
+
+Part 1 of P5-13 refused a plane that leans to a cylinder's axis, and two of its tests expected `UnsupportedSurface` there. Part 2 cuts the circle or the ellipse, so those expectations change. The planes, the cylinders and the names of the tests are the same.
+
+In `a_tilt_is_judged_over_the_height_of_the_cylinder` (`crates/intersect/tests/surface_plane_cylinder_lines.rs`), for a height just over the one at which the tilt reaches the tolerance, each of the angles expected `UnsupportedSurface`. They now expect two arcs of an ellipse, except 1e-10 rad over 1e5 mm, which expects `ToleranceNotMet`: that ellipse is 4e10 mm long, and its points round by more than the tolerance. The case below the threshold still expects two curves, and now also says that they are lines.
+
+In `a_cylinder_shorter_than_the_tolerance_is_an_error` (`crates/intersect/tests/surface_moved_patches.rs`):
+
+- at 0, 1e-9 and 0.3 rad from square, a ring shorter than the tolerance expected `UnsupportedSurface`, and now expects a result that is not empty;
+- at 50 degrees from the axis and a height of 1.1 times the tolerance it expected `UnsupportedSurface`, and now expects arcs of an ellipse.
+
+The plane along the axis still expects the error for those rings, so the name still says what the test is for, though no longer of every plane in it.
+
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.

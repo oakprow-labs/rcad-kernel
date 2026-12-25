@@ -1755,7 +1755,7 @@ holds.
   over the tolerance asked for.
   _Depends on: P5-11, T1, S7, G3, G4._
 
-- [ ] **P5-13. Plane with plane and with cylinder.** Closed forms: a line; a
+- [x] **P5-13. Plane with plane and with cylinder.** Closed forms: a line; a
   circle; an ellipse; two lines; one touching line; nothing; the same surface. The
   rule for each case is stated as a distance across the faces' extent, not a bare
   angle, so that "parallel" means the gap stays under tolerance where it matters.

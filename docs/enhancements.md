@@ -4371,7 +4371,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A line just outside a patch is not found
 
-**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`.
+**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`. So does a circle or an ellipse that misses a patch by less than the tolerance, such as a circle just past the rim of a cylinder.
 
 **When it matters.** When P5-22 and P5-28 look for the edge two faces of different bodies share to within the tolerance, such as two imported boxes side by side.
 
@@ -4382,6 +4382,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 changes `crates/intersect/src/surfaces/clip.rs` and builds a p-curve that is not the plain closed form.
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/clip.rs`).
+
+## A very long ellipse is refused
+
+**What.** A plane almost along a cylinder's axis, but not so near that `intersect_surfaces` reads it as along, cuts an ellipse `r / cos a` long. Once `64 * f64::EPSILON` times its reach from the origin of space is the tolerance or more, its points are not known to within the tolerance, and the result is `ToleranceNotMet`: for a radius of 2 mm and a plane 1 mm from the axis, at tilts under about 4e-7 rad. The fit of the p-curve can refuse a long ellipse on a large cylinder sooner, and a steep one there takes seconds (836 knots, 5 s in a release build at a radius of 1e4 mm and 1.5 rad).
+
+**When it matters.** When a tall cylinder meets a face that is meant to be along its axis and is off by a tiny angle, as imported walls can be.
+
+**Options**
+1. **Give the p-curve on the cylinder exactly**, `u = phase + t` and `v = v0 + A cos t`, as a new kind of 2D curve. Recommended for the cost of the fit; a new public curve and record.
+2. **Return a line where an arc is straight to within the tolerance**, which also settles the very long ellipse, though not its whole turn.
+
+**Cost.** Option 1 adds a `Curve2`, its record and a row in `closed_form_pcurve`. Option 2 is a change to `crates/intersect/src/surfaces/plane_cylinder.rs` and to which curves a caller can get.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
 
 ## A shallow cut is reported as one touching line
 
@@ -4682,6 +4696,20 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 **Cost.** Option 2: one term in `accept`, in `crates/nurbs/src/nearest_point_surface.rs`, and a test on a domain far from 0.
 
 **Source.** PR #366, from the freeze checks for release 0.7.0.
+
+## Nearest point on an arc of an ellipse can miss the foot at the seam
+
+**What.** `Ellipse::nearest_point` looks for stationary angles from 0 to `TAU`, and `TAU` as an `f64` is 2.4e-16 short of a whole turn, so a foot in that gap is not found. A whole ellipse has the ends of its domain there. An arc that runs through the seam does not, and gives one of its own ends instead: on radii of 11 and 10 mm, with the arc from 4.9 to 7.67 rad, the point of the ellipse at `TAU` is reported 13 mm away.
+
+**When it matters.** For any point whose foot is at the seam of such an arc, as a vertex of an ellipse cut across the cylinder's `u = 0` can be. `intersect_surfaces` does not call it.
+
+**Options**
+1. **Offer the angle 0 as a candidate always.** Recommended: it is one line and a test, and a candidate that is not the nearest is dropped.
+2. **Bisect over a range that overlaps itself at the seam.**
+
+**Cost.** Option 1 is a change to `crates/geometry/src/nearest_point.rs`.
+
+**Source.** P5-13 (`crates/geometry/src/nearest_point.rs`).
 
 ## Nearest point on a spline curve can miss a minimum closer to another than one sample step
 

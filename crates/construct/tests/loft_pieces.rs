@@ -72,3 +72,22 @@ fn the_outer_sections_of_the_loft_are_the_outer_sections_of_the_outer_pieces() {
     assert_eq!(first.parameters.first(), Some(&0.0));
     assert_eq!(last.parameters.last(), Some(&1.0));
 }
+
+#[test]
+fn a_section_gives_back_what_it_was_made_of() {
+    let curves = vec![line_curve(p(0.0, 0.0, 0.0), p(2.0, 0.0, 0.0), 0.0, 1.0)];
+    let section = LoftSection::curves(curves.clone());
+    assert_eq!(section.segments(), Some(curves.as_slice()));
+    assert!(!section.is_sharp());
+    let sharp = section.sharp();
+    assert_eq!(sharp.segments(), Some(curves.as_slice()));
+    assert!(sharp.is_sharp());
+
+    assert_eq!(
+        LoftSection::curves(Vec::new()).segments(),
+        Some([].as_slice())
+    );
+    let point = LoftSection::point(p(1.0, 2.0, 3.0));
+    assert_eq!(point.segments(), None);
+    assert!(!point.is_sharp() && point.sharp().is_sharp());
+}

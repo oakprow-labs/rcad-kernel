@@ -1539,7 +1539,7 @@ holds.
   - May be two tasks: `Cone`, then `Sphere` and `Torus`.
   _Depends on: G5, G6, G7 (cone, sphere, torus), P4-19, P4-25, P4-26._
 
-- [ ] **P4-28. Lofted and ruled bodies.**
+- [x] **P4-28. Lofted and ruled bodies.**
   - Sections to side faces, one per segment, plus planar caps from P4-9 or none.
     A ruled loft through more than two sections has one layer per pair, since
     each join is a crease.

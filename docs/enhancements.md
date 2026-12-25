@@ -2929,7 +2929,9 @@ meant to be apart.
 **Options**
 
 1. **Leave it to the checks in P4-13 and P4-28** that sections are apart.
-   Recommended: those tasks hold the tolerance and the context.
+   Recommended: those tasks hold the tolerance and the context. `loft_sections`
+   refuses such sections (`SectionsTooClose`), and `loft_solid` a corner that two
+   of them share (`CornersMeet`).
 2. **Refuse in `ruled_surface`**, with a new `ConstructError` variant. The variant
    breaks no caller, since `ConstructError` is `#[non_exhaustive]`.
 
@@ -3127,6 +3129,12 @@ The volume can still be positive: here it is 3 times the outline's area. In
 the same way, a sheet on a ring of two straight edges between the same two
 points is two faces back to back, and it passes too.
 
+`loft_solid` and `loft_sheet` do not find it either. They take the sections in
+the order given and refuse only a loft with next to nothing inside
+(`NoInside`), so one that folds back, crosses itself, or ends on its own first
+section with the corners moved round is built, and its volume counts the parts
+that are turned the other way as negative.
+
 **When it matters.** When a caller gives sections out of order, or a sweep's
 path turns back on itself within the width of its profile.
 
@@ -3173,7 +3181,8 @@ built. A list with one more point than edges is refused with
 `LayeredError::WrongCount`.
 
 **When it matters.** For a loft of open sections, whose surfaces `loft` in
-`construct` already makes. P4-28 does not say whether its bodies include them.
+`construct` already makes. `loft_sheet` refuses them with
+`LoftError::OpenSections`.
 
 **Options**
 
@@ -3191,6 +3200,145 @@ its own tests, about 100 lines.
 
 **Source.** P4-21, the PR that adds `LayeredGeometry::sheet`
 (`crates/kernel/src/layered.rs`).
+
+### A loft whose sections are all in one plane is refused as a sheet too
+
+**Limit.** The front of a lofted sheet is the outside of the solid that its
+sections would make. A sheet between a small and a large square in one plane is a
+flat frame that has no outside, so `loft_sheet` refuses it with
+`LoftError::NoInside`, as `loft_solid` does. So does one whose volume is under the
+area of its sides times the linear tolerance.
+
+**When it matters.** For a flat face with a hole, made as a loft.
+
+**Options**
+
+1. **Leave it.** Recommended: a planar face with a hole is one `Plane` face, and
+   not a ring of spline sides.
+2. **Take the front of such a sheet from the direction of its first section.** It
+   can be added without breaking a caller, but then the front of a loft that is
+   almost flat follows another rule than that of one a little higher.
+
+**Cost.** Option 2 is a few lines in `crates/kernel/src/loft.rs` and a rule to
+explain.
+
+**Source.** Task P4-28, the PR that adds `loft_sheet`.
+
+### A smooth joint that sections pass at different speeds is refused as a crease
+
+**Limit.** A side of a loft is one face, so it may not have a crease inside. Where
+a segment is made of two smooth pieces that meet at one parameter, each section
+has a speed on either side of the joint. If the speeds are in another proportion
+in another section, and the tangents there differ, the surface between the
+sections has a crease along the joint, though every section is smooth.
+`loft_solid` and `loft_sheet` then return `LoftError::Crease`.
+
+**When it matters.** For sections made by joining curves, such as an arc and a line
+as one spline. Two sections from the same construction have the same proportions
+and pass.
+
+**Options**
+
+1. **The caller cuts the sections there** with `split_sections_at`, and gets an
+   edge along the crease. Recommended, and what the documentation says. Each
+   section needs the same weight at its start and at every cut, as all sections
+   without weights have. Else `loft_sections` refuses it with `UnequalEndWeights`.
+2. **The loft cuts every section at such a joint itself.** The report then names
+   more segments than the caller gave, and needs a map back.
+3. **Change the parameters of the sections** so that the speeds agree. That raises
+   the degree, or makes the sections approximate.
+
+**Cost.** Option 2 is a call to `split_sections_at` with the parameters that
+`find_surface_creases` gives, and the map.
+
+**Source.** Task P4-28, the PR that adds `loft_solid`
+(`a_crease_between_smooth_sections_is_refused` in
+`crates/kernel/tests/loft_boundaries.rs`).
+
+### Circles that start apart are refused as a crease in a smooth loft
+
+**Limit.** A spline circle is four arcs. Its weights are 1 where two arcs meet and
+fall to about 0.71 between, so they have a corner at each meeting. A loft
+interpolates in weighted coordinates, and it is smooth in those only if every
+section has such corners at the same parameters. `line_up_sections` moves the start
+of a whole circle to the point nearest to the start before it. Unless it moves by
+whole quarters, the corners end up elsewhere. A smooth loft through three or more
+sections then has a crease at each corner, and `loft_solid` and `loft_sheet` return
+`LoftError::Crease`. With radii of 2, 1 and 2 mm and the middle circle turned by 1 to
+359 whole degrees, all but the three quarters are refused, for about 0.1 rad.
+Circles in planes that are tilted to each other are refused even if their starts
+match, unless the start is in the plane of the bend or square to it. A ruled loft,
+or one of two sections, has no crease: there the corner only shifts points along the
+straight lines.
+
+**When it matters.** For smooth tubes and vases through circles, unless all circles
+are in parallel planes and start in the same direction.
+
+**Options**
+
+1. **The caller gives the circles starts that match and sets `as_given`**, as the
+   documentation says. Recommended until callers meet the error often.
+2. **Make the weights of each section smooth before the fit.** Multiplying a
+   section's weights and weighted points by the same function of the parameter
+   changes no point of the curve. With one of degree 2 in each span, a circle's
+   corners go away and its degree rises from 2 to 4. This helps all sections with
+   weights, and has not been tried.
+3. **Line up circles by turning their control points**, and not by moving the start
+   along the curve. It needs to know that a section is a circle, which a spline does
+   not say.
+
+**Cost.** Option 2 is a step in `make_compatible` or `loft_sections`, with more
+control points in every such loft. Option 3 needs a section type for circles.
+
+**Source.** Task P4-28, the PR that adds `loft_solid`
+(`a_smooth_loft_of_circles_that_start_apart_has_a_crease` and
+`a_bent_tube_of_circles_is_lofted_as_given` in
+`crates/kernel/tests/loft_boundaries.rs`).
+
+### A crease beside a very short leg can stay inside a loft's side
+
+**Limit.** `loft_solid` and `loft_sheet` look for creases by comparing the normals on
+the two sides of each knot line. Two things can hide one, both only beside a short
+leg of the control net:
+
+- where a leg is so short that the normal on it is undefined, the line is not
+  looked at. In a segment of degree 1 with knots 0, 1, 2 and so on, a right-angled
+  corner beside a leg of 5e-6 mm is let through, at the default tolerance;
+- the limit is raised to the angle that rounding can cause there. It is 1.4e-4 rad
+  (0.008 degrees) beside a leg of 1e-4 mm that is 1 km from the origin, and 0.14 rad
+  (8 degrees) beside the shortest leg that counts, 1e-7 mm.
+
+**When it matters.** For sections with points almost on top of each other, as an
+imported or fitted curve can have.
+
+**Options**
+
+1. **The caller takes out such points.** Recommended: they are closer together than
+   the tolerance, or nearly.
+2. **Compare the normals before and after a short span**, and not those on it.
+
+**Cost.** Option 2 is a change to `find_surface_creases` in
+`crates/nurbs/src/crease.rs`, which other callers use too.
+
+`line_up_sections` uses the same limit where a section of one closed curve ends,
+to tell a crease from rounding. A real crease under it does not keep the start,
+and is then inside the curve. It also does not see the whole surface, only the
+section's own curve.
+
+A start a rounding length from one of the circle's own knots has a leg at the closing
+joint that is less than a hundredth of the linear tolerance, so it is left out of the
+limit. Its tangent is all rounding, so the start is kept as a crease, and the loft is
+twisted with no error. It is narrow: a circle of 9.96 mm radius, up to 1e4 mm from the
+origin on each axis, started 1e-12 of its domain from a knot, is lofted with a volume of
+2068 mm3 and not 6210, and `validate_geometry` passes. About 6 in 8,000 such sections.
+Counting such a leg would let a real crease on a short leg through, which a test of
+this PR (`a_leg_under_a_hundredth_of_the_linear_tolerance_allows_no_rounding`) rules out.
+Options: 1. the caller does not start a circle that close to a knot (recommended);
+2. refuse a start whose closing leg is shorter than the rounding of the points.
+
+**Source.** Task P4-28, the PR that adds `loft_solid` (`rounding_at` in
+`crates/kernel/src/loft.rs`, `joint_rounding` in
+`crates/construct/src/sections/smooth.rs`).
 
 ### Each operation runs on one thread
 
@@ -3494,9 +3642,11 @@ The loop of each side there is still a rectangle in (u, v), so nothing shows
 that its edge has no length.
 
 **When it matters.** For a loft or a revolution whose sections or profile shrink
-to a point (P4-28, P4-24), closed solids included, until the marked point ends
-of P4-26 and P4-29 are built. A valid result does not show that no inner section
-was a point. `Circle` and `Line` refuse to be that small, so it takes a spline.
+to a point, closed solids included, until the marked point ends of P4-26 and P4-29
+are built. `loft_solid` and `loft_sheet` refuse one as option 1 says, with
+`LoftError::ShortSegment`. A valid result of `build_layered` does not show that no
+inner section was a point. `Circle` and `Line` refuse to be that small, so it takes
+a spline.
 
 **Options**
 

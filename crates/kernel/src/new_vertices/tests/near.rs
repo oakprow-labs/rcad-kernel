@@ -479,6 +479,59 @@ fn an_edge_that_crosses_a_face_on_an_edge_has_one_point_there_though_it_passes_n
     }
 }
 
+/// A known limit (docs/enhancements.md): the intersector gives one point for a
+/// stretch that stays within the tolerance of a plane, and one off the trimmed
+/// face takes a crossing on the face with it.
+#[test]
+fn a_crossing_is_lost_with_the_point_off_the_face_that_stands_for_it() {
+    // A drum whose rim dips half a tolerance under the plane of the cube's top,
+    // 5 tolerances past its edge, and is back on it 1/256 of a radian round.
+    let (s, c) = 0.5_f64.sin_cos();
+    let along = Vector3::new(-s, c, 0.0);
+    let drum = |lowest: f64| {
+        let low = p(lowest, 4.0, 8.0 - T / 2.0);
+        let centre = low + Vector3::new(0.0, 0.0, 64.0);
+        let place = frame(centre, Vector3::new(c, s, 0.0), along);
+        round(64.0, 4.0, &place)
+    };
+    // A box on one edge that rises by 1/1000 across that plane, from 0.4
+    // tolerances under it, 200 past the cube's edge.
+    let lean = |x: f64, z: f64| Vector3::new(x, 0.0, z) * (1.0 / x.hypot(z));
+    let up = (lean(0.001, 1.0) + Vector3::new(0.0, 1.0, 0.0)) * FRAC_1_SQRT_2;
+    let low = p(8.0 + 200.0 * T, 4.0, 8.0 - 0.4 * T);
+    let place = frame(low, up, lean(-1.0, 0.001));
+    let ridge = block([4.0, 2.0, 2.0], &place, tolerance()).unwrap().body;
+
+    let round_back = 64.0 * (1.0_f64 / 256.0).sin();
+    let cases = [
+        (
+            drum(8.0 + 5.0 * T),
+            p(8.0, 4.009, 8.0),
+            p(8.0 + 5.0 * T, 4.0, 8.0) + along * round_back,
+        ),
+        (ridge, p(8.0, 4.0, 8.0), p(8.0 - 200.0 * T, 4.0, 8.0)),
+    ];
+    for (other, at, lost) in cases {
+        let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &other);
+        let crosses = |e: &Edge| {
+            let t = parameter_on(e.curve(), lost, tolerance()).unwrap();
+            (e.curve().evaluate(t).unwrap() - lost).length() < T / 8.0
+        };
+        assert!(b.edges().iter().any(|(_, e)| crosses(e)), "{lost:?}");
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let vertices = found(a, b);
+            assert_eq!(vertices.len(), 1, "{vertices:?}");
+            assert!((vertices[0].position - at).length() < 2.0 * T);
+        }
+    }
+    // With its lowest point over the face, the drum is refused.
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum(8.0 - 200.0 * T));
+    assert!(matches!(
+        refused(&a, &b),
+        BooleanFault::TangentContact { .. }
+    ));
+}
+
 #[test]
 fn a_crossing_of_two_edges_stands_for_where_they_pass_within_the_guard_band() {
     let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &boxed([4.0; 3], [12.0; 3]));

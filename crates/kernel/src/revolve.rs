@@ -257,11 +257,13 @@ pub fn revolve_solid(
     }
     turn.check_corners(&sweeps)?;
     turn.check_walls(&sweeps)?;
-    let flat = |segment: usize| matches!(sweeps[segment], Sweep::Line(_, Swept::Flat(_)));
-    let outward = |segment: usize| turn.radii[segment] < turn.radii[turn.after(segment)];
-    let hole_first: Vec<_> = (0..edges.len())
-        .map(|segment| flat(segment).then(|| outward(segment)))
-        .collect();
+    let mut hole_first = Vec::with_capacity(sweeps.len());
+    for sweep in &sweeps {
+        hole_first.push(match sweep {
+            Sweep::Line(line, Swept::Flat(_)) => Some(turn.runs_outward(line)?),
+            _ => None,
+        });
+    }
     let caps = turn.motion.caps(profile)?;
     let mut segments = Vec::with_capacity(edges.len());
     for (segment, sweep) in sweeps.into_iter().enumerate() {
@@ -481,6 +483,15 @@ impl<'a> Turn<'a> {
     fn near(&self, point: Point3) -> bool {
         let (_, arm) = self.axis.arm(point);
         self.motion.tolerance.is_zero(arm.length())
+    }
+
+    /// Whether the line of a flat side starts nearer the axis than it ends. Its own ends
+    /// decide: the radius of a corner can be that of a spline that ends across a gap, and
+    /// for a flat shorter than twice the gap that is the wrong end.
+    fn runs_outward(&self, line: &Line) -> Result<bool, GeometryError> {
+        let [start, end] = ends(line);
+        let radius = |u: f64| Ok::<_, GeometryError>(self.axis.arm(line.evaluate(u)?).1.length());
+        Ok(radius(start)? < radius(end)?)
     }
 
     /// Whether edge `segment` sweeps a spline side.

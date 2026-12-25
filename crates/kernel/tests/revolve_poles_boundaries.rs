@@ -407,8 +407,8 @@ fn a_pole_from_out_of_the_plane() {
     }
 }
 
-/// A pole is where both edges that meet there are `<` the linear tolerance from the
-/// axis. If one is not, neither of them is moved.
+/// A pole where a spline ends needs that end and the start of the edge after it both
+/// `<` the linear tolerance from the axis. If one is not, neither of them is moved.
 #[test]
 fn a_gap_at_a_pole() {
     let across = |end: f64, start: f64| {
@@ -456,6 +456,43 @@ fn a_gap_in_a_profile_with_a_pole() {
             if misfit.kind == MisfitKind::PcurveOffCurve
     );
     assert!(off, "{error:?}");
+}
+
+/// A flat side between two splines is a ring whichever way it runs, also when it is only
+/// a little longer than the linear tolerance and the splines end and start across gaps
+/// that lean towards each other. Which circle is the hole is judged from the flat itself,
+/// not from where the splines are.
+#[test]
+fn a_short_flat_between_splines_that_lean_towards_each_other() {
+    let leaning = |length: f64, gap: f64, outward: bool| {
+        let (near, far) = (1.0, 1.0 + length * limit());
+        let lean = gap * limit();
+        if outward {
+            vec![
+                bezier(&[[0.0, 0.0], [1.0, 0.0], [near + lean, 1.0]]),
+                line(at(near, 1.0), at(far, 1.0)),
+                bezier(&[[far - lean, 1.0], [3.0, 1.0], [3.0, 3.0]]),
+                line(at(3.0, 3.0), at(0.0, 3.0)),
+                line(at(0.0, 3.0), at(0.0, 0.0)),
+            ]
+        } else {
+            vec![
+                bezier(&[[0.0, 0.0], [3.0, 0.0], [far - lean, 1.0]]),
+                line(at(far, 1.0), at(near, 1.0)),
+                bezier(&[[near + lean, 1.0], [1.0, 3.0], [0.0, 3.0]]),
+                line(at(0.0, 3.0), at(0.0, 0.0)),
+            ]
+        }
+    };
+    for outward in [false, true] {
+        let ring = counts(built(&profile(leaning(1.5, 0.0, outward))).body());
+        for length in [1.2, 1.5, 1.7] {
+            for gap in [0.5, 0.7, 0.9] {
+                let turned = built(&profile(leaning(length, gap, outward)));
+                assert_eq!(counts(turned.body()), ring, "{length} {gap} {outward}");
+            }
+        }
+    }
 }
 
 /// Wherever the source runs out, the error is the same.

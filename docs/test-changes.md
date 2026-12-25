@@ -877,6 +877,21 @@ The ratios here are what trials gave, not bounds. In these trials single rounds 
 
 CI's main test jobs build at opt-level 1 with debug assertions. With those settings 0 of 70 runs failed, and with the cubic check 5 of 5 failed.
 
+## Tests that hung on the last bits of the maths library — 2026-12-25
+
+Another maths library may give a sine, an `atan2` or a `hypot` one float away from this box's. These tests could turn red on such a library. Each still shows what it showed.
+
+| Test | It was | It is | Why it is stable |
+|---|---|---|---|
+| `corner_angles_match_the_worked_values` (nurbs) | The worked angles within `4e-16` | Within `4 EPSILON`, two ulps of a number in [2, 4) | The code was one ulp from the worked value already, and `4e-16` is under one ulp there. The angles checked to the bit did not change |
+| `the_angle_is_accurate_near_zero_and_near_pi` (geometry) | Near pi, within `4e-16` | Within `4 EPSILON` | As above. Near 0 the bound did not change |
+| `circle_both_sides_of_the_seam` (geometry) | On the seam, exactly 1 or within `EPS` of `1 + TAU` | Within `EPS` (1e-9) of either | One float inside either end is as right |
+| `every_interval_is_cut_after_a_fit_that_stalls` (fit) | The case of degree 4, 30 degrees, 1e-3 | Degree 4, 55 degrees, 3e-4 | The first stalled or not by the last bits. The new one stalled for every one of many ways of moving them |
+| `a_row_that_is_missed_is_an_error` (fit) | The fit that succeeds has `g` = 1e-4 | `g` = 1e-3 | At 1e-4 the residual was close to the limit of 1e-12. The two refused fits did not change |
+| `a_spline_lens_thinner_than_its_bound_is_refused_not_misjudged` (topology) | Two circular arcs made into splines, radius 1e3 to 1e12 | Two rational quadratics from points worked out with no sines, radius 1e3 to 1e20 | From radius 1e8 on the circle's spline was rounded by more than the lens is thick, so which way it turned hung on its sines. The new loop is the same everywhere. It is judged up to 1e16 and refused from 1e17 |
+
+The lens test no longer turns a circle into a spline. `a_spline_lens_that_lies_on_its_chord_is_too_thin` still does, at 1e12.
+
 ## A turn inside a step when p-curves are split at surface breaks — 2026-12-23
 
 The new `crates/topology/tests/area_break_turns.rs` and `area_break_turns_exact.rs` use helpers of `area_u_breaks.rs` and `area_u_breaks_exact.rs`, so those are now `pub`. The test surface `Probe` in `area_u_breaks.rs`, when told to hide its breaks, hides the `v` breaks as well as the `u` breaks, since the new tests measure with the break in either. The surfaces on which the older tests hide breaks have no `v` break, so those tests measure what they did before. `Fraction` in `area_u_breaks_exact.rs` now adds over a common denominator, so that the new exact areas do not overflow; its values are the same. No `#[test]` function changed, and no assertion or expected value.

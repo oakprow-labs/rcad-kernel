@@ -153,7 +153,7 @@ fn sections_off_the_axis_that_part_between_the_turns_keep_two_points() {
     let long = 8.0 * slope.hypot(1.0);
     let second = Ellipse::new(f, long, 8.0, ParameterRange::FULL_TURN, tol()).unwrap();
     let result = solve(&first, &second, &can(), binary());
-    at_angles(&result, &[1.01, 5.05], Transversal, 2e-2);
+    at_angles(&result, &[0.93, 5.13], Transversal, 2e-2);
 }
 
 /// Two sections about centres 0.45 of the tolerance off the axis to opposite

@@ -291,6 +291,50 @@ fn a_whole_circle_beside_one_that_falls_just_short_of_a_turn_is_a_stretch() {
     }
 }
 
+/// The second circle is closed, its gap 0.42 of the tolerance long about 1 rad.
+/// The arc ends in the middle of the gap, 0.995 of the tolerance to one side of
+/// the circle there and so the tolerance or more from both of the circle's
+/// ends. Further round the two are more than the tolerance apart, and the
+/// circle's seam bounds nothing.
+#[test]
+fn an_arc_that_ends_in_the_gap_of_a_closed_circle_keeps_the_stretch() {
+    let half = 0.21 * BINARY / 8.0;
+    let (start, end) = (1.0 + 2.0 * half, 1.0 + TAU);
+    let off = 0.5 * BINARY;
+    let (s, c) = 1f64.sin_cos();
+    for side in [1.0, -1.0] {
+        let shift = side * off / 8.0;
+        for (domain, centre, along) in [
+            ((0.2, 1.0 + half + shift * c), [0.0, side * off, 0.0], s),
+            ((1.0 + half - shift * s, 2.0), [side * off, 0.0, 0.0], c),
+        ] {
+            let radius = 8.0 + side * (0.995 * BINARY - off * along);
+            let closed = circle(centre, [1.0, 0.0, 0.0], radius, (start, end));
+            let result = solve(&arc(domain.0, domain.1), &closed, &floor(), binary());
+            assert!(result.points().is_empty(), "{result:?}");
+            assert_eq!(result.overlaps().len(), 1, "{result:?}");
+            let covered = result.overlaps()[0].range_first.length();
+            assert!(covered > domain.1 - domain.0 - 4.0 * half, "{result:?}");
+        }
+    }
+}
+
+/// An arc 1.62 of the tolerance long across that gap: within the tolerance of
+/// the closed circle on both sides of it, and its middle the tolerance or more
+/// from the circle's ends.
+#[test]
+fn places_on_both_sides_of_the_gap_of_a_closed_circle_are_one_point() {
+    let half = 0.21 * BINARY / 8.0;
+    let beyond = 0.6 * BINARY / 8.0;
+    let closed = arc(1.0 + 2.0 * half, 1.0 + TAU);
+    for radius in [8.0 + 0.995 * BINARY, 8.0 - 0.995 * BINARY] {
+        let across = ring(radius, 1.0 - beyond, 1.0 + 2.0 * half + beyond);
+        let result = solve(&closed, &across, &floor(), binary());
+        assert!(result.overlaps().is_empty(), "{result:?}");
+        assert_eq!(result.points().len(), 1, "{result:?}");
+    }
+}
+
 /// Both circles are 0.8 of the tolerance apart at every angle: sideways where
 /// they are level, and in height where they are not.
 #[test]

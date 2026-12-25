@@ -41,7 +41,7 @@ fn contacts(result: &SurfaceIntersection) -> Vec<Contact> {
     result.curves().iter().map(|c| c.contact).collect()
 }
 
-fn both_ways<'a>(a: &'a Cylinder, b: &'a Cylinder) -> [(&'a Cylinder, &'a Cylinder); 2] {
+pub fn both_ways<'a>(a: &'a Cylinder, b: &'a Cylinder) -> [(&'a Cylinder, &'a Cylinder); 2] {
     [(a, b), (b, a)]
 }
 

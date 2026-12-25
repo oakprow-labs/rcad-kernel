@@ -200,16 +200,21 @@ pub struct PcurveFit {
 ///
 /// # Across the seam of a cylinder
 ///
-/// No turn is added to a map or taken off. With a map or without one, a path that crosses
-/// the seam leaves the domain of a cylinder that ends there, and that is an error. The
-/// exception is a request at least as large as the path goes across: if both ends are
-/// inside, a p-curve that stays in the domain may then be close enough, and is returned
-/// with a bound that holds. To get the path as it is, give a cylinder with the same frame
-/// and radius instead whose `u` starts where the path starts, and goes on for at most a
-/// turn. The p-curve then runs on past the seam. Whoever reads it on the other cylinder
-/// takes `u` modulo a turn. A body does not do that: the surface of a face must hold the
-/// p-curves of its edges, so there the edge is split at the seam, or the face is on the
-/// cylinder that starts with the path.
+/// No turn is added to a map or taken off. With a map or without one, a path that is found
+/// to cross the seam leaves the domain of a cylinder that ends there, and that is an
+/// error. Two kinds with both ends inside may be returned:
+///
+/// - If the request is at least as large as the path goes across, a p-curve that stays in
+///   the domain.
+/// - If the path goes across and back between the points that are looked at, a p-curve
+///   that goes across there too, by however much the path does.
+///
+/// To get the path as it is, give a cylinder with the same frame and radius instead whose
+/// `u` starts where the path starts, and goes on for at most a turn. The p-curve then
+/// runs on past the seam. Whoever reads it on the other cylinder takes `u` modulo a turn.
+/// A body does not do that: the surface of a face must hold the p-curves of its edges, so
+/// there the edge is split at the seam, or the face is on the cylinder that starts with
+/// the path.
 ///
 /// # How it works
 ///

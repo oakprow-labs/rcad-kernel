@@ -1646,11 +1646,16 @@ already: a `u` or a `v` that is off an end of the domain by no more than the poi
 is taken to be that end. So an edge along the edge of the domain fits, though the face is
 far from the origin.
 
-A path across the seam of a cylinder leaves the domain of a cylinder that ends there, and
-that is an error. The exception is a request at least as large as the path goes across: if
-both ends are inside, a p-curve that stays in the domain may then be close enough, and is
-returned with a bound that holds. Nothing is moved by a turn. To get the path as it is,
-give a cylinder whose `u` starts with the path instead:
+A path that is found to cross the seam of a cylinder leaves the domain of a cylinder that
+ends there, and that is an error. Two kinds with both ends inside may be returned:
+
+- If the request is at least as large as the path goes across, a p-curve that stays in the
+  domain.
+- If the path goes across and back between the points that are looked at, a p-curve that
+  goes across there too, by however much the path does.
+
+Nothing is moved by a turn. To get the path as it is, give a cylinder whose `u` starts with
+the path instead:
 
 ```rust
 use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};

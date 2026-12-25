@@ -223,9 +223,10 @@ impl Cylinder {
 /// How many cells the search for the extrema of the slope of the distance uses.
 const CELLS: usize = 64;
 
-/// The root of `f` between `lo` and `hi`, where `f` changes sign, by bisection.
-fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
-    let rising = f(lo) < 0.0;
+/// The root of `f` between `lo` and `hi`, by bisection, where `f` changes sign
+/// there and is negative at `lo` if `rising`. `f` is not evaluated at the ends,
+/// so the caller's signs for them stand.
+fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64, rising: bool) -> f64 {
     for _ in 0..200 {
         let mid = 0.5 * (lo + hi);
         if mid <= lo || mid >= hi {
@@ -240,7 +241,7 @@ fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
-/// The angles in `[0, TAU]` at which the distance from `(x, y)` to the
+/// The angles in `[-TAU, TAU]` at which the distance from `(x, y)` to the
 /// ellipse with radii `a` and `b` is stationary: the roots of its slope
 /// `g(u) = -(a^2 - b^2) sin u cos u + a x sin u - b y cos u`, at most four.
 ///
@@ -251,41 +252,54 @@ fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
 /// ends of a piece, found by bisection again. A minimum is a root where `g`
 /// goes from negative to positive; the maxima found along with it are real
 /// points of the ellipse, so offering them as candidates does no harm.
+///
+/// Both the cells and the pieces close up round the circle, so no angle is the
+/// end of the search. A cell or piece that holds angle 0 is searched at
+/// negative and positive angles about it, not up to `TAU`, which falls short
+/// of a turn and would lose a root within rounding below 0.
 fn stationary_angles(a: f64, b: f64, x: f64, y: f64) -> ([f64; 8], usize) {
     let k = a * a - b * b;
     let slope = |u: f64| -k * u.sin() * u.cos() + a * x * u.sin() - b * y * u.cos();
     let curve = |u: f64| -k * (2.0 * u).cos() + a * x * u.cos() + b * y * u.sin();
-    let mut breaks = [0.0; 16];
-    let mut n_breaks = 1;
     let cell = TAU / CELLS as f64;
+    let negative: [bool; CELLS] = std::array::from_fn(|i| curve(i as f64 * cell) < 0.0);
+    let mut turns = [(0.0, 0.0); 16];
+    let mut n_turns = 0;
     for i in 0..CELLS {
-        let (lo, hi) = (i as f64 * cell, (i + 1) as f64 * cell);
-        let (f_lo, f_hi) = (curve(lo), curve(hi));
-        if (f_lo < 0.0) != (f_hi < 0.0) && n_breaks < breaks.len() - 1 {
-            breaks[n_breaks] = bisect(curve, lo, hi);
-            n_breaks += 1;
+        let next = (i + 1) % CELLS;
+        if negative[i] != negative[next] && n_turns < turns.len() {
+            let lo = if next == 0 { -cell } else { i as f64 * cell };
+            let u = bisect(curve, lo, lo + cell, negative[i]);
+            turns[n_turns] = (u, slope(u));
+            n_turns += 1;
         }
     }
-    breaks[n_breaks] = TAU;
-    n_breaks += 1;
     let mut roots = ([0.0; 8], 0);
-    let mut push = |u: f64| {
+    let mut search = |(lo, g_lo): (f64, f64), (hi, g_hi): (f64, f64)| {
+        let root = if g_lo == 0.0 {
+            lo
+        } else if (g_lo < 0.0) != (g_hi < 0.0) && g_hi != 0.0 {
+            bisect(slope, lo, hi, g_lo < 0.0)
+        } else {
+            return;
+        };
         if roots.1 < roots.0.len() {
-            roots.0[roots.1] = u;
+            roots.0[roots.1] = root;
             roots.1 += 1;
         }
     };
-    for pair in breaks[..n_breaks].windows(2) {
-        let (lo, hi) = (pair[0], pair[1]);
-        let (g_lo, g_hi) = (slope(lo), slope(hi));
-        if g_lo == 0.0 {
-            push(lo);
-        } else if (g_lo < 0.0) != (g_hi < 0.0) && g_hi != 0.0 {
-            push(bisect(slope, lo, hi));
+    let turns = &turns[..n_turns];
+    for (&(mut lo, g_lo), &(hi, g_hi)) in turns.iter().zip(turns.iter().cycle().skip(1)) {
+        if lo >= hi {
+            lo -= TAU;
         }
-    }
-    if slope(TAU) == 0.0 {
-        push(TAU);
+        if lo < 0.0 && hi > 0.0 {
+            let zero = (0.0, slope(0.0));
+            search((lo, g_lo), zero);
+            search(zero, (hi, g_hi));
+        } else {
+            search((lo, g_lo), (hi, g_hi));
+        }
     }
     roots
 }

@@ -20,6 +20,8 @@ mod parameters_from_distances;
 mod parameters_from_distances_boundaries;
 mod pcurve_bound;
 mod pcurve_boundaries;
+mod pcurve_fit;
+mod pcurve_fit_boundaries;
 mod pcurve_rounding;
 mod sag_bound;
 mod schoenberg_whitney;

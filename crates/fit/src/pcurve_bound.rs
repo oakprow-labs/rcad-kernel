@@ -40,12 +40,12 @@ const STEPS: f64 = 16.0;
 /// Bounds on the derivatives of a curve of order 1 to 4. Entry 0 is instead at
 /// least the size of the terms that a point of it is added up from, which can be
 /// far larger than the point.
-type CurveBounds = [f64; 5];
+pub(crate) type CurveBounds = [f64; 5];
 
 /// The same for the partials of a surface, taken `i` times in `u` and `j` times
 /// in `v`. Entry `[0][0]` leaves out the terms `u S_u` and `v S_v` of an analytic
 /// surface.
-type SurfaceBounds = [[f64; 5]; 5];
+pub(crate) type SurfaceBounds = [[f64; 5]; 5];
 
 fn from_origin(point: Point3) -> f64 {
     (point - Point3::new(0.0, 0.0, 0.0)).length()
@@ -76,7 +76,7 @@ fn spline_bounds(spline: &NurbsCurve) -> Result<CurveBounds, FitError> {
     Ok(bounds)
 }
 
-fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
+pub(crate) fn curve_bounds(curve: &dyn Curve) -> Result<CurveBounds, FitError> {
     let any = curve.as_any();
     if let Some(line) = any.downcast_ref::<Line>() {
         let domain = line.domain();
@@ -99,7 +99,7 @@ fn turning(centre: Point3, radius: f64) -> CurveBounds {
     [from_origin(centre) + radius, radius, radius, radius, radius]
 }
 
-fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
+pub(crate) fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, FitError> {
     let any = surface.as_any();
     let mut bounds = [[0.0; 5]; 5];
     if let Some(plane) = any.downcast_ref::<Plane>() {
@@ -170,8 +170,26 @@ struct Sample {
     second: f64,
 }
 
+/// The part of the domain between two samples that are next to each other.
+#[derive(Clone, Copy)]
+pub(crate) struct Interval {
+    pub(crate) from: f64,
+    to: f64,
+    start: Sample,
+    end: Sample,
+    /// The bound over it.
+    pub(crate) bound: f64,
+}
+
+impl Interval {
+    /// The larger of the two errors found at its ends.
+    pub(crate) fn error(&self) -> f64 {
+        self.start.error.max(self.end.error)
+    }
+}
+
 /// What the bound needs of the three shapes over the whole domain.
-struct ErrorBound<'a> {
+pub(crate) struct ErrorBound<'a> {
     curve: &'a dyn Curve,
     surface: &'a dyn Surface,
     pcurve: &'a NurbsCurve2,
@@ -181,7 +199,7 @@ struct ErrorBound<'a> {
     u_speed: f64,
     v_speed: f64,
     /// How far rounding can move a sampled error.
-    allowance: f64,
+    pub(crate) allowance: f64,
     /// Where a derivative of `C` or of `p` may jump.
     breaks: Vec<f64>,
     u_breaks: Vec<f64>,
@@ -189,7 +207,7 @@ struct ErrorBound<'a> {
 }
 
 impl<'a> ErrorBound<'a> {
-    fn new(
+    pub(crate) fn new(
         curve: &'a dyn Curve,
         surface: &'a dyn Surface,
         pcurve: &'a NurbsCurve2,
@@ -222,7 +240,7 @@ impl<'a> ErrorBound<'a> {
 
     /// `parameters`, the ends of the domain and the breaks, ascending and
     /// without repeats, so that `C` and `p` are smooth between neighbours.
-    fn samples(&self, parameters: &[f64]) -> Vec<f64> {
+    pub(crate) fn samples(&self, parameters: &[f64]) -> Vec<f64> {
         let domain = self.curve.domain();
         let mut samples = vec![domain.start(), domain.end()];
         samples.extend(parameters);
@@ -232,9 +250,12 @@ impl<'a> ErrorBound<'a> {
         samples
     }
 
-    /// The largest bound of an interval between neighbours of `samples`.
-    fn over(&self, samples: &[f64]) -> Result<f64, FitError> {
-        let mut largest = 0.0_f64;
+    /// Calls `visit` with each interval between neighbours of `samples`, in order.
+    pub(crate) fn each_interval(
+        &self,
+        samples: &[f64],
+        mut visit: impl FnMut(Interval),
+    ) -> Result<(), FitError> {
         let mut last: Option<Sample> = None;
         for pair in samples.windows(2) {
             let (from, to) = (pair[0], pair[1]);
@@ -243,14 +264,24 @@ impl<'a> ErrorBound<'a> {
                 _ => self.sample(from, Side::After)?,
             };
             let end = self.sample(to, Side::Before)?;
-            let bound = self.interval(to - from, &start, &end);
-            if !bound.is_finite() {
-                return Err(FitError::Overflow);
-            }
-            largest = largest.max(bound);
+            visit(self.interval(from, to, start, end)?);
             last = Some(end);
         }
-        Ok(largest)
+        Ok(())
+    }
+
+    /// The two halves of `whole`, or `None` if no `f64` is strictly between its
+    /// ends.
+    pub(crate) fn halves(&self, whole: &Interval) -> Result<Option<[Interval; 2]>, FitError> {
+        let Some(middle) = between(whole.from, whole.to) else {
+            return Ok(None);
+        };
+        // The middle is not a break: those are all samples already.
+        let sample = self.sample(middle, Side::Before)?;
+        Ok(Some([
+            self.interval(whole.from, middle, whole.start, sample)?,
+            self.interval(middle, whole.to, sample, whole.end)?,
+        ]))
     }
 
     fn sample(&self, t: f64, side: Side) -> Result<Sample, FitError> {
@@ -274,8 +305,9 @@ impl<'a> ErrorBound<'a> {
         })
     }
 
-    /// The bound over an interval of length `h` between two samples.
-    fn interval(&self, h: f64, a: &Sample, b: &Sample) -> f64 {
+    /// The interval between two samples, with the bound over it.
+    fn interval(&self, from: f64, to: f64, a: Sample, b: Sample) -> Result<Interval, FitError> {
+        let h = to - from;
         // Within the interval `p` is at most `h / 2` from a sample, in `t`.
         let meets = |breaks: &[f64], a: f64, b: f64, speed: f64| {
             let pad = speed * h / 2.0;
@@ -289,8 +321,24 @@ impl<'a> ErrorBound<'a> {
             let factor = h * h / 8.0;
             factor * (a.second.max(b.second) + factor * self.fourth)
         };
-        a.error.max(b.error) + between + self.allowance
+        let bound = a.error.max(b.error) + between + self.allowance;
+        if !bound.is_finite() {
+            return Err(FitError::Overflow);
+        }
+        Ok(Interval {
+            from,
+            to,
+            start: a,
+            end: b,
+            bound,
+        })
     }
+}
+
+/// The middle of `[a, b]`, if it is an `f64` strictly between them.
+pub(crate) fn between(a: f64, b: f64) -> Option<f64> {
+    let middle = a + (b - a) / 2.0;
+    (a < middle && middle < b).then_some(middle)
 }
 
 /// Whether one of `breaks`, which ascend, is in the closed `[lo, hi]`.
@@ -423,7 +471,11 @@ pub fn pcurve_error_bound(
     }
     check_parameters(curve.domain(), parameters)?;
     let bound = ErrorBound::new(curve, surface, pcurve, &c, &s)?;
-    bound.over(&bound.samples(parameters))
+    let mut largest = 0.0_f64;
+    bound.each_interval(&bound.samples(parameters), |interval| {
+        largest = largest.max(interval.bound);
+    })?;
+    Ok(largest)
 }
 
 fn check_parameters(domain: ParameterRange, parameters: &[f64]) -> Result<(), FitError> {
@@ -439,4 +491,21 @@ fn check_parameters(domain: ParameterRange, parameters: &[f64]) -> Result<(), Fi
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The middle of two neighbours rounds to the even one, which is the first of
+    /// `1` and `1 + eps` and the second of the next two.
+    #[test]
+    fn only_an_f64_strictly_between_two_is_their_middle() {
+        let first = 1.0_f64;
+        let second = first.next_up();
+        let third = second.next_up();
+        assert_eq!(between(first, second), None);
+        assert_eq!(between(second, third), None);
+        assert_eq!(between(first, third), Some(second));
+    }
 }

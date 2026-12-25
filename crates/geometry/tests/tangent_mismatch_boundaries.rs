@@ -491,6 +491,8 @@ fn the_angle_is_accurate_near_zero_and_near_pi() {
     // equal to `k` as an f64. `acos` of the dot product would be off by
     // about 1e-8 at 1e-12. Turned round, the angle is `pi - atan(k)`,
     // 3.141592652589793 and 3.141592653588793 as f64 (Python: `math.pi - k`).
+    // Near pi two ulps (`4 EPSILON`) are allowed, since maths libraries differ in the
+    // last bit of an `atan2` there.
     for (k, near_pi) in [(1e-9, 3.141592652589793), (1e-12, 3.141592653588793)] {
         let flat = above();
         let tilted = below(zero, move |_| (k, 0.0));
@@ -502,7 +504,7 @@ fn the_angle_is_accurate_near_zero_and_near_pi() {
         // The same side on both: the angle is measured from the opposite.
         let b = side(&tilted, &path, Left, flat_scale());
         let m = run(&a, &b, range(0.0, 1.0), 5, tol()).unwrap();
-        near(angle(&m), near_pi, 4e-16);
+        near(angle(&m), near_pi, 4.0 * EPS);
     }
 }
 

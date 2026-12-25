@@ -4223,21 +4223,6 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
 
-### The measuring oracle takes the integrand of a full circle for a linear one (test-bodies `measure`)
-
-**What.** `integrate` in `crates/test-bodies/src/measure.rs` takes an integrand as linear, and returns its midpoint rule, where that rule over a range and the sum of the rules over its two halves are equal bit for bit. A full circle from `NurbsCurve::from_circle` has four arcs and the domain `[0, 4]`, so the three samples are the knots 2, 1 and 3, and an integrand that depends on `u` only through the circle's speed has the same value at all three. The result is the speed at a knot times 4: the polygon of chords in place of the arcs. For a cylinder of radius 2 and height 3 made by `loft_solid`, `face_integral` gives the area of its side as 33.94 (24√2), where 37.70 is right, and the flux of `p / 3` about the origin through it as 22.63, where 25.13 is right. With the shortcut taken out, both are right. `volume` takes its reference from the body's first vertex. If that is off the axis, a corner of the base, the integrand varies from one knot to the next and it is right. If it is on the axis, as the point of a loft that starts at a point is, the side of a full circle that is not straight from the reference takes the shortcut, and what it adds to the volume comes out as 2√2/π of its value. Of bodies of radius 2 and volume 8π = 25.13, a cone on a cylinder (with a sharp section) measures 23.88, which is 0.9502 of it, since only the cylinder's side is short; and two cones, one at each end, ruled, measure 22.63, which is 0.9003 of it, since the second cone's side is the whole of the flux. A plain cone from the point is right: its side is straight from the reference, so the field is zero on it, whatever the integrand there. `area` does not depend on the reference, so it is short for any body with the side of a full circle.
-
-**When it matters.** A test that measures a body with the side of a full circle by this oracle, and a reference vertex on its axis, for the volume. P4-29's tests of a loft that starts at a point take the volume of its round bodies other than a plain cone from `Body::volume` for that reason.
-
-**Options**
-1. **Sample the shortcut off the knots**, at 0.5 and at points a fraction of the range from the ends that is not a ratio of small integers, so that a periodic integrand cannot agree by symmetry. Recommended. It changes the last bits of every result that takes the shortcut, so it needs a PR of its own with the tests that compare bit for bit looked through.
-2. **Cut the first pieces at the surface's knots** and take the shortcut only inside a span.
-3. **Leave it** and keep taking the volume of such bodies from `topology`.
-
-**Cost.** Option 1 is a few lines in `integrate` and a test with a cylinder, a cone and a cone with two layers. Option 2 needs the knots passed down from `round_loops`.
-
-**Source.** P4-29, part 2.
-
 ## Loft end and neighbour tests lost cases when they were condensed
 
 **What.** Four loft-end tests on `gpullela/dev` check fewer cases than their originals on the abandoned branch `aws/loft-end-neighbour`. `the_vectors_scale_with_the_radius_over_six_orders_of_magnitude` checks only T1 at one latitude; the original also checked T2, three latitudes and agreement between the extreme radii. `across_scaled_by_a_power_of_two…` lost its plane case. `an_across_that_is_zero_or_not_finite_is_invalid_direction` lost the signed-zero and mixed-infinity cases. `a_slanted_across_on_a_plane…` lost its two-piece case and the check that vectors agree at joints. Dev also has no Display test for `PathCountMismatch` or `SectionOffSurface`.

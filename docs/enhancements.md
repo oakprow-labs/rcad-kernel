@@ -3247,6 +3247,17 @@ to tell a crease from rounding. A real crease under it does not keep the start,
 and is then inside the curve. It also does not see the whole surface, only the
 section's own curve.
 
+A start a rounding length from one of the circle's own knots has a leg at the closing
+joint that is less than a hundredth of the linear tolerance, so it is left out of the
+limit. Its tangent is all rounding, so the start is kept as a crease, and the loft is
+twisted with no error. It is narrow: a circle of 9.96 mm radius, up to 1e4 mm from the
+origin on each axis, started 1e-12 of its domain from a knot, is lofted with a volume of
+2068 mm3 and not 6210, and `validate_geometry` passes. About 6 in 8,000 such sections.
+Counting such a leg would let a real crease on a short leg through, which a test of
+this PR (`a_leg_under_a_hundredth_of_the_linear_tolerance_allows_no_rounding`) rules out.
+Options: 1. the caller does not start a circle that close to a knot (recommended);
+2. refuse a start whose closing leg is shorter than the rounding of the points.
+
 **Source.** Task P4-28, the PR that adds `loft_solid` (`rounding_at` in
 `crates/kernel/src/loft.rs`, `joint_rounding` in
 `crates/construct/src/sections/smooth.rs`).

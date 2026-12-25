@@ -144,6 +144,8 @@ type Joint = [f64; 3];
 /// at least what rounding can cause: 64 roundings of the largest coordinate over the shorter
 /// leg of the control polygon there, legs under a hundredth of `tolerance.linear()` (`<`) not
 /// counted. A smaller angle, as a circle far from the origin has, does not keep the start.
+/// A start a rounding length from a knot of the curve itself is the one case that is not
+/// told from a crease: see `docs/enhancements.md`.
 pub fn line_up_sections(
     sections: &[Vec<NurbsCurve>],
     options: LineUpOptions,

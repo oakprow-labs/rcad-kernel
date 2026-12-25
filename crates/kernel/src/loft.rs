@@ -225,7 +225,8 @@ impl From<TopologyError> for LoftError {
 /// it changes. Segment `i` of the body is segment `i` of the first section, which
 /// it never changes. A section of one closed curve with a crease where it closes,
 /// more than rounding can cause there, keeps its start: its side twists by as much
-/// as the starts differ.
+/// as the starts differ. That holds except for a start a rounding length from a knot of its
+/// own curve: see `docs/enhancements.md`.
 ///
 /// The surfaces are those of [`loft_sections`], each a `NurbsSurface`: smooth
 /// across the sections by default, or straight from each section to the next with

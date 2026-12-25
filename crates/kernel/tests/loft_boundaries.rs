@@ -757,12 +757,46 @@ fn a_circle_turned_far_from_the_origin_is_lined_up() {
                     Ok(volume) | Err(MeasureError::ErrorNotReached(volume)) => volume,
                     Err(error) => panic!("{error}"),
                 };
-
                 assert!(
                     (volume.value() - expected).abs() < 1e-3 * expected + volume.error(),
                     "{radius} {off} {tilt} {turn} {volume:?}"
                 );
             }
+        }
+    }
+}
+
+/// As above, with the circles moved far along one axis only, so that no other coordinate says
+/// how far the rounding reaches.
+#[test]
+fn a_circle_turned_far_along_one_axis_is_lined_up() {
+    let (radius, off) = (1.0, 1e6);
+    for axis in 0..3 {
+        for turn in [0.7, 3.5] {
+            let second = turned(&circle(radius, 3.0 * radius), turn);
+            let sections = [circle(radius, 0.0), second].map(|section| {
+                mapped(&section, |q| {
+                    let mut at = [q.x, q.y, q.z];
+                    at[axis] += off;
+                    p(at[0], at[1], at[2])
+                })
+            });
+            let built = build(
+                &row(&sections),
+                &LoftBodyOptions::ruled(),
+                BodyKind::Solid,
+                Tolerance::default(),
+            );
+            let expected = 3.0 * PI * radius * radius * radius;
+            let options = MeasureOptions::default().with_error(1e-4 * expected);
+            let volume = match built.unwrap().body().volume(&options) {
+                Ok(volume) | Err(MeasureError::ErrorNotReached(volume)) => volume,
+                Err(error) => panic!("{error}"),
+            };
+            assert!(
+                (volume.value() - expected).abs() < 1e-3 * expected + volume.error(),
+                "{axis} {turn} {volume:?}"
+            );
         }
     }
 }

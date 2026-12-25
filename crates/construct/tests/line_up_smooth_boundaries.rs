@@ -304,6 +304,53 @@ fn a_leg_under_a_hundredth_of_the_linear_tolerance_allows_no_rounding() {
     }
 }
 
+/// A bend that rounding can cause is no crease, however far out the section is along one axis.
+#[test]
+fn a_bend_that_rounding_can_cause_does_not_keep_the_start_far_along_one_axis() {
+    let off = pow2(20);
+    for axis in 0..3 {
+        for (part, rounding) in [(0.5, true), (2.0, false)] {
+            let mut by = [0.0; 3];
+            by[axis] = off;
+            let moved = |section: &Section| {
+                let points = section[0].control_points().iter();
+                let points = points.map(|q| pt([q.x + by[0], q.y + by[1], q.z + by[2]]));
+                let curve = &section[0];
+                let curve = NurbsCurve::new(
+                    curve.knots().clone(),
+                    points.collect(),
+                    curve.weights().to_vec(),
+                );
+                vec![curve.unwrap()]
+            };
+            let mover = moved(&mover_bent(0.5, part * pow2(-26)));
+            let lined = run_default(&[moved(&plain_a()), mover]).unwrap();
+            assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{axis} {part}");
+        }
+    }
+}
+
+/// The short leg may be the first one, after the closing joint, as well as the last.
+#[test]
+fn a_short_first_leg_allows_the_rounding_the_last_one_does() {
+    let (off, leg) = (pow2(20), pow2(-20));
+    let linear = 100.0 * leg;
+    for (angle, rounding) in [(0.015, true), (0.017, false)] {
+        let mover = polyline_segment(&[
+            [0.5, 1.0, 1.0],
+            [0.5 - leg, 1.0 + leg * angle, 1.0],
+            [-4.0, 1.0, 1.0],
+            [-4.0, -1.0, 1.0],
+            [4.0, -1.0, 1.0],
+            [4.0, 1.0, 1.0],
+            [0.5, 1.0, 1.0],
+        ]);
+        let sections = [far(&plain_a(), off), far(&mover, off)];
+        let lined = run(&sections, linear, ANGULAR).unwrap();
+        assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{angle}");
+    }
+}
+
 #[test]
 fn circles_far_from_the_origin_are_started_where_the_one_before_starts() {
     for (radius, off) in [(1.0, 1e5), (1.0, 1e6), (10.0, 1e6), (0.01, 1e3)] {

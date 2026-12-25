@@ -10,6 +10,7 @@ use crate::surface_plane_cylinder_conics::{
 };
 use geometry::{Cylinder, Ellipse, ParameterRange, Plane, Point3, Surface};
 use intersect::{IntersectError, PointKind, intersect_surfaces};
+use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, TAU};
 
 #[test]
@@ -543,5 +544,86 @@ fn a_moved_wall_on_the_silhouette_keeps_its_point() {
             assert!(result.curves().is_empty(), "{radius} {case}: {result:?}");
             assert_eq!(result.points().len(), 1, "{radius} {case}");
         }
+    }
+}
+
+// `range(s, s + TAU)` often rounds to a turn a few ulps short of whole.
+#[test]
+fn a_turn_a_few_ulps_short_of_whole_keeps_the_whole_conic() {
+    let flats = [level(1.0, WIDE, WIDE), tilted(0.5, 1.5, WIDE, WIDE)];
+    for start in [0.0, 0.3, 1.0, -2.0, 5.0] {
+        let mut end = start + TAU;
+        for ulps in 1..=8 {
+            end = end.next_down();
+            let round = round_of(2.0, range(start, end), (0.0, 3.0));
+            for flat in &flats {
+                let result = solve(flat, &round, tol());
+                let curve = only_curve(&result);
+                assert!(curve.closed, "{start} {ulps}: {curve:?}");
+            }
+        }
+    }
+}
+
+// The sum is 9 + 4 + 16 = 29, and `64 eps` of it is 464 times 2^-50.
+#[test]
+fn a_circle_exactly_the_rounding_past_an_end_is_not_cut() {
+    let step = 2.0_f64.powi(-50);
+    let round = round_of(4.0, ParameterRange::FULL_TURN, (0.0, 16.0));
+    for (past, whole) in [(464.0, true), (465.0, false)] {
+        let flat = level(1.0, (-8.0, 4.0 - past * step), (-8.0, 8.0));
+        let result = solve(&flat, &round, tol());
+        let curve = only_curve(&result);
+        let domain = curve.curve.domain();
+        assert_eq!(domain == ParameterRange::FULL_TURN, whole, "{past}");
+    }
+}
+
+// The same sum, of which `16 eps`, 116 times 2^-50, is what a touch may come
+// into the patch. An arc from that far in is about 2e-6 mm long, so the
+// tolerance is under that.
+#[test]
+fn a_circle_exactly_the_rounding_into_a_patch_only_touches_it() {
+    let step = 2.0_f64.powi(-50);
+    let round = round_of(4.0, ParameterRange::FULL_TURN, (0.0, 16.0));
+    for (into, points) in [(116.0, 1), (117.0, 0)] {
+        let flat = level(1.0, (4.0 - into * step, 8.0), (-8.0, 8.0));
+        let fine = Tolerance::new(1e-7, 1e-11).unwrap();
+        let result = solve(&flat, &round, fine);
+        assert_eq!(result.points().len(), points, "{into}: {result:?}");
+        assert_eq!(result.curves().len(), 1 - points, "{into}: {result:?}");
+    }
+}
+
+// Turned in its plane, the circle's farthest point is computed a rounding to
+// either side of the edge it touches.
+#[test]
+fn a_touch_is_kept_however_its_farthest_point_rounds() {
+    let round = round_of(4.0, ParameterRange::FULL_TURN, (0.0, 16.0));
+    for case in 0..200 {
+        let (sin, cos) = (f64::from(case) * 0.031).sin_cos();
+        let f = frame([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [cos, sin, 0.0]);
+        let flat = plane(f, (4.0, 8.0), (-8.0, 8.0));
+        let result = solve(&flat, &round, tol());
+        assert!(result.curves().is_empty(), "{case}: {result:?}");
+        assert_eq!(result.points().len(), 1, "{case}: {result:?}");
+    }
+}
+
+/// As at the corner of a circle above, with a leaning ellipse, whose rounding
+/// past an end is `16 eps * size / cos a` at a corner: twice what a touch is
+/// given at 60 degrees.
+#[test]
+fn a_corner_of_a_leaning_ellipse_missed_by_the_rounding_still_touches() {
+    let (q, angle, radius) = (FRAC_PI_3, FRAC_PI_3, 0.25_f64);
+    let round = round_of(radius, range(0.0, q), (0.0, 16.0));
+    let edge = radius * q.cos() / angle.cos();
+    for (share, points) in [(0.9, 1), (1.2, 0)] {
+        let size = |to: f64| 1.0 + to.max(8.0) + radius + 16.0;
+        let allowed = 16.0 * f64::EPSILON * size(edge) / angle.cos();
+        let flat = tilted(angle, 1.0, (-8.0, edge - share * allowed), (-8.0, 8.0));
+        let result = solve(&flat, &round, tol());
+        assert!(result.curves().is_empty(), "{share}: {result:?}");
+        assert_eq!(result.points().len(), points, "{share}: {result:?}");
     }
 }

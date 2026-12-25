@@ -57,7 +57,7 @@ const FAR: f64 = 700_000.0;
 const KM: f64 = 999_980.0;
 
 #[derive(Debug, Clone, Copy)]
-enum Piece {
+pub(crate) enum Piece {
     Block {
         size: [f64; 3],
         at: [f64; 3],
@@ -77,7 +77,7 @@ impl Piece {
         }
     }
 
-    fn build(self, tol: f64) -> Body {
+    pub(crate) fn build(self, tol: f64) -> Body {
         let tolerance = tolerance_of(tol);
         let frame = |at: [f64; 3]| {
             Frame::new(
@@ -121,12 +121,12 @@ enum Today {
     ModelTooLarge,
 }
 
-struct Case {
-    name: String,
+pub(crate) struct Case {
+    pub(crate) name: String,
     /// The tolerance the case is built and checked with.
-    tol: f64,
-    a: Piece,
-    b: Piece,
+    pub(crate) tol: f64,
+    pub(crate) a: Piece,
+    pub(crate) b: Piece,
     /// Union, intersection and subtraction (`a` less `b`).
     expected: [Outcome; 3],
     today: Today,
@@ -424,7 +424,7 @@ fn sliver(thickness: f64) -> Case {
     }
 }
 
-fn corpus() -> Vec<Case> {
+pub(crate) fn corpus() -> Vec<Case> {
     let mut cases = Vec::new();
     for base in [0.0, FAR] {
         for offset in OFFSETS {
@@ -480,7 +480,7 @@ fn corpus() -> Vec<Case> {
 /// A copy moved by `frame`. The move itself is done at no finer than `2^-14`
 /// mm, since a body 1e6 mm across is too far from the origin to move at
 /// `2^-17` mm; the quarter turns are exact either way.
-fn rotated(body: &Body, frame: Frame, tol: f64) -> Body {
+pub(crate) fn rotated(body: &Body, frame: Frame, tol: f64) -> Body {
     let mut moved = Body::new(IdSource::new());
     moved.copy_from_with_new_ids(body).unwrap();
     moved
@@ -491,7 +491,7 @@ fn rotated(body: &Body, frame: Frame, tol: f64) -> Body {
 
 /// The placements to try on a case: none, two quarter turns about the origin,
 /// which are exact, and, where a case allows, general ones.
-fn placements(case: &Case) -> Vec<Option<Frame>> {
+pub(crate) fn placements(case: &Case) -> Vec<Option<Frame>> {
     let mut all = vec![
         None,
         quarter_turn(9, [0; 3]).map(Some).unwrap(),

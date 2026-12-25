@@ -258,6 +258,30 @@ fn a_cone_wall_is_inside_across_its_seam_and_outside_beyond_its_rims() {
     }
 }
 
+/// A point 0.998 tolerances over the bottom cap, whose foot is 0.08 tolerances
+/// inside its rim: the polyline along the rim cuts further into the cap.
+#[test]
+fn a_foot_between_a_curved_p_curve_and_its_polyline_is_on_the_face() {
+    let made = frustum();
+    let level = |face: &Face| {
+        let plane = face.surface().as_any().downcast_ref::<Plane>();
+        plane.is_some_and(|plane| plane.frame().origin().z == 0.0)
+    };
+    let base = made.body.faces().iter().find(|(_, f)| level(f)).unwrap().0;
+    for step in 0..400 {
+        let u = TAU * f64::from(step) / 400.0;
+        for (radius, expected) in [(2.98, PointInFace::Inside), (3.02, PointInFace::Outside)] {
+            let at = p(radius * u.cos(), radius * u.sin(), 0.2495);
+            let found = locate(&made.body, base, at, fine());
+            // Beyond the rim the point may be within the tolerance of its edge.
+            if expected == PointInFace::Outside && is_edge(found) {
+                continue;
+            }
+            assert_eq!(found, expected, "{u}");
+        }
+    }
+}
+
 #[test]
 fn a_grid_of_the_cone_wall_is_inside_and_a_grid_beyond_it_is_outside() {
     let made = frustum();

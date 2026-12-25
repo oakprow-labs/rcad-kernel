@@ -1879,7 +1879,7 @@ Coincident, tangent and singular cases return their errors here.
   a cut; no temporary edge is left.
   _Depends on: P5-18, P5-25._
 
-- [ ] **P5-27. Is a point in a solid?** A ray and the faces it hits: inside, outside,
+- [x] **P5-27. Is a point in a solid?** A ray and the faces it hits: inside, outside,
   or on. A ray that passes within tolerance of an edge, a vertex or a tangent is
   dropped for the next of a fixed list; when the list runs out, `BudgetExceeded`.
   **Oracle:** P5-9's solid angle; membership. Boundaries: a point at the tolerance

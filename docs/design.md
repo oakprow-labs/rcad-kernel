@@ -327,7 +327,9 @@ must also fit together:
 - each vertex is at the end of each of its edges' curves;
 - each p-curve, mapped through its face's surface, follows its edge's curve at
   the same parameter;
-- each p-curve lies in its surface's domain, and has its edge's domain.
+- each p-curve lies in its surface's domain, and has its edge's domain;
+- each shell of a solid has a positive volume, larger than the error of
+  measuring it (until voids are modelled).
 
 Distances are judged strictly (`<`) at the larger tolerance of the entities
 compared. The level is separate because it evaluates geometry along every

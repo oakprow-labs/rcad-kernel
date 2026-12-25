@@ -1,6 +1,6 @@
 //! Frames where the step that carries them is only rounding: a parameter an ulp
 //! or so past a sample, breaks an ulp apart, a path that comes back to a point
-//! it has left.
+//! it has left, a bend smaller than the tolerance.
 //!
 //! Oracle: the rotation-minimising equation `x' = -(x . T') T`, integrated here
 //! by the fourth-order Runge-Kutta rule from the path's derivatives, and the
@@ -71,8 +71,8 @@ impl Curve for Custom {
     fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
         let o = self.origin;
         BoundingBox::from_corners(
-            p(o.x - 100.0, o.y - 100.0, o.z - 100.0),
-            p(o.x + 100.0, o.y + 100.0, o.z + 100.0),
+            p(o.x - 1e5, o.y - 1e5, o.z - 1e5),
+            p(o.x + 1e5, o.y + 1e5, o.z + 1e5),
         )
     }
 
@@ -159,8 +159,18 @@ fn tangent_and_rate(path: &dyn Curve, u: f64) -> (Vector3, Vector3) {
 
 /// The rotation-minimising `x` at each of `parameters`, ascending, from `start`.
 fn integrated(path: &dyn Curve, start: Vector3, parameters: &[f64]) -> Vec<Vector3> {
+    let largest = path.domain().length() / 4000.0;
+    integrated_by(path, start, parameters, |_| largest)
+}
+
+/// [`integrated`] with the longest step allowed from each parameter.
+fn integrated_by(
+    path: &dyn Curve,
+    start: Vector3,
+    parameters: &[f64],
+    largest: impl Fn(f64) -> f64,
+) -> Vec<Vector3> {
     let domain = path.domain();
-    let largest = domain.length() / 4000.0;
     let rate = |u: f64, x: Vector3| {
         let (t, dt) = tangent_and_rate(path, u);
         t * -x.dot(dt)
@@ -175,7 +185,7 @@ fn integrated(path: &dyn Curve, start: Vector3, parameters: &[f64]) -> Vec<Vecto
     let mut out = Vec::new();
     for &target in parameters {
         while u < target {
-            let mut next = (u + largest).min(target);
+            let mut next = (u + largest(u)).min(target);
             if let Some(&b) = breaks.iter().find(|&&b| u < b && b < next) {
                 next = b;
             }
@@ -196,8 +206,31 @@ fn integrated(path: &dyn Curve, start: Vector3, parameters: &[f64]) -> Vec<Vecto
     out
 }
 
-/// The samples, three points of every step, and either side of each: 1 to 8 ulps, and 1e-12 to 1e-6 of the
-/// domain.
+/// `s`, and either side of it: 1 to 8 ulps, and 1e-12 to 1e-5 of `length`.
+fn around(s: f64, length: f64) -> Vec<f64> {
+    let (mut up, mut down) = (s, s);
+    let mut out = vec![s];
+    for _ in 0..8 {
+        up = up.next_up();
+        down = down.next_down();
+        out.extend([up, down]);
+    }
+    for k in 5..=12 {
+        let step = length * 10f64.powi(-k);
+        out.extend([s + step, s - step]);
+    }
+    out
+}
+
+/// Keeps the parameters of `domain`, ascending, each once.
+fn in_order(mut parameters: Vec<f64>, domain: ParameterRange) -> Vec<f64> {
+    parameters.retain(|&u| domain.start() <= u && u <= domain.end());
+    parameters.sort_by(f64::total_cmp);
+    parameters.dedup();
+    parameters
+}
+
+/// The samples, three points of every step, and [`around`] each sample.
 fn around_samples(path: &dyn Curve) -> Vec<f64> {
     let domain = path.domain();
     let start = v(0.3, -1.0, 0.2);
@@ -207,22 +240,9 @@ fn around_samples(path: &dyn Curve) -> Vec<f64> {
         out.extend([0.2, 0.5, 0.9].map(|f| step[0] + (step[1] - step[0]) * f));
     }
     for &s in frames.samples() {
-        let (mut up, mut down) = (s, s);
-        out.push(s);
-        for _ in 0..8 {
-            up = up.next_up();
-            down = down.next_down();
-            out.extend([up, down]);
-        }
-        for k in 6..=12 {
-            let step = domain.length() * 10f64.powi(-k);
-            out.extend([s + step, s - step]);
-        }
+        out.extend(around(s, domain.length()));
     }
-    out.retain(|&u| domain.start() <= u && u <= domain.end());
-    out.sort_by(f64::total_cmp);
-    out.dedup();
-    out
+    in_order(out, domain)
 }
 
 #[track_caller]
@@ -420,23 +440,237 @@ fn a_chord_is_rounding_at_or_below_the_linear_tolerance() {
 }
 
 /// Where the chord is only rounding the frame takes the smallest rotation from
-/// the old tangent to the new one while they are less than a right angle apart,
-/// and keeps the single reflection from a right angle on, where their sum may
-/// be only rounding.
+/// the old tangent to the new one, at every angle between them short of a
+/// reversal.
 #[test]
 fn a_rounding_chord_turns_the_frame_with_the_tangent() {
     let from = along_x();
     let here = from.origin();
-    for (along, x) in [(1e-9, v(-1.0, 0.0, 0.0)), (0.0, v(1.0, 0.0, 0.0))] {
-        let to = double_reflection(&from, here, v(along, 1.0, 0.0), tol()).unwrap();
-        assert!((to.x_axis() - x).length() < 1e-8, "along {along:e}");
+    for turn in [0.3, 1.5, std::f64::consts::FRAC_PI_2, 1.6, 2.5, 3.1] {
+        let (s, c) = f64::sin_cos(turn);
+        let to = double_reflection(&from, here, v(c, s, 0.0), tol()).unwrap();
+        assert!((to.x_axis() - v(-s, c, 0.0)).length() < 1e-12, "{turn}");
     }
-    // Turned back, with rounding in the sum of the two tangents.
-    for noise in [0.0, 1e-16, -1e-16] {
-        let back = v(-1.0, noise, noise);
-        let to = double_reflection(&from, here, back, tol()).unwrap();
-        assert!((to.x_axis() - from.x_axis()).length() < 1e-15, "{noise:e}");
+}
+
+/// The sum of two tangents that are all but reversed is only rounding: up to a
+/// length of the angular tolerance (`<=`) the frame keeps its `x`.
+#[test]
+fn a_reversal_is_up_to_the_angular_tolerance() {
+    let from = along_x();
+    let angular = tol().angular();
+    for (short, turned) in [
+        (0.0, false),
+        (angular.next_down(), false),
+        (angular, false),
+        (angular.next_up(), true),
+        (1e-9, true),
+    ] {
+        let to = double_reflection(&from, from.origin(), v(-1.0, short, 0.0), tol()).unwrap();
+        let x = if turned {
+            v(-short, -1.0, 0.0)
+        } else {
+            from.x_axis()
+        };
+        assert!((to.x_axis() - x).length() < 1e-8, "short by {short:e}");
     }
+}
+
+/// `x = u^2 - 1`, `y = k (u^3 - u)` with `k` in tenths, in a tilted plane: the
+/// path is at the same point at `u = -1` and `u = 1`, where its tangents are
+/// `2 atan(1 / k)` apart.
+fn crossing_local<const TENTHS: u32>(u: f64, k: usize) -> Vector3 {
+    let height = f64::from(TENTHS) / 10.0;
+    let (x, y) = match k {
+        0 => (u * u - 1.0, u * u * u - u),
+        1 => (2.0 * u, 3.0 * u * u - 1.0),
+        2 => (2.0, 6.0 * u),
+        3 => (0.0, 6.0),
+        _ => (0.0, 0.0),
+    };
+    in_plane(x, height * y, 0.0)
+}
+
+/// `x = 1 - u^2`, `y = u (1 - u^2)^2`: back at the same point with the tangent
+/// reversed.
+fn reversal_local(u: f64, k: usize) -> Vector3 {
+    let (x, y) = match k {
+        0 => (1.0 - u * u, u.powi(5) - 2.0 * u.powi(3) + u),
+        1 => (-2.0 * u, 5.0 * u.powi(4) - 6.0 * u * u + 1.0),
+        2 => (-2.0, 20.0 * u.powi(3) - 12.0 * u),
+        3 => (0.0, 60.0 * u * u - 12.0),
+        4 => (0.0, 120.0 * u),
+        5 => (0.0, 120.0),
+        _ => (0.0, 0.0),
+    };
+    in_plane(x, y, 0.0)
+}
+
+/// As [`crossing_local`] with `k = 1.2`, lifted out of its plane between the two
+/// visits of the crossing.
+fn skew_local(u: f64, k: usize) -> Vector3 {
+    let lift = match k {
+        0 => (u * u - 1.0).powi(2),
+        1 => 4.0 * u * u * u - 4.0 * u,
+        2 => 12.0 * u * u - 4.0,
+        3 => 24.0 * u,
+        4 => 24.0,
+        _ => 0.0,
+    };
+    crossing_local::<12>(u, k) + in_plane(0.0, 0.0, 0.4 * lift)
+}
+
+fn in_plane(x: f64, y: f64, z: f64) -> Vector3 {
+    let third = 1.0 / 3.0;
+    let normal = v(1.0, 2.0, 2.0) * third;
+    let along = v(2.0, 1.0, -2.0) * third;
+    along * x + normal.cross(along) * y + normal * z
+}
+
+#[test]
+fn a_path_that_comes_back_to_a_sample_keeps_its_frame() {
+    let paths: [(&str, fn(f64, usize) -> Vector3); 8] = [
+        ("crossing at 147", crossing_local::<3>),
+        ("crossing at 127", crossing_local::<5>),
+        ("crossing at 90", crossing_local::<10>),
+        ("crossing at 80", crossing_local::<12>),
+        ("crossing at 53", crossing_local::<20>),
+        ("crossing at 96", crossing_local::<9>),
+        ("reversal", reversal_local),
+        ("skew crossing", skew_local),
+    ];
+    let start = in_plane(0.2, 0.9, 0.3);
+    let rule = FrameRule::RotationMinimising { start };
+    for (name, local) in paths {
+        for distance in DISTANCES {
+            let path = Custom {
+                origin: place(distance),
+                domain: ParameterRange::new(-1.0, 7.4).unwrap(),
+                local,
+            };
+            let mut asked = around_samples(&path);
+            asked.extend(around(1.0, path.domain.length()));
+            let asked = in_order(asked, path.domain);
+            let frames = PathFrames::new(&path, rule, tol()).unwrap();
+            let what = format!("{name} at {distance}");
+            for (&u, x) in asked.iter().zip(integrated(&path, start, &asked)) {
+                assert_frame(&frames.frame_at(u).unwrap(), &path, u, x, 1e-6, &what);
+            }
+        }
+    }
+}
+
+/// A path that goes away and comes back between a sample and the parameter asked
+/// has a probe at the start point: the other probe must see it leave.
+fn returns_local<const AT_MIDDLE: bool>(u: f64, k: usize) -> Vector3 {
+    let back = if AT_MIDDLE {
+        0.5
+    } else {
+        0.381_966_011_250_105_1
+    };
+    let pi = std::f64::consts::PI;
+    // h = sin(pi u) sin(pi (u - back)) = (cos(pi back) - cos(2 pi u - pi back)) / 2
+    let wave = |rate: f64, phase: f64| {
+        let turned = std::f64::consts::FRAC_PI_2 * k as f64;
+        rate.powi(k as i32) * (rate * u + phase + turned).cos()
+    };
+    let constant = |c: f64| if k == 0 { c } else { 0.0 };
+    let h = 0.5 * (constant((pi * back).cos()) - wave(2.0 * pi, -pi * back));
+    // h cos(2 pi u) and h sin(2 pi u), as sums of waves.
+    let across = 0.5 * (pi * back).cos() * wave(2.0 * pi, 0.0)
+        - 0.25 * (wave(4.0 * pi, -pi * back) + constant((pi * back).cos()));
+    let quarter = -std::f64::consts::FRAC_PI_2;
+    let up = 0.5 * (pi * back).cos() * wave(2.0 * pi, quarter)
+        - 0.25 * (wave(4.0 * pi, -pi * back + quarter) + constant((pi * back).sin()));
+    v(h, across, up) * 10.0
+}
+
+#[test]
+fn either_probe_alone_shows_that_a_path_has_left() {
+    let paths: [(&str, fn(f64, usize) -> Vector3); 2] = [
+        ("back at the middle", returns_local::<true>),
+        ("back at the second probe", returns_local::<false>),
+    ];
+    for (name, local) in paths {
+        for distance in DISTANCES {
+            let path = Custom {
+                origin: place(distance),
+                domain: ParameterRange::new(0.0, 4.0).unwrap(),
+                local,
+            };
+            check_every_rule(&path, &format!("{name} at {distance}"), false, 1e-7);
+        }
+    }
+}
+
+/// A bend of radius 4.5e-7, under the linear tolerance, where the tangent turns
+/// by more than a right angle within a step no longer than the tolerance.
+fn bend_local(u: f64, k: usize) -> Vector3 {
+    match k {
+        0 => v(10.0 * u * u, 3e-3 * u, 10.0 * u * u * u),
+        1 => v(20.0 * u, 3e-3, 30.0 * u * u),
+        2 => v(20.0, 0.0, 60.0 * u),
+        3 => v(0.0, 0.0, 60.0),
+        _ => v(0.0, 0.0, 0.0),
+    }
+}
+
+#[test]
+fn a_bend_smaller_than_the_tolerance_keeps_the_frames_after_it() {
+    let start = v(0.3, -1.0, 0.2);
+    for distance in DISTANCES {
+        let path = Custom {
+            origin: place(distance),
+            domain: ParameterRange::new(-1.0, 1.1).unwrap(),
+            local: bend_local,
+        };
+        let rule = FrameRule::RotationMinimising { start };
+        let frames = PathFrames::new(&path, rule, tol()).unwrap();
+        let asked = vec![-1.0, -0.5, -0.01, 0.01, 0.5, 1.0];
+        let expected = integrated_by(&path, start, &asked, |u| (u.abs() + 1.5e-4) / 400.0);
+        for (&u, x) in asked.iter().zip(expected) {
+            let what = format!("bend at {distance}");
+            assert_frame(&frames.frame_at(u).unwrap(), &path, u, x, 1e-2, &what);
+        }
+    }
+}
+
+/// Plane paths that cross their own start, which were refused as stalled.
+#[test]
+fn a_path_that_crosses_itself_sweeps() {
+    let limits = SweepLimits::new(FitTolerance::new(1e-3).unwrap());
+    let rule = FrameRule::RotationMinimising {
+        start: v(0.2, 0.9, 0.3),
+    };
+    let paths: [(u32, fn(f64, usize) -> Vector3); 3] = [
+        (96, flat_local::<9>),
+        (118, flat_local::<6>),
+        (147, flat_local::<3>),
+    ];
+    let mut refused = Vec::new();
+    for (degrees, local) in paths {
+        for distance in [0.0, 100.0] {
+            let path = Custom {
+                origin: place(distance),
+                domain: ParameterRange::new(-1.0, 15.0).unwrap(),
+                local,
+            };
+            let frames = PathFrames::new(&path, rule, tol()).unwrap();
+            let start = frames.frame_at(-1.0).unwrap();
+            let circle = Circle::new(start, 0.1, ParameterRange::FULL_TURN, tol()).unwrap();
+            if let Err(error) = sweep(&[profile_of(&circle)], &path, rule, limits, tol()) {
+                refused.push((degrees, distance, error));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+/// [`crossing_local`] in the xy plane.
+fn flat_local<const TENTHS: u32>(u: f64, k: usize) -> Vector3 {
+    let tilted = crossing_local::<TENTHS>(u, k);
+    let axis = |x, y| tilted.dot(in_plane(x, y, 0.0));
+    v(axis(1.0, 0.0), axis(0.0, 1.0), 0.0)
 }
 
 /// Helices of under a turn far from the origin, which were refused as stalled.
@@ -464,7 +698,7 @@ fn a_helix_sweeps_as_well_far_from_the_origin_as_at_it() {
     assert!(refused.is_empty(), "{refused:?}");
 }
 
-/// A square profile in the plane square to the path's start.
+/// An open cubic through the plane of the circle, on four of its points.
 fn profile_of(circle: &Circle) -> NurbsCurve {
     let points = [0.0, 0.25, 0.5, 0.75]
         .map(|f| circle.evaluate(f * TAU).unwrap())

@@ -1141,6 +1141,24 @@ than the range allows would meet it.
 
 **Source.** The branch aws/path-frame-just-past-a-sample.
 
+### A step from two ends alone cannot see what the path did between them
+
+**Limit.** For a chord within the linear tolerance, `double_reflection` has only
+two points and two tangents. A chord that is rounding can lie along the tangents
+by chance, and a half turn of radius under half the tolerance has an honest
+chord that is left out with the reversal. `PathFrames` steps through a point in
+between where the path leaves and comes back, but looks at two points only.
+
+**When it matters.** A caller who carries frames by `double_reflection` across a
+path that crosses itself, or a path with features under the tolerance.
+
+**Options**
+
+1. **Say so and use `PathFrames`.** Recommended: it has the path to look at.
+2. A public step that takes the curve and two parameters.
+
+**Source.** The branch aws/path-frame-just-past-a-sample.
+
 ### A torus touching its axis
 
 **Limit.** `Torus::new` refuses a torus whose smallest distance from the axis

@@ -1054,6 +1054,33 @@ a tight bend, that the three samples step over.
 
 **Source.** PR #248, task P4-17 part 1.
 
+### A sweep gives up on a path that turns a long way in one piece
+
+**Limit.** `sweep` starts with four equal steps in each smooth piece of the path,
+and stops as `SweepToleranceNotMet { reason: Stalled, .. }` when the error has not
+halved within as many additions as there were sections. A piece that turns a long
+way uses them up before the loft follows it, and the message, that more sections
+would not reduce the error, is then wrong. A helix in one piece (radius 10, rise
+0.5 a radian, tube 0.5, tolerances 1e-1 to 1e-4, all three frame rules) is swept
+up to 3.25 turns and refused at every quarter turn from 3.5 to 6. So are some
+single cubics with a tight bend: 76 of 3000 random ones, with a tube of 0.7 of the
+tightest radius and a tolerance of 1e-3, and all 76 are swept once the same curve
+has knots at its eighths.
+
+**When it matters.** A spring or a thread given as one curve, or a hairpin.
+
+**Options**
+
+1. **Let a sweep add some sections before it can stall.** Recommended: with a
+   floor of 64 on that count, every helix above and all of the first 600 cubics
+   were built. It only turns refusals into sweeps, but one test of `construct`
+   pins the section count of a stall at the rounding floor, which would change.
+2. Start a piece with more steps where its tangent turns far. It changes the
+   sections of sweeps that work today.
+3. Leave it to the caller, who gives the path more knots.
+
+**Source.** P4-17 part 1 (PR #248); found in P4-30.
+
 ### A tilted profile is not swept
 
 **Limit.** `sweep_solid` and `sweep_sheet` refuse a profile that is not square to
@@ -2919,6 +2946,30 @@ and it can change the last bit of a frame for chords near 1e154, so the
 bit-for-bit tests would need a case at that size, not a changed value.
 
 **Source.** Freeze stress test on 1a180ef (finding FB-1), PR #193.
+
+### A rotation-minimising frame just past a sample can be turned
+
+**Limit.** `PathFrames::frame_at` reflects the frame of the last sample in the
+chord to the point asked for. A parameter one to four ulps past a sample has a
+chord that is zero or rounding noise, and the frame's x can then be turned by any
+angle. On a helix of radius 10 and 0.7 of a turn, of 256 such parameters none is
+off by more than 1e-3 at the origin, 114 are at 100 mm and 228 at 1 km.
+
+**When it matters.** A sweep asks for frames at fractions of its spans, which can
+fall that close to a sample. Far from the origin this refuses plain sweeps, as
+`Stalled`: 9 of 600 random helices of under a turn at 10 m and at 1 km, none at
+the origin. No wrong body has been seen.
+
+**Options**
+
+1. **Where the chord from the sample is within the linear tolerance, carry x over
+   by making it square to the new tangent.** Recommended: a few lines in
+   `crates/construct/src/path_frames.rs`, with a test a kilometre from the origin.
+   Tried on the 600 helices, it left none refused at any of the three places.
+2. Take the sample's frame for a parameter within a few ulps of it. It leaves the
+   noise of a slightly longer chord.
+
+**Source.** PR #182 (P4-16 part 2); found in the review of P4-30.
 
 ### A full-turn circle of a very large radius is refused as a gap
 

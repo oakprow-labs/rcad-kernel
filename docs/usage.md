@@ -4816,6 +4816,11 @@ straight path or a circle. The edges are taken from those surfaces, so the error
 of the fit opens no gap. Each loop of the profile is fitted on its own. The report
 has the same roles as an extrusion's.
 
+A spiral of more than about three turns, given as one smooth curve, is refused for
+now with `SweepToleranceNotMet`. Give it as a spline with four or more knot spans
+a turn. A tolerance much coarser than the profile can leave a solid inside out,
+which is `Invalid`; a sheet has no inside and is built.
+
 A `SweepError` is one of:
 
 - `ClosedPath`: the path's ends are less than the linear tolerance apart;
@@ -4830,6 +4835,8 @@ A `SweepError` is one of:
 
 A body that meets itself away from a bend is not found: a path that comes back
 beside itself closer than the profile is wide, or a profile that crosses itself.
+The fold test looks only where the fit's error is measured, so a profile that
+passes the centre of curvature by a little between those places is not found.
 
 ```text
 use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};

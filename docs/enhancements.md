@@ -3172,6 +3172,24 @@ all of that adds to the API and breaks nobody.
 
 **Source.** P4-23.
 
+### Only the crate itself can end a layered body at a point
+
+**Limit.** `LayeredRing::apex` is private to `kernel`. A caller of `build_layered`
+outside it cannot end a stack at a point, though `loft_solid` and `loft_sheet` do.
+The ring has no edges, so a stack with a hole cannot have one: `build_layered`
+refuses it with `LayeredError::WrongCount`, which then says that no point was
+expected.
+
+**When it matters.** When a caller builds its own rings and wants a cone or a pyramid
+from them. No task asks for it: the revolved cone and sphere of P4-27 are inside the
+crate.
+
+**Option.** Make `apex` public, with a public way to make the collapsed-side marker
+of a side, which is `CollapsedSideMarker` already. `LayeredRing` and `LayeredPart`
+are `#[non_exhaustive]`, so that adds to the API and breaks nobody.
+
+**Source.** P4-29, part 1.
+
 ### A layered sheet is always a closed band
 
 **Limit.** The rings of `build_layered` close: the last edge runs back to point

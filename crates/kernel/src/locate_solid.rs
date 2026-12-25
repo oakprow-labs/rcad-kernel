@@ -368,6 +368,7 @@ impl<'a> Solid<'a> {
         for hit in hits {
             let normal = carrier.surface.normal(hit.uv.u, hit.uv.v)?;
             let slope = normal.dot(line.direction());
+            // The slope drops a touch by itself; the contact is a second guard.
             if hit.contact != Contact::Transversal || slope.abs() < shallow {
                 return Ok(None);
             }

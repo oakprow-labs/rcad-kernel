@@ -4217,6 +4217,20 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
 
+## Beside an edge with p-curves off it, "on" and "off" can differ from the face within about the tolerance
+
+**What.** `locate_in_face` places a point against a face's p-curves, which may be up to the edge's tolerance from the edge. So `locate_in_solid` can call a point a little nearer a face than the tolerance inside or outside, or one a little further on it. Tries on prisms with moved edges and p-curves found the first from 0.89 tolerances and the second up to about 1.12. No point was put on the wrong side.
+
+**When it matters.** When P5-28 expects the on or off answer to follow the face's surface exactly beside such an edge.
+
+**Options**
+1. **Leave it.** Recommended: it is within the accuracy of the body itself, and no side is wrong.
+2. **Judge "on" near an edge against the edge's curve** instead of the p-curve, for points within a few tolerances of it.
+
+**Cost.** Option 2 is a second test in `crates/kernel/src/locate.rs` beside each edge.
+
+**Source.** P5-27 (`crates/kernel/src/locate.rs`).
+
 ## Each question about a point in a solid measures every face again
 
 **What.** `locate_in_solid` takes the box around each face, and the curve box of each edge, on every call. `locate_in_face` then walks the boundary of each face that the ray hits, as the entry on many points on one face says.

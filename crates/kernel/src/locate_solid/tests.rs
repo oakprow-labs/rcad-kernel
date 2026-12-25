@@ -8,7 +8,7 @@
 //! The tolerance is `2^-17` mm, that of the corpus of hard cases, so that a
 //! whole number of millimetres and a tolerance add up exactly.
 
-mod bodies;
+pub(crate) mod bodies;
 mod corpus;
 mod off_edges;
 mod rays;

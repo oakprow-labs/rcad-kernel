@@ -3,8 +3,8 @@
 //! operators. `test-bodies` has none on these surfaces.
 
 use geometry::{
-    Circle, Circle2, Cone, Curve, Curve2, Frame, Line, Line2, ParameterRange, Plane, Point2,
-    Point3, Sphere, Surface, Torus, Vector2, Vector3, Winding,
+    Circle, Circle2, Cone, Curve, Curve2, Ellipse, Ellipse2, Frame, Line, Line2, ParameterRange,
+    Plane, Point2, Point3, Sphere, Surface, Torus, Vector2, Vector3, Winding,
 };
 use kernel::{PointInFace, locate_in_face};
 use numeric::Tolerance;
@@ -940,5 +940,81 @@ fn a_cone_sphere_or_torus_face_with_only_a_vertex_has_that_vertex_and_nothing_in
             tol
         )));
         assert_eq!(locate(&body, face, elsewhere, tol), PointInFace::Outside);
+    }
+}
+
+// --- a flat face bounded by an ellipse -------------------------------------------
+
+/// The face in the plane of `at` bounded by one ellipse about its origin.
+fn oval_face(at: Frame, x_radius: f64, y_radius: f64) -> (Body, Handle<Face>) {
+    let turn = ParameterRange::FULL_TURN;
+    let side = range(-2.0 * x_radius, 2.0 * x_radius);
+    let across = range(-2.0 * y_radius, 2.0 * y_radius);
+    let plane = Plane::new(at, side, across, Tolerance::default()).unwrap();
+    let plane: Arc<dyn Surface + Send + Sync> = Arc::new(plane);
+    let curve = Ellipse::new(at, x_radius, y_radius, turn, Tolerance::default()).unwrap();
+    let pcurve: Pcurve = Arc::new(
+        Ellipse2::new(
+            Point2::new(0.0, 0.0),
+            Vector2::new(x_radius, 0.0),
+            Vector2::new(0.0, y_radius),
+            turn,
+            Tolerance::default(),
+        )
+        .unwrap(),
+    );
+    let mut body = Body::new(IdSource::new());
+    let start = curve.evaluate(0.0).unwrap();
+    let bound = body
+        .make_vertex_face_shell(start, Arc::clone(&plane))
+        .unwrap();
+    let face = body.loops().get(bound).unwrap().face();
+    let lone = Corner::LoneVertex(bound);
+    let geometry = EdgeGeometry {
+        curve: Arc::new(curve),
+        along: Arc::clone(&pcurve),
+        against: pcurve,
+    };
+    let other = FaceGeometry {
+        surface: plane,
+        pcurves: Vec::new(),
+    };
+    body.make_edge_face(lone, lone, geometry, Some(other))
+        .unwrap();
+    (body, face)
+}
+
+/// On the longer axis of an ellipse, between the centres of curvature of its
+/// ends, two places of it are as near.
+#[test]
+fn a_point_with_two_places_of_an_elliptic_edge_as_near_is_placed() {
+    for (long, short) in [(5.0, 3.0), (5.0, 0.3)] {
+        for lengthways in [false, true] {
+            let (a, b) = if lengthways {
+                (long, short)
+            } else {
+                (short, long)
+            };
+            let (body, face) = oval_face(world(), a, b);
+            let on_axis = |t: f64, z: f64| {
+                if lengthways {
+                    p(t, 0.0, z)
+                } else {
+                    p(0.0, t, z)
+                }
+            };
+            for t in [0.0, 1.0, -3.0] {
+                // As far from the edge as this, at both places.
+                let gap = short * (1.0 - t * t / (long * long - short * short)).sqrt();
+                let flat = locate(&body, face, on_axis(t, 0.0), fine());
+                if gap < 0.25 {
+                    assert!(is_edge(flat), "{a} {b} {t}: {flat:?}");
+                } else {
+                    assert_eq!(flat, PointInFace::Inside, "{a} {b} {t}");
+                }
+                let over = locate(&body, face, on_axis(t, 1.0), fine());
+                assert_eq!(over, PointInFace::Outside, "{a} {b} {t}");
+            }
+        }
     }
 }

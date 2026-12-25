@@ -4,10 +4,12 @@
 
 use super::*;
 use crate::face_pairs::FacePairError;
+use crate::locate_solid::tests::bodies::slanted;
 use crate::new_vertices::approach::passes;
-use geometry::{Circle, Curve, ParameterRange, Plane};
+use geometry::{Circle, Curve, ParameterRange, Plane, RigidTransform};
 use intersect::intersect_curve_surface;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, TAU};
+use test_bodies::placements::quarter_turn;
 
 /// The largest gap below the tolerance, over a face at `z = 8`.
 fn just_under() -> f64 {
@@ -720,4 +722,155 @@ fn a_spline_passes_a_line_at_its_apex_whichever_is_first() {
     assert!((found[0].0 - p(2.0, 2.0 + T / 2.0, 0.0)).length() < T);
     assert!((found[0].1 - apex).length() < T);
     assert_passes_at(&parabola, &line, &[apex]);
+}
+
+// --- a slanted end and the plane that halves its ellipse ---------------------
+
+/// The drum of `radius` and `height` from `centre`, its axis along `axis` and
+/// its seam toward `seam`, and the slanted cylinder of the `locate_in_solid`
+/// tests, both placed by `frame`.
+fn with_the_slanted_end(
+    (radius, height): (f64, f64),
+    [centre, axis, seam]: [[f64; 3]; 3],
+    place: &Frame,
+) -> (Body, Body) {
+    let [x, y, z] = centre;
+    let [axis, seam] = [axis, seam].map(|[x, y, z]| Vector3::new(x, y, z));
+    let drum = round(radius, height, &frame(p(x, y, z), axis, seam));
+    let (mut a, mut b) = pair(&slanted(), &drum);
+    let moved = RigidTransform::new(*place);
+    a.transform(&moved, tolerance()).unwrap();
+    b.transform(&moved, tolerance()).unwrap();
+    (a, b)
+}
+
+/// The new vertices are at `expected`, placed by `frame`, in either order.
+fn assert_vertices_at((a, b): &(Body, Body), expected: &[[f64; 3]], place: &Frame, what: &str) {
+    let moved = RigidTransform::new(*place);
+    let expected: Vec<Point3> = expected
+        .iter()
+        .map(|&[x, y, z]| moved.apply_point(p(x, y, z)).unwrap())
+        .collect();
+    for (a, b) in [(a, b), (b, a)] {
+        let vertices =
+            new_vertices(a, b, tolerance()).unwrap_or_else(|error| panic!("{what}: {error:?}"));
+        assert_eq!(vertices.len(), expected.len(), "{what}: {vertices:?}");
+        for &at in &expected {
+            let near = |v: &&NewVertex| (v.position - at).length() < 1e-9;
+            assert_eq!(vertices.iter().filter(near).count(), 1, "{what}: {at:?}");
+        }
+    }
+}
+
+/// The 24 turns that keep the axes on the axes, so that the plane that halves
+/// the ellipse stays a plane of whole coordinates.
+fn quarter_turns() -> impl Iterator<Item = (usize, Frame)> {
+    (0..24).map(|turn| (turn, quarter_turn(turn, [3, -2, 5]).unwrap()))
+}
+
+/// Where a drum of radius 2 about the line through `(cx, 0, cz)` along y, on
+/// the side `side` of the plane `y = 0`, meets the slanted cylinder: the end of
+/// each crosses the other at the two `x` where the drum's circle meets the line
+/// `z = 6 + 0.75 x`, and its seam leaves through the side of the cylinder if it
+/// is under the slanted end.
+fn across_the_slanted_end([cx, cz]: [f64; 2], [s, c]: [f64; 2], side: f64) -> Vec<[f64; 3]> {
+    let up = cz - 6.0;
+    // (x - cx)^2 + (0.75 x - up)^2 = 4
+    let (a, b) = (1.5625, -2.0 * cx - 1.5 * up);
+    let root = (b * b - 4.0 * a * (cx * cx + up * up - 4.0)).sqrt();
+    let across = |x: f64| side * (9.0 - x * x).sqrt();
+    let mut found = Vec::new();
+    for x in [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)] {
+        let z = 6.0 + 0.75 * x;
+        found.extend([[x, 0.0, z], [x, across(x), z]]);
+    }
+    let length = s.hypot(c);
+    let (x, z) = (cx + 2.0 * s / length, cz + 2.0 * c / length);
+    if z < 6.0 + 0.75 * x {
+        found.push([x, across(x), z]);
+    }
+    found
+}
+
+#[test]
+fn a_drum_that_ends_in_the_mid_plane_of_a_slanted_end_crosses_it() {
+    let seams = [
+        [0.0, 1.0],
+        [1.0, 1.0],
+        [1.0, 0.0],
+        [0.0, -1.0],
+        [-1.0, 0.0],
+        [0.3, -0.7],
+    ];
+    for centre in [[0.0, 6.0], [0.25, 6.5]] {
+        for seam in seams {
+            for side in [1.0, -1.0] {
+                let [cx, cz] = centre;
+                let shape = [[cx, 0.0, cz], [0.0, side, 0.0], [seam[0], 0.0, seam[1]]];
+                let expected = across_the_slanted_end(centre, seam, side);
+                let place = upright([0.0; 3]);
+                let bodies = with_the_slanted_end((2.0, 5.0), shape, &place);
+                let what = format!("{centre:?} {seam:?} {side}");
+                assert_vertices_at(&bodies, &expected, &place, &what);
+            }
+        }
+    }
+    // Every turn of the first of them, and places that no axis is kept by.
+    let shape = [[0.0, 0.0, 6.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let expected = across_the_slanted_end([0.0, 6.0], [0.0, 1.0], 1.0);
+    let general = Placements::new(23, 50.0, tolerance()).map(|mut places| {
+        std::iter::from_fn(move || Some(places.general()))
+            .take(8)
+            .enumerate()
+    });
+    for (turn, place) in quarter_turns().chain(general.unwrap()) {
+        let bodies = with_the_slanted_end((2.0, 5.0), shape, &place);
+        assert_vertices_at(&bodies, &expected, &place, &format!("turn {turn}"));
+    }
+}
+
+#[test]
+fn a_drum_that_ends_across_the_slanted_end_through_its_centre_line_crosses_it() {
+    // The end lies in the plane x = 0. The side of the drum is met by the
+    // cylinder's seam too, and the drum's seam leaves through the slanted end.
+    let shape = [[0.0, 0.0, 6.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+    let expected = [
+        [0.0, 2.0, 6.0],
+        [0.0, -2.0, 6.0],
+        [8.0 / 3.0, 0.0, 8.0],
+        [3.0, 0.0, 8.0],
+        [3.0, 0.0, 4.0],
+    ];
+    for (turn, place) in quarter_turns() {
+        let bodies = with_the_slanted_end((2.0, 5.0), shape, &place);
+        assert_vertices_at(&bodies, &expected, &place, &format!("turn {turn}"));
+    }
+}
+
+#[test]
+fn an_upright_drum_through_the_slanted_end_crosses_it_on_the_long_axis() {
+    let shape = [[0.0, 0.0, 3.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]];
+    for (turn, place) in quarter_turns() {
+        let bodies = with_the_slanted_end((1.0, 5.0), shape, &place);
+        let what = format!("turn {turn}");
+        assert_vertices_at(&bodies, &[[1.0, 0.0, 6.75]], &place, &what);
+    }
+}
+
+#[test]
+fn a_drum_that_ends_just_beside_the_mid_plane_of_a_slanted_end_crosses_it() {
+    // At the smallest positive normal number a sample is still taken to be in
+    // the plane, and one ulp over it is not.
+    let least = f64::MIN_POSITIVE;
+    let beside = [least, least.next_up(), 1e-300, 2.0_f64.powi(-20)];
+    for y in beside.into_iter().flat_map(|y| [y, -y]) {
+        let shape = [[0.0, y, 6.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let mut expected = across_the_slanted_end([0.0, 6.0], [0.0, 1.0], 1.0);
+        for point in expected.iter_mut().filter(|point| point[1] == 0.0) {
+            point[1] = y;
+        }
+        let place = upright([0.0; 3]);
+        let bodies = with_the_slanted_end((2.0, 5.0), shape, &place);
+        assert_vertices_at(&bodies, &expected, &place, &format!("{y:e}"));
+    }
 }

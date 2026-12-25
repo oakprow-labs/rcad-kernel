@@ -725,6 +725,85 @@ mod tests {
         assert!(!crosses_oddly(&[(b, a)], q).unwrap());
     }
 
+    /// The ellipse about the origin in the plane `z = 0`, its x axis along x.
+    fn oval(x_radius: f64, y_radius: f64, from: f64, to: f64) -> Ellipse {
+        let frame = geometry::Frame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            geometry::Vector3::new(0.0, 0.0, 1.0),
+            geometry::Vector3::new(1.0, 0.0, 0.0),
+            Tolerance::default(),
+        )
+        .unwrap();
+        let domain = ParameterRange::new(from, to).unwrap();
+        Ellipse::new(frame, x_radius, y_radius, domain, Tolerance::default()).unwrap()
+    }
+
+    /// That the foot of `point` is in the domain and as near as any of a fine
+    /// sweep of it, and its parameter.
+    fn nearest_of(ellipse: &Ellipse, point: Point3) -> f64 {
+        let at = parameter_on(ellipse, point, Tolerance::default()).unwrap();
+        let domain = ellipse.domain();
+        let gap = |t: f64| (ellipse.evaluate(t).unwrap() - point).length();
+        let swept = (0..=20_000)
+            .map(|i| gap(domain.start() + domain.length() * f64::from(i) / 20_000.0))
+            .fold(f64::INFINITY, f64::min);
+        assert!(gap(at) <= swept + 1e-12, "{} {swept} {point:?}", gap(at));
+        at
+    }
+
+    /// Where two places are as near, on the longer axis between the centres of
+    /// curvature of its ends, at the centre and beside the plane of either.
+    #[test]
+    fn one_of_two_places_of_an_ellipse_that_are_as_near_is_given() {
+        let tau = std::f64::consts::TAU;
+        let beside = [
+            0.0,
+            f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE.next_up(),
+            1e-300,
+            1e-17,
+            2.0_f64.powi(-20),
+        ];
+        for (a, b) in [(5.0, 3.0), (3.0, 5.0), (5.0, 4.999_999), (4.0, 4.0)] {
+            let ellipse = oval(a, b, 0.0, tau);
+            let reach = (a * a - b * b).abs() / f64::max(a, b);
+            for share in [0.0, 0.25, -0.5, 0.999] {
+                for off in beside.into_iter().flat_map(|d| [d, -d]) {
+                    let x = share * reach;
+                    let (x, y) = if a >= b { (x, off) } else { (off, x) };
+                    nearest_of(&ellipse, Point3::new(x, y, 0.0));
+                    nearest_of(&ellipse, Point3::new(x, y, 2.0));
+                }
+            }
+        }
+    }
+
+    /// An arc that holds only one of the two places gives it, and one that holds
+    /// neither gives the nearer of its ends.
+    #[test]
+    fn an_arc_of_an_ellipse_gives_the_place_that_it_holds() {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        for (a, b, turn) in [(5.0, 3.0, 0.0), (3.0, 5.0, FRAC_PI_2)] {
+            let on_axis = if a >= b {
+                Point3::new(1.0, 0.0, 0.0)
+            } else {
+                Point3::new(0.0, 1.0, 0.0)
+            };
+            // The two places are a little short of a quarter turn each side of
+            // the end of the longer axis.
+            for (from, to) in [
+                (turn, turn + PI),
+                (turn - PI, turn),
+                (turn - 0.3, turn + 0.2),
+                (turn + 2.0, turn + 4.0),
+                (turn + PI, turn + TAU + PI - 4.0),
+            ] {
+                nearest_of(&oval(a, b, from, to), on_axis);
+                nearest_of(&oval(a, b, from, to), Point3::new(0.0, 0.0, 0.0));
+            }
+        }
+    }
+
     #[test]
     fn a_ray_counts_a_corner_once_and_a_horizontal_side_not_at_all() {
         // A diamond with its left and right corners at v = 0, and a ray

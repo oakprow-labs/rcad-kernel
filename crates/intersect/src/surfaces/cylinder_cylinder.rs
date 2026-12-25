@@ -250,7 +250,7 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     // line to stand on: which cylinder is first may change when both move.
     let one_radius = within > outside && tolerance.is_zero(r - s);
     let shallow = tolerance.is_zero(gap) && -gap > rounding(size);
-    if one_radius && shallow && !tolerance.is_zero(half) {
+    if one_radius && shallow {
         let lines: Vec<Piece> = crossing();
         if !lines.is_empty() {
             return Ok(lines);

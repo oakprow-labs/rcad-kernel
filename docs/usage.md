@@ -1352,9 +1352,8 @@ Two cylinders are judged in this order:
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side
 of the offset between them is the nearer one. So where they cut by less than
-`T`, and by more than the distances round by, the two lines of the cut are the
-result if they are `T` or more to each side of the touching line: those of the
-two that are inside both patches, or if neither is, a `Tangent` line on either
+`T`, and by more than the distances round by, the result is the lines of the
+cut that are inside both patches, or if neither is, a `Tangent` line on either
 side of the offset, where that is inside.
 
 Where one cylinder of a different radius is inside the other, the lines that a

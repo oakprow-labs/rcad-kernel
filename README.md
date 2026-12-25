@@ -49,7 +49,7 @@ parametric feature history, then speed.
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
 | 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, and revolved solids whose sides are planes and cylinders, by a part turn or a full one, rings included. A closed spline makes a ring too. No other revolved body, and no lofted or swept one, is built yet | Phase 4 |
-| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle, ellipse or spline meets a plane or a cylinder, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
+| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle, ellipse or spline meets a plane or a cylinder, where two planes, or a plane and a cylinder along its axis, meet, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -207,7 +207,7 @@ flowchart LR
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
     kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded, revolved<br/>and lofted bodies"]
-    intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>result types"]
+    intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>planes with planes and cylinders"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]
     numeric --> geometry --> records --> topology
@@ -268,8 +268,9 @@ frames, the operator that makes a hole through a solid and extruded bodies
 done, revolved bodies started with part turns, solids on the axis and rings, and
 no lofted or swept body built yet. Phase 5 has started (🚧) with its
 groundwork: nearest points, where a line, circle, ellipse or spline meets a
-plane or a cylinder, and a measure of a body for tests; the boolean itself is
-not written.
+plane or a cylinder, where two planes, or a plane and a cylinder along its
+axis, meet, and a measure of a body for tests; the boolean itself is not
+written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing

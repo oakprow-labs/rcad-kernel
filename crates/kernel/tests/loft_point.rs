@@ -19,18 +19,18 @@ use test_bodies::measure;
 use test_bodies::placements::Placements;
 use topology::{Body, BodyKind, Face, Handle, MeasureOptions};
 
-fn apex(x: f64, y: f64, z: f64) -> LoftSection {
+pub fn apex(x: f64, y: f64, z: f64) -> LoftSection {
     LoftSection::point(p(x, y, z))
 }
 
 /// The sections, then a point.
-fn ending_at(sections: &[Section], end: LoftSection) -> Vec<LoftSection> {
+pub fn ending_at(sections: &[Section], end: LoftSection) -> Vec<LoftSection> {
     let mut sections = row(sections);
     sections.push(end);
     sections
 }
 
-fn built(
+pub fn built(
     sections: &[LoftSection],
     options: &LoftBodyOptions,
     kind: BodyKind,
@@ -39,7 +39,7 @@ fn built(
 }
 
 /// The vertex that each marker is at, and the face it is on.
-fn markers(body: &Body) -> Vec<(Point3, Handle<Face>)> {
+pub fn markers(body: &Body) -> Vec<(Point3, Handle<Face>)> {
     let halfedges = body.halfedges().iter().map(|(_, halfedge)| halfedge);
     let marked = halfedges.filter(|halfedge| halfedge.collapsed_side().is_some());
     let place = |halfedge: &topology::HalfEdge| {
@@ -52,11 +52,11 @@ fn markers(body: &Body) -> Vec<(Point3, Handle<Face>)> {
 
 /// The area by `topology`, which a circle's side takes less time to measure with
 /// than the independent measure.
-fn area(body: &Body) -> f64 {
+pub fn area(body: &Body) -> f64 {
     body.area(&MeasureOptions::default()).unwrap().value()
 }
 
-fn assert_area(built: &LayeredBody, expected: f64, what: &str) {
+pub fn assert_area(built: &LayeredBody, expected: f64, what: &str) {
     let area = built.body().area(&MeasureOptions::default()).unwrap();
     let slack = 1e-9 * expected;
     assert!(
@@ -65,38 +65,50 @@ fn assert_area(built: &LayeredBody, expected: f64, what: &str) {
     );
 }
 
-fn free_edges(body: &Body) -> usize {
+pub fn free_edges(body: &Body) -> usize {
     let halfedges = body.halfedges().iter();
     halfedges
         .filter(|(_, halfedge)| halfedge.parent_loop().is_none())
         .count()
 }
 
-/// What every body that ends at a point has: valid, with a marker on each of the
-/// `n` sides that reach the point, which are the sides of the last layer, and a
-/// report that is complete.
-fn check_point(built: &LayeredBody, apex: Point3, n: usize, layers: usize, what: &str) {
+/// Which end of the stack a point is at.
+#[derive(Clone, Copy)]
+pub enum At {
+    Start,
+    End,
+}
+
+/// What every body that has a point has: valid, with a report that is complete.
+pub fn check_valid(built: &LayeredBody, n: usize) {
     let body = built.body();
     let tolerance = Tolerance::default();
     body.validate(tolerance).unwrap();
     body.validate_geometry(tolerance).unwrap();
     built.report().check(&[], &Inventory::of(body), n).unwrap();
+}
 
-    let marked = markers(body);
+/// What a point has: a marker on each of the `n` sides of the end layer that reach it,
+/// one vertex that stands for all the points of its ring, and no edges in that ring.
+/// The stack has `layers` layers.
+pub fn check_apex(built: &LayeredBody, apex: Point3, n: usize, at: At, layers: usize, what: &str) {
+    let body = built.body();
+    let (layer, ring) = match at {
+        At::Start => (0, 0),
+        At::End => (layers - 1, layers),
+    };
+    let marked: Vec<_> = markers(body)
+        .into_iter()
+        .filter(|(place, _)| (*place - apex).length() == 0.0)
+        .collect();
     assert_eq!(marked.len(), n, "{what}");
     let sides: HashSet<_> = (0..n)
-        .map(|i| face(built, LayeredRole::Side { layer: layers - 1 }, Some(i)))
+        .map(|i| face(built, LayeredRole::Side { layer }, Some(i)))
         .collect();
-    for (at, on) in &marked {
-        assert_eq!((*at - apex).length(), 0.0, "{what}");
-        assert!(sides.contains(on), "{what}");
-    }
     let faces: HashSet<_> = marked.iter().map(|&(_, on)| on).collect();
     assert_eq!(faces, sides, "{what}");
 
-    // One vertex stands for all the points of the last ring, and that ring has no
-    // edges.
-    let role = LayeredRole::RingVertex { ring: layers };
+    let role = LayeredRole::RingVertex { ring };
     let vertices: Vec<_> = built
         .report()
         .entries()
@@ -112,7 +124,7 @@ fn check_point(built: &LayeredBody, apex: Point3, n: usize, layers: usize, what:
     assert_eq!(*request, (0..n).collect::<BTreeSet<_>>(), "{what}");
     let no_ring_edge = |entity: &EntityRef, entry: &Entry<LayeredRole>| {
         entity.kind == Kind::Edge
-            && matches!(entry, Entry::Made { role: LayeredRole::RingEdge { ring }, .. } if *ring == layers)
+            && matches!(entry, Entry::Made { role: LayeredRole::RingEdge { ring: r }, .. } if *r == ring)
     };
     assert!(
         built
@@ -125,25 +137,46 @@ fn check_point(built: &LayeredBody, apex: Point3, n: usize, layers: usize, what:
     assert_eq!((apex_vertex.position() - apex).length(), 0.0, "{what}");
 }
 
+/// What every body that ends at a point has: valid, with a marker on each of the `n`
+/// sides that reach the point, which are the sides of the last layer, and a report
+/// that is complete.
+fn check_point(built: &LayeredBody, apex: Point3, n: usize, layers: usize, what: &str) {
+    check_valid(built, n);
+    assert_eq!(markers(built.body()).len(), n, "{what}");
+    check_apex(built, apex, n, At::End, layers, what);
+}
+
 /// The report has no end cap, and the uprights of the last layer all run to the
 /// point.
 fn check_uprights(built: &LayeredBody, apex: Point3, n: usize, layers: usize) {
+    check_runs_to(built, apex, n, At::End, layers);
+    check_no_cap(built, LayeredRole::EndCap);
+}
+
+/// The uprights of the layer at that end all run to the point.
+pub fn check_runs_to(built: &LayeredBody, apex: Point3, n: usize, at: At, layers: usize) {
     let body = built.body();
+    let layer = match at {
+        At::Start => 0,
+        At::End => layers - 1,
+    };
     for i in 0..n {
-        let upright = edge_id(built, LayeredRole::Upright { layer: layers - 1 }, i);
+        let upright = edge_id(built, LayeredRole::Upright { layer }, i);
         let curve = get(body.edges(), upright).curve();
-        let end = curve.evaluate(curve.domain().end()).unwrap();
-        assert!((end - apex).length() < 1e-8, "{i}");
+        let end = match at {
+            At::Start => curve.domain().start(),
+            At::End => curve.domain().end(),
+        };
+        let place = curve.evaluate(end).unwrap();
+        assert!((place - apex).length() < 1e-8, "{i}");
     }
-    let caps = built.report().entries().filter(|(_, entry)| {
-        matches!(
-            entry,
-            Entry::Made {
-                role: LayeredRole::EndCap,
-                ..
-            }
-        )
-    });
+}
+
+pub fn check_no_cap(built: &LayeredBody, cap: LayeredRole) {
+    let caps = built
+        .report()
+        .entries()
+        .filter(|(_, entry)| matches!(entry, Entry::Made { role, .. } if *role == cap));
     assert_eq!(caps.count(), 0);
 }
 
@@ -373,24 +406,10 @@ fn only_the_last_section_may_be_a_point() {
     let options = LoftBodyOptions::default();
     let [a, b] = [square(2.0, 0.0), square(2.0, 3.0)];
     let top = || apex(0.0, 0.0, 6.0);
+    let curves = |section: &Section| LoftSection::curves(section.clone());
     let cases = [
-        (vec![top(), LoftSection::curves(a.clone())], 0),
-        (
-            vec![
-                top(),
-                LoftSection::curves(a.clone()),
-                LoftSection::curves(b.clone()),
-            ],
-            0,
-        ),
-        (
-            vec![
-                LoftSection::curves(a.clone()),
-                top(),
-                LoftSection::curves(b.clone()),
-            ],
-            1,
-        ),
+        (vec![curves(&a), top(), curves(&b)], 1),
+        (vec![curves(&a), curves(&b), top(), curves(&a)], 2),
     ];
     for (sections, at) in cases {
         for kind in KINDS {

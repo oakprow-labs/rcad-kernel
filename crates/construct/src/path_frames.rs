@@ -1,7 +1,7 @@
 use crate::frames::{
     FrameError, angle_between_units, double_reflection, fixed_direction_frame, frenet_frame,
 };
-use geometry::{Curve, Frame, GeometryError, Vector3};
+use geometry::{Curve, Frame, GeometryError, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::break_angle;
 
@@ -65,10 +65,12 @@ pub enum FrameRule {
 ///   tangents and chords at `a`, the probe and `b` then match. The second probe
 ///   is an irrational fraction of the step, so it cannot also land on a whole
 ///   turn. A probe that is not strictly between `a` and `b` is skipped.
-/// - A step is accepted when the chord from `a` to `b` is at most
-///   `tol.linear()`, when `m` is not strictly between `a` and `b`, or when the
-///   estimate of every probe is at most [`STEP_ERROR`]. Otherwise it is
-///   halved at `m`, depth first, left first.
+/// - A step is accepted when `m` is not strictly between `a` and `b`. Else, when
+///   the chord from `a` to `b` is at most `tol.linear()`, it is accepted if
+///   every probe is within `tol.linear()` of the point at `a` too; a path that
+///   leaves and comes back is not resolved by its ends. Else it is accepted when
+///   the estimate of every probe is at most [`STEP_ERROR`]. A step that is not
+///   accepted is halved at `m`, depth first, left first.
 /// - There are at most [`MAX_STEPS`] steps.
 ///
 /// The frame at a sample is one double-reflection step from the frame at the
@@ -210,12 +212,18 @@ fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool,
     let point_a = path.evaluate(a)?;
     let point_b = path.evaluate(b)?;
     let tangent_b = path.tangent(b, tol)?;
-    if (point_b - point_a).length() <= tol.linear() || !(a < middle && middle < b) {
+    if !(a < middle && middle < b) {
         return Ok(true);
+    }
+    let probes = [middle, a + (b - a) * SECOND_PROBE];
+    // There and back again is no turn, so the estimate cannot judge a step whose
+    // ends meet.
+    if (point_b - point_a).length() <= tol.linear() {
+        return stays_at(path, point_a, probes, tol);
     }
     let reference = Frame::new(point_a, tangent_a, smallest_axis(tangent_a), tol)?;
     let one = double_reflection(&reference, point_b, tangent_b, tol)?;
-    for probe in [middle, a + (b - a) * SECOND_PROBE] {
+    for probe in probes {
         if !(a < probe && probe < b) {
             continue;
         }
@@ -224,6 +232,22 @@ fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool,
         let part = double_reflection(&reference, point, tangent, tol)?;
         let two = double_reflection(&part, point_b, tangent_b, tol)?;
         if angle_between_units(one.x_axis(), two.x_axis()) > STEP_ERROR {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the path at every one of `probes` is within `tol.linear()` of
+/// `point`.
+fn stays_at(
+    path: &dyn Curve,
+    point: Point3,
+    probes: [f64; 2],
+    tol: Tolerance,
+) -> Result<bool, FrameError> {
+    for probe in probes {
+        if (path.evaluate(probe)? - point).length() > tol.linear() {
             return Ok(false);
         }
     }

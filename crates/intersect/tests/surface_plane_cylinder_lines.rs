@@ -114,7 +114,8 @@ fn a_part_turn_keeps_the_lines_inside_it() {
         (range(0.0, PI), &upper[..]),
         (range(PI, TAU), &lower),
         (range(TAU, 3.0 * PI), &upper),
-        (range(-FRAC_PI_2, 0.0), &[]),
+        (range(-FRAC_PI_2, 0.0), &lower),
+        (range(-0.5, 0.5), &[]),
     ] {
         let round = upright(turn, (0.0, 3.0));
         expect_lines(&checked(&wall(1.0), &round), expected);

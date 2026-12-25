@@ -3353,7 +3353,7 @@ That is not always enough, and then a good solid is `ShellUndecided`: `validate_
 
 In the last four the long thin base lies turned in the (u, v) of its plane. The lines of constant `v` that the face is integrated along then run far outside it, and the parts outside cancel, but not what the points miss of them. It also takes longer: 11 ms for a spline face with weights of 300, where one with equal weights takes 0.4 ms.
 
-Both ways are estimates, not proofs. A piece that leaves and comes back to the same place, all within the part that the points step over, would hide what it goes round. Of about 15,000 random solids with such splines, with weights up to 1e12 and from a cube to a needle 1e9 times as long as thick, whose volume was worked out by a rule that sees the ends, none got the wrong sign, and no volume found was off by more than its error.
+Both ways are estimates, not proofs. A piece that leaves and comes back to the same place, all within the part that the points step over, would hide what it goes round. Of about 15,000 random solids with such splines, with weights up to 1e12 and from a cube to a needle 1e9 times as long as thick, whose volume was worked out by a rule that sees the ends, none got the wrong sign, and no volume found was off by more than its error. Among undecided results a searched-for case can be off by more than its error estimate: hill climbing at weights up to 1e6 reached a value of -0.0155 with an error of 0.517 where the true volume is 1.261, and it is reported as `ErrorNotReached`, so no wrong sign comes out.
 
 **When it matters.** For a spline with extreme weights, from a file or a fit. The weights of a conic arc of up to a half turn in two pieces are between 0.7 and 1.
 
@@ -3418,6 +3418,8 @@ Both ways are estimates, not proofs. A piece that leaves and comes back to the s
 | 10 by 10, one of the two with weights from 1 to 10 | 0.05 ms | 45 ms |
 | from 1 to 100 | 0.05 ms | 0.15 s |
 | from 1 to 1000 | 0.05 ms | 2.3 s |
+
+The 2.3 s is one example. The time depends on how the weights are laid out: another layout with weights up to 1000 took 0.59 s.
 
 Uneven weights add counts of points, each four times as long as the last. If every face goes to 128 points a piece, that is 273 times the looks of the first two counts: 5 s for the 10 by 10 spans, and by calculation 7 minutes for 100 by 100.
 

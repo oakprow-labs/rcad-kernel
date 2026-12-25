@@ -3915,6 +3915,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/clip.rs`).
 
+## A shallow cut is reported as one touching line
+
+**What.** A plane that cuts a cylinder of radius `r` by less than the tolerance `T` gives one `Tangent` line where that line is inside both patches, though the two lines of the cut are up to about `sqrt(2 r T)` to each side of it: 0.45 mm for `r` of 10 m. The P5-11 checker rejects that once it is more than 0.01 mm. Where the lines of the cut are returned instead, the part of the touching line beyond them is dropped. A patch that holds neither, only surface within `T` of the other, gives `Empty`.
+
+**When it matters.** When P5-22 and P5-28 build edges on large, nearly touching faces, such as a wall resting on a tank.
+
+**Options**
+1. **Leave it.** Recommended: the two surfaces are within the tolerance of each other all the way between the lines.
+2. **Return the two lines whenever they are further apart than the tolerance**, as `Tangent` lines, and keep one line only below that.
+
+**Cost.** Option 2 is a change to `crates/intersect/src/surfaces/plane_cylinder.rs` and to what a touching result means.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
 ## Planes that are one only where both patches reach are reported as crossing
 
 **What.** Two planes are `Coincident` if one whole patch is less than the tolerance from the other's plane. Two patches that overlap in part, tilted so that the gap stays under the tolerance over the overlap but not over either whole patch, give the line where the carriers cross instead, whose position is poorly determined.

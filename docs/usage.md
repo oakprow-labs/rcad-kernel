@@ -1306,6 +1306,12 @@ Every rule is a distance against the linear tolerance `T`:
   halfway up the cylinder: nothing if `g >= T`, one touching line if
   `|g| < T`, and two lines if `g <= -T`.
 
+A plane that touches may still cut, by less than `T`, in two lines up to about
+`sqrt(2 r T)` to each side of the one touching line, which stands for them. If
+they are `T` or more to each side, and one is inside both patches `T` or more
+beyond where the touching line is, the result is instead those of the two that
+are inside.
+
 A curve is cut to the part inside both patches, and a part shorter than `T` is
 an isolated point.
 

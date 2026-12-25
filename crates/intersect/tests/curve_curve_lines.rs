@@ -364,3 +364,13 @@ fn an_arc_shorter_than_the_tolerance_is_not_a_closed_curve() {
     let result = solve(&tiny, &line, &floor(), binary());
     only_points(&result, &[(start, 1.0 + 8.0 * start.sin(), Tangent)]);
 }
+
+#[test]
+fn a_whole_circle_within_the_tolerance_of_a_segment_is_one_point() {
+    // It goes out and comes back along the segment, so it has no stretch and
+    // no crossing to report: its seam stands for it.
+    let speck = round(0.0, 0.0, 0.5 * BINARY);
+    let line = segment([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    let result = solve(&speck, &line, &floor(), binary());
+    only_points(&result, &[(0.0, 1.0 + 0.5 * BINARY, Tangent)]);
+}

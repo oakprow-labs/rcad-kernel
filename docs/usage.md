@@ -4641,18 +4641,29 @@ circle, gives one side with a seam.
 
 A smooth loft has one layer of sides, however many sections it goes through, and
 only its end sections have edges. A ruled loft has a layer for each pair of
-neighbours, since each section between is a crease. Every side is a
+neighbours, since each section between is a crease. So has a section between the
+ends that is marked `.sharp()`: it ends one layer and starts the next, and each is
+fitted on its own, smooth inside and creased at the sharp section, which has edges.
+A degree that is given has to fit the shortest layer. Every side is a
 `NurbsSurface`. An edge between two sides is taken from one of them, and
 `validate_geometry` confirms the other. The report has the same roles as an
 extrusion's, with the segments of the first section as the positions.
 
-It does not matter which end comes first or which way round the sections go: the
-normals always point out.
+The last section may be a `LoftSection::point`, as the apex of a cone or a pyramid.
+Its end has one vertex, no edges and no cap, and every side that reaches it has a
+collapsed-side marker there, so a circle and a point give the cone's 2 vertices,
+2 edges and 2 faces. The report names the vertex as `RingVertex` of the last ring,
+made for every position of the segments, and has no `RingEdge` for that ring. A
+point at the first section, or between sections, is not built yet.
+
+It does not matter which way round the sections go, or which end comes first if
+neither is a point: the normals always point out. A point may be on either side of
+the base.
 
 A `LoftError` is one of:
 
-- `SharpSection` and `PointSection`: a section is marked sharp or is a point. These
-  are not built yet;
+- `SharpSection`: the first or the last section is marked sharp, so there is nothing
+  to split on one side. `PointSection`: a section other than the last is a point;
 - `ShortSegment`: every control point of a segment is less than the linear tolerance
   from its first;
 - `Construct`: the sections cannot be lined up or fitted, for example because they
@@ -4666,7 +4677,7 @@ A `LoftError` is one of:
   below;
 - `Cap`: an end section is out of its plane by a tenth of the linear tolerance or
   more, or bounds no area. Only for a solid: the end sections of a sheet, and any
-  section between, need not be flat;
+  section between, need not be flat, and a point has no cap;
 - `NoInside`: the volume is less than the area of the sides times the linear
   tolerance, as when all sections are in one plane;
 - `Layered` and `Invalid`, as for an extrusion.
@@ -4736,6 +4747,25 @@ let smooth = loft_solid(&sections, options, tolerance, IdSource::new())?;
 assert_eq!(smooth.body().faces().len(), 6);
 let volume = smooth.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 68.8).abs() < 1e-9);
+
+// A section between the ends can be marked sharp: each side of the smooth loft
+// is then two, one in each layer, and the volume is the ruled loft's again.
+let marked = [sections[0].clone(), sections[1].clone().sharp(), sections[2].clone()];
+let options = LoftBodyOptions::default();
+let sharp = loft_solid(&marked, options, tolerance, IdSource::new())?;
+assert_eq!(sharp.body().faces().len(), 10);
+let volume = sharp.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 56.0).abs() < 1e-9);
+
+// The last section can be a point. The first square and a point 3 mm above its
+// middle make a pyramid of 4 mm³, with a side for each segment and the base.
+let apex = LoftSection::point(Point3::new(0.0, 0.0, 3.0));
+let pyramid = [sections[0].clone(), apex];
+let options = LoftBodyOptions::default();
+let pyramid = loft_solid(&pyramid, options, tolerance, IdSource::new())?;
+assert_eq!(pyramid.body().faces().len(), 5);
+let volume = pyramid.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 4.0).abs() < 1e-9);
 ```
 
 ## Examples

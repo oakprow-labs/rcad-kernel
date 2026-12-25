@@ -10,7 +10,9 @@
 //! complete, and [`Report::join`] makes one report of two steps.
 //!
 //! [`loft_solid`] and [`loft_sheet`] put a side for each segment through a row of
-//! closed sections, smooth across them or straight from each to the next.
+//! closed sections, smooth across them or straight from each to the next. A section
+//! between the ends can be sharp, which gives a layer of sides of its own, and the last
+//! one can be a point, where the sides meet with no cap.
 //!
 //! # Example
 //!
@@ -179,6 +181,25 @@
 //! assert_eq!(smooth.body().faces().len(), 6);
 //! let volume = smooth.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 68.8).abs() < 1e-9);
+//!
+//! // A section between the ends can be marked sharp: each side of the smooth loft
+//! // is then two, one in each layer, and the volume is the ruled loft's again.
+//! let marked = [sections[0].clone(), sections[1].clone().sharp(), sections[2].clone()];
+//! let options = LoftBodyOptions::default();
+//! let sharp = loft_solid(&marked, options, tolerance, IdSource::new())?;
+//! assert_eq!(sharp.body().faces().len(), 10);
+//! let volume = sharp.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 56.0).abs() < 1e-9);
+//!
+//! // The last section can be a point. The first square and a point 3 mm above its
+//! // middle make a pyramid of 4 mm³, with a side for each segment and the base.
+//! let apex = LoftSection::point(Point3::new(0.0, 0.0, 3.0));
+//! let pyramid = [sections[0].clone(), apex];
+//! let options = LoftBodyOptions::default();
+//! let pyramid = loft_solid(&pyramid, options, tolerance, IdSource::new())?;
+//! assert_eq!(pyramid.body().faces().len(), 5);
+//! let volume = pyramid.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 4.0).abs() < 1e-9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

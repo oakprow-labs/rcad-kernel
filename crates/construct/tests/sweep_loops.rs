@@ -97,6 +97,68 @@ fn every_loop_is_swept_at_the_same_sections() {
     }
 }
 
+/// The S bend's point at `v`, by de Casteljau.
+fn s_bend_at(v: f64) -> Point3 {
+    let mut level = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [20.0, 10.0]];
+    for last in [3, 2, 1] {
+        for k in 0..last {
+            for axis in 0..2 {
+                level[k][axis] = level[k][axis] * (1.0 - v) + level[k + 1][axis] * v;
+            }
+        }
+    }
+    p(level[0][0], level[0][1], 0.0)
+}
+
+/// The wider loop strays further, so it decides the sections wherever it
+/// stands in the list. A circle about the start of the path stays its own
+/// radius from the path.
+#[test]
+fn a_wider_loop_after_the_first_is_held_to_the_tolerance() {
+    let path = s_bend();
+    let run = |loops: &[Vec<NurbsCurve>]| {
+        sweep_loops(loops, &path, upright(), limits(2e-3), tol()).unwrap()
+    };
+    let wide_last = run(&[ring(0.05), ring(2.0)]);
+    let wide_first = run(&[ring(2.0), ring(0.05)]);
+    for swept in wide_last.iter().chain(&wide_first) {
+        assert!(swept.max_sampled_error <= 2e-3);
+        assert_eq!(swept.section_parameters, wide_first[0].section_parameters);
+    }
+    let side = &wide_last[1].loft.pieces()[0].surfaces[0];
+    for k in 0..=400 {
+        let v = f64::from(k) / 400.0;
+        for i in 0..8 {
+            let off = (point(side, f64::from(i) / 8.0, v) - s_bend_at(v)).length();
+            assert!((off - 2.0).abs() <= 4e-3, "at {v}: {off} from the path");
+        }
+    }
+}
+
+/// The second loop lies 1.5 toward the centre of an arc of radius 1.
+#[test]
+fn a_loop_after_the_first_that_folds_is_refused() {
+    let frame = Frame::new(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0), tol()).unwrap();
+    let turn = ParameterRange::new(0.0, 1.0).unwrap();
+    let path = Circle::new(frame, 1.0, turn, tol()).unwrap();
+    let segment = |from: f64, to: f64| {
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let ends = vec![p(from, 0.0, 0.0), p(to, 0.0, 0.0)];
+        vec![NurbsCurve::new(knots, ends, vec![1.0; 2]).unwrap()]
+    };
+    let loops = [segment(1.1, 0.9), segment(0.5, -0.5)];
+    let error = sweep_loops(&loops, &path, upright(), limits(1e-3), tol()).unwrap_err();
+    let ConstructError::SweepFolds {
+        parameter,
+        extent_ratio,
+    } = error
+    else {
+        panic!("{error}");
+    };
+    assert_eq!(parameter, 0.0);
+    assert!((extent_ratio - 1.5).abs() < 1e-12, "{extent_ratio}");
+}
+
 #[test]
 fn no_loop_or_an_empty_one_is_refused() {
     let path = s_bend();

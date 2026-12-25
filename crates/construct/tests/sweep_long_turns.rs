@@ -8,7 +8,9 @@
 //! path at every parameter.
 
 use crate::common::{next_up, p, v};
-use construct::{ConstructError, FrameRule, PathFrames, Sweep, SweepLimits, SweepStop, sweep};
+use construct::{
+    ConstructError, FrameRule, PathFrames, Sweep, SweepLimits, SweepStop, sweep, sweep_loops,
+};
 use fit::FitTolerance;
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, ParameterRange, Point3,
@@ -37,9 +39,11 @@ fn within<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'st
         .expect("the sweep did not finish in time")
 }
 
-/// About the z axis, rising `rise` a radian, in one piece.
+/// About an axis along z through `centre`, rising `rise` a radian, in one
+/// piece.
 #[derive(Clone, Copy)]
 struct Helix {
+    centre: Vector3,
     radius: f64,
     rise: f64,
     domain: ParameterRange,
@@ -49,6 +53,7 @@ impl Helix {
     /// Radius 10, rising 0.5 a radian.
     fn turns(turns: f64) -> Self {
         Self {
+            centre: v(0.0, 0.0, 0.0),
             radius: 10.0,
             rise: 0.5,
             domain: ParameterRange::new(0.0, turns * TAU).unwrap(),
@@ -57,7 +62,7 @@ impl Helix {
 
     fn at(&self, u: f64) -> Point3 {
         let (sin, cos) = u.sin_cos();
-        p(self.radius * cos, self.radius * sin, self.rise * u)
+        p(self.radius * cos, self.radius * sin, self.rise * u) + self.centre
     }
 }
 
@@ -83,7 +88,7 @@ impl Curve for Helix {
 
     fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
         let (r, top) = (self.radius, self.rise * self.domain.end());
-        BoundingBox::from_corners(p(-r, -r, 0.0), p(r, r, top))
+        BoundingBox::from_corners(p(-r, -r, 0.0) + self.centre, p(r, r, top) + self.centre)
     }
 
     fn restricted(
@@ -194,17 +199,57 @@ fn spirals_of_up_to_forty_turns_in_one_piece_are_swept() {
     swept_helix(64.0, upright(), 1e-1);
 }
 
+/// The fixed direction lies across the axis of the spirals.
+fn across() -> FrameRule {
+    FrameRule::FixedDirection(v(1.0, 0.0, 0.0))
+}
+
+fn steep(radius: f64, turns: f64, rise: f64) -> Helix {
+    Helix {
+        radius,
+        rise,
+        ..Helix::turns(turns)
+    }
+}
+
 /// A spiral that rises much faster than it goes round turns its tangent very
-/// little, and its Frenet frame by a whole turn each time round.
+/// little. Its Frenet frame, and a fixed direction along the axis, go round
+/// once each turn; a rotation-minimising frame, and a fixed direction across
+/// the axis, barely turn at all.
 #[test]
-fn steep_spirals_whose_frame_goes_round_are_swept() {
-    for (turns, rise) in [(4.0, 100.0), (8.0, 20.0)] {
-        let path = Helix {
-            radius: 1.0,
-            rise,
-            ..Helix::turns(turns)
-        };
-        follows(path, FrameRule::Frenet, 1e-2);
+fn steep_spirals_are_swept_by_every_rule() {
+    let cases = [
+        (1.0, 4.0, 100.0),
+        (1.0, 8.0, 20.0),
+        (10.0, 4.0, 100.0),
+        (1.0, 3.5, 7.0),
+    ];
+    for (radius, turns, rise) in cases {
+        for rule in [rmf(), across(), upright(), FrameRule::Frenet] {
+            follows(steep(radius, turns, rise), rule, 1e-2);
+        }
+    }
+    follows(steep(1.0, 40.0, 50.0), rmf(), 1e-2);
+}
+
+/// Sixty-four turns put every sample of the first sections at the same place
+/// round the axis, so the path and its frame show no turn there. Only the
+/// check between the samples finds that the loft has missed them.
+#[test]
+fn steep_spirals_that_every_sample_sees_the_same_way_are_swept() {
+    for rule in [rmf(), across(), upright(), FrameRule::Frenet] {
+        follows(steep(1.0, 64.0, 100.0), rule, 1e-2);
+    }
+}
+
+#[test]
+fn spirals_far_from_the_origin_are_swept() {
+    let centre = v(1e5, -7e4, 3e4);
+    for path in [Helix::turns(6.0), steep(1.0, 8.0, 20.0)] {
+        let path = Helix { centre, ..path };
+        for rule in [upright(), FrameRule::Frenet] {
+            follows(path, rule, 1e-2);
+        }
     }
 }
 
@@ -443,6 +488,35 @@ fn a_tolerance_of_256_epsilons_of_the_largest_coordinate_is_not_waited_for() {
                     if reason == stop && sections == count
             ),
             "{tolerance:e}: {error}"
+        );
+    }
+}
+
+/// The floor is that of all the loops of a profile. The second ring stands
+/// 1000 from the path, across the curvature, where it does not fold it.
+#[test]
+fn the_rounding_floor_takes_the_coordinates_of_every_loop() {
+    let path = Helix::turns(4.0);
+    let near = ring(&path, 0.5);
+    let along = path.tangent(0.0, tol()).unwrap();
+    let out = v(0.0, -along.z, along.y) * 1000.0;
+    let points = near.control_points().iter().map(|&q| q + out).collect();
+    let far = NurbsCurve::new(near.knots().clone(), points, near.weights().to_vec()).unwrap();
+    // Under 256 epsilons of 1000, and over 256 epsilons of 11.
+    let tolerance = 256.0 * f64::EPSILON * 100.0;
+    let limits = limits(tolerance).with_max_added_sections(20);
+    for (loops, stop, count) in [
+        (vec![vec![near.clone()], vec![far]], SweepStop::Stalled, 10),
+        (vec![vec![near]], SweepStop::Budget, 25),
+    ] {
+        let error = sweep_loops(&loops, &path, upright(), limits, tol()).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ConstructError::SweepToleranceNotMet { reason, sections, .. }
+                    if reason == stop && sections == count
+            ),
+            "{error}"
         );
     }
 }

@@ -252,7 +252,7 @@ fn apart(a: Point3, b: Point3, tolerance: Tolerance) -> Result<bool, LocateError
 }
 
 /// The session's tolerance, widened to an entity's stored value.
-fn widened(session: Tolerance, stored: Option<f64>) -> Result<Tolerance, LocateError> {
+pub(crate) fn widened(session: Tolerance, stored: Option<f64>) -> Result<Tolerance, LocateError> {
     match stored {
         None => Ok(session),
         Some(x) => session

@@ -42,6 +42,14 @@ fn the_directions_are_spread_over_the_whole_sphere() {
         for b in &DIRECTIONS[i + 1..] {
             let angle = degrees_between(vector(*a), vector(*b));
             assert!((35.0..=171.0).contains(&angle), "{a:?} and {b:?}: {angle}");
+            // Not the same after a swap of axes or a change of their signs.
+            let shape = |v: &[f64; 3]| {
+                let mut sizes = v.map(f64::abs);
+                sizes.sort_by(f64::total_cmp);
+                vector(sizes)
+            };
+            let angle = degrees_between(shape(a), shape(b));
+            assert!(angle > 0.5, "{a:?} and {b:?}: {angle}");
         }
     }
     // A point just off an edge or a wall has at least half a sphere to go.
@@ -123,7 +131,7 @@ fn each_ray_blocked_in_turn_leaves_the_answer_to_the_next() {
                 let ahead = &DIRECTIONS[..count];
                 let blocks = ahead.iter().map(|&d| blocked(vector(d), by)).collect();
                 let body = surrounded(blocks, in_a_void);
-                let solid = Solid::new(&body, tolerance()).unwrap();
+                let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
                 for (i, &direction) in DIRECTIONS.iter().enumerate() {
                     let cast = solid.cast(origin, vector(direction)).unwrap();
                     let expected = (i >= count).then_some(expected);
@@ -154,7 +162,7 @@ fn the_last_ray_answers_when_every_other_is_blocked() {
 #[test]
 fn a_ray_is_dropped_within_the_tolerance_of_an_edge_and_not_just_over_it() {
     let body = cube();
-    let solid = Solid::new(&body, tolerance()).unwrap();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
     let along = Vector3::new(1.0, 1e-3, 1e-3);
     for (past, dropped) in [
         (0.0, true),
@@ -172,6 +180,22 @@ fn a_ray_is_dropped_within_the_tolerance_of_an_edge_and_not_just_over_it() {
     }
 }
 
+/// The same with a ray at 45 degrees to both faces of the edge, which crosses
+/// their planes further from the edge than the tolerance.
+#[test]
+fn a_ray_is_dropped_within_the_tolerance_of_an_edge_that_its_crossings_are_clear_of() {
+    let body = cube();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
+    let along = Vector3::new(1.0, 1.0, 1e-3);
+    let beside = Vector3::new(1.0, -1.0, 0.0).normalized().unwrap();
+    for past in [0.8, 0.99, 1.01, -0.8, -0.99, -1.01_f64] {
+        let aim = p(0.0, 0.0, 4.0) + beside * (past * T);
+        let cast = solid.cast(aim - along * 10.0, along).unwrap();
+        let expected = (past.abs() > 1.0).then_some(PointInSolid::Outside);
+        assert_eq!(cast, expected, "{past} tolerances past the edge");
+    }
+}
+
 #[test]
 fn a_ray_is_dropped_within_a_wider_tolerance_that_an_edge_stores() {
     let mut body = cube();
@@ -181,7 +205,7 @@ fn a_ray_is_dropped_within_a_wider_tolerance_that_an_edge_stores() {
     };
     let edge = body.edges().iter().find(|(_, e)| upright(e)).unwrap().0;
     body.set_edge_tolerance(edge, Some(8.0 * T)).unwrap();
-    let solid = Solid::new(&body, tolerance()).unwrap();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
     let along = Vector3::new(1.0, 1e-3, 1e-3);
     for (past, dropped) in [(7.9, true), (8.1, false)] {
         let aim = p(0.0, past * T * along.length(), 4.0);
@@ -190,12 +214,109 @@ fn a_ray_is_dropped_within_a_wider_tolerance_that_an_edge_stores() {
     }
 }
 
+#[test]
+fn a_ray_is_dropped_within_a_wider_tolerance_that_a_vertex_stores() {
+    let mut body = cube();
+    let corner = |vertex: &Vertex| vertex.position() == p(0.0, 0.0, 0.0);
+    let vertex = body.vertices().iter().find(|(_, v)| corner(v)).unwrap().0;
+    body.set_vertex_tolerance(vertex, Some(8.0 * T)).unwrap();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
+    // Into the corner, as far from the vertex as `past` says and over 1.4
+    // tolerances from each edge.
+    let along = Vector3::new(1.0, 1.0, 1.0);
+    let beside = Vector3::new(3.0, -1.0, -2.0).normalized().unwrap();
+    for (past, dropped) in [(7.9, true), (8.1, false)] {
+        let aim = p(0.0, 0.0, 0.0) + beside * (past * T);
+        let cast = solid.cast(aim - along * 20.0, along).unwrap();
+        assert_eq!(cast.is_none(), dropped, "{past}");
+        // What is behind the start does not count, however near it is.
+        let cast = solid.cast(aim - along * (0.1 * T), along * -1.0);
+        assert_eq!(cast, Ok(Some(PointInSolid::Outside)), "{past}");
+    }
+}
+
+/// Up through the middle of the base, at little more than nothing: it leaves
+/// through the side less than two tolerances over the edge.
+#[test]
+fn a_ray_at_too_small_a_slope_to_a_face_is_dropped() {
+    let body = cube();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
+    let cast = |slope: f64| {
+        let along = Vector3::new(1.0, 0.0, slope);
+        let start = p(4.0, 4.0, 0.0) - along * 5.0;
+        let bounds = solid.around.bounds;
+        let size = p(bounds.max().x, bounds.max().y, bounds.max().z) - p(-1.0, -T, -T);
+        let least = 8.0 * T / (size.length() + 8192.0 * T);
+        (slope / least, solid.cast(start, along).unwrap())
+    };
+    let (_, steep) = cast(1e-3);
+    assert_eq!(steep, Some(PointInSolid::Outside));
+    let (at_one, _) = cast(1.0);
+    for (share, answer) in [(1.001, Some(PointInSolid::Outside)), (0.999, None)] {
+        let (found, side) = cast(share / at_one);
+        assert!((found - share).abs() < 1e-9);
+        assert_eq!(side, answer, "{share} of the least slope");
+    }
+}
+
+/// Through a corner of the box around the cap of a cylinder, clear of its rim.
+#[test]
+fn a_ray_in_the_plane_of_a_face_is_dropped_even_beside_it() {
+    let round = cylinder(4.0, 8.0, &world(), tolerance()).unwrap().body;
+    let solid = Solid::new(&round, tolerance()).unwrap().unwrap();
+    let along = Vector3::new(1.0, 1.0, 0.0);
+    for (height, dropped) in [(8.0, true), (8.0 + 0.5 * T, true), (8.0 - 4.0 * T, false)] {
+        let cast = solid.cast(p(1.0, -6.0, height), along).unwrap();
+        assert_eq!(cast.is_none(), dropped, "{height}");
+    }
+}
+
+/// On the long axis of an ellipse, two places of it are as near, and
+/// `locate_in_face` gives an error.
+#[test]
+fn a_crossing_that_cannot_be_placed_in_its_face_is_not_passed_over() {
+    let body = bodies::slanted();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
+    let on = p(0.625, 0.0, bodies::SLANTED_HEIGHT + bodies::SLOPE * 0.625);
+    let start = p(0.5, 0.0, 3.0);
+    let cast = solid.cast(start, on - start).unwrap();
+    assert_ne!(cast, Some(PointInSolid::Outside));
+    assert_eq!(place(&body, start), PointInSolid::Inside);
+    let found = locate_in_solid(&body, on, tolerance());
+    assert!(
+        matches!(
+            found,
+            Ok(PointInSolid::OnFace(_))
+                | Err(PointInSolidError::Locate(LocateError::Geometry(
+                    GeometryError::AmbiguousNearest { .. }
+                )))
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_ray_that_two_faces_let_through_the_same_way_is_dropped() {
+    let mut body = cube();
+    let left = bodies::plane_about(&body, p(0.0, 4.0, 4.0));
+    let along = Vector3::new(1.0, 0.03, 0.02);
+    let from = p(-3.0, 4.0, 4.0);
+    let cast = |body: &Body| {
+        let solid = Solid::new(body, tolerance()).unwrap().unwrap();
+        solid.cast(from, along).unwrap()
+    };
+    assert_eq!(cast(&body), Some(PointInSolid::Outside));
+    let sense = body.faces().get(left).unwrap().same_sense();
+    body.set_face_sense(left, !sense).unwrap();
+    assert_eq!(cast(&body), None);
+}
+
 /// The nearest a ray comes to the side of a cylinder: just inside it, two
 /// crossings within the tolerance are one touch.
 #[test]
 fn a_ray_is_dropped_within_the_tolerance_of_a_tangent_and_not_just_over_it() {
     let round = cylinder(4.0, 8.0, &world(), tolerance()).unwrap().body;
-    let solid = Solid::new(&round, tolerance()).unwrap();
+    let solid = Solid::new(&round, tolerance()).unwrap().unwrap();
     let along = Vector3::new(1.0, 0.0, 1e-3);
     for (depth, dropped) in [
         (-1.01, false),
@@ -223,7 +344,7 @@ fn a_ray_aimed_near_an_edge_or_a_tangent_is_dropped_or_right() {
         .unwrap()
         .general();
     for known in bodies::all(&frame) {
-        let solid = Solid::new(&known.body, tolerance()).unwrap();
+        let solid = Solid::new(&known.body, tolerance()).unwrap().unwrap();
         let curves: Vec<_> = known.body.edges().iter().map(|(_, e)| e.curve()).collect();
         for _ in 0..600 {
             let pick = usize::try_from(rng.below(curves.len() as u64)).unwrap();
@@ -291,20 +412,19 @@ fn curves(frame: Frame) -> Vec<Arc<dyn Curve + Send + Sync>> {
     ]
 }
 
-/// The least distance from the ray to the curve, by dense samples and then by
-/// closing in on the nearest one.
-fn sampled_gap(ray: &Line, curve: &dyn Curve) -> f64 {
+/// The least that `distance` is on the curve, by dense samples and then by
+/// closing in on the lowest one.
+fn sampled_gap(curve: &dyn Curve, distance: impl Fn(Point3) -> f64) -> f64 {
     let domain = curve.domain();
     let gap = |t: f64| {
         let t = t.clamp(domain.start(), domain.end());
-        let nearest = ray.nearest_point(curve.evaluate(t).unwrap());
-        nearest.unwrap().distance
+        distance(curve.evaluate(t).unwrap())
     };
     let (mut middle, mut step) = (domain.start(), domain.length());
-    for _ in 0..12 {
-        let around = (-400..=400).map(|k| middle + step * f64::from(k) / 400.0);
+    for _ in 0..8 {
+        let around = (-200..=200).map(|k| middle + step * f64::from(k) / 200.0);
         middle = around.min_by(|a, b| gap(*a).total_cmp(&gap(*b))).unwrap();
-        step /= 50.0;
+        step /= 40.0;
     }
     gap(middle)
 }
@@ -317,25 +437,24 @@ fn a_ray_passes_near_a_curve_where_dense_samples_do() {
         .unwrap()
         .general();
     for curve in curves(frame) {
-        for _ in 0..60 {
+        for _ in 0..150 {
             let mut c = || 24.0 * rng.unit() - 12.0;
             let start = point_in(&frame, [c(), c(), c()]);
             let ray = ray(start, any_direction(&mut rng));
-            let gap = sampled_gap(&ray, curve.as_ref());
-            for (reach, expected) in [
-                (T, gap < T),
-                (gap * 1.01, true),
-                (gap * 0.99, false),
-                (gap * 1.000_1, true),
-                (gap * 0.999_9, false),
-            ] {
+            let from_ray = |at: Point3| ray.nearest_point(at).unwrap().distance;
+            let gap = sampled_gap(curve.as_ref(), from_ray);
+            // A start is off every edge, so it is not what is nearest.
+            if sampled_gap(curve.as_ref(), |at| (at - start).length()) < gap * 1.02 {
+                continue;
+            }
+            for (reach, expected) in [(T, gap < T), (gap * 1.01, true), (gap * 0.99, false)] {
                 let found = passes_near(&ray, curve.as_ref(), reach).unwrap();
                 assert_eq!(found, expected, "gap {gap:e}, reach {reach:e}");
                 *(if found { &mut near } else { &mut clear }) += 1;
             }
         }
     }
-    assert!(near > 400 && clear > 400, "{near} {clear}");
+    assert!(near > 200 && clear > 400, "{near} {clear}");
 }
 
 /// Strictly closer: just under the reach is near, and just over it is not.

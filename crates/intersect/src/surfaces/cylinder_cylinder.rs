@@ -203,7 +203,9 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     // The lines of a cut are `across` towards the second axis, and `half` to
     // each side.
     let (across, half) = if apart > 0.0 {
-        let across = ((apart - s) * (apart + s) + r * r) / (2.0 * apart);
+        // The radii are differenced before they are squared, which would
+        // lose the digits of two large ones that are nearly equal.
+        let across = (apart * apart + (r - s) * (r + s)) / (2.0 * apart);
         let factors = [-outside, -within, apart + r + s, apart + (r - s).abs()];
         let product: f64 = factors.iter().map(|f| f.max(0.0).sqrt()).product();
         (across, product / (2.0 * apart))

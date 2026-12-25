@@ -590,8 +590,13 @@ impl TwoArcs {
 /// only the intervals beside it need more samples. If every interval whose bound is
 /// over the request got them, that would be nearly all in each round: 5,140 samples
 /// for the first case, and more than the 10,000 allowed for the next two.
+///
+/// The path starts at `u = 0`, and the map can be an ulp off there, on either side. So the
+/// cylinder goes on past both ends of the path.
 #[test]
 fn a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is() {
+    let around = range(-1.0, 5.0);
+    let surface = Cylinder::new(upright(0.0), 10.0, around, range(-1.0, 1.0), tol()).unwrap();
     for (slower, request) in [
         (1.25, 1e-5),
         (1.25, 1e-6),
@@ -602,7 +607,7 @@ fn a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is() {
         let what = format!("{slower} times slower at {request:e}");
         let arcs = TwoArcs { slower };
         let map = |t: f64| Point2::new(arcs.angle(t), 0.0);
-        let fit = fit_pcurve(&arcs.curve(), &cylinder(10.0), Some(&map), limits(request))
+        let fit = fit_pcurve(&arcs.curve(), &surface, Some(&map), limits(request))
             .unwrap_or_else(|error| panic!("{what}: {error}"));
         assert!(fit.samples < 1_000, "{what}: {} samples", fit.samples);
         let on_cylinder = |u: f64, v: f64| [10.0 * u.cos(), 10.0 * u.sin(), v];

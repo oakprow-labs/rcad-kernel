@@ -690,13 +690,23 @@ fn a_map_past_the_edge_between_samples_gives_no_p_curve_that_the_check_refuses()
     }
 }
 
-/// Both would come back outside at a point that the check takes, which is no sample. More
-/// samples put the first inside, but not the second.
+/// Both would come back outside at a point that the check takes, which is no sample. The
+/// map is outside there too.
+///
+/// - More samples give the first other knots, so the check takes other points, and the
+///   p-curve is inside at all of them.
+/// - The second has one knot, in the middle, in every round. So the check always takes the
+///   point at 25/32 of the domain, and in the third round that is a sample.
+///
+/// The maths library decides the last bits of a fit, so no choice in these two may be close.
+/// At every point looked at, the p-curve and the map are more than 3e-5 inside or outside.
+/// The sample that gets a knot has an error at least 1% above that of the next, and each
+/// error and bound is at least 0.1% from its limit.
 #[test]
 fn a_p_curve_outside_where_the_map_is_too_is_fitted_to_more_samples_or_refused() {
     let mended = fit_cut_past_the_edge((1.8, 2.9), 1e-4, 5);
     assert!(mended.is_ok(), "{mended:?}");
-    let refused = fit_cut_past_the_edge((2.0, 1.7), 1e-4, 2);
+    let refused = fit_cut_past_the_edge((0.7, 0.2), 1e-4, 4);
     assert!(refused.is_err(), "{refused:?}");
 }
 

@@ -4,7 +4,7 @@
 use crate::curve_curve_support::{
     arc, binary, can, circle, floor, only_overlaps, only_points, round, segment, solve,
 };
-use crate::curve_roots::{BINARY, point, vector};
+use crate::curve_roots::{BINARY, JUST_UNDER, point, vector};
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, GeometryError, Line, ParameterRange};
 use intersect::Contact::{Tangent, Transversal};
@@ -164,4 +164,133 @@ fn an_arc_that_ends_at_the_seam_of_a_whole_curve_is_a_stretch() {
         assert!(result.points().is_empty(), "{result:?}");
         assert_eq!(result.overlaps().len(), 1, "{result:?}");
     }
+}
+
+/// As drawn, and turned half a turn about the z axis, which changes which of
+/// two segments is followed.
+const TURNS: [f64; 2] = [1.0, -1.0];
+
+/// The segment of `z = 0` along `y`, from `from` to `to`, turned or not.
+fn level(turn: f64, from: f64, to: f64, y: f64) -> Line {
+    segment([turn * from, turn * y, 0.0], [turn * to, turn * y, 0.0])
+}
+
+/// The arc of `z = 0` about the origin of `radius`.
+fn ring(radius: f64, from: f64, to: f64) -> Circle {
+    circle([0.0; 3], [1.0, 0.0, 0.0], radius, (from, to))
+}
+
+/// Radii the same tolerance from 8 on either side: the larger of the two
+/// curves is the one followed.
+const BESIDE: [f64; 2] = [8.0 + 0.9 * BINARY, 8.0 - 0.9 * BINARY];
+
+/// Where one segment ends past the other, its end is as far from the other as
+/// both offsets together say, here the tolerance or more, and the stretch ends
+/// where the other does.
+#[test]
+fn a_stretch_is_kept_when_a_segment_ends_just_past_the_other_and_to_one_side() {
+    let cases = [
+        (0.9, 0.5),
+        (0.7, 0.8),
+        (0.5, 0.9),
+        (0.3, 0.96),
+        (0.1, 0.999),
+        (JUST_UNDER / BINARY, JUST_UNDER / BINARY),
+    ];
+    for (aside, past) in cases {
+        let (aside, past) = (aside * BINARY, past * BINARY);
+        for turn in TURNS {
+            let base = level(turn, 0.0, 10.0, 0.0);
+            let beyond = level(turn, -5.0, 10.0 + past, aside);
+            let result = solve(&base, &beyond, &floor(), binary());
+            only_overlaps(&result, &[((0.0, 10.0), (5.0, 15.0), true)]);
+            let before = level(turn, -past, 15.0, aside);
+            let result = solve(&base, &before, &floor(), binary());
+            only_overlaps(&result, &[((0.0, 10.0), (past, 10.0 + past), true)]);
+        }
+    }
+}
+
+#[test]
+fn a_stretch_is_kept_when_an_arc_ends_just_past_another_and_to_one_side() {
+    let past = 0.5 * BINARY / 8.0;
+    let base = arc(0.0, 2.0);
+    for radius in BESIDE {
+        let beyond = ring(radius, -1.0, 2.0 + past);
+        let result = solve(&base, &beyond, &floor(), binary());
+        only_overlaps(&result, &[((0.0, 2.0), (0.0, 2.0), true)]);
+        let before = ring(radius, -past, 3.0);
+        let result = solve(&base, &before, &floor(), binary());
+        only_overlaps(&result, &[((0.0, 2.0), (0.0, 2.0), true)]);
+    }
+}
+
+/// The arc stops half the tolerance short of the whole circle's seam, on one
+/// side or the other of it.
+#[test]
+fn an_arc_that_stops_just_short_of_a_seam_and_to_one_side_is_a_stretch() {
+    let short = 0.5 * BINARY / 8.0;
+    let whole = round(0.0, 0.0, 8.0);
+    for radius in BESIDE {
+        for (from, to) in [(1.0, TAU - short), (short, 5.0)] {
+            let result = solve(&whole, &ring(radius, from, to), &floor(), binary());
+            only_overlaps(&result, &[((from, to), (from, to), true)]);
+        }
+    }
+}
+
+/// The arc runs half the tolerance past the whole circle's seam, where the
+/// stretch is cut: the end of the arc is the tolerance or more from the seam.
+#[test]
+fn an_arc_that_ends_just_past_a_seam_and_to_one_side_is_a_stretch_to_the_seam() {
+    let past = 0.5 * BINARY / 8.0;
+    let whole = round(0.0, 0.0, 8.0);
+    for radius in BESIDE {
+        let result = solve(&ring(radius, -1.0, past), &whole, &floor(), binary());
+        only_overlaps(&result, &[((-1.0, 0.0), (TAU - 1.0, TAU), true)]);
+        let result = solve(&ring(radius, -past, 1.0), &whole, &floor(), binary());
+        only_overlaps(&result, &[((0.0, 1.0), (0.0, 1.0), true)]);
+    }
+}
+
+/// The second circle falls 0.9 of the tolerance short of a turn, and so is
+/// closed: the whole circle's seam is in the gap, the tolerance or more from
+/// both of its ends.
+#[test]
+fn a_whole_circle_beside_one_that_falls_just_short_of_a_turn_is_a_stretch() {
+    let half = 0.45 * BINARY / 8.0;
+    let whole = round(0.0, 0.0, 8.0);
+    for radius in BESIDE {
+        let nearly = ring(radius, half, TAU - half);
+        let result = solve(&whole, &nearly, &floor(), binary());
+        assert!(result.points().is_empty(), "{result:?}");
+        assert_eq!(result.overlaps().len(), 1, "{result:?}");
+        let covered = result.overlaps()[0].range_first.length();
+        assert!(covered > TAU - 4.0 * half, "{result:?}");
+    }
+}
+
+/// Both circles are 0.8 of the tolerance apart at every angle: sideways where
+/// they are level, and in height where they are not.
+#[test]
+fn whole_circles_apart_sideways_and_in_height_in_turn_are_a_stretch() {
+    let (sin, cos) = (0.8 * BINARY / 8.0).sin_cos();
+    let f = frame([0.8 * BINARY, 0.0, 0.0], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let tilted = Circle::new(f, 8.0, ParameterRange::FULL_TURN, tol()).unwrap();
+    let result = solve(&round(0.0, 0.0, 8.0), &tilted, &floor(), binary());
+    only_overlaps(&result, &[((0.0, TAU), (0.0, TAU), true)]);
+}
+
+/// Concentric circles 100 tolerances in radius. The arc of the smaller one,
+/// followed as its x axis comes later, is shorter than the tolerance, and the
+/// part of the larger beside it is not.
+#[test]
+fn a_part_shorter_than_the_tolerance_on_the_followed_curve_only_is_a_point() {
+    let radius = 100.0 * BINARY;
+    let half = 0.498 * BINARY / radius;
+    let small = ring(radius, PI - half, PI + half);
+    let large = circle([0.0; 3], [0.0, 1.0, 0.0], radius + 0.9 * BINARY, (0.0, TAU));
+    let result = solve(&small, &large, &floor(), binary());
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 1, "{result:?}");
 }

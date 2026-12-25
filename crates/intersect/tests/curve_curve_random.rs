@@ -407,6 +407,15 @@ fn moving_the_curves_and_the_surface_moves_the_result() {
                 "case {case}: {before:?} {moved:?}"
             );
         }
+        let touches = |result: &CurveCurveIntersection| {
+            let points = result.points().iter();
+            points.filter(|p| p.contact == Contact::Tangent).count()
+        };
+        assert_eq!(
+            touches(&before),
+            touches(&moved),
+            "case {case}: {before:?} {moved:?}"
+        );
     }
     assert!(points > 100, "{points}");
 }

@@ -17,6 +17,7 @@ mod curve_conic;
 mod curve_conic_cylinder;
 mod curve_conic_cylinder_flat;
 mod curve_curve_conics;
+mod curve_curve_contacts;
 mod curve_curve_cylinder;
 mod curve_curve_ends;
 mod curve_curve_lines;

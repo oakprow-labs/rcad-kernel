@@ -170,6 +170,9 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     // From the first axis to the second, in the first's cross-section there.
     let point = two.origin() + other * ((middle - base) / lean);
     let offset = point - (one.origin() + axis * middle);
+    // What rounding leaves along the axis would be magnified with the
+    // direction, and move the lines along it.
+    let offset = offset - axis * offset.dot(axis);
     let apart = finite(offset.length())?;
     let (apart, towards) = if apart <= rounding(size) {
         (0.0, one.x_axis())

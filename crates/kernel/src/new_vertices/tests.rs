@@ -183,3 +183,127 @@ fn the_guard_band_skips_two_vertices_of_one_operand() {
     let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
     assert_eq!(joined(&nodes).len(), 2);
 }
+
+#[test]
+fn the_guard_band_holds_with_the_second_operands_vertex_to_the_left() {
+    let at = |far: f64| {
+        [
+            old(1, 2, p(0.0, 0.0, 0.0)),
+            old(0, 1, p(60.0 * T, far, 0.0)),
+        ]
+    };
+    let exact = 80.0 * T;
+    for far in [exact.next_down(), exact] {
+        assert!(matches!(
+            fault(&at(far)),
+            BooleanFault::GuardBandViolation { first, second, .. }
+                if first == EntityRef::vertex(id(1)) && second == EntityRef::vertex(id(2))
+        ));
+    }
+    assert_eq!(joined(&at(exact.next_up())).len(), 2);
+}
+
+#[test]
+fn a_guard_band_violation_reports_the_distance() {
+    let nodes = [
+        old(0, 1, p(0.0, 0.0, 0.0)),
+        old(1, 2, p(60.0 * T, 80.0 * T, 0.0)),
+    ];
+    assert!(matches!(
+        fault(&nodes),
+        BooleanFault::GuardBandViolation { distance, .. } if distance == 100.0 * T
+    ));
+}
+
+#[test]
+fn a_joined_vertex_brings_both_its_operands_to_the_guard_band() {
+    let nodes = [
+        old(0, 1, p(0.0, 0.0, 0.0)),
+        old(1, 2, p(0.0, 0.0, 0.0)),
+        old(0, 3, p(50.0 * T, 0.0, 0.0)),
+    ];
+    assert!(matches!(
+        fault(&nodes),
+        BooleanFault::GuardBandViolation { first, second, .. }
+            if first == EntityRef::vertex(id(3)) && second == EntityRef::vertex(id(2))
+    ));
+}
+
+#[test]
+fn a_guard_band_violation_names_the_least_entity_of_a_joined_vertex() {
+    let nodes = [
+        hit(2, p(0.0, 0.0, 0.0)),
+        hit(1, p(0.0, 0.0, 0.0)),
+        hit(3, p(2.0 * T, 0.0, 0.0)),
+    ];
+    assert!(matches!(
+        fault(&nodes),
+        BooleanFault::GuardBandViolation { first, second, .. }
+            if first == EntityRef::edge(id(1)) && second == EntityRef::face(id(103))
+    ));
+}
+
+#[test]
+fn an_infinite_guard_band_holds_every_pair_of_the_two_operands() {
+    let tolerance = Tolerance::new(1e307, 1e-11).unwrap();
+    let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(1, 2, p(5e307, 0.0, 0.0))];
+    assert!(matches!(
+        join(&nodes, tolerance),
+        Err(NewVertexError::Fault(BooleanFault::GuardBandViolation { limit, .. }))
+            if limit == f64::INFINITY
+    ));
+}
+
+#[test]
+fn vertices_come_out_by_x_then_y_then_z_however_the_nodes_are_stored() {
+    let sorted = [
+        p(0.0, 0.0, 0.0),
+        p(0.0, 0.0, 1.0),
+        p(0.0, 1.0, 0.0),
+        p(1.0, 0.0, 0.0),
+    ];
+    for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
+        let nodes = order.map(|i| hit(i as u64 + 1, sorted[i]));
+        let found: Vec<Point3> = joined(&nodes).iter().map(|group| group.at).collect();
+        assert_eq!(found, sorted, "{order:?}");
+    }
+}
+
+#[test]
+fn an_end_within_the_stored_tolerance_of_its_edge_does_not_loosen_the_vertex() {
+    let end = 2.0 * T;
+    let needed = |stored: f64| {
+        let mut first = old(0, 1, p(0.0, 0.0, 0.0));
+        first.reach.push((p(end, 0.0, 0.0), Some(stored)));
+        joined(&[first])[0].tolerance
+    };
+    assert_eq!(needed(end.next_up()), None);
+    for stored in [end, end.next_down()] {
+        assert_eq!(needed(stored), Some(end.next_up()), "{stored}");
+    }
+}
+
+#[test]
+fn a_fault_names_the_old_vertices_and_not_the_edges_and_faces() {
+    let nodes = [
+        old(0, 1, p(0.0, 0.0, 0.0)),
+        hit(2, p(T / 2.0, 0.0, 0.0)),
+        hit(3, p(T, 0.0, 0.0)),
+    ];
+    assert_eq!(
+        fault(&nodes),
+        BooleanFault::AmbiguousVertices {
+            vertices: vec![EntityRef::vertex(id(1))]
+        }
+    );
+}
+
+#[test]
+fn an_end_whose_rounded_length_is_the_growth_limit_is_covered_by_the_limit() {
+    let limit = tolerance().max_entity_linear();
+    // Strictly closer than the limit, but its length rounds to it.
+    let end = p(1.464836425817871e-7, 0.009765624998901377, 0.0);
+    let mut first = old(0, 1, p(0.0, 0.0, 0.0));
+    first.reach.push((end, None));
+    assert_eq!(joined(&[first])[0].tolerance, Some(limit));
+}

@@ -320,14 +320,12 @@ fn nodes(shapes: &[Shape; 2], hits: &[Hit]) -> Result<(Vec<Node>, OldVertices), 
         for (id, handle, vertex) in vertices {
             let mut of = [None; 2];
             of[side] = Some(EntityRef::vertex(id));
-            let mut reach = vec![(vertex.position(), vertex.tolerance())];
-            reach.extend(ends.remove(&id).unwrap_or_default());
             nodes.push(Node {
                 at: vertex.position(),
                 stored: vertex.tolerance(),
                 old: Some(side),
                 of,
-                reach,
+                reach: ends.remove(&id).unwrap_or_default(),
             });
             old.push((side, handle));
         }

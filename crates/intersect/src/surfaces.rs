@@ -68,9 +68,18 @@ use std::sync::Arc;
 ///   closed if their ends are less than `tol` apart (`<`), and
 ///   [isolated points](crate::PointKind::Isolated) where a part is shorter
 ///   than `tol` (`<`), an elliptic arc's length measured from below as
-///   [`Ellipse::new`](geometry::Ellipse::new) measures it. An end of a patch
-///   within rounding of the farthest the conic goes, at most `tol`, is touched
-///   there.
+///   [`Ellipse::new`](geometry::Ellipse::new) measures it.
+///
+///   An arc ends at the end of a patch itself. Rounding changes only this, with
+///   `w` the allowance `64 eps * size / cos a`, at most `tol`, and `r sin^2 a`
+///   more for the circle that stands for a tilted cut, still at most `tol`. A
+///   conic that goes past an end by no more than `w`, or `tol / 2` if that is
+///   less, is not cut there. One that stops short of a patch by no more than
+///   `w`, or comes no more than `16 eps * size` into it, `r sin^2 a` more for
+///   the circle, touches it in a point, the farthest it goes. And where two
+///   cuts are less than `tol` apart, as at a corner, the conic may be a
+///   quarter of `w` outside and still count as inside. So a conic is inside a
+///   patch to within `tol`.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the

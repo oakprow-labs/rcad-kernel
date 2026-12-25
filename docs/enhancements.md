@@ -4371,7 +4371,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A line just outside a patch is not found
 
-**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`. So does a circle or an ellipse that misses a patch by less than the tolerance, such as a circle just past the rim of a cylinder.
+**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`. So does a circle or an ellipse that misses a patch by less than the tolerance, such as a circle just past the rim of a cylinder. A miss within the rounding is still a touch, and the rounding grows with how far the shapes are from the origin of space, so such a miss can be found where the shapes are 10 m out and not at the origin.
 
 **When it matters.** When P5-22 and P5-28 look for the edge two faces of different bodies share to within the tolerance, such as two imported boxes side by side.
 
@@ -4385,7 +4385,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A very long ellipse is refused
 
-**What.** A plane almost along a cylinder's axis, but not so near that `intersect_surfaces` reads it as along, cuts an ellipse `r / cos a` long. Once `64 * f64::EPSILON` times its reach from the origin of space is the tolerance or more, its points are not known to within the tolerance, and the result is `ToleranceNotMet`: for a radius of 2 mm and a plane 1 mm from the axis, at tilts under about 4e-9 rad with the default tolerance of 1e-5 mm. The fit of the p-curve can refuse a long ellipse on a large cylinder sooner, and a steep one there takes seconds (836 knots, 5 s in a release build at a radius of 1e4 mm and 1.5 rad).
+**What.** A plane almost along a cylinder's axis, but not so near that `intersect_surfaces` reads it as along, cuts an ellipse `r / cos a` long. Once `64 * f64::EPSILON` times its reach from the origin of space is the tolerance or more, its points are not known to within the tolerance, and the result is `ToleranceNotMet`: with the default tolerance of 1e-5 mm, at tilts under about 4e-9 rad for a radius of 2 mm and a plane 1 mm from the axis, and under about 1.4e-5 rad for a radius of 1e4 mm, where it matters more. The limit is cautious: the points are likely rounded by far less than the 64 units it allows. The fit of the p-curve can refuse a long ellipse on a large cylinder sooner, and a steep one there takes seconds (836 knots, 5 s in a release build at a radius of 1e4 mm and 1.5 rad).
 
 **When it matters.** When a tall cylinder meets a face that is meant to be along its axis and is off by a tiny angle, as imported walls can be.
 
@@ -4396,6 +4396,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 adds a `Curve2`, its record and a row in `closed_form_pcurve`. Option 2 is a change to `crates/intersect/src/surfaces/plane_cylinder.rs` and to which curves a caller can get.
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
+## The ends of a long arc near a cylinder's silhouette are poorly placed
+
+**What.** A long ellipse meets an edge that runs along the side of its cylinder at a very flat angle. Rounding the edge or the surfaces by `d` moves the arc's end by up to about `d / (sin x sin a)`, with `x` the angle round the cylinder from where the ellipse turns back and `a` the angle between the plane's normal and the axis. On a radius of 1 mm, a tilt of 2.8e-5 rad and an edge 1e-5 mm inside the silhouette, that is 8e6 times `d`: after a move of 10 m the end can be several tolerances from where it was. Where an edge is within the rounding of the farthest the ellipse goes, the two are taken to touch in a point, which may leave out millimetres of arc that the exact shapes share.
+
+**When it matters.** When the face operations split a long face along such a curve and match its end to a vertex.
+
+**Options**
+1. **Take the end from the edge it meets**, intersecting the neighbouring faces' curves, when the face operations need the vertex. Recommended: no change here.
+2. **Return a line where the arc is straight to within the tolerance**, whose ends are no worse placed than a line's.
+
+**Cost.** Option 2 is the change of the entry above.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/arcs.rs`).
 
 ## A shallow cut is reported as one touching line
 

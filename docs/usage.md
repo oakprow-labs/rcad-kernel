@@ -1327,9 +1327,17 @@ plane it is exact. An ellipse so long that its points round by `T` or more is
 under 45 degrees from its axis, and a circle or an ellipse on a cylinder of
 radius less than `T`, are `IntersectError::UnsupportedSurface`.
 
-A curve is cut to the part inside both patches, up to rounding, so that it can
-be outside one by up to twice `T` at the most, and a part shorter than `T` is
-an isolated point. A curve whose ends are less than `T` apart is closed.
+A curve is cut to the part inside both patches, up to rounding, so that a line
+can be outside one by up to twice `T` at the most, and a circle or an ellipse
+by up to `T`. A part shorter than `T` is an isolated point. A curve whose ends
+are less than `T` apart is closed.
+
+An arc ends at the edge of the patch itself. A conic that passes an edge by
+rounding alone is not cut there, and one that stops that little short of it
+touches it in a point. Where a long ellipse runs along the side of its
+cylinder, an edge there is met at a very flat angle: hundreds of millimetres of
+arc can be within `T` of the edge, and an end of the arc is only as well placed
+as the edge is.
 
 ## Fitting
 

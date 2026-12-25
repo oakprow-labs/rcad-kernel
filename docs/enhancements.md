@@ -1797,6 +1797,42 @@ between the points of the check, and takes one ulp outside for an error.
 
 **Source.** PR #393 (task S7, slice 5).
 
+### The maths library can decide which knots a fit gets
+
+**Limit.** The solver of the least-squares fits uses `f64::hypot`, and maths libraries
+differ in its last bit: on CI, Linux and Windows use two formulas for it. With few
+samples for each knot, the errors at two samples can be equal but for rounding, and the
+larger one decides where the next knot goes. So on another platform a fit can get other
+knots, or need other samples. If the map of `fit_pcurve` goes past the edge of the
+domain, one platform can return a p-curve that is inside at every point of the check, and
+another an error. Both are right.
+
+This is how often it happened for oblique ellipses on a cylinder of radius 10 mm, at
+degrees 2 to 7 and requests of 1e-2 to 1e-4 mm, with three ways to work out `hypot`:
+
+| Map | Ellipses | Other knots or samples | A p-curve or an error |
+| --- | --- | --- | --- |
+| Inside the domain | 375 | 17 | none |
+| Past its edge, by up to 1e-3 mm | 1,126 | 22 | 7 of these |
+
+**When it matters.** A model that is worked out again on another platform, or a test that
+compares fits between them.
+
+**Options**
+
+1. **A length of our own in the solver**, from `*`, `+` and `sqrt` only, scaled so that it
+   does not overflow. Recommended: a fit to equal points then has equal bits on every
+   platform. The sines in a map and in a circle still differ there.
+2. **Take errors within a small share of the largest as equal**, and the first of them.
+   The knots then seldom depend on a last bit, but the control points still do.
+
+**Cost.** Option 1 is a few lines in `add_row`, `crates/fit/src/solver.rs`, and changes the
+last bits of every fit. Option 2 is a few in `largest_first`,
+`crates/fit/src/approximation.rs`, and changes the knots of some. Neither changes what
+`fit_pcurve` promises.
+
+**Source.** PR #393 (task S7, slice 5).
+
 ### A p-curve fit starts again from scratch in each round
 
 **Limit.** `fit_pcurve` fits the map to all the samples again in each round, and

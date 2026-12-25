@@ -5,7 +5,9 @@
 //! built. It does not judge one that does not fit, as it does not judge
 //! winding: `validate_geometry` does.
 
-use crate::collapsed_bodies::{cone, flip, marked, path, sound_bodies, spline_sphere, tol};
+use crate::collapsed_bodies::{
+    cone, dome, flip, half_ball, marked, path, sound_bodies, sphere, spline_sphere, tol,
+};
 use geometry::{Curve2, Curve2Derivatives, GeometryError, ParameterRange, Point2, Vector2};
 use records::{Curve2Record, CurveRecord, RangeRecord, RecordError};
 use std::any::Any;
@@ -17,8 +19,14 @@ use topology::{
 };
 
 /// The marked bodies whose surfaces all have records.
-fn saved_bodies() -> [(&'static str, Body); 2] {
-    [("cone", cone()), ("spline sphere", spline_sphere())]
+fn saved_bodies() -> [(&'static str, Body); 5] {
+    [
+        ("cone", cone()),
+        ("spline sphere", spline_sphere()),
+        ("sphere", sphere()),
+        ("half ball", half_ball()),
+        ("dome", dome()),
+    ]
 }
 
 fn load(record: &BodyRecord) -> Result<Body, LoadError> {

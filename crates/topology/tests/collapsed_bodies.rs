@@ -429,7 +429,7 @@ pub fn half_ball() -> Body {
 
 /// The upper half of the unit ball, on a flat base at the equator. It has one
 /// pole.
-fn dome() -> Body {
+pub fn dome() -> Body {
     let mut body = Body::new(IdSource::new());
     let outer = body
         .make_vertex_face_shell(Point3::new(1.0, 0.0, 0.0), unit_sphere(0.0))

@@ -269,6 +269,52 @@ fn a_request_over_the_size_of_the_cylinder_does_not_change_the_way_round() {
     }
 }
 
+/// The line up the seam of a cylinder of radius 10, a cubic of 13 spans, with one bump to
+/// `y` in the two control points from `first` on.
+fn bumped(first: usize, y: f64) -> NurbsCurve {
+    let inner = (1..13).map(f64::from);
+    let knots = [0.0; 4].into_iter().chain(inner).chain([13.0; 4]);
+    let knots = KnotVector::new(3, knots.collect()).unwrap();
+    let points = (0..16).map(|i| {
+        let aside = if i == first || i == first + 1 { y } else { 0.0 };
+        Point3::new(10.0, aside, i as f64)
+    });
+    NurbsCurve::new(knots, points.collect(), vec![1.0; 16]).unwrap()
+}
+
+/// One quartic piece up the seam that dips below it twice, and is on it at both ends and in
+/// the middle.
+fn twice_dipped() -> NurbsCurve {
+    let knots = KnotVector::new(4, [[0.0; 5], [1.0; 5]].concat()).unwrap();
+    let aside = [0.0, -0.25, 1.0 / 3.0, -0.25, 0.0];
+    let points = (0..5).map(|i| Point3::new(10.0, aside[i], i as f64));
+    NurbsCurve::new(knots, points.collect(), vec![1.0; 5]).unwrap()
+}
+
+/// The ends and the middles of the parts of these curves are on the seam, so the rest of the
+/// curve has to say on which turn it is. Below the seam, it fits a turn higher only.
+#[test]
+fn a_path_that_leaves_the_seam_between_the_parts_is_on_the_side_that_it_goes_to() {
+    let surface = cylinder(10.0, WHOLE, (-1.0, 41.0));
+    let cases = [
+        ("first half below", bumped(3, -0.1), TAU),
+        ("first half above", bumped(3, 0.1), 0.0),
+        ("middle below", bumped(7, -0.1), TAU),
+        ("middle above", bumped(7, 0.1), 0.0),
+        ("second half below", bumped(11, -0.1), TAU),
+        ("second half above", bumped(11, 0.1), 0.0),
+        ("twice in one piece", twice_dipped(), TAU),
+    ];
+    for (what, curve, u) in cases {
+        let fit = fit(&curve, &surface, 1e-2).unwrap_or_else(|error| panic!("{what}: {error}"));
+        assert!(fit.bound <= 1e-2, "{what}: {}", fit.bound);
+        for end in ends(&fit) {
+            assert!((end.u - u).abs() < 1e-12, "{what}: {end:?}, not {u}");
+        }
+        assert_inside(what, &curve, &surface, &fit);
+    }
+}
+
 /// Such a curve is as far from the cylinder as its axis is, and has no angle there.
 #[test]
 fn a_curve_that_meets_the_axis_is_refused() {

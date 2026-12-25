@@ -314,6 +314,38 @@ mod tests {
         }
     }
 
+    /// The quartic is on the seam at both ends and in the middle, and dips below it by
+    /// `depth` in between. A dip by rounding only leaves the path at the start of the
+    /// domain, and a deeper one puts it at the end.
+    #[test]
+    fn a_dip_below_the_seam_counts_if_it_is_more_than_rounding() {
+        let dipped = |depth: f64| {
+            let y = [0.0, -4.0, 16.0 / 3.0, -4.0, 0.0].map(|y| [1.0, y * depth]);
+            piece(&y, &[1.0; 5])
+        };
+        let rounding = map_of(&dipped(0.0)).unwrap().u.rounding(0.0);
+        for (share, u) in [(0.9, 0.0), (1.2, TAU)] {
+            let curve = dipped(share * rounding);
+            let map = map_of(&curve).unwrap();
+            assert_eq!(map.parts.len(), 1);
+            assert_eq!(map.at(0.0).unwrap().u, u, "{share}");
+        }
+    }
+
+    /// Only the middle of the arc is off the seam, which it goes below.
+    #[test]
+    fn an_arc_that_leaves_the_seam_and_comes_back_is_on_the_side_that_it_goes_to() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(1.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let arc = Ellipse::new(frame, 0.5, 0.1, range(PI, TAU), tolerance).unwrap();
+        let map = map_of(&arc).unwrap();
+        assert_eq!(map.parts.len(), 1);
+        let end = map.at(PI).unwrap().u;
+        assert!((end - TAU).abs() < 1e-15, "{end}");
+    }
+
     /// The angle is 0 in the middle of both, and just under a whole turn at an end. On the
     /// turn below, that end is outside the domain. The first only touches the seam in its
     /// middle, and the second is on it up to there.

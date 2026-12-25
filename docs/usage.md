@@ -4819,10 +4819,11 @@ A `SweepError` is one of:
 
 - `ClosedPath`: the path's ends are less than the linear tolerance apart;
 - `NotSquare`: the profile leans to the path at its start;
-- `Construct`: the path has a corner (`Frame(FrameError::Crease)`), the rule gives
-  no frame, the profile would fold over itself where the path curves tightly
-  (`SweepFolds`), the tolerance was not met (`SweepToleranceNotMet`), or a
-  spline of the profile has unequal end weights;
+- `Construct`: the path has a corner or stops and turns back
+  (`Frame(FrameError::Crease)`), the rule gives no frame, the profile would fold
+  over itself where the path curves tightly (`SweepFolds`), the tolerance was not
+  met (`SweepToleranceNotMet`), or a spline of the profile has unequal end
+  weights;
 - `CornersMeet`: a corner ends where it started;
 - `Layered` and `Invalid`, as for an extrusion.
 

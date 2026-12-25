@@ -7,8 +7,8 @@ use crate::layered::{
 use crate::loft::layered_sides;
 use crate::moved_profile::{SharedCurve2, straight};
 use construct::{
-    ConstructError, FrameRule, LoftPiece, PathFrames, Profile, ProfileEdge, ProfileLoop,
-    SweepLimits, sweep,
+    ConstructError, FrameError, FrameRule, LoftPiece, PathFrames, Profile, ProfileEdge,
+    ProfileLoop, SweepLimits, sweep,
 };
 use geometry::{
     Curve, Frame, GeometryError, ParameterRange, Plane, Point3, RigidTransform, Vector2,
@@ -180,8 +180,16 @@ impl From<LayeredError> for SweepError {
 /// In this order:
 /// - [`SweepError::ClosedPath`] if the path's ends are less than the linear
 ///   tolerance apart (`<`);
-/// - [`SweepError::Construct`] with what [`PathFrames`] refuses: a path with a
-///   corner, and a start direction or rule that gives no frame at either end;
+/// - [`SweepError::Construct`] with what [`PathFrames::new`] refuses, such as a
+///   path with a corner at one of its breaks;
+/// - [`SweepError::Construct`] with
+///   [`FrameError::Crease`](construct::FrameError::Crease) for a path that stops
+///   and turns back between its breaks. Each smooth piece is looked at in 256
+///   equal steps, and where the tangents at the ends of a span are more than a
+///   right angle apart the span is halved until both halves are no longer than
+///   the linear tolerance (`<=`);
+/// - [`SweepError::Construct`] if the rule gives no frame at the start or the
+///   end of the path;
 /// - [`SweepError::NotSquare`] if a control point of the profile is the linear
 ///   tolerance or more out of square (`>=`);
 /// - [`SweepError::Construct`] with what [`sweep`] refuses, for the outer loop
@@ -237,6 +245,7 @@ fn build(
         return Err(SweepError::ClosedPath { distance });
     }
     let frames = PathFrames::new(path, options.rule, tolerance).map_err(ConstructError::Frame)?;
+    check_turns(path, tolerance)?;
     let frame_at = |u| frames.frame_at(u).map_err(ConstructError::Frame);
     let (start, end) = (frame_at(domain.start())?, frame_at(domain.end())?);
 
@@ -314,6 +323,43 @@ fn segments(
 
 /// Refuses a profile that is not in a plane square to the path at its start.
 /// Only then does it fold exactly where [`sweep`] says it does.
+/// The equal steps of each smooth piece of a path in which [`check_turns`]
+/// looks for a reversal.
+const TURN_STEPS: u32 = 256;
+
+/// Fails where the path stops and turns back between its breaks, where
+/// [`PathFrames`] looks for no corner: the tangents at the two ends of a span
+/// stay more than a right angle apart until both halves of the span are no
+/// longer than the linear tolerance.
+fn check_turns(path: &dyn Curve, tolerance: Tolerance) -> Result<(), SweepError> {
+    let domain = path.domain();
+    let mut ends = vec![domain.start()];
+    ends.extend(path.breaks());
+    ends.push(domain.end());
+    for piece in ends.windows(2) {
+        let step = (piece[1] - piece[0]) / f64::from(TURN_STEPS);
+        let at = |k| piece[0] + f64::from(k) * step;
+        let mut spans: Vec<_> = (0..TURN_STEPS).rev().map(|k| (at(k), at(k + 1))).collect();
+        while let Some((a, b)) = spans.pop() {
+            let (from, to) = (path.tangent(a, tolerance)?, path.tangent(b, tolerance)?);
+            if from.dot(to) >= 0.0 {
+                continue;
+            }
+            let parameter = 0.5 * (a + b);
+            let middle = path.evaluate(parameter)?;
+            let short = (path.evaluate(a)? - middle).length() <= tolerance.linear()
+                && (path.evaluate(b)? - middle).length() <= tolerance.linear();
+            if short || parameter <= a || parameter >= b {
+                let angle = from.cross(to).length().atan2(from.dot(to));
+                let crease = FrameError::Crease { parameter, angle };
+                return Err(ConstructError::Frame(crease).into());
+            }
+            spans.extend([(parameter, b), (a, parameter)]);
+        }
+    }
+    Ok(())
+}
+
 fn check_square(
     loops: &[Vec<NurbsCurve>],
     plane: &Frame,

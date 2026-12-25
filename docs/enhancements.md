@@ -1092,6 +1092,26 @@ it started.
 
 **Source.** P4-30.
 
+### A path that turns back is looked for at samples
+
+**Limit.** A swept body refuses a path that stops and turns back between its
+breaks by comparing tangents at 256 equal steps of each smooth piece, so a path
+that goes out and comes back within one step is missed there, and is left to the
+sweep's fold and error checks. A swept surface (P4-17) does not look at all: it
+refuses such a path as one that does not reach its tolerance, and with a
+tolerance as coarse as the profile it can accept it.
+
+**When it matters.** A path traced or digitised with a stutter in it.
+
+**Options**
+
+1. **Let `PathFrames` find the turns, from the zeros of the derivative of a
+   spline.** Recommended: exact for splines, and one test serves surfaces and
+   bodies.
+2. More steps, at the cost of every sweep.
+
+**Source.** P4-30.
+
 ### A sweep along a line or an arc gives spline sides
 
 **Limit.** Every side of a swept body is a `NurbsSurface` fitted to the

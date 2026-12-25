@@ -467,35 +467,37 @@ fn axes_that_miss_by_the_tolerance_do_not_meet() {
 
 #[test]
 fn arcs_stay_in_both_turns_where_the_axes_only_nearly_meet() {
-    // The ellipses are centred halfway between the axes, so that the angle
-    // about either one is not quite the ellipse's own.
+    // The ellipses are centred halfway between the axes and have the mean
+    // radius, so that the angle about either axis is not quite their own.
     let miss = 0.9 * BINARY;
-    let (a, b) = crossed(2.0, 2.0, FRAC_PI_3, miss);
     let turn = range(0.3, 2.0);
-    let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let a = cylinder(f, 2.0, turn, (a.v_domain().start(), a.v_domain().end()));
-    for (first, second) in both_ways(&a, &b) {
-        let result = solve(first, second, binary_tol());
-        assert_eq!(result.curves().len(), 2, "{result:?}");
-        for curve in result.curves() {
-            for p in samples(curve) {
-                let angle = p.y.atan2(p.x);
-                assert!(angle > 0.3 - 1e-12 && angle < 2.0 + 1e-12, "{angle}");
+    for other in [2.0, 2.0 - 0.9 * BINARY, 2.0 + 0.9 * BINARY] {
+        let (a, b) = crossed(2.0, other, FRAC_PI_3, miss);
+        let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let a = cylinder(f, 2.0, turn, (a.v_domain().start(), a.v_domain().end()));
+        for (first, second) in both_ways(&a, &b) {
+            let result = solve(first, second, binary_tol());
+            assert_eq!(result.curves().len(), 2, "{result:?}");
+            for curve in result.curves() {
+                for p in samples(curve) {
+                    let angle = p.y.atan2(p.x);
+                    assert!(angle > 0.3 - 1e-12 && angle < 2.0 + 1e-12, "{angle}");
+                }
             }
         }
-    }
-    // The same for the second axis' own turn.
-    let (a, b) = crossed(2.0, 2.0, FRAC_PI_3, miss);
-    let f = *b.frame();
-    let b = cylinder(f, 2.0, turn, (b.v_domain().start(), b.v_domain().end()));
-    for (first, second) in both_ways(&a, &b) {
-        let result = solve(first, second, binary_tol());
-        assert!(!result.curves().is_empty(), "{result:?}");
-        for curve in result.curves() {
-            for p in samples(curve) {
-                let offset = p - f.origin();
-                let angle = offset.dot(f.y_axis()).atan2(offset.dot(f.x_axis()));
-                assert!(angle > 0.3 - 1e-12 && angle < 2.0 + 1e-12, "{angle}");
+        // The same for the second axis' own turn.
+        let (a, b) = crossed(2.0, other, FRAC_PI_3, miss);
+        let f = *b.frame();
+        let b = cylinder(f, other, turn, (b.v_domain().start(), b.v_domain().end()));
+        for (first, second) in both_ways(&a, &b) {
+            let result = solve(first, second, binary_tol());
+            assert!(!result.curves().is_empty(), "{result:?}");
+            for curve in result.curves() {
+                for p in samples(curve) {
+                    let offset = p - f.origin();
+                    let angle = offset.dot(f.y_axis()).atan2(offset.dot(f.x_axis()));
+                    assert!(angle > 0.3 - 1e-12 && angle < 2.0 + 1e-12, "{angle}");
+                }
             }
         }
     }

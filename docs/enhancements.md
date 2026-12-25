@@ -3175,10 +3175,10 @@ all of that adds to the API and breaks nobody.
 ### Only the crate itself can end a layered body at a point
 
 **Limit.** `LayeredRing::apex` is private to `kernel`. A caller of `build_layered`
-outside it cannot end a stack at a point, though `loft_solid` and `loft_sheet` do.
-The ring has no edges, so a stack with a hole cannot have one: `build_layered`
-refuses it with `LayeredError::WrongCount`, which then says that no point was
-expected.
+outside it cannot start or end a stack at a point, though `loft_solid` and
+`loft_sheet` do. The ring has no edges, so a stack with a hole cannot have one:
+`build_layered` refuses it with `LayeredError::WrongCount`, which then says that no
+point was expected.
 
 **When it matters.** When a caller builds its own rings and wants a cone or a pyramid
 from them. No task asks for it: the revolved cone and sphere of P4-27 are inside the
@@ -3188,7 +3188,7 @@ crate.
 of a side, which is `CollapsedSideMarker` already. `LayeredRing` and `LayeredPart`
 are `#[non_exhaustive]`, so that adds to the API and breaks nobody.
 
-**Source.** P4-29, part 1.
+**Source.** P4-29, parts 1 and 2.
 
 ### A layered sheet is always a closed band
 
@@ -4222,6 +4222,21 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs` and a test. A body needs its markers set for it to help.
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
+
+### The measuring oracle takes the integrand of a full circle for a linear one (test-bodies `measure`)
+
+**What.** `integrate` in `crates/test-bodies/src/measure.rs` takes an integrand as linear, and returns its midpoint rule, where that rule over a range and the sum of the rules over its two halves are equal bit for bit. A full circle from `NurbsCurve::from_circle` has four arcs and the domain `[0, 4]`, so the three samples are the knots 2, 1 and 3, and an integrand that depends on `u` only through the circle's speed has the same value at all three. The result is the speed at a knot times 4: the polygon of chords in place of the arcs. For a cylinder of radius 2 and height 3 made by `loft_solid`, `face_integral` gives the area of its side as 33.94 (24√2), where 37.70 is right, and the flux of `p / 3` about the origin through it as 22.63, where 25.13 is right. With the shortcut taken out, both are right. `volume` takes its reference from the body's first vertex. If that is off the axis, a corner of the base, the integrand varies from one knot to the next and it is right. If it is on the axis, as the point of a loft that starts at a point is, a circle's side takes the shortcut and the volume is short by the same ratio, 2√2/π. `area` does not depend on the reference, so it is short for any body with the side of a full circle. A cone to a point with the reference at the point gives 4π by luck: its field is zero there.
+
+**When it matters.** A test that measures a body with the side of a full circle by this oracle, and a reference vertex on its axis, for the volume. P4-29's tests of a loft that starts at a point take the volume of circle bodies from `Body::volume` for that reason.
+
+**Options**
+1. **Sample the shortcut off the knots**, at 0.5 and at points a fraction of the range from the ends that is not a ratio of small integers, so that a periodic integrand cannot agree by symmetry. Recommended. It changes the last bits of every result that takes the shortcut, so it needs a PR of its own with the tests that compare bit for bit looked through.
+2. **Cut the first pieces at the surface's knots** and take the shortcut only inside a span.
+3. **Leave it** and keep taking the volume of such bodies from `topology`.
+
+**Cost.** Option 1 is a few lines in `integrate` and a test with a cylinder, a cone and a cone with two layers. Option 2 needs the knots passed down from `round_loops`.
+
+**Source.** P4-29, part 2.
 
 ## Loft end and neighbour tests lost cases when they were condensed
 

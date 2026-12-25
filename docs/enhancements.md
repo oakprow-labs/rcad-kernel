@@ -4533,17 +4533,34 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Source.** P5-16 (PR #324, `crates/intersect/src/curve_surface/plane.rs`).
 
-## Two ellipses off a cylinder by different amounts can be judged too far apart
+## Some pairs of circles and ellipses of one plane or cylinder are not solved
 
-**What.** `intersect_curve_curve` looks for the places where two different ellipses of a cylinder meet where one passes through the other's plane. Where both are off the cylinder by about the tolerance, in different directions, they can be the tolerance or more apart at every such place and nearer somewhere else. A pair with a line or a circle is searched by its distance in space as well. For a circle that search takes 64 samples of a turn, so two nearest places closer together than that are found as one.
+**What.** `intersect_curve_curve` returns `IntersectError::UnsupportedCurve` for two circles or ellipses that are not one to within the tolerance where
+1. both are ellipses and share a plane;
+2. both are ellipses of a cylinder, and the one that is followed stays less than the tolerance from the other's plane all the way round, which two steep sections can do while many tolerances apart where they are level;
+3. either is on a cylinder without going round its axis: a loop in or near a tangent plane, small enough to lie within the tolerance of the cylinder.
 
-**When it matters.** Only where both curves are off their surface by about the tolerance. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+**When it matters.** (3) takes a loop of radius under `sqrt(2 r tol)` on a cylinder of radius `r`: 4.5 mm on a 10 m cylinder at 0.001 mm. (2) takes two sections a small fraction of a degree apart, or a little further if they are steep.
 
 **Options**
-1. **Leave it** until part 2 of P5-36, which needs a search in space for two ellipses on a plane and for splines. Recommended: use that search for these too.
-2. **Search for the nearest places of the two ellipses now**, from the places where one passes through the other's plane.
+1. **Leave it** until part 2 of P5-36, which needs a search in space for splines, two ellipses on a plane among them. Recommended: use that search for these too.
+2. **Solve (2) as other sections are.** The distance between the two is already worked out without their planes; only the refusal and its tests remain.
 
-**Cost.** Option 2 is an iteration on two parameters with its own stopping rule and tests, in `crates/intersect/src/curve_curve/carrier.rs`.
+**Cost.** Option 2 is small, in `crates/intersect/src/curve_curve/carrier.rs`, with tests of steep sections.
+
+**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+
+## Curves off their surface by about the tolerance are judged by samples and bounds
+
+**What.** `intersect_curve_curve` looks for the places where a circle or an ellipse is nearest another curve among 64 samples of a turn, so two such places closer together than that are found as one. Between two sections of a cylinder the places where the distance along the cylinder turns are worked out as well, and what a curve's being off the cylinder adds is found by the samples. Beside a whole circle, the greatest distance over a part is bounded by the one from its cylinder and the one from its plane at once, which can be up to 1.4 times the true one where a curve is off both ways at different places: two points can then be given where the curves stay within the tolerance.
+
+**When it matters.** Only where curves are off their surface by about the tolerance. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Leave it** until part 2 of P5-36. Recommended: its search in space can take these pairs too.
+2. **Close in on the greatest distance from a circle** as between two sections.
+
+**Cost.** Option 2 changes the circle's branch in `crates/intersect/src/curve_curve/carrier.rs`, and needs a test at it.
 
 **Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 

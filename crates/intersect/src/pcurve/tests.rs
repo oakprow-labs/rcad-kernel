@@ -329,3 +329,130 @@ fn another_surface_is_refused() {
     let error = intersection_pcurve(&rim, &ball, tolerance).err();
     assert_eq!(error, Some(FitError::UnsupportedSurface.into()));
 }
+
+/// Tolerances wide enough for the tilts of the tests below to have a closed
+/// form.
+fn loose() -> Tolerance {
+    Tolerance::new(1e-3, 1e-3).unwrap()
+}
+
+/// The reported error and, from the test's own surface, the gap at `t`.
+fn error_and_gap(curve: &dyn Curve, surface: &dyn Surface, t: f64) -> (f64, f64) {
+    let found = intersection_pcurve(curve, surface, loose()).unwrap();
+    let p = found.curve.evaluate(t).unwrap();
+    let gap = (carrier(surface, p) - curve.evaluate(t).unwrap()).length();
+    (found.error, gap)
+}
+
+/// The line leaves the plane, or the ruling of the cylinder, by `gap` at one
+/// end only.
+#[test]
+fn a_tilted_line_reports_its_far_end() {
+    let gap = 1e-4;
+    let at = Point3::new(0.0, 0.0, 0.0);
+    let flat = plane(axes(at), 4.0);
+    let side = cylinder(at, 1.0, ParameterRange::FULL_TURN);
+    let surfaces: [(&dyn Surface, Point3, Vector3, Vector3); 2] = [
+        (
+            &flat,
+            at,
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ),
+        (
+            &side,
+            Point3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        ),
+    ];
+    for (surface, foot, on, off) in surfaces {
+        for [first, last] in [[gap, 0.0], [0.0, gap]] {
+            let from = foot + off * first;
+            let step = on + off * (last - first);
+            let length = step.length();
+            let line = Line::new(from, step, range(0.0, length), loose()).unwrap();
+            let worst_at = if first > last { 0.0 } else { length };
+            let (error, hand) = error_and_gap(&line, surface, worst_at);
+            assert!((hand - gap).abs() < 1e-12, "{hand}");
+            assert!((error - gap).abs() < 1e-12, "{error} for {first} {last}");
+        }
+    }
+}
+
+/// The unit circle tilted so that it is farthest from the plane, or the
+/// cylinder, halfway between two samples, where neither `|D'|` nor `|D''|`
+/// alone is near the whole of `sqrt(|D'|^2 + |D''|^2)` at the last sample.
+#[test]
+fn a_peak_between_two_samples_is_under_the_error() {
+    let gap: f64 = 1e-4;
+    let peak = 8.5 * TAU / 64.0;
+    let axis = Vector3::new((peak - PI / 2.0).cos(), (peak - PI / 2.0).sin(), 0.0);
+    let (sin, cos) = (gap, (1.0 - gap * gap).sqrt());
+    let tilted = |v: Vector3| v * cos + axis.cross(v) * sin + axis * (axis.dot(v) * (1.0 - cos));
+    let at = Point3::new(0.0, 0.0, 0.0);
+    let turned = frame(
+        at,
+        tilted(Vector3::new(0.0, 0.0, 1.0)),
+        tilted(Vector3::new(1.0, 0.0, 0.0)),
+    );
+    let rim = Circle::new(turned, 1.0, ParameterRange::FULL_TURN, loose()).unwrap();
+    let flat = plane(axes(at), 4.0);
+    let side = cylinder(at, 1.0, ParameterRange::FULL_TURN);
+    for surface in [&flat as &dyn Surface, &side] {
+        let (error, most) = error_and_gap(&rim, surface, peak);
+        assert!((most - gap).abs() < 1e-8, "{most}");
+        assert!(error >= most && error <= 1.01 * most, "{error} for {most}");
+    }
+}
+
+/// An arc that ends where `sin t` and `cos t` are both far from 0, so that a
+/// wrong derivative shows.
+#[test]
+fn an_exact_arc_that_stops_short_is_exact() {
+    let at = Point3::new(0.0, 0.0, 0.0);
+    let arc = range(0.0, 1.0);
+    let rim = Circle::new(axes(at), 100.0, arc, Tolerance::default()).unwrap();
+    let flat = plane(axes(at), 400.0);
+    let side = cylinder(at, 100.0, ParameterRange::FULL_TURN);
+    assert_eq!(checked(&rim, &flat).error, 0.0);
+    assert_eq!(checked(&rim, &side).error, 0.0);
+}
+
+/// Rounding grows with the distance of the surface's frame from the world
+/// origin, even where the curve is near the origin.
+#[test]
+fn a_frame_far_from_a_near_curve_rounds_to_zero() {
+    let lean = Vector3::new(0.3, 0.5, 0.8).normalized().unwrap();
+    let across = lean
+        .cross(Vector3::new(1.0, 0.0, 0.0))
+        .normalized()
+        .unwrap();
+    let at = Point3::new(0.0, 0.0, 0.0);
+    let base = frame(at, lean, across);
+    let away = base.x_axis() * 7345.678 + base.y_axis() * 8123.456;
+    let flat = plane(frame(at + away, lean, across), 2e4);
+    let turn = ParameterRange::FULL_TURN;
+    let rim = Circle::new(base, 1.0, turn, Tolerance::default()).unwrap();
+    assert_eq!(checked(&rim, &flat).error, 0.0);
+}
+
+/// Three quarters of a turn in a thousandth of the domain: only the breaks say
+/// which way round the path goes.
+#[test]
+fn a_spline_that_rushes_round_is_followed_through_its_breaks() {
+    let at = Point3::new(0.0, 0.0, 0.0);
+    let even = spline_ellipse(at, 2.0);
+    let ends = [100.0, 100.05, 100.1, 100.15];
+    let mut knots = vec![0.0; 3];
+    knots.extend(ends[..3].iter().flat_map(|&knot| [knot; 2]));
+    knots.extend([ends[3]; 3]);
+    let knots = KnotVector::new(2, knots).unwrap();
+    let points = even.control_points().to_vec();
+    let weights = even.weights().to_vec();
+    let rushed = NurbsCurve::new(knots, points, weights).unwrap();
+    let side = cylinder(at, 2.0, ParameterRange::FULL_TURN);
+    let stand_in = super::stand_in(&rushed, &side, Tolerance::default()).unwrap();
+    let u = stand_in.u_domain();
+    assert!((u.start() + u.end() - TAU).abs() < 1e-9, "{u:?}");
+}

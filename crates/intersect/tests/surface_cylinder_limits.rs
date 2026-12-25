@@ -7,7 +7,7 @@ use crate::fixtures::{cylinder, frame, range, tol};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, solve};
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
-use geometry::{Cylinder, Line, ParameterRange, Surface};
+use geometry::{Cylinder, Line, ParameterRange, Point3, Surface};
 use intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
@@ -441,5 +441,61 @@ fn a_touching_line_inside_stands_for_lines_far_from_it() {
         for p in all_ends(&result).concat() {
             assert!(p.y.abs() < 1e-9, "{p:?}");
         }
+    }
+}
+
+/// How far `p` is from the carrier of `c`.
+fn off_carrier(c: &Cylinder, p: Point3) -> f64 {
+    let from = p - c.frame().origin();
+    (from.cross(c.frame().z_axis()).length() - c.radius()).abs()
+}
+
+/// The ends of the curves and the points of the result are on both carriers.
+fn on_both(result: &SurfaceIntersection, a: &Cylinder, b: &Cylinder) {
+    let ends = all_ends(result).concat().into_iter();
+    for p in ends.chain(result.points().iter().map(|found| found.point)) {
+        for carrier in [a, b] {
+            let off = off_carrier(carrier, p);
+            assert!(off < tol().linear(), "{off}: {a:?} {b:?}");
+        }
+    }
+}
+
+/// Two full cylinders with exactly parallel axes `apart` along x, the second
+/// between these heights: how many lines and points they give, all on both.
+fn lines_and_points(radii: [f64; 2], apart: f64, heights: (f64, f64)) -> [(usize, usize); 2] {
+    let a = upright(0.0, 0.0, radii[0], FULL, (0.0, 10.0));
+    let b = upright(apart, 0.0, radii[1], FULL, heights);
+    both_ways(&a, &b).map(|(first, second)| {
+        let result = solve(first, second, tol());
+        on_both(&result, &a, &b);
+        (result.curves().len(), result.points().len())
+    })
+}
+
+#[test]
+fn lines_of_large_cylinders_of_nearly_one_radius_are_on_both() {
+    let pairs = [
+        ([7000.0, 7000.000_01], 2.5e-5),
+        (
+            [8_732.551_123_366_931, 8_732.551_138_541_727],
+            2.552_280_892_638_703_3e-5,
+        ),
+    ];
+    for (radii, apart) in pairs {
+        assert_eq!(lines_and_points(radii, apart, (0.0, 10.0)), [(2, 0); 2]);
+        // A shared rim: the two lines of the cut are two points.
+        assert_eq!(lines_and_points(radii, apart, (10.0, 20.0)), [(0, 2); 2]);
+    }
+    // Radii of 3 to 10 m, differences of 5e-6 to 3e-4 mm and cuts of 1 to 5
+    // tolerances.
+    let mut rng = Rng::new(1408);
+    for _ in 0..200 {
+        let radius = rng.between(3162.0, 1e4);
+        let difference = 10.0_f64.powf(rng.between(-5.3, -3.5));
+        let apart = difference + rng.between(1.0, 5.0) * tol().linear();
+        let radii = [radius, radius + difference];
+        assert_eq!(lines_and_points(radii, apart, (0.0, 10.0)), [(2, 0); 2]);
+        assert_eq!(lines_and_points(radii, apart, (10.0, 20.0)), [(0, 2); 2]);
     }
 }

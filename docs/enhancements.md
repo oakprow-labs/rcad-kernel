@@ -3249,21 +3249,37 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Source.** PR #195.
 
-### Merge queue runs save caches that no later run can read
+### The nightly run repeats the tests on 64-bit Linux only
 
-**Limit.** Each CI job with a `rust-cache` step saves its cargo cache when it finishes, unless it started from an exact match. A merge queue run saves under the queue's own temporary branch, and GitHub lets a run restore only from its own branch, its PR's base branch and the default branch. So the next queue run cannot read what the last one saved. On 2026-12-24 the repository held 10.8 GB of caches, over GitHub's 10 GB limit. 4.7 GB of that came from queue runs.
+**Limit.** To find flaky tests, the nightly run repeats the whole suite ten times, on 64-bit Linux and without optimising for release. A test that is flaky only on Windows, macOS or 32-bit Linux, or only in release mode, is not repeated there. Doctests are not repeated either, because nextest does not run them. Ten rounds also miss rare failures: a test that fails once in 100 runs shows in about one night in ten.
 
-**When it matters.** Over the limit, GitHub deletes the caches that were read longest ago. That can remove one of `main`'s, which every PR and queue run restores from. The macOS ones are read least often, because the macOS jobs run only for changes going into `main`. A job without a cache still passes: it builds the third-party crates again.
+**When it matters.** When a test fails now and then on one of the other systems, or in CI after quiet nights.
 
 **Options**
 
-1. **Save no cache on queue runs**, with `save-if: ${{ github.event_name != 'merge_group' }}` on every `rust-cache` step. Recommended. It frees close to half the space, and saves a second or two per job.
-2. **Save only on `main`.** That frees the most, but a second push to a PR would no longer find the cache of the first.
-3. **Leave it.** Nothing fails today.
+1. **Leave it.** Recommended until such a test shows up.
+2. **Repeat the suite on Windows and 32-bit Linux too**, split by crate group as in CI.
+3. **Run more rounds** on Linux. Each one adds about a minute.
 
-**Cost.** Option 1 is one line on each of the seven cache steps in `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK.
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. Option 2 adds several jobs to each night.
 
-**Source.** PR #388.
+**Source.** PR #398.
+
+### A flaky test that passes the next night no longer holds back a release
+
+**Limit.** A failure in the nightly run's ten rounds holds back the `nightly-good` tag for that night only. The next night starts afresh and knows nothing of it. If that night passes, the commit gets its tag, and the report closes the nightly issue, whether or not the test was fixed. A test that fails once in 100 runs passes the next night about nine times in ten.
+
+**When it matters.** When nobody acts on the night's report before the next night, and a release then goes out with the flaky test in it.
+
+**Options**
+
+1. **Leave it**, and make an issue for each flaky test that the report names. Recommended while flaky tests are rare.
+2. **Hold back the tag until the test is fixed.** The report opens an issue for each flaky test, and the `tag` job waits until these issues are closed. A release then waits for a person to close them.
+3. **Ask for more than one good night** for the tag. It only makes a miss less likely, and every release waits longer.
+
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK.
+
+**Source.** PR #398.
 
 ### The merge queue trusts a record that a collaborator could fake
 

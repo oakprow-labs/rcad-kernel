@@ -153,6 +153,8 @@ fn assemble(parts: Parts) -> Pillow {
     } = parts;
     let mut body = Body::new(IdSource::new());
     let lone = body.make_vertex_face_shell(positions[0], surface).unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(topology::BodyKind::Sheet);
     let closing = sides.pop().unwrap();
     let mut last = Corner::LoneVertex(lone);
     let mut along = Vec::new();
@@ -315,6 +317,8 @@ fn disc(r: f64) -> Body {
     let lone = body
         .make_vertex_face_shell(pt(r, 0.0), plane(-4.0, 4.0))
         .unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(topology::BodyKind::Sheet);
     let geometry = EdgeGeometry {
         curve: Arc::new(curve),
         along: pcurve.clone(),

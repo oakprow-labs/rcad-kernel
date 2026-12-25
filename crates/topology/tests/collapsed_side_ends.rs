@@ -19,7 +19,7 @@ use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve2};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
-use topology::{Body, Entity, Fault, GeometricError, Misfit, MisfitKind};
+use topology::{Body, BodyKind, Entity, Fault, GeometricError, Misfit, MisfitKind};
 
 /// The session's tolerance on the fan, exact in binary.
 const S: f64 = 1.0 / 4096.0;
@@ -47,6 +47,8 @@ fn a_loop_that_follows_its_markers_passes() {
     for (name, mut body) in sound_bodies() {
         assert_eq!(body.validate_geometry(tol()), Ok(()), "{name}");
         body.invert().unwrap();
+        // A solid would be refused as inside out (S9).
+        body.set_kind(BodyKind::Sheet);
         assert_eq!(body.validate_geometry(tol()), Ok(()), "{name}, inverted");
     }
 }
@@ -125,6 +127,8 @@ fn a_path_that_ends_one_step_from_its_neighbour_passes() {
         mark(&mut body, h, line2([0.0, 0.0], [1.0, 0.0], short), false);
         assert_eq!(body.validate_geometry(tol()), Ok(()), "{scale}");
         body.invert().unwrap();
+        // A solid would be refused as inside out (S9).
+        body.set_kind(BodyKind::Sheet);
         assert_eq!(body.validate_geometry(tol()), Ok(()), "{scale}");
     }
 }

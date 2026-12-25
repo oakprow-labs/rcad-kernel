@@ -582,7 +582,8 @@ fn returns_local<const AT_MIDDLE: bool>(u: f64, k: usize) -> Vector3 {
     let quarter = -std::f64::consts::FRAC_PI_2;
     let up = 0.5 * (pi * back).cos() * wave(2.0 * pi, quarter)
         - 0.25 * (wave(4.0 * pi, -pi * back + quarter) + constant((pi * back).sin()));
-    v(h, across, up) * 10.0
+    // Doubling `up` keeps the loop off a sphere, where the method is exact.
+    v(h, across, 2.0 * up) * 10.0
 }
 
 #[test]
@@ -599,6 +600,73 @@ fn either_probe_alone_shows_that_a_path_has_left() {
                 local,
             };
             check_every_rule(&path, &format!("{name} at {distance}"), false, 1e-7);
+        }
+    }
+}
+
+/// `x = w (w - 1/2) (w - z)^2`, `y = w^2 (w - 1/2)^2 (w - z)`: at the same
+/// point at `0`, `z` and `1/2`, with the tangent at `1/2` the reverse of the one
+/// at `0`.
+fn thrice_local<const AT_MIDDLE: bool>(u: f64, k: usize) -> Vector3 {
+    let z = if AT_MIDDLE {
+        0.25
+    } else {
+        0.5 * 0.381_966_011_250_105_1
+    };
+    // The `k`th derivative of the product of `u - root` over `roots`.
+    let product = |roots: &[f64]| {
+        let mut terms = vec![1.0];
+        for root in roots {
+            terms.push(0.0);
+            for i in (0..terms.len()).rev() {
+                let lower = if i > 0 { terms[i - 1] } else { 0.0 };
+                terms[i] = lower - root * terms[i];
+            }
+        }
+        for _ in 0..k {
+            terms = (1..terms.len()).map(|i| i as f64 * terms[i]).collect();
+        }
+        terms.iter().rev().fold(0.0, |sum, c| sum * u + c)
+    };
+    v(
+        product(&[0.0, 0.5, z, z]),
+        product(&[0.0, 0.0, 0.5, 0.5, z]),
+        0.0,
+    ) * 100.0
+}
+
+#[test]
+fn either_probe_alone_carries_a_frame_round_an_excursion() {
+    let paths: [(&str, fn(f64, usize) -> Vector3); 2] = [
+        ("back at the middle", thrice_local::<true>),
+        ("back at the second probe", thrice_local::<false>),
+    ];
+    let start = v(0.3, -1.0, 0.2);
+    for (name, local) in paths {
+        for distance in DISTANCES {
+            let path = Custom {
+                origin: place(distance),
+                domain: ParameterRange::new(0.0, 4.4).unwrap(),
+                local,
+            };
+            let rule = FrameRule::RotationMinimising { start };
+            let frames = PathFrames::new(&path, rule, tol()).unwrap();
+            assert!(frames.samples()[1] > 0.5, "{name}");
+            let first = frames.frame_at(0.0).unwrap().x_axis();
+            let heading = |u: f64| {
+                let t = path.tangent(u, tol()).unwrap();
+                t.y.atan2(t.x)
+            };
+            for u in around(0.5, path.domain.length()) {
+                let (s, c) = (heading(u) - heading(0.0)).sin_cos();
+                let x = v(
+                    c * first.x - s * first.y,
+                    s * first.x + c * first.y,
+                    first.z,
+                );
+                let what = format!("{name} at {distance}");
+                assert_frame(&frames.frame_at(u).unwrap(), &path, u, x, 1e-9, &what);
+            }
         }
     }
 }

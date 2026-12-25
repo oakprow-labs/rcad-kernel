@@ -3901,6 +3901,34 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
 
+## A line just outside a patch is not found
+
+**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`.
+
+**When it matters.** When P5-22 and P5-28 look for the edge two faces of different bodies share to within the tolerance, such as two imported boxes side by side.
+
+**Options**
+1. **Cut to patches widened by the tolerance, and clamp the p-curve to the domain**, with the clamping in the stated error. Recommended: results stay inside the domains, as `SurfaceIntersection` says.
+2. **Leave it**, and have the face operations intersect edges with faces too.
+
+**Cost.** Option 1 changes `crates/intersect/src/surfaces/clip.rs` and builds a p-curve that is not the plain closed form.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/clip.rs`).
+
+## Planes that are one only where both patches reach are reported as crossing
+
+**What.** Two planes are `Coincident` if one whole patch is less than the tolerance from the other's plane. Two patches that overlap in part, tilted so that the gap stays under the tolerance over the overlap but not over either whole patch, give the line where the carriers cross instead, whose position is poorly determined.
+
+**When it matters.** When P5-38 and P5-39 handle coplanar faces of imported bodies that overlap in part.
+
+**Options**
+1. **Measure the gap over the shared region**, the first patch clipped by the second projected onto it, and over the second by the first. Recommended once such faces show up.
+2. **Leave it.**
+
+**Cost.** Option 1 is a convex polygon clip of some 30 lines, with a rule for patches that do not overlap and a change to the checker, which measures over the first patch.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_plane.rs`).
+
 ## The cylinder for a fit across the seam is chosen from samples
 
 **What.** `intersection_pcurve` fits on a cylinder whose `u` is one turn about the curve's path, which it finds from 64 steps in each smooth piece of the curve. A curve that goes half a turn or more between two samples, or over more than a turn in all, can fall outside that turn, and the fit is then an error; the p-curve is never wrong, since its bound is measured. A path within a turn of the largest angle a domain may have (`ParameterRange::MAX_ANGLE`) is `AngleOutOfRange`.

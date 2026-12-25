@@ -3684,9 +3684,10 @@ A very small curve that only touches the plane can give the error too, though a 
 
 ## Whether a point is in a solid is not answered past a face of another kind, or in a very narrow place
 
-**What.** `locate_in_solid` first asks whether the point is on a face, an edge or a vertex, and then follows up to 24 rays from it. Two cases give an error, never a wrong side.
+**What.** `locate_in_solid` first asks whether the point is on a face, an edge or a vertex, and then follows up to 24 rays from it. Three cases give an error.
 1. A ray is judged only against planes and cylinders, though `intersect_curve_surface` is the only part that has to learn more. If every ray reaches the box around a face on another surface or is in doubt, the answer is `UnsupportedSurface` with that face. A point inside such a body nearly always gets it.
 2. If all 24 rays come within the tolerance of an edge, a vertex or a touch, the answer is `BudgetExceeded`. No case is known but bodies made for it, with an edge put on each ray. An edge 10 mm long and 10 mm away blocks about one direction in 7 million at the default tolerance, but the share grows as the point comes nearer: it is about one in 30 for one 10 tolerances away.
+3. Where the p-curves at a corner end further from the vertex than its tolerance, which `validate_geometry` accepts, the step between them can cut a part off the face. A point as near the vertex as those ends, and on no vertex or edge, gets `BudgetExceeded`.
 
 A point on the long axis of an elliptical end, near its middle, is an error too (`Locate` with `AmbiguousNearest`): `locate_in_face` finds two places on the edge that are as near. Points more than 4 tolerances off the end are not affected.
 
@@ -3835,21 +3836,6 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 **Cost.** Option 2 adds a bound per curve type in `geometry` and `nurbs`, and tests at the bound.
 
 **Source.** P5-18 (PR #335, `crates/kernel/src/locate.rs`).
-
-## A point just under the tolerance over a face can be off it beside a curved edge
-
-**What.** `locate_in_face` looks for the point's foot on the surface inside a polyline that stays within half the tolerance of a curved p-curve. That is sound for a foot at least that far from the edge. But a point over a face can be the tolerance or more from the edge while its foot is nearer. If the foot is between the polyline and the edge, and the point is over 0.86 tolerances from the surface, the answer can be `Outside` though the point is less than the tolerance from the face. At the rim of a hole it can be `Inside` in the same way, for a point up to 1.12 tolerances from the face.
-
-**When it matters.** For a caller that needs the band around a face to the last tenth of a tolerance. `locate_in_solid` gives the side the point is really on instead of "on the face", so its inside and outside are still right.
-
-**Options**
-1. **Leave it.** Recommended: the side is right, and the boolean asks about points well inside a face.
-2. **Ask about such a foot again with a finer polyline**, when it is less than half the tolerance from the first one.
-3. **Decide a foot against a circle or an ellipse from the curve itself**, and keep the polyline for splines.
-
-**Cost.** Option 2: a few lines in `crates/kernel/src/locate.rs` and tests at the rim of a disc and of a hole. Option 3 adds a test for each kind of p-curve.
-
-**Source.** P5-27, from a long random run of its tests (`crates/kernel/src/locate.rs`, `uv_deviation`).
 
 ## Asking about many points on one face walks its boundary each time
 

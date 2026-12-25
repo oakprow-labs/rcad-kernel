@@ -102,7 +102,9 @@ impl From<GeometryError> for LocateError {
 /// passes between their ends is counted right. Each crossing of a straight
 /// p-curve is decided exactly. A curved p-curve is replaced by a polyline that
 /// stays within half the tolerance of it, judged at its midpoint and quarter
-/// points, which is sound for a point at least the tolerance from every edge.
+/// points. Next to the point the pieces are halved further, until it is clear of
+/// them or they are within a millionth of that half of the curve, so that it is
+/// placed against the p-curve itself.
 ///
 /// The face must be on a [`Plane`], a [`Cylinder`], a [`Cone`], a [`Sphere`], a
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
@@ -145,8 +147,10 @@ pub fn locate_in_face(
         return Ok(PointInFace::Outside);
     }
     let deviation = uv_deviation(tolerance, speed);
-    let segments = segments_of(body, surface, &boundary.halfedges, deviation)?;
-    if crosses_oddly(&segments, Point2::new(u, v))? {
+    let at = Point2::new(u, v);
+    let fineness = Fineness::about(at, deviation);
+    let segments = segments_of(body, surface, &boundary.halfedges, fineness)?;
+    if crosses_oddly(&segments, at)? {
         Ok(PointInFace::Inside)
     } else {
         Ok(PointInFace::Outside)
@@ -353,8 +357,51 @@ fn foot_on(
     Ok(curve.evaluate(parameter)?)
 }
 
-/// The p-curves of every halfedge as straight segments, none of them more than
-/// `deviation` from the curve in `(u, v)`, and between them the step from the
+/// How close a polyline keeps to its p-curve in `(u, v)`.
+#[derive(Clone, Copy)]
+struct Fineness {
+    /// The most that any piece may be from the curve.
+    deviation: f64,
+    /// A point that the polyline must pass on the same side as the curve does,
+    /// and how far a piece may be from the curve next to it.
+    near: Option<(Point2, f64)>,
+}
+
+/// How much closer than [`Fineness::deviation`] a piece next to the point is.
+const CLOSER: f64 = 1.0 / 1_048_576.0;
+
+impl Fineness {
+    fn about(point: Point2, deviation: f64) -> Self {
+        let size = point.u.abs().max(point.v.abs()).max(1.0);
+        let floor = (deviation * CLOSER).max(16.0 * f64::EPSILON * size);
+        Self {
+            deviation,
+            near: Some((point, floor)),
+        }
+    }
+
+    /// Whether the chord `a b` will do for a piece that is `off` from it. The
+    /// point must be twice that from the chord, so that it is not between the
+    /// two.
+    fn serves(self, off: f64, a: Point2, b: Point2) -> bool {
+        off <= self.deviation
+            && self.near.is_none_or(|(point, floor)| {
+                off <= floor || distance_to_segment(point, a, b) > 2.0 * off
+            })
+    }
+}
+
+impl From<f64> for Fineness {
+    fn from(deviation: f64) -> Self {
+        Self {
+            deviation,
+            near: None,
+        }
+    }
+}
+
+/// The p-curves of every halfedge as straight segments, as close to them as
+/// `fineness` says, and between them the step from the
 /// end of each to the start of the next.
 ///
 /// Two p-curves meet at a corner only to within the tolerance
@@ -367,12 +414,12 @@ fn segments_of(
     body: &Body,
     surface: &(dyn Surface + Send + Sync),
     halfedges: &[Handle<HalfEdge>],
-    deviation: f64,
+    fineness: Fineness,
 ) -> Result<Vec<(Point2, Point2)>, LocateError> {
     let mut segments = Vec::new();
     for &handle in halfedges {
         let mut points = Vec::new();
-        flatten(pcurve_of(body, handle)?, deviation, &mut points)?;
+        flatten(pcurve_of(body, handle)?, fineness, &mut points)?;
         segments.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
 
         let next = body.halfedges().get(handle)?.next();
@@ -392,7 +439,10 @@ fn pcurve_of(body: &Body, handle: Handle<HalfEdge>) -> Result<&dyn Curve2, Locat
 }
 
 /// Where the halfedge's p-curve starts and ends, the way its loop runs.
-fn ends_of(body: &Body, handle: Handle<HalfEdge>) -> Result<(Point2, Point2), LocateError> {
+pub(crate) fn ends_of(
+    body: &Body,
+    handle: Handle<HalfEdge>,
+) -> Result<(Point2, Point2), LocateError> {
     let pcurve = pcurve_of(body, handle)?;
     let domain = pcurve.domain();
     let (start, end) = (
@@ -422,9 +472,10 @@ const DEPTH: u32 = 24;
 /// The points of a polyline along `curve`, from its start to its end.
 fn flatten(
     curve: &dyn Curve2,
-    deviation: f64,
+    fineness: impl Into<Fineness>,
     points: &mut Vec<Point2>,
 ) -> Result<(), GeometryError> {
+    let fineness = fineness.into();
     let domain = curve.domain();
     let mut cuts = vec![domain.start()];
     cuts.extend(curve.breaks());
@@ -433,7 +484,7 @@ fn flatten(
     points.push(from.1);
     for &cut in &cuts[1..] {
         let to = (cut, curve.evaluate(cut)?);
-        refine(curve, from, to, deviation, DEPTH, points)?;
+        refine(curve, from, to, fineness, DEPTH, points)?;
         from = to;
     }
     Ok(())
@@ -444,7 +495,7 @@ fn refine(
     curve: &dyn Curve2,
     from: (f64, Point2),
     to: (f64, Point2),
-    deviation: f64,
+    fineness: Fineness,
     depth: u32,
     points: &mut Vec<Point2>,
 ) -> Result<(), GeometryError> {
@@ -457,16 +508,17 @@ fn refine(
         curve.evaluate(from.0 + fraction * (to.0 - from.0))
     };
     let (quarter, half, three) = (at(0.25)?, at(0.5)?, at(0.75)?);
-    let flat = [quarter, half, three]
+    let off = [quarter, half, three]
         .into_iter()
-        .all(|sample| distance_to_segment(sample, from.1, to.1) <= deviation);
-    if flat {
+        .map(|sample| distance_to_segment(sample, from.1, to.1))
+        .fold(0.0, f64::max);
+    if fineness.serves(off, from.1, to.1) {
         points.push(to.1);
         return Ok(());
     }
     let mid = (middle, half);
-    refine(curve, from, mid, deviation, depth - 1, points)?;
-    refine(curve, mid, to, deviation, depth - 1, points)
+    refine(curve, from, mid, fineness, depth - 1, points)?;
+    refine(curve, mid, to, fineness, depth - 1, points)
 }
 
 /// The distance in `(u, v)` from `p` to the segment `a b`.

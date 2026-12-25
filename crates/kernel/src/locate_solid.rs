@@ -6,7 +6,7 @@
 //! next of a fixed list is tried.
 
 use crate::face_pairs::{Extent, FacePairError, extent_on_any_surface, faces_by_id};
-use crate::locate::{boundary_of, widened};
+use crate::locate::{boundary_of, ends_of, widened};
 use crate::{EntityRef, LocateError, PointInFace, locate_in_face};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point3,
@@ -125,9 +125,7 @@ const DIRECTIONS: [[f64; 3]; 24] = [
 /// Whether it is on a face is decided first, by [`locate_in_face`]: strictly
 /// closer than the tolerance, or than that stored on an edge or a vertex. A
 /// vertex is named before an edge and an edge before a face; of two of a kind,
-/// the one found on the face with the lower ID. Beside a curved edge the band
-/// around a face is known only to about an eighth of the tolerance: a point there
-/// may get the side it is on instead.
+/// the one found on the face with the lower ID.
 ///
 /// Otherwise it is inside if a ray from it crosses the faces an odd number of
 /// times. So a point in a void is outside, one in a piece within that void is
@@ -263,14 +261,26 @@ impl<'a> Solid<'a> {
     ///
     /// # Why a ray that is not in doubt is right
     ///
-    /// The faces meet only to within the tolerance of an edge or a vertex. Fill
-    /// the gaps there, and they are a closed surface, which a ray crosses an odd
-    /// number of times from inside and an even number from outside. A ray that
-    /// keeps the tolerance from every edge and vertex misses the filling. What is
-    /// left is to count its crossings of the faces themselves. It is in doubt if
+    /// Take each face to be bounded by its edges' curves. The faces meet only to
+    /// within the tolerance of an edge or a vertex. Fill the gaps there, and they
+    /// are a closed surface, which a ray crosses an odd number of times from
+    /// inside and an even number from outside. A ray that keeps the tolerance
+    /// from every edge and vertex misses the filling. What is left is to count
+    /// its crossings of the faces themselves.
+    ///
+    /// [`locate_in_face`] places a crossing against the p-curves instead. A
+    /// p-curve is within the edge's tolerance of the curve, as far as
+    /// [`Body::validate_geometry`] samples it, so it passes a point further than
+    /// that from the curve on the same side. At a corner there is also the step
+    /// from one p-curve to the next, which can leave the vertex by more than the
+    /// tolerance. A ray that comes as near the vertex as the ends of that step
+    /// are is in doubt too.
+    ///
+    /// The ray is in doubt if
     ///
     /// - it comes within the tolerance of an edge or a vertex of a face whose
-    ///   box it reaches ([`passes_near`]);
+    ///   box it reaches ([`passes_near`]), or that near a vertex as the p-curves
+    ///   end from it;
     /// - it touches the whole plane or cylinder of such a face, or lies in it:
     ///   whether two crossings a tolerance deep are there or not is rounding;
     /// - it crosses one at too small an angle to say where, as below;
@@ -386,27 +396,39 @@ impl<'a> Solid<'a> {
     }
 
     /// Whether the line, from its origin on, comes strictly closer to an edge or
-    /// a vertex of the face than the tolerance, widened to the entity's own.
+    /// a vertex of the face than the tolerance, widened to the entity's own, or
+    /// as near a vertex as a p-curve of the face ends from it, if that is more.
     fn passes_near_boundary(&self, face: Handle<Face>, line: &Line) -> Result<bool, LocateError> {
         let onwards = ParameterRange::new(0.0, line.domain().end())?;
         let ray = Line::new(line.origin(), line.direction(), onwards, self.tolerance)?;
         let boundary = boundary_of(self.body, face)?;
-        let mut corners = boundary.lone;
-        for halfedge in boundary.halfedges {
-            let halfedge = self.body.halfedges().get(halfedge)?;
-            corners.push(halfedge.origin());
+        let surface = self.body.faces().get(face)?.surface();
+        let mut corners: Vec<_> = boundary.lone.into_iter().map(|v| (v, None)).collect();
+        for handle in boundary.halfedges {
+            let halfedge = self.body.halfedges().get(handle)?;
+            let next = self.body.halfedges().get(halfedge.next())?;
+            let (start, end) = ends_of(self.body, handle)?;
+            corners.push((halfedge.origin(), Some(start)));
+            corners.push((next.origin(), Some(end)));
             let edge = self.body.edges().get(halfedge.edge())?;
             let reach = widened(self.tolerance, edge.tolerance())?;
             if passes_near(&ray, edge.curve(), reach.linear())? {
                 return Ok(true);
             }
         }
-        for corner in corners {
+        for (corner, end) in corners {
             let corner = self.body.vertices().get(corner)?;
-            let reach = widened(self.tolerance, corner.tolerance())?;
+            let reach = widened(self.tolerance, corner.tolerance())?.linear();
             let gap = ray.nearest_point(corner.position())?.distance;
-            if gap < reach.linear() && ahead(&ray, corner.position()) > 0.0 {
+            if gap < reach && ahead(&ray, corner.position()) > 0.0 {
                 return Ok(true);
+            }
+            // Behind the start too: what the step cuts off may be where it is.
+            if let Some(end) = end {
+                let off = (surface.evaluate(end.u, end.v)? - corner.position()).length();
+                if off >= reach && gap <= off {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)

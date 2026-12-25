@@ -218,6 +218,61 @@ fn a_point_on_a_flat_boundary_gets_the_fraction_the_body_covers() {
     }
 }
 
+/// Points on the face `z = 0` whose coordinates are those of a sample of the
+/// integrals, or next to one. The field there has no bound off the face's own
+/// direction, and on a tilted face its part across the face is only rounding.
+#[test]
+fn a_point_on_a_flat_face_at_a_sample_of_the_integrals_sees_half_the_sphere() {
+    let cases = [
+        ([160.0, 1.6, 1.6], [145.0, 0.1]),
+        ([320.0, 1.6, 1.6], [290.0, 0.1]),
+        ([160.0, 1.6, 1.6], [85.0, 0.7]),
+        ([32.0, 33.6, 0.01], [17.0, 14.7]),
+        ([1600.0, 11.2, 11.2], [850.0, 0.7]),
+        ([32.0, 0.8, 1.0], [29.0, 0.05]),
+        ([5.6, 0.8, 1.0], [5.075, 0.05]),
+    ];
+    let steps = [
+        [0.0, 0.0],
+        [1e-9, 0.0],
+        [0.0, -1e-9],
+        [1e-7, 0.0],
+        [0.0, -1e-7],
+        [1e-5, 0.0],
+        [0.0, -1e-5],
+    ];
+    for (i, place) in placements().iter().enumerate() {
+        for (size, [x, y]) in cases {
+            let boxed = block(size, place, tolerance()).unwrap();
+            for [dx, dy] in steps {
+                let p = place.origin() + place.x_axis() * (x + dx) + place.y_axis() * (y + dy);
+                let found = solid_angle(&boxed.body, &p);
+                assert!(
+                    found.is_ok_and(|a| (a - TAU).abs() <= 1e-9 * TAU),
+                    "({x}, {y}) + ({dx}, {dy}) on {size:?}, placement {i}: {found:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The function is infinite for a normal in the plane of the face, which it is
+/// never given by the surface itself.
+#[test]
+fn a_function_that_is_finite_only_for_the_faces_own_normal_integrates() {
+    let boxed = block([2.0, 3.0, 5.0], &world(), tolerance()).unwrap();
+    let found: Vec<f64> = boxed
+        .body
+        .faces()
+        .iter()
+        .filter_map(|(face, _)| face_integral(&boxed.body, face, &|_, n| n.dot(n) / n.z.abs()).ok())
+        .collect();
+    assert_eq!(found.len(), 2, "the top and the bottom: {found:?}");
+    for value in found {
+        near("n . n / |n_z|", value, 6.0, 1e-12);
+    }
+}
+
 /// Each point is `d` from a face, an edge or a corner, inside or outside. The
 /// angle is within 1e-5 of 4π or 0, and so is on the right side of 2π.
 fn check_near_the_box(d: f64) {

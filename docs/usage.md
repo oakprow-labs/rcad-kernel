@@ -1551,13 +1551,14 @@ one are different questions.
 ### A p-curve for an edge
 
 `fit_pcurve` gives an edge's curve `C` a p-curve `p` on a surface `S`, at the same
-parameter: `S(p(t))` is near `C(t)` for each `t`. It takes a function from `t` to
-`(u, v)`, which the caller has from the shapes: here the cylinder's angle is the
-ellipse's parameter. Without one the error is `FitError::NoParameterMap`.
+parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane and on a cylinder it works
+out `(u, v)` from the curve's points. First try `closed_form_pcurve`, which is exact where
+there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An ellipse cut
+obliquely from a cylinder has none:
 
 ```rust
 use fit::{FitTolerance, PcurveLimits, fit_pcurve};
-use geometry::{Cylinder, Ellipse, Frame, ParameterRange, Point2, Point3, Vector3};
+use geometry::{Cylinder, Ellipse, Frame, ParameterRange, Point3, Vector3, closed_form_pcurve};
 use numeric::Tolerance;
 
 // A cylinder of radius 10 cut by a plane at 45 degrees.
@@ -1576,10 +1577,15 @@ let heights = ParameterRange::new(-20.0, 20.0)?;
 let cylinder = Cylinder::new(upright, 10.0, turn, heights, tolerance)?;
 let ellipse = Ellipse::new(tilted, 200.0_f64.sqrt(), 10.0, turn, tolerance)?;
 
-let map = |t: f64| Point2::new(t, 10.0 * t.cos());
+assert!(closed_form_pcurve(&ellipse, &cylinder, tolerance).is_none());
 let limits = PcurveLimits::new(FitTolerance::new(1e-5)?);
-let fit = fit_pcurve(&ellipse, &cylinder, Some(&map), limits)?;
+let fit = fit_pcurve(&ellipse, &cylinder, None, limits)?;
 assert!(fit.bound <= 1e-5);
+
+// The cylinder's angle is the ellipse's parameter, and the height is a cosine of it.
+let p = fit.curve.point_at(2.0)?;
+assert!((p.u - 2.0).abs() < 1e-5);
+assert!((p.v - 10.0 * 2.0_f64.cos()).abs() < 1e-5);
 
 // The check of an edge against its faces is strict, so an edge stores the next
 // number up as its tolerance.
@@ -1587,6 +1593,15 @@ let stored = fit.bound.next_up();
 assert!(fit.bound < stored);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+On a cylinder a point gives `u` only up to whole turns. The path goes the right way round
+however fast the curve is, and it is on the lowest turn that has none of it before the
+start of the domain. A curve that meets the axis has no angle there, and the error is
+`GeometryError::AmbiguousNearest`.
+
+On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
+the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on
+a plane and on a cylinder too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
 
 `fit.bound` is a bound on the distance over the whole domain, not the largest at
 the samples, and it is measured against the curve, so a function that is off shows
@@ -1623,13 +1638,24 @@ every point that the check takes. If it finds none, it is an error, such as
 - A function that is outside only between all those points can still give a p-curve, which
   is then outside there too.
 
-Rounding is taken to go with the size of the domain. A function that works out `(u, v)`
-from points in space rounds by the size of those, which is more if the face is small and
-far from the origin. If the edge is known to be on the edge of the domain, let the
-function give exactly that value of `u` or `v`.
+For a function, rounding is taken to go with the size of the domain. One that works out
+`(u, v)` from points in space rounds by the size of those, which is more if the face is
+small and far from the origin. If the edge is known to be on the edge of the domain, let
+the function give exactly that value of `u` or `v`. Without a function this is done
+already: a `u` or a `v` that is off an end of the domain by no more than the points round
+is taken to be that end. So an edge along the edge of the domain fits, though the face is
+far from the origin.
 
-A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
-Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:
+A path that is found to cross the seam of a cylinder leaves the domain of a cylinder that
+ends there, and that is an error. Two kinds with both ends inside may be returned:
+
+- If the request is at least as large as the path goes across, a p-curve that stays in the
+  domain.
+- If the path goes across and back between the points that are looked at, a p-curve that
+  goes across there too, by however much the path does.
+
+Nothing is moved by a turn. To get the path as it is, give a cylinder whose `u` starts with
+the path instead:
 
 ```rust
 use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
@@ -3687,7 +3713,9 @@ domain have no tolerance. Check 4 allows for rounding on top of the edge's
 tolerance: `64 * f64::EPSILON` times the largest coordinate of the curve's
 point, taken as at least 1, so about `1.4e-14` mm near the origin and `1.4e-8`
 mm at 1 km. An edge storing the next `f64` above a distance worked out another
-way, as an import stores it, then passes at the kernel's tolerance. Checks 3,
+way, as an import stores it, then passes at the kernel's tolerance. So does an edge that
+stores the next `f64` above the bound that `fit_pcurve` or `pcurve_error_bound` gives,
+which can be equal to the distance. Checks 3,
 5 and 6 have no allowance. Checks 2 and 4, and check 5 at a collapsed side,
 sample each smooth piece of the edge at `Body::GEOMETRY_SAMPLES_PER_PIECE` (16)
 equal steps, so a bump between two samples is missed. Check 6 misses none on a

@@ -1740,7 +1740,8 @@ first. It stays banded.
 
 **Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
 to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
-`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`.
+`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`. So does `fit_pcurve`, with a map or
+without one.
 
 **When it matters.** When an edge on one of them has a fitted p-curve: an oblique
 ellipse on a cone, or most circles on a sphere or a torus.
@@ -1753,9 +1754,38 @@ ellipse on a cone, or most circles on a sphere or a torus.
    changes a public trait for one caller.
 
 **Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
-a test against sampled partials.
+a test against sampled partials. A caller can then give a map. For `fit_pcurve` to work out
+`(u, v)` itself, in `crates/fit/src/pcurve_map.rs`:
 
-**Source.** Task S7, slice 3.
+- **Cone:** a few lines. The angle is about the axis, as on a cylinder, and `v` is the
+  height. At the apex there is no angle.
+- **Sphere:** `u` as on a cylinder, and `v` from the height and the distance from the axis.
+  A path that ends at a pole has no `u` there, and one across a pole jumps by half a turn.
+- **Torus:** more than that. `v` is an angle about the circle in the middle of the tube, and
+  the test that finds how far a part of the curve turns is for a straight axis.
+
+**Source.** PR #382 (task S7, slice 3), and PR #401 (task S7, slice 6).
+
+### A p-curve fit on a spline surface needs the caller's map
+
+**Limit.** `fit_pcurve` without a map is `FitError::NoParameterMap` on a `NurbsSurface`.
+
+**When it matters.** An edge on a spline surface whose `(u, v)` nobody knows, such as a
+curve from a file that has no p-curve. An intersection, a loft or a revolution has the
+values from how it was made.
+
+**Options**
+
+1. **The caller makes a map from `NurbsSurface::nearest_point`.** Recommended until
+   something needs more. It takes the place of a map as it is, and a wrong foot shows in the
+   bound.
+2. **Do that inside `fit_pcurve`.** The nearest point can jump: over a seam, beside a crease
+   and where two feet are as near. So it needs a search that follows the curve, and has to
+   say what it does at a jump.
+
+**Cost.** Option 2 is a task of its own.
+
+**Source.** PR #401 (task S7, slice 6).
 
 ### The bound on a p-curve's error is of first order beside a break of the surface
 
@@ -1825,11 +1855,18 @@ An edge along the edge of the domain, or that touches it, can also be refused:
 
 - **An end of the map that is outside**, even by one ulp, is `FitError::Geometry`. So is a
   straight p-curve of degree 1 that rounds outside if it may have no knot.
-- **A map worked out from points in space, far from the world origin.** Rounding is taken
-  to be up to 64 EPSILON of the size of the `(u, v)` domain, but such a map rounds by the
-  distance from the origin. Of 3,000 cubics along the edges of faces of 1 to 30 mm, on
-  planes up to 10 m from it on each axis, 117 were `FitError::Geometry`. Slice 6 of S7 has
-  to allow for it.
+- **A caller's map that works out `(u, v)` from points in space, far from the world
+  origin.** Rounding is taken to be up to 64 EPSILON of the size of the `(u, v)` domain, but
+  such a map rounds by the distance from the origin. Of 3,000 sides of faces of 1 to 30 mm,
+  on planes up to 10 m from it on each axis, some 2,900 are `FitError::Geometry`. With the
+  exact values at the two ends it is 56 to 359, by the kind of curve and the degree.
+  Without a map, `fit_pcurve` allows for this itself on a plane and a cylinder.
+- **A path that touches the edge between the points of the check.** The error of the fit
+  can put the p-curve outside there, where it is not moved, and the bound cannot be taken.
+  If more samples do not mend that, it ends as `FitError::Geometry`, though the map is
+  inside everywhere. Option 3 mends it. This is rare: 23 of 40,000 exact maps of splines
+  on a plane that is just the box of their path, at a request of 1e-4 of its size, and
+  none at 1e-2.
 - **A break of the curve very close to an end that is on the edge.** The check takes
   points between the two, where the p-curve hardly moves with its control points. So the
   control points must move far to make up for one ulp, and the bound goes up by that. It
@@ -1845,8 +1882,9 @@ The last was measured on straight edges of about 1 m along an edge at 500 mm to 
 | 0.001 mm | 18 | 65 | 9.5e-7 mm | 1e-6 mm |
 | 0.0001 mm | 141 | 195 | 9.6e-7 mm | 1.6e-8 mm |
 
-**When it matters.** A small face far from the world origin. A curve with a sliver of a
-span at its end, along the edge of a domain. Also other code that evaluates a p-curve
+**When it matters.** A caller's map from points in space, for a small face far from the
+world origin. A path that touches the edge of a domain. A curve with a sliver of a span at
+its end, along the edge of a domain. Also other code that evaluates a p-curve
 between the points of the check, and takes one ulp outside for an error.
 
 **Options**
@@ -1857,7 +1895,8 @@ between the points of the check, and takes one ulp outside for an error.
 2. **Give the map's exact value along the edge**, where the caller knows that the edge is
    on it. That is for the second of the refusals, on any surface.
 3. **Hold the p-curve inside at its farthest points too**, which are where its derivative
-   in `u` or in `v` is 0.
+   in `u` or in `v` is 0. That is for a path that touches the edge between the points of
+   the check.
 4. **Keep the result of de Boor's step between the two values it blends.** Nothing would
    then round past the edge along it, for any spline, with a break close to an end or
    not. It changes the last bits of many points, for every caller.
@@ -1865,7 +1904,7 @@ between the points of the check, and takes one ulp outside for an error.
 **Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
 `checked_at`, `crates/fit/src/pcurve_fit.rs`.
 
-**Source.** PR #393 (task S7, slice 5).
+**Source.** PR #393 (task S7, slice 5), and PR #401 (task S7, slice 6).
 
 ### The maths library can decide which knots a fit gets
 

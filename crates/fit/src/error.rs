@@ -150,7 +150,8 @@ pub enum FitError {
         pcurve: ParameterRange,
     },
     /// No map from a curve's parameter to `(u, v)` was given to fit a p-curve
-    /// to, and there is none that is known for the surface.
+    /// to, and there is none that is known for the surface. There is one for a
+    /// `Plane` and a `Cylinder`.
     NoParameterMap,
     /// The fit of a p-curve stopped with a `bound` on its 3D error over the
     /// `tolerance`. It was fitted to `samples` samples, and more would have gone

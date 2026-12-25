@@ -154,8 +154,10 @@ pub struct Sweep {
 /// ascending order); the loft's own errors, such as `SectionNotJoined` or
 /// `SectionsTooClose`; the frame at a sample, in ascending order (a Frenet
 /// frame at an inflection or a fixed direction along the tangent between two
-/// sections is found here); then the stops above (`SweepToleranceNotMet`). A
-/// loft or frame error after a section is added is returned as it is.
+/// sections is found here); once the samples meet the tolerance, the frame at
+/// each check in ascending order; then the stops above
+/// (`SweepToleranceNotMet`). A loft or frame error after a section is added is
+/// returned as it is.
 pub fn sweep(
     profile: &[NurbsCurve],
     path: &dyn Curve,

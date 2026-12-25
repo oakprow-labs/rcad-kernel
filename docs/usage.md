@@ -6,8 +6,8 @@ has got, and [design.md](design.md) says where it is going.
 
 The Rust code below runs as a doctest of the `topology` crate, so `cargo test`
 fails if this guide stops matching the API. The examples for change reports,
-extruded bodies, revolved bodies and lofted bodies are marked `text` here, and run
-as doctests of `kernel` instead.
+extruded bodies, revolved bodies, lofted bodies and swept bodies are marked `text`
+here, and run as doctests of `kernel` instead.
 
 ## The crates
 
@@ -21,7 +21,7 @@ as doctests of `kernel` instead.
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Other kinds of curve or surface give an `IntersectError`. Also the result types for surface-surface intersection, which is not written yet. |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies) and [Lofted bodies](#lofted-bodies). |
+| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -2242,7 +2242,11 @@ The error is measured at three samples in each span between sections (at 0.25,
 0.5 and 0.75 of it): the largest distance between a column of the loft's control
 net and the placed control point. At a sample, every point of the placed profile
 is within it of the surface point at the same `(u, v)`. **Between samples it is
-not proved**, and the frames' own error is not part of it. The worst span is split
+not proved**, and the frames' own error is not part of it. Three samples can all
+miss a path that repeats between them, such as a helix of many turns, so before a
+sweep is accepted every span is looked at once more, at `(3 - sqrt 5) / 2` of it,
+and a span where the loft is more than twice the tolerance off there is split.
+The worst span is split
 at its midpoint until `max_sampled_error <= tolerance` (equal passes). Only that
 is `Ok`: a spent budget is `SweepToleranceNotMet { reason: Budget, .. }` and a
 loop that cannot improve (the error not halving, a midpoint that is not between
@@ -4785,6 +4789,83 @@ let double = loft_solid(&double, options, tolerance, IdSource::new())?;
 assert_eq!(double.body().faces().len(), 8);
 let volume = double.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 8.0).abs() < 1e-9);
+```
+
+## Swept bodies
+
+`sweep_solid(&profile, path, options, tolerance, ids)` carries a `Profile`, with
+any holes, along a path, and gives a solid with a flat cap at each end, as a
+`LayeredBody`. `sweep_sheet` takes the same and leaves out the caps, so its front
+is the outside of the solid. The path is any open smooth `Curve`.
+
+`SweepBodyOptions::new(rule, limits)` takes the `FrameRule` that carries the
+profile, as in [Frames along a path](#frames-along-a-path), and the
+`SweepLimits` of [Swept surfaces](#swept-surfaces). The profile is **in place** by
+default: it is where it is drawn, at the start of the path, and keeps its place in
+the path's frames from there. With `.with_placement(SweepPlacement::InFrame)` its
+coordinates are those of the frame at the start: the origin on the path, `x` and
+`y` the frame's axes and `z` the tangent.
+
+The profile must be square to the path at its start, within the linear tolerance.
+The path may run through it or beside it. Through its centroid, the volume is the
+area times the length of the path.
+
+Every side is a `NurbsSurface`, fitted to the limits' tolerance, also along a
+straight path or a circle. The edges are taken from those surfaces, so the error
+of the fit opens no gap. Each loop of the profile is fitted on its own. The report
+has the same roles as an extrusion's.
+
+A `SweepError` is one of:
+
+- `ClosedPath`: the path's ends are less than the linear tolerance apart;
+- `NotSquare`: the profile leans to the path at its start;
+- `Construct`: the path has a corner (`Frame(FrameError::Crease)`), the rule gives
+  no frame, the profile would fold over itself where the path curves tightly
+  (`SweepFolds`), the tolerance was not met (`SweepToleranceNotMet`), or a
+  spline of the profile has unequal end weights;
+- `CornersMeet`: a corner ends where it started;
+- `Layered` and `Invalid`, as for an extrusion.
+
+A body that meets itself away from a bend is not found: a path that comes back
+beside itself closer than the profile is wide, or a profile that crosses itself.
+
+```text
+use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
+use fit::FitTolerance;
+use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
+use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+use numeric::Tolerance;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+let frame = Frame::new(
+    Point3::new(0.0, 0.0, 0.0),
+    Vector3::new(0.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 0.0),
+    tolerance,
+)?;
+// A pipe, drawn about the origin: 2 mm across with a bore of 1 mm.
+let ring = |radius: f64| -> Result<Vec<ProfileCurve>, GeometryError> {
+    let turn = ParameterRange::new(0.0, TAU)?;
+    let circle = Circle::new(frame, radius, turn, tolerance)?;
+    Ok(vec![ProfileCurve::Circle(circle)])
+};
+let profile = Profile::new(ring(1.0)?, vec![ring(0.5)?], tolerance.angular(), tolerance)?;
+
+// Along a quarter of a circle of radius 10, on the frame at its start.
+let path = Circle::new(frame, 10.0, ParameterRange::new(0.0, FRAC_PI_2)?, tolerance)?;
+let rule = FrameRule::RotationMinimising { start: Vector3::new(0.0, 0.0, 1.0) };
+let limits = SweepLimits::new(FitTolerance::new(1e-4)?);
+let options = SweepBodyOptions::new(rule, limits).with_placement(SweepPlacement::InFrame);
+let pipe = sweep_solid(&profile, &path, options, tolerance, IdSource::new())?;
+
+// By Pappus and Guldin the volume is the area times the length of the path, here
+// within the sweep's tolerance times the area of the surface.
+let volume = pipe.body().volume(&MeasureOptions::default().with_error(1e-4))?;
+assert!((volume.value() - 0.75 * PI * 10.0 * FRAC_PI_2).abs() < 0.05);
+// Two caps, the outside and the bore.
+assert_eq!(pipe.body().faces().len(), 4);
 ```
 
 ## Examples

@@ -1030,13 +1030,17 @@ pipe), when the end section must meet the first.
    frames stay close to rotation-minimising and meet at the join.
 2. Leave it to the caller, who turns the end section.
 
-**Source.** PR #182, task P4-16 part 2.
+**Source.** PR #182, task P4-16 part 2. `sweep_solid` and `sweep_sheet` refuse a
+closed path (`SweepError::ClosedPath`, P4-30).
 
 ### A sweep's error is measured at samples, not proved between them
 
-**Limit.** `sweep` measures its error at three parameters in every span. Between
-them the loft may stray further, and nothing bounds it. A Frenet frame or a fixed
-direction that fails between two samples is not seen either.
+**Limit.** `sweep` measures its error at three parameters in every span, and
+looks at a fourth, `(3 - sqrt 5) / 2` of it, before it accepts, where twice the
+tolerance passes. That finds a path that repeats between the three, such as a
+helix of 16 turns. Between the four the loft may stray further, and nothing bounds
+it. A Frenet frame or a fixed direction that fails between two of them is not seen
+either.
 
 **When it matters.** A path with a feature narrower than a span's quarter, such as
 a tight bend, that the three samples step over.
@@ -1049,6 +1053,62 @@ a tight bend, that the three samples step over.
    own derivatives, which P4-16 does not give.
 
 **Source.** PR #248, task P4-17 part 1.
+
+### A tilted profile is not swept
+
+**Limit.** `sweep_solid` and `sweep_sheet` refuse a profile that is not square to
+the path at its start (`SweepError::NotSquare`). Only for a square one is the fold
+test of `sweep`, the offset toward the centre of curvature against the radius,
+the test of whether the body folds.
+
+**When it matters.** A mitred end, or a profile drawn in a model plane at a path
+that leaves it at an angle.
+
+**Options**
+
+1. **A fold test for any profile plane,** from the frames' rate of turn `w`: with
+   the plane's normal `m` and the tangent `T`, a point `d` off the path folds
+   where `d . (w x m) / (T . m)` reaches the path's speed. Recommended; it lifts a
+   refusal and breaks nobody. `PathFrames` would have to give `w`.
+2. Leave it. The caller projects the profile onto the normal plane.
+
+**Source.** P4-30.
+
+### A swept body that meets itself away from a bend is not found
+
+**Limit.** The fold test is local. A helix whose turns are closer than the profile
+is wide, or a path that crosses itself, gives a body whose sides cross, which
+`validate_geometry` does not look for. Nor is a profile that only just clears the
+centre of curvature told from one that pinches there, unless a corner ends where
+it started.
+
+**When it matters.** A tightly wound spring.
+
+**Options**
+
+1. **Test the faces against each other once surface intersection is in
+   (phase 5).** Recommended: one test serves lofts and sweeps.
+2. Leave it to the caller.
+
+**Source.** P4-30.
+
+### A sweep along a line or an arc gives spline sides
+
+**Limit.** Every side of a swept body is a `NurbsSurface` fitted to the
+tolerance, also where `extrude_solid` or `revolve_solid` would give an exact
+`Plane` or `Cylinder`.
+
+**When it matters.** A boolean on such a body takes the general path, and a pipe
+with a straight run does not know it has a cylinder.
+
+**Options**
+
+1. **Leave it to the caller,** who extrudes or revolves. Recommended for now.
+2. See a straight or circular path with a frame that does not turn, and build it
+   exactly. It changes the kind of surface a caller gets, so it is a change in
+   behaviour.
+
+**Source.** P4-30.
 
 ### A sweep refits every section on every pass
 

@@ -236,8 +236,7 @@ fn build(
     if tolerance.is_zero(distance) {
         return Err(SweepError::ClosedPath { distance });
     }
-    let frames =
-        PathFrames::new(path, options.rule, tolerance).map_err(ConstructError::Frame)?;
+    let frames = PathFrames::new(path, options.rule, tolerance).map_err(ConstructError::Frame)?;
     let frame_at = |u| frames.frame_at(u).map_err(ConstructError::Frame);
     let (start, end) = (frame_at(domain.start())?, frame_at(domain.end())?);
 

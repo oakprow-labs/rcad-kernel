@@ -52,7 +52,7 @@ fn frame(origin: [f64; 3], z: [f64; 3], x_hint: [f64; 3]) -> Frame {
 }
 
 /// The frame of the axes, `height` up.
-fn upright(height: f64) -> Frame {
+pub(crate) fn upright(height: f64) -> Frame {
     frame([0.0, 0.0, height], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
 }
 
@@ -60,7 +60,7 @@ fn range(a: f64, b: f64) -> ParameterRange {
     ParameterRange::new(a, b).unwrap()
 }
 
-fn limits(request: f64) -> PcurveLimits {
+pub(crate) fn limits(request: f64) -> PcurveLimits {
     PcurveLimits::new(FitTolerance::new(request).unwrap())
 }
 
@@ -88,7 +88,7 @@ fn largest(domain: ParameterRange, error: impl Fn(f64) -> f64) -> f64 {
 
 /// The largest distance between `surface`, in closed form, at the p-curve and
 /// `curve` at the same parameter.
-fn true_error(
+pub(crate) fn true_error(
     fit: &PcurveFit,
     curve: impl Fn(f64) -> [f64; 3],
     surface: impl Fn(f64, f64) -> [f64; 3],
@@ -108,7 +108,7 @@ fn true_error(
 
 /// What a fit promises: a bound that meets the request, covers the true error,
 /// and is at most twice it.
-fn assert_promise(what: &str, request: f64, fit: &PcurveFit, error: f64) {
+pub(crate) fn assert_promise(what: &str, request: f64, fit: &PcurveFit, error: f64) {
     let bound = fit.bound;
     assert!(
         bound <= request,
@@ -130,14 +130,14 @@ fn cylinder(r: f64) -> Cylinder {
 }
 
 /// The ellipse cut from the cylinder of radius `r` at a tilt of `degrees`.
-struct Oblique {
+pub(crate) struct Oblique {
     r: f64,
     amplitude: f64,
-    ellipse: Ellipse,
+    pub(crate) ellipse: Ellipse,
 }
 
 impl Oblique {
-    fn new(r: f64, degrees: f64, domain: ParameterRange) -> Self {
+    pub(crate) fn new(r: f64, degrees: f64, domain: ParameterRange) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let tilted = frame([0.0; 3], [-sin, 0.0, cos], [cos, 0.0, sin]);
         Self {
@@ -147,7 +147,7 @@ impl Oblique {
         }
     }
 
-    fn path(&self, t: f64) -> Point2 {
+    pub(crate) fn path(&self, t: f64) -> Point2 {
         Point2::new(t, self.amplitude * t.cos())
     }
 
@@ -160,7 +160,7 @@ impl Oblique {
         )
     }
 
-    fn true_error(&self, fit: &PcurveFit) -> f64 {
+    pub(crate) fn true_error(&self, fit: &PcurveFit) -> f64 {
         let on_cylinder = |u: f64, v: f64| [self.r * u.cos(), self.r * u.sin(), v];
         true_error(
             fit,
@@ -213,7 +213,9 @@ fn the_promise_holds_across_sizes_tilts_and_part_arcs() {
 }
 
 /// The parameters that `fit` asks its map for, round by round. Each round starts at
-/// the start of the domain.
+/// the start of the domain and asks for its samples, at least 9. The map is also asked
+/// where a p-curve is at an edge of the domain, to hold it inside. Those runs are
+/// shorter here, and are left out.
 fn rounds(
     map: impl Fn(f64) -> Point2,
     fit: impl FnOnce(&dyn Fn(f64) -> Point2) -> Result<PcurveFit, FitError>,
@@ -230,6 +232,7 @@ fn rounds(
             _ => rounds.push(vec![t]),
         }
     }
+    rounds.retain(|round| round.len() > 8);
     (rounds, fit)
 }
 
@@ -432,14 +435,14 @@ fn a_request_under_eight_times_the_allowance_takes_more_samples() {
 
 /// The surface that a Bezier profile of `radii` and `heights` sweeps when it is
 /// turned from 0 to `end` about the z axis, and the circle halfway along it.
-struct Revolved<'a> {
-    radii: &'a [f64],
-    heights: &'a [f64],
-    end: f64,
+pub(crate) struct Revolved<'a> {
+    pub(crate) radii: &'a [f64],
+    pub(crate) heights: &'a [f64],
+    pub(crate) end: f64,
 }
 
 impl Revolved<'_> {
-    fn circle_of(&self, radius: f64, height: f64) -> Circle {
+    pub(crate) fn circle_of(&self, radius: f64, height: f64) -> Circle {
         Circle::new(upright(height), radius, range(0.0, self.end), tol()).unwrap()
     }
 
@@ -447,7 +450,7 @@ impl Revolved<'_> {
         self.circle_of(bezier(self.radii, 0.5), bezier(self.heights, 0.5))
     }
 
-    fn arcs(&self) -> usize {
+    pub(crate) fn arcs(&self) -> usize {
         AngleMap::from_circle(&self.circle()).joins().len() - 1
     }
 
@@ -475,7 +478,7 @@ impl Revolved<'_> {
     }
 
     /// Each control point of the unit circle's spline, times each of the profile.
-    fn surface(&self) -> NurbsSurface {
+    pub(crate) fn surface(&self) -> NurbsSurface {
         let turn = NurbsCurve::from_circle(&self.circle_of(1.0, 0.0)).unwrap();
         let (mut net, mut weights) = (Vec::new(), Vec::new());
         for (c, &w) in turn.control_points().iter().zip(turn.weights()) {
@@ -493,7 +496,7 @@ impl Revolved<'_> {
     /// The profile's point at `v`, turned by the angle of `u`: with `x` from -1
     /// to 1 along an arc of `a` radians, that is `2 atan(x tan(a / 4))` from the
     /// arc's middle.
-    fn point(&self, arcs: usize, u: f64, v: f64) -> [f64; 3] {
+    pub(crate) fn point(&self, arcs: usize, u: f64, v: f64) -> [f64; 3] {
         let arc = self.end / arcs as f64;
         let index = ((u / arc) as usize).min(arcs - 1);
         let middle = (index as f64 + 0.5) * arc;
@@ -587,8 +590,13 @@ impl TwoArcs {
 /// only the intervals beside it need more samples. If every interval whose bound is
 /// over the request got them, that would be nearly all in each round: 5,140 samples
 /// for the first case, and more than the 10,000 allowed for the next two.
+///
+/// The path starts at `u = 0`, and the map can be an ulp off there, on either side. So the
+/// cylinder goes on past both ends of the path.
 #[test]
 fn a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is() {
+    let around = range(-1.0, 5.0);
+    let surface = Cylinder::new(upright(0.0), 10.0, around, range(-1.0, 1.0), tol()).unwrap();
     for (slower, request) in [
         (1.25, 1e-5),
         (1.25, 1e-6),
@@ -599,7 +607,7 @@ fn a_curve_whose_speed_jumps_gets_samples_only_where_its_error_is() {
         let what = format!("{slower} times slower at {request:e}");
         let arcs = TwoArcs { slower };
         let map = |t: f64| Point2::new(arcs.angle(t), 0.0);
-        let fit = fit_pcurve(&arcs.curve(), &cylinder(10.0), Some(&map), limits(request))
+        let fit = fit_pcurve(&arcs.curve(), &surface, Some(&map), limits(request))
             .unwrap_or_else(|error| panic!("{what}: {error}"));
         assert!(fit.samples < 1_000, "{what}: {} samples", fit.samples);
         let on_cylinder = |u: f64, v: f64| [10.0 * u.cos(), 10.0 * u.sin(), v];

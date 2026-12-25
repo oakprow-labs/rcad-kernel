@@ -1769,35 +1769,98 @@ answers.
 
 **Source.** Task S7, slice 3.
 
-### A p-curve along the edge of its surface's domain is often refused
+### A fitted p-curve is held inside its surface's domain only where the check samples it
 
-**Limit.** `fit_pcurve` refuses a p-curve that is outside the surface's domain at a
-sample, by however little. Where the edge runs along the boundary of the domain,
-rounding is enough: a circle on the last row of a revolved spline whose `v` ends at
-3.7 is refused with `FitError::Geometry`, since `v` is 3.7000000000000006 at one
-sample. It is not where `v` ends at 0, 1 or 4, and mostly is at other values.
+**Limit.** A p-curve that `fit_pcurve` returns is inside the surface's domain at every
+point where the geometric check of a body evaluates it. Between those, it can be outside
+where the edge meets the edge of the domain:
 
-An edge that only touches the boundary is refused too. An example is the ellipse
-that a plane at 45 degrees cuts from a cylinder of radius 10, over a whole turn, if
-the cylinder's heights end exactly at the ellipse's lowest and highest points: `v` is
--10.0 at one sample, and the heights start at -9.999999999999998. With 1e-12 of room
-at both ends it fits.
+- by a few ulps, very close to an end that is on the edge, since the first and the last
+  control point are the map's;
+- by a part of the error of the fit, where the path only touches the edge;
+- by more, if the map is outside there itself.
 
-**When it matters.** The rim of a revolved or extruded spline, which normally is a
-boundary of its domain. P4-26a needs it. Also a cylinder trimmed to the height of an
-oblique cut.
+An edge along the edge of the domain, or that touches it, can also be refused:
+
+- **An end of the map that is outside**, even by one ulp, is `FitError::Geometry`. So is a
+  straight p-curve of degree 1 that rounds outside if it may have no knot.
+- **A map worked out from points in space, far from the world origin.** Rounding is taken
+  to be up to 64 EPSILON of the size of the `(u, v)` domain, but such a map rounds by the
+  distance from the origin. Of 3,000 cubics along the edges of faces of 1 to 30 mm, on
+  planes up to 10 m from it on each axis, 117 were `FitError::Geometry`. Slice 6 of S7 has
+  to allow for it.
+- **A break of the curve very close to an end that is on the edge.** The check takes
+  points between the two, where the p-curve hardly moves with its control points. So the
+  control points must move far to make up for one ulp, and the bound goes up by that. It
+  can be over the tolerance, which is `FitError::PcurveBoundNotMet`.
+
+The last was measured on straight edges of about 1 m along an edge at 500 mm to 1500 mm,
+200 for each entry, for a request of 1e-6 mm:
+
+| Break, from the start | Refused, degree 3 | Refused, degree 25 | Largest bound of the others, degree 3 | Degree 25 |
+| --- | --- | --- | --- | --- |
+| 0.1 mm | none | none | 3.2e-8 mm | 1.3e-7 mm |
+| 0.01 mm | none | none | 3.3e-7 mm | 9.2e-7 mm |
+| 0.001 mm | 18 | 65 | 9.5e-7 mm | 1e-6 mm |
+| 0.0001 mm | 141 | 195 | 9.6e-7 mm | 1.6e-8 mm |
+
+**When it matters.** A small face far from the world origin. A curve with a sliver of a
+span at its end, along the edge of a domain. Also other code that evaluates a p-curve
+between the points of the check, and takes one ulp outside for an error.
 
 **Options**
 
-1. **Move the fitted control values that are over the boundary by rounding only to
-   just inside it**, keep the first and last as they are, and take a sample that is
-   out by rounding only on the boundary. Recommended, and planned as slice 5 of S7,
-   for an edge along the boundary and for one that touches it.
-2. **Clamp every value.** It hides a map that is wrong.
+1. **Fit on a surface whose domain goes on a little past the path.** Recommended, and
+   up to the caller: the domains of a plane and a cylinder can be made longer. Those
+   of a spline surface cannot.
+2. **Give the map's exact value along the edge**, where the caller knows that the edge is
+   on it. That is for the second of the refusals, on any surface.
+3. **Hold the p-curve inside at its farthest points too**, which are where its derivative
+   in `u` or in `v` is 0.
+4. **Keep the result of de Boor's step between the two values it blends.** Nothing would
+   then round past the edge along it, for any spline, with a break close to an end or
+   not. It changes the last bits of many points, for every caller.
 
-**Cost.** Option 1 is a step after the fit and a case in `ErrorBound::sample`.
+**Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
+`checked_at`, `crates/fit/src/pcurve_fit.rs`.
 
-**Source.** PR #392 (task S7, slice 4).
+**Source.** PR #393 (task S7, slice 5).
+
+### The maths library can decide which knots a fit gets
+
+**Limit.** The solver of the least-squares fits uses `f64::hypot`, and maths libraries
+differ in its last bit: on CI, Linux and Windows use two formulas for it. With few
+samples for each knot, the errors at two samples can be equal but for rounding, and the
+larger one decides where the next knot goes. So on another platform a fit can get other
+knots, or need other samples. If the map of `fit_pcurve` goes past the edge of the
+domain, one platform can return a p-curve that is inside at every point of the check, and
+another an error. Both are right.
+
+This is how often it happened for oblique ellipses on a cylinder of radius 10 mm, at
+degrees 2 to 7 and requests of 1e-2 to 1e-4 mm, with three ways to work out `hypot`:
+
+| Map | Ellipses | Other knots or samples | A p-curve or an error |
+| --- | --- | --- | --- |
+| Inside the domain | 375 | 17 | none |
+| Past its edge, by up to 1e-3 mm | 1,126 | 22 | 7 of these |
+
+**When it matters.** A model that is worked out again on another platform, or a test that
+compares fits between them.
+
+**Options**
+
+1. **A length of our own in the solver**, from `*`, `+` and `sqrt` only, scaled so that it
+   does not overflow. Recommended: a fit to equal points then has equal bits on every
+   platform. The sines in a map and in a circle still differ there.
+2. **Take errors within a small share of the largest as equal**, and the first of them.
+   The knots then seldom depend on a last bit, but the control points still do.
+
+**Cost.** Option 1 is a few lines in `add_row`, `crates/fit/src/solver.rs`, and changes the
+last bits of every fit. Option 2 is a few in `largest_first`,
+`crates/fit/src/approximation.rs`, and changes the knots of some. Neither changes what
+`fit_pcurve` promises.
+
+**Source.** PR #393 (task S7, slice 5).
 
 ### A p-curve fit starts again from scratch in each round
 

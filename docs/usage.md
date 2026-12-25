@@ -1599,6 +1599,77 @@ the error is `FitError::PcurveBoundNotMet`, with that bound, or
 itself off the surface is best given a tolerance of more than twice that distance.
 Between once and twice, the fit takes more samples, and may be refused.
 
+An edge can run along the edge of its surface's domain, as the rim of a revolved
+spline does, or touch it on the way. Rounding, or the error of the fit, would then put
+points of the p-curve outside, where the check of a body refuses them. So `fit_pcurve`
+moves the control points away from that edge. A p-curve that it returns is inside at
+every point that the check takes. If it finds none, it is an error, such as
+`FitError::Geometry`.
+
+- The first and the last control point stay as the function gave them. So a function that
+  is outside at one of the two ends is an error, even if it is only by rounding.
+- A straight p-curve of degree 1 along the edge gets a knot in the middle, since it has no
+  other point to move. With `with_max_interior_knots(0)` it cannot have one, and it is an
+  error if it rounds outside.
+- Where the function itself is outside by more than rounding, nothing is moved. A p-curve
+  that is then as far outside at a sample of the fit is an error at once. One that is
+  outside at another point of the check is fitted again with more samples, and it is an
+  error if they do not mend it.
+- A function that is outside only between all those points can still give a p-curve, which
+  is then outside there too.
+
+Rounding is taken to go with the size of the domain. A function that works out `(u, v)`
+from points in space rounds by the size of those, which is more if the face is small and
+far from the origin. If the edge is known to be on the edge of the domain, let the
+function give exactly that value of `u` or `v`.
+
+A path across the seam of a cylinder leaves the domain of a cylinder that ends there.
+Nothing is moved by a turn. Give a cylinder whose `u` starts with the path instead:
+
+```rust
+use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
+use geometry::{
+    Curve, Cylinder, Ellipse, Frame, ParameterRange, Point2, Point3, Surface, Vector3,
+};
+use numeric::Tolerance;
+use std::f64::consts::TAU;
+
+let tolerance = Tolerance::default();
+let origin = Point3::new(0.0, 0.0, 0.0);
+let up = Vector3::new(0.0, 0.0, 1.0);
+let upright = Frame::new(origin, up, Vector3::new(1.0, 0.0, 0.0), tolerance)?;
+let tilted = Frame::new(
+    origin,
+    Vector3::new(-1.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 1.0),
+    tolerance,
+)?;
+let heights = ParameterRange::new(-20.0, 20.0)?;
+let over = |u| Cylinder::new(upright, 10.0, u, heights, tolerance);
+
+// From 5 rad to 8 rad, and the seam is at a whole turn, 6.28.
+let arc = ParameterRange::new(5.0, 8.0)?;
+let ellipse = Ellipse::new(tilted, 200.0_f64.sqrt(), 10.0, arc, tolerance)?;
+let map = |t: f64| Point2::new(t, 10.0 * t.cos());
+let limits = PcurveLimits::new(FitTolerance::new(1e-5)?);
+
+let whole = over(ParameterRange::FULL_TURN)?;
+let refused = fit_pcurve(&ellipse, &whole, Some(&map), limits);
+assert!(matches!(refused, Err(FitError::Geometry(_))));
+
+let fit = fit_pcurve(&ellipse, &over(arc)?, Some(&map), limits)?;
+let end = fit.curve.point_at(8.0)?;
+assert_eq!(end.u, 8.0);
+// A turn back it is on the other cylinder.
+let back = whole.evaluate(end.u - TAU, end.v)?;
+assert!((back - ellipse.evaluate(8.0)?).length() < 1e-5);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Whoever reads that p-curve on the other cylinder takes `u` modulo a turn. A body does
+not: the surface of a face must hold the p-curves of its edges. So there the edge is
+split at the seam, or the face is on the cylinder that starts with the path.
+
 ### How far a p-curve is from its curve
 
 For a p-curve that is already there, `pcurve_error_bound` gives the same kind of

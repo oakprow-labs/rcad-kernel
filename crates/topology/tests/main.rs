@@ -36,6 +36,7 @@ mod entity_tolerance;
 mod entity_tolerance_boundaries;
 mod euler;
 mod examples;
+mod fitted_pcurve_on_the_edge;
 mod free_halfedges;
 mod genus;
 mod genus_boundaries;

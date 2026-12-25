@@ -6,7 +6,7 @@
 use crate::loft::loft_at;
 use crate::{ConstructError, FrameRule, INITIAL_STEPS_PER_PIECE, Loft, PathFrames};
 use fit::FitTolerance;
-use geometry::{Curve, Frame, Point3, Side};
+use geometry::{Curve, Frame, Point3, Side, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use std::fmt;
@@ -32,6 +32,10 @@ const COARSE_TURN: f64 = std::f64::consts::FRAC_PI_3;
 /// by more than 60 degrees from the one at its start: the trace of that turn is
 /// then under this (`<`).
 const COARSE_TRACE: f64 = 2.0;
+
+/// And one whose path bends two ways more than 60 degrees apart at two of its
+/// samples: the cosine of the angle between them is then under this (`<`).
+const COARSE_COSINE: f64 = 0.5;
 
 /// A tolerance of at most this many epsilons of the largest coordinate of the
 /// first sections (`<=`) is under the rounding of the error, so a stall is not
@@ -157,19 +161,30 @@ pub struct Sweep {
 /// A sweep stalls when:
 /// - the error has not halved within as many additions as there were sections
 ///   when it last halved (the first fit counts as that). The error says little
-///   yet on a worst span that turns a long way: one where the path, going by its
-///   curvature at the samples, turns more than 60 degrees (`>`), or the frame
-///   is turned more than 60 degrees (`>`) from the one at its start at a sample
-///   or at its end. The count is then also kept from the last such span, and
-///   both must run out. A tolerance of at most 256 epsilons of the largest
-///   coordinate of the first sections (`<=`) is under the rounding of the error
-///   and is not waited for in this way, or
+///   yet on a worst span that is too coarse for it, and the count is then also
+///   kept from the last such span; both must run out. A span is too coarse when
+///   - the path, going by its curvature at the samples, turns more than 60
+///     degrees over it (`>`),
+///   - the frame at a sample or at its end is turned more than 60 degrees (`>`)
+///     from the one at its start,
+///   - the path bends toward directions more than 60 degrees apart (`>`) at two
+///     of the samples, as a steep spiral does while its tangent and frame barely
+///     turn, counting a bend only where it would take the path more than the
+///     tolerance from straight over the span (`>`), or
+///   - the samples met the tolerance and the check between them did not.
+///
+///   A tolerance of at most 256 epsilons of the largest coordinate of the first
+///   sections (`<=`) is under the rounding of the error and is not waited for in
+///   this way, or
 /// - the midpoint of the worst span is not strictly between its ends, or
 /// - a section there would be closer than the linear tolerance (`<`; the largest
 ///   distance between corresponding control points) to a neighbour.
 ///
 /// A path that turns a long way needs sections in proportion, and each pass
-/// fits them all again, so the time grows with the square of the turning.
+/// fits them all again, so the time grows with the square of the turning. A
+/// tolerance that cannot be met is refused once the error stops falling, which
+/// can take as many sections as a sweep to that level;
+/// [`SweepLimits::max_added_sections`] bounds both.
 ///
 /// # Errors
 ///
@@ -252,9 +267,7 @@ pub fn sweep_loops(
     let goal = limits.tolerance.distance();
     let waits = goal > ROUNDING_EPSILONS * f64::EPSILON * layout.largest_coordinate();
     let mut added = 0;
-    // Counted from the first fit, and from the last span too coarse to judge.
-    let mut ever = Halved::NOT_YET;
-    let mut fine = Halved::NOT_YET;
+    let mut stall = Stall::NOT_YET;
     loop {
         let v = layout.v();
         let lofts = layout.curves.iter();
@@ -263,8 +276,6 @@ pub fn sweep_loops(
             .collect::<Result<Vec<_>, _>>()?;
         let measured = layout.measure(&lofts, &frames, &start, &folds, goal)?;
         let sections = layout.parameters.len();
-        ever.count(measured.error, sections);
-        fine.count(measured.error, sections);
         if measured.error <= goal {
             let swept = lofts.into_iter().map(|loft| Sweep {
                 loft,
@@ -283,10 +294,8 @@ pub fn sweep_loops(
         if added == limits.max_added_sections {
             return Err(not_met(SweepStop::Budget));
         }
-        if layout.is_coarse(measured.span) {
-            fine = Halved::at(measured.error, sections);
-        }
-        if ever.stalled() && (!waits || fine.stalled()) {
+        let coarse = measured.missed || layout.is_coarse(measured.span, goal);
+        if stall.count(measured.error, sections, coarse, waits) {
             return Err(not_met(SweepStop::Stalled));
         }
         let (a, b) = (
@@ -315,6 +324,32 @@ pub fn sweep_loops(
         }
         layout.insert(measured.span + 1, middle, curves, frame);
         added += 1;
+    }
+}
+
+/// The two counts of a stall: from the first fit, and from the last span too
+/// coarse to judge.
+#[derive(Debug, Clone, Copy)]
+struct Stall {
+    ever: Halved,
+    fine: Halved,
+}
+
+impl Stall {
+    const NOT_YET: Self = Self {
+        ever: Halved::NOT_YET,
+        fine: Halved::NOT_YET,
+    };
+
+    /// Counts a fit that missed the tolerance, and says whether the sweep has
+    /// stalled. `waits` is whether a coarse span can put that off.
+    fn count(&mut self, error: f64, sections: usize, coarse: bool, waits: bool) -> bool {
+        self.ever.count(error, sections);
+        self.fine.count(error, sections);
+        if coarse {
+            self.fine = Halved::at(error, sections);
+        }
+        self.ever.stalled() && (!waits || self.fine.stalled())
     }
 }
 
@@ -404,15 +439,15 @@ impl<'a> FoldCheck<'a> {
 
     /// Fails with `SweepFolds` if the profile placed by `frame` at `t` reaches
     /// the radius of curvature (`>= 1`). At a break of the path the larger of
-    /// the two one-sided curvatures counts. Returns how fast the path turns at
-    /// `t`, in radians for each unit of its parameter.
-    fn check(&self, t: f64, frame: &Frame) -> Result<f64, ConstructError> {
+    /// the two one-sided curvatures counts. Returns how the path bends at `t`,
+    /// the sharper side of a break.
+    fn check(&self, t: f64, frame: &Frame) -> Result<Bend, ConstructError> {
         let sides: &[Option<Side>] = if self.breaks.contains(&t) {
             &[Some(Side::Before), Some(Side::After)]
         } else {
             &[None]
         };
-        let mut turning = 0.0_f64;
+        let mut bend = Bend::STRAIGHT;
         for &side in sides {
             let derivatives = match side {
                 Some(side) => self.path.derivatives_from(t, 2, side)?,
@@ -426,7 +461,13 @@ impl<'a> FoldCheck<'a> {
                 continue;
             }
             let curvature = d1.cross(d2).cross(d1) * (1.0 / (speed_squared * speed_squared));
-            turning = turning.max(curvature.length() * speed_squared.sqrt());
+            let turning = curvature.length() * speed_squared.sqrt();
+            if turning > bend.turning {
+                bend = Bend {
+                    turning,
+                    normal: curvature * speed_squared,
+                };
+            }
             let toward = [
                 frame.x_axis().dot(curvature),
                 frame.y_axis().dot(curvature),
@@ -443,8 +484,25 @@ impl<'a> FoldCheck<'a> {
                 });
             }
         }
-        Ok(turning)
+        Ok(bend)
     }
+}
+
+/// How a path bends at one parameter.
+#[derive(Debug, Clone, Copy)]
+struct Bend {
+    /// Radians turned for each unit of the path's parameter.
+    turning: f64,
+    /// The part of the second derivative square to the path: the curvature
+    /// times the speed squared, toward the centre of the bend.
+    normal: Vector3,
+}
+
+impl Bend {
+    const STRAIGHT: Self = Self {
+        turning: 0.0,
+        normal: Vector3::new(0.0, 0.0, 0.0),
+    };
 }
 
 /// The largest value of `p . toward` over the points `p` of `curve`: sampled in
@@ -514,11 +572,10 @@ struct Layout {
 }
 
 /// What is known at the samples of a span.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Samples {
     frames: [Frame; 3],
-    /// The fastest the path turns at one of them.
-    turning: f64,
+    bends: [Bend; 3],
 }
 
 /// The worst sample of a layout.
@@ -526,6 +583,8 @@ struct Measured {
     error: f64,
     parameter: f64,
     span: usize,
+    /// Whether only the check between the samples found it.
+    missed: bool,
 }
 
 impl Layout {
@@ -558,14 +617,11 @@ impl Layout {
             .fold(0.0, |largest, x| largest.max(x.abs()))
     }
 
-    /// Whether the path, or its frame, turns more than 60 degrees over `span`.
-    fn is_coarse(&self, span: usize) -> bool {
+    /// Whether `span` is too coarse for its error to show a stall.
+    fn is_coarse(&self, span: usize, goal: f64) -> bool {
         let length = self.parameters[span + 1] - self.parameters[span];
-        let (from, end) = (&self.frames[span], &self.frames[span + 1]);
-        self.samples[span].is_some_and(|samples| {
-            let mut frames = samples.frames.iter().chain([end]);
-            turns_far(samples.turning, length) || frames.any(|to| frame_turns_far(from, to))
-        })
+        let (start, end) = (&self.frames[span], &self.frames[span + 1]);
+        self.samples[span].is_some_and(|samples| is_coarse(length, start, end, &samples, goal))
     }
 
     /// The largest error of `lofts` at the samples, the lowest one on a tie. If
@@ -606,6 +662,7 @@ impl Layout {
             error: f64::NEG_INFINITY,
             parameter: first,
             span: 0,
+            missed: false,
         };
         for span in 0..self.parameters.len() - 1 {
             let (a, b) = (self.parameters[span], self.parameters[span + 1]);
@@ -615,11 +672,12 @@ impl Layout {
                 None => {
                     let mut found = Samples {
                         frames: [*start; 3],
-                        turning: 0.0,
+                        bends: [Bend::STRAIGHT; 3],
                     };
-                    for (slot, &t) in found.frames.iter_mut().zip(&times) {
-                        *slot = frames.frame_at(t)?;
-                        found.turning = found.turning.max(folds.check(t, slot)?);
+                    let slots = found.frames.iter_mut().zip(&mut found.bends);
+                    for ((frame, bend), &t) in slots.zip(&times) {
+                        *frame = frames.frame_at(t)?;
+                        *bend = folds.check(t, frame)?;
                     }
                     self.samples[span] = Some(found);
                     found.frames
@@ -633,6 +691,7 @@ impl Layout {
                         error,
                         parameter: t,
                         span,
+                        missed: false,
                     };
                 }
             }
@@ -650,6 +709,7 @@ impl Layout {
                         error,
                         parameter: t,
                         span,
+                        missed: true,
                     };
                 }
             }
@@ -658,8 +718,31 @@ impl Layout {
     }
 }
 
-/// Whether a span of `length` in the path's parameter, over which the path turns
-/// at `turning` radians for each unit, is too coarse to show a stall.
+/// Whether a span of `length` in the path's parameter, with the frames `start`
+/// and `end` at its ends and `samples` within it, is too coarse for its error to
+/// show a stall.
+fn is_coarse(length: f64, start: &Frame, end: &Frame, samples: &Samples, goal: f64) -> bool {
+    let turning = samples.bends.iter().fold(0.0, |t: f64, b| t.max(b.turning));
+    let mut frames = samples.frames.iter().chain([end]);
+    turns_far(turning, length)
+        || frames.any(|to| frame_turns_far(start, to))
+        || bends_apart(&samples.bends, length, goal)
+}
+
+/// Whether the path bends toward directions more than 60 degrees apart at two of
+/// the samples. A bend counts where, kept up over a span of `length`, it would
+/// take the path more than `goal` from straight.
+fn bends_apart(bends: &[Bend; 3], length: f64, goal: f64) -> bool {
+    let counts = |normal: Vector3| normal.length() * length * length / 8.0 > goal;
+    [(0, 1), (0, 2), (1, 2)].into_iter().any(|(i, j)| {
+        let (a, b) = (bends[i].normal, bends[j].normal);
+        // One square root, so that exactly 60 degrees comes out exactly.
+        counts(a) && counts(b) && a.dot(b) < COARSE_COSINE * (a.dot(a) * b.dot(b)).sqrt()
+    })
+}
+
+/// Whether the path, turning at `turning` radians for each unit of its
+/// parameter, turns too far over `length` of it.
 fn turns_far(turning: f64, length: f64) -> bool {
     turning * length > COARSE_TURN
 }
@@ -766,7 +849,33 @@ fn distance(a: &[NurbsCurve], b: &[NurbsCurve]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{COARSE_TURN, turns_far};
+    use super::{Bend, COARSE_TURN, FoldCheck, Samples, Stall, bends_apart, is_coarse, turns_far};
+    use geometry::{Circle, Frame, ParameterRange, Point3, Vector3};
+    use numeric::Tolerance;
+
+    /// A frame at the origin turned `angle` about z.
+    fn turned(angle: f64) -> Frame {
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let z = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(angle.cos(), angle.sin(), 0.0);
+        Frame::new(origin, z, x, Tolerance::default()).unwrap()
+    }
+
+    /// The samples of a straight span with a frame that does not turn.
+    fn straight() -> Samples {
+        Samples {
+            frames: [turned(0.0); 3],
+            bends: [Bend::STRAIGHT; 3],
+        }
+    }
+
+    /// Samples whose paths bend by `a`, `b` and `c`.
+    fn bent(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [Bend; 3] {
+        [a, b, c].map(|[x, y, z]| Bend {
+            turning: 0.0,
+            normal: Vector3::new(x, y, z),
+        })
+    }
 
     #[test]
     fn a_span_is_coarse_past_60_degrees_and_not_at_it() {
@@ -776,5 +885,82 @@ mod tests {
         assert!(turns_far(COARSE_TURN.next_up(), 1.0));
         assert!(!turns_far(COARSE_TURN * 4.0, 0.25));
         assert!(turns_far(COARSE_TURN * 4.0, 0.5));
+    }
+
+    #[test]
+    fn a_frame_turned_only_at_the_far_end_makes_a_span_coarse() {
+        let start = turned(0.0);
+        assert!(!is_coarse(1.0, &start, &turned(1.0), &straight(), 1e-3));
+        assert!(is_coarse(1.0, &start, &turned(1.1), &straight(), 1e-3));
+    }
+
+    #[test]
+    fn the_largest_turning_of_the_three_samples_counts() {
+        let start = turned(0.0);
+        for k in 0..3 {
+            let mut samples = straight();
+            samples.bends[k].turning = 2.0;
+            assert!(is_coarse(1.0, &start, &start, &samples, 1e-3), "{k}");
+            assert!(!is_coarse(0.5, &start, &start, &samples, 1e-3), "{k}");
+        }
+    }
+
+    /// Radius 10 with the angle as parameter: curvature 0.1, speed 10.
+    #[test]
+    fn the_turning_is_for_each_unit_of_the_parameter() {
+        let turn = ParameterRange::new(0.0, 1.0).unwrap();
+        let path = Circle::new(turned(0.0), 10.0, turn, Tolerance::default()).unwrap();
+        let folds = FoldCheck::new(&path, &[], &turned(0.0)).unwrap();
+        let bend = folds.check(0.5, &turned(0.0)).unwrap();
+        assert!((bend.turning - 1.0).abs() < 1e-12, "{}", bend.turning);
+        let length = bend.normal.length();
+        assert!((length - 10.0).abs() < 1e-12, "{length}");
+    }
+
+    #[test]
+    fn bends_more_than_60_degrees_apart_are_apart_at_any_two_samples() {
+        let (ahead, off) = ([1.0, 1.0, 0.0], [0.0, 0.0, 0.0]);
+        let at_60 = [0.0, 1.0, 1.0];
+        let past = [0.0, 1.0, 1.0 + 1e-9];
+        let short = [0.0, 1.0, 1.0 - 1e-9];
+        for (other, apart) in [(short, false), (at_60, false), (past, true)] {
+            for bends in [
+                bent(ahead, other, off),
+                bent(ahead, off, other),
+                bent(off, ahead, other),
+            ] {
+                assert_eq!(bends_apart(&bends, 2.0, 1e-3), apart, "{other:?}");
+            }
+        }
+    }
+
+    /// A bend of 2 over a span of 2 takes the path 2 * 2 * 2 / 8 from straight.
+    #[test]
+    fn a_bend_counts_only_where_it_passes_the_goal() {
+        let off = [0.0, 0.0, 0.0];
+        let bends = bent([2.0, 0.0, 0.0], [-2.0, 0.0, 0.0], off);
+        assert!(bends_apart(&bends, 2.0, 1.0_f64.next_down()));
+        assert!(!bends_apart(&bends, 2.0, 1.0));
+        assert!(!bends_apart(&bends, 2.0, 1.0_f64.next_up()));
+        // One of the two is too slight to count.
+        let slight = bent([2.0, 0.0, 0.0], [-1.0, 0.0, 0.0], off);
+        assert!(!bends_apart(&slight, 2.0, 0.75));
+    }
+
+    /// A count restarted at a coarse span can stand higher than the first one,
+    /// and run out while the first has just halved.
+    #[test]
+    fn a_stall_needs_both_counts_to_run_out() {
+        let mut stall = Stall::NOT_YET;
+        let mut count = |error, sections, coarse| stall.count(error, sections, coarse, true);
+        assert!(!count(16.0, 5, false));
+        assert!(!count(14.0, 6, false));
+        assert!(!count(10.0, 7, true));
+        assert!(!count(8.0, 8, false));
+        // The count from 10 at 7 sections runs out at 14, the other at 16.
+        for sections in 9..16 {
+            assert!(!count(7.0, sections, false), "{sections}");
+        }
+        assert!(count(7.0, 16, false));
     }
 }

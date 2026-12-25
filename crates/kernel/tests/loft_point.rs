@@ -259,6 +259,61 @@ fn a_leaning_pyramid_has_the_volume_of_its_base_and_height() {
     assert_volume(&solid, 4.0, "leaning");
 }
 
+/// Over the middle of a square of 2 the volume is 4 / 3 of the height and the sides
+/// have an area of 4 while it is small, so the limit is a height of 3 linear
+/// tolerances: `NoInside` below it, built above it (the code accepts `>=`).
+#[test]
+fn a_point_near_the_plane_of_the_base_has_an_inside_from_three_tolerances() {
+    let limit = 3.0 * Tolerance::default().linear();
+    let options = LoftBodyOptions::default();
+    let ending = |z: f64| ending_at(&[square(2.0, 0.0)], apex(0.0, 0.0, z));
+    for sign in [1.0, -1.0] {
+        for kind in KINDS {
+            let under = ending(sign * limit * (1.0 - 1e-6));
+            let error = built(&under, &options, kind).unwrap_err();
+            assert!(matches!(error, LoftError::NoInside { .. }), "{error}");
+            let over = sign * limit * (1.0 + 1e-6);
+            let body = built(&ending(over), &options, kind).unwrap();
+            check_point(&body, p(0.0, 0.0, over), 4, 1, "just over");
+        }
+    }
+}
+
+/// A point less than the linear tolerance from a corner of the base (`<`) meets
+/// that corner. At the tolerance it does not, and the loft has no inside yet.
+#[test]
+fn a_point_just_above_a_corner_of_the_base_meets_it() {
+    let limit = Tolerance::default().linear();
+    let options = LoftBodyOptions::default();
+    let base = square(2.0, 0.0);
+    for (at, segment) in base.iter().enumerate() {
+        let foot = segment.control_points()[0];
+        let ending = |lift: f64| {
+            ending_at(
+                std::slice::from_ref(&base),
+                apex(foot.x, foot.y, foot.z + lift),
+            )
+        };
+        for kind in KINDS {
+            for lift in [0.0, limit.next_down()] {
+                let error = built(&ending(lift), &options, kind).unwrap_err();
+                assert!(
+                    matches!(
+                        error,
+                        LoftError::CornersMeet { layer: 0, corner, distance, .. }
+                            if corner == at && distance == lift
+                    ),
+                    "{lift} {error}"
+                );
+            }
+            for lift in [limit, limit.next_up()] {
+                let error = built(&ending(lift), &options, kind).unwrap_err();
+                assert!(matches!(error, LoftError::NoInside { .. }), "{error}");
+            }
+        }
+    }
+}
+
 /// Smooth across a middle section and into the point, with the sections spaced
 /// evenly: the sides of the cross-section are 2 (1 + v - 2 v^2) over 3 v of height.
 #[test]

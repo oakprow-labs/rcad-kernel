@@ -4533,6 +4533,34 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Source.** P5-16 (PR #324, `crates/intersect/src/curve_surface/plane.rs`).
 
+## Two ellipses off a cylinder by different amounts can be judged too far apart
+
+**What.** `intersect_curve_curve` looks for the places where two different ellipses of a cylinder meet where one passes through the other's plane. Where both are off the cylinder by about the tolerance, in different directions, they can be the tolerance or more apart at every such place and nearer somewhere else. A pair with a line or a circle is searched by its distance in space as well. For a circle that search takes 64 samples of a turn, so two nearest places closer together than that are found as one.
+
+**When it matters.** Only where both curves are off their surface by about the tolerance. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Leave it** until part 2 of P5-36, which needs a search in space for two ellipses on a plane and for splines. Recommended: use that search for these too.
+2. **Search for the nearest places of the two ellipses now**, from the places where one passes through the other's plane.
+
+**Cost.** Option 2 is an iteration on two parameters with its own stopping rule and tests, in `crates/intersect/src/curve_curve/carrier.rs`.
+
+**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+
+## A circle or an ellipse no larger than a few tolerances can give an error for its meetings
+
+**What.** Where a circle or an ellipse bends more tightly than twice the tolerance, a point near it may have no single nearest point, and `intersect_curve_curve` returns `IntersectError::Geometry` with `AmbiguousNearest`.
+
+**When it matters.** For a curve about as small as the tolerance, such as a circle of radius 0.01 mm at a tolerance of 0.008 mm. At the default tolerance no such curve is a real feature.
+
+**Options**
+1. **Leave it.** Recommended: an error says that the input is degenerate.
+2. **Take any of the nearest points**, and treat a curve all within the tolerance of a point as one.
+
+**Cost.** Option 2 is a rule for such curves in `near` in `crates/intersect/src/curve_curve.rs`, and tests at it.
+
+**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+
 ## A spline edge that is a circle gives no foot at its centre, and a spline face's flattening bound is coarse
 
 **What.** `locate_in_face` places a point on faces on a `NurbsSurface` and with edges on a `NurbsCurve` (PR #340), with the nearest points of PR #338 and #339. Three limits remain.

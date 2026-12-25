@@ -98,11 +98,13 @@ fn read_back(
                 "{o:?}"
             );
         }
+        let share = |r: ParameterRange, i: u32, of: u32| {
+            (r.start() + r.length() * f64::from(i) / f64::from(of)).min(r.end())
+        };
         for i in 0..=16 {
-            let on_first = at(first, a.start() + a.length() * f64::from(i) / 16.0);
+            let on_first = at(first, share(a, i, 16));
             let nearest = (0..=4096)
-                .map(|j| at(second, b.start() + b.length() * f64::from(j) / 4096.0))
-                .map(|p| gap(on_first, p))
+                .map(|j| gap(on_first, at(second, share(b, j, 4096))))
                 .fold(f64::INFINITY, f64::min);
             assert!(
                 nearest < tolerance.linear() + b.length() * 16.0 / 4096.0,

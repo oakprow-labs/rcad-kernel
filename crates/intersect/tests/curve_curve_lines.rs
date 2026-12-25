@@ -263,3 +263,58 @@ fn a_chord_crosses_an_ellipse_at_the_chosen_parameters() {
         );
     }
 }
+
+/// Rounding leaves lines that are one, turned, a hair apart in angle: that is
+/// no crossing.
+#[test]
+fn turned_segments_end_to_end_touch_and_do_not_cross() {
+    for i in 0..200 {
+        let angle = 0.031 * f64::from(i);
+        let (sin, cos) = angle.sin_cos();
+        let at = |s: f64| [3.0 + s * cos, -7.0 + s * sin, 0.0];
+        let a = segment(at(0.0), at(10.0));
+        let b = segment(at(10.0), at(20.0));
+        let result = solve(&a, &b, &floor(), binary());
+        let [point] = result.points() else {
+            panic!("{angle}: {result:?}");
+        };
+        assert_eq!(point.contact, Tangent, "{angle}: {result:?}");
+    }
+}
+
+#[test]
+fn a_line_through_the_middle_of_a_curve_meets_it_where_it_leaves() {
+    let spoke = across([0.0, 0.0], [12.0, 0.0]);
+    let result = solve(&spoke, &round(0.0, 0.0, 8.0), &floor(), binary());
+    only_points(&result, &[(8.0, 0.0, Transversal)]);
+    // On the long axis, two points of the ellipse are as near its end.
+    let inner = across([3.0, 0.0], [12.0, 0.0]);
+    let result = solve(&inner, &oval([1.0, 0.0, 0.0], 8.0, 4.0), &floor(), binary());
+    only_points(&result, &[(5.0, 0.0, Transversal)]);
+}
+
+#[test]
+fn a_line_runs_along_a_circle_that_is_large_enough() {
+    let radius = 1.0e6;
+    let quarter = FRAC_PI_2;
+    let large = circle(
+        [0.0, -radius, 0.0],
+        [1.0, 0.0, 0.0],
+        radius,
+        (quarter - 1.0e-3, quarter + 1.0e-3),
+    );
+    // It rises `half^2 / (2 radius)` above the arc's end: 5e-7 mm, then 5e-3.
+    let result = solve(&across([-1.0, 0.0], [1.0, 0.0]), &large, &floor(), binary());
+    let angle = (1.0 / radius).asin();
+    only_overlaps(
+        &result,
+        &[((0.0, 2.0), (quarter - angle, quarter + angle), false)],
+    );
+    let result = solve(
+        &across([-100.0, 0.0], [100.0, 0.0]),
+        &large,
+        &floor(),
+        binary(),
+    );
+    only_points(&result, &[(100.0, quarter, Tangent)]);
+}

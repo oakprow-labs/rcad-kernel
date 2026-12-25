@@ -7,7 +7,7 @@ use crate::curve_curve_support::{
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, range, tol};
-use geometry::{Circle, Curve};
+use geometry::{Circle, Curve, Ellipse};
 use intersect::Contact::{Tangent, Transversal};
 use intersect::{IntersectError, intersect_curve_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -247,4 +247,15 @@ fn a_circle_and_a_near_circle_cross_four_times() {
         })
         .collect();
     only_points(&result, &expected);
+}
+
+#[test]
+fn arcs_of_one_ellipse_share_what_both_cover_whichever_axes_they_are_written_with() {
+    let on = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let turned = frame([0.0; 3], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let first = Ellipse::new(on, 8.0, 4.0, range(0.0, PI), tol()).unwrap();
+    // Its angle 0 is the first one's quarter turn.
+    let second = Ellipse::new(turned, 4.0, 8.0, range(0.0, PI), tol()).unwrap();
+    let result = solve(&first, &second, &floor(), binary());
+    only_overlaps(&result, &[((FRAC_PI_2, PI), (0.0, FRAC_PI_2), true)]);
 }

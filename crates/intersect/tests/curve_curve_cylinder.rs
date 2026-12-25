@@ -136,3 +136,18 @@ fn ellipses_that_are_within_the_tolerance_in_parts_are_not_solved() {
     assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
     nothing(&cut(4.0, 0.5), &cut(4.0 + 1.2 * BINARY, 0.5));
 }
+
+/// Both circles are within the tolerance of the cylinder, and in one plane,
+/// but their centres are further than it apart, to opposite sides.
+#[test]
+fn coplanar_circles_off_centre_cross_on_a_cylinder() {
+    let at = |x: f64| circle([x, 0.0, 4.0], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+    let off = 0.75 * BINARY;
+    let result = solve(&at(off), &at(-off), &can(), binary());
+    let t = (-off / 8.0).acos();
+    let u = (off / 8.0).acos();
+    only_points(
+        &result,
+        &[(t, u, Transversal), (TAU - t, TAU - u, Transversal)],
+    );
+}

@@ -154,6 +154,50 @@ fn a_patch_that_reaches_the_other_axis_is_judged_there() {
     }
 }
 
+/// A strip of a large cylinder along a thin one that it touches from inside
+/// (`side` 1) or outside (`side` -1), and how far its edges are from the thin
+/// one: `|p - c|^2 = s^2 + 4 r d sin^2(u / 2)`, with `d` the distance of the
+/// axes.
+fn sliver(large: f64, thin: f64, side: f64, half: f64) -> (Cylinder, Cylinder, f64) {
+    let apart = large - side * thin;
+    let a = upright(0.0, 0.0, large, range(-half, half), (0.0, 1.0));
+    let b = upright(apart, 0.0, thin, FULL, (0.0, 1.0));
+    let beyond = 4.0 * large * apart * (half / 2.0).sin().powi(2);
+    let farthest = beyond / ((thin * thin + beyond).sqrt() + thin);
+    (a, b, farthest)
+}
+
+#[test]
+fn a_sliver_of_a_large_cylinder_is_judged_against_a_thin_one() {
+    let t = tol().linear();
+    let mut rng = Rng::new(1409);
+    let mut cases = vec![(8_446.341_169_021_074, 0.01, 6.193_809_276_684_329e-8)];
+    for share in [0.9, 0.99, 1.01, 1.1].repeat(25) {
+        let large = rng.between(8e3, 1e4);
+        let thin = [0.01, 0.05][usize::from(rng.between(0.0, 1.0) < 0.5)];
+        cases.push((large, thin, (2.0 * thin * share * t).sqrt() / large));
+    }
+    for (large, thin, half) in cases {
+        for (side, facing) in [(1.0, Facing::Same), (-1.0, Facing::Opposite)] {
+            let (a, b, farthest) = sliver(large, thin, side, half);
+            for (first, second) in both_ways(&a, &b) {
+                let result = solve(first, second, tol());
+                if farthest < t {
+                    let (found, deviation) = one_surface(&result);
+                    assert_eq!(found, facing, "{large} {thin}");
+                    let error = (deviation - farthest).abs();
+                    assert!(error < 1e-10, "{large} {thin}: {deviation} {farthest}");
+                } else {
+                    assert!(
+                        !matches!(result, SurfaceIntersection::Coincident { .. }),
+                        "{large} {thin} {farthest}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Thin rings on a large cylinder that leans and is off by about the
 /// tolerance, and small patches against another cylinder at any lean, outside
 /// it or inside.

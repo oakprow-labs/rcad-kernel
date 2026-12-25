@@ -10,7 +10,7 @@ use crate::surface_plane_cylinder_conics::{
 };
 use geometry::{Cylinder, Ellipse, ParameterRange, Plane, Point3, Surface};
 use intersect::{IntersectError, PointKind, intersect_surfaces};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, TAU};
 
 #[test]
 fn square_is_less_than_the_tolerance_over_the_diameter() {
@@ -418,6 +418,20 @@ fn a_circle_for_a_tilted_cut_meets_what_the_cut_meets() {
     let result = solve(&flat, &round, tol());
     let curve = only_curve(&result);
     assert_eq!(curve.curve.domain(), ParameterRange::FULL_TURN);
+}
+
+// Two edges of the patch meet on the cut, which the circle misses by `r a^2`:
+// rounding where two cuts meet is at least that.
+#[test]
+fn a_circle_for_a_tilted_cut_keeps_a_contact_at_a_corner() {
+    let (radius, angle): (f64, f64) = (3.0, 1.6e-6);
+    let round = round_of(radius, ParameterRange::FULL_TURN, (0.0, 3.0));
+    let (sin, cos) = FRAC_PI_4.sin_cos();
+    let corner = (radius * cos / angle.cos(), radius * sin);
+    let flat = tilted(angle, 1.5, (corner.0, 5.0), (corner.1, 5.0));
+    let result = solve(&flat, &round, tol());
+    assert!(result.curves().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 1, "{result:?}");
 }
 
 /// The patch holds the circle from `q` on, and the turn of the cylinder ends

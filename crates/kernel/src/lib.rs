@@ -150,6 +150,9 @@ mod locate;
 mod locate_solid;
 mod locate_spline;
 mod moved_profile;
+// Nothing calls this yet; new arcs (P5-23) and split edges (P5-24) do.
+#[cfg_attr(not(test), expect(dead_code))]
+mod new_vertices;
 mod on_axis;
 mod operands;
 mod report;

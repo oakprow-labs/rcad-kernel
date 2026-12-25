@@ -5,7 +5,9 @@
 //! distance there is that height difference over the slope of the section, so
 //! the places asked for are worked out from the heights alone.
 
-use crate::curve_curve_support::{binary, can, circle, cut, floor, segment, solve};
+use crate::curve_curve_support::{
+    binary, can, circle, cut, floor, only_points as at_parameters, segment, solve,
+};
 use crate::curve_roots::BINARY;
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange};
@@ -71,8 +73,8 @@ fn near_equal_sections_that_part_between_their_crossings_cross_twice() {
         (100.0, 10.0, 1.0, 9.7),
         (100.0, 1.0, 0.35, 1.65),
         (8.0, 1.0, 0.35, 1.65),
-        (8.0, 2.0, 0.35, 1.65),
-        (8.0, 3.0, 0.35, 1.65),
+        (8.0, 2.0, 0.5, 2.1),
+        (8.0, 3.0, 0.7, 2.7),
         (8.0, 10.0, 1.0, 9.7),
     ] {
         let crossing = f64::acos(a / b);
@@ -233,6 +235,20 @@ fn a_loop_runs_along_itself_and_meets_a_line() {
         result.points().iter().all(|p| p.contact == Transversal),
         "{result:?}"
     );
+}
+
+/// A segment 0.5 of the tolerance inside the top of a circle crosses it twice,
+/// close enough to be one touch. One that ends between the two has one of them.
+#[test]
+fn a_contact_counts_the_crossings_the_curves_reach() {
+    let height = 8.0 - 0.5 * BINARY;
+    let up = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+    let whole = segment([-1.0, height, 0.0], [1.0, height, 0.0]);
+    let result = solve(&whole, &up, &floor(), binary());
+    at_parameters(&result, &[(1.0, FRAC_PI_2, Tangent)]);
+    let half = segment([-1.0, height, 0.0], [0.0, height, 0.0]);
+    let result = solve(&half, &up, &floor(), binary());
+    at_parameters(&result, &[(1.0, FRAC_PI_2, Transversal)]);
 }
 
 /// Arcs of two sections that cross shallowly run together along the whole of

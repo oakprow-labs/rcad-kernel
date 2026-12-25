@@ -350,8 +350,7 @@ fn a_cylinder_cut_at_an_angle_has_the_points_of_its_closed_form() {
     for k in 0..1500 {
         let mut c = |low: f64, high: f64| low + (high - low) * rng.unit();
         // Every fifth point is on the plane of symmetry, where two places of
-        // the ellipse are as near. Within 4 tolerances of the end itself that
-        // is an error (docs/enhancements.md).
+        // the ellipse are as near.
         let y = if k % 5 == 0 { 0.0 } else { c(-3.5, 3.5) };
         let point = p(c(-3.5, 3.5), y, c(-0.5, 9.0));
         let Some(expected) = bodies::is_in_slanted(point, 4.0 * T) else {

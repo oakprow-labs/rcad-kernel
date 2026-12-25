@@ -8,7 +8,7 @@
 use crate::common::{p, v};
 use construct::{ConstructError, FrameRule, Sweep, SweepLimits, SweepStop, sweep, sweep_loops};
 use fit::FitTolerance;
-use geometry::{Circle, Curve, Frame, ParameterRange, Point3};
+use geometry::{Circle, Frame, ParameterRange, Point3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 use std::f64::consts::TAU;

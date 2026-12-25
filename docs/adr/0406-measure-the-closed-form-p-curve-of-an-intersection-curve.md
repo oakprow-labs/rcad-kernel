@@ -42,3 +42,5 @@ Revisit: if a curve that winds more than once has to be fitted; let `fit_pcurve`
 - [ADR 0315](0315-intersection-result-holds-curves-and-points.md), [ADR 0392](0392-fit-a-p-curve-with-a-bound-of-at-most-twice-its-error.md), [ADR 0393](0393-hold-a-fitted-p-curve-inside-its-surface-domain.md).
 - Code: crates/intersect/src/pcurve.rs; crates/geometry/src/pcurve.rs; crates/fit/src/pcurve_fit.rs.
 - No other kernel's code was read.
+
+Edit (2026-12-25): PR #PRNUM. Three additions for the circles and ellipses of a plane with a cylinder. A closed form whose bound is over the tolerance while none of its samples is, is measured again at 1024 times the samples, and refused only if the bound is still over. An ellipse that goes past the patch's heights by more than rounding is fitted on a cylinder taller by twice the tolerance at each end, and its `v` is then drawn in to the patch's heights, with the move added to the error. For a patch shorter than the tolerance, the stand-in is built with the patch's height as its tolerance.

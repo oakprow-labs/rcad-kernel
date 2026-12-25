@@ -1,0 +1,265 @@
+//! A segment with a segment, a circle or an ellipse, on the plane `z = 0`. The
+//! boundaries use a power-of-two tolerance, so that a gap of exactly the
+//! tolerance is exact.
+
+use crate::curve_curve_support::{
+    arc, binary, circle, floor, only_overlaps, only_points, oval, round, segment, solve,
+};
+use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
+use geometry::Curve;
+use intersect::Contact::{Tangent, Transversal};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+fn base() -> geometry::Line {
+    segment([0.0; 3], [10.0, 0.0, 0.0])
+}
+
+fn across(from: [f64; 2], to: [f64; 2]) -> geometry::Line {
+    segment([from[0], from[1], 0.0], [to[0], to[1], 0.0])
+}
+
+fn nothing(a: &dyn Curve, b: &dyn Curve) {
+    let result = solve(a, b, &floor(), binary());
+    assert!(result.is_empty(), "{result:?}");
+}
+
+#[test]
+fn two_segments_cross_where_chosen() {
+    let b = across([4.0, -3.0], [4.0, 5.0]);
+    let result = solve(&base(), &b, &floor(), binary());
+    only_points(&result, &[(4.0, 3.0, Transversal)]);
+}
+
+#[test]
+fn segments_that_are_apart_do_not_meet() {
+    nothing(&base(), &across([4.0, 1.0], [4.0, 5.0]));
+    nothing(&base(), &across([0.0, 1.0], [10.0, 1.0]));
+    nothing(&base(), &across([11.0, -3.0], [11.0, 5.0]));
+}
+
+#[test]
+fn a_segment_that_stops_short_of_another_meets_it_under_the_tolerance() {
+    for gap in [0.0, JUST_UNDER, -JUST_UNDER] {
+        let b = across([4.0, gap], [4.0, 5.0 + gap]);
+        let result = solve(&base(), &b, &floor(), binary());
+        only_points(&result, &[(4.0, 0.0, Transversal)]);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        nothing(&base(), &across([4.0, gap], [4.0, 5.0]));
+    }
+}
+
+#[test]
+fn two_segments_that_share_a_corner_meet_there_once() {
+    let b = across([10.0, 0.0], [10.0, 5.0]);
+    let result = solve(&base(), &b, &floor(), binary());
+    only_points(&result, &[(10.0, 0.0, Transversal)]);
+}
+
+#[test]
+fn a_shallow_crossing_that_leaves_the_band_is_one_crossing() {
+    let a = across([-10.0, 0.0], [10.0, 0.0]);
+    let b = across([-8.0, -0.125], [8.0, 0.125]);
+    let result = solve(&a, &b, &floor(), binary());
+    only_points(&result, &[(10.0, 8f64.hypot(0.125), Transversal)]);
+}
+
+#[test]
+fn segments_a_hair_apart_in_angle_run_together() {
+    let a = across([-10.0, 0.0], [10.0, 0.0]);
+    let tilt = 1.0 / 16384.0;
+    let b = across([-8.0, -tilt], [8.0, tilt]);
+    let result = solve(&a, &b, &floor(), binary());
+    only_overlaps(&result, &[((2.0, 18.0), (0.0, 16.0), true)]);
+}
+
+#[test]
+fn segments_on_one_line_share_the_part_both_cover() {
+    for (b, stretch) in [
+        (
+            across([7.0, 0.0], [17.0, 0.0]),
+            ((7.0, 10.0), (0.0, 3.0), true),
+        ),
+        (
+            across([17.0, 0.0], [7.0, 0.0]),
+            ((7.0, 10.0), (7.0, 10.0), false),
+        ),
+        (
+            across([3.0, 0.0], [5.0, 0.0]),
+            ((3.0, 5.0), (0.0, 2.0), true),
+        ),
+        (
+            across([0.0, 0.0], [10.0, 0.0]),
+            ((0.0, 10.0), (0.0, 10.0), true),
+        ),
+    ] {
+        let result = solve(&base(), &b, &floor(), binary());
+        only_overlaps(&result, &[stretch]);
+    }
+}
+
+#[test]
+fn parallel_segments_run_together_under_the_tolerance() {
+    for gap in [JUST_UNDER, -JUST_UNDER] {
+        let b = across([7.0, gap], [17.0, gap]);
+        let result = solve(&base(), &b, &floor(), binary());
+        only_overlaps(&result, &[((7.0, 10.0), (0.0, 3.0), true)]);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        nothing(&base(), &across([7.0, gap], [17.0, gap]));
+    }
+}
+
+#[test]
+fn a_shared_part_as_long_as_the_tolerance_is_a_stretch() {
+    for length in [BINARY, JUST_OVER] {
+        let from = 10.0 - length;
+        let b = across([from, 0.0], [20.0, 0.0]);
+        let result = solve(&base(), &b, &floor(), binary());
+        only_overlaps(&result, &[((from, 10.0), (0.0, length), true)]);
+    }
+}
+
+#[test]
+fn a_shared_part_shorter_than_the_tolerance_is_one_point() {
+    let from = 10.0 - JUST_UNDER;
+    let b = across([from, 0.0], [20.0, 0.0]);
+    let result = solve(&base(), &b, &floor(), binary());
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    let [point] = result.points() else {
+        panic!("{result:?}");
+    };
+    assert_eq!(point.contact, Tangent);
+    assert!(point.point.x >= from && point.point.x <= 10.0, "{point:?}");
+}
+
+#[test]
+fn segments_end_to_end_meet_once() {
+    for gap in [0.0, JUST_UNDER] {
+        let b = across([10.0 + gap, 0.0], [20.0, 0.0]);
+        let result = solve(&base(), &b, &floor(), binary());
+        only_points(&result, &[(10.0, 0.0, Tangent)]);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        nothing(&base(), &across([10.0 + gap, 0.0], [20.0, 0.0]));
+    }
+}
+
+/// The line `x = x`, from `y = -10` to `y = 10`.
+fn upright(x: f64) -> geometry::Line {
+    across([x, -10.0], [x, 10.0])
+}
+
+#[test]
+fn a_line_crosses_a_circle_twice() {
+    let result = solve(&upright(4.0), &round(0.0, 0.0, 8.0), &floor(), binary());
+    let half = 48f64.sqrt();
+    only_points(
+        &result,
+        &[
+            (10.0 + half, FRAC_PI_2 * 2.0 / 3.0, Transversal),
+            (10.0 - half, TAU - FRAC_PI_2 * 2.0 / 3.0, Transversal),
+        ],
+    );
+}
+
+#[test]
+fn a_line_touches_a_circle_from_either_side_under_the_tolerance() {
+    let circle = round(0.0, 0.0, 8.0);
+    for gap in [0.0, JUST_UNDER, -JUST_UNDER] {
+        let result = solve(&upright(8.0 + gap), &circle, &floor(), binary());
+        only_points(&result, &[(10.0, 0.0, Tangent)]);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        nothing(&upright(8.0 + gap), &circle);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        let result = solve(&upright(8.0 - gap), &circle, &floor(), binary());
+        let t = ((8.0 - gap) / 8.0).acos();
+        let s = 8.0 * t.sin();
+        only_points(
+            &result,
+            &[(10.0 + s, t, Transversal), (10.0 - s, TAU - t, Transversal)],
+        );
+    }
+}
+
+#[test]
+fn a_line_that_ends_at_a_circle_meets_it_under_the_tolerance() {
+    let circle = round(0.0, 0.0, 8.0);
+    for gap in [0.0, JUST_UNDER] {
+        let b = across([2.0, 0.0], [8.0 - gap, 0.0]);
+        let result = solve(&b, &circle, &floor(), binary());
+        only_points(&result, &[(6.0 - gap, 0.0, Transversal)]);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        nothing(&across([2.0, 0.0], [8.0 - gap, 0.0]), &circle);
+    }
+}
+
+#[test]
+fn an_arc_keeps_only_the_meetings_on_it() {
+    let left = arc(FRAC_PI_2, PI + FRAC_PI_2);
+    nothing(&upright(4.0), &left);
+    let result = solve(&upright(-4.0), &left, &floor(), binary());
+    let half = 48f64.sqrt();
+    only_points(
+        &result,
+        &[
+            (10.0 + half, PI - FRAC_PI_2 * 2.0 / 3.0, Transversal),
+            (10.0 - half, PI + FRAC_PI_2 * 2.0 / 3.0, Transversal),
+        ],
+    );
+}
+
+#[test]
+fn a_crossing_at_the_seam_of_a_circle_is_one_point() {
+    let b = across([5.0, 0.0], [12.0, 0.0]);
+    for short in [0.0, 4.0, 64.0] {
+        let turn = TAU - short * f64::EPSILON;
+        let c = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0, (0.0, turn));
+        let result = solve(&b, &c, &floor(), binary());
+        only_points(&result, &[(3.0, 0.0, Transversal)]);
+    }
+}
+
+#[test]
+fn a_line_touches_an_ellipse_under_the_tolerance() {
+    let oval = oval([1.0, 0.0, 0.0], 8.0, 4.0);
+    let level = |y: f64| across([-10.0, y], [10.0, y]);
+    for gap in [0.0, JUST_UNDER, -JUST_UNDER] {
+        let result = solve(&level(4.0 + gap), &oval, &floor(), binary());
+        only_points(&result, &[(10.0, FRAC_PI_2, Tangent)]);
+    }
+    for gap in [BINARY, JUST_OVER] {
+        nothing(&level(4.0 + gap), &oval);
+        let result = solve(&level(4.0 - gap), &oval, &floor(), binary());
+        let t = ((4.0 - gap) / 4.0).asin();
+        let x = 8.0 * t.cos();
+        only_points(
+            &result,
+            &[(10.0 + x, t, Transversal), (10.0 - x, PI - t, Transversal)],
+        );
+    }
+}
+
+#[test]
+fn a_chord_crosses_an_ellipse_at_the_chosen_parameters() {
+    let oval = oval([0.6, 0.8, 0.0], 9.0, 2.0);
+    for (t, u) in [(0.3, 2.1), (1.0, 4.0), (3.0, 3.2), (6.0, 0.4)] {
+        let (p, q) = (oval.evaluate(t).unwrap(), oval.evaluate(u).unwrap());
+        let chord = q - p;
+        let start = p + chord * -0.5;
+        let end = q + chord * 0.5;
+        let b = segment([start.x, start.y, 0.0], [end.x, end.y, 0.0]);
+        let result = solve(&b, &oval, &floor(), binary());
+        let length = chord.length();
+        only_points(
+            &result,
+            &[
+                (0.5 * length, t, Transversal),
+                (1.5 * length, u, Transversal),
+            ],
+        );
+    }
+}

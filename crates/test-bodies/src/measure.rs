@@ -46,11 +46,15 @@
 //! A position carries the rounding of its coordinates, and where an integrand
 //! cancels, as the flux of a field that lies in a surface, or where a body is
 //! thin and far from the origin, that rounding is more than the error asked
-//! for relative to the integral itself. So no integral is asked for less than
-//! the rounding of what it is the difference of: `|f|` with the normal turned
-//! onto each axis, times `coordinate_noise`. Halving could not reach less, and
-//! would run until the budget ends. The field of a solid angle has no bound at
-//! its point, which may be on a face, so there the scale is the whole sphere.
+//! for relative to the integral itself. Halving cannot reach less than that
+//! rounding, and would run until the budget ends. So no integral is asked for
+//! less than a floor: `|f|` with the normal turned onto each axis, times
+//! `coordinate_noise`. The field of a solid angle has no bound at its point,
+//! which may be on a face, so there the scale is the whole sphere.
+//!
+//! `coordinate_noise` divides by the size of the whole body, so the floor is
+//! made for measures of the whole body. [`face_integral`] of a face that is
+//! small beside its body can have a floor under its own rounding, and time out.
 
 use geometry::{Curve2, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use std::cell::Cell;
@@ -724,6 +728,13 @@ fn coordinate_noise(body: &Body) -> Result<f64> {
     })
 }
 
+/// The least error to ask of the integrals of a solid angle. Its field has no
+/// bound at its point, so turned off a face it lies in it has no integral to
+/// sample. The angle's own size, the whole sphere, serves as the scale.
+fn angle_floor(body: &Body) -> Result<f64> {
+    Ok(coordinate_noise(body)?.max(LINEAR) * 2.0 * TAU)
+}
+
 /// The integrals about the loops of each face, each times its weight, added.
 fn weighted(
     body: &Body,
@@ -732,10 +743,7 @@ fn weighted(
     rule: Rule,
 ) -> Result<f64> {
     let least = match rule.from {
-        // The field of a solid angle has no bound at its point, so turned off a
-        // face it lies in it has no integral to sample. The angle's own size,
-        // the whole sphere, serves as the scale.
-        Some(_) => coordinate_noise(body)?.max(LINEAR) * 2.0 * TAU,
+        Some(_) => angle_floor(body)?,
         None => rounding_of(body, faces, f, rule)?,
     };
     let rule = Rule { least, ..rule };
@@ -932,10 +940,34 @@ mod tests {
         assert_eq!(integrate(from, to, tol(), &mut f).unwrap(), adaptive);
     }
 
-    /// The vertices of a cylinder are on its seam, so the distance across it
-    /// comes from the middles of its circles.
+    /// The largest coordinate is the point's in the first case and a vertex's
+    /// in the second. The vertices of the cylinder reach 1002 mm along x.
     #[test]
-    fn the_coordinates_rounding_is_taken_across_vertices_and_edge_middles() {
+    fn the_tangent_plane_band_is_64_roundings_of_the_largest_coordinate() {
+        let body = cylinder_at_1000();
+        for (from, largest) in [
+            (Point3::new(1.0, -3000.0, 2.0), 3000.0),
+            (Point3::new(1.0, 2.0, 3.0), 1002.0),
+        ] {
+            let found = in_the_tangent_plane(&body, &from);
+            assert_eq!(found, 64.0 * f64::EPSILON * largest, "{from:?}");
+        }
+    }
+
+    /// The whole sphere times the coordinates' rounding, which near the origin
+    /// is not taken as less than [`LINEAR`].
+    #[test]
+    fn the_least_error_of_a_solid_angle_is_the_rounding_of_the_whole_sphere() {
+        let near = cylinder(2.0, 3.0, &world(), Tolerance::default()).unwrap();
+        let found = angle_floor(&near.body).unwrap();
+        assert_eq!(found, LINEAR * 4.0 * PI);
+        let found = angle_floor(&cylinder_at_1000()).unwrap();
+        let wanted = 4.0 * f64::EPSILON * 1002.0 / 5.0 * 4.0 * PI;
+        assert!(wanted > LINEAR * 4.0 * PI);
+        assert!((found - wanted).abs() <= 1e-12 * wanted, "{found}");
+    }
+
+    fn cylinder_at_1000() -> Body {
         let at = Frame::new(
             Point3::new(1000.0, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
@@ -943,8 +975,14 @@ mod tests {
             Tolerance::default(),
         )
         .unwrap();
-        let built = cylinder(2.0, 3.0, &at, Tolerance::default()).unwrap();
-        let found = coordinate_noise(&built.body).unwrap();
+        cylinder(2.0, 3.0, &at, Tolerance::default()).unwrap().body
+    }
+
+    /// The vertices of a cylinder are on its seam, so the distance across it
+    /// comes from the middles of its circles.
+    #[test]
+    fn the_coordinates_rounding_is_taken_across_vertices_and_edge_middles() {
+        let found = coordinate_noise(&cylinder_at_1000()).unwrap();
         // From (1002, 0, 0) the farthest is (998, 0, 3).
         let wanted = 4.0 * f64::EPSILON * 1002.0 / 5.0;
         assert!((found - wanted).abs() <= 1e-12 * wanted, "{found}");

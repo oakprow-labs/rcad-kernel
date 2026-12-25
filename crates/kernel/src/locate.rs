@@ -836,8 +836,11 @@ mod tests {
             for (from, to) in [
                 (turn, turn + PI),
                 (turn - PI, turn),
+                // Each way round, so that either end is the nearer.
                 (turn - 0.3, turn + 0.2),
+                (turn - 0.2, turn + 0.3),
                 (turn + 2.0, turn + 4.0),
+                (turn + TAU - 4.0, turn + TAU - 2.0),
                 (turn + PI, turn + TAU + PI - 4.0),
             ] {
                 nearest_of(&oval(a, b, from, to), on_axis);

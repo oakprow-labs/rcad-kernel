@@ -777,22 +777,23 @@ fn two_places_a_few_sampled_parts_apart_are_both_found() {
     }
 }
 
-/// A spline has 8 parts for each control point. This zigzag of 129 points comes
-/// within the reach of the line 65 times, every second point, which 64 parts,
-/// or one for each point, cannot tell apart.
+/// A spline has 8 parts for each control point. This one comes within the reach
+/// of the line 65 times, every second point of a zigzag, all in the first half
+/// of its domain: 64 parts, or one for each point, cannot tell them apart.
 #[test]
 fn a_spline_of_many_points_is_searched_in_as_many_parts_as_it_needs() {
-    let points: Vec<Point3> = (0..129)
+    let mut points: Vec<Point3> = (0..129)
         .map(|i| {
             let y = if i % 2 == 0 { T / 2.0 } else { 1.0 };
             p(f64::from(i), y, 0.0)
         })
         .collect();
-    let inner = (0..129).map(f64::from);
-    let knots: Vec<f64> = [0.0].into_iter().chain(inner).chain([128.0]).collect();
+    points.push(p(130.0, 1.0, 0.0));
+    let inner = (0..=128).map(f64::from);
+    let knots: Vec<f64> = [0.0].into_iter().chain(inner).chain([256.0; 2]).collect();
     let knots = KnotVector::new(1, knots).unwrap();
-    let zigzag = NurbsCurve::new(knots, points, vec![1.0; 129]).unwrap();
-    let line = segment([-1.0, 0.0, 0.0], [129.0, 0.0, 0.0]);
+    let zigzag = NurbsCurve::new(knots, points, vec![1.0; 130]).unwrap();
+    let line = segment([-1.0, 0.0, 0.0], [131.0, 0.0, 0.0]);
     for found in [places(&zigzag, &line), places(&line, &zigzag)] {
         // Two samples as near each other can find one place twice.
         let at: BTreeSet<i64> = found.iter().map(|(one, _)| one.x.round() as i64).collect();

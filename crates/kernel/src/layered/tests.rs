@@ -344,3 +344,53 @@ fn a_ring_that_is_a_point_has_a_marker_for_each_side() {
         assert_eq!(refused(geometry), expected);
     }
 }
+
+/// The outer loop has four segments.
+#[test]
+fn a_ring_that_is_a_point_is_allowed_at_the_start_of_a_stack_alone() {
+    let mut start = geometry(&walls(2, 0), BodyKind::Sheet);
+    start.outer.start = apex(4);
+    assert!(build_layered(start, IdSource::new()).is_ok());
+
+    let mut with_hole = geometry(&walls(2, 1), BodyKind::Solid);
+    with_hole.outer.start = apex(4);
+    assert_eq!(refused(with_hole), "1 points of ring 0, expected 0");
+
+    let mut hole = geometry(&walls(2, 1), BodyKind::Solid);
+    hole.holes[0].start = apex(3);
+    assert_eq!(refused(hole), "1 points of ring 0, expected 0");
+}
+
+#[test]
+fn a_ring_that_is_a_point_at_the_start_sets_the_number_of_sides() {
+    for markers in [3, 5] {
+        let mut geometry = geometry(&walls(2, 0), BodyKind::Sheet);
+        geometry.outer.start = apex(markers);
+        let expected = format!("4 points of ring 1, expected {markers}");
+        assert_eq!(refused(geometry), expected);
+    }
+    let mut none = geometry(&walls(2, 0), BodyKind::Sheet);
+    none.outer.start = apex(0);
+    assert_eq!(refused(none), "ring has 0 segments, expected at least 1");
+}
+
+/// One layer from a point to a point has no ring: its sides are as many lunes
+/// between the two vertices, and an upright for each.
+#[test]
+fn a_layer_may_run_from_a_point_to_a_point() {
+    for kind in [BodyKind::Solid, BodyKind::Sheet] {
+        for n in [1, 4] {
+            let mut geometry = geometry(&walls(1, 0), kind);
+            geometry.outer.start = apex(n);
+            geometry.outer.layers[0].1 = apex(n);
+            geometry.outer.layers[0].0.uprights.truncate(n);
+            geometry.outer.layers[0].0.surfaces.truncate(n);
+            let built = build_layered(geometry, IdSource::new()).unwrap();
+            let body = built.body();
+            assert_eq!(body.kind(), kind, "{n}");
+            assert_eq!(body.vertices().len(), 2, "{n}");
+            assert_eq!(body.edges().len(), n, "{n}");
+            assert_eq!(body.faces().len(), n, "{n}");
+        }
+    }
+}

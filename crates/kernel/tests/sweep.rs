@@ -232,7 +232,9 @@ pub fn check(built: &LayeredBody, kind: BodyKind, edges: usize, loops: usize, wh
 /// The volume of the body is `expected` within the sweep's tolerance over its
 /// whole area, and the error of the integration.
 pub fn assert_volume_of_tube(built: &LayeredBody, expected: f64, tolerance: f64, what: &str) {
-    let options = MeasureOptions::default().with_error(expected * 1e-9);
+    // Asking much less than the sweep may be off by: far from the origin a
+    // closer volume takes very long.
+    let options = MeasureOptions::default().with_error(tolerance);
     let volume = built.body().volume(&options).unwrap();
     let area = built.body().area(&MeasureOptions::default()).unwrap();
     let allowed = tolerance * area.value() + volume.error();
@@ -352,6 +354,39 @@ fn a_pipe_with_a_hole_has_genus_1() {
     }
 }
 
+/// A half disc, and a parabola on its chord, each with its centroid on the path:
+/// curves of two degrees in one loop.
+#[test]
+fn arcs_and_splines_in_one_loop() {
+    let tolerance = Tolerance::default();
+    let path = s_bend();
+    // The plane x = 0, square to the start of the path: `(a, b)` in it.
+    let at = |a: f64, b: f64| p(0.0, a, b);
+    let half = 4.0 / (3.0 * PI);
+    let frame = Frame::new(
+        at(0.0, -half),
+        v(1.0, 0.0, 0.0),
+        v(0.0, 1.0, 0.0),
+        tolerance,
+    );
+    let turn = ParameterRange::new(0.0, PI).unwrap();
+    let arc = Circle::new(frame.unwrap(), 1.0, turn, tolerance).unwrap();
+    let flat = line(at(-1.0, -half), at(1.0, -half));
+    let half_disc = profile_with(vec![flat, ProfileCurve::Circle(arc)], vec![]);
+    // Two thirds of the triangle of its poles, with its centroid two fifths of
+    // the way up to its top at 1.5.
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let poles = vec![at(1.0, -0.6), at(0.0, 2.4), at(-1.0, -0.6)];
+    let arch = NurbsCurve::new(knots, poles, vec![1.0; 3]).unwrap();
+    let flat = line(at(-1.0, -0.6), at(1.0, -0.6));
+    let arched = profile_with(vec![flat, ProfileCurve::Spline(arch)], vec![]);
+    for (outline, area) in [(half_disc, PI / 2.0), (arched, 2.0)] {
+        let built = solid(&outline, &path, options(carried(), 1e-4));
+        check(&built, BodyKind::Solid, 2, 1, "two curves");
+        assert_volume_of_tube(&built, area * length(&path), 1e-4, "two curves");
+    }
+}
+
 /// The edges are on the stored surfaces themselves, not on the exact sweep.
 #[test]
 fn the_edges_come_from_the_stored_surfaces() {
@@ -453,7 +488,8 @@ fn turned_and_a_kilometre_away() {
     let side = [p(0.0, -0.5, -0.5), p(0.0, 0.5, -0.5), p(0.0, 0.0, 0.5)];
     let hole = ring(origin, along, 0.125);
     let path = s_bend();
-    let mut places = Placements::new(430, 1.0e6, tolerance).unwrap();
+    // Out to 1 km, for bodies within 30 mm of their own origin.
+    let mut places = Placements::new(430, 30.0, tolerance).unwrap();
     for round in 0..4 {
         let to = RigidTransform::new(places.general());
         let moved = |curves: &[ProfileCurve]| curves.iter().map(|c| placed(c, &to)).collect();

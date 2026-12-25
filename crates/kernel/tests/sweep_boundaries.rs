@@ -117,7 +117,10 @@ fn a_profile_that_is_not_square_to_the_path_is_refused() {
 #[test]
 fn a_corner_that_ends_where_it_started_is_refused() {
     let path = arc(10.0, FRAC_PI_2);
-    let outline = upright(1e-3, 10.0);
+    // One corner near the axis, so that no other is as near to the limit.
+    let corners = [[1e-3, 0.0], [10.0, 0.0], [10.0, 1.0], [2.0, 1.0]];
+    let corners = corners.map(|[x, z]| p(x, 0.0, z));
+    let outline = profile_with(polygon(&corners), vec![]);
     let options = options(carried(), 1e-6);
     let SweepError::CornersMeet {
         corner, distance, ..
@@ -146,7 +149,9 @@ fn a_profile_that_would_fold_is_refused() {
     let path = arc(10.0, FRAC_PI_2);
     let options = options(carried(), 1e-6);
     let tolerance = Tolerance::default();
-    built(&upright(0.01, 10.0), &path, options, tolerance);
+    for near in [2e-5, 0.01] {
+        built(&upright(near, 10.0), &path, options, tolerance);
+    }
     // On the axis itself, the last bit decides which check sees it.
     let error = refused(&upright(0.0, 10.0), &path, options, tolerance);
     let folds = |error: &SweepError| {

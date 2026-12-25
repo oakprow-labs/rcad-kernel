@@ -1298,8 +1298,10 @@ Every rule is a distance against the linear tolerance `T`:
 
 - two planes are one if either patch is everywhere less than `T` from the
   other's plane;
-- a plane lies along the axis if its distance from the axis changes by less
-  than `T` over the cylinder's height;
+- a plane lies along the axis if a point that moves along the axis by the
+  cylinder's height changes its distance from the plane by less than `T`
+  (the height must be `T` or more, and the plane under 45 degrees from the
+  axis);
 - with `g` how much further the plane is from the axis than the radius,
   halfway up the cylinder: nothing if `g >= T`, one touching line if
   `|g| < T`, and two lines if `g <= -T`.

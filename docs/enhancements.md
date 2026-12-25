@@ -1794,8 +1794,9 @@ An edge along the edge of the domain, or that touches it, can also be refused:
 - **A path that touches the edge between the points of the check.** The error of the fit
   can put the p-curve outside there, where it is not moved, and the bound cannot be taken.
   If more samples do not mend that, it ends as `FitError::Geometry`, though the map is
-  inside everywhere. Option 3 mends it. This is rare: 23 of 40,000 exact maps of splines on a plane that is
-  just the box of their path, at a request of 1e-4 of its size, and none at 1e-2.
+  inside everywhere. Option 3 mends it. This is rare: 23 of 40,000 exact maps of splines
+  on a plane that is just the box of their path, at a request of 1e-4 of its size, and
+  none at 1e-2.
 - **A break of the curve very close to an end that is on the edge.** The check takes
   points between the two, where the p-curve hardly moves with its control points. So the
   control points must move far to make up for one ulp, and the bound goes up by that. It

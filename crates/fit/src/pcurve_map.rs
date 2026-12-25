@@ -19,7 +19,7 @@ use geometry::{
     Point3, Surface,
 };
 use nurbs::NurbsCurve;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 /// One of the surface's two parameters.
 struct Coordinate {
@@ -119,9 +119,12 @@ impl<'a> OwnMap<'a> {
     /// The parts of the curve on a cylinder, in order.
     ///
     /// A part is one if the points whose [hull] it is in are all less than a quarter of a
-    /// turn from its middle (`<`). Otherwise it is cut in two there. The turns are the
-    /// lowest that have no part before the start of the domain. If the path fits in the
-    /// domain at all, it does there.
+    /// turn from its middle (`<`). Otherwise it is cut in two there.
+    ///
+    /// The turns are the lowest that have nothing of the path before the start of the
+    /// domain, as seen at the ends and middles of the parts and at the
+    /// [points inside each span](inside_spans) of a spline. If the path fits in the domain
+    /// at all, it does there, up to a few times rounding where the weights are alike.
     ///
     /// Fails with [`GeometryError::AmbiguousNearest`] if the curve meets the axis, up to
     /// `rounding`, or is so fast that a part cannot be cut, since its ends are two `f64`s
@@ -169,6 +172,14 @@ impl<'a> OwnMap<'a> {
             }
         }
 
+        if let Some(spline) = self.curve.as_any().downcast_ref::<NurbsCurve>() {
+            for t in inside_spans(spline) {
+                let [x, y, _] = self.local(self.curve.evaluate(t)?);
+                let part = &parts[parts.partition_point(|part| part.to < t)];
+                lowest = lowest.min(on_turn_of(part.angle, y.atan2(x)));
+            }
+        }
+
         let start = self.u.domain.start();
         let turns = ((start - self.u.rounding(start) - lowest) / TAU).ceil();
         for part in &mut parts {
@@ -191,6 +202,26 @@ impl<'a> OwnMap<'a> {
 /// `angle` with the whole turns added that bring it nearest to `near`.
 fn on_turn_of(near: f64, angle: f64) -> f64 {
     angle + ((near - angle) / TAU).round() * TAU
+}
+
+/// `degree + 1` parameters inside each span of `spline`, at the Chebyshev points. The path
+/// can leave a meridian and come back between the ends and middles of the parts. On a span it
+/// is beside the meridian by a polynomial of that degree over the weight, which is zero if
+/// it is zero at all of these, and between them is not much larger than at them.
+fn inside_spans(spline: &NurbsCurve) -> impl Iterator<Item = f64> {
+    let degree = spline.degree();
+    let knots = spline.knots().as_slice();
+    let spans = knots[degree..knots.len() - degree].windows(2);
+    let count = degree + 1;
+    spans
+        .filter(|ends| ends[0] < ends[1])
+        .flat_map(move |ends| {
+            let (from, to) = (ends[0], ends[1]);
+            (0..count).map(move |i| {
+                let angle = PI * (2 * i + 1) as f64 / (2 * count) as f64;
+                (from + (to - from) * (1.0 - angle.cos()) / 2.0).min(to)
+            })
+        })
 }
 
 /// Points whose convex hull has all of `curve` between `from` and `to` in it, given its point
@@ -231,7 +262,7 @@ mod tests {
     };
     use numeric::Tolerance;
     use nurbs::{KnotVector, NurbsCurve};
-    use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
+    use std::f64::consts::FRAC_1_SQRT_2;
 
     fn range(start: f64, end: f64) -> ParameterRange {
         ParameterRange::new(start, end).unwrap()

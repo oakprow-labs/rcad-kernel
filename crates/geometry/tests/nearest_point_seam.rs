@@ -132,6 +132,43 @@ fn an_arc_ending_at_before_or_after_angle_zero() {
     }
 }
 
+#[test]
+fn a_point_exactly_on_the_axis_of_a_full_turn_keeps_parameter_zero() {
+    for (a, b) in SHAPES {
+        let e = Ellipse::new(world(), a, b, ParameterRange::FULL_TURN, tol()).unwrap();
+        let n = e
+            .nearest_point(Point3::new(1.5 * a, 0.0, 0.0), tol())
+            .unwrap();
+        assert_eq!(n.parameter, 0.0, "{a} {b}");
+    }
+}
+
+#[test]
+fn vertices_of_tilted_ellipses_are_found_through_the_rounding_of_the_placement() {
+    for (a, b) in SHAPES {
+        for scale in SCALES {
+            let (a, b) = (a * scale, b * scale);
+            for turn in 0..60 {
+                let t = turn as f64 * 0.1;
+                let placement = frame(
+                    Point3::new(scale * t.cos(), -scale, scale * t.sin()),
+                    Vector3::new(t.sin(), 0.3, 1.0),
+                    Vector3::new(1.0, t.cos(), 0.2),
+                );
+                let e = Ellipse::new(placement, a, b, range(-1.0, 1.0), tol()).unwrap();
+                let p = placement.origin() + placement.x_axis() * (1.5 * a);
+                let n = e.nearest_point(p, tol()).unwrap();
+                assert!(
+                    (n.distance - 0.5 * a).abs() <= 1e-9 * a.max(1.0),
+                    "{a} {b} {turn}: {}",
+                    n.distance
+                );
+                assert!(n.parameter.abs() <= 1e-6, "{a} {b} {turn}: {}", n.parameter);
+            }
+        }
+    }
+}
+
 struct Random(u64);
 
 impl Random {

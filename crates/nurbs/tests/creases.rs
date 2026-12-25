@@ -90,7 +90,7 @@ fn is_invalid_angle<T>(result: &Result<T, CreaseError>) -> bool {
 
 /// The angle at a corner, from values worked out in exact arithmetic
 /// (exact arithmetic). The pipeline of the code differs from
-/// them by at most one ulp there, and another maths library's `atan2` by one more. So the
+/// them by at most one ulp (none in [2, 4)), and another maths library's `atan2` by one more. So the
 /// bound is two ulps of the numbers in [2, 4), whatever the last bits are.
 #[test]
 fn corner_angles_match_the_worked_values() {

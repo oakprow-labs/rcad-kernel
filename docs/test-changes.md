@@ -883,7 +883,7 @@ Another maths library may give a sine, an `atan2` or a `hypot` one float away fr
 
 | Test | It was | It is | Why it is stable |
 |---|---|---|---|
-| `corner_angles_match_the_worked_values` (nurbs) | The worked angles within `4e-16` | Within `4 EPSILON`, two ulps of a number in [2, 4) | The code was one ulp from the worked value already, and `4e-16` is under one ulp there. The angles checked to the bit did not change |
+| `corner_angles_match_the_worked_values` (nurbs) | The worked angles within `4e-16` | Within `4 EPSILON`, two ulps of a number in [2, 4) | In [2, 4) one ulp is 4.4e-16, so `4e-16` asked for the exact value there. The angles checked to the bit did not change |
 | `the_angle_is_accurate_near_zero_and_near_pi` (geometry) | Near pi, within `4e-16` | Within `4 EPSILON` | As above. Near 0 the bound did not change |
 | `circle_both_sides_of_the_seam` (geometry) | On the seam, exactly 1 or within `EPS` of `1 + TAU` | Within `EPS` (1e-9) of either | One float inside either end is as right |
 | `every_interval_is_cut_after_a_fit_that_stalls` (fit) | The case of degree 4, 30 degrees, 1e-3 | Degree 4, 55 degrees, 3e-4 | The first stalled or not by the last bits. The new one stalled for every one of many ways of moving them |

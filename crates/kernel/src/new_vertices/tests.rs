@@ -382,12 +382,6 @@ fn points_of_the_two_operands_must_be_over_the_guard_band_apart() {
     assert_eq!(joined(&at(exact.next_up())).len(), 2);
 }
 
-#[test]
-fn the_guard_band_skips_two_vertices_of_one_operand() {
-    let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
-    assert_eq!(joined(&nodes).len(), 2);
-}
-
 /// The nodes in each of the six orders that they can be stored in.
 fn in_every_order(nodes: [Node; 3]) -> Vec<[Node; 3]> {
     [
@@ -688,7 +682,7 @@ struct Want {
 
 /// The vertices of `specs`, found by looking at every pair and every end with
 /// whole numbers, or the fault that comes first.
-fn brute_force(specs: &[Spec]) -> Result<Vec<Want>, BooleanFault> {
+fn by_every_pair(specs: &[Spec]) -> Result<Vec<Want>, BooleanFault> {
     let count = specs.len();
     let strictly = |spec: &Spec| spec.stored.unwrap_or(0).max(TOL);
     let near = |i: usize, j: usize| {
@@ -818,7 +812,7 @@ enum Outcome {
 fn agree(specs: &[Spec]) -> Outcome {
     let nodes: Vec<Node> = specs.iter().map(node).collect();
     let found = join(&nodes, tolerance());
-    let want = brute_force(specs);
+    let want = by_every_pair(specs);
     let same = match (&found, &want) {
         (Ok(found), Ok(want)) => {
             found.len() == want.len()
@@ -873,7 +867,7 @@ fn joining_agrees_with_a_brute_force_on_whole_numbers_whichever_way_the_nodes_ar
         let outcome = agree(&specs);
         seen[outcome as usize] += 1;
         if outcome == Outcome::Joined {
-            merged += brute_force(&specs)
+            merged += by_every_pair(&specs)
                 .unwrap()
                 .iter()
                 .filter(|want| want.members.len() > 1)
@@ -886,4 +880,10 @@ fn joining_agrees_with_a_brute_force_on_whole_numbers_whichever_way_the_nodes_ar
         seen.iter().all(|&n| n >= 1000) && merged >= 3000,
         "{seen:?} {merged}"
     );
+}
+
+#[test]
+fn the_guard_band_skips_two_vertices_of_one_operand() {
+    let nodes = [old(0, 1, p(0.0, 0.0, 0.0)), old(0, 2, p(2.0 * T, 0.0, 0.0))];
+    assert_eq!(joined(&nodes).len(), 2);
 }

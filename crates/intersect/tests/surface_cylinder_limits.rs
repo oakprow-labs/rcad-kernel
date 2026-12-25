@@ -13,7 +13,7 @@ use intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
 use numeric::Tolerance;
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, PI, TAU};
 
 /// The facing and the deviation of a coincident result.
 fn one_surface(result: &SurfaceIntersection) -> (Facing, f64) {
@@ -114,6 +114,38 @@ fn a_lean_and_an_offset_together_are_judged_where_they_are_farthest() {
             !matches!(result, Ok(SurfaceIntersection::Coincident { .. })),
             "{result:?}"
         );
+    }
+}
+
+#[test]
+fn a_lean_across_the_frame_of_a_patch_is_judged_where_it_is_farthest() {
+    // A lean 30 degrees from the first patch's x axis and an offset along its
+    // y axis: the farthest point is between the two, and is found only with
+    // both of the frame's axes.
+    let large = 1e4;
+    let a = upright(0.0, 0.0, large, FULL, (-0.001, 0.001));
+    let (y, x) = FRAC_PI_6.sin_cos();
+    for (share, one) in [(0.57, true), (0.63, false)] {
+        let off = share * tol().linear();
+        let angle = (2.0 * off / large).sqrt();
+        let b = leaning([0.0, off, 0.0], angle, [x, y], large, 0.001);
+        for (first, second) in both_ways(&a, &b) {
+            let farthest = sampled(first, second, [3600, 2]);
+            assert_eq!(farthest < tol().linear(), one, "{farthest}");
+            let result = intersect_surfaces(first, second, tol());
+            if one {
+                let (_, deviation) = one_surface(&result.unwrap());
+                assert!(
+                    (deviation - farthest).abs() < 1e-9,
+                    "{deviation} {farthest}"
+                );
+            } else {
+                assert!(
+                    !matches!(result, Ok(SurfaceIntersection::Coincident { .. })),
+                    "{result:?}"
+                );
+            }
+        }
     }
 }
 
@@ -501,6 +533,24 @@ fn a_long_ellipse_is_placed_only_while_its_reach_rounds_under_the_tolerance() {
                 other => panic!("{share}: {other:?}"),
             }
         }
+    }
+}
+
+#[test]
+fn a_long_ellipse_that_misses_the_patches_leaves_the_result_empty() {
+    // The long ellipse of the test above that is not placed, on patches that
+    // hold no part of it and none of the short one.
+    let share = 1.1;
+    let limit = tol().linear() / (64.0 * f64::EPSILON);
+    let angle = 2.0 * (2.0 / (share * limit)).asin();
+    let a = upright(0.0, 0.0, 2.0, range(-0.5, 0.5), (1.0, 5e3));
+    let b = leaning([0.0; 3], angle, [1.0, 0.0], 2.0, 5e3);
+    for (first, second) in both_ways(&a, &b) {
+        let result = intersect_surfaces(first, second, tol());
+        assert!(
+            matches!(&result, Ok(found) if found.is_empty()),
+            "{result:?}"
+        );
     }
 }
 

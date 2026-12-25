@@ -575,6 +575,22 @@ fn lines_are_cut_to_both_turns_and_both_heights() {
     }
 }
 
+#[test]
+fn a_line_is_cut_to_the_second_turn_about_the_second_axis() {
+    // The line at `y = 2.4` is at `pi - atan(3 / 4)`, about 2.5, round the
+    // second axis, and at about 0.9 round the first.
+    let a = upright(0.0, 0.0, 3.0, FULL, (0.0, 3.0));
+    for (turn, expected) in [
+        (range(2.0, 3.0), vec![upright_line(1.8, 2.4, 0.0, 3.0)]),
+        (range(0.5, 2.0), vec![]),
+    ] {
+        let b = upright(5.0, 0.0, 4.0, turn, (0.0, 3.0));
+        for (first, second) in both_ways(&a, &b) {
+            expect_lines(&checked(first, second), &expected);
+        }
+    }
+}
+
 /// The lens of radius 2 at right angles, with the upright cylinder's patch.
 fn cut_lens(turn: ParameterRange, height: (f64, f64)) -> SurfaceIntersection {
     let a = upright(0.0, 0.0, 2.0, turn, height);
@@ -618,6 +634,22 @@ fn an_ellipse_that_only_reaches_a_patch_is_a_point() {
         assert_eq!(found.kind, PointKind::Isolated);
         let x = 2.0 * found.point.x.signum();
         assert!((found.point - Point3::new(x, 0.0, 2.0)).length() < 1e-9);
+    }
+}
+
+#[test]
+fn an_ellipse_that_enters_a_patch_by_rounding_alone_is_a_point() {
+    // 8 m out the shapes round by more than this rim is below the top of the
+    // ellipses, though the arcs above it are longer than the tolerance.
+    let out = [8192.0, 8192.0, 0.0];
+    let f = frame(out, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let a = cylinder(f, 2.0, FULL, (2.0 - 4e-11, 3.0));
+    let f = frame(out, [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+    let b = cylinder(f, 2.0, FULL, (-9.0, 9.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = checked(first, second);
+        assert!(result.curves().is_empty(), "{result:?}");
+        assert_eq!(result.points().len(), 2, "{result:?}");
     }
 }
 

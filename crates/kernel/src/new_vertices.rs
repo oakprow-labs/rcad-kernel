@@ -103,12 +103,15 @@ struct Shape<'a> {
     body: &'a Body,
     faces: BTreeMap<StableId, Handle<Face>>,
     edges: BTreeMap<StableId, Bound>,
+    /// The edges that bound each face.
+    around: BTreeMap<StableId, BTreeSet<StableId>>,
 }
 
 impl<'a> Shape<'a> {
     fn new(body: &'a Body) -> Result<Self, TopologyError> {
         let mut faces = BTreeMap::new();
         let mut edges: BTreeMap<StableId, Bound> = BTreeMap::new();
+        let mut around: BTreeMap<StableId, BTreeSet<StableId>> = BTreeMap::new();
         for handle in faces_by_id(body) {
             let face = body.faces().id(handle)?;
             faces.insert(face, handle);
@@ -116,7 +119,9 @@ impl<'a> Shape<'a> {
                 let edge = body.halfedges().get(halfedge)?.edge();
                 let first = body.halfedges().get(body.edges().get(edge)?.halfedge())?;
                 let last = body.halfedges().get(first.twin())?;
-                let bound = edges.entry(body.edges().id(edge)?).or_insert(Bound {
+                let id = body.edges().id(edge)?;
+                around.entry(face).or_default().insert(id);
+                let bound = edges.entry(id).or_insert(Bound {
                     handle: edge,
                     ends: [first.origin(), last.origin()],
                     faces: BTreeSet::new(),
@@ -124,7 +129,12 @@ impl<'a> Shape<'a> {
                 bound.faces.insert(face);
             }
         }
-        Ok(Self { body, faces, edges })
+        Ok(Self {
+            body,
+            faces,
+            edges,
+            around,
+        })
     }
 
     fn id_of(&self, edge: Handle<Edge>) -> Result<StableId, TopologyError> {
@@ -133,10 +143,8 @@ impl<'a> Shape<'a> {
 
     /// The edges that bound `face`.
     fn bounding(&self, face: StableId) -> impl Iterator<Item = (StableId, &Bound)> {
-        self.edges
-            .iter()
-            .filter(move |(_, bound)| bound.faces.contains(&face))
-            .map(|(&id, bound)| (id, bound))
+        let ids = self.around.get(&face).into_iter().flatten();
+        ids.map(|&id| (id, &self.edges[&id]))
     }
 }
 
@@ -176,11 +184,8 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
     for (a, b) in faces_that_can_meet(first.body, second.body, tolerance)? {
         let ids = [first.body.faces().id(a)?, second.body.faces().id(b)?];
         for side in 0..2 {
-            for (&edge, bound) in &shapes[side].edges {
-                if bound.faces.contains(&ids[side]) {
-                    todo[side].insert((edge, ids[1 - side]));
-                }
-            }
+            let edges = shapes[side].bounding(ids[side]);
+            todo[side].extend(edges.map(|(edge, _)| (edge, ids[1 - side])));
         }
     }
 

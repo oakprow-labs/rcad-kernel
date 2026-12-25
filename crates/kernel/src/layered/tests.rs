@@ -374,6 +374,22 @@ fn a_ring_that_is_a_point_at_the_start_sets_the_number_of_sides() {
     assert_eq!(refused(none), "ring has 0 segments, expected at least 1");
 }
 
+/// The sides of a start that is a point are cut off the first layer, so without one
+/// there is nothing to build.
+#[test]
+fn a_ring_that_is_a_point_at_the_start_needs_a_layer() {
+    for kind in [BodyKind::Solid, BodyKind::Sheet] {
+        let mut geometry = geometry(&walls(1, 0), kind);
+        geometry.outer.start = apex(4);
+        geometry.outer.layers.clear();
+        assert_eq!(
+            refused(geometry),
+            "0 points of ring 1, expected 4",
+            "{kind:?}"
+        );
+    }
+}
+
 /// One layer from a point to a point has no ring: its sides are as many lunes
 /// between the two vertices, and an upright for each.
 #[test]

@@ -8,13 +8,14 @@ use crate::loft::{
 };
 use crate::loft_point::{
     At, apex, area, assert_area, built, check_apex, check_no_cap, check_runs_to, check_valid,
-    free_edges, markers,
+    ending_at, free_edges, markers,
 };
 use construct::{ConstructError, LoftOptions, LoftSection};
 use fit::Parameterization;
 use geometry::{Point3, RigidTransform};
 use kernel::{LayeredBody, LayeredRole, LoftBodyOptions, LoftError};
 use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsCurve};
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use test_bodies::measure;
@@ -99,6 +100,21 @@ fn assert_volume_by_topology(built: &LayeredBody, expected: f64, what: &str) {
         (volume.value() - expected).abs() <= volume.error() + slack,
         "{what}: {volume:?} {expected}"
     );
+}
+
+/// The section with the parameter domain of segment `i` moved and scaled to
+/// `domains[i]`, and the same curves otherwise.
+fn with_domains(section: &Section, domains: &[(f64, f64)]) -> Section {
+    let moved = |(curve, &(from, to)): (&NurbsCurve, &(f64, f64))| {
+        let old = curve.domain();
+        let scale = (to - from) / (old.end() - old.start());
+        let knots = curve.knots().as_slice().iter();
+        let knots = knots.map(|&k| from + (k - old.start()) * scale).collect();
+        let knots = KnotVector::new(curve.knots().degree(), knots).unwrap();
+        let points = curve.control_points().to_vec();
+        NurbsCurve::new(knots, points, curve.weights().to_vec()).unwrap()
+    };
+    section.iter().zip(domains).map(moved).collect()
 }
 
 #[test]
@@ -381,6 +397,41 @@ fn errors_from_lining_up_count_the_curve_sections_after_a_first_point() {
     }
 }
 
+/// What making the segments compatible refuses names the curve sections too: a bad
+/// section is index `k` there, and section `k + 1` of the row given.
+#[test]
+fn errors_from_making_compatible_count_the_curve_sections_after_a_first_point() {
+    let options = LoftBodyOptions::default();
+    let top = || apex(0.0, 0.0, 3.0);
+    let unequal = |section: &Section| -> Section {
+        let first = &section[0];
+        let weights = vec![1.0, 2.0];
+        let first = NurbsCurve::new(
+            first.knots().clone(),
+            first.control_points().to_vec(),
+            weights,
+        );
+        let mut section = section.clone();
+        section[0] = first.unwrap();
+        section
+    };
+    let (flat, low) = (square(2.0, 0.0), square(2.0, -3.0));
+    for (k, curves) in [
+        (0, [unequal(&flat), low.clone()]),
+        (1, [flat, unequal(&low)]),
+    ] {
+        let sections = starting_at(top(), &curves);
+        for kind in KINDS {
+            let error = built(&sections, &options, kind).unwrap_err();
+            let LoftError::Construct(ConstructError::UnequalEndWeights { index, .. }) = error
+            else {
+                panic!("{kind:?}: {error}")
+            };
+            assert_eq!(index, k, "{kind:?}");
+        }
+    }
+}
+
 /// A first point does not hide that the sections are open.
 #[test]
 fn open_sections_after_a_first_point_are_refused() {
@@ -493,6 +544,7 @@ fn a_section_between_two_points() {
         let one = built(&sections, &LoftBodyOptions::default(), BodyKind::Solid).unwrap();
         assert_eq!(counts(one.body()), smooth, "{n}");
         check_ends(&one, ends, n, 1, "one layer");
+        check_saved(&one, n);
         // The section is 8 v (1 - v) wide, as a side or as a radius, over 6 mm of
         // height, so its area is 64 v^2 (1 - v)^2, or pi times that, and the integral
         // of v^2 (1 - v)^2 is 1/30.
@@ -561,6 +613,65 @@ fn two_sections_between_two_points() {
     let sharp = built(&marked, &options, BodyKind::Solid).unwrap();
     assert_eq!(counts(sharp.body()), [6, 12, 8, 8, 1]);
     check_ends(&sharp, ends, 4, 2, "one sharp");
+}
+
+/// Segments whose domains start in different places, so that the p-curve of an upright
+/// is not the same on the side before it as on the side after it: with every domain
+/// starting at 0 a side taking the p-curve of a neighbour's upright would not show. The
+/// point is first, last, and at both ends, with one and two sections between.
+#[test]
+fn segments_whose_domains_start_in_different_places() {
+    let domains = [(0.0, 1.0), (5.0, 7.0), (-3.0, -1.0), (2.0, 2.5)];
+    let other = [(1.0, 2.0), (0.0, 4.0), (10.0, 11.0), (-1.0, -0.5)];
+    let base = with_domains(&square(2.0, 0.0), &domains);
+    let lifted = with_domains(&square(2.0, 3.0), &other);
+    let (top, bottom) = (p(0.0, 0.0, 6.0), p(0.0, 0.0, -3.0));
+    let one = std::slice::from_ref(&base);
+    let first = starting_at(LoftSection::point(top), one);
+    let last = ending_at(one, LoftSection::point(bottom));
+    let both = double(&base, [top, bottom]);
+    let two = between(
+        LoftSection::point(top),
+        &[lifted, base.clone()],
+        LoftSection::point(bottom),
+    );
+    let (options, ruled) = (LoftBodyOptions::default(), LoftBodyOptions::ruled());
+    for kind in KINDS {
+        let solid = kind == BodyKind::Solid;
+        // A pyramid of 8 mm³.
+        let body = built(&first, &options, kind).unwrap();
+        check_start(&body, top, 4, 1, "first");
+        if solid {
+            assert_volume(&body, 8.0, "first");
+            check_saved(&body, 4);
+        }
+
+        // A pyramid of 4 mm³.
+        let body = built(&last, &options, kind).unwrap();
+        check_valid(&body, 4);
+        check_apex(&body, bottom, 4, At::End, 1, "last");
+        check_runs_to(&body, bottom, 4, At::End, 1);
+        check_side_edges(&body, 4, 1, At::End, Some(0));
+        if solid {
+            assert_volume(&body, 4.0, "last");
+            check_saved(&body, 4);
+        }
+
+        let body = built(&both, &ruled, kind).unwrap();
+        check_ends(&body, [top, bottom], 4, 2, "both");
+        if solid {
+            assert_volume(&body, 12.0, "both");
+            check_saved(&body, 4);
+        }
+
+        // Two pyramids of 4 mm³ and a prism of 12.
+        let body = built(&two, &ruled, kind).unwrap();
+        check_ends(&body, [top, bottom], 4, 3, "two");
+        if solid {
+            assert_volume(&body, 20.0, "two");
+            check_saved(&body, 4);
+        }
+    }
 }
 
 /// A loft from a point to a point whose ends are `<` the linear tolerance from each

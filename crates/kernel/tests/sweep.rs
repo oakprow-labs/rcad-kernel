@@ -54,7 +54,7 @@ pub fn solid(profile: &Profile, path: &dyn Curve, options: SweepBodyOptions) -> 
     sweep_solid(
         profile,
         path,
-        options,
+        options.clone(),
         Tolerance::default(),
         IdSource::new(),
     )
@@ -65,7 +65,7 @@ pub fn sheet(profile: &Profile, path: &dyn Curve, options: SweepBodyOptions) -> 
     sweep_sheet(
         profile,
         path,
-        options,
+        options.clone(),
         Tolerance::default(),
         IdSource::new(),
     )
@@ -358,6 +358,31 @@ fn a_pipe_with_a_hole_has_genus_1() {
     }
 }
 
+/// A profile's normal is along +x here, whichever way its circles are drawn, so a
+/// path that sets off along -x goes against it. The front of the sheet is still
+/// the outside of the solid.
+#[test]
+fn a_sheet_from_a_profile_that_faces_back_still_faces_out() {
+    let (origin, along) = (p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
+    let pipe = profile_with(ring(origin, along, 1.0), vec![ring(origin, along, 0.5)]);
+    assert!(pipe.frame().z_axis().x > 0.0);
+    // The S bend, mirrored in x.
+    let knots = KnotVector::new(3, [[0.0; 4], [1.0; 4]].concat()).unwrap();
+    let poles = [[0.0, 0.0], [-10.0, 0.0], [-10.0, 10.0], [-20.0, 10.0]];
+    let poles = poles.map(|[x, y]| p(x, y, 0.0)).to_vec();
+    let path = NurbsCurve::new(knots, poles, vec![1.0; 4]).unwrap();
+    let open = sheet(&pipe, &path, options(carried(), 1e-4));
+    check(&open, BodyKind::Sheet, 2, 2, "facing back");
+    for (segment, out) in [(0, 1.0), (1, -1.0)] {
+        let side = face(&open, LayeredRole::Side { layer: 0 }, Some(segment));
+        let edge = edge_id(&open, LayeredRole::RingEdge { ring: 0 }, segment);
+        let normal = normal_at(open.body(), side, edge);
+        let curve = get(open.body().edges(), edge).curve();
+        let from_path = curve.evaluate(middle(curve)).unwrap() - origin;
+        assert!(normal.dot(from_path) * out > 0.0, "{segment}");
+    }
+}
+
 /// A half disc, and a parabola on its chord, each with its centroid on the path:
 /// curves of two degrees in one loop.
 #[test]
@@ -434,7 +459,7 @@ fn a_profile_in_the_frame_is_put_on_the_start_of_the_path() {
     let off = |x: f64| profile_with(ring(p(x, 0.0, 0.0), v(0.0, 0.0, 1.0), 1.0), vec![]);
     let in_frame = options(FrameRule::Frenet, 1e-4).with_placement(SweepPlacement::InFrame);
     for x in [-2.0, 0.0, 2.0] {
-        let built = solid(&off(x), &helix, in_frame);
+        let built = solid(&off(x), &helix, in_frame.clone());
         check(&built, BodyKind::Solid, 1, 1, "in frame");
         let expected = PI * helix.length() * (1.0 - x * helix.curvature());
         assert_volume_of_tube(&built, expected, 1e-4, "in frame");
@@ -454,7 +479,7 @@ fn in_the_frame_and_in_place_give_the_same_body() {
     let there = profile_with(polygon(&corners.map(|[x, y]| p(0.0, -y, x))), vec![]);
     let in_frame = options(rule, 1e-4).with_placement(SweepPlacement::InFrame);
     let (ours, theirs) = (
-        solid(&drawn, &path, in_frame),
+        solid(&drawn, &path, in_frame.clone()),
         solid(&there, &path, options(rule, 1e-4)),
     );
     for segment in 0..3 {

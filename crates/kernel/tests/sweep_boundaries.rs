@@ -26,17 +26,17 @@ fn refused(
     options: SweepBodyOptions,
     tolerance: Tolerance,
 ) -> SweepError {
-    let solid = sweep_solid(profile, path, options, tolerance, IdSource::new());
-    let sheet = sweep_sheet(profile, path, options, tolerance, IdSource::new());
+    let solid = sweep_solid(profile, path, options.clone(), tolerance, IdSource::new());
+    let sheet = sweep_sheet(profile, path, options.clone(), tolerance, IdSource::new());
     let error = solid.expect_err("the solid is refused");
     assert_eq!(error, sheet.expect_err("the sheet is refused"));
     error
 }
 
 fn built(profile: &Profile, path: &dyn Curve, options: SweepBodyOptions, tolerance: Tolerance) {
-    let made = sweep_solid(profile, path, options, tolerance, IdSource::new()).unwrap();
+    let made = sweep_solid(profile, path, options.clone(), tolerance, IdSource::new()).unwrap();
     made.body().validate_geometry(tolerance).unwrap();
-    let made = sweep_sheet(profile, path, options, tolerance, IdSource::new()).unwrap();
+    let made = sweep_sheet(profile, path, options.clone(), tolerance, IdSource::new()).unwrap();
     made.body().validate_geometry(tolerance).unwrap();
 }
 
@@ -70,7 +70,7 @@ fn a_closed_path_is_refused() {
     let outline = upright(1.5, 2.0);
     let options = options(carried(), 1e-6);
     let tolerance = Tolerance::default();
-    let error = refused(&outline, &arc(1.0, TAU), options, tolerance);
+    let error = refused(&outline, &arc(1.0, TAU), options.clone(), tolerance);
     assert!(matches!(error, SweepError::ClosedPath { distance, .. } if distance < 1e-9));
 
     // A circle that stops short of closing by about 1e-4.
@@ -78,9 +78,14 @@ fn a_closed_path_is_refused() {
     let ends = [0.0, TAU - 1e-4].map(|u| path.evaluate(u).unwrap());
     let apart = (ends[1] - ends[0]).length();
     for linear in [apart, apart.next_down()] {
-        built(&outline, &path, options, with_linear(linear));
+        built(&outline, &path, options.clone(), with_linear(linear));
     }
-    let error = refused(&outline, &path, options, with_linear(apart.next_up()));
+    let error = refused(
+        &outline,
+        &path,
+        options.clone(),
+        with_linear(apart.next_up()),
+    );
     assert!(matches!(error, SweepError::ClosedPath { distance, .. } if distance == apart));
 }
 
@@ -98,9 +103,14 @@ fn a_profile_that_is_not_square_to_the_path_is_refused() {
     let path = Line::between(p(0.0, 0.0, 0.0), p(0.0, 0.0, 5.0), tolerance).unwrap();
     let options = options(carried(), 1e-6);
     let limit = tolerance.linear();
-    built(&tilted(limit.next_down()), &path, options, tolerance);
+    built(
+        &tilted(limit.next_down()),
+        &path,
+        options.clone(),
+        tolerance,
+    );
     for height in [limit, limit.next_up(), 0.5] {
-        let error = refused(&tilted(height), &path, options, tolerance);
+        let error = refused(&tilted(height), &path, options.clone(), tolerance);
         assert!(
             matches!(error, SweepError::NotSquare { offset, .. } if offset == height),
             "{height}: {error:?}"
@@ -108,13 +118,13 @@ fn a_profile_that_is_not_square_to_the_path_is_refused() {
     }
     // The path runs in the profile's own plane.
     let along = Line::between(p(0.0, 0.0, 0.0), p(5.0, 0.0, 0.0), tolerance).unwrap();
-    let error = refused(&tilted(0.0), &along, options, tolerance);
+    let error = refused(&tilted(0.0), &along, options.clone(), tolerance);
     assert!(matches!(error, SweepError::NotSquare { offset, .. } if (offset - 1.0).abs() < 1e-9));
     // Drawn in the frame's xy plane it is always square, and off that plane it
     // is judged the same way.
     let in_frame = options.with_placement(SweepPlacement::InFrame);
-    built(&tilted(0.0), &along, in_frame, tolerance);
-    let error = refused(&tilted(0.5), &along, in_frame, tolerance);
+    built(&tilted(0.0), &along, in_frame.clone(), tolerance);
+    let error = refused(&tilted(0.5), &along, in_frame.clone(), tolerance);
     assert!(matches!(error, SweepError::NotSquare { .. }), "{error:?}");
 }
 
@@ -132,9 +142,9 @@ fn a_tilt_to_either_side_counts() {
         profile_with(polygon(&corners), vec![])
     };
     let limit = tolerance.linear();
-    built(&low(limit.next_down()), &path, options, tolerance);
+    built(&low(limit.next_down()), &path, options.clone(), tolerance);
     for depth in [limit, limit.next_up()] {
-        let error = refused(&low(depth), &path, options, tolerance);
+        let error = refused(&low(depth), &path, options.clone(), tolerance);
         assert!(
             matches!(error, SweepError::NotSquare { offset, .. } if offset == depth),
             "{depth}: {error:?}"
@@ -154,7 +164,7 @@ fn a_corner_that_ends_where_it_started_is_refused() {
     let options = options(carried(), 1e-6);
     let SweepError::CornersMeet {
         corner, distance, ..
-    } = refused(&outline, &path, options, with_linear(1e-2))
+    } = refused(&outline, &path, options.clone(), with_linear(1e-2))
     else {
         panic!("the corner is 1.4e-3 from where it started");
     };
@@ -166,9 +176,14 @@ fn a_corner_that_ends_where_it_started_is_refused() {
     let foot = foot.evaluate(foot.domain().start()).unwrap();
     assert!((foot.x - 1e-3).abs() < 1e-12, "{foot:?}");
     for linear in [distance, distance.next_down()] {
-        built(&outline, &path, options, with_linear(linear));
+        built(&outline, &path, options.clone(), with_linear(linear));
     }
-    let error = refused(&outline, &path, options, with_linear(distance.next_up()));
+    let error = refused(
+        &outline,
+        &path,
+        options.clone(),
+        with_linear(distance.next_up()),
+    );
     assert!(matches!(error, SweepError::CornersMeet { .. }), "{error:?}");
 }
 
@@ -194,7 +209,7 @@ fn a_corner_of_a_hole_is_counted_after_the_outer_loop() {
     let path = arc(10.0, FRAC_PI_2);
     let SweepError::CornersMeet {
         corner, distance, ..
-    } = refused(&outline, &path, options, with_linear(1e-2))
+    } = refused(&outline, &path, options.clone(), with_linear(1e-2))
     else {
         panic!("a corner of the hole is 1.4e-3 from where it started");
     };
@@ -218,10 +233,10 @@ fn a_profile_that_would_fold_is_refused() {
     let options = options(carried(), 1e-6);
     let tolerance = Tolerance::default();
     for near in [2e-5, 0.01] {
-        built(&upright(near, 10.0), &path, options, tolerance);
+        built(&upright(near, 10.0), &path, options.clone(), tolerance);
     }
     // On the axis itself, the last bit decides which check sees it.
-    let error = refused(&upright(0.0, 10.0), &path, options, tolerance);
+    let error = refused(&upright(0.0, 10.0), &path, options.clone(), tolerance);
     let folds = |error: &SweepError| {
         matches!(
             error,
@@ -231,7 +246,7 @@ fn a_profile_that_would_fold_is_refused() {
     let meets = matches!(error, SweepError::CornersMeet { .. });
     assert!(folds(&error) || meets, "{error:?}");
     for near in [-1e-9, -0.01, -5.0] {
-        let error = refused(&upright(near, 10.0), &path, options, tolerance);
+        let error = refused(&upright(near, 10.0), &path, options.clone(), tolerance);
         assert!(folds(&error), "{near}: {error:?}");
     }
 }
@@ -317,6 +332,49 @@ fn a_path_that_turns_back_on_itself_is_refused() {
     built(&outline, &hairpin, options(carried(), 1e-4), tolerance);
 }
 
+/// Degree 2 in two spans: the first runs along x, and the second goes out to
+/// 8.75 and back to 4. Every smooth piece is looked at, not only the first.
+#[test]
+fn a_turn_back_in_a_later_span_is_found() {
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0]).unwrap();
+    let points = [0.0, 5.0, 10.0, 4.0].map(|x| p(x, 0.0, 0.0)).to_vec();
+    let path = NurbsCurve::new(knots, points, vec![1.0; 4]).unwrap();
+    let outline = profile_with(ring(p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), 0.5), vec![]);
+    let options = options(FrameRule::FixedDirection(v(0.0, 0.0, 1.0)), 1e-3);
+    let error = refused(&outline, &path, options.clone(), Tolerance::default());
+    assert!(
+        matches!(
+            error,
+            SweepError::Construct(ConstructError::Frame(FrameError::Crease { parameter, .. }))
+                if parameter > 1.0
+        ),
+        "{error:?}"
+    );
+}
+
+/// Out along x and back in the first span, and a right angle at the break after
+/// it. The frames' corner is reported, not the turn back that comes before it on
+/// the path.
+#[test]
+fn a_corner_at_a_break_is_reported_before_a_turn_back() {
+    let knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0];
+    let knots = KnotVector::new(2, knots).unwrap();
+    let points = [[0.0, 0.0], [10.0, 0.0], [2.0, 0.0], [2.0, 5.0], [2.0, 10.0]];
+    let points = points.map(|[x, y]| p(x, y, 0.0)).to_vec();
+    let path = NurbsCurve::new(knots, points, vec![1.0; 5]).unwrap();
+    let outline = profile_with(ring(p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), 0.5), vec![]);
+    let options = options(FrameRule::FixedDirection(v(0.0, 0.0, 1.0)), 1e-3);
+    let error = refused(&outline, &path, options.clone(), Tolerance::default());
+    assert!(
+        matches!(
+            error,
+            SweepError::Construct(ConstructError::Frame(FrameError::Crease { parameter, .. }))
+                if parameter == 1.0
+        ),
+        "{error:?}"
+    );
+}
+
 fn is_crease(error: &SweepError) -> bool {
     matches!(
         error,
@@ -352,10 +410,15 @@ fn a_turn_back_is_a_corner_from_the_size_of_its_tip_up() {
     let outline = profile_with(ring(p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), 0.5), vec![]);
     let options = options(FrameRule::FixedDirection(v(0.0, 0.0, 1.0)), 1e-3);
     for linear in [smallest, smallest.next_up()] {
-        let error = refused(&outline, &path, options, with_linear(linear));
+        let error = refused(&outline, &path, options.clone(), with_linear(linear));
         assert!(is_crease(&error), "{linear}: {error:?}");
     }
-    let error = refused(&outline, &path, options, with_linear(smallest.next_down()));
+    let error = refused(
+        &outline,
+        &path,
+        options.clone(),
+        with_linear(smallest.next_down()),
+    );
     assert!(
         matches!(
             error,
@@ -425,11 +488,11 @@ fn a_turn_of_more_than_a_right_angle_is_looked_into() {
     let options = options(FrameRule::FixedDirection(v(0.0, 0.0, 1.0)), 1e-3);
     for cos in [f64::EPSILON, 0.0] {
         let path = Kink { cos };
-        let swept = sweep_solid(&outline, &path, options, tolerance, IdSource::new());
+        let swept = sweep_solid(&outline, &path, options.clone(), tolerance, IdSource::new());
         assert!(!swept.is_err_and(|error| is_crease(&error)), "{cos:e}");
     }
     let path = Kink { cos: -f64::EPSILON };
-    let error = refused(&outline, &path, options, tolerance);
+    let error = refused(&outline, &path, options.clone(), tolerance);
     assert!(is_crease(&error), "{error:?}");
 }
 
@@ -443,7 +506,7 @@ fn a_solid_that_comes_out_inside_out_is_refused() {
     let rod = profile_with(ring(start, along, 0.5), vec![]);
     let options = options(FrameRule::FixedDirection(v(0.0, 0.0, 1.0)), 3.0);
     let tolerance = Tolerance::default();
-    let solid = sweep_solid(&rod, &helix, options, tolerance, IdSource::new());
+    let solid = sweep_solid(&rod, &helix, options.clone(), tolerance, IdSource::new());
     let error = solid.expect_err("the solid is inside out");
     assert!(
         matches!(
@@ -456,7 +519,7 @@ fn a_solid_that_comes_out_inside_out_is_refused() {
         "{error:?}"
     );
     assert!(error.to_string().contains("not valid"), "{error}");
-    sweep_sheet(&rod, &helix, options, tolerance, IdSource::new()).unwrap();
+    sweep_sheet(&rod, &helix, options.clone(), tolerance, IdSource::new()).unwrap();
 }
 
 /// From -3 by 256 steps of a 256th of the way to -0.9 comes out one bit past it.
@@ -539,7 +602,7 @@ fn the_errors_come_in_order() {
     let closed = NurbsCurve::new(knots, points, vec![1.0; 4]).unwrap();
     let options = options(carried(), 1e-6);
     let tolerance = Tolerance::default();
-    let error = refused(&tilted(0.5), &closed, options, tolerance);
+    let error = refused(&tilted(0.5), &closed, options.clone(), tolerance);
     assert!(matches!(error, SweepError::ClosedPath { .. }), "{error:?}");
     let message = error.to_string();
     assert!(message.contains("closed"), "{message}");
@@ -550,6 +613,6 @@ fn the_errors_come_in_order() {
 fn a_path_whose_ends_face_the_same_way_is_open() {
     let outline = profile_with(ring(p(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), 0.5), vec![]);
     let options = options(carried(), 1e-4);
-    solid(&outline, &s_bend(), options);
-    sheet(&outline, &s_bend(), options);
+    solid(&outline, &s_bend(), options.clone());
+    sheet(&outline, &s_bend(), options.clone());
 }

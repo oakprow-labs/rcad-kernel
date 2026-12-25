@@ -5058,3 +5058,17 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 2 drops the comparison with the rounding in `join_ends` in `crates/intersect/src/curve_surface/spline.rs`, and measures `LiesIn` before the ends are joined.
 
 **Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A plane with a cylinder can report a point within the tolerance of an arc's end
+
+**What.** Where a circle or an ellipse leaves a patch for less than the tolerance, the two parts on either side of the gap are reported apart. Two arcs can then end less than the tolerance from each other, and a part shorter than the tolerance is a point that close to the end of an arc. It happens too where a cylinder's turn is short of whole by less than the tolerance, say 1e-6 rad on a radius of 2 mm, and a patch cuts just past the gap: the result is an arc and an isolated point beside its end.
+
+**When it matters.** It needs an edge of a patch within the tolerance of another cut or of the gap in the turn, which is rare, and nothing is lost. When P5-22 or a later task takes each point of a result for a contact of its own.
+
+**Options**
+1. **Leave it.** Recommended: whoever splits faces has to merge points within the tolerance of each other as it is.
+2. **Join the parts in `surfaces`**, dropping a point that is within the tolerance of an arc's end and joining arcs across such a gap.
+
+**Cost.** Option 2 is a pass over the ranges in `crates/intersect/src/surfaces/arcs.rs`, with tests at the threshold. A joined arc then leaves its patch over the gap.
+
+**Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).

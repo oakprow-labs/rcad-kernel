@@ -21,8 +21,7 @@ use std::sync::Arc;
 /// their domains cover.
 ///
 /// Solved in closed form for two [`Plane`]s, and for a [`Plane`] with a
-/// [`Cylinder`]. Two cylinders are
-/// [`IntersectError::UnsupportedSurface`].
+/// [`Cylinder`]. Two cylinders are [`IntersectError::UnsupportedSurface`].
 ///
 /// `tol` is the linear tolerance. Every rule is a distance:
 ///
@@ -77,9 +76,10 @@ use std::sync::Arc;
 ///   less, is not cut there. One that stops short of a patch by no more than
 ///   `w`, or comes no more than `16 eps * size` into it, `r sin^2 a` more for
 ///   the circle, touches it in a point, the farthest it goes. And where two
-///   cuts are less than `tol` apart, as at a corner, the conic may be a
-///   quarter of `w` outside and still count as inside. So a conic is inside a
-///   patch to within `tol`.
+///   cuts are less than `tol` apart, as at a corner, the conic may be outside
+///   and still count as inside: by a quarter of what it may go past an end
+///   uncut, or by what it may come into a patch and only touch it, whichever
+///   is more. So a conic is inside a patch to within `tol`.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the

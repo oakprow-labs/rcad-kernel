@@ -4,9 +4,10 @@
 
 use super::*;
 use crate::face_pairs::FacePairError;
-use geometry::{ParameterRange, Plane};
+use crate::new_vertices::approach::passes;
+use geometry::{Circle, Curve, ParameterRange, Plane};
 use intersect::intersect_curve_surface;
-use std::f64::consts::FRAC_1_SQRT_2;
+use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 /// The largest gap below the tolerance, over a face at `z = 8`.
 fn just_under() -> f64 {
@@ -347,4 +348,92 @@ fn an_unsupported_surface_and_a_spent_budget_are_faults_of_the_boolean() {
         NewVertexError::from(spent),
         NewVertexError::Fault(BooleanFault::BudgetExceeded {})
     );
+}
+
+// --- where edges pass ----------------------------------------------------------
+
+type Edge3 = dyn geometry::Curve + Send + Sync;
+
+fn segment(from: [f64; 3], to: [f64; 3]) -> Line {
+    let [a, b] = [from, to].map(|[x, y, z]| p(x, y, z));
+    Line::between(a, b, tolerance()).unwrap()
+}
+
+/// The part from `start` to `end` of the circle of radius 5 about `(x, 0, 0)`,
+/// its angles counted from 0.05 off the x axis.
+fn ring(x: f64, start: f64, end: f64) -> Circle {
+    let seam = Vector3::new(0.05_f64.cos(), 0.05_f64.sin(), 0.0);
+    let place = frame(p(x, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0), seam);
+    let domain = ParameterRange::new(start, end).unwrap();
+    Circle::new(place, 5.0, domain, tolerance()).unwrap()
+}
+
+/// The points at which the two curves are said to pass each other.
+fn places(one: &Edge3, other: &Edge3) -> Vec<(Point3, Point3)> {
+    passes(one, other, tolerance())
+        .unwrap()
+        .into_iter()
+        .map(|(s, t)| (one.evaluate(s).unwrap(), other.evaluate(t).unwrap()))
+        .collect()
+}
+
+fn assert_passes_at(one: &Edge3, other: &Edge3, at: &[Point3]) {
+    let found = places(one, other);
+    assert_eq!(found.len(), at.len(), "{found:?}");
+    for (&(on_one, on_other), &at) in found.iter().zip(at) {
+        assert!((on_one - at).length() < 4.0 * T, "{found:?}");
+        assert!((on_one - on_other).length() < T, "{found:?}");
+    }
+}
+
+#[test]
+fn two_lines_pass_only_strictly_within_the_reach() {
+    let one = segment([-4.0, 0.0, 8.0], [4.0, 0.0, 8.0]);
+    let other = |z: f64| segment([1.0, -4.0, z], [1.0, 4.0, z]);
+    assert_passes_at(&one, &other(8.0 + just_under()), &[p(1.0, 0.0, 8.0)]);
+    for gap in apart() {
+        assert_passes_at(&one, &other(8.0 + gap), &[]);
+    }
+    // Past the end of one.
+    let short = segment([1.0, T, 8.0], [1.0, 4.0, 8.0]);
+    assert_passes_at(&one, &short, &[]);
+}
+
+#[test]
+fn a_circle_passes_a_line_or_a_circle_only_strictly_within_the_reach() {
+    let whole = ring(0.0, 0.0, TAU);
+    let (near, far) = (T * (1.0 - 1e-6), T * (1.0 + 1e-6));
+    let at = p(5.0, 0.0, 0.0);
+    for (gap, expected) in [(near, vec![at]), (far, vec![])] {
+        let line = segment([5.0 + gap, -8.0, 0.0], [5.0 + gap, 8.0, 0.0]);
+        assert_passes_at(&whole, &line, &expected);
+        assert_passes_at(&line, &whole, &expected);
+        assert_passes_at(&whole, &ring(10.0 + gap, 0.0, TAU), &expected);
+    }
+}
+
+#[test]
+fn a_line_across_a_circle_passes_it_twice_and_an_arc_at_its_end_once() {
+    let across = segment([3.0, -8.0, 0.0], [3.0, 8.0, 0.0]);
+    let twice = [p(3.0, 4.0, 0.0), p(3.0, -4.0, 0.0)];
+    assert_passes_at(&ring(0.0, 0.0, TAU), &across, &twice);
+    // The arc starts 0.05 round, where the line is nearest to it.
+    let arc = ring(0.0, 0.0, 1.0);
+    let start = arc.evaluate(0.0).unwrap();
+    let beside = segment([start.x, -8.0, T / 2.0], [start.x, start.y, T / 2.0]);
+    assert_passes_at(&arc, &beside, &[start]);
+}
+
+#[test]
+fn a_spline_passes_a_line_at_its_apex_whichever_is_first() {
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let poles = vec![p(0.0, 0.0, 0.0), p(2.0, 4.0, 0.0), p(4.0, 0.0, 0.0)];
+    let parabola = NurbsCurve::new(knots, poles, vec![1.0; 3]).unwrap();
+    let line = segment([-1.0, 2.0 + T / 2.0, 0.0], [5.0, 2.0 + T / 2.0, 0.0]);
+    let apex = p(2.0, 2.0, 0.0);
+    let found = places(&line, &parabola);
+    assert_eq!(found.len(), 1);
+    assert!((found[0].0 - p(2.0, 2.0 + T / 2.0, 0.0)).length() < T);
+    assert!((found[0].1 - apex).length() < T);
+    assert_passes_at(&parabola, &line, &[apex]);
 }

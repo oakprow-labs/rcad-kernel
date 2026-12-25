@@ -14,4 +14,4 @@ Edit (2026-12-23): the macOS jobs no longer run on every PR and merge group; the
 
 Edit (2026-12-24): Windows no longer runs on every merge group. A merge group for `gpullela/dev` skips it, with the other tests and the builds, when the PR's own run already passed on exactly the same files. `dev gate` passes with that proof when the test jobs it needs were skipped; `main gate` accepts no proof. See the decisions entry of PR #394.
 
-Edit (2026-12-24): a `nightly-good-*` tag is now made only on the first attempt of a scheduled night, and only when the whole suite has also passed ten times over. A re-run of that night makes no tag. See the decisions entry of PR #PRNUM.
+Edit (2026-12-24): a `nightly-good-*` tag is now made only on the first attempt of a scheduled night, and only when the whole suite has also passed ten times over. A re-run of that night makes no tag. See the decisions entry of PR #398.

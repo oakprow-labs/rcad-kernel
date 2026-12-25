@@ -3171,7 +3171,7 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. Option 2 adds several jobs to each night.
 
-**Source.** PR #PRNUM.
+**Source.** PR #398.
 
 ### A flaky test that passes the next night no longer holds back a release
 
@@ -3187,7 +3187,7 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK.
 
-**Source.** PR #PRNUM.
+**Source.** PR #398.
 
 ### The merge queue trusts a record that a collaborator could fake
 

@@ -177,7 +177,13 @@ fn covering(
         }
         for &(point, stored) in &node.reach {
             if !coincide(at, point, widened(session, stored)?)? {
-                needed = largest(needed, Some(just_over(at, point, session)?));
+                let mut value = just_over(at, point, session)?;
+                let limit = session.max_entity_linear();
+                // The rounded length can pass the limit where the point does not.
+                if value > limit && coincide(at, point, widened(session, Some(limit))?)? {
+                    value = limit;
+                }
+                needed = largest(needed, Some(value));
             }
         }
     }

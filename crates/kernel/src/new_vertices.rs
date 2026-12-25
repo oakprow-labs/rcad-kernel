@@ -8,7 +8,6 @@ use geometry::GeometryError;
 
 /// Why the new vertices were not made.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub(crate) enum NewVertexError {
     /// What the boolean reports.
     Fault(BooleanFault),

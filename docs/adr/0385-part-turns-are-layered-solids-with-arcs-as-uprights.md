@@ -68,6 +68,6 @@ Lines are as of 39ecd28.
 - Tests: crates/kernel/tests/revolve.rs (`lines_that_start_anywhere` for the remade cylinder) and crates/kernel/tests/revolve_boundaries.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-24): PR #PRNUM builds the holes of extruded profiles only, which is what docs/plan.md asks of P4-23. A revolved profile with holes is still `RevolveError::Holes`, and docs/enhancements.md has what is left ("No revolved profile with holes").
+Edit (2026-12-24): PR #395 builds the holes of extruded profiles only, which is what docs/plan.md asks of P4-23. A revolved profile with holes is still `RevolveError::Holes`, and docs/enhancements.md has what is left ("No revolved profile with holes").
 
 Edit (2026-12-24): PR #PRNUM builds the spline sides of a full turn that has an edge on the axis, so `RevolveError::UnsupportedSide` is no longer returned for them. It is for a spline next to a `Cylinder`, by name of the spline, until P4-26a, and still for splines in part turns, for circles and for slanted lines. The test of the whole profile against the axis takes the control points of a spline as its corners.

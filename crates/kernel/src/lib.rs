@@ -9,6 +9,9 @@
 //! where each entity of the result came from. [`Report::check`] proves one
 //! complete, and [`Report::join`] makes one report of two steps.
 //!
+//! [`loft_solid`] and [`loft_sheet`] put a side for each segment through a row of
+//! closed sections, smooth across them or straight from each to the next.
+//!
 //! # Example
 //!
 //! Two steps, joined into one report that is checked against the operand and the
@@ -154,6 +157,47 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # Example: a lofted solid
+//!
+//! ```
+//! use construct::LoftSection;
+//! use geometry::{Line, Point3};
+//! use kernel::{LoftBodyOptions, loft_solid};
+//! use numeric::Tolerance;
+//! use nurbs::NurbsCurve;
+//! use topology::{IdSource, MeasureOptions};
+//!
+//! let tolerance = Tolerance::default();
+//! // A square of 2 `half` by 2 `half`, `z` up: one segment for each side.
+//! let square = |half: f64, z: f64| -> Result<LoftSection, Box<dyn std::error::Error>> {
+//!     let corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
+//!     let corners = corners.map(|(x, y)| Point3::new(x, y, z));
+//!     let mut segments = Vec::new();
+//!     for i in 0..4 {
+//!         let side = Line::between(corners[i], corners[(i + 1) % 4], tolerance)?;
+//!         segments.push(NurbsCurve::from_line(&side)?);
+//!     }
+//!     Ok(LoftSection::curves(segments))
+//! };
+//! let sections = [square(1.0, 0.0)?, square(2.0, 3.0)?, square(1.0, 6.0)?];
+//!
+//! // Straight between the sections: two frustums of 28 mm³, with a crease where they
+//! // meet. There are four sides to each, and two caps.
+//! let options = LoftBodyOptions::ruled();
+//! let ruled = loft_solid(&sections, options, tolerance, IdSource::new())?;
+//! assert_eq!(ruled.body().faces().len(), 10);
+//! let volume = ruled.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 56.0).abs() < 1e-9);
+//!
+//! // Smooth across the middle section, it has one side for each segment and bulges.
+//! let options = LoftBodyOptions::default();
+//! let smooth = loft_solid(&sections, options, tolerance, IdSource::new())?;
+//! assert_eq!(smooth.body().faces().len(), 6);
+//! let volume = smooth.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 68.8).abs() < 1e-9);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The crate is above [`topology`], which stores and checks a body and has the
 //! Euler operators that these operations are made of. Mathematics on bare
 //! curves and surfaces belongs in the crates below, so that it can be tested
@@ -169,6 +213,7 @@ mod join;
 mod layered;
 mod locate;
 mod locate_spline;
+mod loft;
 mod moved_profile;
 mod on_axis;
 mod operands;
@@ -189,6 +234,7 @@ pub use layered::{
     LayeredSides, LayeredSurface, build_layered,
 };
 pub use locate::{LocateError, PointInFace, locate_in_face};
+pub use loft::{LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};
 pub use revolve::{RevolveError, revolve_solid};

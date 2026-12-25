@@ -98,11 +98,11 @@ below that, Missing at 0.
 |---|---|---|
 | Geometry | Mostly works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body, and one seam rule for every periodic surface, are still to come |
 | B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided |
-| Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only, and nothing yet checks that a solid's faces point outward |
+| Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only |
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
-| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Of the bodies, only extrusions and simple revolutions of a profile without holes are built |
+| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Of the bodies, only extrusions and simple revolutions are built, the revolutions from a profile without holes |
 | Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report. Nothing intersects or combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
@@ -206,7 +206,7 @@ flowchart LR
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
-    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded and revolved bodies"]
+    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded, revolved<br/>and lofted bodies"]
     intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>result types"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]

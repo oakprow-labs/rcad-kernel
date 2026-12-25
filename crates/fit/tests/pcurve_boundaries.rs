@@ -19,15 +19,15 @@ use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError, NurbsSurface};
 use std::any::Any;
 use std::sync::Arc;
 
-fn tol() -> Tolerance {
+pub(crate) fn tol() -> Tolerance {
     Tolerance::default()
 }
 
-fn range(a: f64, b: f64) -> ParameterRange {
+pub(crate) fn range(a: f64, b: f64) -> ParameterRange {
     ParameterRange::new(a, b).unwrap()
 }
 
-fn xy_frame() -> Frame {
+pub(crate) fn xy_frame() -> Frame {
     Frame::new(
         Point3::new(0.0, 0.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
@@ -37,12 +37,12 @@ fn xy_frame() -> Frame {
     .unwrap()
 }
 
-fn plane(u: (f64, f64), v: (f64, f64)) -> Plane {
+pub(crate) fn plane(u: (f64, f64), v: (f64, f64)) -> Plane {
     Plane::new(xy_frame(), range(u.0, u.1), range(v.0, v.1), tol()).unwrap()
 }
 
 /// `C(t) = (t, 0, 0)` over `[a, b]`.
-fn x_line(a: f64, b: f64) -> Line {
+pub(crate) fn x_line(a: f64, b: f64) -> Line {
     Line::new(
         Point3::new(0.0, 0.0, 0.0),
         Vector3::new(1.0, 0.0, 0.0),
@@ -484,7 +484,7 @@ fn a_sample_on_the_surface_domain_edge_is_inside_and_an_ulp_past_is_not() {
 // ---------------------------------------------------------------------
 
 /// A line that `fit` does not recognize: the same values, another type.
-struct OpaqueCurve(Line);
+pub(crate) struct OpaqueCurve(pub(crate) Line);
 
 impl Curve for OpaqueCurve {
     fn domain(&self) -> ParameterRange {
@@ -518,7 +518,7 @@ impl Curve for OpaqueCurve {
 }
 
 /// A plane that `fit` does not recognize.
-struct OpaqueSurface(Plane);
+pub(crate) struct OpaqueSurface(pub(crate) Plane);
 
 impl Surface for OpaqueSurface {
     fn u_domain(&self) -> ParameterRange {

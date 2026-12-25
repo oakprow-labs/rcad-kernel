@@ -11,7 +11,9 @@ use kernel::{
 use numeric::Tolerance;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use topology::{BodyKind, EdgeGeometry, IdSource, MeasureOptions, TopologyError};
+use topology::{
+    Body, BodyKind, EdgeGeometry, GeometricError, IdSource, MeasureOptions, TopologyError,
+};
 
 /// A stack of rings that the checks can compare a body with.
 pub trait Stack {
@@ -278,12 +280,21 @@ fn check(prism: &impl Stack, built: &LayeredBody) {
     assert_eq!(counts, (n * (m + 1), n * (2 * m + 1), faces, faces, 1));
     assert_eq!(body.kind(), BodyKind::Solid);
     body.validate(Tolerance::default()).unwrap();
-    body.validate_geometry(Tolerance::default()).unwrap();
     let (volume, expected) = (volume(built), prism.volume());
+    assert_eq!(is_right_way_out(body), expected > 0.0);
     assert!(
         (volume - expected).abs() <= 1e-9 * expected.abs(),
         "{volume} {expected}"
     );
+}
+
+/// Whether the solid passes `validate_geometry`, or is only inside out.
+fn is_right_way_out(body: &Body) -> bool {
+    match body.validate_geometry(Tolerance::default()) {
+        Ok(()) => true,
+        Err(GeometricError::ShellInsideOut { .. }) => false,
+        Err(error) => panic!("{error}"),
+    }
 }
 
 pub fn volume(built: &LayeredBody) -> f64 {
@@ -448,8 +459,8 @@ fn surfaces_facing_into_the_solid() {
     }
 }
 
-/// Stacking downwards turns the whole solid inside out: only the sign of the
-/// volume shows it.
+/// Stacking downwards turns the whole solid inside out. `validate` passes, and
+/// `validate_geometry` finds the sign of the volume.
 #[test]
 fn an_inside_out_solid_passes_the_checks_with_a_negative_volume() {
     let outline = vec![[0.0, 0.0], [2.0, 0.0], [2.0, 3.0], [0.0, 3.0]];
@@ -457,7 +468,7 @@ fn an_inside_out_solid_passes_the_checks_with_a_negative_volume() {
     let built = prism.parts().build(IdSource::new()).unwrap();
     let body = built.body();
     body.validate(Tolerance::default()).unwrap();
-    body.validate_geometry(Tolerance::default()).unwrap();
+    assert!(!is_right_way_out(body));
     let volume = body.volume(&MeasureOptions::default()).unwrap().value();
     assert!((volume + 30.0).abs() <= 1e-9 * 30.0);
 }

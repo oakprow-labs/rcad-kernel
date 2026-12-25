@@ -135,7 +135,7 @@ fn rings_are_saved_and_loaded() {
 
 /// A profile of one closed spline.
 pub struct Closed {
-    name: &'static str,
+    pub name: &'static str,
     pub curve: ProfileCurve,
     /// As for [`Section`].
     pub moment: f64,
@@ -176,7 +176,7 @@ pub fn teardrop(tip: f64, reach: f64) -> Closed {
 }
 
 /// The third goes clockwise as it is given.
-fn closed_splines() -> Vec<Closed> {
+pub fn closed_splines() -> Vec<Closed> {
     vec![
         ellipse(3.0, 1.0, 1.0),
         ellipse(3.0, 2.0, 0.5),

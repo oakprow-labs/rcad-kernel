@@ -6,7 +6,7 @@
 use super::merge::{Group, Node, join};
 use super::*;
 use crate::EntityRef;
-use geometry::{GeometryError, Point3};
+use geometry::Point3;
 use numeric::Tolerance;
 use topology::StableId;
 

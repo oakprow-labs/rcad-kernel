@@ -353,7 +353,7 @@ fn shift_between(angle: f64, start: f64, end: f64) -> Option<f64> {
 
 /// The largest distance from the carrier, between two parameters, of a conic
 /// that is `gap` outside it and turns back at the angles in `turning`, each
-/// with the gap there. Measuring those points again at another turn could put
+/// with the gap there. The distance from another curve is found the same way. Measuring those points again at another turn could put
 /// one within the tolerance here and not in the solver, or the reverse.
 pub(crate) fn farthest(
     gap: impl Fn(f64) -> f64,

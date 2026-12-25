@@ -95,10 +95,11 @@ pub(super) fn meet<'a>(
             Ok(around(whole, found, space.roots, tolerance))
         }
         (Shape::Conic(walked), Shape::Conic(other)) => {
+            let gap = walked.gap_to(other);
             // The searches below follow curves round a cylinder. Others that
             // lie on it are small loops, whose meetings they can miss.
             if let Shared::Cylinder { origin, axis } = *on
-                && !tolerance.is_zero(walked.gap_to(other))
+                && !tolerance.is_zero(gap)
                 && !(walked.goes_round(origin, axis) && other.goes_round(origin, axis))
             {
                 return Err(IntersectError::UnsupportedCurve);
@@ -131,7 +132,6 @@ pub(super) fn meet<'a>(
                 let nearest = least(to_circle, whole.domain.start());
                 return Ok(around(whole, found, nearest, tolerance));
             }
-            let gap = walked.gap_to(other);
             if tolerance.is_zero(gap) {
                 return Ok(Meeting {
                     points: Vec::new(),

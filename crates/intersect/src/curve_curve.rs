@@ -139,7 +139,7 @@ impl CurveCurveIntersection {
 /// - two ellipses on a cylinder, where one stays less than the tolerance from
 ///   the other's plane all the way round;
 /// - two circles or ellipses on a cylinder, where either does not go round its
-///   axis, as a small loop beside a large cylinder can lie on it without doing.
+///   axis: a small loop beside a large cylinder can lie on it and not go round.
 ///
 /// Two places are one if they are less than the linear tolerance apart; every
 /// comparison is strict.

@@ -406,3 +406,19 @@ fn a_turn_narrower_than_the_miss_is_found_about_the_cylinders_own_axis() {
         }
     }
 }
+
+#[test]
+fn a_touching_line_of_equal_radii_is_away_from_the_second_axis() {
+    // Circles of one radius are alike on both sides: the line is on the side
+    // away from the second axis, as that of one circle inside another.
+    let a = upright(0.0, 0.0, 2.0, FULL, (-3.0, 3.0));
+    let apart = 0.9 * BINARY;
+    let b = leaning([apart, 0.0, 0.0], 0.15 * BINARY, [1.0, 0.0], 2.0, 4.0);
+    for (first, second) in both_ways(&a, &b) {
+        let result = solve(first, second, binary_tol());
+        are_lines(&result, &[Contact::Tangent]);
+        for p in all_ends(&result).concat() {
+            assert!((p.x - (apart / 2.0 - 2.0)).abs() < 1e-12, "{p:?}");
+        }
+    }
+}

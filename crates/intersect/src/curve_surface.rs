@@ -5,7 +5,7 @@ mod carrier;
 mod cylinder;
 mod plane;
 mod spline;
-mod trig;
+pub(crate) mod trig;
 
 use crate::{Contact, IntersectError};
 use geometry::{

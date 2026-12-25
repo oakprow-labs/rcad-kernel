@@ -5,11 +5,10 @@
 use super::Piece;
 use super::clip::{Allowance, Span, cylinder_reach, in_turn, rounding, touching_or_crossing};
 use super::plane_cylinder::Conic;
-use crate::curve_surface::{finite, shift_into};
+use crate::curve_surface::{finite, shift_into, trig};
 use crate::{Contact, Facing, IntersectError};
 use geometry::{Cylinder, Frame, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
-use std::f64::consts::PI;
 
 /// How the normals lie and how far the patches are apart if the two count as
 /// one surface.
@@ -40,9 +39,14 @@ fn facing(patch: &Cylinder, carrier: &Cylinder) -> Result<Facing, IntersectError
     Ok(if same { Facing::Same } else { Facing::Opposite })
 }
 
-/// The largest distance from the patch of `one` to the carrier of `other`,
-/// for axes that lean little to each other. An offset of the axes of no more
-/// than `rounding` is none.
+/// The largest distance from the patch of `one` to the carrier of `other`. An
+/// offset of the axes of no more than `rounding` is none.
+///
+/// The distance from the other axis is convex along a ruling, so it is largest
+/// on a rim. It is smallest on a rim, on an end of the turn or where it is 0.
+/// So the angles looked at are the ends of the turn, those where it is
+/// stationary round a rim and those of the rulings that reach the other axis,
+/// each at both rims and where its ruling comes nearest.
 fn farthest_from(one: &Cylinder, other: &Cylinder, rounding: f64) -> f64 {
     let (frame, radius) = (one.frame(), one.radius());
     let axis = other.frame().z_axis();
@@ -61,20 +65,32 @@ fn farthest_from(one: &Cylinder, other: &Cylinder, rounding: f64) -> f64 {
     };
     let heights = one.v_domain();
     let ends = [heights.start(), heights.end()];
-    // The distance is largest or smallest at an end of the turn, or towards
-    // or away from an offset, the lean or the square to both axes.
     let turn = one.u_domain();
-    let mut angles = vec![turn.start(), turn.end()];
-    let square = axis.cross(frame.z_axis());
-    for towards in [offset(ends[0]), offset(ends[1]), drift, square] {
-        let angle = towards
-            .dot(frame.y_axis())
-            .atan2(towards.dot(frame.x_axis()));
-        let inside = [angle, angle + PI].map(|a| shift_into(a, turn));
-        angles.extend(inside.into_iter().flatten());
+    let mut angles = Vec::new();
+    // Round the rim with its centre at `rim`, the slope of the squared
+    // distance over twice the radius is a sum of this form.
+    let (p, q) = (frame.x_axis().dot(axis), frame.y_axis().dot(axis));
+    for rim in ends.map(offset) {
+        angles.extend(trig::zeros(
+            rim.dot(frame.y_axis()),
+            -rim.dot(frame.x_axis()),
+            -radius * p * q,
+            radius * (p - q) * (p + q) / 2.0,
+        ));
     }
+    // Square to both axes, the ruling at `u` is `miss + r cos(u - towards)`
+    // from the other axis.
+    let square = axis.cross(frame.z_axis());
+    let sine = square.length();
+    if sine > 0.0 {
+        let towards = square.dot(frame.y_axis()).atan2(square.dot(frame.x_axis()));
+        let miss = start.dot(square) / sine;
+        let reaching = (-miss / radius).clamp(-1.0, 1.0).acos();
+        angles.extend([towards - reaching, towards + reaching]);
+    }
+    let inside = angles.into_iter().filter_map(|u| shift_into(u, turn));
     let mut worst: f64 = 0.0;
-    for u in angles {
+    for u in [turn.start(), turn.end()].into_iter().chain(inside) {
         let (sin, cos) = u.sin_cos();
         let out = frame.x_axis() * cos + frame.y_axis() * sin;
         // Where the ruling comes nearest to the other axis.

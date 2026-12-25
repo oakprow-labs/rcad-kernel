@@ -1,24 +1,432 @@
-//! The new vertices of a boolean, where the edges of each body meet the faces
-//! of the other. So far: joining the points that coincide.
+//! The new vertices of a boolean: where the edges of each body meet the faces
+//! of the other.
 
 mod merge;
 
-use crate::{BooleanFault, LocateError};
-use geometry::GeometryError;
+use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
+use crate::locate::{boundary_of, parameter_on, widened};
+use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
+use geometry::{GeometryError, Point3, Surface, Vector3};
+use intersect::{
+    Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
+};
+use merge::{Group, Node, join};
+use numeric::Tolerance;
+use std::collections::{BTreeMap, BTreeSet};
+use topology::{Body, Edge, Face, Handle, StableId, TopologyError, Vertex};
+
+const SIDES: [Operand; 2] = [Operand::First, Operand::Second];
+
+/// An edge of one body, and the parameter on its curve.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub(crate) struct EdgeAt {
+    pub(crate) side: Operand,
+    pub(crate) edge: Handle<Edge>,
+    pub(crate) parameter: f64,
+}
+
+/// A vertex that lies on both bodies.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub(crate) struct NewVertex {
+    pub(crate) position: Point3,
+    pub(crate) tolerance: Option<f64>,
+    pub(crate) old: Vec<(Operand, Handle<Vertex>)>,
+    pub(crate) edges: Vec<EdgeAt>,
+    pub(crate) faces: Vec<(Operand, Handle<Face>)>,
+}
 
 /// Why the new vertices were not made.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum NewVertexError {
     /// What the boolean reports.
     Fault(BooleanFault),
+    Topology(TopologyError),
     Geometry(GeometryError),
     Locate(LocateError),
+    Intersect(IntersectError),
+}
+
+impl From<TopologyError> for NewVertexError {
+    fn from(e: TopologyError) -> Self {
+        Self::Topology(e)
+    }
+}
+
+impl From<GeometryError> for NewVertexError {
+    fn from(e: GeometryError) -> Self {
+        Self::Geometry(e)
+    }
 }
 
 impl From<LocateError> for NewVertexError {
     fn from(e: LocateError) -> Self {
         Self::Locate(e)
     }
+}
+
+impl From<IntersectError> for NewVertexError {
+    fn from(e: IntersectError) -> Self {
+        match e {
+            IntersectError::BudgetExceeded { .. } => Self::Fault(BooleanFault::BudgetExceeded {}),
+            e => Self::Intersect(e),
+        }
+    }
+}
+
+impl From<FacePairError> for NewVertexError {
+    fn from(e: FacePairError) -> Self {
+        match e {
+            FacePairError::UnsupportedSurface(face) => {
+                Self::Fault(BooleanFault::UnsupportedSurface { face })
+            }
+            FacePairError::Topology(e) => e.into(),
+            FacePairError::Geometry(e) => e.into(),
+        }
+    }
+}
+
+/// An edge of an operand, with its ends in the order its curve runs and the
+/// faces it bounds.
+struct Bound {
+    handle: Handle<Edge>,
+    ends: [Handle<Vertex>; 2],
+    faces: BTreeSet<StableId>,
+}
+
+/// An operand, by ID, so that nothing depends on how it is stored.
+struct Shape<'a> {
+    body: &'a Body,
+    faces: BTreeMap<StableId, Handle<Face>>,
+    edges: BTreeMap<StableId, Bound>,
+}
+
+impl<'a> Shape<'a> {
+    fn new(body: &'a Body) -> Result<Self, TopologyError> {
+        let mut faces = BTreeMap::new();
+        let mut edges: BTreeMap<StableId, Bound> = BTreeMap::new();
+        for handle in faces_by_id(body) {
+            let face = body.faces().id(handle)?;
+            faces.insert(face, handle);
+            for halfedge in boundary_of(body, handle)?.halfedges {
+                let edge = body.halfedges().get(halfedge)?.edge();
+                let first = body.halfedges().get(body.edges().get(edge)?.halfedge())?;
+                let last = body.halfedges().get(first.twin())?;
+                let bound = edges.entry(body.edges().id(edge)?).or_insert(Bound {
+                    handle: edge,
+                    ends: [first.origin(), last.origin()],
+                    faces: BTreeSet::new(),
+                });
+                bound.faces.insert(face);
+            }
+        }
+        Ok(Self { body, faces, edges })
+    }
+
+    fn id_of(&self, edge: Handle<Edge>) -> Result<StableId, TopologyError> {
+        self.body.edges().id(edge)
+    }
+}
+
+/// A place where an edge of one operand meets a face of the other.
+struct Hit {
+    /// The operand of the edge.
+    side: usize,
+    edge: StableId,
+    face: StableId,
+    parameter: f64,
+    at: Point3,
+    stored: Option<f64>,
+    /// The edge of the face that the point is on, and the parameter nearest to
+    /// the point.
+    on_edge: Option<(StableId, f64)>,
+}
+
+/// Whether a curve whose tangent is at this slope to a surface (the cosine of
+/// its angle to the normal) runs along it: it rises by no more than the
+/// tolerance in the length of the guard band (`<=`).
+fn runs_along(slope: f64) -> bool {
+    slope.abs() <= 1.0 / Tolerance::GUARD_BAND
+}
+
+/// The hits of the edges against the faces, and the edges that lie in the
+/// carrier of one.
+type Met = (Vec<Hit>, Vec<(usize, StableId, StableId)>);
+
+fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError> {
+    let [first, second] = shapes;
+    let mut todo: [BTreeSet<(StableId, StableId)>; 2] = Default::default();
+    for (a, b) in faces_that_can_meet(first.body, second.body, tolerance)? {
+        let ids = [first.body.faces().id(a)?, second.body.faces().id(b)?];
+        for side in 0..2 {
+            for (&edge, bound) in &shapes[side].edges {
+                if bound.faces.contains(&ids[side]) {
+                    todo[side].insert((edge, ids[1 - side]));
+                }
+            }
+        }
+    }
+
+    let (mut hits, mut lying) = (Vec::new(), Vec::new());
+    for (side, pairs) in todo.into_iter().enumerate() {
+        let (shape, other) = (&shapes[side], &shapes[1 - side]);
+        for (edge_id, face_id) in pairs {
+            let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
+            let face = other.faces[&face_id];
+            let surface = other.body.faces().get(face)?.surface();
+            let at = widened(tolerance, edge.tolerance())?;
+            let found = intersect_curve_surface(edge.curve(), surface, at)?;
+            if let CurveSurfaceIntersection::LiesIn { .. } = found {
+                lying.push((side, edge_id, face_id));
+                continue;
+            }
+            for hit in found.points() {
+                let place = locate_in_face(other.body, face, hit.point, at)?;
+                if place == PointInFace::Outside {
+                    continue;
+                }
+                if hit.contact == Contact::Tangent && touches(edge.curve(), surface, hit, at)? {
+                    let mut names = [EntityRef::edge(edge_id), EntityRef::face(face_id)];
+                    if side == 1 {
+                        names.reverse();
+                    }
+                    return Err(NewVertexError::Fault(BooleanFault::TangentContact {
+                        first: names[0],
+                        second: names[1],
+                    }));
+                }
+                let on_edge = match place {
+                    PointInFace::OnEdge(on) => {
+                        let curve = other.body.edges().get(on)?.curve();
+                        Some((other.id_of(on)?, parameter_on(curve, hit.point, at)?))
+                    }
+                    _ => None,
+                };
+                hits.push(Hit {
+                    side,
+                    edge: edge_id,
+                    face: face_id,
+                    parameter: hit.parameter,
+                    at: hit.point,
+                    stored: edge.tolerance(),
+                    on_edge,
+                });
+            }
+        }
+    }
+    Ok((hits, lying))
+}
+
+/// Whether a point marked as a touch is one. An end of an edge that only stops
+/// on a surface is marked so too, and is one only if the edge runs along it.
+fn touches(
+    curve: &(dyn geometry::Curve + Send + Sync),
+    surface: &(dyn Surface + Send + Sync),
+    hit: &CurveSurfacePoint,
+    at: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let domain = curve.domain();
+    if hit.parameter != domain.start() && hit.parameter != domain.end() {
+        return Ok(true);
+    }
+    let along: Vector3 = curve.tangent(hit.parameter, at)?;
+    let normal = surface.normal(hit.uv.u, hit.uv.v)?;
+    Ok(runs_along(along.dot(normal) / along.length()))
+}
+
+/// Refuses an edge that lies in the carrier of a face and reaches the face:
+/// at an end, or where it meets another face.
+fn check_lying(
+    shapes: &[Shape; 2],
+    hits: &[Hit],
+    lying: &[(usize, StableId, StableId)],
+    tolerance: Tolerance,
+) -> Result<(), NewVertexError> {
+    for &(side, edge_id, face_id) in lying {
+        let (shape, other) = (&shapes[side], &shapes[1 - side]);
+        let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
+        let at = widened(tolerance, edge.tolerance())?;
+        let domain = edge.curve().domain();
+        let mut points = vec![
+            edge.curve().evaluate(domain.start())?,
+            edge.curve().evaluate(domain.end())?,
+        ];
+        let cuts = hits.iter().filter(|h| h.side == side && h.edge == edge_id);
+        points.extend(cuts.map(|h| h.at));
+        for point in points {
+            if locate_in_face(other.body, other.faces[&face_id], point, at)? != PointInFace::Outside
+            {
+                return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
+                    edge: EntityRef::edge(edge_id),
+                    face: EntityRef::face(face_id),
+                }));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The operand and handle of each vertex among the nodes.
+type OldVertices = Vec<(usize, Handle<Vertex>)>;
+
+/// The points of the hits, then every vertex of both operands.
+fn nodes(shapes: &[Shape; 2], hits: &[Hit]) -> Result<(Vec<Node>, OldVertices), NewVertexError> {
+    let mut nodes: Vec<Node> = hits
+        .iter()
+        .map(|hit| {
+            let mut of = [None; 2];
+            of[hit.side] = Some(EntityRef::edge(hit.edge));
+            of[1 - hit.side] = Some(match hit.on_edge {
+                Some((on, _)) => EntityRef::edge(on),
+                None => EntityRef::face(hit.face),
+            });
+            Node {
+                at: hit.at,
+                stored: hit.stored,
+                old: None,
+                of,
+                reach: vec![(hit.at, hit.stored)],
+            }
+        })
+        .collect();
+    let mut old = Vec::new();
+    for (side, shape) in shapes.iter().enumerate() {
+        let mut ends: BTreeMap<StableId, Vec<(Point3, Option<f64>)>> = BTreeMap::new();
+        for bound in shape.edges.values() {
+            let edge = shape.body.edges().get(bound.handle)?;
+            let domain = edge.curve().domain();
+            for (vertex, end) in bound.ends.into_iter().zip([domain.start(), domain.end()]) {
+                let reach = (edge.curve().evaluate(end)?, edge.tolerance());
+                ends.entry(shape.body.vertices().id(vertex)?)
+                    .or_default()
+                    .push(reach);
+            }
+        }
+        let mut vertices = Vec::new();
+        for (handle, vertex) in shape.body.vertices().iter() {
+            vertices.push((shape.body.vertices().id(handle)?, handle, vertex));
+        }
+        vertices.sort_by_key(|&(id, ..)| id);
+        for (id, handle, vertex) in vertices {
+            let mut of = [None; 2];
+            of[side] = Some(EntityRef::vertex(id));
+            let mut reach = vec![(vertex.position(), vertex.tolerance())];
+            reach.extend(ends.remove(&id).unwrap_or_default());
+            nodes.push(Node {
+                at: vertex.position(),
+                stored: vertex.tolerance(),
+                old: Some(side),
+                of,
+                reach,
+            });
+            old.push((side, handle));
+        }
+    }
+    Ok((nodes, old))
+}
+
+/// What a vertex is on: its old vertices, the edges through it and the faces
+/// around them.
+fn describe(
+    shapes: &[Shape; 2],
+    group: &Group,
+    hits: &[&Hit],
+    old: OldVertices,
+) -> Result<NewVertex, TopologyError> {
+    let mut edges: BTreeMap<(usize, StableId), f64> = BTreeMap::new();
+    // An edge that ends at an old vertex is on it at that end.
+    for &(side, vertex) in &old {
+        for (&id, bound) in &shapes[side].edges {
+            let domain = shapes[side]
+                .body
+                .edges()
+                .get(bound.handle)?
+                .curve()
+                .domain();
+            for (end, parameter) in bound.ends.into_iter().zip([domain.start(), domain.end()]) {
+                if end == vertex {
+                    edges.entry((side, id)).or_insert(parameter);
+                }
+            }
+        }
+    }
+    let ended: BTreeSet<_> = edges.keys().copied().collect();
+    let mut faces: BTreeSet<(usize, StableId)> = BTreeSet::new();
+    for hit in hits {
+        faces.insert((1 - hit.side, hit.face));
+        let key = (hit.side, hit.edge);
+        if !ended.contains(&key) {
+            let parameter = edges.entry(key).or_insert(hit.parameter);
+            *parameter = parameter.min(hit.parameter);
+        }
+    }
+    // An edge that a point is on may have no hit of its own.
+    for hit in hits {
+        if let Some((on, parameter)) = hit.on_edge {
+            edges.entry((1 - hit.side, on)).or_insert(parameter);
+        }
+    }
+    for &(side, id) in edges.keys() {
+        faces.extend(
+            shapes[side].edges[&id]
+                .faces
+                .iter()
+                .map(|&face| (side, face)),
+        );
+    }
+    Ok(NewVertex {
+        position: group.at,
+        tolerance: group.tolerance,
+        old: old.into_iter().map(|(side, v)| (SIDES[side], v)).collect(),
+        edges: edges
+            .into_iter()
+            .map(|((side, id), parameter)| EdgeAt {
+                side: SIDES[side],
+                edge: shapes[side].edges[&id].handle,
+                parameter,
+            })
+            .collect(),
+        faces: faces
+            .into_iter()
+            .map(|(side, id)| (SIDES[side], shapes[side].faces[&id]))
+            .collect(),
+    })
+}
+
+/// The vertices of a boolean of `first` and `second` that lie on both: where an
+/// edge of one meets a face of the other, inside it or on its boundary, joined
+/// with each other and with the vertices of both. They are in the order of
+/// their positions, by x, then y, then z, and what each is on is in the order
+/// of the operand and then the ID.
+///
+/// Both bodies must have passed [`check_operands`](crate::check_operands) at
+/// `tolerance`.
+pub(crate) fn new_vertices(
+    first: &Body,
+    second: &Body,
+    tolerance: Tolerance,
+) -> Result<Vec<NewVertex>, NewVertexError> {
+    let shapes = [Shape::new(first)?, Shape::new(second)?];
+    let (hits, lying) = meet(&shapes, tolerance)?;
+    check_lying(&shapes, &hits, &lying, tolerance)?;
+    let (nodes, old) = nodes(&shapes, &hits)?;
+    let mut found = Vec::new();
+    for group in join(&nodes, tolerance)? {
+        let on: Vec<&Hit> = group.members.iter().filter_map(|&i| hits.get(i)).collect();
+        let olds: Vec<_> = group
+            .members
+            .iter()
+            .filter_map(|&i| old.get(i.checked_sub(hits.len())?).copied())
+            .collect();
+        let of_both = [0, 1]
+            .iter()
+            .all(|&side| olds.iter().any(|&(s, _)| s == side));
+        if !on.is_empty() || of_both {
+            found.push(describe(&shapes, &group, &on, olds)?);
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

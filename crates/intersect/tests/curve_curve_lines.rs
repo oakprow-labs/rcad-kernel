@@ -318,3 +318,37 @@ fn a_line_runs_along_a_circle_that_is_large_enough() {
     );
     only_points(&result, &[(100.0, quarter, Tangent)]);
 }
+
+#[test]
+fn segments_that_cross_on_the_floor_too_far_apart_in_height_meet_where_they_come_near() {
+    // Their shadows cross at x = 0, where the heights differ by 1.1 of the
+    // tolerance. Further on they differ less, and both differences together
+    // are least at x = 0.066 / 0.0052.
+    let level = segment([-2.0, 0.0, 0.4 * BINARY], [26.0, 0.0, 0.4 * BINARY]);
+    let rising = segment(
+        [-2.0, -0.08 * BINARY, -0.82 * BINARY],
+        [26.0, 1.04 * BINARY, 0.86 * BINARY],
+    );
+    let t = 2.0 + 0.066 / 0.0052;
+    let result = solve(&level, &rising, &floor(), binary());
+    only_points(&result, &[(t, t, Transversal)]);
+}
+
+#[test]
+fn a_line_just_inside_a_circle_and_below_it_meets_it_where_both_together_are_near() {
+    // 0.7 of the tolerance inside and 0.8 below: beyond it at the deepest
+    // place, and within it where the line crosses the circle's shadow.
+    let high = circle([0.0, 0.0, 0.4 * BINARY], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+    let (y, z) = (8.0 - 0.7 * BINARY, -0.4 * BINARY);
+    let line = segment([-4.0, y, z], [4.0, y, z]);
+    let angle = (y / 8.0).asin();
+    let along = |t: f64| 4.0 + 8.0 * t.cos();
+    let result = solve(&high, &line, &floor(), binary());
+    only_points(
+        &result,
+        &[
+            (angle, along(angle), Transversal),
+            (PI - angle, along(PI - angle), Transversal),
+        ],
+    );
+}

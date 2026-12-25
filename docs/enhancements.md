@@ -1147,7 +1147,9 @@ than the range allows would meet it.
 two points and two tangents. A chord that is rounding can lie along the tangents
 by chance, and a half turn of radius under half the tolerance has an honest
 chord that is left out with the reversal. `PathFrames` steps through a point in
-between where the path leaves and comes back, but looks at two points only.
+between where the path leaves and comes back, but looks at two points only. A loop
+smaller than the tolerance is not seen as leaving, so at the parameter where it
+returns the frame can be turned by radians.
 
 **When it matters.** A caller who carries frames by `double_reflection` across a
 path that crosses itself, or a path with features under the tolerance.

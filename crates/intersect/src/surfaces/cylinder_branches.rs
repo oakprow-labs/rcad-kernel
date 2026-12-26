@@ -507,6 +507,22 @@ mod tests {
         Branch::new(&thin, &cylinder(x, z, s, (-10.0, 10.0))).unwrap()
     }
 
+    /// A radius of `r` about z and one of `s` whose axis leans by `angle` to x
+    /// and passes `apart` from it.
+    fn leaning_branch(r: f64, s: f64, angle: f64, apart: f64) -> Branch {
+        let tolerance = Tolerance::default();
+        let reach = 3.0 * (r + s) / angle.sin();
+        let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+        let cylinder = |miss, axis, radius| {
+            let origin = Point3::new(0.0, miss, 0.0);
+            let frame = Frame::new(origin, axis, Vector3::new(0.0, 1.0, 0.0), tolerance).unwrap();
+            let heights = ParameterRange::new(-reach, reach).unwrap();
+            Cylinder::new(frame, radius, ParameterRange::FULL_TURN, heights, tolerance).unwrap()
+        };
+        let lean = x * angle.sin() + z * angle.cos();
+        Branch::new(&cylinder(0.0, z, r), &cylinder(apart, lean, s)).unwrap()
+    }
+
     #[test]
     fn a_fit_that_leaves_either_surface_is_not_accepted() {
         let tolerance = Tolerance::default();
@@ -553,6 +569,14 @@ mod tests {
     }
 
     #[test]
+    fn a_curve_of_nearly_parallel_cylinders_is_had_with_over_a_thousand_knots() {
+        let tolerance = Tolerance::default();
+        let branch = leaning_branch(142.8, 143.14, 0.003, 0.29);
+        let curve = branch.curve(0.0, TAU, BETWEEN[0], tolerance).unwrap();
+        assert!(curve.unwrap().breaks().len() > 1000);
+    }
+
+    #[test]
     fn an_interval_strays_where_its_middle_is_over_the_distance_allowed() {
         let branch = branch(2.0);
         let samples = branch.samples(0.0, TAU);
@@ -574,9 +598,7 @@ mod tests {
     #[test]
     fn only_the_intervals_wanted_and_those_beside_them_are_halved() {
         let samples = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
-        let wanted = with_neighbours(&[true, false, false, false, true]);
-        assert_eq!(wanted, [true, true, false, true, true]);
-        let finer = halved(&samples, &wanted).unwrap();
+        let finer = halved(&samples, &[true, false, false, false, true]).unwrap();
         assert_eq!(finer, [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0]);
         // Nothing to add, or no `f64` between two samples, is an end to it.
         assert!(halved(&samples, &[false; 5]).is_err());

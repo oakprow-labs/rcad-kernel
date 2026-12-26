@@ -197,6 +197,7 @@ fn a_curve_stays_near_the_exact_one_where_the_surfaces_cross_flatly() {
     let inside = 10.0 * tol().linear();
     for (radius, other, angle, apart) in [
         (100.0, 100.1, FRAC_PI_2, 0.0),
+        (10.0, 10.001, FRAC_PI_2, 0.0),
         (10.0, 20.0, 0.1, 10.0 - inside),
     ] {
         let reach = 3.0 * (radius + other) / angle.sin();
@@ -272,26 +273,58 @@ fn a_rim_beside_the_lowest_point_of_a_leaning_curve_keeps_the_loop_or_cuts_it() 
     }
 }
 
-#[test]
-fn a_curve_that_cannot_be_had_closest_is_still_held_near_the_exact_one() {
-    // A p-curve of the closest curve stops just over its figure here, and one
-    // held to the surfaces alone is over 5 tolerances off.
-    let (radius, other) = (46.726_816_420_869_135, 95.876_976_042_156_26);
-    let (angle, apart) = (0.436_861_735_180_469_f64, 49.149_752_713_551_884);
+/// Two whole cylinders with no closed form whose turns start `seams` round from
+/// the plane of the axes, and how far the exact curves are from the result at
+/// the most, closest about the two rulings nearest to the wider's surface.
+fn worst_of(radius: f64, other: f64, angle: f64, apart: f64, seams: [f64; 2]) -> f64 {
     let reach = 3.0 * (radius + other) / angle.sin();
-    let a = upright(0.0, 0.0, radius, FULL, (-reach, reach));
-    let b = slanted(other, angle, apart, reach);
+    let (sin, cos) = angle.sin_cos();
+    let [(s, c), (t, d)] = seams.map(f64::sin_cos);
+    let one = frame([0.0; 3], [0.0, 0.0, 1.0], [c, s, 0.0]);
+    let two = frame([0.0, apart, 0.0], [sin, 0.0, cos], [d * cos, t, -d * sin]);
+    let a = cylinder(one, radius, FULL, (-reach, reach));
+    let b = cylinder(two, other, FULL, (-reach, reach));
     let result = solve(&a, &b, tol());
     expect_two_loops(&result);
     expect_on_both(&a, &b, &result);
-    for i in -40..=40 {
-        // Closest about the ruling nearest to the wider's surface.
-        let u = 3.0 * FRAC_PI_2 + (f64::from(i) / 40.0).powi(3) / 10.0;
+    let mut worst = 0.0_f64;
+    for (turn, i) in [FRAC_PI_2, -FRAC_PI_2]
+        .into_iter()
+        .flat_map(|turn| (-60..=60).map(move |i| (turn, i)))
+    {
+        let u = (turn + (f64::from(i) / 60.0).powi(3) * FRAC_PI_2 - seams[0]).rem_euclid(TAU);
         for p in on_ruling(&a, &b, u).unwrap() {
-            let off = off_at(&result, u, p);
-            assert!(off < 5.0 * tol().linear(), "{u}: {off}");
+            worst = worst.max(off_at(&result, u, p));
         }
     }
+    worst
+}
+
+#[test]
+fn p_curves_that_need_many_samples_leave_a_curve_near_the_exact_one() {
+    // A p-curve of the closest curve takes over 10,000 samples here, and where
+    // it had no more the curve was loosened, to 1.6 to 3.1 tolerances.
+    for (radius, other, angle, apart, seams) in [
+        (4.818, 4.821, 1.2, 0.0027, [4.3, 4.2]),
+        (4.8, 4.804, 0.0245, 0.0002, [2.3, 4.7]),
+        (
+            46.726_816_420_869_135,
+            95.876_976_042_156_26,
+            0.436_861_735_180_469,
+            49.149_752_713_551_884,
+            [0.0; 2],
+        ),
+    ] {
+        let off = worst_of(radius, other, angle, apart, seams);
+        assert!(off < tol().linear(), "{radius} {other}: {off}");
+    }
+}
+
+#[test]
+fn p_curves_that_need_many_knots_leave_a_curve_near_the_exact_one() {
+    // Over 1,000 knots, without which the curve was over 20 tolerances off.
+    let off = worst_of(200.0, 200.2, 0.02, 0.0, [0.0; 2]);
+    assert!(off < tol().linear(), "{off}");
 }
 
 #[test]

@@ -196,21 +196,24 @@ fn at_another_speed(section: &Section) -> Section {
 }
 
 /// Right: two points of the ellipse are equally near the circle's start,
-/// `(2/3, +-0.745)`, so there is no start to choose and the caller must.
+/// `(4/3, +-0.745)`, so there is no start to choose and the caller must.
 #[test]
 fn a_circle_to_an_ellipse_has_no_start_to_line_up() {
-    let found = solid(&[circle(1.0, 0.0), ellipse()]);
-    assert!(
-        matches!(
-            found,
-            Err(LoftError::Construct(ConstructError::AmbiguousStart {
-                section: 1,
-                ..
-            }))
-        ),
-        "{:?}",
-        found.err()
-    );
+    let found = solid(&[circle(1.0, 0.0), ellipse()]).err();
+    let Some(LoftError::Construct(ConstructError::AmbiguousStart {
+        section: 1,
+        first,
+        second,
+        ..
+    })) = found
+    else {
+        panic!("{found:?}")
+    };
+    for (t, y) in [(first, 1.0), (second, -1.0)] {
+        let q = ellipse()[0].point_at(t).unwrap();
+        within(q.x, 4.0 / 3.0, 1e-6, "x");
+        within(q.y, y * (5.0_f64 / 9.0).sqrt(), 1e-6, "y");
+    }
 }
 
 /// Right, as given: at the circle's own speed the section at `v` is the ellipse
@@ -351,8 +354,9 @@ fn conic_prism(weight: f64) -> Result<LayeredBody, LoftError> {
 
 /// Right: with weight 1 the area is two thirds of the triangle. With `1e-6` the
 /// conic stays about `2e-6` from its chord, under the tolerance, so there is
-/// nothing inside. With `1e6` it is all but the triangle, a good solid: that
-/// refusal is wrong (docs/enhancements.md, "A good solid can be undecided if a
+/// nothing inside. A middle weight `w = cosh(a)` over 1 fills
+/// `w (w sinh(a) - a) / sinh(a)^3` of the triangle. So `1e4` and `1e6` are good
+/// solids, as `1e3` is: those refusals are wrong (docs/enhancements.md, "A good solid can be undecided if a
 /// spline has weights far apart").
 #[test]
 fn a_conic_with_a_weight_far_from_its_ends() {
@@ -366,18 +370,23 @@ fn a_conic_with_a_weight_far_from_its_ends() {
         conic_prism(1e-6),
         Err(LoftError::Construct(ConstructError::NoOrientation { .. }))
     ));
-    let heavy = conic_prism(1e6);
-    assert!(
-        matches!(
-            heavy,
-            Err(LoftError::Invalid {
-                error: GeometricError::ShellUndecided { .. },
-                ..
-            })
-        ),
-        "{:?}",
-        heavy.err()
-    );
+    let (w, a) = (1e3_f64, 1e3_f64.acosh());
+    let filled = w * (w * a.sinh() - a) / a.sinh().powi(3);
+    within(volume(&conic_prism(w).unwrap()), 2.0 * filled, 1e-6, "1e3");
+    for weight in [1e4, 1e6] {
+        let heavy = conic_prism(weight);
+        assert!(
+            matches!(
+                heavy,
+                Err(LoftError::Invalid {
+                    error: GeometricError::ShellUndecided { .. },
+                    ..
+                })
+            ),
+            "{weight:e}: {:?}",
+            heavy.err()
+        );
+    }
 }
 
 /// Right: the weights at the middle control point are `1000`, `1`, `1000` at three

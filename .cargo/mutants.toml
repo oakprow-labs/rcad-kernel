@@ -1,0 +1,19 @@
+# Read by cargo-mutants, which the nightly runs. No other check reads it.
+
+# Each mutant's tests run sooner when the crates that do most of their
+# arithmetic are optimised. Debug assertions and overflow checks stay on, and
+# every mutant and test still runs. Debug info is left out, to build faster.
+additional_cargo_args = [
+    "--config", "profile.dev.package.numeric.opt-level=1",
+    "--config", "profile.dev.package.geometry.opt-level=1",
+    "--config", "profile.dev.package.records.opt-level=1",
+    "--config", "profile.dev.package.shape-checks.opt-level=1",
+    "--config", "profile.dev.package.nurbs.opt-level=1",
+    "--config", "profile.dev.package.topology.opt-level=1",
+    "--config", "profile.dev.debug=0",
+]
+
+# Mutant i runs in shard i mod 3, so each shard gets a share of every crate.
+# The default gives each shard one consecutive range, and so gives one shard
+# most of the slowest crate.
+sharding = "round-robin"

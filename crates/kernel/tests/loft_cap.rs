@@ -125,17 +125,31 @@ fn a_side_through_the_cap_of_a_loft_to_a_point_is_refused() {
     }
 }
 
+#[test]
+fn a_side_of_flat_sections_through_a_cap_is_refused() {
+    let sections = [square(2.0, 0.0), square(1.98, 0.001), square(2.0, 2.0)];
+    assert_crosses(&sections, 0);
+    assert_crosses(&upside_down(&sections), 2);
+}
+
 /// A sheet has no cap to cross.
 #[test]
 fn a_sheet_with_the_same_sides_is_built() {
     made(&waisted(0.01, 0.001), BodyKind::Sheet).unwrap();
 }
 
-/// Crossing is going more than the linear tolerance to both sides.
+/// Crossing is going more than the linear tolerance to both sides. With no dip
+/// at all the side is tangent to the plane of the cap at its edge.
 #[test]
 fn a_dip_of_less_than_the_tolerance_is_a_touch() {
     let tolerance = Tolerance::default().linear();
-    for (times, refused) in [(0.0, false), (0.5, false), (0.9, false), (1.1, true), (2.0, true)] {
+    for (times, refused) in [
+        (0.0, false),
+        (0.5, false),
+        (0.9, false),
+        (1.1, true),
+        (2.0, true),
+    ] {
         let apart = apart_that_dips(0.01, times * tolerance);
         for (sections, at) in [
             (waisted(0.01, apart), 0),
@@ -173,10 +187,32 @@ fn a_side_that_bulges_sideways_is_built() {
 /// One wall of the loft lies in the plane of the first cap, beside it.
 #[test]
 fn a_flat_piece_of_side_in_the_plane_of_a_cap_is_built() {
-    let tilted = mapped(&square(1.0, 0.0), |q| {
-        p(q.x + 3.0, q.y, 0.5 * (0.5 - q.x))
-    });
+    let tilted = mapped(&square(1.0, 0.0), |q| p(q.x + 3.0, q.y, 0.5 * (0.5 - q.x)));
     solid(&[square(1.0, 0.0), tilted]).unwrap();
+}
+
+/// The side comes back through the plane so near a cut of its patches that the
+/// leaves on both sides of the cut reach past the outline.
+#[test]
+fn a_crossing_beside_a_cut_of_the_side_is_found() {
+    let moved =
+        |radius, x: f64, y: f64, z| mapped(&circle(radius, z), |q| p(q.x + x, q.y + y, q.z));
+    let sections = [
+        circle(1.0, 0.0),
+        moved(
+            1.0165928354074905,
+            -0.01330047702611064,
+            -0.011709129626543425,
+            0.021968848063863275,
+        ),
+        moved(
+            1.0081456436305387,
+            -0.01198817314605018,
+            0.015297506967234212,
+            2.0,
+        ),
+    ];
+    assert_crosses(&sections, 0);
 }
 
 /// Circles with shifted centres, each the parabola through its three values, so

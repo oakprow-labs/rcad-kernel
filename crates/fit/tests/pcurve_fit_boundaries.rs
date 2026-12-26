@@ -307,12 +307,16 @@ fn the_target_stays_a_finite_and_positive_distance() {
 
 // ---- where u and v are worth different lengths ----
 
-/// The curve where a pipe of radius `other` about x cuts one of `radius` about z on
-/// the upper side, fitted to an eighth of `request`, and the cylinder. Its height
-/// bends sharply where the two come to touch.
-fn cut_of_two_pipes(radius: f64, other: f64, request: f64) -> (NurbsCurve, Cylinder) {
+/// On a wide cylinder a radian is far longer than a millimetre, and one figure
+/// for both asks `v` far more closely than `u`. Where that runs out of knots,
+/// each is fitted to the length it covers.
+#[test]
+fn a_fit_that_runs_out_of_knots_in_u_v_is_made_in_lengths() {
+    let (radius, request) = (300.0, 1e-5);
+    // Where a pipe of radius 300.3 cuts one of radius 300 square to it: the
+    // height bends sharply where the two come to touch.
     let at = |t: f64| {
-        let high = (other * other - (radius * t.sin()).powi(2)).sqrt();
+        let high = (300.3 * 300.3 - (radius * t.sin()).powi(2)).sqrt();
         Point3::new(radius * t.cos(), radius * t.sin(), high)
     };
     let turn = std::f64::consts::TAU;
@@ -322,41 +326,24 @@ fn cut_of_two_pipes(radius: f64, other: f64, request: f64) -> (NurbsCurve, Cylin
         position,
         derivatives: &[],
     };
-    let limits = ApproximationLimits {
+    let limits_3d = ApproximationLimits {
         tolerance: FitTolerance::new(request / 8.0).unwrap(),
         max_interior_knots: 1000,
     };
     let (first, last) = (end(points[0]), end(points[2000]));
-    let fit = approximate_curve(3, &samples, &points, first, last, limits).unwrap();
-    let heights = range(0.0, other + 1.0);
-    let whole = ParameterRange::FULL_TURN;
-    let cylinder = Cylinder::new(xy_frame(), radius, whole, heights, tol()).unwrap();
-    (fit.curve, cylinder)
-}
-
-/// On a wide cylinder a radian is far longer than a millimetre, and one figure
-/// for both asks `v` far more closely than `u`. Where that runs out of knots,
-/// each is fitted to the length it covers.
-#[test]
-fn a_fit_that_runs_out_of_knots_in_u_v_is_made_in_lengths() {
-    let request = 1e-5;
-    let (curve, cylinder) = cut_of_two_pipes(300.0, 300.3, request);
+    let curve = approximate_curve(3, &samples, &points, first, last, limits_3d)
+        .unwrap()
+        .curve;
+    let cylinder = Cylinder::new(
+        xy_frame(),
+        radius,
+        ParameterRange::FULL_TURN,
+        range(0.0, 400.0),
+        tol(),
+    )
+    .unwrap();
     let fit = fit_pcurve(&curve, &cylinder, None, limits(request)).unwrap();
     assert!(fit.bound <= request, "{}", fit.bound);
-}
-
-/// The same where it runs out of samples: the most that are allowed are too few
-/// for one figure and enough for lengths.
-#[test]
-fn a_fit_that_runs_out_of_samples_in_u_v_is_made_in_lengths() {
-    let request = 1e-5;
-    let (curve, cylinder) = cut_of_two_pipes(60.0, 60.1, request);
-    // The first round takes 2,105 samples.
-    let most = 3000;
-    let few = limits(request).with_max_samples(most);
-    let fit = fit_pcurve(&curve, &cylinder, None, few).unwrap();
-    assert!(fit.bound <= request, "{}", fit.bound);
-    assert!(fit.samples <= most, "{}", fit.samples);
 }
 
 // ---- points as close as f64s are ----

@@ -6,13 +6,13 @@
 use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, range, tol};
 use crate::support::{CheckOptions, check_intersection};
-use crate::surface_common::{Rng, checked, solve};
+use crate::surface_common::{Rng, checked, ends, solve};
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
 use crate::surface_plane_cylinder_conics::distance_to;
 use geometry::{Cylinder, Point3, Surface};
 use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
 /// The cylinder of radius `radius` whose axis makes `angle` with z in the xz
 /// plane and passes through `(0, apart, 0)`, between `-reach` and `reach`.
@@ -279,6 +279,84 @@ fn a_rim_cuts_the_curves_of_cylinders_that_lean_a_little() {
                     expect_all_rulings(&thin, &wide, &result, tol().linear());
                 }
             }
+        }
+    }
+}
+
+/// Two curves, each as long as the patches are tall and ending no more than
+/// half the tolerance past a rim.
+fn expect_long_arcs(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection) {
+    assert_eq!(result.curves().len(), 2, "{result:?}");
+    assert!(result.points().is_empty(), "{result:?}");
+    let past = tol().linear() / 2.0 + 1e-8;
+    for curve in result.curves() {
+        let [start, end] = ends(curve);
+        assert!((end - start).length() > 99.9999, "{result:?}");
+        for p in [start, end] {
+            for c in [a, b] {
+                let height = (p - c.frame().origin()).dot(c.frame().z_axis());
+                let v = c.v_domain();
+                let over = (v.start() - height).max(height - v.end());
+                assert!(over <= past, "{over}: {p:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn rims_a_little_apart_do_not_stretch_a_long_arc() {
+    // Both stand about on the plane z = 0, 1 m from the origin, and their rims
+    // cut each curve a tolerance or two apart.
+    let (radius, other, at) = (10.0, 15.0, 1000.0);
+    let thin = upright(at, 0.0, radius, FULL, (0.0, 100.0));
+    for lean in [5e-7, 1e-6, 1e-5] {
+        for aside in [6.0, 9.0, 12.0] {
+            // From the thinner's axis towards the wider's to the curves.
+            let towards = (aside * aside + radius * radius - other * other) / (2.0 * aside);
+            for apart in [-1.8, -1.2, -0.6, 0.6, 1.2, 1.8] {
+                let apart = apart * tol().linear();
+                let foot = apart - (aside - towards) * lean;
+                let wide = leaning(other, lean, at + aside, (foot, foot + 100.0));
+                for (first, second) in both_ways(&thin, &wide) {
+                    let result = checked(first, second);
+                    expect_long_arcs(&thin, &wide, &result);
+                    expect_on_both(&thin, &wide, &result);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pipes_standing_on_one_plane_with_a_slight_lean_are_solved() {
+    let thin = upright(1000.0, 0.0, 10.0, FULL, (0.0, 100.0));
+    for aside in 6..=22 {
+        let wide = leaning(15.0, 1e-6, 1000.0 + f64::from(aside), (0.0, 100.0));
+        let result = checked(&thin, &wide);
+        assert_eq!(result.curves().len(), 2, "{aside}: {result:?}");
+        expect_on_both(&thin, &wide, &result);
+    }
+}
+
+#[test]
+fn a_curve_that_stops_just_short_of_a_rim_touches_it_in_a_point() {
+    // So close to parallel that rounding is over the tolerance, a curve that
+    // turns back a little short of a rim is taken to reach it.
+    let lean = 1e-4;
+    let wide = leaning(15.0, lean, 9.0, (-1e6, 1e6));
+    let whole = upright(0.0, 0.0, 10.0, FULL, (-1e6, 1e6));
+    let top = [0.0, PI]
+        .iter()
+        .flat_map(|&u| on_ruling(&whole, &wide, u).unwrap())
+        .map(|p| p.z)
+        .fold(f64::NEG_INFINITY, f64::max);
+    for (short, points) in [(0.3, 1), (0.8, 1), (1.3, 0)] {
+        let rim = top + short * tol().linear();
+        let thin = upright(0.0, 0.0, 10.0, FULL, (rim, top + 100.0));
+        for (first, second) in both_ways(&thin, &wide) {
+            let result = solve(first, second, tol());
+            let found = (result.curves().len(), result.points().len());
+            assert_eq!(found, (0, points), "{short}: {result:?}");
         }
     }
 }

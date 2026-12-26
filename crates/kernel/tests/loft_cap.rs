@@ -143,9 +143,10 @@ fn a_side_of_flat_sections_through_a_cap_is_refused() {
     assert_crosses(&upside_down(&sections), 2);
 }
 
-/// Only the left side of the second layer comes up through the first cap, so
-/// the error names that layer and segment. The short section is found within
-/// one patch, and the long one across an edge between two.
+/// The left side of the second layer comes up through the first cap, and the
+/// error names that layer and segment. With the long section it is the only side
+/// that does, and it is found across an edge between two patches. With the short
+/// one two more sides do, but the left one is seen first, within one patch.
 #[test]
 fn the_error_names_the_layer_and_segment_that_cross() {
     for half in [0.5, 1.5] {

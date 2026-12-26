@@ -4715,23 +4715,31 @@ fitted on its own, smooth inside and creased at the sharp section, which has edg
 A degree that is given has to fit the shortest layer. Every side is a
 `NurbsSurface`. An edge between two sides is taken from one of them, and
 `validate_geometry` confirms the other. The report has the same roles as an
-extrusion's, with the segments of the first section as the positions.
+extrusion's, with the segments of the first section that is not a point as the
+positions.
 
-The last section may be a `LoftSection::point`, as the apex of a cone or a pyramid.
-Its end has one vertex, no edges and no cap, and every side that reaches it has a
-collapsed-side marker there, so a circle and a point give the cone's 2 vertices,
-2 edges and 2 faces. The report names the vertex as `RingVertex` of the last ring,
-made for every position of the segments, and has no `RingEdge` for that ring. A
-point between sections is refused. A point at the first section is not built yet.
+The first section or the last, or both, may be a `LoftSection::point`, as the apex of
+a cone or a pyramid. Its end has one vertex, no edges and no cap, and every side that
+reaches it has a collapsed-side marker there, so a circle and a point give the cone's
+2 vertices, 2 edges and 2 faces. The report names the vertex as `RingVertex` of that
+ring, 0 or the last, made for every position of the segments, and has no `RingEdge`
+for that ring. A point between sections is refused. With a point at each end, a smooth
+loft that has no sharp section between them has one layer, and neither end of it has
+edges: its sides run from one vertex to the other, so a circle between two points gives
+2 vertices, 1 edge and 1 face. A ruled one, or one with a sharp section, has the ring of
+that section. A point is no part of lining up or of making the segments compatible, so
+a `Construct` error from either, such as `SegmentCount` or `UnequalEndWeights`, counts
+the curve sections only: after a point at the first section, section `k` of the error is
+section `k + 1` of the row. The other errors name the section as it was given:
+`SectionsTooClose`, `ShortSegment` and `Cap`.
 
-It does not matter which way round the sections go, or which end comes first if
-neither is a point: the normals always point out. A point may be on either side of
-the base.
+It does not matter which way round the sections go, or which end comes first: the
+normals always point out. A point may be on either side of the base.
 
 A `LoftError` is one of:
 
 - `SharpSection`: the first or the last section is marked sharp, so there is nothing
-  to split on one side. `PointSection`: a section other than the last is a point;
+  to split on one side. `PointSection`: a section between the ends is a point;
 - `ShortSegment`: every control point of a segment is less than the linear tolerance
   from its first;
 - `Construct`: the sections cannot be lined up or fitted, for example because they
@@ -4834,6 +4842,17 @@ let pyramid = loft_solid(&pyramid, options, tolerance, IdSource::new())?;
 assert_eq!(pyramid.body().faces().len(), 5);
 let volume = pyramid.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 4.0).abs() < 1e-9);
+
+// The first section can be a point too, and both ends can be. The first square
+// between two points, 3 mm above and below it, makes two pyramids of four sides
+// each, and no cap at all.
+let [above, below] = [3.0, -3.0].map(|z| LoftSection::point(Point3::new(0.0, 0.0, z)));
+let double = [above, sections[0].clone(), below];
+let options = LoftBodyOptions::ruled();
+let double = loft_solid(&double, options, tolerance, IdSource::new())?;
+assert_eq!(double.body().faces().len(), 8);
+let volume = double.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 8.0).abs() < 1e-9);
 ```
 
 ## Examples

@@ -3216,10 +3216,10 @@ all of that adds to the API and breaks nobody.
 ### Only the crate itself can end a layered body at a point
 
 **Limit.** `LayeredRing::apex` is private to `kernel`. A caller of `build_layered`
-outside it cannot end a stack at a point, though `loft_solid` and `loft_sheet` do.
-The ring has no edges, so a stack with a hole cannot have one: `build_layered`
-refuses it with `LayeredError::WrongCount`, which then says that no point was
-expected.
+outside it cannot start or end a stack at a point, though `loft_solid` and
+`loft_sheet` do. The ring has no edges, so a stack with a hole cannot have one:
+`build_layered` refuses it with `LayeredError::WrongCount`, which then says that no
+point was expected.
 
 **When it matters.** When a caller builds its own rings and wants a cone or a pyramid
 from them. No task asks for it: the revolved cone and sphere of P4-27 are inside the
@@ -3229,7 +3229,7 @@ crate.
 of a side, which is `CollapsedSideMarker` already. `LayeredRing` and `LayeredPart`
 are `#[non_exhaustive]`, so that adds to the API and breaks nobody.
 
-**Source.** P4-29, part 1.
+**Source.** P4-29, parts 1 and 2.
 
 ### A layered sheet is always a closed band
 

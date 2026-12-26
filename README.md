@@ -5,7 +5,7 @@
 **An exact B-rep CAD kernel for agent-driven modeling, written from scratch in Rust.**
 
 [![CI](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml)
-[![Licence: PolyForm Shield 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Shield%201.0.0-blue.svg)](LICENSE)
+[![Licence: AGPL-3.0-only](https://img.shields.io/badge/licence-AGPL--3.0--only-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
@@ -311,19 +311,22 @@ rules and the like. Its results stay on GitHub, with the run.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md).
 
-rcad is source available under the [PolyForm Shield License 1.0.0](LICENSE),
-unmodified. It is not an open source licence. In short, anyone may use, change
-and share the software for any purpose, including commercial, except to provide
-a product that competes with rcad, or with a product the licensor or its
-affiliates provide using it. The licence text decides; this summary does not
-change it. [NOTICE](NOTICE) holds the notice line to pass on with copies.
+rcad is open source under the
+[GNU Affero General Public License, version 3 only](LICENSE)
+(`AGPL-3.0-only`). In short, anyone may use, change and share it, including
+commercially. A program that includes it and is shared, or a modified version
+that people use over a network, must offer its source code under the same
+licence. The licence text decides; this summary does not change it.
+[NOTICE](NOTICE) holds the copyright notice.
 
-Companies interested in a use the licence does not cover can get in touch at
+Companies that need terms other than the AGPL can get in touch at
 <team@oakprow.com>.
 
 Earlier commits and releases keep the licence they were published under: the
-Apache License 2.0, and later the
-[Apache License 2.0 with Anti-Hypocrite Exclusion](https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE).
+Apache License 2.0; later the
+[Apache License 2.0 with Anti-Hypocrite Exclusion](https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE);
+and later the
+[PolyForm Shield License 1.0.0](https://github.com/oakprow-labs/rcad-kernel/blob/v0.7.0/LICENSE).
 
 [docs/STATUS.md](docs/STATUS.md) is the source of truth for progress by
 release, and [docs/PROGRESS.md](docs/PROGRESS.md) for what each feature does

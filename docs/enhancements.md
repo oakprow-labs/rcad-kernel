@@ -3857,7 +3857,7 @@ the other operations, any body that folds back on itself.
    radii,** where both are circles. It takes the limit on large circles away, and
    does nothing for other curves.
 
-**Source.** PR that adds `LoftError::CrossesCap`.
+**Source.** PR #PRNUM (`crates/kernel/src/cap_crossing.rs`).
 
 ### A loft meets its sections but does not keep a rational scale across `v`
 

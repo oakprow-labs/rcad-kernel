@@ -83,8 +83,8 @@ impl CapOutline {
         Ok(Self { frame, pieces })
     }
 
-    /// Whether `side` has points more than the linear tolerance over and under
-    /// the plane within a part of it that is that far inside the outline.
+    /// Whether `side` goes from more than the linear tolerance under the plane
+    /// to more than that over it, inside the outline.
     pub(crate) fn crossed_by(
         &self,
         side: &NurbsSurface,

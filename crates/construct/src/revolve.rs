@@ -310,15 +310,25 @@ fn cone(
     let up = d.dot(axis.z);
     let sense = if (last - first) * up < 0.0 { -1.0 } else { 1.0 };
     let z = axis.z * sense;
-    // How far the apex's end of the line is from the axis. What is only rounding
-    // of the coordinates is nothing.
+    // What is only rounding of the coordinates is nothing.
     let noise = 16.0 * f64::EPSILON * (ends_size + (axis.origin - ORIGIN).length());
-    let deviation = [(start, on_axis[0]), (end, on_axis[1])]
-        .iter()
-        .filter(|(r, on_axis)| *on_axis && r.radius > noise)
-        .fold(0.0_f64, |most, (r, _)| most.max(r.radius));
+    let most = |found: [f64; 2]| {
+        let over = found.into_iter().filter(|&distance| distance > noise);
+        over.fold(0.0_f64, f64::max)
+    };
+    // How far the apex's end of the line is from the axis, and how far an end is
+    // out of the profile's plane.
+    let apex = most([start, end].map(|r| {
+        if tolerance.is_zero(r.radius) {
+            r.radius
+        } else {
+            0.0
+        }
+    }));
+    let across = axis.z.cross(profile.x);
+    let out_of_plane = most([start, end].map(|r| r.arm.dot(across).abs()));
     let alpha = d.cross(axis.z).length().atan2(up);
-    let half_angle = if deviation > 0.0 {
+    let half_angle = if apex > 0.0 {
         (last - first).abs().atan2((up * length).abs())
     } else if alpha > FRAC_PI_2 {
         PI - alpha
@@ -333,8 +343,10 @@ fn cone(
     } else {
         up * sense
     };
-    let hint = if on_axis[0] { profile.x } else { start.arm };
-    let frame = Frame::new(start.foot, z, hint, tolerance)?;
+    // Towards the farther end: an end out of the profile's plane is then off the
+    // cone by no more than it is out, where from the nearer end it would be
+    // magnified by the ratio of the two radii.
+    let frame = Frame::new(start.foot, z, profile.x, tolerance)?;
     let u = if sense < 0.0 {
         ParameterRange::new(-turn.end(), 0.0)?
     } else {
@@ -355,7 +367,7 @@ fn cone(
             v_start: on_axis[0],
             v_end: on_axis[1],
         },
-        deviation,
+        deviation: apex.max(out_of_plane),
     })
 }
 
@@ -477,15 +489,18 @@ fn plane(
 /// widened by the linear tolerance on each side; the map is polar. The
 /// `deviation` is then the sideways error of taking the line as exactly parallel
 /// or perpendicular: `L |d x z|`, or `L |d . z|`. Any other line is a [`Cone`]
-/// through its two ends. Its frame has the start's foot as origin and, as `z`, the
-/// axis or the axis reversed, whichever way the line gets farther from the axis.
+/// through its two ends. Its frame has the start's foot as origin, `x` towards the
+/// farther end and, as `z`, the axis or the axis reversed, whichever way the line
+/// gets farther from the axis.
 /// `u` is the angle, or its negative when `z` is reversed, over `[0, angle]` or
 /// `[-angle, 0]`, and `v` runs from 0 at the start along that `z`.
 ///
 /// A side is collapsed when its end of a cone is less than the linear tolerance
-/// from the axis (`<`): that end is the apex, the cone goes to the axis there
-/// exactly, and `deviation` is the end's distance. A cylinder and a plane have no
-/// collapsed sides; the centre of a disc is an inside point.
+/// from the axis (`<`): that end is the apex, and the cone goes to the axis there
+/// exactly. A cone's `deviation` is the larger of the apex end's distance from the
+/// axis and an end's distance out of the profile's plane, each 0 where it is only
+/// rounding of the coordinates. A cylinder and a plane have no collapsed sides; the
+/// centre of a disc is an inside point.
 ///
 /// # Errors
 ///
@@ -494,7 +509,11 @@ fn plane(
 /// plane, whatever building it refuses, such as a radius under the linear
 /// tolerance; for a cone, `Nurbs(KnotOutOfRange)` for a domain end further from
 /// zero than `nurbs::MAX_KNOT`, then what [`Cone::new`] refuses, such as a line
-/// that is the linear tolerance long and by rounding a little less.
+/// that is the linear tolerance long and by rounding a little less, or a line from
+/// the axis to a radius of the linear tolerance. A cone's angle comes from the
+/// line's direction and its ends carry the rounding of their coordinates, so a
+/// long line of a very small angle far from the origin can be refused with
+/// `Geometry(PastApex)`.
 pub fn revolve_line(
     line: &Line,
     axis_origin: Point3,

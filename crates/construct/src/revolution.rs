@@ -185,8 +185,8 @@ pub struct Revolution {
     pub collapsed: CollapsedSides,
     /// The most any point of the surface can be from the true revolution, in
     /// millimetres. Zero unless a line within the angular tolerance of parallel
-    /// or perpendicular to the axis was taken as exactly so, or an end of a cone's
+    /// or perpendicular to the axis was taken as exactly so, an end of a cone's
     /// line was less than the linear tolerance from the axis and was taken to be
-    /// its apex.
+    /// its apex, or an end of a cone's line was out of the profile's plane.
     pub deviation: f64,
 }

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::arc_edges::arc_edges;
+use crate::locate::parameter_on;
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::{EdgeAt, new_vertices};
 use crate::split_edges::split_edges;
@@ -382,13 +383,32 @@ struct Drawn {
 /// A curve on `z = 8`, and the places of its ends in the list of vertices.
 type Stroke = (Arc<dyn Curve + Send + Sync>, [usize; 2]);
 
+fn straight(at: &[[f64; 2]], pairs: &[[usize; 2]]) -> Vec<Stroke> {
+    let line = |&[a, b]: &[usize; 2]| -> Stroke {
+        let [a3, b3] = [a, b].map(|i| p([at[i][0], at[i][1], 8.0]));
+        (
+            Arc::new(Line::between(a3, b3, tolerance()).unwrap()),
+            [a, b],
+        )
+    };
+    pairs.iter().map(line).collect()
+}
+
 impl Drawn {
     fn new(at: &[[f64; 2]], strokes: Vec<Stroke>) -> Self {
-        let mut body = Body::new(IdSource::new());
-        body.copy_from_with_new_ids(&boxed(&world(), [0.0; 3], [8.0; 3]))
-            .unwrap();
+        let cube = boxed(&world(), [0.0; 3], [8.0; 3]);
+        Self::on(&cube, [4.0, 4.0], at, strokes)
+    }
+
+    /// On the face of `body` that has the point `[x, y]` of `z = 8` inside.
+    fn on(body: &Body, [x, y]: [f64; 2], at: &[[f64; 2]], strokes: Vec<Stroke>) -> Self {
+        let body = {
+            let mut copy = Body::new(IdSource::new());
+            copy.copy_from_with_new_ids(body).unwrap();
+            copy
+        };
         let is_top = |face: &Handle<Face>| {
-            let place = locate_in_face(&body, *face, p([4.0, 4.0, 8.0]), tolerance());
+            let place = locate_in_face(&body, *face, p([x, y, 8.0]), tolerance());
             place == Ok(PointInFace::Inside)
         };
         let top = body.faces().iter().map(|(h, _)| h).find(is_top).unwrap();
@@ -423,14 +443,7 @@ impl Drawn {
 
     /// Straight strokes between these pairs of vertices.
     fn lines(at: &[[f64; 2]], pairs: &[[usize; 2]]) -> Self {
-        let line = |&[a, b]: &[usize; 2]| -> Stroke {
-            let [a3, b3] = [a, b].map(|i| p([at[i][0], at[i][1], 8.0]));
-            (
-                Arc::new(Line::between(a3, b3, tolerance()).unwrap()),
-                [a, b],
-            )
-        };
-        Self::new(at, pairs.iter().map(line).collect())
+        Self::new(at, straight(at, pairs))
     }
 
     fn try_split(&self) -> Result<SplitFaces, SplitFaceError> {
@@ -478,11 +491,10 @@ fn on_cube(body: &Body, face: Handle<Face>, at: Point3) -> NewVertex {
         PointInFace::OnVertex(vertex) => found.old.push((Operand::First, vertex)),
         PointInFace::OnEdge(edge) => {
             let curve = body.edges().get(edge).unwrap().curve();
-            let start = curve.evaluate(curve.domain().start()).unwrap();
             found.edges.push(EdgeAt {
                 side: Operand::First,
                 edge,
-                parameter: curve.domain().start() + (at - start).length(),
+                parameter: parameter_on(curve, at, tolerance()).unwrap(),
             });
         }
         _ => {}
@@ -775,3 +787,5 @@ fn a_body_with_no_arcs_is_a_copy() {
     assert_eq!(record(&made.body), record(&drawn.cut.body));
     assert!(made.arcs.is_empty());
 }
+
+mod holes;

@@ -11,7 +11,7 @@ pub(super) struct Direction {
     straight: Option<[f64; 2]>,
     /// In the plane that touches the surface there, on a square frame that
     /// turns as (u, v) does.
-    touching: [f64; 2],
+    pub(super) touching: [f64; 2],
 }
 
 /// How the second of two directions lies to the first.

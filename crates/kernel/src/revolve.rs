@@ -1057,3 +1057,48 @@ fn on_plane(line: &Line, frame: &Frame) -> Result<Line2, GeometryError> {
 fn ends(line: &Line) -> [f64; 2] {
     [line.domain().start(), line.domain().end()]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use construct::ProfileCurve;
+
+    /// The bound of a rim is stored on the circle of its corner, and on no other edge
+    /// round the axis, from the linear tolerance on.
+    #[test]
+    fn a_bound_is_stored_on_the_circle_of_its_corner_from_the_linear_tolerance_on() {
+        let tolerance = Tolerance::default();
+        let corners = [(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)];
+        let corners = corners.map(|(x, y)| Point3::new(x, y, 0.0));
+        let sides = (0..4).map(|i| {
+            let side = Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+            ProfileCurve::Line(side.unwrap())
+        });
+        let angular = tolerance.angular();
+        let profile = Profile::new(sides.collect(), Vec::new(), angular, tolerance).unwrap();
+        let limit = tolerance.linear();
+        for (bound, stored) in [
+            (limit.next_down(), None),
+            (limit, Some(limit.next_up())),
+            (limit.next_up(), Some(limit.next_up().next_up())),
+        ] {
+            let built = revolve_solid(
+                &profile,
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 1.0, 0.0),
+                1.0,
+                tolerance,
+                IdSource::new(),
+            );
+            let held = hold(built.unwrap(), &[(2, bound)], tolerance).unwrap();
+            let (body, report) = held.into_parts();
+            let found: Vec<_> = edges_of(&report, UPRIGHT).into_iter().collect();
+            assert_eq!(found.len(), 4);
+            for (corner, id) in found {
+                let edge = body.edges().get(body.edges().handle(id).unwrap());
+                let expected = stored.filter(|_| corner == 2);
+                assert_eq!(edge.unwrap().tolerance(), expected, "{bound:e} {corner}");
+            }
+        }
+    }
+}

@@ -277,3 +277,27 @@ fn a_nearly_flat_cone_makes_a_valid_solid() {
         }
     }
 }
+
+/// A line's end is worked out from its start, and rounding can put it at the linear
+/// tolerance when the corner is under it. The corner decides, and the cone has its
+/// apex there.
+#[test]
+fn an_apex_whose_line_rounds_away_from_the_axis_is_still_on_it() {
+    let near = Tolerance::default().linear().next_down();
+    let axis = upright();
+    let mut rounded_away = 0;
+    for k in 1..=40 {
+        let (radius, height) = (f64::from(k) / 7.0, f64::from(k % 9 + 1) / 3.0);
+        let given = axis.profile(&[[0.0, 0.0], [radius, 0.0], [near, height]]);
+        let slant = given.outer().edges().iter().map(|edge| edge.curve());
+        rounded_away += slant
+            .filter(|curve| {
+                let end = curve.evaluate(curve.domain().end()).unwrap();
+                end.y > 0.0 && end.x >= Tolerance::default().linear()
+            })
+            .count();
+        let built = axis.solid(&given, TAU);
+        assert_eq!(markers(built.body()), 1, "{radius} {height}");
+    }
+    assert!(rounded_away > 0);
+}

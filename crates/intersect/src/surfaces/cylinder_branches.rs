@@ -421,3 +421,94 @@ fn zeros_and_turns([c, a1, b1, a2, b2]: [f64; 5]) -> Vec<f64> {
     turns.extend(trig::sign_changes(&value, &cuts));
     turns
 }
+
+// Rules that no result shows on its own: what holds a fit to both surfaces
+// and what it is allowed.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geometry::Frame;
+    use nurbs::KnotVector;
+
+    /// A radius of 1 about z and one of `s` about x, the axes meeting.
+    fn branch(s: f64) -> Branch {
+        let tolerance = Tolerance::default();
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+        let cylinder = |axis, side, radius| {
+            let frame = Frame::new(origin, axis, side, tolerance).unwrap();
+            let heights = ParameterRange::new(-10.0, 10.0).unwrap();
+            let turn = ParameterRange::FULL_TURN;
+            Cylinder::new(frame, radius, turn, heights, tolerance).unwrap()
+        };
+        Branch::new(&cylinder(z, x, 1.0), &cylinder(x, z, s)).unwrap()
+    }
+
+    #[test]
+    fn a_fit_that_leaves_either_surface_is_not_accepted() {
+        let tolerance = Tolerance::default();
+        let branch = branch(2.0);
+        let curve = branch.fit(&branch.samples(0.0, TAU), tolerance).unwrap();
+        let near = NEAR * tolerance.linear();
+        assert!(branch.off(&curve, near).unwrap().is_empty());
+        // Moved along one axis it stays on that cylinder and leaves the other.
+        for along in [Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0)] {
+            let points = curve.control_points().iter();
+            let points = points.map(|&p| p + along * (2.0 * near)).collect();
+            let knots: KnotVector = curve.knots().clone();
+            let moved = NurbsCurve::new(knots, points, curve.weights().to_vec()).unwrap();
+            assert!(!branch.off(&moved, near).unwrap().is_empty(), "{along:?}");
+        }
+    }
+
+    #[test]
+    fn the_first_samples_are_closer_about_the_nearest_rulings() {
+        // Both rulings in the plane of the axes' normal are `gap` inside.
+        let gap = 1e-4;
+        let branch = branch(1.0 + gap);
+        let samples = branch.samples(0.0, TAU);
+        // A quarter of the width of the bend there, far less than `TAU / STEPS`.
+        let step = (2.0 * gap).sqrt() / 4.0;
+        for turn in [0.0, PI] {
+            let at = (branch.phase() + turn).rem_euclid(TAU);
+            for side in [1.0, -1.0] {
+                let beside = |&t: &f64| {
+                    let out = (side * (t - at)).rem_euclid(TAU);
+                    out > 0.0 && out <= step * 1.001
+                };
+                assert!(samples.iter().any(beside), "{at} {side}: {samples:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_arc_goes_past_an_end_by_half_the_tolerance_at_the_most() {
+        let tolerance = Tolerance::default();
+        let t = tolerance.linear();
+        // So far off and so close to parallel that rounding is over the
+        // tolerance.
+        let [short, past] = allowances(1e10, 1e-3, tolerance);
+        assert_eq!((short.length, past.length), (t, t / 2.0));
+        // And shapes near the origin are allowed only what they round by.
+        let [short, past] = allowances(10.0, 1.0, tolerance);
+        assert_eq!(
+            (short.length, past.length),
+            (rounding(10.0), rounding(10.0))
+        );
+    }
+
+    #[test]
+    fn a_fitted_curve_keeps_a_quarter_of_the_tolerance_less_rounding() {
+        // A quarter of this is `2^-18`, which is what a size of `2^28` rounds
+        // by (`<=`).
+        let tolerance = Tolerance::new(2.0_f64.powi(-16), 1e-9).unwrap();
+        let all = 2.0_f64.powi(28);
+        let quarter = 2.0_f64.powi(-18);
+        assert_eq!(nearness(0.0, tolerance), Some(quarter));
+        let little = 2.0_f64.powi(-20);
+        let under = nearness(all * (1.0 - little), tolerance);
+        assert_eq!(under, Some(quarter * little));
+        assert_eq!(nearness(all, tolerance), None);
+        assert_eq!(nearness(all * (1.0 + little), tolerance), None);
+    }
+}

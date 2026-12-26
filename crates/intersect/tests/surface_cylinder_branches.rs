@@ -107,6 +107,9 @@ fn expect_on_both(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection) {
                     "{t}: {off} {}",
                     curve.error
                 );
+                // Before its p-curves a curve keeps a quarter of the tolerance.
+                let quarter = tol().linear() / 4.0;
+                assert!(off.abs() <= quarter + rounding, "{t}: {off}");
             }
         }
     }
@@ -119,6 +122,11 @@ fn expect_two_loops(result: &SurfaceIntersection) {
     for curve in result.curves() {
         assert!(curve.closed, "{result:?}");
         assert_eq!(curve.contact, Contact::Transversal);
+        // A whole loop ends where it starts, to the bit.
+        let domain = curve.curve.domain();
+        let [start, end] = [domain.start(), domain.end()];
+        let at = |t| curve.curve.evaluate(t).unwrap();
+        assert_eq!(at(start), at(end));
     }
 }
 
@@ -493,6 +501,18 @@ fn an_end_of_the_turn_that_a_curve_only_grazes_holds_a_point_or_a_short_arc() {
                 assert!((found.point - at).length() < 1e-7, "{result:?}");
             }
         }
+    }
+}
+
+#[test]
+fn a_rim_beyond_rounding_above_the_curves_holds_nothing() {
+    // The upper curve is highest at 2: a rim 1e-10 above that is far more than
+    // rounding, which for these shapes is under 1e-12.
+    let a = upright(0.0, 0.0, 1.0, FULL, (2.0 + 1e-10, 5.0));
+    let b = slanted(2.0, FRAC_PI_2, 0.5, 10.0);
+    for (first, second) in both_ways(&a, &b) {
+        let result = intersect_surfaces(first, second, tol()).unwrap();
+        assert!(matches!(result, SurfaceIntersection::Empty), "{result:?}");
     }
 }
 

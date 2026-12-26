@@ -597,6 +597,25 @@ fn two_vertices_at_one_parameter_cut_the_same_in_either_order() {
 }
 
 #[test]
+fn of_two_vertices_at_one_point_the_looser_is_made_in_either_order() {
+    let body = cube([0.0; 3]);
+    let near = part_way(&body, line_of(&body), 0.5);
+    for (tighter, looser) in [(None, Some(3.0 * T)), (Some(2.0 * T), Some(3.0 * T))] {
+        let [a, b] = [tighter, looser].map(|tolerance| NewVertex {
+            tolerance,
+            ..near.clone()
+        });
+        for cuts in [[a.clone(), b.clone()], [b, a]] {
+            let made = split(&body, &cuts);
+            assert_eq!(made.vertices[0], made.vertices[1]);
+            let vertex = made.vertices[0].unwrap();
+            let vertex = made.body.vertices().get(vertex).unwrap();
+            assert_eq!(vertex.tolerance(), looser);
+        }
+    }
+}
+
+#[test]
 fn a_vertex_at_an_end_of_one_edge_and_inside_another_is_refused() {
     let mut body = cube([0.0; 3]);
     let edge = line_of(&body);

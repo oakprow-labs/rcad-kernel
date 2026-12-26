@@ -935,8 +935,7 @@ P4-23, whose text in docs/plan.md is about extrusions only, and no other task ha
 them.
 
 **When it matters.** For a part turn with a channel through it, such as a bend of a
-rectangular pipe. While the sides can only be planes and cylinders, that is a hole
-of lines along the axis and square to it.
+rectangular pipe. That is a hole of lines along the axis and square to it.
 
 **Options**
 

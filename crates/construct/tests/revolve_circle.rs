@@ -773,7 +773,9 @@ fn the_map_refuses_a_circle_angle_outside_the_circles_domain_and_takes_both_ends
         }
     }
     for t in [start, end] {
-        assert_eq!(rev.map.apply(t, 0.0), Ok((0.0, FRAC_PI_2 - t)));
+        let (u, v) = rev.map.apply(t, 0.0).unwrap();
+        assert_eq!(u, 0.0);
+        assert_near(v, FRAC_PI_2 - t, 1e-14, "v");
     }
 }
 

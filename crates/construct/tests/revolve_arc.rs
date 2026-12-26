@@ -283,7 +283,7 @@ fn a_half_circle_about_a_moved_centre_keeps_its_radius() {
             let made = turn(&circle, TAU).unwrap();
             let sphere = sphere_of(&made);
             assert_eq!(sphere.radius(), 2.0);
-            assert_eq!(made.collapsed.v_start && made.collapsed.v_end, true);
+            assert!(made.collapsed.v_start && made.collapsed.v_end);
             assert!((made.deviation - centre.abs()).abs() < 1e-15, "{centre:e}");
             let off = miss(&circle, &made, ORIGIN, Z, TAU);
             assert!(off <= made.deviation + 1e-14, "{centre:e}: {off:e}");

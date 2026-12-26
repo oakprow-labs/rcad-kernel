@@ -841,16 +841,23 @@ fn a_whole_tube_that_starts_anywhere() {
 #[test]
 fn an_arc_from_a_corner_only_just_clear_of_the_axis() {
     let limit = Tolerance::default().linear();
-    let near = limit * (1.0 + 1e-9);
+    let near = limit * (1.0 + 1e-10);
     for k in 1..=40 {
         // A shallow dish from the corner to 3 out, about a centre `high` up.
         let (centre, high) = (3e-6, 4.0 + 3.0 * f64::from(k));
         let radius = high.hypot(near - centre);
         let out = 3.0 - centre;
         let rim = high - (radius * radius - out * out).sqrt();
-        let from = -(high.atan2(near - centre));
+        // It starts at the angle 0, so that no rounded sine decides where the corner is.
+        let to_corner = Vector3::new(near - centre, -high, 0.0);
+        let turned = (rim - high).atan2(out) + high.atan2(near - centre);
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let tolerance = Tolerance::default();
+        let frame = Frame::new(at(centre, high), up, to_corner, tolerance).unwrap();
+        let domain = ParameterRange::new(0.0, turned).unwrap();
+        let dish = Circle::new(frame, radius, domain, tolerance).unwrap();
         let curves = vec![
-            bow([centre, high], radius, from, (rim - high).atan2(out)),
+            ProfileCurve::Circle(dish),
             straight([3.0, rim], [3.0, 5.0]),
             straight([3.0, 5.0], [near, 5.0]),
             straight([near, 5.0], [near, 0.0]),

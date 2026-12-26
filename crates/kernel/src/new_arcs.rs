@@ -153,7 +153,7 @@ fn judged(first: PointInFace, second: PointInFace) -> Option<bool> {
 /// Whether a point of two surfaces is a fault, from its kind and from whether
 /// both faces hold it, as [`judged`] tells.
 fn refused_point(kind: PointKind, held: Option<bool>) -> bool {
-    kind == PointKind::Crossing
+    kind == PointKind::Crossing && held != Some(false)
 }
 
 impl Pair<'_> {
@@ -385,7 +385,7 @@ pub(crate) fn new_arcs(
         }
         for point in found.points() {
             let [a, b] = pair.places(point.point, tolerance)?;
-            if point.kind == PointKind::Crossing && judged(a, b) != Some(false) {
+            if refused_point(point.kind, judged(a, b)) {
                 return Err(NewArcError::Fault(BooleanFault::SingularIntersection {
                     first: one,
                     second: other,

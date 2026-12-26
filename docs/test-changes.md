@@ -1107,3 +1107,13 @@ The first now also checks which line has the largest miss, and that the surface 
 - `s4_thirteen_knots_each_way_go_through_every_point`: a budget of 12 and of 13.
 
 Some of these tests share new helpers for the misses, the limits, the interior knots and the grid of case S3, with the same input as before. The only other existing test that changed is `keeping_a_pole_can_take_another_knot`, listed above with case S2.
+
+## The nightly report finds its own issue — 2026-12-26
+
+The report job no longer reads the variable `NIGHTLY_ISSUE`, so the tests of
+`.github/workflows/scripts/test_scripts.py` that run it changed. The value
+`vars.NIGHTLY_ISSUE` is gone from them. Their made-up `gh` now answers the
+search for the issue with issue 7, so
+`test_only_a_night_whose_commit_has_the_tag_closes_the_issue` expects
+`issue close 7` instead of `issue close 1`. No assertion was weakened or removed.
+New tests cover the search for the issue and its creation.

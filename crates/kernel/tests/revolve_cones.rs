@@ -447,3 +447,26 @@ fn a_flat_cone_skew_to_the_axis_holds_its_small_circle() {
     let corners = [[1.2e-5, 0.0], [3.0, 1.5], [2.0, 2.0]];
     check_skew(&corners, 9.9e-6, 1000.0, [0, 3]);
 }
+
+/// A corner past the axis in the profile's plane, and yet the linear tolerance or
+/// more from it: a cone ends on the axis there, which is that far off.
+#[test]
+fn a_cone_with_an_end_past_the_axis_in_the_profiles_plane_is_refused() {
+    let axis = upright();
+    let given = axis.profile(&[[-5e-6, 0.0], [3.0, 1.0], [3.0, 2.0], [-5e-6, 2.0]]);
+    for angle in [4.0, TAU] {
+        let found = revolve_solid(
+            &given,
+            Point3::new(0.0, 0.0, 9e-6),
+            axis.direction,
+            angle,
+            Tolerance::default(),
+            IdSource::new(),
+        );
+        assert!(
+            matches!(found, Err(RevolveError::UnsupportedSide { segment: 0, .. })),
+            "{angle}: {:?}",
+            found.map(|_| ())
+        );
+    }
+}

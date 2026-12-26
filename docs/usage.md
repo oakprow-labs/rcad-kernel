@@ -2176,12 +2176,16 @@ square to the two tangents, is halved too, unless its end and both those points
 are within that tolerance of its start.
 
 A frame at a parameter between two samples is one step from the sample before it.
-Where the ends of that step do not fix the turn, as just past a sample, it is one
-step from the sample after it instead, or two from the sample before through a
-point between. So a frame never depends on which other parameters were asked, or
-in what order, and a second `PathFrames` on the same input gives the same frames
-bit for bit. `samples()` lists the parameters. More than `MAX_STEPS` (2^18) steps
-is `FrameError::TooManySteps`.
+Where the ends of that step do not fix the turn well, as just past a sample, it
+comes by whichever fixes it best: that step, one from the sample after, or two from
+the sample before through a point between. So a frame never depends on which other
+parameters were asked, or in what order, and a second `PathFrames` on the same
+input gives the same frames bit for bit. `samples()` lists the parameters. More
+than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
+
+What a path does inside the linear tolerance is not followed. After a cusp, or a
+bend tighter than the tolerance, every later frame of a path that is not plane is
+off, by any angle where the bend is all but a cusp.
 
 Failures are `FrameError`s. `new` checks, in order: the rule's vector (zero or
 not finite is `Geometry(InvalidDirection)`), then creases of the path at the

@@ -204,9 +204,23 @@ fn radii_from_a_hundredth_of_a_millimetre_to_ten_metres() {
 }
 
 #[test]
-fn radii_whose_p_curves_need_too_many_knots_are_a_typed_error() {
-    let a = upright(0.0, 0.0, 5000.0, FULL, (-3e4, 3e4));
-    let b = slanted(1e4, FRAC_PI_2, 100.0, 3e4);
+fn close_radii_of_a_few_hundred_millimetres_are_not_refused() {
+    // With `u` and `v` asked for to one figure, each p-curve here takes more
+    // than 1,000 knots.
+    let a = upright(0.0, 0.0, 300.0, FULL, (-1300.0, 1300.0));
+    let b = slanted(300.3, FRAC_PI_2, 0.15, 1300.0);
+    let result = solve(&a, &b, tol());
+    expect_two_loops(&result);
+    expect_on_both(&a, &b, &result);
+    expect_all_rulings(&a, &b, &result, tol().linear());
+}
+
+#[test]
+fn radii_too_large_to_round_well_are_a_typed_error() {
+    // These round by more than the quarter of the tolerance that a fitted
+    // curve keeps to both surfaces.
+    let a = upright(0.0, 0.0, 1e8, FULL, (-6e8, 6e8));
+    let b = slanted(2e8, FRAC_PI_2, 1e6, 6e8);
     let error = intersect_surfaces(&a, &b, tol()).unwrap_err();
     assert!(
         matches!(error, IntersectError::ToleranceNotMet { .. }),

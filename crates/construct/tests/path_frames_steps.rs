@@ -7,7 +7,7 @@
 
 use crate::path_frames_support::{Custom, angle, p, tol, v};
 use construct::{FrameRule, PathFrames, double_reflection};
-use geometry::{Curve, Frame, ParameterRange, Vector3};
+use geometry::{Curve, Frame, ParameterRange, Point3, Vector3};
 
 /// The parameter asked of a path, inside its first step `[0, 1]`, and the two
 /// probes between the sample at 0 and it. No probe of the sampling is at them.
@@ -175,6 +175,70 @@ fn a_short_chord_is_used_only_while_it_lies_along_the_tangents() {
         assert!(angle(by_chord, by_sum) > 1e-3);
         let expected = if used { by_chord } else { by_sum };
         assert!(angle(to.x_axis(), expected) < 1e-12, "share {share}");
+    }
+}
+
+/// The frame at [`ASKED`] of a path that stays at `origin` until then and comes
+/// there by `chord`, to the tangent `after`.
+#[track_caller]
+fn asked_from(origin: Point3, chord: Vector3, after: Vector3) -> Frame {
+    let mut path = marked(waiting, vec![(ASKED, (chord, after))]);
+    path.origin = origin;
+    let frames = frames_of(&path);
+    assert_eq!(frames.samples()[1], 1.0);
+    frames.frame_at(ASKED).unwrap()
+}
+
+/// Checks that the step used `chord`, or the sum of the tangents in its place.
+#[track_caller]
+fn assert_used(to: &Frame, chord: Vector3, after: Vector3, used: bool, what: &str) {
+    let by_chord = reflected(first().x_axis(), X, after, chord);
+    let by_sum = reflected(first().x_axis(), X, after, X + after);
+    assert!(angle(by_chord, by_sum) > 1e-3, "{what}");
+    let expected = if used { by_chord } else { by_sum };
+    assert!(angle(to.x_axis(), expected) < 1e-12, "{what}");
+}
+
+/// A chord along the sum of the tangents that may be only rounding, 1e-12 long at
+/// a coordinate of 1024, is used only while the tangents are at most a tenth apart
+/// (`<=`).
+#[test]
+fn a_rounding_chord_along_the_tangents_is_used_up_to_a_tenth_between_them() {
+    let y = v(0.0, 1.0, 0.0);
+    let chord = v(0.96, 0.0, 0.04) * 1e-12;
+    for (after, used) in [
+        (tilted(X, y, 0.1 * (1.0 - 1e-9)), true),
+        (exactly_tilted(X, y, 0.1), true),
+        (tilted(X, y, 0.1 * (1.0 + 1e-9)), false),
+    ] {
+        let to = asked_from(p(0.0, -1024.0, 0.0), chord, after);
+        assert_used(&to, chord, after, used, &format!("{after:?}"));
+    }
+}
+
+/// With tangents farther apart, a chord along their sum is used only if it is
+/// longer (`>`) than 1000 times the rounding of the largest coordinate, whichever
+/// that is.
+#[test]
+fn a_short_chord_round_a_bend_is_used_only_if_it_is_longer_than_its_rounding() {
+    let after = v(0.6, 0.8, 0.0);
+    // 7, 24 and 25 make a right angle, so the length is exact.
+    let chord = v(24.0, 0.0, 7.0) * (40.0 * 1024.0 * f64::EPSILON);
+    assert_eq!(chord.length(), 1e3 * f64::EPSILON * 1024.0);
+    let at = 1024.0f64;
+    for (origin, used) in [
+        (p(0.0, at.next_down(), 0.0), true),
+        (p(0.0, at, 0.0), false),
+        (p(0.0, at.next_up(), 0.0), false),
+        (p(0.0, -at.next_down(), 0.0), true),
+        (p(0.0, -at, 0.0), false),
+        (p(-512.0, 0.0, 0.0), true),
+        (p(-2048.0, 0.0, 0.0), false),
+        (p(3.0, 0.0, -512.0), true),
+        (p(3.0, 0.0, -2048.0), false),
+    ] {
+        let to = asked_from(origin, chord, after);
+        assert_used(&to, chord, after, used, &format!("{origin:?}"));
     }
 }
 

@@ -67,6 +67,7 @@ mod split_sections;
 mod split_sections_boundaries;
 mod split_sections_errors;
 mod sweep;
+mod sweep_between_samples;
 mod sweep_boundaries;
 mod sweep_errors;
 mod sweep_fold_boundaries;

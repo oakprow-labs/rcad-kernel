@@ -43,7 +43,7 @@ pub(crate) fn largest(coefficients: &[f64], floor: f64, within: f64) -> f64 {
 
 /// The coefficients on the first and the second half of the interval, by de
 /// Casteljau's algorithm. The last of the first is the first of the second.
-pub(crate) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
+pub(super) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let mut row = coefficients.to_vec();
     let mut first = Vec::with_capacity(row.len());
     let mut second = Vec::with_capacity(row.len());

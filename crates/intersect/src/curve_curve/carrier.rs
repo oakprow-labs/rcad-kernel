@@ -201,9 +201,10 @@ fn two_ways<'a>(
     tolerance: Tolerance,
 ) -> Meeting<'a> {
     let start = whole.domain.start();
-    let turning = aside.turning.into_iter().chain(above.turning);
-    let met = roots.iter().map(|root| root.parameter).chain(turning);
-    let places = [even(start), in_turn(start, met)];
+    // The turns of the distance from the plane add none: on a plane and beside a
+    // ruling it is too slight to part two places, and `level` gives the others.
+    let met = roots.iter().map(|root| root.parameter);
+    let places = [even(start), in_turn(start, met.chain(aside.turning))];
     let (aside, above) = (aside.deviation, above.deviation);
     let nearest = least(|t| aside(t, t).hypot(above(t, t)), &places);
     let greatest = move |from, to| (aside(from, to), above(from, to));

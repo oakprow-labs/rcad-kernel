@@ -2185,7 +2185,12 @@ than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
 
 What a path does inside the linear tolerance is not followed. After a cusp, or a
 bend tighter than the tolerance, every later frame of a path that is not plane is
-off, by any angle where the bend is all but a cusp.
+off, by any angle where the bend is all but a cusp. On a plane path these frames
+are right but for rounding, up to 1.2e-3 rad measured 1 km from the origin, with
+two exceptions. Where the tangent is reversed from one sample to the next, `x`
+stays instead of turning half round in the plane, or ends on either side if rounding
+decides. And a corner between knots a few ulps apart can turn every later frame by
+up to 0.01 rad for each step that goes round it.
 
 Failures are `FrameError`s. `new` checks, in order: the rule's vector (zero or
 not finite is `Geometry(InvalidDirection)`), then creases of the path at the

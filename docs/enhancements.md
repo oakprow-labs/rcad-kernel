@@ -1131,14 +1131,37 @@ that does not matter, as the tangents are all but the same. Where a path passes 
 sample's point at an angle, 9e-8 rad was measured at 10 m. With a tolerance under
 the rounding a step can turn the frame by any angle.
 
-**When it matters.** The first is far below what a sweep's fit asks. The second is
-not within the dynamic range of docs/design.md, where rounding stays far under
-the tolerance.
+A shorter chord is still used where it lies along the sum of the two tangents, if
+these are at most 0.1 apart or it is longer than 1000 times the rounding of the
+largest coordinate (2.2e-7 mm at 1 km). That leaves two errors, on plane paths too:
+
+- After a bend tighter than the tolerance, or a cusp, the frames carry the rounding
+  of such chords. Of 400 random plane bends and 400 plane cusps at each place, the
+  worst was off by 3e-10 rad at the origin, 9e-6 at 100 mm, 5e-4 at 10 m and
+  1.2e-3 at 1 km.
+- Between knots a few ulps apart a spline can go round a corner in less than the
+  rounding of its points. Each step there between tangents at most 0.1 apart can
+  then turn the frame by up to 0.01 rad, and every later frame with it. Of some
+  7400 random plane splines of degree 2 and as many of degree 3 at each place, the
+  worst was 1.5e-2 rad off, not counting any that turns straight back (the entry
+  below). Corners of 45 to 120 degrees between legs of the same length are taken in
+  larger steps, and were right to 1e-4 rad. Before, all of these were up to 3 rad
+  off.
+
+**When it matters.** Where a path passes a sample's point the error is far below
+what a sweep's fit asks. A tolerance under the rounding is not within the dynamic
+range of docs/design.md, where rounding stays far under the tolerance. The bends
+take a feature under 1e-5 mm, where any real profile folds. The corners take a
+spline whose control points make one at knots that differ only in the last few bits.
 
 **Options**
 
-1. **Leave it.** Recommended.
-2. Compare the product with the rounding of the largest coordinate. It needs a
+1. **Leave it.** Recommended until such a spline is met in use.
+2. Ask the longer chord of every step, however close the tangents. Tried: the
+   corners were then right to 1e-4 rad and the bends up to twice as good. At 1 km
+   the frames of 117 of 400 helices moved, by up to 7e-6 rad, and one plane curve
+   and one plane spline of 400 each had a frame go from under 1e-6 rad off to over.
+3. Compare the product with the rounding of the largest coordinate. It needs a
    bound on the rounding of a curve's own evaluation, which can be far larger than
    the coordinates suggest.
 
@@ -1148,10 +1171,12 @@ the tolerance.
 
 **Limit.** Where a path loops, bends or turns back within the linear tolerance,
 `PathFrames` has no step whose ends fix the turn, and takes the smallest rotation
-between the tangents. On a plane path that is right but for rounding: one with a
-bend of radius 3e-8 mm was 1.5e-3 rad off at 1 km. On any other, every frame after
-a cusp or after a bend tighter than the tolerance is off, by any angle where the
-bend is all but a cusp. On the path (10 u^2, s u, 10 u^3), whose bend at 0 has
+between the tangents. On a plane path that is right but for the rounding of the
+entry above, unless the tangent is reversed from one sample to the next. `x` stays
+there, where in the plane it would turn half round; it can end on either side where
+the tangent is reversed but for rounding. On any other path, every frame after a
+cusp or after a bend tighter than the tolerance is off, by any angle where the bend
+is all but a cusp. On the path (10 u^2, s u, 10 u^3), whose bend at 0 has
 the radius s^2 / 20, the frames after it are off as follows, the same from the
 origin to 1 km from it. Before, all of these took the plain double reflection.
 
@@ -1164,12 +1189,14 @@ origin to 1 km from it. Before, all of these took the plain double reflection.
 | 1e-5 | 5e-12 | 1.0 | 0.38 |
 | 1e-6 | 5e-14 | 2.8 | 2.2 |
 
-Of 1843 random bends tighter than the tolerance, 891 left the frames off by over
-0.1 rad (840 before); 423 were more than three times worse than before, and 239
-more than three times better. After a cusp on a sphere the frames of 1596 random
-paths were off by up to 0.04 rad; 190 of these had a frame that was right before,
-to 1e-7 rad (1e-6 from 10 m out). The frame where a loop smaller than the
-tolerance returns can be off by any angle.
+Of 2000 random bends of radius 1e-14 to 1e-5 mm, 1002 left the frames off by over
+0.1 rad (936 before); 449 were more than three times worse than before, and 239
+more than three times better. After a cusp on a sphere the frames of 1600 random
+paths, 400 at each place, were off by up to 0.94 rad, the most where the path goes
+back almost along itself: 27 were off by over 0.04 rad and 12 by over 0.1 rad.
+Before it was 148 and 90, but none at the origin or 100 mm from it, and 109 of the
+paths had a frame that was right, to 1e-7 rad (1e-6 from 10 m out), and is now off.
+The frame where a loop smaller than the tolerance returns can be off by any angle.
 
 **When it matters.** A path with a cusp or a feature under 1e-5 mm. A profile of
 any real size folds there, whatever its frames are; but the sections after it are
@@ -1184,9 +1211,9 @@ turned about the path.
    it turns the frames after a plane cusp, which are right today.
 3. Step across a cusp from samples farther off on both sides, whose chord is
    longer than its rounding. It needs an estimate of its own for the error.
-4. Trust a short chord where it is far longer than the rounding of the largest
-   coordinate. Tried: it is right near the origin, but plane cusps from 100 mm
-   out, right today, were then off by up to 1e-2 rad.
+4. Trust every short chord that is far longer than the rounding of the largest
+   coordinate, not only one along the tangents. Tried: it is right near the origin,
+   but plane cusps from 100 mm out, right today, were then off by up to 1e-2 rad.
 
 **Source.** The branch aws/path-frame-just-past-a-sample.
 

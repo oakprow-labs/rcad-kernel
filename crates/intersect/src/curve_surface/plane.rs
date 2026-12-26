@@ -28,6 +28,7 @@ pub(super) fn line<'a>(line: &'a Line, plane: &'a Plane) -> Result<Found<'a>, In
     Ok(Found {
         deviation: Box::new(deviation),
         roots,
+        turning: Vec::new(),
     })
 }
 
@@ -71,6 +72,7 @@ pub(crate) fn conic<'a>(
     }
     let turning = [(phase, a + radius), (phase + PI, a - radius)];
     Ok(Found {
+        turning: turning.map(|(t, _)| t).to_vec(),
         deviation: Box::new(move |from, to| farthest(height, &turning, from, to)),
         roots,
     })

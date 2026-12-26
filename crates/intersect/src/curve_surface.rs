@@ -313,6 +313,9 @@ pub(crate) struct Found<'a> {
     /// The roots, and the point of nearest approach if it is a touch, all in
     /// the curve's domain.
     pub roots: Vec<Root>,
+    /// Where in a turn the distance of a circle or an ellipse from the carrier
+    /// turns back; empty for any other curve.
+    pub turning: Vec<f64>,
 }
 
 /// `value`, or an overflow error if it is not finite.
@@ -389,6 +392,7 @@ fn finish(
     let Found {
         deviation,
         mut roots,
+        ..
     } = found;
     let whole = deviation(domain.start(), domain.end());
     if tolerance.is_zero(whole) {

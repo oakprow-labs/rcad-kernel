@@ -4,7 +4,7 @@
 
 use crate::curve_surface::{Conic, Found, Root, Shape, cylinder, farthest, plane, trig};
 use crate::{Contact, IntersectError};
-use geometry::{Curve, Ellipse, Frame, Line, ParameterRange, Point3, Vector3};
+use geometry::{Curve, Ellipse, Line, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
 use std::f64::consts::TAU;
 
@@ -75,6 +75,19 @@ impl Conic<'_> {
         c.atan2(b) - spread.copysign(axis.dot(self.frame.z_axis()))
     }
 
+    /// The parameter of the point of the whole circle or ellipse nearest `p`,
+    /// if there is just one.
+    fn nearest(&self, p: Point3, tolerance: Tolerance) -> Option<f64> {
+        let from = p - self.frame.origin();
+        let (x, y) = (from.dot(self.frame.x_axis()), from.dot(self.frame.y_axis()));
+        if self.is_circle() {
+            return (x.hypot(y) > 0.0).then(|| y.atan2(x));
+        }
+        let (x, y, full) = (self.x_radius, self.y_radius, ParameterRange::FULL_TURN);
+        let whole = Ellipse::new(*self.frame, x, y, full, tolerance).ok()?;
+        Some(whole.nearest_point(p, tolerance).ok()?.parameter)
+    }
+
     /// A bound on the distance from either ellipse to the other.
     fn gap_to(&self, other: &Conic) -> f64 {
         let apart = |v: Vector3| (self.stretched(v) - other.stretched(v)).length();
@@ -95,22 +108,21 @@ pub(super) fn meet<'a>(
         (&Shape::Line(walked), &Shape::Line(other)) => {
             Ok(lines(walked, other, across(other, on)?, tolerance))
         }
-        (Shape::Conic(walked), &Shape::Line(other)) => {
-            let normal = across(other, on)?;
+        (Shape::Conic(walked), &Shape::Line(line)) => {
+            let (origin, normal) = (line.origin(), across(line, on)?);
             let whole = whole(walked)?;
-            let roots = crossings(tolerance, |within| {
-                plane::conic(&whole, other.origin(), normal, within)
-            })?;
-            // The distance from the line is that from the axis of a cylinder
-            // of no radius.
-            let axis = Frame::new(other.origin(), other.direction(), normal, tolerance)?;
-            let Found {
-                deviation,
-                roots: nearest,
-            } = cylinder::conic(&whole, &axis, 0.0, tolerance)?;
-            let nearest = nearest.iter().map(|root| root.parameter).collect();
-            let near = move |from, to| tolerance.is_zero(deviation(from, to));
-            Ok(around(whole, roots, nearest, Box::new(near)))
+            let aside = |within| plane::conic(&whole, origin, normal, within);
+            let up = line.direction().cross(normal);
+            let apart = [
+                aside(tolerance)?,
+                plane::conic(&whole, origin, up, tolerance)?,
+            ];
+            Ok(two_ways(
+                whole,
+                crossings(tolerance, aside)?,
+                apart,
+                tolerance,
+            ))
         }
         (Shape::Conic(walked), &Shape::Conic(other)) => conics(walked, other, on, tolerance),
         _ => Err(IntersectError::UnsupportedCurve),
@@ -140,26 +152,35 @@ fn conics<'a>(
     let whole = whole(walked)?;
     let (start, frame, size) = (whole.domain.start(), other.frame, other.x_radius);
     let across = |within| cylinder::conic(&whole, frame, size, within);
-    let height = plane::conic(&whole, frame.origin(), frame.z_axis(), tolerance)?.deviation;
-    let (roots, places) = match *on {
-        Shared::Cylinder { origin, axis } if !tolerance.is_zero(height(start, start + TAU)) => {
+    let above = plane::conic(&whole, frame.origin(), frame.z_axis(), tolerance)?;
+    let height = (above.deviation)(start, start + TAU);
+    let roots = match *on {
+        Shared::Cylinder { origin, axis } if !tolerance.is_zero(height) => {
             level(&whole, &other, origin, axis)
         }
         // Two ellipses that are not one are not solved on a plane, nor on a
         // cylinder where one keeps to the other's plane all the way round.
         _ if !other.is_circle() => return Err(IntersectError::UnsupportedCurve),
         // Two curves of one plane cross where they do on it.
-        _ => (crossings(tolerance, across)?, vec![even(start)]),
+        _ => crossings(tolerance, across)?,
     };
     if other.is_circle() {
-        // The distance from a whole circle is the one from its cylinder and the
-        // one from its plane together.
-        let radial = across(tolerance)?.deviation;
-        let nearest = least(|t| radial(t, t).hypot(height(t, t)), &places);
-        let greatest = move |from, to| (radial(from, to), height(from, to));
-        let near = move |from, to| all_under(&greatest, (from, to), HALVINGS, tolerance);
-        return Ok(around(whole, roots, nearest, Box::new(near)));
+        return Ok(two_ways(
+            whole,
+            roots,
+            [across(tolerance)?, above],
+            tolerance,
+        ));
     }
+    // Where a steep section is level it bends sharply, and its distance from
+    // another changes as fast: so the places are spaced by its direction too.
+    let bends = even(0.0).into_iter().filter_map(|direction| {
+        let (sin, cos) = direction.sin_cos();
+        let s = (other.y_radius * sin).atan2(other.x_radius * cos);
+        whole.nearest(other.whole_point(s), tolerance)
+    });
+    let met = roots.iter().map(|root| root.parameter);
+    let places = [even(start), in_turn(start, bends), in_turn(start, met)];
     let shape = Shape::Conic(other);
     let distance = move |t: f64| apart(whole.whole_point(t), &shape, tolerance);
     let nearest = least(distance, &places);
@@ -169,19 +190,34 @@ fn conics<'a>(
     Ok(around(whole, roots, nearest, Box::new(near)))
 }
 
+/// The meeting with a whole line or circle. The distance from it is made of two
+/// at right angles, of which it is known exactly how great they get and where
+/// they turn: from a plane through the line or the cylinder of the circle, and
+/// from the plane that the line or the circle lies in.
+fn two_ways<'a>(
+    whole: Conic<'a>,
+    roots: Vec<Root>,
+    [aside, above]: [Found<'a>; 2],
+    tolerance: Tolerance,
+) -> Meeting<'a> {
+    let start = whole.domain.start();
+    let turning = aside.turning.into_iter().chain(above.turning);
+    let met = roots.iter().map(|root| root.parameter).chain(turning);
+    let places = [even(start), in_turn(start, met)];
+    let (aside, above) = (aside.deviation, above.deviation);
+    let nearest = least(|t| aside(t, t).hypot(above(t, t)), &places);
+    let greatest = move |from, to| (aside(from, to), above(from, to));
+    let near = move |from, to| all_under(&greatest, (from, to), HALVINGS, tolerance);
+    around(whole, roots, nearest, Box::new(near))
+}
+
 /// Where two curves that go round a cylinder cross, and where they turn back
-/// towards each other, with the lists of places to look for their nearest and
-/// farthest from.
+/// towards each other.
 ///
 /// They cross where they are at one height at the same angle about the axis,
 /// however far each is off the cylinder. The place where one passes through the
 /// plane of the other is as much further from it as the other is steep.
-fn level(
-    whole: &Conic,
-    other: &Conic,
-    origin: Point3,
-    axis: Vector3,
-) -> (Vec<Root>, Vec<Vec<f64>>) {
+fn level(whole: &Conic, other: &Conic, origin: Point3, axis: Vector3) -> Vec<Root> {
     let above = |t: f64| {
         let p = whole.whole_point(t);
         (p - other.whole_point(other.beside(p, origin, axis))).dot(axis)
@@ -189,32 +225,19 @@ fn level(
     // From where the heights differ most, whose sign is the same a turn on.
     let differ = |a: &f64, b: &f64| above(*a).abs().total_cmp(&above(*b).abs());
     let start = even(0.0).into_iter().max_by(differ).unwrap_or(0.0);
-    let round = |t: f64| start + (t - start).rem_euclid(TAU);
-    let sorted = |mut places: Vec<f64>| {
-        places.sort_by(f64::total_cmp);
-        places
-    };
-    // Where a steep section is level it bends sharply, and its distance from
-    // another changes as fast: so the places are spaced by its direction too.
-    let bends = even(0.0).into_iter().map(|direction| {
-        let (sin, cos) = direction.sin_cos();
-        let s = (other.y_radius * sin).atan2(other.x_radius * cos);
-        round(whole.beside(other.whole_point(s), origin, axis))
-    });
-    let bends = sorted(bends.collect());
     let places = [even(start)];
     let mut turns = least(above, &places);
     turns.extend(least(|t| -above(t), &places));
-    let turns: Vec<f64> = turns.into_iter().map(round).collect();
-    let mut cuts = sorted([&places[0][..], &turns].concat());
-    cuts.push(start + TAU);
-    let crossed = trig::sign_changes(&above, &cuts);
-    let met = sorted([&crossed[..], &turns].concat());
-    let root = |contact| move |parameter| Root { parameter, contact };
-    let crossed = crossed.into_iter().map(root(Contact::Transversal));
-    let roots = crossed.chain(turns.into_iter().map(root(Contact::Tangent)));
     let [places] = places;
-    (roots.collect(), vec![places, bends, met])
+    let mut cuts = in_turn(start, places.into_iter().chain(turns.iter().copied()));
+    cuts.push(start + TAU);
+    let root = |contact| move |parameter| Root { parameter, contact };
+    let crossed = trig::sign_changes(&above, &cuts).into_iter();
+    let turned = turns.into_iter().map(root(Contact::Tangent));
+    crossed
+        .map(root(Contact::Transversal))
+        .chain(turned)
+        .collect()
 }
 
 /// How often `all_under` halves a stretch. The places it has looked at are then
@@ -256,21 +279,7 @@ pub(super) fn foot(of: &Shape, p: Point3, tolerance: Tolerance) -> Option<Point3
             let along = (p - line.origin()).dot(line.direction());
             Some(line.origin() + line.direction() * along)
         }
-        Shape::Conic(conic) if conic.is_circle() => {
-            let from = p - conic.frame.origin();
-            let (x, y) = (
-                from.dot(conic.frame.x_axis()),
-                from.dot(conic.frame.y_axis()),
-            );
-            (x.hypot(y) > 0.0).then(|| conic.whole_point(y.atan2(x)))
-        }
-        Shape::Conic(conic) => {
-            let full = ParameterRange::FULL_TURN;
-            let (x, y) = (conic.x_radius, conic.y_radius);
-            let whole = Ellipse::new(*conic.frame, x, y, full, tolerance).ok()?;
-            let nearest = whole.nearest_point(p, tolerance).ok()?;
-            whole.evaluate(nearest.parameter).ok()
-        }
+        Shape::Conic(conic) => conic.nearest(p, tolerance).map(|t| conic.whole_point(t)),
         Shape::Spline(_) => None,
     }
 }
@@ -371,6 +380,15 @@ fn lines<'a>(walked: &'a Line, other: &Line, normal: Vector3, tolerance: Toleran
 fn even(start: f64) -> Vec<f64> {
     let step = TAU / SAMPLES as f64;
     (0..SAMPLES).map(|i| start + step * i as f64).collect()
+}
+
+/// The `places` in the turn from `start`, in order.
+fn in_turn(start: f64, places: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut places: Vec<f64> = places
+        .map(|t| start + (t - start).rem_euclid(TAU))
+        .collect();
+    places.sort_by(f64::total_cmp);
+    places
 }
 
 /// Where `distance` is least round a turn: each of the places of a list, in

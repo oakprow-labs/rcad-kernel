@@ -60,6 +60,7 @@ pub(super) fn line<'a>(
     Ok(Found {
         deviation: Box::new(deviation),
         roots,
+        turning: Vec::new(),
     })
 }
 
@@ -99,6 +100,7 @@ pub(crate) fn conic<'a>(
     turning.sort_by(|a, b| a.0.total_cmp(&b.0));
     let roots = meetings(&gap, &turning, tolerance, conic);
     Ok(Found {
+        turning: turning.iter().map(|&(t, _)| t).collect(),
         deviation: Box::new(move |from, to| farthest(gap, &turning, from, to)),
         roots,
     })

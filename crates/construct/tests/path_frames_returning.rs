@@ -316,3 +316,47 @@ fn a_chord_square_to_the_tangents_does_not_turn_the_frame() {
         }
     }
 }
+
+/// `x = 10 w^2` and `y = 10 bend (w^3 + w^4)` with `w = u - at`, in a tilted
+/// plane: a path that stops at `at` and turns back, on the same line where
+/// `bend` is zero.
+fn cusp(at: f64, bend: f64) -> impl Fn(f64, usize) -> Vector3 {
+    move |u, k| {
+        let x = polynomial(&[0.0, 0.0, 10.0], u - at, k);
+        let y = polynomial(&[0.0, 0.0, 0.0, 10.0, 10.0], u - at, k);
+        in_plane(x, bend * y, 0.0)
+    }
+}
+
+/// Where a plane path turns back, the frame turns half round in the plane; where
+/// it goes back along the same line there is no plane to turn in, and `x` stays.
+#[test]
+fn a_path_that_turns_back_keeps_its_frame() {
+    let start = in_plane(0.2, 0.9, 0.3);
+    let normal = in_plane(0.0, 0.0, 1.0);
+    for distance in DISTANCES {
+        for at in [0.5, 0.618_033_988_7] {
+            for bend in [0.0, 0.5] {
+                let path = Custom {
+                    origin: place(distance),
+                    domain: ParameterRange::new(0.0, 1.0).unwrap(),
+                    local: cusp(at, bend),
+                };
+                let rule = FrameRule::RotationMinimising { start };
+                let frames = PathFrames::new(&path, rule, tol()).unwrap();
+                let first = frames.frame_at(0.0).unwrap();
+                let (x, across) = (first.x_axis(), normal.cross(first.z_axis()));
+                let mut asked = around_samples(&path);
+                asked.extend(around(at, 1.0));
+                for u in in_order(asked, path.domain) {
+                    let frame = frames.frame_at(u).unwrap();
+                    let turned =
+                        normal * x.dot(normal) + normal.cross(frame.z_axis()) * x.dot(across);
+                    let expected = if bend == 0.0 { x } else { turned };
+                    let what = format!("bend {bend} at {distance}");
+                    assert_frame(&frame, &path, u, expected, 1e-6, &what);
+                }
+            }
+        }
+    }
+}

@@ -380,11 +380,11 @@ fn a_curve_that_stops_just_short_of_a_rim_touches_it_in_a_point() {
     let lean = 1e-4;
     let wide = leaning(15.0, lean, 9.0, (-1e6, 1e6));
     let whole = upright(0.0, 0.0, 10.0, FULL, (-1e6, 1e6));
-    let top = [0.0, PI]
+    let (at, top) = [0.0, PI]
         .iter()
-        .flat_map(|&u| on_ruling(&whole, &wide, u).unwrap())
-        .map(|p| p.z)
-        .fold(f64::NEG_INFINITY, f64::max);
+        .flat_map(|&u| on_ruling(&whole, &wide, u).unwrap().map(|p| (u, p.z)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
     for (short, points) in [(0.3, 1), (0.8, 1), (1.3, 0)] {
         let rim = top + short * tol().linear();
         let thin = upright(0.0, 0.0, 10.0, FULL, (rim, top + 100.0));
@@ -392,6 +392,19 @@ fn a_curve_that_stops_just_short_of_a_rim_touches_it_in_a_point() {
             let result = solve(first, second, tol());
             let found = (result.curves().len(), result.points().len());
             assert_eq!(found, (0, points), "{short}: {result:?}");
+        }
+    }
+    // Beside an end of the turn, the stretch on to that end is taken as at the
+    // rim only if it is shorter than the tolerance from each end to its middle:
+    // 1.2 tolerances make a short curve, and 7 leave the point alone.
+    for (arc, found) in [(1.2, (1, 0)), (7.0, (0, 1))] {
+        let turn = range(at - 2.0, at + arc * tol().linear() / 10.0);
+        let rim = top + 0.8 * tol().linear();
+        let thin = upright(0.0, 0.0, 10.0, turn, (rim, top + 100.0));
+        for (first, second) in both_ways(&thin, &wide) {
+            let result = solve(first, second, tol());
+            let got = (result.curves().len(), result.points().len());
+            assert_eq!(got, found, "{arc}: {result:?}");
         }
     }
 }

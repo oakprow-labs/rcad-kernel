@@ -4487,6 +4487,8 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance. Where a rim cuts an ellipse it starts sooner, once the radius difference and the miss add up to about the tolerance: the ellipse is then up to half the tolerance from a surface, and its p-curve may be held inside the rim with only the other half.
 
+The fitted curves that P5-15 adds do not take such a refused pair: cylinders of one radius with axes that meet cross, so neither passes right through the other.
+
 **When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
 
 **Options**
@@ -4533,6 +4535,21 @@ As for planes, a pair that is one surface only where both patches reach, and nei
 **Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/cylinder_cylinder.rs` and a test.
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## Two wide cylinders with fitted curves can be refused
+
+**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to the same figure, set by `u`: the tolerance over four times the radius. So `v` is asked for more closely than it needs, by a factor of about the radius in millimetres, and the p-curve takes knots accordingly. For radii of 5 m and 10 m at the default tolerance it needs more than the 1,000 allowed, and the pair is `ToleranceNotMet`. Short of that it is slow: for radii of 500 mm and 1000 mm, and of 2 m and 10 m, the p-curves of one pair have 400 to 800 knots and take about a second in a release build, against milliseconds for radii of millimetres.
+
+**When it matters.** When a part of several metres is drilled or joined with another of its size, in the booleans of P5-22 and after.
+
+**Options**
+1. **Fit `u` and `v` each to its own figure in `fit_pcurve`,** by scaling them to millimetres. Recommended: it helps every fitted p-curve on a wide cylinder.
+2. **Make these p-curves here from the known `(u, v)`** of each curve, and bound them with `pcurve_error_bound`.
+3. **Allow more knots,** which keeps them slow.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and a change to the numbers of its tests.
+
+**Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `crates/fit/src/pcurve_fit.rs`).
 
 ## The cylinder for a fit across the seam is chosen from samples
 

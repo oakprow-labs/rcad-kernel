@@ -1071,13 +1071,17 @@ pipe), when the end section must meet the first.
    frames stay close to rotation-minimising and meet at the join.
 2. Leave it to the caller, who turns the end section.
 
-**Source.** PR #182, task P4-16 part 2.
+**Source.** PR #182, task P4-16 part 2. `sweep_solid` and `sweep_sheet` refuse a
+closed path (`SweepError::ClosedPath`, P4-30).
 
 ### A sweep's error is measured at samples, not proved between them
 
-**Limit.** `sweep` measures its error at three parameters in every span. Between
-them the loft may stray further, and nothing bounds it. A Frenet frame or a fixed
-direction that fails between two samples is not seen either.
+**Limit.** `sweep` measures its error at three parameters in every span, and
+looks at a fourth, `(3 - sqrt 5) / 2` of it, before it accepts, where twice the
+tolerance passes. That finds a path that repeats between the three, such as a
+helix of 16 turns. Between the four the loft may stray further, and nothing bounds
+it. A Frenet frame or a fixed direction that fails between two of them is not seen
+either.
 
 **When it matters.** A path with a feature narrower than a span's quarter, such as
 a tight bend, that the three samples step over.
@@ -1091,12 +1095,129 @@ a tight bend, that the three samples step over.
 
 **Source.** PR #248, task P4-17 part 1.
 
+### A path of very uneven speed can be refused as stalled
+
+**Limit.** A sweep waits for more sections only over a span that is too coarse to
+judge, going by the turn of the path or its frame, the way the path bends and the
+check between the samples. A parameter that runs very unevenly earns no wait of
+its own, whether or not the path turns. A line of two poles 10 mm apart with
+weights 1 and 1000, or a quarter-turn conic of radius 10 with weights 1, 40, 1
+(30 for the 40 is swept), is refused as `Stalled` at 10 sections, and the
+message, that more sections would not reduce the error, can then be wrong: the
+same line with 32 knot spans is swept.
+
+**When it matters.** A rational path with weights some tens to one.
+
+**Options**
+
+1. **Give the path more knots.** Recommended: it costs the library nothing.
+2. Count a span as too coarse also while the parameter speed changes a lot over
+   it.
+
+**Source.** The follow-up to P4-30 that sweeps long spirals; P4-17 part 1
+(PR #248) did the same.
+
+### A tilted profile is not swept
+
+**Limit.** `sweep_solid` and `sweep_sheet` refuse a profile that is not square to
+the path at its start (`SweepError::NotSquare`). Only for a square one is the fold
+test of `sweep`, the offset toward the centre of curvature against the radius,
+the test of whether the body folds.
+
+**When it matters.** A mitred end, or a profile drawn in a model plane at a path
+that leaves it at an angle.
+
+**Options**
+
+1. **A fold test for any profile plane,** from the frames' rate of turn `w`: with
+   the plane's normal `m` and the tangent `T`, a point `d` off the path folds
+   where `d . (w x m) / (T . m)` reaches the path's speed. Recommended; it lifts a
+   refusal and breaks nobody. `PathFrames` would have to give `w`.
+2. Leave it. The caller projects the profile onto the normal plane.
+
+**Source.** P4-30.
+
+### A swept body that meets itself away from a bend is not found
+
+**Limit.** The fold test is local. A helix whose turns are closer than the profile
+is wide, or a path that crosses itself, gives a body whose sides cross, which
+`validate_geometry` does not look for. Nor is a profile that only just clears the
+centre of curvature told from one that pinches there, unless a corner ends where
+it started. The loops of a profile share their sections, so a hole stays inside
+the outside at each `v` however thin the wall: a wall can cross only where the
+sweep folds or meets itself in one of these ways, or where the sweep tolerance is
+so coarse beside the profile that the surfaces flatten it.
+
+**When it matters.** A tightly wound spring.
+
+**Options**
+
+1. **Test the faces against each other once surface intersection is in
+   (phase 5).** Recommended: one test serves lofts and sweeps.
+2. Leave it to the caller.
+
+**Source.** P4-30.
+
+### A path that turns back is looked for at samples
+
+**Limit.** A swept body refuses a path that stops and turns back between its
+breaks by comparing tangents at 256 equal steps of each smooth piece, so a path
+that goes out and comes back within one step is missed there, and is left to the
+sweep's fold and error checks. A swept surface (P4-17) does not look at all: it
+refuses such a path as one that does not reach its tolerance, and with a
+tolerance as coarse as the profile it can accept it.
+
+**When it matters.** A path traced or digitised with a stutter in it.
+
+**Options**
+
+1. **Let `PathFrames` find the turns, from the zeros of the derivative of a
+   spline.** Recommended: exact for splines, and one test serves surfaces and
+   bodies.
+2. More steps, at the cost of every sweep.
+
+**Source.** P4-30.
+
+### A sweep along a line or an arc gives spline sides
+
+**Limit.** Every side of a swept body is a `NurbsSurface` fitted to the
+tolerance, also where `extrude_solid` or `revolve_solid` would give an exact
+`Plane` or `Cylinder`.
+
+**When it matters.** A boolean on such a body takes the general path, and a pipe
+with a straight run does not know it has a cylinder.
+
+**Options**
+
+1. **Leave it to the caller,** who extrudes or revolves. Recommended for now.
+2. See a straight or circular path with a frame that does not turn, and build it
+   exactly. It changes the kind of surface a caller gets, so it is a change in
+   behaviour.
+
+**Source.** P4-30.
+
 ### A sweep refits every section on every pass
 
 **Limit.** `sweep` adds one section per pass and refits and measures the whole
-loft, so a long path that needs many sections costs time quadratic in them.
+loft, so a long path that needs many sections costs time quadratic in them. A
+helix of radius 10 in one piece takes 1537 sections and 7 s in a release build
+for 40 turns at 1e-4 mm, 2562 sections and 20 s for 4 turns at 1e-9 mm, and
+12292 sections and 9 minutes for 4 turns at 1e-12 mm. At 40 turns a tolerance
+ten times tighter took up to twice the sections, so four times the time. Such
+spirals used to be refused at once, as `Stalled`. A tolerance of at most 256
+epsilons of the largest coordinate is under the rounding and is still refused
+early; one a little above it can take thousands of sections to meet or to give
+up on.
+
+A tolerance that can never be met can take seconds to minutes to refuse, growing
+with about the square of the path's length. A line with a ripple of 1e-4 mm, 100
+rad/mm, its points noisy by 1e-6 mm and swept to 1e-7 mm, is `Stalled` in a
+release build after 29 s over 10 mm (3086 sections), 88 s over 20 mm (5166) and
+253 s over 30 mm (8629); over 10 mm it used to stop at 14. The figures depend on
+the noise: another sample over 10 mm took 2126 sections and 14 s.
 
 **When it matters.** A helix of many turns at a tight tolerance.
+`SweepLimits::with_max_added_sections` bounds the time.
 
 **Options**
 
@@ -2881,6 +3002,35 @@ bit-for-bit tests would need a case at that size, not a changed value.
 
 **Source.** Freeze stress test on 1a180ef (finding FB-1), PR #193.
 
+### A rotation-minimising frame just past a sample can be turned
+
+**Limit.** `PathFrames::frame_at` reflects the frame of the last sample in the
+chord to the point asked for. A parameter one to four ulps past a sample has a
+chord that is zero or rounding noise, and the frame's x can then be turned by any
+angle. On a helix of radius 10 and 0.7 of a turn, of 256 such parameters none is
+off by more than 1e-3 at the origin, 114 are at 100 mm and 228 at 1 km.
+
+**When it matters.** A sweep asks for frames at fractions of its spans, which can
+fall that close to a sample. Away from the origin, from 100 mm on, this refuses
+plain sweeps, as `Stalled` or as `SweepFolds` with a false ratio. At 10 m and at
+1 km, 9 of 600 random helices of under a turn stalled. In another run of 1500, 6
+stalled and 4 were `SweepFolds` with ratios of 1.01 to 1.23 where the true ones
+are 0.68 to 0.89, each from a frame 1.2 to 3.0 rad off. None was at the origin,
+and no wrong body has been seen. A fix is being made in a change of its own.
+Splines of several spans with uneven knots stall from it at the origin too: 159
+of 3000 random cubics of four spans, and none with the fix tried.
+
+**Options**
+
+1. **Where the chord from the sample is within the linear tolerance, carry x over
+   by making it square to the new tangent.** Recommended: a few lines in
+   `crates/construct/src/path_frames.rs`, with a test a kilometre from the origin.
+   Tried on the 600 helices, it left none refused at any of the three places.
+2. Take the sample's frame for a parameter within a few ulps of it. It leaves the
+   noise of a slightly longer chord.
+
+**Source.** PR #182 (P4-16 part 2); found in the review of P4-30.
+
 ### A full-turn circle of a very large radius is refused as a gap
 
 **Limit.** A full-turn circle in a profile ends at `sin(TAU) * radius`, about
@@ -4348,17 +4498,17 @@ A piece with a knot inside it can likely also stop halving too early.
 
 **Source.** Release-4 freeze mutation checks on `fa21360` (mut-2, mut-5, mut-11); the mutants and the probe are kept outside the repository.
 
-## Two sweep checks at an exact tie have no test
+## A sweep check at an exact tie has no test
 
-**What.** In `crates/construct/src/sweep.rs`, `nearest < tolerance.linear()` (line 229, whether a section is added) and `error <= reference / 2.0` (line 189, whether the stall counter resets) behave differently only when the two sides are equal to the last bit. Changing either comparison (`<` to `<=`, `<=` to `<`) leaves every test passing. Both are computed values (a profile-to-profile distance after rotations and square roots, and a measured sweep error), so the public API cannot set up the tie, and the checks sit inline in `sweep()` with no seam for a unit test. Four other surviving mutants in this run (`rational_area.rs:195`, `step` `import/spline.rs:196`, `sweep.rs:304` and `sweep.rs:221`) were shown to be equivalent, so they need nothing.
+**What.** In `crates/construct/src/sweep.rs`, `nearest < tolerance.linear()` (in `sweep_loops`, whether a section is added) behaves differently from `<=` only when the two sides are equal to the last bit. Changing the comparison leaves every test passing. It is a computed value (a profile-to-profile distance after rotations and square roots), so the public API cannot set up the tie, and the check has no unit test of its own. The other such check, `error <= self.error / 2.0` in `Halved::count`, is now pinned by the unit test of the two stall counts. Four other surviving mutants in this run (`rational_area.rs:195`, `step` `import/spline.rs:196`, `sweep.rs:304` and `sweep.rs:221`) were shown to be equivalent, so they need nothing.
 
-**When it matters.** Only if a later change moves one of these comparisons on purpose or by accident; the effect is one more or one fewer section, or a stall counted one step earlier, at an exact float tie.
+**When it matters.** Only if a later change moves the comparison on purpose or by accident; the effect is one more or one fewer section at an exact float tie.
 
 **Options**
 1. **Leave it.** Recommended: the tie cannot happen through the public API, and the choice of `<` or `<=` at it changes nothing a caller can see.
-2. **Extract each condition into a small private function** (for example `improved(error, reference)`) and pin it with an inline `#[cfg(test)]` test exactly at, just under and just over the boundary.
+2. **Extract the condition into a small private function** and pin it with an inline `#[cfg(test)]` test exactly at, just under and just over the boundary.
 
-**Cost.** Option 2 is two small functions and two inline tests in `sweep.rs`.
+**Cost.** Option 2 is a small function and one inline test in `sweep.rs`.
 
 **Source.** Release-4 freeze mutation checks on `7469308` (mut-27, mut-29); the mutants and logs are kept outside the repository.
 

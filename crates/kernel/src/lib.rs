@@ -14,6 +14,9 @@
 //! between the ends can be sharp, which gives a layer of sides of its own, and the first
 //! or the last, or both, can be a point, where the sides meet with no cap.
 //!
+//! [`sweep_solid`] and [`sweep_sheet`] carry a profile, with any holes, along an
+//! open smooth path, to a tolerance.
+//!
 //! # Example
 //!
 //! Two steps, joined into one report that is checked against the operand and the
@@ -230,6 +233,48 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # Example: a swept solid
+//!
+//! ```
+//! use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
+//! use fit::FitTolerance;
+//! use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
+//! use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+//! use numeric::Tolerance;
+//! use std::f64::consts::{FRAC_PI_2, PI, TAU};
+//! use topology::{IdSource, MeasureOptions};
+//!
+//! let tolerance = Tolerance::default();
+//! let frame = Frame::new(
+//!     Point3::new(0.0, 0.0, 0.0),
+//!     Vector3::new(0.0, 0.0, 1.0),
+//!     Vector3::new(1.0, 0.0, 0.0),
+//!     tolerance,
+//! )?;
+//! // A pipe, drawn about the origin: 2 mm across with a bore of 1 mm.
+//! let ring = |radius: f64| -> Result<Vec<ProfileCurve>, GeometryError> {
+//!     let turn = ParameterRange::new(0.0, TAU)?;
+//!     let circle = Circle::new(frame, radius, turn, tolerance)?;
+//!     Ok(vec![ProfileCurve::Circle(circle)])
+//! };
+//! let profile = Profile::new(ring(1.0)?, vec![ring(0.5)?], tolerance.angular(), tolerance)?;
+//!
+//! // Along a quarter of a circle of radius 10, on the frame at its start.
+//! let path = Circle::new(frame, 10.0, ParameterRange::new(0.0, FRAC_PI_2)?, tolerance)?;
+//! let rule = FrameRule::RotationMinimising { start: Vector3::new(0.0, 0.0, 1.0) };
+//! let limits = SweepLimits::new(FitTolerance::new(1e-4)?);
+//! let options = SweepBodyOptions::new(rule, limits).with_placement(SweepPlacement::InFrame);
+//! let pipe = sweep_solid(&profile, &path, options, tolerance, IdSource::new())?;
+//!
+//! // By Pappus and Guldin the volume is the area times the length of the path, here
+//! // within the sweep's tolerance times the area of the surface.
+//! let volume = pipe.body().volume(&MeasureOptions::default().with_error(1e-4))?;
+//! assert!((volume.value() - 0.75 * PI * 10.0 * FRAC_PI_2).abs() < 0.05);
+//! // Two caps, the outside and the bore.
+//! assert_eq!(pipe.body().faces().len(), 4);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The crate is above [`topology`], which stores and checks a body and has the
 //! Euler operators that these operations are made of. Mathematics on bare
 //! curves and surfaces belongs in the crates below, so that it can be tested
@@ -264,6 +309,7 @@ mod poles;
 mod report;
 mod revolve;
 mod ring;
+mod sweep;
 
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
@@ -281,3 +327,4 @@ pub use loft::{LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 pub use operands::check_operands;
 pub use report::{EntityRef, Entry, Fate, Kind, Report};
 pub use revolve::{RevolveError, revolve_solid};
+pub use sweep::{SweepBodyOptions, SweepError, SweepPlacement, sweep_sheet, sweep_solid};

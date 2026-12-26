@@ -736,7 +736,8 @@ fn point_ring(loft: &Loft, ring: &Ring, at: At) -> Result<LayeredRing, LoftError
     Ok(LayeredRing::apex(point, markers))
 }
 
-fn layered_sides(piece: &LoftPiece) -> Result<LayeredSides, LoftError> {
+/// The sides of a piece with their uprights, cut from its surfaces.
+pub(crate) fn layered_sides(piece: &LoftPiece) -> Result<LayeredSides, ConstructError> {
     let sides = &piece.surfaces;
     let before = sides.last().into_iter().chain(sides);
     let mut uprights = Vec::with_capacity(sides.len());

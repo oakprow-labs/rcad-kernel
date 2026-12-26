@@ -1,7 +1,7 @@
 //! A line revolved gives a `Cylinder` when it is parallel to the axis, a
-//! `Plane` when it is perpendicular to it, and a `Cone` otherwise. Oracles: Rodrigues' rotation written in this file, the cone
-//! equation, the swept sector's bounding box worked out here, and the line's
-//! own points.
+//! `Plane` when it is perpendicular to it, and a `Cone` otherwise. Oracles:
+//! Rodrigues' rotation written in this file, the cone equation, the swept
+//! sector's bounding box worked out here, and the line's own points.
 
 use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use geometry::{

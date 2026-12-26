@@ -360,11 +360,14 @@ fn the_axes_are_parallel_under_the_tolerance_and_not_at_it() {
 
 #[test]
 fn a_lean_that_flattens_a_wide_cross_section_is_not_parallel() {
-    // The height alone would let the lean pass; the diameter does not.
+    // The height alone would let the lean pass; the diameter does not. Parallel
+    // axes would give two lines, 4 m to each side, where the lean has moved the
+    // patches past each other.
     let a = upright(0.0, 0.0, 1e4, FULL, (-0.05, 0.05));
     let b = leaning([1.2e4, 0.0, 0.0], 3e-5, [0.0, 1.0], 5e3, 0.05);
     for (first, second) in both_ways(&a, &b) {
-        are_fitted(&solve(first, second, tol()));
+        let result = solve(first, second, tol());
+        assert!(matches!(result, SurfaceIntersection::Empty), "{result:?}");
     }
 }
 

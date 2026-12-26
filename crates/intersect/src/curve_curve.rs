@@ -340,12 +340,13 @@ impl<'a> Side<'a> {
         }
     }
 
-    /// Whether the curve reaches `p`, or ends less than the tolerance short
-    /// of it: taken on the whole line, circle or ellipse, as `p` may be off it.
-    fn reaches(&self, p: Point3, tolerance: Tolerance) -> Result<bool, IntersectError> {
+    /// The parameter at which the curve reaches `p`, or its end if it ends less
+    /// than the tolerance short of it: taken on the whole line, circle or
+    /// ellipse, which `p` is to be less than the tolerance from.
+    fn reaches(&self, p: Point3, tolerance: Tolerance) -> Result<Option<f64>, IntersectError> {
         match carrier::foot(&self.shape, p, tolerance) {
-            Some(foot) => Ok(self.near(foot, tolerance)?.is_some()),
-            None => Ok(false),
+            Some(foot) if p.coincides_with(foot, tolerance) => self.near(foot, tolerance),
+            _ => Ok(None),
         }
     }
 
@@ -586,16 +587,22 @@ fn candidates(
         .map(|&(p, contact)| (p, Some(contact)));
     let nearest = meeting.nearest.iter().map(|&p| (p, None));
     for (point, contact) in met.chain(nearest) {
-        if let Some(t) = walked.near(point, tolerance)?
-            && let Some(mut c) = at(t)?
+        let Some(t) = walked.near(point, tolerance)? else {
+            continue;
+        };
+        // The walked curve reaches this crossing; the other must too. If that
+        // ends short of it, the two may be near only at its end.
+        let reached = other.reaches(point, tolerance)?;
+        let mut place = at(t)?;
+        if let (None, Some(s)) = (place, reached)
+            && let Some(t) = walked.near(other.curve.evaluate(s)?, tolerance)?
         {
-            // The walked curve reaches this crossing; the other must too.
-            c.contact = match contact {
-                Some(Contact::Transversal) if !other.reaches(point, tolerance)? => None,
-                _ => contact,
-            };
-            found.push(c);
+            place = at(t)?;
         }
+        found.extend(place.map(|c| Candidate {
+            contact: contact.filter(|&c| c == Contact::Tangent || reached.is_some()),
+            ..c
+        }));
     }
     for end in walked.ends(tolerance) {
         if let Some(mut c) = at(end)? {

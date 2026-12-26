@@ -762,6 +762,31 @@ mod tests {
         }
     }
 
+    /// On a cylinder of this radius an angle scaled there and back is not always itself.
+    #[test]
+    fn a_fit_in_lengths_keeps_an_eighth_of_the_tolerance_and_the_ends_of_the_path() {
+        let (radius, tolerance, from) = (97.3, 1e-3, 0.7);
+        let mut bounds = [[0.0; 5]; 5];
+        (bounds[1][0], bounds[0][1]) = (radius, 1.0);
+        let ([a, b], limits) = in_lengths(&bounds, tolerance, 1_000).unwrap();
+        assert_eq!([a, b], [radius, 1.0]);
+        // Far more samples than the fit needs, so that it does not go through each.
+        let samples: Vec<f64> = (0..=2000).map(|i| f64::from(i) / 1000.0).collect();
+        let at = |t: f64| Point2::new(from + t, 50.0 * (3.0 * t).sin());
+        let path: Vec<Point2> = samples.iter().map(|&t| at(t)).collect();
+        assert!([path[0].u, path[2000].u].iter().all(|u| u * a / a != *u));
+        let curve = fit_path(&path, &samples, 3, [a, b], limits).unwrap();
+        let points = curve.control_points();
+        assert_eq!([points[0], points[points.len() - 1]], [path[0], path[2000]]);
+        let off = |(&t, p): (&f64, &Point2)| {
+            let q = curve.evaluate(t).unwrap();
+            ((q.u - p.u) * a).hypot((q.v - p.v) * b)
+        };
+        let worst = samples.iter().zip(&path).map(off).fold(0.0, f64::max);
+        assert!(worst <= tolerance / 8.0 + 1e-12, "{worst}");
+        assert!(worst > tolerance / 16.0, "{worst}");
+    }
+
     /// The curve has a break at 4 and the p-curve one at 2, so the check cuts `[0, 8]` into
     /// pieces of 2, 2 and 4, and each of those into 16 steps.
     #[test]

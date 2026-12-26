@@ -324,6 +324,26 @@ fn an_arc_that_ends_just_past_a_seam_and_to_one_side_is_a_stretch_to_the_seam() 
     }
 }
 
+/// The circles are nearest 1.4 of the tolerance before the whole one's seam, 0.3
+/// of it apart, and get over it apart further round. The arc starts 0.95 of it
+/// before the seam, where the stretch is cut. The nearest place is further than
+/// the tolerance from the stretch on the whole circle and not on the arc.
+#[test]
+fn a_touch_just_past_the_end_of_a_stretch_on_either_curve_is_no_point() {
+    let whole = round(0.0, 0.0, 8.0);
+    let angle = |share: f64| -share * BINARY / 8.0;
+    // They are `0.3 + aside (1 - cos)` of the tolerance apart.
+    let aside = 1.3 * BINARY;
+    let (sin, cos) = angle(1.4).sin_cos();
+    let centre = [aside * cos, aside * sin, 0.0];
+    let radius = 8.0 - aside - 0.3 * BINARY;
+    let arc = circle(centre, [1.0, 0.0, 0.0], radius, (angle(0.95), 1.0));
+    let result = solve(&whole, &arc, &floor(), binary());
+    let from = (-centre[1]).atan2(8.0 - centre[0]);
+    let to = (centre[1] + radius * 1f64.sin()).atan2(centre[0] + radius * 1f64.cos());
+    only_overlaps(&result, &[((0.0, to), (from, 1.0), true)]);
+}
+
 /// The second circle falls 0.9 of the tolerance short of a turn, and so is
 /// closed: the whole circle's seam is in the gap, the tolerance or more from
 /// both of its ends.

@@ -5,6 +5,8 @@ The task checklist is [plan.md](plan.md). Known limits and possible
 improvements are in [enhancements.md](enhancements.md). How to use the kernel as it
 stands is in [usage.md](usage.md).
 
+Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
+
 ## Milestones
 
 - [x] Phase 1, scaffolding, primitives and structure: 17 of 17 tasks done
@@ -38,7 +40,7 @@ stands is in [usage.md](usage.md).
   points. A surface can be fitted to a grid of points, on given knots or to a
   tolerance. A corpus of hard inputs for fitting records what the fits do now,
   wrong answers included
-- [ ] Shared tracks, for phases 4 and 5: 20 of 26 tasks done. Done so far:
+- [ ] Shared tracks, for phases 4 and 5: 21 of 26 tasks done. Done so far:
   the `kernel` crate with the change report, its checker and a join of the
   reports of two steps (P6-1), test bodies (S2), a halfedge with no face (B1),
   free halfedges in records, checked by `validate_structure()` (B2), removing
@@ -51,12 +53,14 @@ stands is in [usage.md](usage.md).
   one placement of a face's loops across a seam for every periodic surface
   (G8), moving shapes and whole bodies by a rigid transform (G1, G2), and test
   bodies whose loops close in (u, v) and whose measures meet their whole target
-  (M1a, M1b). In progress: one-sided sheets and a flat solid refused on export
+  (M1a, M1b), and a check that a solid is the right way out (S9). In progress:
+  p-curves fitted at their edge's parameter, with a bound on the error, on
+  planes, cylinders and splines (S7); one-sided sheets and a flat solid refused on export
   (B7, part 1); `Sphere` (G6, part 1); area and volume of faces, shells and
   bodies (M1; the oblique cylinder oracle is missing); and the winding of every
   loop (S8: lines, arcs, ellipses and splines are judged, S8a and S8b; marker
   paths of other types are not followed). Task by task in [Progress](#progress)
-- [ ] Phase 4, construction operations: 21 of 33 tasks done. Curves: lines and
+- [ ] Phase 4, construction operations: 28 of 33 tasks done. Curves: lines and
   circles as splines (P4-1), reverse, join and move the start (P4-2), knot
   removal (P4-3), degree elevation (P4-4), creases of curves and surfaces
   (P4-5). Surfaces: extrusion (P4-7), revolution of a line, a circle or a
@@ -80,10 +84,13 @@ stands is in [usage.md](usage.md).
   operator, a hole through a solid (P4-20). Collapsed sides: a marker on a
   halfedge that the operators and `invert` keep (P4-18), followed by the checks,
   the area and volume, and the records (P4-19). Bodies: one builder for layered
-  solids and sheets, on rings of one edge or more (P4-21). No extruded,
-  revolved, lofted or swept body is built yet. Task by task
+  solids and sheets, on rings of one edge or more (P4-21), extruded solids and
+  sheets, with holes (P4-22, P4-23), revolved solids by a part turn or a full
+  one, rings included (P4-24, P4-25), lofted and ruled bodies, with sharp
+  sections and point ends (P4-28, P4-29), and swept bodies (P4-30). In
+  progress: revolved bodies with spline sides and poles (P4-26). Task by task
   in [Progress](#progress); how to use each is in [usage.md](usage.md)
-- [ ] Phase 5, boolean operations: 15 of 44 tasks done for the first version.
+- [ ] Phase 5, boolean operations: 20 of 44 tasks done for the first version.
   Done: the choice to sew the result body (P5-1), the contract of a boolean in
   `kernel` and the empty `intersect` crate (P5-2), the part of a curve over a
   smaller range (P5-3), nearest point on lines, circles, ellipses, planes and
@@ -96,7 +103,10 @@ stands is in [usage.md](usage.md).
   hard cases of a boolean that records what is answered now (P5-20), where a line,
   a circle or an ellipse meets a plane or a cylinder (P5-16), which faces of two
   bodies can meet (P5-21, not public), and a save and load round trip as a test
-  helper (P5-31). Nearest
+  helper (P5-31), p-curves of an intersection curve (P5-12), where a plane
+  meets a plane or a cylinder (P5-13), where a spline meets a plane or a
+  cylinder (P5-17), new vertices (P5-22, not public), and whether a point is in
+  a solid (P5-27, not public). Nearest
   point is also known for cones, spheres, tori, spline curves and spline
   surfaces (the rest of P5-4's shapes). In progress: parents of an entity by
   stable ID (P5-6a), and whether a point is in a face, for faces on every
@@ -109,7 +119,7 @@ stands is in [usage.md](usage.md).
 ## Progress
 
 <!-- progress:start: one row per task in plan.md; a PR that ticks a box updates its row and every row that waited on it -->
-### Phase 4, task by task: 21 of 33 done
+### Phase 4, task by task: 28 of 33 done
 
 | Task | | State |
 |---|---|---|
@@ -134,20 +144,20 @@ stands is in [usage.md](usage.md).
 | P4-19 | Markers in the checks and records | ✅ done |
 | P4-20 | A hole through a solid: the genus operator | ✅ done |
 | P4-21 | The crate, and a builder for layered bodies | ✅ done |
-| P4-22 | Extruded bodies | 🔜 ready |
-| P4-23 | Profiles with holes | ⏳ waits on P4-22 |
-| P4-24 | Revolved bodies: part turns, and solids on the axis | 🔜 ready |
-| P4-25 | Rings | ⏳ waits on P4-24 |
-| P4-26 | Revolved bodies with spline sides, and poles | ⏳ waits on P4-24 |
+| P4-22 | Extruded bodies | ✅ done |
+| P4-23 | Profiles with holes | ✅ done |
+| P4-24 | Revolved bodies: part turns, and solids on the axis | ✅ done |
+| P4-25 | Rings | ✅ done |
+| P4-26 | Revolved bodies with spline sides, and poles | 🔜 ready |
 | P4-26a | A spline side next to a cylinder | ⏳ waits on S7, P4-26 |
-| P4-27 | Cones, spheres and tori from revolution | ⏳ waits on G6, P4-25, P4-26 |
-| P4-28 | Lofted and ruled bodies | 🔜 ready |
-| P4-29 | Lofted bodies with sharp sections and point ends | ⏳ waits on P4-28 |
-| P4-30 | Swept bodies | ⏳ waits on P4-23 |
-| P4-32 | Acceptance: every operation through saving and loading | ⏳ waits on P4-22 to P4-30 |
-| P4-33 | Hard inputs, and the validation case | ⏳ waits on P4-29, P4-30 |
+| P4-27 | Cones, spheres and tori from revolution | ⏳ waits on G6, P4-26 |
+| P4-28 | Lofted and ruled bodies | ✅ done |
+| P4-29 | Lofted bodies with sharp sections and point ends | ✅ done |
+| P4-30 | Swept bodies | ✅ done |
+| P4-32 | Acceptance: every operation through saving and loading | ⏳ waits on P4-26 to P4-27 |
+| P4-33 | Hard inputs, and the validation case | 🔜 ready |
 
-### Shared tracks, task by task: 20 of 26 done
+### Shared tracks, task by task: 21 of 26 done
 
 | Task | | State |
 |---|---|---|
@@ -176,7 +186,7 @@ stands is in [usage.md](usage.md).
 | M1a | Test bodies close their loops in (u, v) | ✅ done |
 | M1b | A shell or body meets its whole target | ✅ done |
 | S8 | Winding of every loop | 🔜 ready |
-| S9 | A solid is the right way out | ⏳ waits on M1 |
+| S9 | A solid is the right way out | ✅ done |
 
 
 ✅ done · 🔜 ready: everything it depends on is done · ⏳ waits on the tasks named
@@ -184,11 +194,12 @@ stands is in [usage.md](usage.md).
 
 ## Latest numbers
 
-- 4879 tests pass with `cargo test --all-features --workspace`: CI's
-  cargo-nextest run (4797 tests) plus the doctests (82), from the
-  `test (ubuntu-latest)` job of CI run 51246161656 on 4b5305e, the release docs
-  PR (#364) with #365 and #366 merged in. The commit that records this count
-  changes only docs.
+- 6040 tests pass: CI's `cargo nextest run --workspace --all-features` (5944
+  tests) plus `cargo test --doc --workspace --all-features` (96), from the
+  `test (ubuntu-latest)` job of CI run 51878865457 on 4e24479, the head of #417.
+  Its files are the same as those of the frozen commit 3636ad5, whose merge
+  queue run skipped the tests for that reason.
+- Freeze checks: see the pull request into main.
 - Freeze checks for release 7: see the pull request into main.
 - Freeze stress test for release 6: no freeze stress test was run.
 - Freeze stress test for release 5: not run. GP approved opening the PR into `main` right after the removal in #328 (2026-12-19).
@@ -264,13 +275,35 @@ stands is in [usage.md](usage.md).
 ## In progress
 
 See the [open pull requests](https://github.com/oakprow-labs/rcad-kernel/pulls).
-Tasks with a part landed and a part still open: B7, S8 (marker paths of
-other types), G6, M1, P5-6a and P5-18.
+Tasks with a part landed and a part still open: B7, S7 (cones, spheres and
+tori), S8 (marker paths of other types), G6, M1, P4-26, P5-6a and P5-18.
 
 ## Changes to the API
 
-- Licence: PolyForm Shield 1.0.0, source available (#361). Earlier commits and
-  releases keep the licence they were published under.
+- Licence: AGPL-3.0-only (#415). Earlier commits and releases keep the licence
+  they were published under.
+- `kernel`: `extrude_solid`, `extrude_sheet` and `ExtrudeError` (P4-22);
+  `revolve_solid` and `RevolveError` (P4-24 to P4-26); `loft_solid`,
+  `loft_sheet`, `LoftBodyOptions` and `LoftError` (P4-28, P4-29);
+  `sweep_solid`, `sweep_sheet`, `SweepBodyOptions`, `SweepPlacement` and
+  `SweepError` (P4-30) are new.
+- `construct`: `sweep_loops` is new, and `LoftSection` gains `segments` and
+  `is_sharp`. Behaviour: `sweep` checks one more place in each span, and sweeps
+  long spirals.
+- `intersect`: `intersect_surfaces` is new (P5-13), for two planes and a plane
+  with a cylinder. `IntersectError` gains `BudgetExceeded` and
+  `ToleranceNotMet`. `intersect_curve_surface` now answers for splines (P5-17),
+  and some answers about ends of curves change.
+- `fit`: `pcurve_error_bound`, `fit_pcurve`, `PcurveLimits`, `PcurveFit` (S7),
+  `interpolate_curve_local` and `interpolate_curve_local_2d` are new. Breaking:
+  `FitError` is now `#[non_exhaustive]`, with six new variants. Behaviour: a
+  surface fit keeps a grid side that is one point.
+- `nurbs`: `derivative_bounds` on `NurbsCurve`, `NurbsCurve2` and
+  `NurbsSurface` is new.
+- `topology`: `Body::signed_shell_volume` is new (S9). Behaviour:
+  `validate_geometry` refuses a solid that is inside out or whose volume cannot
+  be told from zero (`GeometricError::ShellInsideOut`, `ShellUndecided`). Area
+  and volume are right at more surface breaks.
 - `kernel`: `build_layered` is new (P4-21), with `LayeredGeometry` (`solid`,
   `sheet`, `with_layer`), `LayeredRing`, `LayeredSides`, `LayeredSurface`,
   `LayeredBody`, `LayeredRole`, `LayeredPart` and `LayeredError`. Provisional

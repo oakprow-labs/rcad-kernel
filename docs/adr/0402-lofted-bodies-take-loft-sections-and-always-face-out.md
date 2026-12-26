@@ -70,3 +70,5 @@ Lines are as of [7b851d9](https://github.com/oakprow-labs/rcad-kernel/tree/7b851
 - crates/construct/src/loft.rs:224 (`loft_sections`); crates/construct/src/sections.rs:141 (`line_up_sections`); crates/construct/src/sections/smooth.rs:200 (`line_up_start`); crates/construct/src/sections/split.rs:115 (`split_sections_at`); crates/construct/src/compatible.rs:156 (equal end weights) and 258 (`KnotAtEnd`); crates/construct/src/profile.rs:23 (`PLANARITY_FRACTION`) and 238 (`AreaTooSmall`); crates/nurbs/src/crease.rs:224 (`find_surface_creases`); crates/kernel/src/layered.rs:335 (`build_layered`) and 301 (`invert`).
 - Tests: crates/kernel/tests/loft.rs, crates/kernel/tests/loft_boundaries.rs, crates/construct/tests/line_up_smooth.rs and crates/construct/tests/line_up_smooth_boundaries.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-25): PR #408. `SharpSection` and `PointSection` now refuse only a sharp first or last section and a point that is not the last section; a sharp section between the ends and a point at the last section are built. A point at the first section is still refused until the second part of P4-29.

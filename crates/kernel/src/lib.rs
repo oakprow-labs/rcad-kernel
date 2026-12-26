@@ -10,7 +10,9 @@
 //! complete, and [`Report::join`] makes one report of two steps.
 //!
 //! [`loft_solid`] and [`loft_sheet`] put a side for each segment through a row of
-//! closed sections, smooth across them or straight from each to the next.
+//! closed sections, smooth across them or straight from each to the next. A section
+//! between the ends can be sharp, which gives a layer of sides of its own, and the first
+//! or the last, or both, can be a point, where the sides meet with no cap.
 //!
 //! # Example
 //!
@@ -103,9 +105,10 @@
 //!
 //! ```
 //! use construct::{Profile, ProfileCurve};
-//! use geometry::{GeometryError, Line, Point3, Vector3};
+//! use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
 //! use kernel::revolve_solid;
 //! use numeric::Tolerance;
+//! use nurbs::NurbsCurve;
 //! use std::f64::consts::{FRAC_PI_2, PI, TAU};
 //! use topology::{IdSource, MeasureOptions};
 //!
@@ -138,6 +141,21 @@
 //! let volume = made.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
 //! assert_eq!(made.body().faces().len(), 3);
+//!
+//! // Half a circle of radius 3 as a spline, with its ends on the axis, makes a ball. It
+//! // has one face, a pole at each end and the seam between them.
+//! let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+//! let half_turn = ParameterRange::new(-FRAC_PI_2, FRAC_PI_2)?;
+//! let half = Circle::new(Frame::new(origin, z, x, tolerance)?, 3.0, half_turn, tolerance)?;
+//! let half = ProfileCurve::Spline(NurbsCurve::from_circle(&half)?);
+//! let ends = [3.0, -3.0].map(|y| Point3::new(0.0, y, 0.0));
+//! let back = Line::between(ends[0], ends[1], tolerance)?;
+//! let edges = vec![half, ProfileCurve::Line(back)];
+//! let profile = Profile::new(edges, vec![], tolerance.angular(), tolerance)?;
+//! let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 36.0 * PI).abs() < 1e-9);
+//! assert_eq!([made.body().vertices().len(), made.body().edges().len()], [2, 1]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -179,6 +197,36 @@
 //! assert_eq!(smooth.body().faces().len(), 6);
 //! let volume = smooth.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 68.8).abs() < 1e-9);
+//!
+//! // A section between the ends can be marked sharp: each side of the smooth loft
+//! // is then two, one in each layer, and the volume is the ruled loft's again.
+//! let marked = [sections[0].clone(), sections[1].clone().sharp(), sections[2].clone()];
+//! let options = LoftBodyOptions::default();
+//! let sharp = loft_solid(&marked, options, tolerance, IdSource::new())?;
+//! assert_eq!(sharp.body().faces().len(), 10);
+//! let volume = sharp.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 56.0).abs() < 1e-9);
+//!
+//! // The last section can be a point. The first square and a point 3 mm above its
+//! // middle make a pyramid of 4 mm³, with a side for each segment and the base.
+//! let apex = LoftSection::point(Point3::new(0.0, 0.0, 3.0));
+//! let pyramid = [sections[0].clone(), apex];
+//! let options = LoftBodyOptions::default();
+//! let pyramid = loft_solid(&pyramid, options, tolerance, IdSource::new())?;
+//! assert_eq!(pyramid.body().faces().len(), 5);
+//! let volume = pyramid.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 4.0).abs() < 1e-9);
+//!
+//! // The first section can be a point too, and both ends can be. The first square
+//! // between two points, 3 mm above and below it, makes two pyramids of four sides
+//! // each, and no cap at all.
+//! let [above, below] = [3.0, -3.0].map(|z| LoftSection::point(Point3::new(0.0, 0.0, z)));
+//! let double = [above, sections[0].clone(), below];
+//! let options = LoftBodyOptions::ruled();
+//! let double = loft_solid(&double, options, tolerance, IdSource::new())?;
+//! assert_eq!(double.body().faces().len(), 8);
+//! let volume = double.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 8.0).abs() < 1e-9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -207,8 +255,12 @@ mod locate_solid;
 mod locate_spline;
 mod loft;
 mod moved_profile;
+// Nothing calls this yet; new arcs (P5-23) and split edges (P5-24) do.
+#[cfg_attr(not(test), expect(dead_code))]
+mod new_vertices;
 mod on_axis;
 mod operands;
+mod poles;
 mod report;
 mod revolve;
 mod ring;

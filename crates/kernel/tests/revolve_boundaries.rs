@@ -656,7 +656,7 @@ fn a_plane_as_far_from_the_axis_as_the_linear_tolerance() {
     assert_eq!(refused(&profile(polygon(&flat)), 1.0), not_in_plane);
 }
 
-/// Only lines along the axis or across it have a side that is built.
+/// In a part turn only lines along the axis or across it have a side that is built.
 #[test]
 fn a_side_of_another_kind_is_refused() {
     let slanted = upright().profile(&[[1.0, 0.0], [3.0, 0.0], [2.0, 2.0], [1.0, 2.0]]);

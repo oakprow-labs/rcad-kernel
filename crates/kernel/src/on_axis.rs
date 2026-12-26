@@ -8,11 +8,11 @@ use crate::moved_profile::Segment;
 use crate::report::{EntityRef, Entry, Kind, Report};
 use topology::StableId;
 
-const START_VERTEX: LayeredRole = LayeredRole::RingVertex { ring: 0 };
-const START_EDGE: LayeredRole = LayeredRole::RingEdge { ring: 0 };
+pub(crate) const START_VERTEX: LayeredRole = LayeredRole::RingVertex { ring: 0 };
+pub(crate) const START_EDGE: LayeredRole = LayeredRole::RingEdge { ring: 0 };
 const END_EDGE: LayeredRole = LayeredRole::RingEdge { ring: 1 };
-const UPRIGHT: LayeredRole = LayeredRole::Upright { layer: 0 };
-const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
+pub(crate) const UPRIGHT: LayeredRole = LayeredRole::Upright { layer: 0 };
+pub(crate) const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
 
 /// Makes the caps of a stack of one layer share each edge that stays where it is,
 /// with one vertex at each of its ends. The start's edges and vertices are the

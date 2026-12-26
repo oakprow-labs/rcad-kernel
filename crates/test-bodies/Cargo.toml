@@ -3,7 +3,7 @@ name = "test-bodies"
 description = "Test support: small solids with known counts, area and volume. Not published."
 version.workspace = true
 edition.workspace = true
-license-file.workspace = true
+license.workspace = true
 publish.workspace = true
 autotests = false
 
@@ -13,6 +13,7 @@ numeric.workspace = true
 topology = { path = "../topology", version = "0.7.0" }
 
 [dev-dependencies]
+nurbs.workspace = true
 serde_json = { version = "1", features = ["float_roundtrip"] }
 topology = { path = "../topology", version = "0.7.0", features = ["serde"] }
 

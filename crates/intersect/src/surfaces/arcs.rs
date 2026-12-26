@@ -170,9 +170,8 @@ impl Turn {
 }
 
 /// The ranges of the parameter where the conic is in every range and in every
-/// turn, up to rounding: each starts in `[0, TAU]` and is at most a turn
-/// long. One of no length is a single point. `short` says whether the conic
-/// moves by less than the tolerance from one parameter to another.
+/// turn, up to rounding, as [`ranges`] gives them. `short` says whether the
+/// conic moves by less than the tolerance from one parameter to another.
 pub(super) fn inside(
     waves: &[Wave],
     turns: &[Turn],
@@ -187,13 +186,25 @@ pub(super) fn inside(
     for turn in turns {
         turn.breaks(&mut breaks);
     }
+    let holds = |t: f64, short| {
+        turns.iter().all(|turn| turn.holds(t)) && cuts.iter().all(|cut| cut.holds(t, short))
+    };
+    ranges(breaks, holds, short)
+}
+
+/// The ranges of a parameter that goes round in a turn where a curve `holds`,
+/// given every `break` where that may change: each starts in `[0, TAU]` and is
+/// at most a turn long. One of no length is a single point. `holds` is asked
+/// whether what it is asked about is `short`.
+pub(super) fn ranges(
+    mut breaks: Vec<f64>,
+    holds: impl Fn(f64, bool) -> bool,
+    short: impl Fn(f64, f64) -> bool,
+) -> Vec<(f64, f64)> {
     for t in &mut breaks {
         *t = t.rem_euclid(TAU);
     }
     breaks.sort_by(f64::total_cmp);
-    let holds = |t: f64, short| {
-        turns.iter().all(|turn| turn.holds(t)) && cuts.iter().all(|cut| cut.holds(t, short))
-    };
     let count = breaks.len();
     if count == 0 {
         return if holds(0.0, false) {

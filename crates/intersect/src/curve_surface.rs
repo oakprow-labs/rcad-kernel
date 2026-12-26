@@ -1,6 +1,6 @@
 //! What intersecting an edge's curve with a surface returns.
 
-mod bernstein;
+pub(crate) mod bernstein;
 mod carrier;
 mod cylinder;
 mod plane;

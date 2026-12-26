@@ -8,9 +8,42 @@
 //! 2005, propositions 2.4 (the count) and 2.8 (the hull) and corollary 2.11
 //! (halving).
 
+/// How often `largest` halves a polynomial at the most. A few dozen are enough
+/// unless the values are flat to within what is asked, where its bound is as
+/// good as it gets.
+const HALVINGS: usize = 1000;
+
+/// An upper bound on the larger of `floor` and the polynomial on its interval,
+/// over it by at most `within`: no value is over the largest coefficient, and
+/// halving brings the coefficients down to the values. NaN for a coefficient
+/// that is not a number.
+pub(crate) fn largest(coefficients: &[f64], floor: f64, within: f64) -> f64 {
+    if coefficients.iter().any(|c| c.is_nan()) {
+        return f64::NAN;
+    }
+    let ends = |c: &[f64]| c[0].max(c[c.len() - 1]);
+    // A value that is taken somewhere, or the floor, and the bound so far.
+    let mut reached = floor.max(ends(coefficients));
+    let mut bound = reached;
+    let mut waiting = vec![coefficients.to_vec()];
+    let mut left = HALVINGS;
+    while let Some(part) = waiting.pop() {
+        let most = part.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if most <= reached + within || left == 0 {
+            bound = bound.max(most);
+            continue;
+        }
+        left -= 1;
+        let (first, second) = halve(&part);
+        reached = reached.max(second[0]);
+        waiting.extend([first, second]);
+    }
+    bound
+}
+
 /// The coefficients on the first and the second half of the interval, by de
 /// Casteljau's algorithm. The last of the first is the first of the second.
-pub(super) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let mut row = coefficients.to_vec();
     let mut first = Vec::with_capacity(row.len());
     let mut second = Vec::with_capacity(row.len());
@@ -37,7 +70,7 @@ pub(super) fn extend(coefficients: &[f64], by: f64) -> Vec<f64> {
 }
 
 /// The coefficients of the product of two polynomials.
-pub(super) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
+pub(crate) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
     let (m, n) = (a.len() - 1, b.len() - 1);
     let (of_a, of_b, of_both) = (binomials(m), binomials(n), binomials(m + n));
     let coefficient = |k: usize| {

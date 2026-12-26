@@ -3,6 +3,7 @@
 
 mod arcs;
 mod clip;
+mod cylinder_branches;
 mod cylinder_cylinder;
 mod plane_cylinder;
 mod plane_plane;
@@ -13,6 +14,7 @@ use crate::{
     Contact, CurveParameter, Facing, IntersectError, IntersectionCurve, IntersectionPoint,
     SurfaceIntersection,
 };
+use cylinder_branches::Branch;
 use geometry::{Curve, Cylinder, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use plane_cylinder::Conic;
@@ -24,8 +26,10 @@ use std::sync::Arc;
 ///
 /// Solved in closed form for two [`Plane`]s, for a [`Plane`] with a
 /// [`Cylinder`], and for two cylinders that are one surface, whose axes are
-/// parallel, or whose radii are equal and whose axes meet. Every other pair of
-/// cylinders is [`IntersectError::UnsupportedSurface`].
+/// parallel, or whose radii are equal and whose axes meet. Of the other pairs
+/// of cylinders, those apart and those where the thinner passes right through
+/// the wider are solved, the curves of the latter fitted. The rest are
+/// [`IntersectError::UnsupportedSurface`].
 ///
 /// `tol` is the linear tolerance. Every rule is a distance:
 ///
@@ -129,6 +133,19 @@ use std::sync::Arc;
 ///   are nearest. The ellipses cross at two points, each a
 ///   [crossing](crate::PointKind::Crossing) if two curves of the result go
 ///   through it. They are cut to the patches as the ellipse of a plane is.
+/// - Every other pair, with `r <= s` the radii and `h` the distance of the
+///   axes, taken as lines: they miss if `h - r - s >= tol`, and if
+///   `h + r - s <= -tol`, so that every ruling of the thinner reaches `tol`
+///   or more into the wider, they meet in two
+///   [`Transversal`](Contact::Transversal) curves, one where the rulings of
+///   the thinner enter the wider and one where they leave it. Each is a cubic
+///   [`NurbsCurve`](nurbs::NurbsCurve) whose parameter is the angle on the
+///   thinner cylinder. Before the p-curves, it is within `tol / 4` of both
+///   carriers all the way along, which the Bernstein coefficients of its
+///   squared distance from each axis show. It is cut to the patches up to the
+///   rounding that an ellipse is, at angles found from the rims and the ends of
+///   the turns, and a part shorter than `tol` (`<`) is an
+///   [isolated point](crate::PointKind::Isolated).
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the
@@ -140,16 +157,20 @@ use std::sync::Arc;
 /// # Errors
 ///
 /// [`IntersectError::UnsupportedSurface`] for a cylinder shorter than `tol`
-/// with a plane less than 45 degrees from its axis, for a circle or an ellipse
-/// on a cylinder of radius less than `tol`, and for two cylinders that are not
-/// one surface, whose axes are not parallel, unless their radii are equal and
-/// their axes meet.
+/// with a plane less than 45 degrees from its axis, for a circle, an ellipse
+/// or a fitted curve on a cylinder of radius less than `tol`, and for two
+/// cylinders that are not one surface, whose axes are not parallel, that have
+/// no ellipses and are neither `tol` or more apart nor with every ruling of
+/// the thinner `tol` or more inside the wider.
 /// [`IntersectError::Geometry`] if a distance is too large for an `f64`.
 /// [`IntersectError::ToleranceNotMet`] if a curve or its p-curve cannot be
 /// had within `tol`, which takes shapes so large or so far off that `f64`
 /// rounds by more than that. So does an ellipse so long, a plane almost along
 /// the axis of a tall cylinder or two tall cylinders almost along each other,
 /// that `64 eps` times its reach from the origin of space is `tol` or more.
+/// A fitted curve cannot be had either where it or its p-curve needs more
+/// knots than are allowed, as for two radii of 5 m and 10 m at the default
+/// tolerance.
 /// The ellipses of two cylinders are up to about half the sum of the radius
 /// difference and the miss from a surface. Once that sum is about `tol`, a rim
 /// that cuts one can leave its p-curve half of `tol`, which is then not
@@ -227,7 +248,7 @@ struct Piece {
     contact: Contact,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Path {
     /// `origin + direction * t`. A `centred` piece of it becomes a line
     /// whose parameter is 0 halfway along, where its p-curve on a cylinder
@@ -239,6 +260,9 @@ enum Path {
         centred: bool,
     },
     Conic(Conic),
+    /// A curve of two cylinders with no closed form, fitted over its own
+    /// parameter.
+    Branch(Arc<Branch>),
 }
 
 impl Path {
@@ -248,6 +272,7 @@ impl Path {
                 origin, direction, ..
             } => *origin + *direction * t,
             Self::Conic(conic) => conic.point(t),
+            Self::Branch(branch) => branch.point(t),
         }
     }
 }
@@ -259,8 +284,8 @@ impl Piece {
         tolerance: Tolerance,
     ) -> Result<Option<Arc<dyn Curve + Send + Sync>>, IntersectError> {
         let (from, to) = (self.from, self.to);
-        match self.path {
-            Path::Line {
+        match &self.path {
+            &Path::Line {
                 direction, centred, ..
             } => {
                 let length = to - from;
@@ -273,6 +298,10 @@ impl Piece {
                 Ok(Some(Arc::new(line)))
             }
             Path::Conic(conic) => conic.curve(from, to, tolerance),
+            Path::Branch(branch) => {
+                let curve = branch.curve(from, to, tolerance)?;
+                Ok(curve.map(|curve| Arc::new(curve) as _))
+            }
         }
     }
 
@@ -286,7 +315,7 @@ impl Piece {
     /// The parameter at which a piece of a conic is less than the tolerance
     /// from `point`, at the point's angle or else at the nearer end.
     fn passes(&self, point: Point3, tolerance: Tolerance) -> Option<f64> {
-        let Path::Conic(conic) = self.path else {
+        let Path::Conic(conic) = &self.path else {
             return None;
         };
         let (from, to) = (self.from, self.to);

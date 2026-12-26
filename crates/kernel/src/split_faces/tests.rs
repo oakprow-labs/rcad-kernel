@@ -136,6 +136,14 @@ fn pieces(before: &Body, after: &SplitFaces, arcs: usize) -> Vec<Vec<f64>> {
     }
     assert_eq!(upright.validate_geometry(tolerance()), Ok(()));
     assert_eq!(after.arcs.len(), arcs);
+    // No edge but the arcs is left, and none is lost.
+    assert_eq!(body.edges().len(), before.edges().len() + arcs);
+    for (edge, _) in before.edges().iter() {
+        assert!(body.edges().get(edge).is_ok());
+    }
+    for (vertex, _) in before.vertices().iter() {
+        assert!(body.vertices().get(vertex).is_ok());
+    }
     let mut found: Vec<Vec<f64>> = Vec::new();
     let mut faces = 0;
     for (old, _) in before.faces().iter() {
@@ -323,10 +331,30 @@ fn holed() -> Body {
     made.body().duplicate()
 }
 
+/// Stores this tolerance on every edge round a hole.
+fn loosen_rims(body: &mut Body, stored: f64) {
+    let halfedges = body.halfedges().iter();
+    let edges: Vec<_> = halfedges
+        .filter(|(_, halfedge)| {
+            let bound = halfedge.parent_loop().unwrap();
+            let face = body.loops().get(bound).unwrap().face();
+            body.faces().get(face).unwrap().outer_loop() != bound
+        })
+        .map(|(_, halfedge)| halfedge.edge())
+        .collect();
+    assert!(!edges.is_empty());
+    for edge in edges {
+        body.set_edge_tolerance(edge, Some(stored)).unwrap();
+    }
+}
+
 #[test]
 fn a_face_with_holes_is_refused_and_the_wall_of_one_is_split() {
-    // This plane misses the hole, so no chain joins it to the outer loop.
-    let case = Case::new(&holed(), &boxed(&world(), [-1.0, 7.0, -1.0], [9.0; 3]));
+    // This plane misses the hole, so no chain joins it to the outer loop, and
+    // by less than its rim stores, so nothing tells which side it is on.
+    let near = boxed(&world(), [6.0 + 2.0 * T, -1.0, -1.0], [9.0; 3]);
+    let mut case = Case::new(&holed(), &near);
+    loosen_rims(&mut case.cut[0].body, 3.0 * T);
     let before = record(&case.cut[0].body);
     let refused = case.split(0).map(|_| ()).unwrap_err();
     let SplitFaceError::FaceHasHoles { face } = refused else {

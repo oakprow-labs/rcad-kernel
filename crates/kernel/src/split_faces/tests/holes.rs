@@ -205,22 +205,26 @@ fn has_holes(found: &SplitFaceError) -> bool {
 
 #[test]
 fn a_hole_that_is_on_no_chain_of_the_pieces_is_an_error() {
+    // Each piece ends nearer than the tolerance to a hole that is on no chain
+    // of it.
     let body = pierced(&TWO);
+    let near = 5.0 + 0.5 * T;
     // The chain misses both; one; and one that is on another chain.
-    let miss = on_top(&body, &[[0.0, 6.0], [8.0, 6.0]], &[[0, 1]]).refused();
+    let miss = on_top(&body, &[[0.0, near], [8.0, near]], &[[0, 1]]).refused();
     let at = [
         [0.0, 4.0],
         [1.0, 4.0],
-        [2.0, 5.0],
-        [2.0, 8.0],
+        [3.0, 5.0],
+        [8.0, near],
         [5.0, 4.0],
-        [4.0, 4.0],
-        [4.0, 2.0],
+        [4.0, 3.0 - 0.5 * T],
+        [0.5, 3.0 - 0.5 * T],
+        [0.5, 2.0],
         [6.0, 2.0],
         [6.0, 3.0],
     ];
     let one = on_top(&body, &at, &[[0, 1], [2, 3]]).refused();
-    let own = [[4, 5], [5, 6], [6, 7], [7, 8]];
+    let own = [[4, 5], [5, 6], [6, 7], [7, 8], [8, 9]];
     let beside = on_top(&body, &at, &own).refused();
     let both = [&[[0, 1], [2, 3]][..], &own].concat();
     let both = on_top(&body, &at, &both).refused();
@@ -228,9 +232,10 @@ fn a_hole_that_is_on_no_chain_of_the_pieces_is_an_error() {
         assert!(has_holes(&found), "{found:?}");
     }
     // The one hole is on a chain of its own, and the outer loop on another.
+    let low = 2.0 - 0.5 * T;
     let at = [
-        [0.0, 1.0],
-        [8.0, 1.0],
+        [0.0, low],
+        [8.0, low],
         [3.0, 4.0],
         [2.0, 4.0],
         [2.0, 2.0],
@@ -409,8 +414,10 @@ fn a_plane_through_two_holes_cuts_the_ends_in_two() {
     assert_areas(&ends, &[end, end]);
     assert_parted(&case, 0, &after);
 
-    // This one misses the first hole.
-    let case = Case::new(&body, &boxed(&to, [10.0, -1.0, -1.0], [17.0, 9.0, 9.0]));
+    // This one misses the first hole by less than its rim stores.
+    let near = boxed(&to, [6.0 + 2.0 * T, -1.0, -1.0], [17.0, 9.0, 9.0]);
+    let mut case = Case::new(&body, &near);
+    loosen_rims(&mut case.cut[0].body, 3.0 * T);
     let before = record(&case.cut[0].body);
     let found = case.split(0).map(|_| ()).unwrap_err();
     assert!(has_holes(&found), "{found:?}");
@@ -605,12 +612,15 @@ fn a_p_curve_of_an_unknown_kind_does_not_tell_what_is_left_of_a_hole() {
     );
 }
 
-/// What a drawing in unit squares should give.
+/// What a drawing in unit squares should give: the areas of the pieces, and
+/// what there is to do beside joining loops.
 #[derive(Debug, PartialEq)]
 enum Want {
     Areas(Vec<f64>),
+    /// A chain that touches no loop of the face.
     NotOnBoundary,
-    HasHoles,
+    /// A loop that is on no chain with the one that is split.
+    HasHoles(Vec<f64>),
 }
 
 const N: usize = 8;
@@ -687,9 +697,7 @@ fn wanted(squares: &Squares, holes: &[[usize; 4]], arcs: &[[[usize; 2]; 2]]) -> 
         return Want::NotOnBoundary;
     }
     on.retain(|&arc| arc == outer);
-    if bounds.len() > 2 || (bounds.len() == 2 && !on.is_empty()) {
-        return Want::HasHoles;
-    }
+    let has_holes = bounds.len() > 2 || (bounds.len() == 2 && !on.is_empty());
     let mut count = BTreeMap::new();
     for (i, square) in squares.iter().flatten().enumerate() {
         if square.is_some() {
@@ -698,7 +706,11 @@ fn wanted(squares: &Squares, holes: &[[usize; 4]], arcs: &[[[usize; 2]; 2]]) -> 
     }
     let mut areas: Vec<f64> = count.into_values().collect();
     areas.sort_by(f64::total_cmp);
-    Want::Areas(areas)
+    if has_holes {
+        Want::HasHoles(areas)
+    } else {
+        Want::Areas(areas)
+    }
 }
 
 #[test]
@@ -754,18 +766,23 @@ fn chains_along_a_grid_give_the_pieces_that_counting_squares_gives() {
             body = inside_out(&body);
         }
         let drawn = on_top(&body, &at, &pairs);
-        let found = match drawn.try_split() {
-            Ok(_) => Want::Areas(drawn.areas().iter().map(|a| a.round()).collect()),
-            Err(SplitFaceError::NotOnBoundary { .. }) => Want::NotOnBoundary,
-            Err(SplitFaceError::FaceHasHoles { .. }) => Want::HasHoles,
-            Err(e) => panic!("{i}: {e:?}"),
+        let found = drawn.try_split();
+        let (kind, areas) = match wanted(&squares, holes, &arcs) {
+            Want::Areas(areas) => (0, areas),
+            Want::HasHoles(areas) => (2, areas),
+            Want::NotOnBoundary => {
+                let found = found.map(|_| ()).unwrap_err();
+                assert!(matches!(found, SplitFaceError::NotOnBoundary { .. }), "{i}");
+                seen[1] += 1;
+                continue;
+            }
         };
-        assert_eq!(found, wanted(&squares, holes, &arcs), "{i}");
-        seen[match found {
-            Want::Areas(_) => 0,
-            Want::NotOnBoundary => 1,
-            Want::HasHoles => 2,
-        }] += 1;
+        assert!(found.is_ok(), "{i}: {:?}", found.map(|_| ()));
+        let found: Vec<_> = drawn.areas().iter().map(|a| a.round()).collect();
+        assert_eq!(found, areas, "{i}");
+        seen[kind] += 1;
     }
     assert!(seen.iter().all(|&n| n >= 10), "{seen:?}");
 }
+
+mod placed;

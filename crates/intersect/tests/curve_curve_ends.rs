@@ -4,7 +4,7 @@
 use crate::curve_curve_support::{
     arc, binary, can, circle, floor, only_overlaps, only_points, round, segment, solve,
 };
-use crate::curve_roots::{BINARY, JUST_UNDER, point, vector};
+use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER, point, vector};
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, GeometryError, Line, ParameterRange};
 use intersect::Contact::{Tangent, Transversal};
@@ -120,6 +120,35 @@ fn a_speck_with_no_single_nearest_point_is_an_error() {
             ),
             "{error}"
         );
+    }
+}
+
+/// The segment starts 0.95 of the tolerance from the centre of the circle, too
+/// near it to have one nearest point there. If the radius is under twice the
+/// tolerance, that end may be near the circle; if not, it is not.
+#[test]
+fn an_end_near_the_centre_of_a_small_circle_is_an_error_under_twice_the_tolerance() {
+    let spoke = segment([0.95 * BINARY, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    for (radius, unclear) in [
+        (1.9 * BINARY, true),
+        (2.0 * JUST_UNDER, true),
+        (2.0 * BINARY, false),
+        (2.0 * JUST_OVER, false),
+    ] {
+        let small = round(0.0, 0.0, radius);
+        let result = intersect_curve_curve(&spoke, &small, &floor(), binary());
+        if unclear {
+            let ambiguous = matches!(
+                result,
+                Err(IntersectError::Geometry(
+                    GeometryError::AmbiguousNearest { .. }
+                ))
+            );
+            assert!(ambiguous, "{radius}: {result:?}");
+        } else {
+            let along = radius - 0.95 * BINARY;
+            only_points(&result.unwrap(), &[(along, 0.0, Transversal)]);
+        }
     }
 }
 
@@ -378,15 +407,48 @@ fn a_half_turn_of_both_arcs_leaves_the_points_as_they_are() {
     }
 }
 
-/// Both circles are 0.8 of the tolerance apart at every angle: sideways where
-/// they are level, and in height where they are not.
+/// The circles are one distance apart at every angle: sideways where they are
+/// level, and in height where they are not. At 0.999 of the tolerance the two
+/// greatest distances over a thousandth of a turn are together over it.
 #[test]
 fn whole_circles_apart_sideways_and_in_height_in_turn_are_a_stretch() {
-    let (sin, cos) = (0.8 * BINARY / 8.0).sin_cos();
-    let f = frame([0.8 * BINARY, 0.0, 0.0], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    for apart in [0.8 * BINARY, 0.999 * BINARY] {
+        let (sin, cos) = (apart / 8.0).sin_cos();
+        let f = frame([apart, 0.0, 0.0], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+        let tilted = Circle::new(f, 8.0, ParameterRange::FULL_TURN, tol()).unwrap();
+        let result = solve(&round(0.0, 0.0, 8.0), &tilted, &floor(), binary());
+        only_overlaps(&result, &[((0.0, TAU), (0.0, TAU), true)]);
+    }
+}
+
+/// Two circles of radius 8, one of them moved sideways, raised and tilted: at
+/// angle `t` they are `aside cos t` apart sideways and `up + rise sin t` in
+/// height, all in tolerances. Together that is most at `sin t = up rise /
+/// (aside^2 - rise^2)`, a 64th of a turn times 3.5, and at the same angle short
+/// of a half turn. There it is a 2,000th over the tolerance, on 0.09 radians.
+#[test]
+fn whole_circles_that_part_on_a_narrow_way_cross_twice() {
+    let (rise, sin) = (0.5, (3.5 * TAU / 64.0).sin());
+    // The square of the most is `aside^2 (1 + up^2 / (aside^2 - rise^2))`.
+    let share = (sin / rise).powi(2);
+    let linear = 1.0 - share * rise * rise;
+    let most: f64 = 1.0005;
+    let square = ((linear * linear + 4.0 * share * most * most).sqrt() - linear) / (2.0 * share);
+    let (aside, up) = (square.sqrt(), sin * (square - rise * rise) / rise);
+
+    let tilt = rise * BINARY / 8.0;
+    let centre = [aside * BINARY, 0.0, up * BINARY];
+    let f = frame(centre, [0.0, -tilt, 1.0], [1.0, 0.0, 0.0]);
     let tilted = Circle::new(f, 8.0, ParameterRange::FULL_TURN, tol()).unwrap();
     let result = solve(&round(0.0, 0.0, 8.0), &tilted, &floor(), binary());
-    only_overlaps(&result, &[((0.0, TAU), (0.0, TAU), true)]);
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    // Sideways they agree near a quarter turn on either side: how near turns on
+    // the square of the tilt too.
+    for (p, angle) in result.points().iter().zip([FRAC_PI_2, 3.0 * FRAC_PI_2]) {
+        assert!((p.parameter_first - angle).abs() < 1e-3, "{result:?}");
+        assert_eq!(p.contact, Transversal, "{result:?}");
+    }
 }
 
 /// Circles 100 tolerances in radius, their centres 0.9 of one apart. The arc of

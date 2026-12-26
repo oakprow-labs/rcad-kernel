@@ -157,30 +157,36 @@ impl From<LayeredError> for RevolveError {
 /// a `Cylinder`, and one square to it a `Plane`, each within the angular
 /// tolerance (`<`) if that puts no point of the side off by the linear tolerance
 /// or more. Any other line sweeps a `Cone`, with a pole at an end on the axis (the
-/// apex) as for a spline, below. The edges of the start cap are the profile's own
-/// curves, and each of its corners goes round on a `Circle` whose parameter is the
-/// angle. After a full turn a cylinder and a cone have their seam where the profile
-/// was, and a plane has no seam, but a loop for each of its circles.
+/// apex) as for a spline, below. An arc whose centre is less than the linear tolerance
+/// from the axis (`<`) sweeps a `Sphere`, also with a pole at an end on the axis, and any
+/// other a `Torus`, as [`revolve_circle`] says. The edges of the start cap are the
+/// profile's own curves, but an edge with an end that goes on to the axis is drawn to
+/// it, and so is the arc of a sphere whose centre was a little off the axis. Each of the
+/// profile's corners goes round on a `Circle` whose parameter is the angle. After a full
+/// turn every side but a plane has its seam where the profile was, and a plane has no
+/// seam, but a loop for each of its circles.
 ///
 /// A spline sweeps a `NurbsSurface`, with its seam where the spline was after a full
 /// turn. Next to a spline or a line square to the axis, the circle or arc at its end
 /// is a spline too, whose parameter is the surface's and not the angle, so every
 /// p-curve on both of its sides is exact.
 ///
-/// Next to a line along the axis or a slanted one, which sweep a `Cylinder` or a
-/// `Cone`, the edge stays a `Circle` whose parameter is the angle. The p-curve on the
-/// spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a
+/// Next to a line along the axis, a slanted one or an arc, which sweep a `Cylinder`, a
+/// `Cone`, a `Sphere` or a `Torus`, the edge stays a `Circle` whose parameter is the
+/// angle. The p-curve on the spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a
 /// knot of full multiplicity where its arcs meet. The fit aims at a hundredth of the
 /// linear tolerance, or 4 times the gap between the profile's two edges if that is
 /// more. If that would take too long, which it does on a radius very large against
 /// the tolerance, the fit may use up to 10 times the tolerance. If its bound is the
 /// linear tolerance or more, the edge stores the next `f64` above it.
 ///
-/// An outer loop of one closed spline that the profile did not cut at a crease makes
-/// a ring of one side, whose other seam is the circle of the point where it closes.
+/// An outer loop of one whole circle, or of one closed spline that the profile did not
+/// cut at a crease, makes a ring of one side, whose other seam is the circle of the point
+/// where it closes.
 ///
 /// An edge with both ends less than the linear tolerance from the axis (`<`) is on
-/// it, and sweeps nothing. For a spline all its control points have to be that near.
+/// it, and sweeps nothing. For a spline all its control points have to be that near, and
+/// for an arc its farthest point.
 /// The caps of a part turn share it, with one vertex at each of its ends. After a
 /// full turn it is gone, and a plane that reaches the axis there is a disc with one
 /// edge. The solid has such an edge, and the ends of the edges that meet it, on the
@@ -189,8 +195,8 @@ impl From<LayeredError> for RevolveError {
 /// The side of a spline that reaches the axis has a pole there: one vertex, and a
 /// [marker](topology::CollapsedSideMarker) for the side of its (u, v) that is that
 /// point. A part turn can also meet the axis at a corner with no edge along it, if a
-/// spline ends there: the caps then share that vertex. The control points next to that
-/// end can be less than the linear tolerance
+/// spline, a slanted line or the arc of a sphere ends there: the caps then share that
+/// vertex. The control points next to a spline's end can be less than the linear tolerance
 /// from the axis (`<`) too, and then go on to it with the end. There can be at most one
 /// fewer of them than the spline's degree. A spline whose own end is the linear
 /// tolerance or more from the axis has no pole there, also if the next edge starts on
@@ -207,7 +213,6 @@ impl From<LayeredError> for RevolveError {
 ///
 /// In this order:
 /// - [`RevolveError::Holes`] for a profile with holes;
-/// - [`RevolveError::UnsupportedSide`] for a circle;
 /// - [`RevolveError::Construct`] with `Geometry(InvalidDirection)` for an axis
 ///   direction that is zero or not finite, with `Geometry(NonFinitePoint)` for
 ///   an origin that is not finite, with [`ConstructError::InvalidAngle`] for an
@@ -218,7 +223,8 @@ impl From<LayeredError> for RevolveError {
 ///   [`ConstructError::ProfileNotInAxisPlane`] if a corner is the linear tolerance
 ///   or more from the plane through the axis and the corner farthest from it, and
 ///   with [`ConstructError::ProfileCrossesAxis`] if one is that far or more past
-///   the axis. The control points of a spline count as corners in all three;
+///   the axis. The control points of a spline count as corners in all three, and so do
+///   the points of an arc where it is nearest to the axis and farthest from it;
 /// - [`RevolveError::CapsTooClose`] if a corner off the axis ends up less than
 ///   the linear tolerance from where it was (`<`), on less than a full turn;
 /// - for a full turn, [`RevolveError::TouchesAxis`] for a corner on the axis with
@@ -234,11 +240,17 @@ impl From<LayeredError> for RevolveError {
 ///     and clear of it that is itself shorter than the linear tolerance (`<`), and
 ///     [`RevolveError::UnsupportedSide`] for a line within the angular tolerance of
 ///     along or square to the axis that is too long to be taken as exactly so;
+///   - [`RevolveError::Side`] with what [`revolve_circle`] refuses, such as
+///     `Geometry(TorusReachesAxis)` for an arc that is not about a centre on the axis
+///     and gets to the linear tolerance from the axis or nearer (`<=`), also if only its
+///     corner does, and [`RevolveError::UnsupportedSide`] for an arc that is out of the
+///     profile's plane by so much that it is off its torus, or its centre off the axis,
+///     by the linear tolerance or more;
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the
 ///   distance of that end, for a line along the axis with only one end on it and
 ///   for a corner on the axis with no edge along it;
 /// - [`RevolveError::Side`] with [`ConstructError::Fit`], of the spline's segment, if
-///   a p-curve next to a `Cylinder` or a `Cone` cannot be brought under the
+///   a p-curve next to a side whose parameter is the angle cannot be brought under the
 ///   largest tolerance an edge may hold, such as for a gap of that size in a
 ///   profile made with a looser tolerance. A smaller gap in such a profile can be
 ///   [`RevolveError::Invalid`];
@@ -903,13 +915,8 @@ impl<'a> Turn<'a> {
             let before = self.before(corner);
             let segment = match (&sweeps[before], &sweeps[corner]) {
                 (Sweep::Line(_, Swept::Round(_)), _) => before,
-                (one, other)
-                    if [one, other]
-                        .iter()
-                        .any(|side| matches!(side, Sweep::Nothing) || side.can_be_pointed()) =>
-                {
-                    continue;
-                }
+                (Sweep::Nothing, _) | (_, Sweep::Nothing) => continue,
+                (one, other) if one.can_be_pointed() || other.can_be_pointed() => continue,
                 _ => corner,
             };
             return Err(RevolveError::Side {

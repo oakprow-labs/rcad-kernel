@@ -1102,6 +1102,27 @@ In `crates/kernel/tests`:
 - The same file, `errors_say_what_is_wrong`: the message of `UnsupportedSide` comes from an arc, since a slanted line has none.
 - `revolve_spline_sides.rs`, `a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis`: in one case with a loose profile the line from 1e-3 to the axis was `UnsupportedSide`. It is a cone now, and the fit of the spline's p-curve refuses the 4e-3 gap to it, as next to a cylinder.
 
+## An arc revolves into a Sphere or a Torus (P4-27, part 2) — 2026-12-26
+
+P4-8 gave an arc a spline surface, and `revolve_solid` refused it. It is a `Sphere` or a `Torus` now, so tests that asked for the spline or the refusal ask for those. Every test keeps its name and its inputs. These changes are provisional until the owner approves them.
+
+One answer changes from accepted to refused. An arc that is not about a centre on the axis and gets to the linear tolerance from it or nearer, or past it by less than that, was a spline surface. It is `TorusReachesAxis` now, as docs/plan.md asks of a tube that reaches the inner part. It still is not `ProfileCrossesAxis`.
+
+In `crates/construct/tests`:
+
+- `revolve_circle.rs`: where a test looked at the spline, at its net or its knots, it now does so on `revolve_spline` of the circle's own spline, with every assertion it had. The arc that passes 0.05 mm from the axis is left out there, since as a spline it is refused. The tests of points, equations, collapsed sides, seams, moves and mirror images run on the exact surface as well, and `v_is_the_circle_splines_parameter_and_the_angle_map_relates_it_to_the_angle` also asks that both have the same points. `the_map_refuses_a_circle_angle_outside_the_circles_domain_and_takes_both_ends` has the torus's own `v` for the two ends, and not the spline's.
+- The same file: `an_arc_whose_interior_is_within_the_tolerance_past_the_axis_is_accepted` and `an_interior_nearest_point_at_minus_the_tolerance_crosses_and_just_above_does_not` ask for `TorusReachesAxis` with the distance where the arc was accepted. The first one's name now holds only for the test for crossing the axis.
+- `revolve_line_boundaries.rs`: `an_arc_whose_interior_minimum_is_minus_the_tolerance_crosses_and_one_ulp_above_does_not`, `an_arc_whose_end_is_the_minimum_is_judged_the_same_way` and `an_arc_whose_corner_crosses_but_whose_curve_does_not_is_accepted_as_a_circle_only` change in the same way. The last one also has an arc clear of the axis, which is accepted. `an_arc_with_its_ends_on_the_axis_has_both_sides_collapsed` asks for a `"Sphere"`, and that the spline has the same collapsed sides.
+
+In `crates/topology/tests/collapsed_bodies.rs`, `spline_sphere` makes its surface with `revolve_spline`. It is the same surface.
+
+In `crates/kernel/tests`:
+
+- `revolve_boundaries.rs`, `a_side_of_another_kind_is_refused`: the disc about a point of the axis is refused for its angle and then for crossing the axis, not for being a circle.
+- The same file, `errors_say_what_is_wrong`: the quarter of a disc is built, with `validate()`, the geometric check, its counts and its volume by hand. The message of `UnsupportedSide` comes from a wall that leans too far.
+- The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the tips clear of the axis are turned about the reversed axis as well, which makes the remade cone's `z` the other way. This only adds checks.
+- `revolve_ring_boundaries.rs`, `other_curved_sides_have_no_full_turn`: the circle clear of the axis is built, with the same checks and its volume by hand.
+
 ## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
 
 `least_squares_surface` now holds a side of the grid that is one point, so case S2 in `crates/fit/tests/corpus_hard_inputs.rs`, three quarters of a hemisphere, has new answers. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` recorded wrong ones. The new `s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards` has the right ones:

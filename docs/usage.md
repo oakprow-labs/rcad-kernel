@@ -18,7 +18,7 @@ here, and run as doctests of `kernel` instead.
 | `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry` and the splines in `nurbs` have one. |
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
-| `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
+| `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder`, a `Cone`, a `Sphere`, a `Torus` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, or a `Plane` and a `Cylinder`, meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
 | `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
@@ -2146,14 +2146,26 @@ start. A line whose ends are out of the profile's plane by different amounts is 
 to the axis: what it goes sideways widens nothing, so unless it is within the
 tolerance of along or square to the axis by its direction, its angle is the one in
 that plane, which can make it a `Cylinder` too. An end that would be a cone's apex
-(below) counts as on the axis for that angle. A circle and a spline give a
-`NurbsSurface` of degree 2 in `u`, where `u` goes round the axis and `v` along the
-profile, and `u` is the parameter of the spline `NurbsCurve::from_circle` makes of a
-circle over `[0, angle]`, not the angle (see `AngleMap`), and `v` is the profile's own
-parameter. For a circle that is the parameter of its spline, and
-`AngleMap::from_circle` gives it from the angle.
-The row of the net at `u = 0` is the profile's control points, bit for bit. A
-full turn closes to rounding.
+(below) counts as on the axis for that angle.
+
+An arc whose centre is less than the linear tolerance from the axis (`<`) gives a
+`Sphere`, and any other a `Torus`, whose ring radius is the centre's distance. Both have
+the axis for their `z` and the angle for `u`, and `v` is the angle round the arc, up
+from the side away from the axis. Out of the profile's plane by less than the tolerance,
+the arc is judged in that plane. The tube of a torus may be as wide as its ring or wider
+if the arc stays on the outer part. An arc that gets to the linear tolerance from the
+axis or nearer, with its centre off the axis, is `Geometry(TorusReachesAxis)`, and so is
+one with its centre past the axis, which is all on the inner part. Its spline, from
+`NurbsCurve::from_circle`, can be turned instead if its control points stay on the
+profile's side. A sphere whose centre was a little off
+the axis still goes through the ends of the arc, so its radius can differ from the
+arc's, for a short arc near a pole by far more than the centre was off.
+
+A spline gives a `NurbsSurface` of degree 2 in `u`, where `u` goes round the axis and `v`
+along the profile, and `u` is the parameter of the spline `NurbsCurve::from_circle` makes
+of a circle over `[0, angle]`, not the angle (see `AngleMap`), and `v` is the profile's
+own parameter. The row of the net at `u = 0` is the profile's control points, bit for
+bit. A full turn closes to rounding.
 
 `RevolutionMap::apply(t, angle)` gives the surface's `(u, v)` for the profile's
 point at `t`, turned by `angle`. It fails with `Geometry(ParameterOutOfDomain)`
@@ -2163,11 +2175,12 @@ checked: the surface refuses a `v` outside its domain when it is evaluated.
 `collapsed` says which ends of the profile, less than the linear tolerance from
 the axis, make a side of the surface a single point: a cone's apex, or the poles
 of a sphere. A cone also has its apex at an end that is past the axis in the
-profile's plane, though out of that plane by enough to be further from it. A cylinder
-and a plane have none. A spline surface is not moved onto the axis, but a cone's apex
-is on it exactly. For a line within the angular tolerance of parallel or
-perpendicular, and for an end of a cone's line that is put on the axis or is out of
-the profile's plane, `deviation` is the most a point can be off the true revolution.
+profile's plane, though out of that plane by enough to be further from it, and so has a
+sphere its pole. A cylinder, a plane and a torus have none. A spline surface is not moved
+onto the axis, but a cone's apex and a sphere's pole are on it exactly. For a line
+within the angular tolerance of parallel or perpendicular, for an end of a cone's line that is put on the axis or is out of
+the profile's plane, and for an arc that is out of that plane or has its centre or an end
+put on the axis, `deviation` is the most a point can be off the true revolution.
 
 The checks run in this order. The axis direction must not be zero or non-finite
 (`Geometry(InvalidDirection)`) and the origin must be finite
@@ -2214,10 +2227,19 @@ assert!(cone.collapsed.v_start && !cone.collapsed.v_end);
 let frame = Frame::new(origin, Vector3::new(0.0, 1.0, 0.0), z, tolerance)?;
 let arc = Circle::new(frame, 2.0, ParameterRange::new(0.0, PI)?, tolerance)?;
 let sphere = revolve_circle(&arc, origin, z, PI, tolerance)?;
+assert!(matches!(sphere.surface, RevolvedSurface::Sphere(_)));
 assert!(sphere.collapsed.v_start && sphere.collapsed.v_end);
 let (u, v) = sphere.map.apply(FRAC_PI_2, FRAC_PI_2)?;
 let point = sphere.surface.as_surface().evaluate(u, v)?;
 assert!((point - Point3::new(0.0, 2.0, 0.0)).length() < 1e-12);
+
+// About an axis 5 away from the centre a whole circle is a torus.
+let ring = Circle::new(frame, 2.0, ParameterRange::FULL_TURN, tolerance)?;
+let torus = revolve_circle(&ring, Point3::new(5.0, 0.0, 0.0), z, PI, tolerance)?;
+let RevolvedSurface::Torus(torus) = torus.surface else {
+    panic!("an arc off the axis gives a torus");
+};
+assert_eq!([torus.major_radius(), torus.minor_radius()], [5.0, 2.0]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -4612,31 +4634,33 @@ anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, lines
-square to it, which sweep a `Plane`, and slanted lines, which sweep a `Cone`. It
-can also have splines, which sweep a `NurbsSurface`. A spline can be next to
-another or to any such line. Circles and holes are errors for now; a circle given
-as a spline is not.
+square to it, which sweep a `Plane`, and slanted lines, which sweep a `Cone`. An arc
+about a centre on the axis sweeps a `Sphere`, and any other arc a `Torus`. It can also
+have splines, which sweep a `NurbsSurface`. Any of them can be next to any other. Holes
+are errors for now. An arc that would make a torus reaching its own axis is an error too,
+but given as a spline it is not.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned by
 the angle. Each corner of the profile goes round on a `Circle` whose parameter is the
 angle, or on a spline between a spline side and another or a plane (below). A full
-turn has no caps. Its cylinders have their seam where the profile was, and so do the
-sides of its splines. Its planes have no seam. A corner at the end of a spline goes
-round on a spline as well, unless it meets a line along the axis or a slanted one.
+turn has no caps. Its sides have their seam where the profile was, but for its planes,
+which have none. A corner at the end of a spline goes round on a spline as well, unless it
+meets an arc, a line along the axis or a slanted one.
 That spline's parameter is the `u` of the side's surface and not the angle, so every
 p-curve on both of its sides is exact.
 
-Where a spline meets a line along the axis or a slanted one, the corner stays on a
-`Circle`, and the side of the line stays an exact `Cylinder` or `Cone`. The p-curve of
+Where a spline meets an arc, a line along the axis or a slanted one, the corner stays on a
+`Circle`, and the side of the arc or line stays exact. The p-curve of
 the circle on the spline side is fitted, at the angle, with a knot where the arcs of
 the circle's spline meet. The fit aims at a hundredth of the linear tolerance, or at 4
-times the gap between the spline and the line if that is more. If that would take too
+times the gap between the spline and the other edge if that is more. If that would take too
 long, which it does on a radius very large against the tolerance, it may use up to 10
 times the tolerance. If its bound on the distance is the linear tolerance or more, the
 edge stores it (the next `f64` above the bound).
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
-through it. A rectangle makes a washer, with two flat faces and two walls. A closed
+through it. A rectangle makes a washer, with two flat faces and two walls. A whole circle
+makes one face, a whole `Torus`, with two seams. A closed
 spline makes one face with two seams: the spline itself, and the circle where it
 closes, which is a spline as well. It may have a corner where it closes, but not
 elsewhere: `Profile::new` cuts a spline at its creases, and each piece then makes its
@@ -4650,6 +4674,8 @@ The profile need not be exact there: the solid has such an edge on the axis itse
 
 A cone that reaches the axis has its apex there, with a pole as described below for a
 spline. An end of its line less than the linear tolerance from the axis goes on to it.
+The same goes for a sphere and its arc: half a circle about a centre on the axis makes a
+ball with one face, one edge and two poles.
 
 Where a spline side reaches the axis next to such an edge it has a pole: one vertex,
 with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that point.
@@ -4670,11 +4696,12 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
-  a circle, or a line within the angular tolerance of along or square to the axis that
-  is too long to be taken as exactly so;
+  a line within the angular tolerance of along or square to the axis that is too long to
+  be taken as exactly so, or an arc as far as that out of the profile's plane;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
-  across it. For a spline its control points are what counts;
+  across it. For a spline its control points are what counts, and for an arc the points
+  where it is nearest to the axis and farthest from it;
 - `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
   from where it started, with its position and the distance. A very small turn
   does that, and so does one just short of a full turn;
@@ -4690,8 +4717,9 @@ A `RevolveError` is one of:
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
   is that short. A spline gives it for a control point less than the tolerance from
-  the axis that does not go on to it with an end, with that distance. A p-curve
-  next to a cylinder that cannot be brought within 10 times the linear tolerance
+  the axis that does not go on to it with an end, with that distance. An arc that is not
+  about a centre on the axis and gets that near it, or to that distance, gives
+  `Geometry(TorusReachesAxis)`. A p-curve next to a side with the angle that cannot be brought within 10 times the linear tolerance
   gives `Fit` here, with the spline's position;
 - `Layered` and `Invalid`, as for an extrusion.
 

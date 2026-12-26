@@ -1528,7 +1528,7 @@ holds.
   _Depends on: S7 (p-curve fitted at its edge's parameter), T1, T2
   (edge tolerance), P4-26._
 
-- [ ] **P4-27. Cones, spheres and tori from revolution.**
+- [x] **P4-27. Cones, spheres and tori from revolution.**
   - A slanted line gives a `Cone`, an arc centred on the axis a `Sphere`, another
     arc in the axis plane a `Torus`. These replace the splines P4-8 gave.
   - **Oracles:** each surface's own equation; counts equal P4-26's for the same

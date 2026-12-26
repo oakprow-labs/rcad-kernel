@@ -407,6 +407,37 @@ fn radii_whose_squares_overflow_are_a_typed_error() {
 }
 
 #[test]
+fn cylinders_that_meet_are_not_empty_where_rims_cut_near_the_overflow_limit() {
+    // Finding where a rim cuts a curve takes products several times the square
+    // of the wider radius.
+    let overflow = IntersectError::Geometry(GeometryError::Overflow);
+    let cuts = [
+        (FRAC_PI_2, (1.8, 1.9)),
+        (FRAC_PI_2, (-0.5, 1.9)),
+        (FRAC_PI_2, (1.75, 1.8)),
+        (1.0, (1.5, 2.0)),
+        (1.0, (2.0, 2.5)),
+    ];
+    for (angle, (low, high)) in cuts {
+        for (radius, overflows) in [(5.5e153, false), (6.70e153, false), (6.71e153, true)] {
+            let a = upright(0.0, 0.0, radius, FULL, (low * radius, high * radius));
+            let b = slanted(2.0 * radius, angle, 0.0, 20.0 * radius);
+            for (first, second) in both_ways(&a, &b) {
+                let result = intersect_surfaces(first, second, tol());
+                if overflows {
+                    assert_eq!(result.unwrap_err(), overflow, "{radius:e} {low} {high}");
+                } else {
+                    assert!(
+                        matches!(result, Err(IntersectError::ToleranceNotMet { .. })),
+                        "{radius:e} {low} {high}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn axes_close_to_parallel_cross_in_two_curves_far_along_them() {
     for angle in [1e-2, 1e-3, 1e-4] {
         let reach = 3.0 / angle;

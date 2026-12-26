@@ -233,12 +233,14 @@ impl Branch {
     fn breaks(&self) -> Vec<f64> {
         let (r, s, miss) = (self.thin.radius(), self.wide.radius(), self.miss);
         let (sine, cosine) = (self.sine, self.cosine);
-        let rest = s * s - miss * miss;
         let mut across = Vec::new();
         // A rim of the thinner: `half` is the height's share of `along` there.
         let heights = self.thin.v_domain();
         for v in [heights.start(), heights.end()] {
             let up = v * sine - self.aside;
+            let unit = unit_of(s.max(up.abs()));
+            let (r, s, miss, up) = (r / unit, s / unit, miss / unit, up / unit);
+            let rest = s * s - miss * miss;
             across.extend(zeros_and_turns([
                 rest - up * up - r * r * (1.0 + cosine * cosine) / 2.0,
                 2.0 * r * miss,
@@ -255,6 +257,9 @@ impl Branch {
         for v in [heights.start(), heights.end()] {
             let k = (v + base) * sine - cosine * self.aside;
             let square = cosine * cosine;
+            let unit = unit_of(s.max(k.abs()));
+            let (r, s, miss, k) = (r / unit, s / unit, miss / unit, k / unit);
+            let rest = s * s - miss * miss;
             across.extend(zeros_and_turns([
                 square * (rest - r * r / 2.0) - k * k - r * r / 2.0,
                 2.0 * square * r * miss,
@@ -458,6 +463,13 @@ fn halved(samples: &[f64], wanted: &[bool]) -> Result<Vec<f64>, IntersectError> 
         return Err(IntersectError::ToleranceNotMet {});
     }
     Ok(finer)
+}
+
+/// A power of two near `length`, which is positive. A sum taken in this unit
+/// has the same roots as in millimetres, and its products do not overflow,
+/// which would lose the cuts and with them whole curves.
+fn unit_of(length: f64) -> f64 {
+    2f64.powi(length.log2().floor() as i32)
 }
 
 /// Where `c + a1 cos t + b1 sin t + a2 cos 2t + b2 sin 2t` changes sign, and

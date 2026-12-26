@@ -188,15 +188,16 @@ use std::sync::Arc;
 /// rounds by more than that. So does an ellipse so long, a plane almost along
 /// the axis of a tall cylinder or two tall cylinders almost along each other,
 /// that `64 eps` times its reach from the origin of space is `tol` or more.
-/// A fitted curve cannot be had either where it or its p-curve needs more
-/// knots or samples than are allowed. That refuses some wide pairs that barely
-/// pass one through the other: it has been seen with a thinner radius from about
-/// 5 m and the thinner a few `tol` inside the wider. It also happens where a rim or the end of a turn passes a
-/// fitted curve at its highest or lowest point and `64 eps * size` over the sine
-/// of the angle between the axes is about `tol` or more, as for pipes hundreds of
-/// metres long whose axes are 3e-4 radians apart: the curve can then be past the
-/// rim by as much as that. Wide pairs, nearly parallel ones and those with nearly
-/// one radius also take seconds, tens of them at times, in a release build.
+/// A fitted curve cannot be had either where it or its p-curve needs more knots
+/// or samples than are allowed. That refuses some wide pairs that barely pass
+/// one through the other: it has been seen with a thinner radius from about 5 m
+/// and the thinner a few `tol` inside the wider. It also happens where a rim or
+/// the end of a turn passes a fitted curve at its highest or lowest point and
+/// `64 eps * size` over the sine of the angle between the axes is about `tol`
+/// or more, as for pipes hundreds of metres long whose axes are 3e-4 radians
+/// apart: the curve can then be past the rim by as much as that. Wide pairs,
+/// nearly parallel ones and those with nearly one radius also take seconds,
+/// tens of them at times, in a release build.
 /// The ellipses of two cylinders are up to about half the sum of the radius
 /// difference and the miss from a surface. Once that sum is about `tol`, a rim
 /// that cuts one can leave its p-curve half of `tol`, which is then not

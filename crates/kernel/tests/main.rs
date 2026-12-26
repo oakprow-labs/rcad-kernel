@@ -34,6 +34,7 @@ mod revolve_poles;
 mod revolve_poles_boundaries;
 mod revolve_ring;
 mod revolve_ring_boundaries;
+mod revolve_spline_sides;
 mod right_way_out;
 mod round_trip;
 mod sweep;

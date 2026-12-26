@@ -642,8 +642,7 @@ impl<'a> Turn<'a> {
     /// Refuses a wall with one end on the axis, and a corner there between two lines
     /// that is on no edge along it. A spline has a pole there instead. [`revolve_line`]
     /// already refuses a wall that starts on the axis, so the side at fault is the wall
-    /// that ends there or, without one, the
-    /// edge that starts there.
+    /// that ends there or, without one, the edge that starts there.
     fn check_corners(&self, sweeps: &[Sweep]) -> Result<(), RevolveError> {
         for (corner, &extent) in self.radii.iter().enumerate() {
             if !self.motion.tolerance.is_zero(extent) {

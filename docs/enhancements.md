@@ -940,7 +940,7 @@ of lines along the axis and square to it.
 
 **Options**
 
-1. **Part turns, through the layered builder.** Recommended, with P4-26 or once a
+1. **Part turns, through the layered builder.** Recommended once a
    caller asks. `Motion::with_hole` in `crates/kernel/src/moved_profile.rs`
    already adds a hole to any stack of one layer. What is left is in
    `crates/kernel/src/revolve.rs`: the corners of each hole need their own radii,

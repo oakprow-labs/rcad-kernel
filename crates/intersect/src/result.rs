@@ -26,7 +26,8 @@ pub enum Facing {
 }
 
 /// Whether two shapes cross or only touch where they meet: two surfaces along
-/// a curve, or a curve and a surface at a point.
+/// a curve, a curve and a surface at a point, or two curves of one surface at a
+/// point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Contact {

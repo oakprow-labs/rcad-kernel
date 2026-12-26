@@ -5191,3 +5191,18 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 2 is a pass over the ranges in `crates/intersect/src/surfaces/arcs.rs`, with tests at the threshold. A joined arc then leaves its patch over the gap.
 
 **Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).
+
+## A circle or an ellipse just past the edge of a plane's patch is not cut there
+
+**What.** Where rounding is large, as for a plane almost along a cylinder's axis or for the circle that stands for a slightly tilted cut, `intersect_surfaces` does not cut a conic that goes past the edge of the plane's patch by no more than its allowance for rounding, which is at most half the tolerance. The arc and its p-curve on the plane then run past the edge. Its `error` is measured to the carriers, not to the patches, so it does not show how far. The P5-11 checker rejects such a result, with `PcurveOutsideDomain` and `ErrorUnderstated`.
+
+**When it matters.** When a face operation expects the p-curve of an intersection curve to stay inside its face, or checks a result with the P5-11 checker.
+
+**Options**
+1. **Leave it.** Recommended: the curve is past the edge by no more than half the tolerance, and a line along an edge is treated the same way.
+2. **Clamp the p-curve to the domain**, with the move added to `error`.
+3. **Cut at the edge with no allowance.** Rounding then decides whether a grazing arc is cut, and on a long, flat ellipse that moves its ends a long way.
+
+**Cost.** Option 2 builds a p-curve that is not the plain closed form, in `crates/intersect/src/surfaces.rs` and `pcurve.rs`. Option 3 changes `crates/intersect/src/surfaces/arcs.rs` and the tests of its thresholds.
+
+**Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).

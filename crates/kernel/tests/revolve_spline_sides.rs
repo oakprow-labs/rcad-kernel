@@ -105,6 +105,15 @@ fn wedges() -> Vec<Ring> {
             ],
             moment: 3.0,
         },
+        // Two parabolas from pole to pole, one outside the other.
+        Ring {
+            name: "shell",
+            curves: vec![
+                bezier(&[[0.0, 0.0], [4.0, 2.0], [0.0, 4.0]]),
+                bezier(&[[0.0, 4.0], [2.0, 2.0], [0.0, 0.0]]),
+            ],
+            moment: 3.2,
+        },
         // One closed spline with its tip on the axis.
         Ring {
             name: "drop",
@@ -174,9 +183,16 @@ fn check_part(axis: &Axis, profile: &Profile, angle: f64, what: &str) -> Layered
     check_valid_with(&built, n, poles);
     check_markers(axis, &built, what);
 
-    for i in 0..n {
+    for (i, edge) in edges.iter().enumerate() {
         let vertex = named(&built, Kind::Vertex, CORNER, Some(i)).unwrap();
-        assert_at(get(body.vertices(), vertex).position(), start(i), what);
+        // A corner near the axis is put on it.
+        let near = get(body.vertices(), vertex).position();
+        if on_axis(i) {
+            assert!(axis.place(near).1 < 1e-8, "{what} {i}");
+            assert!((near - start(i)).length() < NEAR, "{what} {i}");
+        } else {
+            assert_at(near, start(i), what);
+        }
         let far = named(&built, Kind::Vertex, FAR_CORNER, Some(i));
         assert_eq!(far.is_some(), !on_axis(i), "{what} {i}");
         let turned = axis.turn(start(i), angle);
@@ -209,7 +225,14 @@ fn check_part(axis: &Axis, profile: &Profile, angle: f64, what: &str) -> Layered
             let face = face_named(&built, SIDE, Some(i));
             let surface = body.faces().get(face).unwrap().surface();
             assert!(surface.as_any().is::<NurbsSurface>(), "{what} {i}");
-            check_swept_by(axis, surface.as_any(), edges[i].curve(), angle, what);
+            // The curve at the start of the turn is the profile's edge, with an end
+            // near the axis put on it.
+            let near = named(&built, Kind::Edge, START, Some(i)).unwrap();
+            let near = get(body.edges(), near).curve();
+            for point in ends(near).into_iter().zip(ends(edge.curve())) {
+                assert!((point.0 - point.1).length() < NEAR, "{what} {i}");
+            }
+            check_swept_by(axis, surface.as_any(), near, angle, what);
         }
     }
     built

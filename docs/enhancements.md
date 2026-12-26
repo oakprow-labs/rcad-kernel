@@ -806,7 +806,7 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
-`revolve_solid` also refuses a full turn of a spline with a control point less than
+`revolve_solid` also refuses a turn of a spline with a control point less than
 the linear tolerance from the axis (`<`), on either side of it, with
 `RevolveError::Side` and that distance. Only the ones that go on to the axis with an
 end of the spline, at a pole, can be that near. So no side comes nearer to the axis

@@ -4601,15 +4601,14 @@ anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. For a full turn it can also have splines, which
-sweep a `NurbsSurface`, if it has an edge on the axis or is one closed spline. A
-spline can be next to another or to a line square to the axis, but not yet to one
-along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
+square to it, which sweep a `Plane`. It can also have splines, which sweep a
+`NurbsSurface`. A spline can be next to another or to a line square to the axis, but
+not yet to one along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
 line given as a spline is not.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
-is the angle. A full turn has no caps. Its cylinders have their seam where the
+is the angle, or on a spline next to a spline side (below). A full turn has no caps. Its cylinders have their seam where the
 profile was, and so do the sides of its splines. Its planes have no seam. A corner
 at the end of a spline goes round on a spline as well, whose parameter is the `u` of
 that side's surface and not the angle, so every p-curve on both of its sides is exact.
@@ -4618,9 +4617,9 @@ A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed
 spline makes one face with two seams: the spline itself, and the circle where it
 closes, which is a spline as well. It may have a corner where it closes, but not
-elsewhere: `Profile::new` cuts a spline at its creases, and several pieces with none
-on the axis are an error for now. Far from the origin, rounding alone can look like a crease at the
-angular tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
+elsewhere: `Profile::new` cuts a spline at its creases, and each piece then makes its
+own face. Far from the origin, rounding alone can look like a crease at the angular
+tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
 
 An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
@@ -4635,6 +4634,8 @@ it the control points next to it that are as near, of which there can be at most
 fewer than the spline's degree. If the spline ends farther off than that, there is no
 pole, also when the next edge starts on the axis across a gap. All other control points
 have to stay the tolerance or more away, so a side cannot touch the axis at its middle.
+A part turn can also meet the axis at a single corner of a spline, with no edge along the
+axis: the two caps share that vertex. A full turn of such a profile is an error.
 
 The report has the same roles and positions as an extrusion's, with the circles as
 its uprights. What the two ends of a turn share is in ring 0, and so are the seams
@@ -4644,8 +4645,7 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
-  a circle or a slanted line, and a spline next to a line that sweeps a `Cylinder`,
-  in a part turn, or among several edges with none on the axis;
+  a circle or a slanted line, and a spline next to a line that sweeps a `Cylinder`;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts;

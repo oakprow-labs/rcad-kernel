@@ -139,7 +139,7 @@ pub fn extrude_solid(
     let push = Push::new(profile, vector, tolerance)?;
     let (outer, holes) = push.segments(profile)?;
     let caps = push.motion.caps(profile)?;
-    let geometry = push.motion.solid(caps, &outer, |foot| push.up(foot))?;
+    let geometry = push.motion.solid(caps, &outer, |_, foot| push.up(foot))?;
     push.finish(geometry, &holes, ids)
 }
 
@@ -157,7 +157,7 @@ pub fn extrude_sheet(
 ) -> Result<LayeredBody, ExtrudeError> {
     let push = Push::new(profile, vector, tolerance)?;
     let (outer, holes) = push.segments(profile)?;
-    let geometry = push.motion.sheet(&outer, |foot| push.up(foot))?;
+    let geometry = push.motion.sheet(&outer, |_, foot| push.up(foot))?;
     push.finish(geometry, &holes, ids)
 }
 
@@ -282,7 +282,7 @@ impl Push {
         for hole in holes {
             geometry = self
                 .motion
-                .with_hole(geometry, hole, |foot| self.up(foot))?;
+                .with_hole(geometry, hole, |_, foot| self.up(foot))?;
         }
         let built = self.motion.build(geometry, ids)?;
         let checked = built.body().validate_geometry(self.motion.tolerance);

@@ -6,7 +6,8 @@ use crate::revolve::upright;
 use crate::revolve_boundaries::{
     assert_short, assert_touches, assert_unsupported, construct_error, refused, revolve,
 };
-use crate::revolve_poles::{bead, bezier, dome, outlines, sphere, spire};
+use crate::revolve_poles::{assert_flux, bead, bezier, dome, outlines, sphere, spire};
+use crate::revolve_rims::assert_rims;
 use crate::revolve_ring::{assert_volume_and_error, integral_along};
 use construct::{ConstructError, Profile, ProfileCurve};
 use geometry::{Line, Point3, RigidTransform};
@@ -278,8 +279,8 @@ fn a_control_point_near_the_axis_apart_from_the_pole() {
     }
 }
 
-/// The error names the spline, whichever side of it the wall is on. With a flat ring
-/// between them the solid is built.
+/// Refused until P4-26a, whichever side of the spline the wall is on. With a flat ring
+/// between them the circles are still splines.
 #[test]
 fn a_spline_beside_a_cylinder_is_refused() {
     let base = line(at(0.0, 0.0), at(3.0, 0.0));
@@ -290,14 +291,23 @@ fn a_spline_beside_a_cylinder_is_refused() {
         bezier(&[[3.0, 2.0], [3.0, 4.0], [0.0, 4.0]]),
         line(at(0.0, 4.0), at(0.0, 0.0)),
     ];
-    assert_unsupported(&refused(&profile(bullet), TAU), 2);
+    // Built since P4-26a: as much volume as the cylinder and the dome.
+    let bullet = profile(bullet);
+    let dome = built(&bullet);
+    assert_eq!(counts(dome.body()), [2, 3, 3, 3, 1]);
+    assert_rims(dome.body(), TAU, 1, 3.0, "bullet");
+    assert_flux(dome.body(), TAU * 15.6, "bullet");
     let turned_over = vec![
         bezier(&[[0.0, -2.0], [3.0, -2.0], [3.0, 0.0]]),
         wall(2.0),
         line(at(3.0, 2.0), at(0.0, 2.0)),
         line(at(0.0, 2.0), at(0.0, -2.0)),
     ];
-    assert_unsupported(&refused(&profile(turned_over), TAU), 0);
+    let turned_over = profile(turned_over);
+    let cup = built(&turned_over);
+    assert_eq!(counts(cup.body()), [2, 3, 3, 3, 1]);
+    assert_rims(cup.body(), TAU, 1, 3.0, "turned over");
+    assert_flux(cup.body(), TAU * 15.6, "turned over");
     let shouldered = profile(vec![
         base,
         wall(2.0),

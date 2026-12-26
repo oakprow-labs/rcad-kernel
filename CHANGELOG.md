@@ -25,7 +25,7 @@ Version 0.8.0.
 - **Behaviour change** (#373, #377, #378): `face_area`, `face_volume` and the shell and body measures now split p-curves at every surface break they meet, so some wrong values returned as `Ok` are now right.
 - **Behaviour change** (#403, #410): `locate_in_face` places a point against a curved p-curve itself, and no longer returns `AmbiguousNearest` for a point with two places of an elliptic edge as near.
 - **Behaviour change** (#411): fix: `Ellipse::nearest_point` could return a far point when the query was a rounding error below angle 0.
-- #PRNUM — the nightly mutation checks also build the test support crate `test-bodies` optimised.
+- #427 — the nightly mutation checks also build the test support crate `test-bodies` optimised.
 - #425 — a test process of the nightly mutation checks may use at most 1.5 GiB of memory, so that a mutant that allocates without end cannot take the runner down.
 - #422 — the nightly mutation checks build the lower crates optimised and share the mutants evenly, so that they are more likely to end in time.
 - #421 — `.github/CODEOWNERS` has lines of its own for the workflows and for itself.

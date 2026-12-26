@@ -224,6 +224,11 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     } else {
         (0.0, 0.0)
     };
+    // Circles that cross have lines, which an overflow here would lose.
+    if gap < 0.0 {
+        finite(across)?;
+        finite(half)?;
+    }
     // Where the line halfway between the circles, at their nearest, is. Of one
     // inside the other the first is inside, since `order` puts the smaller
     // radius first.

@@ -10,7 +10,7 @@ use crate::surface_common::{Rng, checked, ends, solve};
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
 use crate::surface_plane_cylinder_conics::distance_to;
-use geometry::{Cylinder, Point3, Surface};
+use geometry::{Cylinder, GeometryError, Point3, Surface};
 use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
@@ -371,6 +371,29 @@ fn radii_too_large_to_round_well_are_a_typed_error() {
         matches!(error, IntersectError::ToleranceNotMet { .. }),
         "{error:?}"
     );
+}
+
+#[test]
+fn radii_whose_squares_overflow_are_a_typed_error() {
+    // The height to each side of a ruling is the root of a product that is as
+    // large as the square of the wider radius, which is finite up to 1.34e154.
+    let overflow = IntersectError::Geometry(GeometryError::Overflow);
+    for (radius, overflows) in [(6.70e153, false), (6.71e153, true), (1e300, true)] {
+        let reach = 20.0 * radius;
+        let a = upright(0.0, 0.0, radius, FULL, (-reach, reach));
+        let b = slanted(2.0 * radius, 1.0, 0.0, reach);
+        for (first, second) in both_ways(&a, &b) {
+            let error = intersect_surfaces(first, second, tol()).unwrap_err();
+            if overflows {
+                assert_eq!(error, overflow, "{radius:e}");
+            } else {
+                assert!(
+                    matches!(error, IntersectError::ToleranceNotMet { .. }),
+                    "{radius:e}: {error:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -87,6 +87,9 @@ pub(super) fn pieces(
     if miss + r - s > -tolerance.linear() {
         return Err(IntersectError::UnsupportedSurface);
     }
+    // No ruling's height is found by rooting more than this, and without it
+    // every point would be past the ends of the patches.
+    finite(s * s)?;
     let size = cylinder_reach(thin) + cylinder_reach(wide);
     let [short, past] = allowances(size, branch.sine, tolerance);
     let start = thin.u_domain().start();

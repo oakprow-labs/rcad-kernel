@@ -306,3 +306,96 @@ fn a_cone_whose_largest_radius_is_about_the_linear_tolerance() {
         other => panic!("{other:?}"),
     }
 }
+
+/// How far the line is from its surface at the worst of nine points, against the
+/// reported `deviation`.
+fn check_within_deviation(from: Point3, to: Point3, what: &str) -> Revolution {
+    let line = Line::between(from, to, tol()).unwrap();
+    let origin = Point3::new(0.0, 0.0, 0.0);
+    let made = revolve_line(&line, origin, z(), TAU, tol())
+        .unwrap_or_else(|error| panic!("{what}: {error}"));
+    for t in spaced(&line) {
+        let (u, v) = made.map.apply(t, 0.0).unwrap();
+        let found = made.surface.as_surface().evaluate(u, v).unwrap();
+        let miss = (found - Curve::evaluate(&line, t).unwrap()).length();
+        assert!(
+            miss <= made.deviation + 1e-9,
+            "{what}: {miss:e} {:e}",
+            made.deviation
+        );
+    }
+    made
+}
+
+/// The ends are out of the profile's plane to opposite sides: the line is skew to
+/// the axis. The part of it that goes sideways does not widen the surface.
+#[test]
+fn a_line_skew_to_the_axis_stays_within_the_deviation() {
+    let limit = tol().linear();
+    let ends = [
+        ([3.0, -4.9e-6, 0.0], [3.0, 4.9e-6, 10.0]),
+        ([3.0, -4.9e-6, 0.0], [4.0, 4.9e-6, 10.0]),
+        ([1.0, -4.9e-6, 0.0], [100.0, 4.9e-6, 1e-3]),
+        (
+            [1054.820469643993, -1.4218e-6, 141.3866],
+            [1054.820469643993, 8.2984e-6, 0.0],
+        ),
+        ([2e-5, -4.9e-6, 0.0], [3.0, 4.9e-6, 4.0]),
+        ([0.0, -4.9e-6, 0.0], [3.0, 4.9e-6, 4.0]),
+    ];
+    let point = |[x, y, height]: [f64; 3]| Point3::new(x, y, height);
+    for (from, to) in ends {
+        for [from, to] in [[from, to], [to, from]] {
+            let what = format!("{from:?} {to:?}");
+            let made = check_within_deviation(point(from), point(to), &what);
+            assert!(made.deviation < limit, "{what}: {:e}", made.deviation);
+        }
+    }
+}
+
+/// The angle that says whether a skew line is a cylinder is the one in the
+/// profile's plane (`<` the angular tolerance).
+#[test]
+fn a_skew_line_is_judged_by_its_angle_in_the_profiles_plane() {
+    let height = 10.0;
+    let at_limit = tol().angular() * height;
+    for (widening, cylinder) in [(0.0, true), (0.99, true), (1.01, false)] {
+        for sense in [1.0, -1.0] {
+            let from = Point3::new(3.0, -4.9e-6, 0.0);
+            let to = Point3::new(3.0 + sense * widening * at_limit, 4.9e-6, height);
+            let what = format!("{widening} {sense}");
+            let made = check_within_deviation(from, to, &what);
+            let found = matches!(made.surface, RevolvedSurface::Cylinder(_));
+            assert_eq!(found, cylinder, "{what}");
+        }
+    }
+}
+
+/// The half angle of a line that runs against the axis is found as closely as that
+/// of one that runs along it, so its apex is not missed.
+#[test]
+fn a_very_small_cone_against_the_axis_reaches_its_apex() {
+    let from = Point3::new(2.9587670675351277e-5, 0.0, 2342.558734150167);
+    let made = check_within_deviation(from, Point3::new(0.0, 0.0, 0.0), "against");
+    assert!(cone_of(&made).half_angle() > tol().angular());
+    assert!(made.collapsed.v_end);
+}
+
+/// An end on the far side of the axis in the profile's plane, but the linear
+/// tolerance or more from it, is the apex: a cone has no negative radius.
+/// `deviation` says how far the end was.
+#[test]
+fn an_end_past_the_axis_in_the_profiles_plane_is_the_apex() {
+    let from = Point3::new(5.351915405111078e-6, 8.860360927094518e-6, 0.0);
+    let to = Point3::new(
+        5.351915405111078e-6,
+        -8.980724021330293e-6,
+        0.035087036052530315,
+    );
+    for [from, to] in [[from, to], [to, from]] {
+        let made = check_within_deviation(from, to, "past");
+        assert!(cone_of(&made).half_angle() > 0.0);
+        assert!(made.collapsed.v_start != made.collapsed.v_end);
+        assert!(made.deviation >= tol().linear());
+    }
+}

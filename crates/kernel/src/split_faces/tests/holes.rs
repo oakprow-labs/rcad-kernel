@@ -5,8 +5,7 @@
 
 use super::*;
 use crate::locate_solid::{PointInSolid, locate_in_solid};
-use geometry::{Curve2, Curve2Derivatives, Ellipse, Plane};
-use nurbs::NurbsCurve;
+use geometry::{Curve2, Curve2Derivatives, Ellipse};
 use test_bodies::placements::Rng;
 
 /// The corners of a rectangle on `z = 0`.
@@ -618,7 +617,7 @@ fn a_p_curve_of_an_unknown_kind_does_not_tell_what_is_left_of_a_hole() {
 enum Want {
     Areas(Vec<f64>),
     /// A chain that touches no loop of the face.
-    NotOnBoundary,
+    NotOnBoundary(Vec<f64>),
     /// A loop that is on no chain with the one that is split.
     HasHoles(Vec<f64>),
 }
@@ -693,9 +692,7 @@ fn wanted(squares: &Squares, holes: &[[usize; 4]], arcs: &[[[usize; 2]; 2]]) -> 
     bounds.sort_unstable();
     bounds.dedup();
     let mut on: Vec<_> = arcs.iter().map(|a| root(&loops, point(a[0]))).collect();
-    if on.iter().any(|arc| !bounds.contains(arc)) {
-        return Want::NotOnBoundary;
-    }
+    let is_closed = on.iter().any(|arc| !bounds.contains(arc));
     on.retain(|&arc| arc == outer);
     let has_holes = bounds.len() > 2 || (bounds.len() == 2 && !on.is_empty());
     let mut count = BTreeMap::new();
@@ -706,7 +703,9 @@ fn wanted(squares: &Squares, holes: &[[usize; 4]], arcs: &[[[usize; 2]; 2]]) -> 
     }
     let mut areas: Vec<f64> = count.into_values().collect();
     areas.sort_by(f64::total_cmp);
-    if has_holes {
+    if is_closed {
+        Want::NotOnBoundary(areas)
+    } else if has_holes {
         Want::HasHoles(areas)
     } else {
         Want::Areas(areas)
@@ -769,13 +768,8 @@ fn chains_along_a_grid_give_the_pieces_that_counting_squares_gives() {
         let found = drawn.try_split();
         let (kind, areas) = match wanted(&squares, holes, &arcs) {
             Want::Areas(areas) => (0, areas),
+            Want::NotOnBoundary(areas) => (1, areas),
             Want::HasHoles(areas) => (2, areas),
-            Want::NotOnBoundary => {
-                let found = found.map(|_| ()).unwrap_err();
-                assert!(matches!(found, SplitFaceError::NotOnBoundary { .. }), "{i}");
-                seen[1] += 1;
-                continue;
-            }
         };
         assert!(found.is_ok(), "{i}: {:?}", found.map(|_| ()));
         let found: Vec<_> = drawn.areas().iter().map(|a| a.round()).collect();
@@ -785,4 +779,5 @@ fn chains_along_a_grid_give_the_pieces_that_counting_squares_gives() {
     assert!(seen.iter().all(|&n| n >= 10), "{seen:?}");
 }
 
+mod closed;
 mod placed;

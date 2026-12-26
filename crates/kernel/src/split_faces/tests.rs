@@ -11,7 +11,8 @@ use crate::new_vertices::{EdgeAt, new_vertices};
 use crate::split_edges::split_edges;
 use crate::{PointInFace, locate_in_face};
 use construct::{Profile, ProfileCurve};
-use geometry::{Circle, Curve, Frame, Line, ParameterRange, Vector3, closed_form_pcurve};
+use geometry::{Circle, Curve, Frame, Line, ParameterRange, Plane, Vector3, closed_form_pcurve};
+use nurbs::{KnotVector, NurbsCurve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::placements::Placements;
@@ -670,6 +671,9 @@ fn chains_that_part_no_face_are_errors() {
     );
     let triangle = [[2.0, 2.0], [4.0, 2.0], [3.0, 4.0]];
     let mut inside = Drawn::lines(&triangle, &[[0, 1], [1, 2], [2, 0]]);
+    assert_areas(&[inside.areas()], &[&[2.0, 62.0]]);
+    // An open line that is said to be closed, beside the triangle and alone.
+    inside.edges[2].ends = None;
     let found = inside.refused();
     assert!(
         matches!(found, SplitFaceError::NotOnBoundary { .. }),
@@ -706,6 +710,25 @@ fn chains_that_cross_with_no_vertex_are_an_error() {
     );
 }
 
+/// Makes the arc `index` a spline of one piece with these control points.
+fn bend(drawn: &mut Drawn, index: usize, points: &[[f64; 2]]) {
+    let edge = &mut drawn.edges[index];
+    let face = drawn.cut.body.faces().get(edge.faces[0]).unwrap();
+    let plane = face.surface().as_any().downcast_ref::<Plane>().unwrap();
+    let frame = *plane.frame();
+    let degree = points.len() - 1;
+    let knots = [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat();
+    let knots = KnotVector::new(degree, knots).unwrap();
+    let weights = vec![1.0; points.len()];
+    let space: Vec<_> = points.iter().map(|&[x, y]| p([x, y, 8.0])).collect();
+    let flat = space.iter().map(|&at| at - frame.origin());
+    let flat = flat.map(|at| Point2::new(at.dot(frame.x_axis()), at.dot(frame.y_axis())));
+    let on = NurbsCurve2::new(knots.clone(), flat.collect(), weights.clone()).unwrap();
+    let on: Arc<dyn geometry::Curve2 + Send + Sync> = Arc::new(on);
+    edge.curve = Arc::new(NurbsCurve::new(knots, space, weights).unwrap());
+    edge.pcurves = [on.clone(), on];
+}
+
 #[test]
 fn a_closed_curve_from_one_corner_is_an_error() {
     let at = [[0.0, 0.0], [8.0, 0.0], [4.0, 4.0]];
@@ -716,6 +739,12 @@ fn a_closed_curve_from_one_corner_is_an_error() {
     let mut round = round.edges.into_iter().next().unwrap();
     (round.faces, round.names) = (drawn.edges[0].faces, drawn.edges[0].names);
     drawn.edges.push(round);
+    assert_areas(&[drawn.areas()], &[&[PI, 16.0, 48.0 - PI]]);
+    // A curve whose two ends leave the vertex in one direction.
+    let points = [4.0, 6.0, 6.0, 7.0, 6.0, 4.0].into_iter();
+    let points = points.zip([4.0, 4.0, 2.0, 6.0, 4.0, 4.0]);
+    let points: Vec<_> = points.map(|(y, x)| [x, y]).collect();
+    bend(&mut drawn, 2, &points);
     let found = drawn.refused();
     assert!(
         matches!(found, SplitFaceError::ClosedAtCorner { .. }),

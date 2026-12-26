@@ -4,9 +4,16 @@
 use super::*;
 
 /// The piece areas and how many holes each has, in order.
-fn with_holes(drawn: &Drawn) -> Vec<(f64, usize)> {
+pub(super) fn with_holes(drawn: &Drawn) -> Vec<(f64, usize)> {
     let made = drawn.try_split().unwrap_or_else(|e| panic!("{e:?}"));
     pieces(&drawn.cut.body, &made, drawn.edges.len());
+    assert_eq!(made.vertices.len(), drawn.vertices.len());
+    for (edge, &halfedge) in drawn.edges.iter().zip(&made.arcs) {
+        let halfedge = made.body.halfedges().get(halfedge).unwrap();
+        let vertex = made.body.vertices().get(halfedge.origin()).unwrap();
+        let start = edge.curve.evaluate(edge.curve.domain().start()).unwrap();
+        assert!((vertex.position() - start).length() < T);
+    }
     let name = drawn.edges[0].names[0].id;
     let body = &made.body;
     let is_piece = |face| body.parents(Entity::Face(face)).unwrap() == [name];
@@ -20,7 +27,7 @@ fn with_holes(drawn: &Drawn) -> Vec<(f64, usize)> {
     found
 }
 
-fn assert_holes(found: &[(f64, usize)], want: &[(f64, usize)]) {
+pub(super) fn assert_holes(found: &[(f64, usize)], want: &[(f64, usize)]) {
     let same = found.len() == want.len()
         && found
             .iter()
@@ -159,10 +166,15 @@ fn a_hole_that_a_cut_crosses_with_no_vertex_is_an_error() {
     let at = [[0.0, 4.5], [8.0, 4.5]];
     let found = on_top(&pierced(&[MIDDLE]), &at, &[[0, 1]]).refused();
     assert!(has_holes(&found), "{found:?}");
+    // The start and the middle of the rim are both under the line.
+    let rim = round(&world(), [4.0, 4.0], 1.0);
+    let body = plate(&world(), eight_square(&world()), vec![rim], 8.0);
+    let found = on_top(&body, &at, &[[0, 1]]).refused();
+    assert!(has_holes(&found), "{found:?}");
 }
 
 /// Splits `side` of a case, and checks every piece against the other operand.
-fn split_and_part(case: &Case, side: usize) -> (SplitFaces, Vec<Vec<f64>>) {
+pub(super) fn split_and_part(case: &Case, side: usize) -> (SplitFaces, Vec<Vec<f64>>) {
     let (after, found) = split_and_measure(case, side);
     assert_parted(case, side, &after);
     (after, found)

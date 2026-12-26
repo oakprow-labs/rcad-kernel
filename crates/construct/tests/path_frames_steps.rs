@@ -346,3 +346,15 @@ fn a_step_that_leaves_at_its_end_is_halved() {
     assert_eq!(steps(&marked(waiting, vec![])), 4);
     assert!(steps(&marked(waiting, vec![(1.0, (y, X))])) > 4);
 }
+
+/// A probe at the start or the end of a step, with another tangent, is no sign
+/// that the step is right: the path has come back there in between.
+#[test]
+fn a_probe_at_an_end_of_a_step_does_not_confirm_it() {
+    let turned = v(0.3f64.cos(), 0.3f64.sin(), 0.0);
+    assert_eq!(steps(&marked(moving, vec![])), 4);
+    for end in [Vector3::ZERO, X] {
+        let path = marked(moving, vec![(0.5, (end, turned))]);
+        assert!(steps(&path) > 4, "{end:?}");
+    }
+}

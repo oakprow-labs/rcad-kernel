@@ -13,7 +13,7 @@ use crate::surface_cylinder_branches::{
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
 use crate::surface_plane_cylinder_conics::distance_to;
-use geometry::{Cylinder, GeometryError, Point3};
+use geometry::{Cylinder, GeometryError, Point3, RigidTransform};
 use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
@@ -99,6 +99,17 @@ fn expect_one_loop(result: &SurfaceIntersection) {
     assert_eq!(curve.contact, Contact::Transversal);
     let [start, end] = ends(curve);
     assert_eq!(start, end);
+}
+
+/// `c` with its origin, and so its patch, `by` along its axis.
+fn slid(c: &Cylinder, by: f64) -> Cylinder {
+    let along = c.frame().z_axis() * by;
+    let by = frame(
+        [along.x, along.y, along.z],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+    );
+    moved(c, &RigidTransform::new(by))
 }
 
 /// Where the refused pair touches.
@@ -261,8 +272,12 @@ fn a_touch_is_on_both_surfaces_wherever_the_pair_is() {
             other + radius
         };
         let reach = 3.0 * (radius + other) / angle.sin();
+        // Each origin anywhere along its own axis, so that the touch is not
+        // beside either.
+        let [one, two] = [(); 2].map(|()| rng.between(-0.3, 0.3) * reach);
         let a = upright(0.0, 0.0, radius, FULL, (-reach, reach));
-        let b = slanted(other, angle, nearest + short, reach);
+        let a = slid(&a, one);
+        let b = slid(&slanted(other, angle, nearest + short, reach), two);
         let motion = rng.motion();
         let at = [(a, b), (moved(&a, &motion), moved(&b, &motion))].map(|(p, q)| {
             let found = both_ways(&p, &q).map(|(x, y)| touch(intersect_surfaces(x, y, tol())));

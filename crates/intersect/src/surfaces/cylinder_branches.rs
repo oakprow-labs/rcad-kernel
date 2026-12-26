@@ -747,6 +747,19 @@ mod tests {
     }
 
     #[test]
+    fn the_half_angle_of_a_loop_is_exact_near_a_half_turn() {
+        // All but `past` of the way to two curves: `1 + cos half` is `past / r`,
+        // which the cosine itself rounds too coarsely to give the angle from.
+        let past = 2.0_f64.powi(-40);
+        let branch = leaning_branch(3.0, 5.0, 1.2, 2.0 + past);
+        let Course::Loop { half, .. } = branch.turning() else {
+            panic!("not a loop");
+        };
+        let short = 2.0 * (past / 6.0).sqrt().asin();
+        assert!((half - (PI - short)).abs() < 1e-14, "{half}");
+    }
+
+    #[test]
     fn a_parameter_near_a_change_of_sign_is_put_on_it_and_any_other_is_kept() {
         // Zero at 1 and at a whole turn; nothing at 3.
         let function = |p: f64| 0.5_f64.cos() - (p - 0.5).cos();

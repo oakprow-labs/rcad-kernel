@@ -6,8 +6,8 @@ has got, and [design.md](design.md) says where it is going.
 
 The Rust code below runs as a doctest of the `topology` crate, so `cargo test`
 fails if this guide stops matching the API. The examples for change reports,
-extruded bodies, revolved bodies and lofted bodies are marked `text` here, and run
-as doctests of `kernel` instead.
+extruded bodies, revolved bodies, lofted bodies and swept bodies are marked `text`
+here, and run as doctests of `kernel` instead.
 
 ## The crates
 
@@ -19,9 +19,9 @@ as doctests of `kernel` instead.
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Other kinds of curve or surface give an `IntersectError`. Also the result types for surface-surface intersection, which is not written yet. |
+| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, or a `Plane` and a `Cylinder`, meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies) and [Lofted bodies](#lofted-bodies). |
+| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -1282,6 +1282,63 @@ assert!((to - from).length() <= reach);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Intersecting two surfaces
+
+`intersect::intersect_surfaces(first, second, tolerance)` takes the two
+surfaces as the patches their domains cover, and returns a
+`SurfaceIntersection`: `Empty`, `Coincident` with its facing and deviation,
+or `Found` with curves, each with its p-curve on both surfaces and its error,
+and isolated points.
+
+It is solved for two planes, and for a plane with a cylinder. Two cylinders
+are `IntersectError::UnsupportedSurface`, never an empty result.
+
+Every rule is a distance against the linear tolerance `T`:
+
+- two planes are one if either patch is everywhere less than `T` from the
+  other's plane;
+- a plane lies along the axis if a point that moves along the axis by the
+  cylinder's height changes its distance from the plane by less than `T`
+  (the height must be `T` or more, and the plane under 45 degrees from the
+  axis);
+- with `g` how much further the plane is from the axis than the radius,
+  halfway up the cylinder: nothing if `g >= T`, one touching line if
+  `|g| < T`, and two lines if `g <= -T`;
+- any other plane crosses the axis. It cuts a circle if its distance changes
+  by less than `T` over the cylinder's diameter, and an ellipse if not.
+
+A plane that touches may still cut, by less than `T`, in two lines up to about
+`sqrt(2 r T)` to each side of the one touching line, which stands for them. If
+they are `T` or more to each side, and one is inside both patches `T` or more
+beyond where the touching line is, the result is instead those of the two that
+are inside. A cut no deeper than the distances round by (`<=`) is none, and
+the touching line is the result however the patches are turned, or `Empty` if
+that line is outside a patch, even where a line of the cut is inside both. The
+rounding is `64 * f64::EPSILON` times how far the patches reach from the
+origin of space, about 3e-10 mm for shapes 10 m out.
+
+The circle is at the height where the plane crosses the axis. A plane just off
+square cuts a little above and below that height, so where the cut reaches the
+cylinder's end the circle is put at the end rather than dropped. With `a` the
+angle between the plane's normal and the axis, the ellipse has radii
+`r / cos a` and `r`; on the cylinder its p-curve is a fitted spline, on the
+plane it is exact. An ellipse so long that its points round by `T` or more is
+`IntersectError::ToleranceNotMet`. A cylinder shorter than `T` with a plane
+under 45 degrees from its axis, and a circle or an ellipse on a cylinder of
+radius less than `T`, are `IntersectError::UnsupportedSurface`.
+
+A curve is cut to the part inside both patches, up to rounding, so that a line
+can be outside one by up to twice `T` at the most, and a circle or an ellipse
+by up to `T`. A part shorter than `T` is an isolated point. A curve whose ends
+are less than `T` apart is closed.
+
+An arc ends at the edge of the patch itself. A conic that passes an edge by
+rounding alone is not cut there, and one that stops that little short of it
+touches it in a point. Where a long ellipse runs along the side of its
+cylinder, an edge there is met at a very flat angle: hundreds of millimetres of
+arc can be within `T` of the edge, and an end of the arc is only as well placed
+as the edge is.
+
 ## Fitting
 
 `interpolate_curve` gives the curve of a chosen degree through every point, with
@@ -2259,12 +2316,37 @@ The error is measured at three samples in each span between sections (at 0.25,
 0.5 and 0.75 of it): the largest distance between a column of the loft's control
 net and the placed control point. At a sample, every point of the placed profile
 is within it of the surface point at the same `(u, v)`. **Between samples it is
-not proved**, and the frames' own error is not part of it. The worst span is split
+not proved**, and the frames' own error is not part of it. Three samples can all
+miss a path that repeats between them, such as a helix of many turns, so before a
+sweep is accepted every span is looked at once more, at `(3 - sqrt 5) / 2` of it,
+and a span where the loft is more than twice the tolerance off there is split.
+The worst span is split
 at its midpoint until `max_sampled_error <= tolerance` (equal passes). Only that
 is `Ok`: a spent budget is `SweepToleranceNotMet { reason: Budget, .. }` and a
 loop that cannot improve (the error not halving, a midpoint that is not between
 its ends, or a section closer than the linear tolerance to a neighbour) is
 `reason: Stalled`; both say `achieved`, `tolerance` and `sections`.
+
+While the worst span is too coarse for its error to say much, the sweep goes on
+splitting instead of stalling. A span is too coarse when the path or its frame
+turns more than 60 degrees over it, when the path bends toward directions more
+than 60 degrees apart at two samples (a steep spiral goes round while its tangent
+barely turns), or when the samples met the tolerance and the check between them
+did not. So a spiral given as one curve is swept. A path of very uneven speed,
+such as a rational curve with weights some tens to one, can still stall, whether
+or not it turns; give it more knots. A tolerance of at most 256 epsilons of the
+largest coordinate is under the rounding, and is not waited for.
+
+The sections grow with the turning and each pass fits them all again, so the time
+grows with the square of the turning. A tolerance that cannot be met, such as one
+under the noise of a path, is refused once the error stops falling, which can
+take as many sections as a sweep to that level.
+`with_max_added_sections` bounds both.
+
+`sweep_loops(loops, path, rule, limits, tolerance)` sweeps the loops of one
+profile at one row of sections and returns a `Sweep` for each. At every `v` the
+surfaces then hold one affine copy of the profile's plane, so a hole stays
+inside the outer loop however thin the wall is.
 
 A path that bends more tightly than the profile's extent on its inner side would
 make the surface fold. At each section placed, and at the three samples of every
@@ -4536,27 +4618,40 @@ anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. For a full turn it can also be one closed
-spline, which sweeps a `NurbsSurface`. Other curves, slanted lines and holes are
-errors for now.
+square to it, which sweep a `Plane`. For a full turn it can also have splines, which
+sweep a `NurbsSurface`, if it has an edge on the axis or is one closed spline. A
+spline can be next to another or to a line square to the axis, but not yet to one
+along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
+line given as a spline is not.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
 is the angle. A full turn has no caps. Its cylinders have their seam where the
-profile was, and its planes have no seam.
+profile was, and so do the sides of its splines. Its planes have no seam. A corner
+at the end of a spline goes round on a spline as well, whose parameter is the `u` of
+that side's surface and not the angle, so every p-curve on both of its sides is exact.
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed
 spline makes one face with two seams: the spline itself, and the circle where it
 closes, which is a spline as well. It may have a corner where it closes, but not
-elsewhere: `Profile::new` cuts a spline at its creases, and several pieces are an
-error for now. Far from the origin, rounding alone can look like a crease at the
+elsewhere: `Profile::new` cuts a spline at its creases, and several pieces with none
+on the axis are an error for now. Far from the origin, rounding alone can look like a crease at the
 angular tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
 
 An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
 full turn it is gone, and a plane that reaches the axis is a disc with one edge.
 The profile need not be exact there: the solid has such an edge on the axis itself.
+
+Where a spline side reaches the axis next to such an edge it has a pole: one vertex,
+with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that point.
+Half a circle given as a spline makes a ball with one face, one edge and two poles. An
+end less than the linear tolerance from the axis goes on to the axis itself, and with
+it the control points next to it that are as near, of which there can be at most one
+fewer than the spline's degree. If the spline ends farther off than that, there is no
+pole, also when the next edge starts on the axis across a gap. All other control points
+have to stay the tolerance or more away, so a side cannot touch the axis at its middle.
 
 The report has the same roles and positions as an extrusion's, with the circles as
 its uprights. What the two ends of a turn share is in ring 0, and so are the seams
@@ -4565,8 +4660,9 @@ and the vertices of a full turn.
 A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
-- `UnsupportedSide`: an edge sweeps neither a `Plane` nor a `Cylinder`, with its
-  position. One closed spline gives it for any angle but a full turn;
+- `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
+  a circle or a slanted line, and a spline next to a line that sweeps a `Cylinder`,
+  in a part turn, or among several edges with none on the axis;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts;
@@ -4585,7 +4681,7 @@ A `RevolveError` is one of:
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
   is that short. A spline gives it for a control point less than the tolerance from
-  the axis, with that distance;
+  the axis that does not go on to it with an end, with that distance;
 - `Layered` and `Invalid`, as for an extrusion.
 
 `ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of
@@ -4595,9 +4691,10 @@ A profile that crosses itself is not found.
 
 ```text
 use construct::{Profile, ProfileCurve};
-use geometry::{GeometryError, Line, Point3, Vector3};
+use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
 use kernel::revolve_solid;
 use numeric::Tolerance;
+use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{IdSource, MeasureOptions};
 
@@ -4630,6 +4727,21 @@ let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?
 let volume = made.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 18.0 * PI).abs() < 1e-9);
 assert_eq!(made.body().faces().len(), 3);
+
+// Half a circle of radius 3 as a spline, with its ends on the axis, makes a ball. It
+// has one face, a pole at each end and the seam between them.
+let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+let half_turn = ParameterRange::new(-FRAC_PI_2, FRAC_PI_2)?;
+let half = Circle::new(Frame::new(origin, z, x, tolerance)?, 3.0, half_turn, tolerance)?;
+let half = ProfileCurve::Spline(NurbsCurve::from_circle(&half)?);
+let ends = [3.0, -3.0].map(|y| Point3::new(0.0, y, 0.0));
+let back = Line::between(ends[0], ends[1], tolerance)?;
+let edges = vec![half, ProfileCurve::Line(back)];
+let profile = Profile::new(edges, vec![], tolerance.angular(), tolerance)?;
+let made = revolve_solid(&profile, origin, up, TAU, tolerance, IdSource::new())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 36.0 * PI).abs() < 1e-9);
+assert_eq!([made.body().vertices().len(), made.body().edges().len()], [2, 1]);
 ```
 
 ## Lofted bodies
@@ -4658,18 +4770,37 @@ circle, gives one side with a seam.
 
 A smooth loft has one layer of sides, however many sections it goes through, and
 only its end sections have edges. A ruled loft has a layer for each pair of
-neighbours, since each section between is a crease. Every side is a
+neighbours, since each section between is a crease. So has a section between the
+ends that is marked `.sharp()`: it ends one layer and starts the next, and each is
+fitted on its own, smooth inside and creased at the sharp section, which has edges.
+A degree that is given has to fit the shortest layer. Every side is a
 `NurbsSurface`. An edge between two sides is taken from one of them, and
 `validate_geometry` confirms the other. The report has the same roles as an
-extrusion's, with the segments of the first section as the positions.
+extrusion's, with the segments of the first section that is not a point as the
+positions.
 
-It does not matter which end comes first or which way round the sections go: the
-normals always point out.
+The first section or the last, or both, may be a `LoftSection::point`, as the apex of
+a cone or a pyramid. Its end has one vertex, no edges and no cap, and every side that
+reaches it has a collapsed-side marker there, so a circle and a point give the cone's
+2 vertices, 2 edges and 2 faces. The report names the vertex as `RingVertex` of that
+ring, 0 or the last, made for every position of the segments, and has no `RingEdge`
+for that ring. A point between sections is refused. With a point at each end, a smooth
+loft that has no sharp section between them has one layer, and neither end of it has
+edges: its sides run from one vertex to the other, so a circle between two points gives
+2 vertices, 1 edge and 1 face. A ruled one, or one with a sharp section, has the ring of
+that section. A point is no part of lining up or of making the segments compatible, so
+a `Construct` error from either, such as `SegmentCount` or `UnequalEndWeights`, counts
+the curve sections only: after a point at the first section, section `k` of the error is
+section `k + 1` of the row. The other errors name the section as it was given:
+`SectionsTooClose`, `ShortSegment` and `Cap`.
+
+It does not matter which way round the sections go, or which end comes first: the
+normals always point out. A point may be on either side of the base.
 
 A `LoftError` is one of:
 
-- `SharpSection` and `PointSection`: a section is marked sharp or is a point. These
-  are not built yet;
+- `SharpSection`: the first or the last section is marked sharp, so there is nothing
+  to split on one side. `PointSection`: a section between the ends is a point;
 - `ShortSegment`: every control point of a segment is less than the linear tolerance
   from its first;
 - `Construct`: the sections cannot be lined up or fitted, for example because they
@@ -4683,7 +4814,7 @@ A `LoftError` is one of:
   below;
 - `Cap`: an end section is out of its plane by a tenth of the linear tolerance or
   more, or bounds no area. Only for a solid: the end sections of a sheet, and any
-  section between, need not be flat;
+  section between, need not be flat, and a point has no cap;
 - `NoInside`: the volume is less than the area of the sides times the linear
   tolerance, as when all sections are in one plane;
 - `Layered` and `Invalid`, as for an extrusion.
@@ -4753,6 +4884,125 @@ let smooth = loft_solid(&sections, options, tolerance, IdSource::new())?;
 assert_eq!(smooth.body().faces().len(), 6);
 let volume = smooth.body().volume(&MeasureOptions::default())?;
 assert!((volume.value() - 68.8).abs() < 1e-9);
+
+// A section between the ends can be marked sharp: each side of the smooth loft
+// is then two, one in each layer, and the volume is the ruled loft's again.
+let marked = [sections[0].clone(), sections[1].clone().sharp(), sections[2].clone()];
+let options = LoftBodyOptions::default();
+let sharp = loft_solid(&marked, options, tolerance, IdSource::new())?;
+assert_eq!(sharp.body().faces().len(), 10);
+let volume = sharp.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 56.0).abs() < 1e-9);
+
+// The last section can be a point. The first square and a point 3 mm above its
+// middle make a pyramid of 4 mm³, with a side for each segment and the base.
+let apex = LoftSection::point(Point3::new(0.0, 0.0, 3.0));
+let pyramid = [sections[0].clone(), apex];
+let options = LoftBodyOptions::default();
+let pyramid = loft_solid(&pyramid, options, tolerance, IdSource::new())?;
+assert_eq!(pyramid.body().faces().len(), 5);
+let volume = pyramid.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 4.0).abs() < 1e-9);
+
+// The first section can be a point too, and both ends can be. The first square
+// between two points, 3 mm above and below it, makes two pyramids of four sides
+// each, and no cap at all.
+let [above, below] = [3.0, -3.0].map(|z| LoftSection::point(Point3::new(0.0, 0.0, z)));
+let double = [above, sections[0].clone(), below];
+let options = LoftBodyOptions::ruled();
+let double = loft_solid(&double, options, tolerance, IdSource::new())?;
+assert_eq!(double.body().faces().len(), 8);
+let volume = double.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 8.0).abs() < 1e-9);
+```
+
+## Swept bodies
+
+`sweep_solid(&profile, path, options, tolerance, ids)` carries a `Profile`, with
+any holes, along a path, and gives a solid with a flat cap at each end, as a
+`LayeredBody`. `sweep_sheet` takes the same and leaves out the caps, so its front
+is the outside of the solid. The path is any open smooth `Curve`.
+
+`SweepBodyOptions::new(rule, limits)` takes the `FrameRule` that carries the
+profile, as in [Frames along a path](#frames-along-a-path), and the
+`SweepLimits` of [Swept surfaces](#swept-surfaces). The profile is **in place** by
+default: it is where it is drawn, at the start of the path, and keeps its place in
+the path's frames from there. With `.with_placement(SweepPlacement::InFrame)` its
+coordinates are those of the frame at the start: the origin on the path, `x` and
+`y` the frame's axes and `z` the tangent.
+
+The profile must be square to the path at its start, within the linear tolerance.
+The path may run through it or beside it, and the profile may lie ahead of the
+start or behind it. Through its centroid, the volume is the area times the length
+of the path.
+
+Every side is a `NurbsSurface`, fitted to the limits' tolerance, also along a
+straight path or a circle. The edges are taken from those surfaces, so the error
+of the fit opens no gap. All loops of the profile are fitted at one row of
+sections (`sweep_loops`), so a wall thinner than the tolerance does not come out
+crossed. The report has the same roles as an extrusion's.
+
+A spiral given as one curve takes sections in proportion to its turns, and time
+that grows with their square. A tolerance much coarser than the profile can leave
+a solid inside out, which is `Invalid`; a sheet has no inside and is built. For
+now a path away from the origin, or a spline with uneven knots, can also be
+refused without cause, as `SweepToleranceNotMet` or `SweepFolds`, because of a
+fault in `PathFrames` that is being fixed separately.
+
+A `SweepError` is one of:
+
+- `ClosedPath`: the path's ends are less than the linear tolerance apart;
+- `NotSquare`: the profile leans to the path at its start;
+- `Construct`: the path has a corner or stops and turns back
+  (`Frame(FrameError::Crease)`), the rule gives no frame, the profile would fold
+  over itself where the path curves tightly (`SweepFolds`), the tolerance was not
+  met (`SweepToleranceNotMet`), or a spline of the profile has unequal end
+  weights;
+- `CornersMeet`: a corner ends where it started;
+- `Layered` and `Invalid`, as for an extrusion.
+
+A body that meets itself away from a bend is not found: a path that comes back
+beside itself closer than the profile is wide, or a profile that crosses itself.
+The fold test looks only where the fit's error is measured, so a profile that
+passes the centre of curvature by a little between those places is not found.
+
+```text
+use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
+use fit::FitTolerance;
+use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
+use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+use numeric::Tolerance;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+let frame = Frame::new(
+    Point3::new(0.0, 0.0, 0.0),
+    Vector3::new(0.0, 0.0, 1.0),
+    Vector3::new(1.0, 0.0, 0.0),
+    tolerance,
+)?;
+// A pipe, drawn about the origin: 2 mm across with a bore of 1 mm.
+let ring = |radius: f64| -> Result<Vec<ProfileCurve>, GeometryError> {
+    let turn = ParameterRange::new(0.0, TAU)?;
+    let circle = Circle::new(frame, radius, turn, tolerance)?;
+    Ok(vec![ProfileCurve::Circle(circle)])
+};
+let profile = Profile::new(ring(1.0)?, vec![ring(0.5)?], tolerance.angular(), tolerance)?;
+
+// Along a quarter of a circle of radius 10, on the frame at its start.
+let path = Circle::new(frame, 10.0, ParameterRange::new(0.0, FRAC_PI_2)?, tolerance)?;
+let rule = FrameRule::RotationMinimising { start: Vector3::new(0.0, 0.0, 1.0) };
+let limits = SweepLimits::new(FitTolerance::new(1e-4)?);
+let options = SweepBodyOptions::new(rule, limits).with_placement(SweepPlacement::InFrame);
+let pipe = sweep_solid(&profile, &path, options, tolerance, IdSource::new())?;
+
+// By Pappus and Guldin the volume is the area times the length of the path, here
+// within the sweep's tolerance times the area of the surface.
+let volume = pipe.body().volume(&MeasureOptions::default().with_error(1e-4))?;
+assert!((volume.value() - 0.75 * PI * 10.0 * FRAC_PI_2).abs() < 0.05);
+// Two caps, the outside and the bore.
+assert_eq!(pipe.body().faces().len(), 4);
 ```
 
 ## Examples

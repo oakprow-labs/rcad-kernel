@@ -82,7 +82,7 @@ pub struct IntersectionCurve {
     pub pcurve_second: Arc<dyn Curve2 + Send + Sync>,
     /// An upper bound, in millimetres, on how far the curve is from either
     /// surface and the surface at either p-curve is from the curve: `0.0`
-    /// for a closed form.
+    /// for a closed form of a curve that is on the surfaces up to rounding.
     pub error: f64,
     /// Whether the curve's end is its start.
     pub closed: bool,
@@ -192,7 +192,10 @@ pub enum SurfaceIntersection {
         /// How the normals lie against each other.
         facing: Facing,
         /// The largest distance, in millimetres, between the first surface
-        /// and the second's carrier; `0.0` for an exact match.
+        /// and the second's carrier; `0.0` for an exact match. Where only
+        /// the second surface lies within the tolerance of the first's
+        /// carrier, as a small patch on a large one does, it is that
+        /// distance instead.
         deviation: f64,
     },
     /// The surfaces meet in curves, points, or both: at least one of the

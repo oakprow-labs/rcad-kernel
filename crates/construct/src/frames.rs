@@ -8,8 +8,10 @@ use std::fmt;
 pub enum FrameError {
     /// A break of the path where the tangents of the two sides meet at
     /// `tol.angular()` or more. Nothing is smooth there for a frame to follow.
+    /// A swept body reports a path that stops and turns back between its breaks
+    /// the same way.
     Crease {
-        /// The parameter of the break.
+        /// The parameter of the break, or near which the path turns back.
         parameter: f64,
         /// The angle between the two one-sided tangents, in radians.
         angle: f64,

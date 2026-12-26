@@ -5356,3 +5356,18 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 2 builds a p-curve that is not the plain closed form, in `crates/intersect/src/surfaces.rs` and `pcurve.rs`. Option 3 changes `crates/intersect/src/surfaces/arcs.rs` and the tests of its thresholds.
 
 **Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).
+
+## The first publish of a crate is only half of releasing it
+
+**Limit.** There is no `release.yml`, so after the `First publish` workflow has published a crate, no later version of it can be published from this repository. CI runs `test_scripts.py` but not `test_first_publish.py`, which only the `First publish` workflow runs. `Cargo.lock` is not committed, so the dry run and the upload each pick dependency versions, and they can differ.
+
+**When it matters.** When the owner decides to publish: the first missing piece is felt at a crate's second version. A change that breaks `first_publish.py` is found only when the workflow is next run.
+
+**Options**
+1. **Add `release.yml` with trusted publishing before the first publish, and run `test_first_publish` in CI's `check` job.** Recommended. Leave `Cargo.lock` uncommitted: the upload does not build, and the package holds the same code.
+2. **Also commit `Cargo.lock` and pass `--locked`.** Both jobs then use the same versions, and every pull request that changes a dependency carries the lock file.
+3. **Leave all three** until a crate is to be published.
+
+**Cost.** Both parts of option 1 are under `.github/workflows/`, a protected folder, so they need the owner's OK. Option 2 also changes `.gitignore`, which is protected.
+
+**Source.** The `First publish` workflow (`.github/workflows/first-publish.yml`; [RELEASING.md](RELEASING.md)).

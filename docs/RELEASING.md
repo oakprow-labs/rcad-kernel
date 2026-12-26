@@ -2,7 +2,7 @@
 
 This file covers one thing: a crate's first publish to crates.io.
 
-Nothing is published today. Every crate sets `publish = false`, so the `First publish` workflow refuses every name in this repository. When to publish, and under which names, is the project owner's decision ([CLAUDE.md](../CLAUDE.md), "Publishing"). Only the owner runs the workflow.
+Nothing is published today. Every crate sets `publish = false`, so the `First publish` workflow refuses every name in this repository. When to publish, and under which names, is the project owner's decision ([CLAUDE.md](../CLAUDE.md), "Publishing"). Anyone with write access can start the workflow, but only the owner can approve the upload.
 
 ## A new crate's first publish
 crates.io only takes [trusted publishing](https://crates.io/docs/trusted-publishing) for a crate it already has, so a new crate needs a token once. The `First publish` workflow uses it for that one publish. It never adds a version to a crate that is already there.

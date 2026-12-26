@@ -508,6 +508,24 @@ fn an_end_through_a_turning_point_cuts_the_loop_there() {
 }
 
 #[test]
+fn an_end_just_beside_a_turning_point_cuts_the_loop_at_the_end() {
+    // The rim is so near that an angle on the thinner off by its last bit moves
+    // the place found from it by as much as the rim is off that point.
+    let (radius, other) = (100.0, 150.0);
+    let b = slanted(other, FRAC_PI_2, 120.0, 400.0);
+    for rim in [3e-7, 1e-5] {
+        for rim in [rim, -rim] {
+            let a = upright(0.0, 0.0, radius, FULL, (rim, 400.0));
+            let result = solve(&a, &b, tol());
+            assert_eq!(result.curves().len(), 1, "{result:?}");
+            for p in ends(&result.curves()[0]) {
+                assert!((p.z - rim).abs() < 1e-10, "{rim}: {p:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn an_end_that_a_loop_only_grazes_keeps_it_whole_or_holds_a_point() {
     // At right angles the loop reaches from `-c` to `c` along the wider, at its
     // turning points, and from `-h` to `h` up the thinner.

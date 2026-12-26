@@ -351,8 +351,7 @@ impl Branch {
                     let p = (from / half).clamp(-1.0, 1.0).acos();
                     [p, TAU - p]
                 };
-                let mut breaks = vec![0.0, PI];
-                breaks.extend(own.into_iter().flat_map(places));
+                let mut breaks: Vec<f64> = own.into_iter().flat_map(places).collect();
                 for (end, angles) in self.ends() {
                     let near = angles.into_iter().flat_map(|t| places(t + phase));
                     breaks.extend(settled(|p| self.beyond(end, p), near.collect()));
@@ -864,6 +863,22 @@ mod tests {
                 };
                 assert!(samples.iter().any(beside), "{at} {side}: {samples:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_first_samples_of_a_loop_are_closer_where_it_nearly_meets_itself() {
+        // The farthest ruling is `gap` outside the wider, so the loop turns back
+        // `sqrt(2 gap / r)` radians short of it.
+        let gap = 1e-6;
+        let mut branch = leaning_branch(1.0, 2.0, 1.2, 1.0 + gap);
+        branch.course = branch.turning();
+        let samples = branch.samples(0.0, TAU);
+        let step = ((2.0 * gap).sqrt() / PI).sqrt() / 2.0;
+        assert!(step < TAU / STEPS);
+        for at in [0.0, PI] {
+            let beside = |&t: &f64| t > at && t <= at + step * 1.001;
+            assert!(samples.iter().any(beside), "{at}: {samples:?}");
         }
     }
 

@@ -4548,7 +4548,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Cost.** Option 2 is small, in `crates/intersect/src/curve_curve/carrier.rs`, with tests of steep sections.
 
-**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 
@@ -4565,11 +4565,15 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Cost.** Option 2 changes `two_ways` and `conics` in `crates/intersect/src/curve_curve/carrier.rs`, and needs tests at the narrowest partings.
 
-**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
-## The contact of a curve that ends on a very shallow crossing is up to rounding
+## The contact of a very shallow meeting can be up to rounding
 
 **What.** `intersect_curve_curve` counts a crossing if both curves reach it or end less than the tolerance short of it. Rounding moves the place where two curves cross by its own size over the angle between them, which 10 m from the origin is more than the default tolerance at angles under about 1e-6 radians. A curve that ends exactly on such a crossing has it or not by rounding, so its point is `Transversal` or `Tangent`, and can change when both curves are moved. In random checks at up to 10 m, with an end on the crossing, the contact changed for up to 12% of the pairs at angles under 1e-6 radians, and for none at larger ones. The number of points and stretches never changed.
+
+Two more cases of the same kind were found in review:
+- An arc that only touches, where a circle and an ellipse bend almost alike, at sizes of 2e3 to 7e3 tolerances, can be called `Transversal`. For one such pair, 1 of 5 rigid motions changed the contact.
+- Two lines of a cylinder, each slightly off it, 0.71 of the tolerance apart, at 1.5e-5 radians and one ending on the crossing, changed contact when one line's parameter was reversed.
 
 **When it matters.** For two edges that are meant to be one but are not quite, and end on each other. At 1e-6 radians two edges 1 m long are 100 times the tolerance apart at the far end, which is where design.md's guard band starts.
 
@@ -4579,7 +4583,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Cost.** Option 2 changes `candidates` in `crates/intersect/src/curve_curve.rs`, and `Meeting` has to give the distance in the surface between two parameters.
 
-**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## Places at the two sides of a narrow gap in an arc can be one point
 
@@ -4593,7 +4597,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Cost.** Option 2 is a few lines in `assemble` in `crates/intersect/src/curve_curve.rs`, and a test at a gap just over twice the tolerance.
 
-**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## Two sections of a cylinder take milliseconds to meet
 
@@ -4608,7 +4612,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Cost.** Option 2 is small; option 3 rewrites the two ellipses' branch in `crates/intersect/src/curve_curve/carrier.rs` and its tests.
 
-**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
 ## A circle or an ellipse that bends more tightly than twice the tolerance can give an error for its meetings
 
@@ -4622,7 +4626,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Cost.** Option 2 is a rule for such curves in `near` in `crates/intersect/src/curve_curve.rs` and `apart` in `crates/intersect/src/curve_curve/carrier.rs`, and tests at it.
 
-**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## A spline edge that is a circle gives no foot at its centre, and a spline face's flattening bound is coarse
 
@@ -4975,7 +4979,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 1 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs` and `cylinder.rs`, with tests of touches in many places.
 
-**Source.** Found in the review of P5-36, part 1; the code is P5-16's (`crates/intersect/src/curve_surface/cylinder.rs`).
+**Source.** PR #PRNUM, found in the review of P5-36, part 1; the code is P5-16's (`crates/intersect/src/curve_surface/cylinder.rs`).
 
 ## A spline that hardly moves on its first piece can get a touch at an end where it crosses
 

@@ -211,6 +211,29 @@ fn a_drum_through_a_box_meets_each_face_in_a_whole_circle_from_its_seam() {
 }
 
 #[test]
+fn a_leaning_drum_through_a_box_meets_each_face_in_a_whole_ellipse() {
+    let axis = Vector3::new(0.28, 0.0, 0.96);
+    let origin = p([3.0, 4.0, -3.0]);
+    let place = frame([3.0, 4.0, -3.0], [0.28, 0.0, 0.96], [0.0, 1.0, 0.0]);
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum(1.0, 16.0, &place));
+    let (vertices, arcs) = arcs(&a, &b);
+    assert_eq!(arcs.len(), 2);
+    assert_ends_are_vertices(&vertices, &arcs);
+    for arc in &arcs {
+        let ends = arc.ends.unwrap();
+        assert_eq!(ends[0], ends[1]);
+        assert!((arc.to - arc.from - TAU).abs() < 1e-9);
+        for k in 0..8 {
+            let t = arc.from + (arc.to - arc.from) * f64::from(k) / 8.0;
+            let at = arc.point(t).unwrap();
+            let from = at - origin;
+            assert!(((from - axis * from.dot(axis)).length() - 1.0).abs() < 1e-9);
+            assert!(at.z.abs() < 1e-9 || (at.z - 8.0).abs() < 1e-9, "{at:?}");
+        }
+    }
+}
+
+#[test]
 fn a_whole_closed_curve_with_no_vertex_on_it_is_one_arc_with_no_ends() {
     let place = upright([4.0, 4.0, -2.0]);
     let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum(2.0, 12.0, &place));
@@ -222,11 +245,15 @@ fn a_whole_closed_curve_with_no_vertex_on_it_is_one_arc_with_no_ends() {
     }
 }
 
-/// The arcs of the box of side 8 with a drum of radius 2 on the face at `x`,
-/// which its circles cross, with its seam towards `seam`.
-fn half_in(x: f64, seam: f64) -> Vec<NewArc> {
+/// The box of side 8 with a drum of radius 2 on the face at `x`, which its
+/// circles cross, with its seam towards `seam`.
+fn box_and_drum(x: f64, seam: f64) -> (Body, Body) {
     let place = frame([x, 4.0, -2.0], [0.0, 0.0, 1.0], [seam, 0.0, 0.0]);
-    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum(2.0, 12.0, &place));
+    pair(&boxed([0.0; 3], [8.0; 3]), &drum(2.0, 12.0, &place))
+}
+
+fn half_in(x: f64, seam: f64) -> Vec<NewArc> {
+    let (a, b) = box_and_drum(x, seam);
     let (vertices, found) = arcs(&a, &b);
     assert_ends_are_vertices(&vertices, &found);
     found
@@ -246,18 +273,37 @@ fn a_circle_cut_at_two_vertices_keeps_the_half_inside_the_box() {
     assert_eq!(listed(&found), sorted(want));
 }
 
+// The parameters of these circles start at the seam of the drum, where a face
+// that they pass has a vertex. Moving it off the seam leaves an arc that runs
+// across the start of its curve.
 #[test]
 fn an_arc_runs_across_the_seam_of_its_curve() {
-    let found = half_in(0.0, 1.0);
+    let (a, b) = box_and_drum(0.0, 1.0);
+    let mut vertices = vertices_of(&a, &b);
+    let h = 2.0_f64.sqrt();
+    for vertex in &mut vertices {
+        if key(vertex.position)[0] == 2000 {
+            vertex.position = p([h, 4.0 + h, vertex.position.z]);
+        }
+    }
+    let found = arcs_of(&a, &b, &vertices).unwrap();
+    assert_ends_are_vertices(&vertices, &found);
     let mut want = upright_lines(0.0).to_vec();
+    let (s, c) = (PI / 8.0).sin_cos();
     for z in [0.0, 8.0] {
-        want.push(bent([0.0, 2.0, z], [0.0, 6.0, z], [2.0, 4.0, z]));
+        let to = [h, 4.0 + h, z];
+        want.push(bent([0.0, 2.0, z], to, [2.0 * c, 4.0 - 2.0 * s, z]));
+        want.push(bent(to, [0.0, 6.0, z], [2.0 * s, 4.0 + 2.0 * c, z]));
     }
     assert_eq!(listed(&found), sorted(want));
-    let across = found.iter().filter(|arc| arc.to > TAU).count();
-    assert_eq!(across, 2);
-    for arc in &found {
-        assert!(arc.from < arc.to && arc.to - arc.from < TAU);
+    let across: Vec<f64> = found
+        .iter()
+        .filter(|arc| arc.curve.closed && arc.to > TAU)
+        .map(|arc| arc.to - arc.from)
+        .collect();
+    assert_eq!(across.len(), 2);
+    for length in across {
+        assert!((length - 0.75 * PI).abs() < 1e-9);
     }
 }
 
@@ -366,16 +412,24 @@ fn an_arc_is_loosened_to_reach_a_vertex_that_only_an_edge_puts_on_its_curve() {
     }
 }
 
+// A piece that a lost vertex leaves either ends where there is none, or has
+// its middle where that vertex was, on the boundary of a face.
 #[test]
 fn an_arc_with_an_end_that_has_no_vertex_is_an_error() {
-    let (a, b) = cube_pair();
-    let mut vertices = vertices_of(&a, &b);
-    vertices.retain(|v| key(v.position) != key(p([8.0, 4.0, 4.0])));
-    let found = arcs_of(&a, &b, &vertices);
-    assert!(
-        matches!(found, Err(NewArcError::EndWithoutVertex { .. })),
-        "{found:?}"
-    );
+    let other = boxed([5.0, 3.0, 4.0], [14.0, 10.0, 11.0]);
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &other);
+    let vertices = vertices_of(&a, &b);
+    let mut without_end = 0;
+    for lost in 0..vertices.len() {
+        let mut rest = vertices.clone();
+        rest.remove(lost);
+        match arcs_of(&a, &b, &rest) {
+            Err(NewArcError::EndWithoutVertex { .. }) => without_end += 1,
+            Err(NewArcError::MidpointOnBoundary { .. }) => {}
+            found => panic!("{lost}: {found:?}"),
+        }
+    }
+    assert!(without_end > 0);
 }
 
 fn refused(a: &Body, b: &Body) -> NewArcError {
@@ -462,7 +516,8 @@ fn moved_copies_have_the_same_arcs() {
         for (other, count, half) in [
             (cube([4.0; 3]), 6, false),
             (drum(2.0, 12.0, &at([4.0, 4.0, -2.0])), 2, false),
-            (drum(2.0, 12.0, &at([0.0, 4.0, -2.0])), 4, true),
+            (drum(2.0, 12.0, &at([0.0, 4.0, -2.0])), 6, false),
+            (drum(2.0, 12.0, &at([8.0, 4.0, -2.0])), 4, true),
         ] {
             let (a, b) = pair(&cube([0.0; 3]), &other);
             let (vertices, found) = arcs(&a, &b);

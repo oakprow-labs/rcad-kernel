@@ -23,6 +23,7 @@ mod curve_curve_ends;
 mod curve_curve_lines;
 mod curve_curve_random;
 mod curve_curve_sections;
+mod curve_curve_touches;
 mod curve_curve_types;
 mod curve_cylinder;
 mod curve_plane;

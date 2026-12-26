@@ -38,7 +38,8 @@ fn inside(angle: f64, domain: ParameterRange) -> Option<f64> {
         .then_some(shifted)
 }
 
-fn world(random: &mut Random) -> Frame {
+/// A frame up to 10 m from the origin along each axis, turned at random.
+pub fn world(random: &mut Random) -> Frame {
     let origin = [0; 3].map(|_| random.between(-10_000.0, 10_000.0));
     let [x, y, z] = origin;
     let (z_axis, x_axis) = (random.direction(), random.direction());

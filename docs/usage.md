@@ -1408,9 +1408,11 @@ can be outside one by up to twice `T` at the most, and any other curve by up
 to `T`. A part shorter than `T` is an isolated point. A curve whose ends
 are less than `T` apart is closed.
 
-A fitted curve of two cylinders that is `T` or longer goes no more than `T / 2`
-past an edge. Where two rims cut it a little apart, as on two pipes that stand
-on one plane with a slight lean, the two are not run together.
+On a fitted curve of two cylinders, a stretch further than `T / 2` outside the
+patches is not added to one that is inside them or nearer. Where two rims cut a
+curve a little apart, as on two pipes that stand on one plane with a slight
+lean, the two are not run together. On its own, within `T`, such a stretch is
+still reported.
 
 An arc ends at the edge of the patch itself. A conic that passes an edge by
 rounding alone is not cut there, and one that stops that little short of it

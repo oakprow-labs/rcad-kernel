@@ -195,9 +195,9 @@ pub(super) fn inside(
 /// The ranges of a parameter that goes round in a turn where a curve `holds`,
 /// given every `break` where that may change: each starts in `[0, TAU]` and is
 /// at most a turn long. One of no length is a single point. `holds` is asked
-/// whether what it is asked about is `short`. A range that is not short is made
-/// only of the intervals between breaks that are `firm`: one that holds only
-/// as a short one does not lengthen it.
+/// whether what it is asked about is `short`. In a run of intervals between
+/// breaks that hold, one that is not `firm` holds only as a short one, and does
+/// not lengthen those that are unless the whole run is short.
 pub(super) fn ranges(
     mut breaks: Vec<f64>,
     holds: impl Fn(f64, bool) -> bool,
@@ -233,9 +233,8 @@ pub(super) fn ranges(
     let held: Vec<bool> = (0..count)
         .map(|i| holds((at(i) + at(i + 1)) / 2.0, brief(i)))
         .collect();
-    // Whether the run of such intervals that `i` is in is short, as at a
-    // corner.
-    let corner = |i: usize| {
+    // The run of such intervals that `i` is in.
+    let run = |i: usize| {
         let back = (1..count)
             .take_while(|&k| held[(i + count - k) % count])
             .count();
@@ -243,12 +242,23 @@ pub(super) fn ranges(
         let length = (0..count)
             .take_while(|&k| held[(first + k) % count])
             .count();
-        (first..first + length).all(|j| brief(j % count)) && short(at(first), at(first + length))
+        first..first + length
     };
-    // Whether the interval from a break to the next is part of a range.
+    let sound = |i: usize| firm(at(i), at(i + 1));
+    // Whether the interval from a break to the next is part of a range: what is
+    // firm, all of a short run, as at a corner, and in a run with nothing firm
+    // what holds at both its ends too.
     let after: Vec<bool> = (0..count)
-        .map(|i| held[i] && (firm(at(i), at(i + 1)) || corner(i)))
+        .map(|i| {
+            let mut all = run(i);
+            held[i]
+                && (sound(i)
+                    || all.clone().all(|j| brief(j % count)) && short(at(all.start), at(all.end))
+                    || !all.any(sound) && holds(at(i), true) && holds(at(i + 1), true))
+        })
         .collect();
+    // Whether a range stands for what holds in the interval `i`.
+    let covered = |i: usize| held[i] && run(i).any(|j| after[j % count]);
     if after.iter().all(|&inside| inside) {
         return vec![(0.0, TAU)];
     }
@@ -261,9 +271,8 @@ pub(super) fn ranges(
         while after[end % count] {
             end += 1;
         }
-        // A break with nothing to either side may still be a point. Beside an
-        // interval that was left out it is that much of a range already.
-        let alone = !held[(start + count - 1) % count] && !held[start];
+        // A break with no range to either side may still be a point.
+        let alone = !covered((start + count - 1) % count) && !covered(start);
         if end > start || (alone && holds(at(start), true)) {
             ranges.push((at(start), at(end)));
         }

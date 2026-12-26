@@ -145,9 +145,10 @@ use std::sync::Arc;
 ///   squared distance from each axis show. It is cut to the patches up to the
 ///   rounding that an ellipse is, at angles found from the rims and the ends of
 ///   the turns, and a part shorter than `tol` (`<`) is an
-///   [isolated point](crate::PointKind::Isolated). A part that is not shorter
-///   goes no further than `tol / 2` past a rim or an end of a turn, so two
-///   rims a little apart are not run together.
+///   [isolated point](crate::PointKind::Isolated). A stretch further than
+///   `tol / 2` outside the patches is not added to one that is inside them or
+///   nearer, so two rims a little apart are not run together. On its own,
+///   within `tol`, it is still reported.
 ///
 ///   A fitted curve is held to each carrier, not to the exact curve. Where the
 ///   carriers cross at a flat angle, as with nearly equal radii or a thinner

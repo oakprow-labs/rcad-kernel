@@ -3,12 +3,13 @@
 //! All the sides of a loft are looked at together, so that a crossing along the
 //! joint of two layers or of two segments is one like any other. A side is cut
 //! into Bézier patches, whose control points bound them since the weights are
-//! positive. A patch whose shadow on the cap's plane is clear of
-//! the cap is done with. One that is not inside it and has control points on
-//! both sides of the plane is cut in four. The rest are leaves. The sides cross
-//! the cap if a leaf inside it has points on both sides, or if a leaf with points
-//! under the plane meets one with points over it along an edge that runs into
-//! the cap, directly or through leaves that keep to the plane.
+//! positive. A patch whose shadow on the cap's plane is clear of the cap, or
+//! within the tolerance of its outline, is done with. One that is not inside it
+//! and has control points on both sides of the plane is cut in two, across the
+//! parameter along which its height changes more. The rest are leaves. The sides
+//! cross the cap if a leaf inside it has points on both sides, or if a leaf with
+//! points under the plane meets one with points over it along an edge that runs
+//! into the cap, directly or through leaves that keep to the plane.
 //!
 //! The second test is needed where no one patch that is inside holds points of
 //! both sides: where the plane is crossed on a knot of a side, and beside a
@@ -24,9 +25,15 @@ use std::collections::BTreeMap;
 /// symmetrically does not cross the plane exactly along a cut.
 const CUT: f64 = 0.4846;
 
+/// The sides are cut until a patch that is not inside the outline keeps to one
+/// side of the plane to within this much of the linear tolerance. The edges that
+/// join a part under the plane to a part over it are then where the sides pass
+/// through it.
+const PASSING: f64 = 0.0625;
+
 /// How many patches of one side are looked at against one cap. A side that goes
-/// through the plane along the outline needs about its length over the linear
-/// tolerance, which is more.
+/// through the plane along a curved outline of radius `r` needs some multiple of
+/// `sqrt(r / tolerance)` of them.
 const BUDGET: usize = 100_000;
 
 /// Across the cap's plane, `(a w, b w)`, the height over it `h w`, and the
@@ -177,11 +184,14 @@ impl CapOutline {
             budget = left;
             let (low, high) = patch.heights();
             let shadow = self.shadow(&patch, tolerance);
-            if shadow == Shadow::Outside {
+            // No point of either is more than the tolerance inside the outline.
+            if shadow == Shadow::Outside
+                || shadow == Shadow::Meets && self.runs_along(&patch.seen(), tolerance)
+            {
                 continue;
             }
-            if shadow == Shadow::Meets && !keeps_to_one_side(low, high, tolerance) {
-                patches.extend(patch.quarters());
+            if shadow == Shadow::Meets && !keeps_to_one_side(low, high, PASSING * tolerance) {
+                patches.extend(patch.cut(patch.steeper()));
                 continue;
             }
             let [Some(under), Some(over)] =
@@ -243,8 +253,9 @@ impl CapOutline {
 
     /// Whether a part of the curve `edge` is inside the outline: the edge of a
     /// large leaf reaches past it where a part of the edge does not. It is cut
-    /// until a piece or an end of one is inside, or it is shorter than the
-    /// tolerance or runs along the outline. `None` if the budget ran out first.
+    /// until a piece or an end of one is inside, or it is shorter than a tenth
+    /// of the tolerance or runs along the outline. `None` if the budget ran out
+    /// first.
     fn holds_part_of(&self, edge: Patch, tolerance: f64, budget: &mut usize) -> Option<bool> {
         let mut pieces = vec![edge];
         while let Some(piece) = pieces.pop() {
@@ -258,7 +269,7 @@ impl CapOutline {
                         return Some(true);
                     }
                     let seen = piece.seen();
-                    if extent(&seen) > tolerance && !self.runs_along(&seen, tolerance) {
+                    if extent(&seen) > 0.1 * tolerance && !self.runs_along(&seen, tolerance) {
                         pieces.extend(piece.cut(0));
                     }
                 }
@@ -285,24 +296,41 @@ impl CapOutline {
             }
             let off = |p: &[f64; 2]| distance_to_segment(*p, start, end);
             let bend = outline.iter().map(off).fold(0.0, f64::max);
-            if bend > 0.25 * tolerance {
-                pieces.extend(piece.cut(0));
-            } else if points.iter().all(|p| off(p) <= tolerance - bend) {
+            let farthest = points.iter().map(off).fold(0.0, f64::max);
+            if farthest + bend <= tolerance {
                 return true;
+            }
+            // A straighter piece could still tell, unless the points are too far
+            // from the outline for any.
+            if bend > 0.01 * tolerance && farthest - bend <= tolerance {
+                pieces.extend(piece.cut(0));
             }
         }
         false
     }
 
     /// Where the control points of `patch`, seen along the normal, are: all
-    /// more than `tolerance` clear of the outline and inside or outside it, or
-    /// not.
+    /// more than `tolerance` inside the outline, all clear outside it, or
+    /// neither. What is outside at all has no point inside, so that needs no
+    /// margin, and the two verdicts leave no band that no cut can leave.
     fn shadow(&self, patch: &Patch, tolerance: f64) -> Shadow {
+        match self.clear_of(patch, tolerance, tolerance) {
+            Shadow::Meets if self.clear_of(patch, 0.0, tolerance) == Shadow::Outside => {
+                Shadow::Outside
+            }
+            found => found,
+        }
+    }
+
+    /// Whether the control points are all more than `margin` clear of the
+    /// outline, and on which side of it. The outline is not cut into pieces
+    /// shorter than the patch, or than `shortest`.
+    fn clear_of(&self, patch: &Patch, margin: f64, shortest: f64) -> Shadow {
         let seen = patch.seen();
         let Some(&from) = seen.first() else {
             return Shadow::Outside;
         };
-        let size = extent(&seen).max(tolerance);
+        let size = extent(&seen).max(shortest);
         let mut inside = false;
         let mut pieces = self.pieces.clone();
         while let Some(piece) = pieces.pop() {
@@ -310,7 +338,7 @@ impl CapOutline {
             let (Some(&start), Some(&end)) = (outline.first(), outline.last()) else {
                 continue;
             };
-            if apart(&seen, &outline, tolerance) {
+            if apart(&seen, &outline, margin) {
                 // The point is clear of the control points of the piece, so the
                 // chord goes round it as the piece does.
                 if passes_right_of(from, start, end) {
@@ -331,8 +359,8 @@ impl CapOutline {
 }
 
 /// The pairs of leaves that share part of an edge, with the shorter of the two
-/// edges. The last segment meets the first. Every cut is at the same place in the same span, so along a line the
-/// shorter edge is within the longer one.
+/// edges. The last segment meets the first. Every cut is at the same place in the
+/// same span, so along a line the shorter edge is within the longer one.
 fn neighbours(leaves: &[Leaf], segments: usize) -> Vec<(usize, usize, Patch)> {
     // By the line the edge is on: those of the leaves before it and after it.
     let mut lines = BTreeMap::<(usize, u64), [Vec<(f64, f64, usize)>; 2]>::new();
@@ -391,7 +419,7 @@ fn reaches(patch: Patch, sign: f64, tolerance: f64, budget: &mut usize) -> Optio
         if patch.corners().any(|[_, _, h, w]| sign * h / w > tolerance) {
             return Some(true);
         }
-        patches.extend(patch.quarters());
+        patches.extend(patch.cut(patch.steeper()));
     }
     Some(false)
 }
@@ -424,9 +452,7 @@ impl Patch {
 
     fn heights(&self) -> (f64, f64) {
         let heights = self.points.iter().map(|[_, _, h, w]| h / w);
-        heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), h| {
-            (low.min(h), high.max(h))
-        })
+        heights.fold((f64::INFINITY, f64::NEG_INFINITY), widen)
     }
 
     fn seen(&self) -> Vec<[f64; 2]> {
@@ -441,29 +467,38 @@ impl Patch {
         corners.into_iter().map(|k| self.points[k])
     }
 
-    /// In two along `u`, and each of those in two along `v`.
-    fn quarters(&self) -> impl Iterator<Item = Self> {
-        let halves = self.cut(0).into_iter();
-        halves.flat_map(|half| half.cut(1))
+    /// The axis along which the heights of the control points differ more, so
+    /// that cutting across it brings the halves towards one side of the plane.
+    fn steeper(&self) -> usize {
+        let [u, v] = [0, 1].map(|axis| {
+            let ranges = self.lines(axis).into_iter().map(|line| {
+                let heights = line.iter().map(|&k| self.points[k][2] / self.points[k][3]);
+                let (low, high) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), widen);
+                high - low
+            });
+            ranges.fold(0.0, f64::max)
+        });
+        usize::from(v > u)
+    }
+
+    /// The indices of each line of control points along `axis`.
+    fn lines(&self, axis: usize) -> Vec<Vec<usize>> {
+        let (nu, nv) = (self.points.len() / self.nv, self.nv);
+        let line = |first, step, count| (0..count).map(|k| first + k * step).collect();
+        if axis == 0 {
+            (0..nv).map(|j| line(j, nv, nu)).collect()
+        } else {
+            (0..nu).map(|i| line(i * nv, 1, nv)).collect()
+        }
     }
 
     fn cut(&self, axis: usize) -> [Self; 2] {
-        let (nu, nv) = (self.points.len() / self.nv, self.nv);
-        let lines: Vec<Vec<usize>> = if axis == 0 {
-            (0..nv)
-                .map(|j| (0..nu).map(|i| i * nv + j).collect())
-                .collect()
-        } else {
-            (0..nu)
-                .map(|i| (0..nv).map(|j| i * nv + j).collect())
-                .collect()
-        };
         let mut halves = [self.clone(), self.clone()];
         let [low, high] = self.over[axis];
         let at = low + CUT * (high - low);
         halves[0].over[axis][1] = at;
         halves[1].over[axis][0] = at;
-        for line in lines {
+        for line in self.lines(axis) {
             // De Casteljau: the first points of each round are one half, and
             // the last are the other.
             let mut row: Vec<_> = line.iter().map(|&k| self.points[k]).collect();
@@ -528,9 +563,11 @@ fn extent(points: &[[f64; 2]]) -> f64 {
 
 fn range(points: &[[f64; 2]], axis: [f64; 2]) -> (f64, f64) {
     let along = points.iter().map(|p| p[0] * axis[0] + p[1] * axis[1]);
-    along.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
-        (low.min(x), high.max(x))
-    })
+    along.fold((f64::INFINITY, f64::NEG_INFINITY), widen)
+}
+
+fn widen((low, high): (f64, f64), x: f64) -> (f64, f64) {
+    (low.min(x), high.max(x))
 }
 
 fn distance_to_segment(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> f64 {
@@ -603,8 +640,10 @@ mod tests {
         assert_eq!(pairs, [(0, 1), (1, 0)]);
     }
 
-    /// A wall on an edge of the square cap, from under it to over it, goes
-    /// through the plane along the whole edge.
+    /// A wall that leans into the square cap over one of its edges, from under
+    /// the cap's plane to over it, goes through the plane along the whole edge.
+    /// It only touches the cap, which takes cutting it down to the tolerance to
+    /// tell.
     #[test]
     fn a_crossing_along_the_outline_runs_out_of_work() {
         let tolerance = Tolerance::default();
@@ -620,15 +659,19 @@ mod tests {
         let outline = CapOutline::new(frame, &sides.collect::<Vec<_>>()).unwrap();
         let wall = Patch {
             points: vec![
-                [0.0, 0.0, -1.0, 1.0],
-                [0.0, 0.0, 1.0, 1.0],
-                [1.0, 0.0, -1.0, 1.0],
-                [1.0, 0.0, 1.0, 1.0],
+                [0.0, -1.0, -1.0, 1.0],
+                [0.0, 1.0, 1.0, 1.0],
+                [1.0, -1.0, -1.0, 1.0],
+                [1.0, 1.0, 1.0, 1.0],
             ],
             nv: 2,
             over: [[0.0, 1.0]; 2],
         };
-        let found = outline.search(vec![wall], tolerance.linear(), 1000, &mut Vec::new());
-        assert_eq!(found, Crossing::Undecided);
+        let search = |budget| {
+            let wall = vec![wall.clone()];
+            outline.search(wall, tolerance.linear(), budget, &mut Vec::new())
+        };
+        assert_eq!(search(10), Crossing::Undecided);
+        assert_eq!(search(1000), Crossing::None);
     }
 }

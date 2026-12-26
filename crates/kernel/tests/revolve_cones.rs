@@ -11,12 +11,12 @@ use crate::revolve_poles::{assert_flux, bezier};
 use crate::revolve_ring::{assert_area, assert_volume_and_error};
 use crate::round_trip::round_trip_unmeasured;
 use construct::{Profile, ProfileCurve};
-use geometry::{Cone, Surface};
-use kernel::{LayeredBody, RevolveError};
+use geometry::{Cone, Point3, Surface};
+use kernel::{LayeredBody, RevolveError, revolve_solid};
 use numeric::Tolerance;
 use nurbs::NurbsSurface;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
-use topology::Body;
+use topology::{Body, IdSource};
 
 struct Case {
     name: &'static str,
@@ -300,4 +300,76 @@ fn an_apex_whose_line_rounds_away_from_the_axis_is_still_on_it() {
         assert_eq!(markers(built.body()), 1, "{radius} {height}");
     }
     assert!(rounded_away > 0);
+}
+
+/// An axis out of the profile's plane by under the linear tolerance builds the same
+/// cones as the plane holds, whichever end of a slanted line is near the axis.
+#[test]
+fn an_axis_a_little_out_of_the_profiles_plane_still_makes_cones() {
+    let just_under = Tolerance::default().linear() * (1.0 - 1e-6);
+    let cases: [(&[[f64; 2]], f64); 5] = [
+        (&[[1.0, 0.0], [10.0, 2.0], [1.0, 4.0]], 5e-6),
+        (&[[1.0, 0.0], [100.0, 20.0], [1.0, 40.0]], 1e-6),
+        (&[[0.01, 0.0], [3.0, 1.0], [0.01, 3.0]], 1e-7),
+        (&[[1e-4, 0.0], [3.0, 1.0], [2.0, 3.0]], 1e-9),
+        (&[[1.0, 0.0], [10.0, 2.0], [1.0, 4.0]], just_under),
+    ];
+    let axis = upright();
+    let origin = |offset| Point3::new(0.0, 0.0, offset);
+    for (corners, offset) in cases {
+        for angle in [1.0, TAU] {
+            let what = format!("{corners:?} {offset:e} {angle}");
+            let solid = |profile: &Profile| {
+                revolve_solid(
+                    profile,
+                    origin(offset),
+                    axis.direction,
+                    angle,
+                    Tolerance::default(),
+                    IdSource::new(),
+                )
+                .unwrap_or_else(|error| panic!("{what}: {error}"))
+            };
+            let given = axis.profile(corners);
+            let built = solid(&given);
+            let oracle = solid(&as_splines(corners));
+            let body = built.body();
+            assert_eq!(counts(body), counts(oracle.body()), "{what}");
+            assert!(surfaces::<Cone>(body) >= 2, "{what}");
+            check_valid_with(&built, corners.len(), markers(oracle.body()));
+            // The spline's surface and the cone differ by up to the offset.
+            let volume = |body: &Body| body.volume(&Default::default()).unwrap().value();
+            let (found, expected) = (volume(body), volume(oracle.body()));
+            assert!(
+                (found - expected).abs() < 1e-5 * expected,
+                "{what}: {found} {expected}"
+            );
+        }
+    }
+}
+
+/// A spline and a cone that share a corner on the axis have no circle there.
+#[test]
+fn a_spline_and_a_cone_meet_at_an_apex_of_a_part_turn() {
+    let curves = |slant: ProfileCurve| {
+        profile(vec![
+            bezier(&[[0.0, 0.0], [1.0, -1.0], [2.0, -0.5]]),
+            line(at(2.0, -0.5), at(2.0, 1.0)),
+            slant,
+        ])
+    };
+    let given = curves(line(at(2.0, 1.0), at(0.0, 0.0)));
+    let spline = curves(bezier(&[[2.0, 1.0], [0.0, 0.0]]));
+    let axis = upright();
+    for angle in [1.0, 4.0] {
+        let built = axis.solid(&given, angle);
+        let oracle = axis.solid(&spline, angle);
+        let body = built.body();
+        assert_eq!(counts(body), counts(oracle.body()));
+        assert_eq!(surfaces::<Cone>(body), 1);
+        check_valid_with(&built, 3, markers(oracle.body()));
+        let volume = oracle.body().volume(&Default::default()).unwrap();
+        assert_volume_and_error(body, volume.value(), "apex by a spline");
+        round_trip_unmeasured(body, Tolerance::default());
+    }
 }

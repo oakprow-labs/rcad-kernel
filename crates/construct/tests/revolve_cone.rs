@@ -2,8 +2,8 @@
 //! out here, the line's own points turned by Rodrigues' formula in this file, and the
 //! spline surface of P4-8 for the same line.
 
-use construct::{Revolution, RevolvedSurface, revolve_line, revolve_spline};
-use geometry::{Cone, Curve, Line, ParameterRange, Point3, Surface, Vector3};
+use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
+use geometry::{Cone, Curve, GeometryError, Line, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
@@ -172,8 +172,8 @@ fn an_end_under_the_tolerance_from_the_axis_is_the_apex() {
     }
 }
 
-/// A line at the angular tolerance from the axis, or from square to it, is still a
-/// cylinder or a plane only under it (`<`).
+/// A line far from the origin, at an eighth of a turn from the axis, is a cone that
+/// holds its points.
 #[test]
 fn a_line_well_off_both_directions_is_a_cone_far_from_the_origin() {
     let at = Point3::new(1e3, -2e3, 500.0);
@@ -213,12 +213,10 @@ fn a_slanted_line_just_over_the_tolerance_long_is_a_cone() {
 #[test]
 fn a_nearly_flat_cone_still_holds_the_lines_points() {
     for tilt in [2e-11, 1e-9, 1e-6] {
-        for [from, to] in [[[1.0, 0.0], [1000.0, tilt]], [[1000.0, 0.0], [1.0, tilt]]] {
-            let direction = Vector3::new(to[0] - from[0], 0.0, (to[0] - from[0]) * tilt);
-            let start = Point3::new(from[0], 0.0, from[1]);
-            let domain = ParameterRange::new(0.0, 1.0).unwrap();
-            let length = direction.length();
-            let domain = ParameterRange::new(0.0, domain.end() * length).unwrap();
+        for [from, to] in [[1.0, 1000.0], [1000.0, 1.0]] {
+            let direction = Vector3::new(to - from, 0.0, (to - from) * tilt);
+            let start = Point3::new(from, 0.0, 0.0);
+            let domain = ParameterRange::new(0.0, direction.length()).unwrap();
             let line = Line::new(start, direction, domain, tol()).unwrap();
             let made = turned(&line, TAU);
             let cone = cone_of(&made);
@@ -228,5 +226,83 @@ fn a_nearly_flat_cone_still_holds_the_lines_points() {
                 assert!((found - swept(&line, t, 1.0)).length() < 1e-9, "{tilt:e}");
             }
         }
+    }
+}
+
+/// How far the line's point at `t` is from where the map puts it on the cone.
+fn miss(line: &Line, made: &Revolution, t: f64) -> f64 {
+    let (u, v) = made.map.apply(t, 0.0).unwrap();
+    let found = cone_of(made).evaluate(u, v).unwrap();
+    (found - Curve::evaluate(line, t).unwrap()).length()
+}
+
+/// The axis is out of the line's plane by under the linear tolerance. The cone's `x`
+/// is towards the farther end, so it misses the line by no more than that, whichever
+/// end the line starts at, and `deviation` says so.
+#[test]
+fn a_line_a_little_out_of_the_axis_plane_stays_within_that_of_its_cone() {
+    let limit = tol().linear();
+    let radii = [
+        [1.0, 3.0],
+        [1.0, 100.0],
+        [1e-3, 3.0],
+        [2e-5, 3.0],
+        [2e-5, 1000.0],
+    ];
+    for offset in [5e-6, limit * (1.0 - 1e-6)] {
+        for [near, far] in radii {
+            for [from, to] in [[[near, 0.0], [far, 3.0]], [[far, 3.0], [near, 0.0]]] {
+                let line = line(from, to);
+                let origin = Point3::new(0.0, offset, 0.0);
+                let made = revolve_line(&line, origin, z(), TAU, tol()).unwrap();
+                let what = format!("{from:?} {to:?} {offset:e}");
+                assert!(made.deviation <= offset + 1e-12, "{what}");
+                for t in spaced(&line) {
+                    let miss = miss(&line, &made, t);
+                    assert!(miss <= made.deviation + 1e-9, "{what}: {miss:e}");
+                }
+            }
+        }
+    }
+}
+
+/// Far from the origin the rounding of the coordinates puts an end out of the axis
+/// plane. It is not magnified towards the other end.
+#[test]
+fn a_line_near_the_axis_and_far_from_the_origin_is_on_its_cone() {
+    let at = Point3::new(1e5, -2e5, 1.5e5);
+    let axis = Vector3::new(1.0, 2.0, 3.0).normalized().unwrap();
+    let side = Vector3::new(3.0, 0.0, -1.0).normalized().unwrap();
+    let from = at + side * 2e-5;
+    let to = at + side * 1000.0 + axis * 3.0;
+    for [from, to] in [[from, to], [to, from]] {
+        let line = Line::between(from, to, tol()).unwrap();
+        let made = revolve_line(&line, at, axis, TAU, tol()).unwrap();
+        for t in spaced(&line) {
+            let miss = miss(&line, &made, t);
+            assert!(miss < 1e-9, "{miss:e}");
+        }
+    }
+}
+
+/// A line from the axis to a radius under the linear tolerance is along it (`<`).
+/// Just over, it is a cone. At the tolerance the cone's radius is worked out, and may
+/// round to the tolerance, which [`Cone::new`] refuses.
+#[test]
+fn a_cone_whose_largest_radius_is_about_the_linear_tolerance() {
+    let limit = tol().linear();
+    let made = |radius| {
+        let line = line([0.0, 0.0], [radius, 1.0]);
+        revolve_line(&line, Point3::new(0.0, 0.0, 0.0), z(), 4.0, tol())
+    };
+    let under = made(limit * (1.0 - 1e-9));
+    assert_eq!(under, Err(ConstructError::ProfileOnAxis));
+    cone_of(&made(limit * (1.0 + 1e-9)).unwrap());
+    match made(limit) {
+        Ok(revolution) => assert!(cone_of(&revolution).half_angle() > 0.0),
+        Err(ConstructError::Geometry(GeometryError::ExtentBelowTolerance { extent })) => {
+            assert!(extent <= limit, "{extent:e}");
+        }
+        other => panic!("{other:?}"),
     }
 }

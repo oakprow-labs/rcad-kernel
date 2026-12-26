@@ -164,8 +164,8 @@ impl From<LayeredError> for RevolveError {
 /// p-curve on both of its sides is exact.
 ///
 /// Next to a line along the axis or a slanted one, which sweep a `Cylinder` or a
-/// `Cone`, the edge stays a `Circle` whose parameter is the angle. The p-curve on the spline side is then
-/// fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a knot of full
+/// `Cone`, the edge stays a `Circle` whose parameter is the angle. The p-curve on the
+/// spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a knot of full
 /// multiplicity where its arcs meet. The fit aims at a hundredth of the linear
 /// tolerance, or 4 times the gap between the profile's two edges if that is more. If
 /// that would take too long, which it does on a radius very large against the

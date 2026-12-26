@@ -8,6 +8,8 @@
 pub mod common;
 #[path = "ends_common/mod.rs"]
 pub mod ends_common;
+#[path = "path_frames_support/mod.rs"]
+pub mod path_frames_support;
 #[path = "profile_support/mod.rs"]
 pub mod profile_support;
 
@@ -50,6 +52,10 @@ mod loft_sharp_boundaries;
 mod loft_sharp_mismatch;
 mod path_frames;
 mod path_frames_boundaries;
+mod path_frames_returning;
+mod path_frames_rounding;
+mod path_frames_sphere;
+mod path_frames_steps;
 mod profile;
 mod profile_area;
 mod profile_full_turn_reversal;
@@ -74,3 +80,4 @@ mod sweep_fold_boundaries;
 mod sweep_folds;
 mod sweep_long_turns;
 mod sweep_loops;
+mod sweep_rounding;

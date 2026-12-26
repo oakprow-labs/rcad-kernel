@@ -2226,13 +2226,28 @@ samples that depend on the path and the tolerance only: each smooth piece starts
 as 4 equal steps (`INITIAL_STEPS_PER_PIECE`), and a step is halved while one
 step differs by more than `STEP_ERROR` (1e-12 rad) from two steps through its
 midpoint, or from two through a point 0.382 of the way along it (a difference of
-exactly `STEP_ERROR` is accepted), unless its chord is at most the linear
-tolerance. The second point keeps a step that holds
-whole turns of a helix from reading as no twist. A frame at a parameter between two
-samples is one step from the sample before it, so a frame never depends on which
-other parameters were asked, or in what order, and a second `PathFrames` on the
-same input gives the same frames bit for bit. `samples()` lists the parameters.
-More than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
+exactly `STEP_ERROR` is accepted). The second point keeps a step that holds
+whole turns of a helix from reading as no twist. A step whose ends do not fix the
+turn between them, because its chord is at most the linear tolerance or all but
+square to the two tangents, is halved too, unless its end and both those points
+are within that tolerance of its start.
+
+A frame at a parameter between two samples is one step from the sample before it.
+Where the ends of that step do not fix the turn well, as just past a sample, it
+comes by whichever fixes it best: that step, one from the sample after, or two from
+the sample before through a point between. So a frame never depends on which other
+parameters were asked, or in what order, and a second `PathFrames` on the same
+input gives the same frames bit for bit. `samples()` lists the parameters. More
+than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
+
+What a path does inside the linear tolerance is not followed. After a cusp, or a
+bend tighter than the tolerance, every later frame of a path that is not plane is
+off, by any angle where the bend is all but a cusp. On a plane path these frames
+are right but for rounding, up to 1.2e-3 rad measured 1 km from the origin, with
+two exceptions. Where the tangent is reversed from one sample to the next, `x`
+stays instead of turning half round in the plane, or ends on either side if rounding
+decides. And a corner between knots a few ulps apart can turn every later frame by
+up to 0.01 rad for each step that goes round it.
 
 Failures are `FrameError`s. `new` checks, in order: the rule's vector (zero or
 not finite is `Geometry(InvalidDirection)`), then creases of the path at the
@@ -2245,7 +2260,9 @@ parameter, and `Geometry(ParameterOutOfDomain)` for a parameter off the path.
 The Frenet frame is refused where the size of the part of the second derivative
 square to the tangent, times the domain's length squared over two, is at most
 the linear tolerance. `frenet_frame`, `fixed_direction_frame` and `double_reflection`
-(one step) are also public.
+(one step) are also public. A single step can turn `x` by any angle where its
+chord is only rounding or is square to the two tangents; `PathFrames` goes round
+such steps.
 
 ```rust
 use construct::{FrameRule, PathFrames};
@@ -4927,10 +4944,7 @@ crossed. The report has the same roles as an extrusion's.
 
 A spiral given as one curve takes sections in proportion to its turns, and time
 that grows with their square. A tolerance much coarser than the profile can leave
-a solid inside out, which is `Invalid`; a sheet has no inside and is built. For
-now a path away from the origin, or a spline with uneven knots, can also be
-refused without cause, as `SweepToleranceNotMet` or `SweepFolds`, because of a
-fault in `PathFrames` that is being fixed separately.
+a solid inside out, which is `Invalid`; a sheet has no inside and is built.
 
 A `SweepError` is one of:
 

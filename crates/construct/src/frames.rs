@@ -148,6 +148,90 @@ fn reflect(vector: Vector3, mirror: Vector3, mirror_squared: f64) -> Vector3 {
     }
 }
 
+/// The difference of the new tangent and the old one reflected in the plane
+/// square to `chord`: what the second reflection of a step is made with.
+fn second_mirror(before: Vector3, after: Vector3, chord: Vector3) -> Vector3 {
+    after - reflect(before, chord, chord.dot(chord))
+}
+
+/// The two reflections of a step to the unit `tangent` at `point`, the first in
+/// the plane square to `chord`.
+fn reflect_twice(
+    from: &Frame,
+    point: Point3,
+    tangent: Vector3,
+    chord: Vector3,
+    tol: Tolerance,
+) -> Result<Frame, FrameError> {
+    let normal = reflect(from.x_axis(), chord, chord.dot(chord));
+    let mirror = second_mirror(from.z_axis(), tangent, chord);
+    let normal = reflect(normal, mirror, mirror.dot(mirror));
+    Ok(Frame::new(point, tangent, normal, tol)?)
+}
+
+/// The length of the second mirror of the step from `from` to the unit `tangent`
+/// at `point`, at most 2; or 0 where the two ends give the step no direction,
+/// because the chord, or the chord times that length, is at most (`<=`) the
+/// linear tolerance. An end that is off by some distance turns the frame by up to
+/// four times that distance over this product.
+pub(crate) fn mirror_length(from: &Frame, point: Point3, tangent: Vector3, tol: Tolerance) -> f64 {
+    let chord = point - from.origin();
+    let mirror = second_mirror(from.z_axis(), tangent, chord).length();
+    if chord.length().min(chord.length() * mirror) <= tol.linear() {
+        0.0
+    } else {
+        mirror
+    }
+}
+
+/// The farthest apart (`<=`) that two tangents may be for a chord along their sum
+/// to be used although it may be only rounding.
+const CLOSE_TANGENTS: f64 = 0.1;
+
+/// How many roundings of the largest coordinate a chord between tangents farther
+/// apart must be longer than (`>`) to show the way round a bend.
+const CHORD_ROUNDINGS: f64 = 1e3;
+
+/// Whether a chord to `point` between the unit tangents `before` and `after` is
+/// used although the step has no direction (see [`mirror_length`]). It must point
+/// along the sum of the tangents, as that of a short arc does: off it by an angle
+/// whose tangent is below (`<`) the length of their difference. The farther apart
+/// the tangents are, the more a chord that is only rounding passes that by chance
+/// and the more it twists the frame, so past [`CLOSE_TANGENTS`] it must be longer
+/// than its rounding too.
+fn is_along(before: Vector3, after: Vector3, chord: Vector3, point: Point3) -> bool {
+    let sum = before + after;
+    let apart = (after - before).length();
+    let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
+    chord.cross(sum).length() < chord.dot(sum) * apart
+        && (apart <= CLOSE_TANGENTS || chord.length() > CHORD_ROUNDINGS * f64::EPSILON * largest)
+}
+
+/// [`double_reflection`] to the unit `tangent` at `point`, except where the step
+/// has no direction (see [`mirror_length`]) and its chord is not along the
+/// tangents (see [`is_along`]). There the sum of the two tangents takes the
+/// chord's place, which gives the smallest rotation between them. Where these are
+/// reversed the sum is only rounding too, and `x` stays.
+pub(crate) fn carry(
+    from: &Frame,
+    point: Point3,
+    tangent: Vector3,
+    tol: Tolerance,
+) -> Result<Frame, FrameError> {
+    let before = from.z_axis();
+    let chord = point - from.origin();
+    let sum = before + tangent;
+    if is_along(before, tangent, chord, point) || mirror_length(from, point, tangent, tol) > 0.0 {
+        return double_reflection(from, point, tangent, tol);
+    }
+    let mean = if sum.length() <= tol.angular() {
+        Vector3::ZERO
+    } else {
+        sum
+    };
+    reflect_twice(from, point, tangent, mean, tol)
+}
+
 /// One step of the double-reflection method (Wang, Juttler, Zheng and Liu,
 /// 2008) from `from` to the point and tangent of the next sample.
 ///
@@ -156,6 +240,12 @@ fn reflect(vector: Vector3, mirror: Vector3, mirror_squared: f64) -> Vector3 {
 /// square to the chord, the second in the plane square to the difference of the
 /// new tangent and the reflected old one. On a plane path the frame so turns
 /// with the tangent only, and the step is exact.
+///
+/// The step is as good as the directions of its two mirrors, the chord and that
+/// difference. Where either is only rounding the step can turn `x` by any
+/// angle: to a point at almost the same place, or along a chord square to the
+/// sum of the two tangents. [`PathFrames`](crate::PathFrames) goes round such
+/// steps.
 ///
 /// The result is a pure function of its arguments, bit for bit.
 ///
@@ -173,11 +263,5 @@ pub fn double_reflection(
     if !point.is_finite() {
         return Err(GeometryError::NonFinitePoint.into());
     }
-    let chord = point - from.origin();
-    let chord_squared = chord.dot(chord);
-    let normal = reflect(from.x_axis(), chord, chord_squared);
-    let reflected_tangent = reflect(from.z_axis(), chord, chord_squared);
-    let difference = tangent - reflected_tangent;
-    let normal = reflect(normal, difference, difference.dot(difference));
-    Ok(Frame::new(point, tangent, normal, tol)?)
+    reflect_twice(from, point, tangent, point - from.origin(), tol)
 }

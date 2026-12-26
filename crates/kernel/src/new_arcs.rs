@@ -150,6 +150,12 @@ fn judged(first: PointInFace, second: PointInFace) -> Option<bool> {
     }
 }
 
+/// Whether a point of two surfaces is a fault, from its kind and from whether
+/// both faces hold it, as [`judged`] tells.
+fn refused_point(kind: PointKind, held: Option<bool>) -> bool {
+    kind == PointKind::Crossing
+}
+
 impl Pair<'_> {
     fn places(&self, at: Point3, tolerance: Tolerance) -> Result<[PointInFace; 2], LocateError> {
         let place =

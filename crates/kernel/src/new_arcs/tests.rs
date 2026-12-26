@@ -719,23 +719,17 @@ fn an_arc_stores_what_the_looser_of_its_two_ends_needs() {
     }
 }
 
-// Two drums of one radius whose ellipses cross at `(0, 2, 0)` and `(0, -2, 0)`,
-// but the second stops short of both.
+// The bodies that can be built fill the patches of their surfaces, so no point
+// of a patch is outside its face: the rule is tested by itself.
 #[test]
 fn a_crossing_point_outside_a_face_is_no_fault() {
-    let first = drum(2.0, 8.0, &upright([0.0, 0.0, -4.0]));
-    let across = frame([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-    let (a, b) = pair(&first, &drum(2.0, 8.0, &across));
-    let found = arcs_of(&a, &b, &[]);
-    assert!(
-        !matches!(
-            found,
-            Err(NewArcError::Fault(
-                BooleanFault::SingularIntersection { .. }
-            ))
-        ),
-        "{found:?}"
-    );
+    let [crossing, alone] = [PointKind::Crossing, PointKind::Isolated];
+    assert!(!refused_point(crossing, Some(false)));
+    assert!(refused_point(crossing, Some(true)));
+    assert!(refused_point(crossing, None));
+    for places in [Some(false), Some(true), None] {
+        assert!(!refused_point(alone, places));
+    }
 }
 
 // The drum touches the plane of the face `y = 8` at `x = 9`, beside the face.

@@ -9,6 +9,7 @@ use construct::{FrameRule, PathFrames};
 use geometry::{Curve, ParameterRange, Vector3};
 use numeric::Tolerance;
 use std::f64::consts::TAU;
+use std::hint::black_box;
 
 /// Four loops of a closed curve that is not plane, one loop to each initial
 /// step: each step ends where it began, with the tangent it began with.
@@ -49,7 +50,9 @@ fn ends_that_meet_are_accepted_only_if_the_probes_stay_there() {
     };
     let mut farthest: f64 = 0.0;
     for k in 0..4 {
-        let a = f64::from(k) * TAU;
+        // Hidden from the optimiser, which may round a sine it works out itself
+        // differently from the one the frames are built with.
+        let a = black_box(f64::from(k) * TAU);
         let start = loops.evaluate(a).unwrap();
         for fraction in [0.5, 0.381_966_011_250_105_1] {
             let probe = loops.evaluate(a + TAU * fraction).unwrap();

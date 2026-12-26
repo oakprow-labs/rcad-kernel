@@ -5,7 +5,7 @@ use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, expect_lines, solve};
-use geometry::{Cylinder, ParameterRange, Plane, Point3, Surface};
+use geometry::{Cylinder, Line, ParameterRange, Plane, Point3, Surface};
 use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
@@ -151,9 +151,15 @@ fn a_tilt_is_judged_over_the_height_of_the_cylinder() {
             let round = upright(ParameterRange::FULL_TURN, (0.0, height * share));
             let result = intersect_surfaces(&wall_tilted(1.0, angle), &round, tol());
             match result {
-                Ok(found) if along => assert_eq!(found.curves().len(), 2, "{found:?}"),
-                // An ellipse, which is not solved yet.
-                Err(IntersectError::UnsupportedSurface) if !along => {}
+                // Two lines, or two arcs of an ellipse.
+                Ok(found) if along || angle > 1e-10 => {
+                    assert_eq!(found.curves().len(), 2, "{found:?}");
+                    for curve in found.curves() {
+                        assert_eq!(curve.curve.as_any().is::<Line>(), along, "{found:?}");
+                    }
+                }
+                // An ellipse 4e10 mm long, whose points round by the tolerance.
+                Err(IntersectError::ToleranceNotMet { .. }) if !along => {}
                 other => panic!("{angle} {share}: {other:?}"),
             }
         }

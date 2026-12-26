@@ -19,7 +19,7 @@ here, and run as doctests of `kernel` instead.
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, or a `Plane` and a `Cylinder` whose axis lies along it, meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
+| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, or a `Plane` and a `Cylinder`, meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
 | `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
@@ -1290,9 +1290,8 @@ surfaces as the patches their domains cover, and returns a
 or `Found` with curves, each with its p-curve on both surfaces and its error,
 and isolated points.
 
-It is solved for two planes, and for a plane with a cylinder whose axis lies
-along it. A leaning plane with a cylinder, and two cylinders, are
-`IntersectError::UnsupportedSurface`, never an empty result.
+It is solved for two planes, and for a plane with a cylinder. Two cylinders
+are `IntersectError::UnsupportedSurface`, never an empty result.
 
 Every rule is a distance against the linear tolerance `T`:
 
@@ -1304,7 +1303,9 @@ Every rule is a distance against the linear tolerance `T`:
   axis);
 - with `g` how much further the plane is from the axis than the radius,
   halfway up the cylinder: nothing if `g >= T`, one touching line if
-  `|g| < T`, and two lines if `g <= -T`.
+  `|g| < T`, and two lines if `g <= -T`;
+- any other plane crosses the axis. It cuts a circle if its distance changes
+  by less than `T` over the cylinder's diameter, and an ellipse if not.
 
 A plane that touches may still cut, by less than `T`, in two lines up to about
 `sqrt(2 r T)` to each side of the one touching line, which stands for them. If
@@ -1316,9 +1317,27 @@ that line is outside a patch, even where a line of the cut is inside both. The
 rounding is `64 * f64::EPSILON` times how far the patches reach from the
 origin of space, about 3e-10 mm for shapes 10 m out.
 
-A curve is cut to the part inside both patches, up to rounding, so that it can
-be outside one by up to twice `T` at the most, and a part shorter than `T` is
-an isolated point.
+The circle is at the height where the plane crosses the axis. A plane just off
+square cuts a little above and below that height, so where the cut reaches the
+cylinder's end the circle is put at the end rather than dropped. With `a` the
+angle between the plane's normal and the axis, the ellipse has radii
+`r / cos a` and `r`; on the cylinder its p-curve is a fitted spline, on the
+plane it is exact. An ellipse so long that its points round by `T` or more is
+`IntersectError::ToleranceNotMet`. A cylinder shorter than `T` with a plane
+under 45 degrees from its axis, and a circle or an ellipse on a cylinder of
+radius less than `T`, are `IntersectError::UnsupportedSurface`.
+
+A curve is cut to the part inside both patches, up to rounding, so that a line
+can be outside one by up to twice `T` at the most, and a circle or an ellipse
+by up to `T`. A part shorter than `T` is an isolated point. A curve whose ends
+are less than `T` apart is closed.
+
+An arc ends at the edge of the patch itself. A conic that passes an edge by
+rounding alone is not cut there, and one that stops that little short of it
+touches it in a point. Where a long ellipse runs along the side of its
+cylinder, an edge there is met at a very flat angle: hundreds of millimetres of
+arc can be within `T` of the edge, and an end of the arc is only as well placed
+as the edge is.
 
 ## Fitting
 

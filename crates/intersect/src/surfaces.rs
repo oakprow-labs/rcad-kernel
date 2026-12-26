@@ -1,6 +1,7 @@
 //! What intersecting two surfaces computes: which pair it is, and the curves
 //! and points of the pieces that the pair's own module finds.
 
+mod arcs;
 mod clip;
 mod plane_cylinder;
 mod plane_plane;
@@ -10,8 +11,9 @@ use crate::pcurve::{Pcurve, PcurveError, intersection_pcurve};
 use crate::{
     Contact, Facing, IntersectError, IntersectionCurve, IntersectionPoint, SurfaceIntersection,
 };
-use geometry::{Cylinder, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
+use geometry::{Curve, Cylinder, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
 use numeric::Tolerance;
+use plane_cylinder::Conic;
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -19,8 +21,7 @@ use std::sync::Arc;
 /// their domains cover.
 ///
 /// Solved in closed form for two [`Plane`]s, and for a [`Plane`] with a
-/// [`Cylinder`] whose axis lies along it. Any other pair, a plane that leans
-/// to the axis among them, is [`IntersectError::UnsupportedSurface`].
+/// [`Cylinder`]. Two cylinders are [`IntersectError::UnsupportedSurface`].
 ///
 /// `tol` is the linear tolerance. Every rule is a distance:
 ///
@@ -52,6 +53,33 @@ use std::sync::Arc;
 ///   where the touching line is, or where the touching line is not inside at
 ///   all, the lines of the cut that are inside are the result instead, as
 ///   [`Transversal`](Contact::Transversal) lines.
+/// - A plane that does not lie along the axis crosses it, and meets the
+///   carrier in one circle or ellipse. With `a` the angle between its normal
+///   and the axis and `r` the radius, it is square to the axis if its distance
+///   changes by less than `tol` over the diameter, `2 r sin a < tol` (`<`).
+///   The result is then the circle of radius `r` at the height where the plane
+///   crosses the axis. The cut reaches `r tan a` above and below that height:
+///   if it reaches the cylinder's heights (`<=`, up to rounding) the circle is
+///   held inside them, and if not the result is `Empty`. Every other plane
+///   gives the ellipse with radii `r / cos a` and `r`.
+///
+///   The circle or ellipse is cut to the parts inside both patches: arcs,
+///   closed if their ends are less than `tol` apart (`<`), and
+///   [isolated points](crate::PointKind::Isolated) where a part is shorter
+///   than `tol` (`<`), an elliptic arc's length measured from below as
+///   [`Ellipse::new`](geometry::Ellipse::new) measures it.
+///
+///   An arc ends at the end of a patch itself. Rounding changes only this, with
+///   `w` the allowance `64 eps * size / cos a`, at most `tol`, and `r sin^2 a`
+///   more for the circle that stands for a tilted cut, still at most `tol`. A
+///   conic that goes past an end by no more than `w`, or `tol / 2` if that is
+///   less, is not cut there. One that stops short of a patch by no more than
+///   `w`, or comes no more than `16 eps * size` into it, `r sin^2 a` more for
+///   the circle, touches it in a point, the farthest it goes. And where two
+///   cuts are less than `tol` apart, as at a corner, the conic may be outside
+///   and still count as inside: by a quarter of what it may go past an end
+///   uncut, or by what it may come into a patch and only touch it, whichever
+///   is more. So a conic is inside a patch to within `tol`.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the
@@ -62,11 +90,15 @@ use std::sync::Arc;
 ///
 /// # Errors
 ///
-/// [`IntersectError::UnsupportedSurface`] as above.
+/// [`IntersectError::UnsupportedSurface`] for two cylinders, for a cylinder
+/// shorter than `tol` with a plane less than 45 degrees from its axis, and for
+/// a circle or an ellipse on a cylinder of radius less than `tol`.
 /// [`IntersectError::Geometry`] if a distance is too large for an `f64`.
 /// [`IntersectError::ToleranceNotMet`] if a curve or its p-curve cannot be
 /// had within `tol`, which takes shapes so large or so far off that `f64`
-/// rounds by more than that.
+/// rounds by more than that. So does an ellipse so long, a plane almost along
+/// the axis of a tall cylinder, that `64 eps` times its reach from the origin
+/// of space is `tol` or more.
 pub fn intersect_surfaces(
     first: &dyn Surface,
     second: &dyn Surface,
@@ -91,26 +123,67 @@ pub fn intersect_surfaces(
     let mut curves = Vec::new();
     let mut points = Vec::new();
     for piece in pieces {
-        let length = piece.to - piece.from;
-        if tolerance.is_zero(length) || length < 0.0 {
-            let point = piece.origin + piece.direction * (piece.from + length / 2.0);
-            let uv = (kinds.0.parameters(point), kinds.1.parameters(point));
-            points.push(IntersectionPoint::isolated(point, uv.0, uv.1));
-        } else {
-            curves.push(curve(&piece, length, first, second, tolerance)?);
+        match piece.curve(tolerance)? {
+            Some(curve) => curves.push(record(curve, piece.contact, first, second, tolerance)?),
+            None => {
+                let point = piece.path.point(piece.from + (piece.to - piece.from) / 2.0);
+                let uv = (kinds.0.parameters(point), kinds.1.parameters(point));
+                points.push(IntersectionPoint::isolated(point, uv.0, uv.1));
+            }
         }
     }
     Ok(SurfaceIntersection::from_parts(curves, points))
 }
 
-/// The part of a line that is inside both patches: `origin + direction * t`
-/// for `t` from `from` to `to`. A `to` before `from` is by rounding alone.
+/// The part of a line or of a conic that is inside both patches: its points
+/// from the parameter `from` to `to`. A `to` before `from` is by rounding
+/// alone.
 struct Piece {
-    origin: Point3,
-    direction: Vector3,
+    path: Path,
     from: f64,
     to: f64,
     contact: Contact,
+}
+
+#[derive(Clone, Copy)]
+enum Path {
+    /// `origin + direction * t`.
+    Line {
+        origin: Point3,
+        direction: Vector3,
+    },
+    Conic(Conic),
+}
+
+impl Path {
+    fn point(&self, t: f64) -> Point3 {
+        match self {
+            Self::Line { origin, direction } => *origin + *direction * t,
+            Self::Conic(conic) => conic.point(t),
+        }
+    }
+}
+
+impl Piece {
+    /// The curve of the piece, `None` if it is shorter than the tolerance.
+    fn curve(
+        &self,
+        tolerance: Tolerance,
+    ) -> Result<Option<Arc<dyn Curve + Send + Sync>>, IntersectError> {
+        let (from, to) = (self.from, self.to);
+        match self.path {
+            Path::Line { direction, .. } => {
+                let length = to - from;
+                if tolerance.is_zero(length) || length < 0.0 {
+                    return Ok(None);
+                }
+                let range = ParameterRange::new(0.0, length)?;
+                let line = Line::new(self.path.point(from), direction, range, tolerance)?;
+                Ok(Some(Arc::new(line)))
+            }
+            Path::Conic(conic) => conic.curve(from, to, tolerance),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -165,24 +238,21 @@ fn turned_by(a: f64, b: f64) -> f64 {
     turn.min(TAU - turn)
 }
 
-fn curve(
-    piece: &Piece,
-    length: f64,
+fn record(
+    curve: Arc<dyn Curve + Send + Sync>,
+    contact: Contact,
     first: &dyn Surface,
     second: &dyn Surface,
     tolerance: Tolerance,
 ) -> Result<IntersectionCurve, IntersectError> {
-    let line = Line::new(
-        piece.origin + piece.direction * piece.from,
-        piece.direction,
-        ParameterRange::new(0.0, length)?,
-        tolerance,
-    )?;
-    let on = |surface| intersection_pcurve(&line, surface, tolerance).map_err(refusal);
+    let on = |surface| intersection_pcurve(curve.as_ref(), surface, tolerance).map_err(refusal);
     let (a, b): (Pcurve, Pcurve) = (on(first)?, on(second)?);
     let error = a.error.max(b.error);
-    let curve = IntersectionCurve::new(Arc::new(line), a.curve, b.curve, error, false);
-    Ok(curve.with_contact(piece.contact))
+    let domain = curve.domain();
+    let gap = curve.evaluate(domain.end())? - curve.evaluate(domain.start())?;
+    let closed = tolerance.is_zero(gap.length());
+    let record = IntersectionCurve::new(curve, a.curve, b.curve, error, closed);
+    Ok(record.with_contact(contact))
 }
 
 fn refusal(error: PcurveError) -> IntersectError {

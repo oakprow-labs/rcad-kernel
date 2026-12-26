@@ -946,4 +946,34 @@ mod tests {
         assert!(!crosses_oddly(&sides, Point2::new(-1.0, 2.0)).unwrap());
         assert!(crosses_oddly(&sides, Point2::new(1.0, 1.0)).unwrap());
     }
+
+    #[test]
+    fn segments_meet_if_they_have_a_point_in_common() {
+        let at = |[a, b, c, d]: [f64; 4]| (Point2::new(a, b), Point2::new(c, d));
+        let one = [0.0, 0.0, 4.0, 4.0];
+        let up = 2.0_f64.next_up();
+        for (other, want) in [
+            ([0.0, 4.0, 4.0, 0.0], true),
+            // An end on the other, just short of it, and at its end.
+            ([4.0, 0.0, 2.0, 2.0], true),
+            ([4.0, 0.0, up, 2.0], false),
+            ([4.0, 4.0, 5.0, 0.0], true),
+            ([4.0_f64.next_up(), 4.0, 5.0, 0.0], false),
+            // On one line: a part in common, an end, and nothing.
+            ([2.0, 2.0, 6.0, 6.0], true),
+            ([4.0, 4.0, 6.0, 6.0], true),
+            ([5.0, 5.0, 6.0, 6.0], false),
+            // Beside it, with its box across that of the other.
+            ([1.0, 0.0, 4.0, 3.0], false),
+        ] {
+            let [a, b, c, d] = other;
+            for other in [other, [c, d, a, b]] {
+                assert_eq!(segments_meet(at(one), at(other)), Ok(want), "{other:?}");
+                assert_eq!(segments_meet(at(other), at(one)), Ok(want), "{other:?}");
+            }
+        }
+        // Boxes that only share a side.
+        let (flat, across) = ([0.0, 2.0, 4.0, 2.0], [2.0, 2.0, 2.0, 5.0]);
+        assert_eq!(segments_meet(at(flat), at(across)), Ok(true));
+    }
 }

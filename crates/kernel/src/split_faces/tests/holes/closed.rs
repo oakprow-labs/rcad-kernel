@@ -360,9 +360,35 @@ fn a_curve_starts_inside_the_face_from_the_tolerance_on() {
     for y in [T, 1.01 * T] {
         assert_holes(&with_holes(&at(y)), &[(PI, 0), (64.0 - PI, 1)]);
     }
+    // The tolerance that the vertex stores counts too.
+    for (stored, apart) in [(None, true), (Some(3.0 * T), false)] {
+        let round = ring([4.0, 1.0 + 2.0 * T], 1.0, -FRAC_PI_2, true);
+        let [mut drawn, _] = closed_on(&cube(), &[Arc::new(round)]);
+        drawn.vertices[0].tolerance = stored;
+        assert_eq!(drawn.try_split().is_ok(), apart);
+    }
     let in_a_hole = ring([4.0, 4.0], 0.5, 0.0, true);
     for drawn in closed_on(&pierced(&[MIDDLE]), &[Arc::new(in_a_hole)]) {
         assert!(has_no_corner(&drawn.refused()));
+    }
+}
+
+// Its ends are apart from the tolerance on, and together under it (`<`).
+#[test]
+fn a_curve_with_no_vertex_is_closed_only_under_the_tolerance() {
+    let at = |off: f64| {
+        let points = [[4.0, 4.0], [7.0, 4.0], [4.0, 7.0], [4.0 + off, 4.0]];
+        without_vertices(spline_on(&cube(), &points))
+    };
+    for off in [0.0, 0.5 * T, (4.0 + T).next_down() - 4.0] {
+        assert_eq!(at(off).try_split().map(|_| ()), Ok(()), "{off}");
+    }
+    for off in [T, (4.0 + T).next_up() - 4.0, 2.0 * T] {
+        let found = at(off).refused();
+        assert!(
+            matches!(found, SplitFaceError::NotOnBoundary { .. }),
+            "{off}: {found:?}"
+        );
     }
 }
 

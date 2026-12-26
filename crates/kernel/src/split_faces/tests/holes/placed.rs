@@ -158,6 +158,19 @@ fn a_hole_is_placed_from_the_tolerance_on() {
         loosen_rims(&mut drawn.cut.body, 3.0 * T);
         assert_eq!(drawn.try_split().is_ok(), apart, "{off}");
     }
+    // And for that of its corners alone.
+    let mut drawn = on_top(
+        &pierced(&[MIDDLE]),
+        &[[0.0, 5.0 + 2.0 * T], [8.0, 5.0 + 4.0 * T]],
+        &[[0, 1]],
+    );
+    assert!(drawn.try_split().is_ok());
+    let body = &mut drawn.cut.body;
+    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
+    for vertex in vertices {
+        body.set_vertex_tolerance(vertex, Some(6.0 * T)).unwrap();
+    }
+    assert!(has_holes(&drawn.refused()));
 }
 
 // A hole that crosses a line with no vertex there is on both sides of it.

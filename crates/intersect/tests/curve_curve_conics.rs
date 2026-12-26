@@ -3,13 +3,14 @@
 //! alone.
 
 use crate::curve_curve_support::{
-    arc, binary, can, circle, floor, only_overlaps, only_points, oval, round, solve,
+    arc, binary, can, circle, floor, only_overlaps, only_points, oval, round, segment, solve,
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Ellipse, Surface};
 use intersect::Contact::{Tangent, Transversal};
 use intersect::{IntersectError, intersect_curve_curve};
+use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn nothing(a: &dyn Curve, b: &dyn Curve) {
@@ -474,6 +475,78 @@ fn a_crossing_past_a_bulge_is_not_taken_for_the_start_of_the_arc() {
             assert_eq!(found[0], (start, Tangent), "{what}");
             assert_eq!(found[1].1, Transversal, "{what}");
             assert!((found[1].0 - crossing).abs() < 1e-6, "{what}");
+        }
+    }
+}
+
+/// Seen from above, the circle crosses the ellipse, gets nearly the tolerance to
+/// one side and turns back towards it before it leaves for good. It is a little
+/// higher, so the two are over the tolerance apart between the crossing and that
+/// touch: 0.0012 radians on a long ellipse near its tip, and 0.066 on one that
+/// is nearly the circle. The angles are those of a scan of the distance.
+#[test]
+fn a_touch_close_beside_a_crossing_is_a_point_of_its_own() {
+    for ((x_radius, y_radius), radius, (x, y, up), touch, crossing) in [
+        (
+            (1319.8366557, 18.7676818),
+            0.7687023,
+            (1319.1596572, 0.27667, 0.4),
+            -0.01414,
+            -0.01533,
+        ),
+        (
+            (6.5249012, 6.3222644),
+            6.3664774,
+            (0.1856687, 0.1038724, 0.3),
+            5.5834,
+            5.6498,
+        ),
+    ] {
+        let turns: [f64; 5] = [0.0, 0.02, 0.04, 0.06, 0.08];
+        for (seam, turn) in turns.iter().flat_map(|s| turns.map(|t| (*s, t))) {
+            let along = [turn.cos(), turn.sin(), 0.0];
+            let round = circle([x, y, up * tol().linear()], along, radius, (0.0, TAU));
+            let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            let long = Ellipse::new(f, x_radius, y_radius, range(seam, seam + TAU), tol()).unwrap();
+            let result = solve(&long, &round, &floor(), tol());
+            assert!(result.overlaps().is_empty(), "{result:?}");
+            assert_eq!(result.points().len(), 3, "{seam} {result:?}");
+            for (angle, contact) in [(touch, Tangent), (crossing, Transversal)] {
+                let found = result.points().iter().any(|p| {
+                    let aside = p.parameter_first - angle;
+                    aside.sin().abs() < 1e-4 && aside.cos() > 0.0 && p.contact == contact
+                });
+                assert!(found, "{seam} {angle} {result:?}");
+            }
+        }
+    }
+}
+
+/// The circle passes over the line by `over` between two crossings that are
+/// 0.00003 radians apart, and is 0.2 of the tolerance higher. Its seam is
+/// between them or far off.
+#[test]
+fn a_large_circle_that_parts_barely_from_a_line_meets_it_twice() {
+    let within = Tolerance::new(1e-6, 1e-11).unwrap();
+    let radius = 8000.0;
+    for (turn, seam_at) in
+        (0..40).flat_map(|i| [0.0, 0.1, -0.1, 0.9, 9000.0].map(|s| (0.157 * f64::from(i), s)))
+    {
+        let (sin, cos) = f64::sin_cos(turn);
+        let line = segment(
+            [100.0 * sin, -100.0 * cos, 0.0],
+            [-100.0 * sin, 100.0 * cos, 0.0],
+        );
+        for (over, count) in [(0.975e-6, 1), (0.985e-6, 2), (1.1e-6, 2)] {
+            let aside = f64::acos(1.0 - over / radius);
+            let seam = turn + seam_at * aside;
+            let out = over - radius;
+            let centre = [out * cos, out * sin, 0.2e-6];
+            let round = circle(centre, [1.0, 0.0, 0.0], radius, (seam, seam + TAU));
+            let result = solve(&round, &line, &floor(), within);
+            assert!(result.overlaps().is_empty(), "{result:?}");
+            let what = format!("{over} {turn} {seam_at} {result:?}");
+            assert_eq!(result.points().len(), count, "{what}");
         }
     }
 }

@@ -189,17 +189,20 @@ pub(super) fn inside(
     let holds = |t: f64, short| {
         turns.iter().all(|turn| turn.holds(t)) && cuts.iter().all(|cut| cut.holds(t, short))
     };
-    ranges(breaks, holds, short)
+    ranges(breaks, holds, short, |_, _| true)
 }
 
 /// The ranges of a parameter that goes round in a turn where a curve `holds`,
 /// given every `break` where that may change: each starts in `[0, TAU]` and is
 /// at most a turn long. One of no length is a single point. `holds` is asked
-/// whether what it is asked about is `short`.
+/// whether what it is asked about is `short`. A range that is not short is made
+/// only of the intervals between breaks that are `firm`: one that holds only
+/// as a short one does not lengthen it.
 pub(super) fn ranges(
     mut breaks: Vec<f64>,
     holds: impl Fn(f64, bool) -> bool,
     short: impl Fn(f64, f64) -> bool,
+    firm: impl Fn(f64, f64) -> bool,
 ) -> Vec<(f64, f64)> {
     for t in &mut breaks {
         *t = t.rem_euclid(TAU);
@@ -221,13 +224,30 @@ pub(super) fn ranges(
             breaks[i - count] + TAU
         }
     };
+    let brief = |i: usize| {
+        let (from, to) = (at(i), at(i + 1));
+        let middle = (from + to) / 2.0;
+        short(from, middle) && short(middle, to)
+    };
     // Whether the conic is inside all the way from a break to the next.
+    let held: Vec<bool> = (0..count)
+        .map(|i| holds((at(i) + at(i + 1)) / 2.0, brief(i)))
+        .collect();
+    // Whether the run of such intervals that `i` is in is short, as at a
+    // corner.
+    let corner = |i: usize| {
+        let back = (1..count)
+            .take_while(|&k| held[(i + count - k) % count])
+            .count();
+        let first = (i + count - back) % count;
+        let length = (0..count)
+            .take_while(|&k| held[(first + k) % count])
+            .count();
+        (first..first + length).all(|j| brief(j % count)) && short(at(first), at(first + length))
+    };
+    // Whether the interval from a break to the next is part of a range.
     let after: Vec<bool> = (0..count)
-        .map(|i| {
-            let (from, to) = (at(i), at(i + 1));
-            let middle = (from + to) / 2.0;
-            holds(middle, short(from, middle) && short(middle, to))
-        })
+        .map(|i| held[i] && (firm(at(i), at(i + 1)) || corner(i)))
         .collect();
     if after.iter().all(|&inside| inside) {
         return vec![(0.0, TAU)];
@@ -241,7 +261,10 @@ pub(super) fn ranges(
         while after[end % count] {
             end += 1;
         }
-        if end > start || holds(at(start), true) {
+        // A break with nothing to either side may still be a point. Beside an
+        // interval that was left out it is that much of a range already.
+        let alone = !held[(start + count - 1) % count] && !held[start];
+        if end > start || (alone && holds(at(start), true)) {
             ranges.push((at(start), at(end)));
         }
     }

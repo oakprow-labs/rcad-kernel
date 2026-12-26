@@ -80,6 +80,8 @@ pub(super) fn pieces(
     }
     let size = cylinder_reach(thin) + cylinder_reach(wide);
     let [short, past] = allowances(size, branch.sine, tolerance);
+    let mut exact = past;
+    exact.length = 0.0;
     let start = thin.u_domain().start();
     let breaks: Vec<f64> = branch.breaks().iter().map(|t| t - start).collect();
     let mut pieces = Vec::new();
@@ -89,8 +91,15 @@ pub(super) fn pieces(
         let near = |a: f64, b: f64| {
             tolerance.is_zero((branch.point(start + b) - branch.point(start + a)).length())
         };
+        // An arc that is not short goes past an end only by what any arc may,
+        // all the way from a break to the next, or is inside as it is.
+        let firm = |a: f64, b: f64| {
+            let middle = start + (a + b) / 2.0;
+            let all = [start + a, middle, start + b];
+            branch.holds(middle, exact) || all.iter().all(|&t| branch.holds(t, past))
+        };
         let shared = Arc::new(branch);
-        let found = ranges(breaks.clone(), holds, near).into_iter();
+        let found = ranges(breaks.clone(), holds, near, firm).into_iter();
         pieces.extend(found.map(|(from, to)| Piece {
             path: Path::Branch(Arc::clone(&shared)),
             from: start + from,

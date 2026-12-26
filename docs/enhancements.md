@@ -4633,6 +4633,62 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
 
+## A line just outside a patch is not found
+
+**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`.
+
+**When it matters.** When P5-22 and P5-28 look for the edge two faces of different bodies share to within the tolerance, such as two imported boxes side by side.
+
+**Options**
+1. **Cut to patches widened by the tolerance, and clamp the p-curve to the domain**, with the clamping in the stated error. Recommended: results stay inside the domains, as `SurfaceIntersection` says.
+2. **Leave it**, and have the face operations intersect edges with faces too.
+
+**Cost.** Option 1 changes `crates/intersect/src/surfaces/clip.rs` and builds a p-curve that is not the plain closed form.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/clip.rs`).
+
+## A shallow cut is reported as one touching line
+
+**What.** A plane that cuts a cylinder of radius `r` by less than the tolerance `T` gives one `Tangent` line where that line is inside both patches, though the two lines of the cut are up to about `sqrt(2 r T)` to each side of it: 0.45 mm for `r` of 10 m. The P5-11 checker rejects that once it is more than 0.01 mm. Where the lines of the cut are returned instead, the part of the touching line beyond them is dropped. A patch that holds neither, only surface within `T` of the other, gives `Empty`.
+
+**When it matters.** When P5-22 and P5-28 build edges on large, nearly touching faces, such as a wall resting on a tank.
+
+**Options**
+1. **Leave it.** Recommended: the two surfaces are within the tolerance of each other all the way between the lines.
+2. **Return the two lines whenever they are further apart than the tolerance**, as `Tangent` lines, and keep one line only below that.
+
+**Cost.** Option 2 is a change to `crates/intersect/src/surfaces/plane_cylinder.rs` and to what a touching result means.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
+## A cut about as deep as the rounding is lost, or its lines are poorly placed
+
+**What.** A plane's distance from a cylinder's axis is only known to about `64 * f64::EPSILON * size`, with `size` how far the patches reach from the origin of space: 3e-11 mm for shapes 1 m out and 3e-10 mm at 10 m. That is about how far rounding shifts two surfaces against each other when they are moved rigidly. `intersect_surfaces` reads a cut no deeper than that as touching, whatever it was before the move, though on a radius of 1e4 mm each of its lines can be 2.4e-3 mm, 240 times the tolerance, to its side of the touching line, so 4.8e-3 mm from each other. The result is the touching line, and `Empty` if the patches hold a line of the cut and not the touching line. A cut a few times deeper has lines whose place is uncertain by about as much: a depth `d` known to `e` puts a line `sqrt(2 r d)` from the touching line to within about `sqrt(2 r d) e / (2 d)`, which for a radius of 1e4 mm and a depth of 1e-9 mm can be about the tolerance. After random moves of up to 10 m, the lines of a cut that deep came out up to about twice the tolerance from those of the unmoved surfaces. The rounding allowed for a line is capped at the tolerance, so a shared edge on such a line can be lost. A cut between the rounding at the origin and the rounding far out is a cut at one and touching at the other.
+
+**When it matters.** As for a shallow cut, on large faces far from the origin: P5-22 and P5-28 building edges on nearly touching faces of a large tank.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces themselves are only that accurate, so no result can be better.
+2. **Refuse a cut between the rounding and some multiple of it**, as `ToleranceNotMet`, so that a caller knows the lines are not settled. A change of the public error's meaning.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/plane_cylinder.rs` and a test, and a new case for every caller of `intersect_surfaces` to handle.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
+## Planes that are one only where both patches reach are reported as crossing
+
+**What.** Two planes are `Coincident` if one whole patch is less than the tolerance from the other's plane. Two patches that overlap in part, tilted so that the gap stays under the tolerance over the overlap but not over either whole patch, give the line where the carriers cross instead, whose position is poorly determined.
+
+**When it matters.** When P5-38 and P5-39 handle coplanar faces of imported bodies that overlap in part.
+
+**Options**
+1. **Measure the gap over the shared region**, the first patch clipped by the second projected onto it, and over the second by the first. Recommended once such faces show up.
+2. **Leave it.**
+
+**Cost.** Option 1 is a convex polygon clip of some 30 lines, with a rule for patches that do not overlap and a change to the checker, which measures over the first patch.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_plane.rs`).
+
 ## The cylinder for a fit across the seam is chosen from samples
 
 **What.** `intersection_pcurve` fits on a cylinder whose `u` is one turn about the curve's path, which it finds from 64 steps in each smooth piece of the curve. A curve that goes half a turn or more between two samples, or over more than a turn in all, can fall outside that turn, and the fit is then an error; the p-curve is never wrong, since its bound is measured. A path within a turn of the largest angle a domain may have (`ParameterRange::MAX_ANGLE`) is `AngleOutOfRange`.

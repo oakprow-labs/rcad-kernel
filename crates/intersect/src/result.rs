@@ -192,7 +192,10 @@ pub enum SurfaceIntersection {
         /// How the normals lie against each other.
         facing: Facing,
         /// The largest distance, in millimetres, between the first surface
-        /// and the second's carrier; `0.0` for an exact match.
+        /// and the second's carrier; `0.0` for an exact match. Where only
+        /// the second surface lies within the tolerance of the first's
+        /// carrier, as a small patch on a large one does, it is that
+        /// distance instead.
         deviation: f64,
     },
     /// The surfaces meet in curves, points, or both: at least one of the

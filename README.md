@@ -47,7 +47,7 @@ parametric feature history, then speed.
 | ✅ | `validate()`, saving and loading records, JSON | Phase 1 |
 | ✅ | Exact orientation, vertex coincidence and loop winding | Phase 2 |
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
-| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
+| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out, one seam rule for every periodic surface, and a check that a solid faces outward. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
 | 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids whose sides are planes and cylinders, by a part turn or a full one, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies. By a full turn the sides of a revolved solid can also be splines, if the profile has an edge on the axis or is one closed spline: half a circle given as a spline makes a ball. No other revolved body is built yet | Phase 4 |
 | 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle, ellipse or spline meets a plane or a cylinder, where two planes, or a plane and a cylinder, meet, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
@@ -96,13 +96,13 @@ below that, Missing at 0.
 
 | Area | State | Notes |
 |---|---|---|
-| Geometry | Mostly works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body, and one seam rule for every periodic surface, are still to come |
+| Geometry | Works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body is still to come |
 | B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided |
-| Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only |
+| Exact tests, area, volume | Works | Exact predicates and winding. Area and volume are checked on planes, cylinders and spline faces |
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
-| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, lofted, swept and simple revolved bodies are built, the revolved ones from a profile without holes |
+| Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, lofted, swept and simple revolved bodies are built, the revolved ones from a profile without holes |
 | Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report, and meetings of curves and surfaces with planes and cylinders. Nothing combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |

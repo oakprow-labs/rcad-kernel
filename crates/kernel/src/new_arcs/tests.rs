@@ -774,3 +774,94 @@ fn a_vertex_where_an_odd_number_of_arcs_end_is_an_error() {
         "{found:?}"
     );
 }
+
+/// The one face of a body that has `at` inside it.
+fn face_at(body: &Body, at: [f64; 3]) -> Handle<Face> {
+    let found: Vec<_> = body
+        .faces()
+        .iter()
+        .map(|(face, _)| face)
+        .filter(|&face| {
+            let place = locate_in_face(body, face, p(at), tolerance());
+            matches!(place, Ok(PointInFace::Inside))
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{at:?}");
+    found[0]
+}
+
+/// A vertex that lies on the two faces and on nothing else.
+fn on_both(faces: [Handle<Face>; 2], at: [f64; 3]) -> NewVertex {
+    NewVertex {
+        position: p(at),
+        tolerance: None,
+        old: Vec::new(),
+        edges: Vec::new(),
+        faces: vec![(Operand::First, faces[0]), (Operand::Second, faces[1])],
+    }
+}
+
+// The box stands on the other, so the line of its bottom and of a side of the
+// other runs along the edge of that side. It has a vertex at both ends.
+#[test]
+fn a_piece_between_two_vertices_with_its_middle_on_a_boundary_is_an_error() {
+    let (a, b) = pair(
+        &boxed([0.0; 3], [8.0; 3]),
+        &boxed([4.0, 4.0, 8.0], [12.0; 3]),
+    );
+    let faces = [face_at(&a, [8.0, 4.0, 4.0]), face_at(&b, [8.0, 8.0, 8.0])];
+    let ends = [4.0, 8.0].map(|y| on_both(faces, [8.0, y, 8.0]));
+    let found = arcs_of(&a, &b, &ends);
+    assert!(
+        matches!(
+            found,
+            Err(NewArcError::MidpointOnBoundary { at, .. }) if key(at) == key(p([8.0, 6.0, 8.0]))
+        ),
+        "{found:?}"
+    );
+}
+
+// Each drum has a cap whose rim is on the side of the other, and no vertex is
+// given.
+#[test]
+fn a_closed_curve_with_its_middle_on_a_boundary_is_an_error() {
+    let (a, b) = pair(
+        &drum(2.0, 8.0, &upright([0.0; 3])),
+        &drum(2.0, 8.0, &upright([0.0, 0.0, 4.0])),
+    );
+    let found = arcs_of(&a, &b, &[]);
+    assert!(
+        matches!(found, Err(NewArcError::MidpointOnBoundary { .. })),
+        "{found:?}"
+    );
+}
+
+// With the vertex at one side of the hole lost, the piece from the outer edge to
+// the other side has its middle in the hole, and a part of it in the face.
+#[test]
+fn a_piece_is_judged_at_its_midpoint() {
+    let (a, b) = pair(&frame_plate(), &boxed([-1.0, 3.0, -1.0], [19.0, 5.0, 3.0]));
+    let faces = [face_at(&a, [1.0, 1.0, 0.0]), face_at(&b, [10.0, 3.0, 1.0])];
+    let surfaces = [a.faces().get(faces[0]), b.faces().get(faces[1])].map(|f| f.unwrap().surface());
+    let found = intersect_surfaces(surfaces[0], surfaces[1], tolerance()).unwrap();
+    let names = [
+        EntityRef::face(a.faces().id(faces[0]).unwrap()),
+        EntityRef::face(b.faces().id(faces[1]).unwrap()),
+    ];
+    let line = Pair {
+        bodies: [&a, &b],
+        faces,
+        names,
+    };
+    for (given, kept) in [([0.0, 6.0, 8.0], [6.0, 8.0]), ([0.0, 2.0, 8.0], [0.0, 2.0])] {
+        let vertices = given.map(|x| on_both(faces, [x, 3.0, 0.0]));
+        let mut arcs = Vec::new();
+        let mut degrees = [0; 3];
+        for curve in found.curves() {
+            line.arcs(curve, &vertices, tolerance(), &mut arcs, &mut degrees)
+                .unwrap();
+        }
+        let [from, to] = kept.map(|x| [x, 3.0, 0.0]);
+        assert_eq!(listed(&arcs), vec![straight(from, to)], "{given:?}");
+    }
+}

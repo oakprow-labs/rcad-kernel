@@ -1086,6 +1086,22 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 
 `an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.
 
+## A slanted line revolves into a Cone (P4-27, part 1) — 2026-12-26
+
+P4-8 gave a slanted line a spline surface, and `revolve_solid` refused it. It is a `Cone` now, so tests that asked for the spline or the refusal ask for the cone. Every test keeps its name. These changes are provisional until the owner approves them.
+
+In `crates/construct/tests`:
+
+- `revolve_line.rs`: `kind_of` names a `Cone`, and `a_cone_satisfies_the_cone_equation_and_collapses_only_at_the_apex` samples the cone over its own domains, with the same equation and bound. `a_cone_is_the_turn_spline_by_the_line_spline_with_v_the_lines_parameter` keeps every assertion on the spline, which it now gets from `revolve_spline` of the same line, and also asks that the cone has the same point for each angle and parameter.
+- `revolve_line_boundaries.rs`: a line is a `"Cone"` where it was a `"Spline"`. An end under the tolerance from the axis now also has its distance as the `deviation`, since the apex is put on the axis. A half circle is still a spline.
+
+In `crates/kernel/tests`:
+
+- `revolve_boundaries.rs`, `a_side_of_another_kind_is_refused`: the slanted profile is built, with its counts and volume. The circle is still refused.
+- The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the full turn is still `TouchesAxis`. The part turn, and the full turn of the tip that is clear of the axis, are built where they were `UnsupportedSide`.
+- The same file, `errors_say_what_is_wrong`: the message of `UnsupportedSide` comes from an arc, since a slanted line has none.
+- `revolve_spline_sides.rs`, `a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis`: in one case with a loose profile the line from 1e-3 to the axis was `UnsupportedSide`. It is a cone now, and the fit of the spline's p-curve refuses the 4e-3 gap to it, as next to a cylinder.
+
 ## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
 
 `least_squares_surface` now holds a side of the grid that is one point, so case S2 in `crates/fit/tests/corpus_hard_inputs.rs`, three quarters of a hemisphere, has new answers. `s2_a_pole_is_not_kept_and_its_normal_points_inwards` recorded wrong ones. The new `s2_a_pole_is_kept_and_the_normal_beside_it_points_outwards` has the right ones:

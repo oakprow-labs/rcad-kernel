@@ -1745,7 +1745,7 @@ holds.
   **Oracle:** the checker rejects results damaged by hand, one per rule.
   _Depends on: P5-2, P5-4._
 
-- [ ] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
+- [x] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
   one exists: a line or circle on a plane or cylinder, an ellipse on its plane.
   The closed forms are G4's, in `geometry`, and this task uses them. Otherwise the shared fit, S7, at the
   curve's parameter, with its error. Rejected: a second copy of the closed forms

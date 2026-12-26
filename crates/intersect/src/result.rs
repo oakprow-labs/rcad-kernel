@@ -82,7 +82,7 @@ pub struct IntersectionCurve {
     pub pcurve_second: Arc<dyn Curve2 + Send + Sync>,
     /// An upper bound, in millimetres, on how far the curve is from either
     /// surface and the surface at either p-curve is from the curve: `0.0`
-    /// for a closed form.
+    /// for a closed form of a curve that is on the surfaces up to rounding.
     pub error: f64,
     /// Whether the curve's end is its start.
     pub closed: bool,

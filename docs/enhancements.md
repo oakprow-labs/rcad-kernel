@@ -4451,6 +4451,50 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-11 (`crates/intersect/tests/support/mod.rs`).
 
+## A closed form that misses the tolerance is refused, not fitted
+
+**What.** `intersection_pcurve` takes `closed_form_pcurve`'s answer wherever there is one, measures it against the curve, and refuses it if it is further off than the tolerance. A closed form is the p-curve of a projection, so a curve that is slightly off its surface can be nearer to a fit than to the closed form: a line on a cylinder that is tilted round the axis follows it in `u`, where the closed form keeps one angle. No fit is tried.
+
+**When it matters.** When P5-13 builds a line or circle from two surfaces that only meet within tolerance, and does not place it square or parallel to the surface itself.
+
+**Options**
+1. **Have the caller build the curve square or parallel to the surface**, from the surface's own axes. Recommended: the closed form is then exact.
+2. **Fit when the closed form is refused.** It gives a spline p-curve where a line was expected.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/pcurve.rs` and a test.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
+## The cylinder for a fit across the seam is chosen from samples
+
+**What.** `intersection_pcurve` fits on a cylinder whose `u` is one turn about the curve's path, which it finds from 64 steps in each smooth piece of the curve. A curve that goes half a turn or more between two samples, or over more than a turn in all, can fall outside that turn, and the fit is then an error; the p-curve is never wrong, since its bound is measured. A path within a turn of the largest angle a domain may have (`ParameterRange::MAX_ANGLE`) is `AngleOutOfRange`.
+
+**When it matters.** A spline that winds several times round a cylinder, which no intersection of a plane or a cylinder with a cylinder does.
+
+**Options**
+1. **Leave it.** Recommended.
+2. **Let `fit_pcurve` choose the turn itself**, without a domain in `u`, as it already follows the angle exactly. It needs an option on `PcurveLimits`.
+
+**Cost.** Option 2 is a change to `fit`'s public API.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
+## A fit just further than the tolerance from its cylinder is slow to be refused
+
+**What.** Where there is no closed form, `intersection_pcurve` leaves it to `fit_pcurve` to refuse a curve that is off its surface. A curve that is almost exactly the tolerance away is one of the harder requests `fit_pcurve` documents: a spline at a radius of 247 mm that is 9.87e-6 mm off, against a tolerance of 1e-5 mm, took 13 s in a release build to be refused.
+
+The same limit shows from the other side: a spline that is exactly on its cylinder but cut very steeply can be refused with `FitError::ToleranceNotMet` (`KnotBudget`, 1,000 knots). Of 1,200 random spline ellipses, 3 were refused, two of them exactly on the cylinder, for example a radius of 762 mm at a tilt of 1.498 rad. The refusal is typed, not a wrong answer, and the same cuts as an `Ellipse` were all fitted.
+
+**When it matters.** If P5-13 to P5-15 ask for p-curves of curves that are only barely on their surfaces.
+
+**Options**
+1. **Leave it** until a producer shows such a curve. Recommended.
+2. **Measure the curve's distance to the surface at samples first**, and refuse without fitting when it is over the tolerance.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/pcurve.rs` and a test.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
 ## A pull request that changes only PROGRESS.md is not checked on the pull request
 
 **What.** `crates/topology/tests/progress_map.rs` checks the progress pictures in `docs/progress/`, the README's status words and the score in docs/PROGRESS.md against the feature table in PROGRESS.md. CI skips the test jobs for a pull request that changes only docs (`docs/` and root Markdown files, except README.md and docs/usage.md), so a pull request that edits only PROGRESS.md or the pictures runs no test. The merge queue's run (`merge_group`) does run the tests, but `dev-protect` requires only `check` and `deny`, so the queue merges without waiting for them. Once `dev gate` (#318) is a required check there, the queue catches the drift, after review rather than before.

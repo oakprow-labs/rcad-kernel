@@ -214,7 +214,7 @@ flowchart LR
     geometry --> nurbs --> fit
     nurbs --> records
     geometry --> fit
-    nurbs --> intersect
+    fit --> intersect
     fit --> construct
     topology --> kernel
     construct --> kernel

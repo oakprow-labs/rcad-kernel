@@ -4610,15 +4610,18 @@ A part turn has two caps: one on the profile's plane, and one on that plane turn
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
 is the angle, or on a spline between a spline side and another or a plane (below). A full turn has no caps. Its cylinders have their seam where the
 profile was, and so do the sides of its splines. Its planes have no seam. A corner
-at the end of a spline goes round on a spline as well, whose parameter is the `u` of
-that side's surface and not the angle, so every p-curve on both of its sides is exact.
+at the end of a spline goes round on a spline as well, unless it meets a line along the
+axis. That spline's parameter is the `u` of the side's surface and not the angle, so
+every p-curve on both of its sides is exact.
 
 Where a spline meets a line along the axis, the corner stays on a `Circle`, and the
 side of the line stays an exact `Cylinder`. The p-curve of the circle on the spline
 side is fitted, at the angle, with a knot where the arcs of the circle's spline meet.
 The fit aims at a hundredth of the linear tolerance, or at 4 times the gap between the
-two lines of the profile if that is more. If its bound on the distance is the linear
-tolerance or more, the edge stores it (the next `f64` above the bound).
+spline and the line if that is more. If that would take too long, which it does on a
+radius very large against the tolerance, it may use up to 10 times the tolerance. If
+its bound on the distance is the linear tolerance or more, the edge stores it (the next
+`f64` above the bound).
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed

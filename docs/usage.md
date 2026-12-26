@@ -1359,9 +1359,14 @@ and where they leave it. Neither has a closed form, so each is a cubic
 `NurbsCurve` fitted over the angle on the thinner cylinder. Before its
 p-curves are made, a curve is within `T / 4` of both surfaces all the way
 along, not only where it was sampled: the squared distance of a Bezier piece
-from an axis is a polynomial, and its Bernstein coefficients bound it. For two
-radii of metres, such as 5 m and 10 m, the p-curves can need more knots than
-are allowed, and the pair is `IntersectError::ToleranceNotMet`.
+from an axis is a polynomial, and its Bernstein coefficients bound it. Where a
+curve or its p-curve needs more knots or samples than are allowed, the pair is
+`IntersectError::ToleranceNotMet`. At the default tolerance that happens to
+some pairs with a thinner radius of a metre or more, most with radii within a
+few percent of each other: of the pairs tried, about 1 in 40 at 1 m, 1 in 10 at
+5 m and 1 in 3 at 10 m. Wide pairs are also slow: in a release build on 4 cores
+a pair takes under a second up to a radius of a few millimetres, up to about
+3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre up.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side
@@ -1728,6 +1733,10 @@ are two exceptions to the second. The bound of a p-curve that is already exact i
 8 times what is allowed for rounding, or less. And the bound can be far above the
 error where it comes down slowly, as it does along a join of the surface, and at a
 corner or a jump in the curve's speed if the tolerance is tight.
+
+`u` and `v` are fitted to one figure. Where that runs out of knots, as on a wide
+cylinder, where a radian is far longer than a millimetre, each is fitted as the
+length it covers on the surface.
 
 `PcurveLimits::new` allows a cubic with up to 1,000 interior knots, fitted to up to
 10,000 samples. `with_degree`, `with_max_interior_knots` and `with_max_samples`

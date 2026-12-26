@@ -4536,18 +4536,18 @@ As for planes, a pair that is one surface only where both patches reach, and nei
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 
-## Two wide cylinders with fitted curves can be refused
+## Wide cylinders with fitted curves are slow, and some are refused
 
-**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to the same figure, set by `u`: the tolerance over four times the radius. So `v` is asked for more closely than it needs, by a factor of about the radius in millimetres, and the p-curve takes knots accordingly. For radii of 5 m and 10 m at the default tolerance it needs more than the 1,000 allowed, and the pair is `ToleranceNotMet`. Short of that it is slow: for radii of 500 mm and 1000 mm, and of 2 m and 10 m, the p-curves of one pair have 400 to 800 knots and take about a second in a release build, against milliseconds for radii of millimetres.
+**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to one figure, set by `u`, and only where that runs out of knots fits each as the length it covers. So a wide pair first spends a fit that fails, and the p-curve of a few hundred knots then takes seconds to bound. In a release build on 4 cores, whole patches take under a second up to a radius of a few millimetres, up to about 3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre up. Some are still `ToleranceNotMet` at the default tolerance: of 42 pairs at each thinner radius, with the wider 1.001 to 4 times it, at two angles and three offsets, 1 at 1 m, none at 2 m, 4 at 5 m and 14 at 10 m, most with radii within a few percent of each other. A thin pair whose radii are very nearly one can be refused too: for radii of 0.24406 and 0.24421 mm, axes 0.134 rad apart passing 7.19e-5 mm from each other, about 1 in 100 placements of the seams stops with the p-curve fit stalled just over its figure.
 
-**When it matters.** When a part of several metres is drilled or joined with another of its size, in the booleans of P5-22 and after.
+**When it matters.** When a part of a metre or more is drilled or joined with another of its size, in the booleans of P5-22 and after.
 
 **Options**
-1. **Fit `u` and `v` each to its own figure in `fit_pcurve`,** by scaling them to millimetres. Recommended: it helps every fitted p-curve on a wide cylinder.
+1. **Fit `u` and `v` as lengths from the start in `fit_pcurve`,** and on a stall as well as for want of knots. Recommended: it saves the fit that fails and takes fewer knots. It changes the figure that five of the tests of `fit` pin, so it is a change of its own.
 2. **Make these p-curves here from the known `(u, v)`** of each curve, and bound them with `pcurve_error_bound`.
-3. **Allow more knots,** which keeps them slow.
+3. **A tighter bound for a p-curve**, which is where most of the time goes.
 
-**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and a change to the numbers of its tests.
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests.
 
 **Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `crates/fit/src/pcurve_fit.rs`).
 

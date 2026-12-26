@@ -169,8 +169,11 @@ use std::sync::Arc;
 /// the axis of a tall cylinder or two tall cylinders almost along each other,
 /// that `64 eps` times its reach from the origin of space is `tol` or more.
 /// A fitted curve cannot be had either where it or its p-curve needs more
-/// knots than are allowed, as for two radii of 5 m and 10 m at the default
-/// tolerance.
+/// knots or samples than are allowed. At the default tolerance that happens to
+/// some pairs with a thinner radius of a metre or more, more of them as it
+/// grows, most with radii within a few percent of each other, and to a few
+/// thin pairs whose radii are very nearly one. Wide pairs also take seconds,
+/// up to half a minute for radii of metres in a release build.
 /// The ellipses of two cylinders are up to about half the sum of the radius
 /// difference and the miss from a surface. Once that sum is about `tol`, a rim
 /// that cuts one can leave its p-curve half of `tol`, which is then not

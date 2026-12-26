@@ -6,8 +6,9 @@
 //! parabolas through the three values, so where it crosses a cap follows from
 //! those by hand.
 
-use crate::loft::{Section, build, circle, mapped, p, row, square};
+use crate::loft::{Section, build, circle, mapped, p, polygon, row, square, turned};
 use construct::{LoftOptions, loft};
+use fit::Parameterization;
 use kernel::{LayeredBody, LoftBodyOptions, LoftError};
 use numeric::Tolerance;
 use test_bodies::placements::Rng;
@@ -213,6 +214,160 @@ fn a_crossing_beside_a_cut_of_the_side_is_found() {
         ),
     ];
     assert_crosses(&sections, 0);
+}
+
+/// Refused at the cap on the section `at`, whichever side it is.
+#[track_caller]
+fn assert_cap_refused(sections: &[Section], options: &LoftBodyOptions, at: usize, name: &str) {
+    let row = row(sections);
+    let found = build(&row, options, BodyKind::Solid, Tolerance::default()).err();
+    assert!(
+        matches!(found, Some(LoftError::CrossesCap { section, .. }) if section == at),
+        "{name}, section {at}: {found:?}"
+    );
+}
+
+/// The sections, and the same upside down, about `z = 0`.
+#[track_caller]
+fn assert_refused_at_either_end(sections: &[Section], options: &LoftBodyOptions, name: &str) {
+    assert_cap_refused(sections, options, 0, name);
+    let mirrored: Vec<Section> = sections
+        .iter()
+        .rev()
+        .map(|section| mapped(section, |q| p(q.x, q.y, -q.z)))
+        .collect();
+    assert_cap_refused(&mirrored, options, sections.len() - 1, name);
+}
+
+/// Under the first cap, back to its plane, and over it: the side goes through
+/// the plane where the section `on_plane` is.
+fn through_at(on_plane: Section) -> [Section; 5] {
+    [
+        square(2.0, 0.0),
+        square(1.0, -1.0),
+        on_plane,
+        square(1.0, 1.0),
+        square(1.0, 2.0),
+    ]
+}
+
+fn lifted(section: &Section, z: f64) -> Section {
+    mapped(section, |q| p(q.x, q.y, q.z + z))
+}
+
+fn moved_along(section: &Section, x: f64) -> Section {
+    mapped(section, |q| p(q.x + x, q.y, q.z))
+}
+
+/// The plane is crossed on a knot of the side, so no patch holds points under
+/// and over it, and the edge between them reaches from outline to outline.
+#[test]
+fn a_crossing_on_a_knot_of_the_side_is_found() {
+    let uniform = LoftOptions::default().with_parameterization(Parameterization::UNIFORM);
+    let uniform = LoftBodyOptions::default().with_fit(uniform);
+    let smooth = LoftBodyOptions::default();
+    let long = mapped(&square(1.0, 0.0), |q| p(6.0 * q.x, q.y, q.z));
+    let turn = |side, angle| turned(&square(side, 0.0), angle);
+    for (name, middle) in [
+        ("1.9 by 0.3", turn(1.9, 0.3)),
+        ("1.6 by 45 degrees", turn(1.6, std::f64::consts::FRAC_PI_4)),
+        ("1.9 by 45 degrees", turn(1.9, std::f64::consts::FRAC_PI_4)),
+        ("2.4 by 45 degrees", turn(2.4, std::f64::consts::FRAC_PI_4)),
+        ("shifted", moved_along(&square(2.0, 0.0), 0.5)),
+        ("long", long),
+        ("just over the plane", lifted(&turn(1.9, 0.3), 1e-6)),
+        ("a tolerance over", lifted(&turn(1.9, 0.3), 1e-5)),
+    ] {
+        let sections = through_at(middle);
+        assert_refused_at_either_end(&sections, &smooth, name);
+        assert_refused_at_either_end(&sections, &uniform, name);
+    }
+}
+
+/// The section in the plane of the cap is where two layers join.
+#[test]
+fn a_crossing_along_the_joint_of_two_layers_is_found() {
+    let ruled = LoftBodyOptions::ruled();
+    for z in [0.0, 1e-5] {
+        let sections = [
+            square(2.0, 0.0),
+            square(1.0, -1.0),
+            square(1.0, z),
+            square(1.0, 1.0),
+        ];
+        assert_refused_at_either_end(&sections, &ruled, "joint");
+    }
+}
+
+/// A whole layer lies in the plane, a flat ring inside the cap, between the
+/// layers under and over it.
+#[test]
+fn a_crossing_by_way_of_a_stretch_on_the_plane_is_found() {
+    let sections = [
+        square(2.0, 0.0),
+        square(1.0, -1.0),
+        square(1.2, 0.0),
+        square(0.8, 0.0),
+        square(0.8, 1.0),
+    ];
+    assert_refused_at_either_end(&sections, &LoftBodyOptions::ruled(), "ring");
+}
+
+/// The side goes through the plane `depth` inside the outline: a section on the
+/// plane, narrower than the cap by twice that. More than the linear tolerance
+/// inside is a crossing; on the outline, or within the tolerance of it, the side
+/// only touches the edge of the cap.
+#[test]
+fn a_crossing_is_found_from_the_tolerance_inside_the_outline() {
+    let tolerance = Tolerance::default().linear();
+    let ruled = LoftBodyOptions::ruled();
+    for (times, refused) in [
+        (0.0, false),
+        (0.5, false),
+        (0.9, false),
+        (1.1, true),
+        (3.0, true),
+    ] {
+        let side = 2.0 - 2.0 * times * tolerance;
+        let sections = [
+            square(2.0, 0.0),
+            square(1.0, -1.0),
+            square(side, 0.0),
+            square(1.0, 1.0),
+        ];
+        if refused {
+            assert_refused_at_either_end(&sections, &ruled, "beside the outline");
+        } else {
+            let found = build(&row(&sections), &ruled, BodyKind::Solid, Tolerance::default());
+            assert!(found.is_ok(), "{times}: {:?}", found.err());
+        }
+    }
+}
+
+/// A side that comes to the plane of the cap inside the outline from one side
+/// of it and goes back touches the cap, and does not cross it.
+#[test]
+fn a_side_that_comes_to_a_cap_and_goes_back_is_built() {
+    let tolerance = Tolerance::default().linear();
+    let ruled = LoftBodyOptions::ruled();
+    for (under, refused) in [(0.0, false), (0.9, false), (1.1, true), (3.0, true)] {
+        let ring = polygon(
+            &[[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]
+                .map(|[x, y]| p(x, y, -under * tolerance)),
+        );
+        let sections = [
+            square(2.0, 0.0),
+            square(1.0, 1.0),
+            ring,
+            square(1.0, 2.0),
+        ];
+        if refused {
+            assert_cap_refused(&sections, &ruled, 0, "through");
+        } else {
+            let found = build(&row(&sections), &ruled, BodyKind::Solid, Tolerance::default());
+            assert!(found.is_ok(), "{under}: {:?}", found.err());
+        }
+    }
 }
 
 /// Circles with shifted centres, each the parabola through its three values, so

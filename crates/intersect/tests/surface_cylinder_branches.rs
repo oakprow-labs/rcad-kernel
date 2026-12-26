@@ -394,17 +394,20 @@ fn a_curve_that_stops_just_short_of_a_rim_touches_it_in_a_point() {
             assert_eq!(found, (0, points), "{short}: {result:?}");
         }
     }
-    // Beside an end of the turn, the stretch on to that end is a curve while it
-    // is short and both its ends are within the tolerance of the rim. Otherwise
-    // each end that is that near is a point.
+    // Beside an end of the turn, a stretch is a curve while it is short and
+    // both its ends are within the tolerance of the rim. Otherwise each end that
+    // is that near is a point, also where the turn leaves out the place where
+    // the curve turns back. A turn starts `from` radians from there and ends
+    // `arc` tolerances of arc past it.
     let cases = [
-        (0.8, 1.2, (1, 0)),
-        (0.99, 1.9, (0, 1)),
-        (0.8, 3.0, (0, 2)),
-        (0.8, 7.0, (0, 1)),
+        (0.8, -2.0, 1.2, (1, 0)),
+        (0.99, -2.0, 1.9, (0, 1)),
+        (0.8, -2.0, 3.0, (0, 2)),
+        (0.8, -2.0, 7.0, (0, 1)),
+        (0.95, 1.5e-6, 3.2, (0, 1)),
     ];
-    for (short, arc, found) in cases {
-        let turn = range(at - 2.0, at + arc * tol().linear() / 10.0);
+    for (short, from, arc, found) in cases {
+        let turn = range(at + from, at + arc * tol().linear() / 10.0);
         let rim = top + short * tol().linear();
         let thin = upright(0.0, 0.0, 10.0, turn, (rim, top + 100.0));
         for (first, second) in both_ways(&thin, &wide) {

@@ -4537,6 +4537,20 @@ The same limit shows from the other side: a spline that is exactly on its cylind
 
 **Source.** PR #376 (P5-17, part 1).
 
+## A circle that dips exactly the tolerance through a plane can give no point
+
+**What.** `intersect_curve_surface` takes the dip of a circle or an ellipse through a plane for one touch where the swing of its height less the height of its centre is under the tolerance. It keeps the touch only if the point, measured from the plane again, is under the tolerance too. The two are rounded differently: at a dip of exactly the tolerance the first can be under it and the second not, and then the touch is dropped with the two crossings it stood for already left out. Take a tolerance of 2^-10, the plane `z = 8`, and a circle of radius 0.4 in a vertical plane with its seam at its lowest point. With the centre at `z = 8.3990234375` the result is empty; one ulp lower it is two crossings, and one ulp higher one touch. `new_vertices` then accepts two bodies that cross there, where it should answer `GuardBandViolation` or `TangentContact`.
+
+**When it matters.** Only where a dip and the tolerance agree to within rounding. The spline case above is judged one way or the other; this one loses the contact.
+
+**Options**
+1. **Judge the touch by the distance of the evaluated point from the plane**, the measure that then keeps it, so that a dip that fails it keeps its two crossings. Recommended.
+2. **Leave it.** It takes a dip that equals the tolerance to within rounding, but an empty result is the answer on neither side of it.
+
+**Cost.** Option 1 changes `conic` in `crates/intersect/src/curve_surface/plane.rs`, with tests at the tolerance.
+
+**Source.** P5-22, part 2 (`crates/intersect/src/curve_surface/plane.rs`, `curve_surface.rs`).
+
 ## No test on a curve needs the part of a spline's rounding bound that grows with the halvings
 
 **What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested on a curve: without it the only test of `intersect` that fails is `a_cylinder_allows_for_the_rounding_of_the_products_too`, which counts the steps of the bound.
@@ -4590,16 +4604,13 @@ A very small curve that only touches the plane can give the error too, though a 
 2. If all 24 rays come within the tolerance of an edge, a vertex or a touch, the answer is `BudgetExceeded`. No case is known but bodies made for it, with an edge put on each ray. An edge 10 mm long and 10 mm away blocks about one direction in 7 million at the default tolerance, but the share grows as the point comes nearer: it is about one in 30 for one 10 tolerances away.
 3. Where the p-curves at a corner end further from the vertex than its tolerance, which `validate_geometry` accepts, the step between them can cut a part off the face. A point as near the vertex as those ends, and on no vertex or edge, gets `BudgetExceeded`.
 
-A point on the long axis of an elliptical end, near its middle, is an error too (`Locate` with `AmbiguousNearest`): `locate_in_face` finds two places on the edge that are as near. Points more than 4 tolerances off the end are not affected.
-
-**When it matters.** (1) for a boolean with cones, spheres, tori and splines. (2) for P5-28, which can pick another point of the same group of faces. The ellipse for P5-28 as well, on the end of a cylinder cut at an angle.
+**When it matters.** (1) for a boolean with cones, spheres, tori and splines. (2) for P5-28, which can pick another point of the same group of faces.
 
 **Options**
 1. **Take each surface into `Carrier` in `locate_solid.rs`** when the solver of its curves lands. Recommended. A carrier has to be a surface that the ray cannot leave, so for a spline surface it is another rule: the ray is also in doubt near the sides of the patch.
 2. **Try more directions**, from a fixed sequence, if a real body blocks all 24.
-3. **Let `locate_in_face` use either of two places on an ellipse that are as near and further than the tolerance**, as it does for the centre of a circle.
 
-**Cost.** Option 1: a branch in `Carrier::of` and in `distance_from_carrier` for each surface. Option 2: a longer constant and its tests. Option 3: a few lines in `crates/kernel/src/locate.rs`.
+**Cost.** Option 1: a branch in `Carrier::of` and in `distance_from_carrier` for each surface. Option 2: a longer constant and its tests.
 
 **Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
 
@@ -4680,7 +4691,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
 3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces.
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a caller that reads the foot, which none can today.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis, and for a boolean where a curved edge of one operand goes through the centre of a spline circle of the other: the search for where edges pass asks for a foot at each sample, so `new_vertices` gives the same error (P5-22); (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a caller that reads the foot, which none can today.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -4794,6 +4805,28 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 **Cost.** Option 2 adds `bounds` to the two geometry traits (a breaking change to a released trait) and changes `check_size` and `check_guard_band` in `crates/kernel/src/operands.rs`.
 
 **Source.** PR #333 (`crates/kernel/src/operands.rs`).
+
+## New vertices: what is refused more than need be, or not looked for
+
+**What.** Seven limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
+- Only vertices are held to the guard band. An edge that passes a face or an edge, or a vertex that stands over a face, at the tolerance or more and at most 100 tolerances away gives no point and no error. Under the tolerance each of these gives a point or a fault, with three exceptions: the two limits below on the sampled search and on a crossing inside a face, and a second place where the same two edges pass within the guard band of where they cross, which is taken for the same one. That band is 100 times the widest of the session's tolerance and the two edges' stored ones, so up to 1000 session tolerances. An edge is met with its own tolerance, so a vertex that only its larger stored tolerance would put on a face or on an edge gives no point either.
+- An edge that lies in the plane or cylinder of a face and reaches it, or passes within the tolerance of an edge of it, is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
+- A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
+- Two edges that cross less than the tolerance apart can still be refused, as `GuardBandViolation` or `AmbiguousVertices`. Each edge may cross a face of the other within the tolerance of the other edge, and where the faces are narrow or lean the two crossings are more than the tolerance apart.
+- The search for where two curves pass looks at a curve that turns in parts: at least 64, and 8 for each control point of a spline. A part of a circle is about a tenth of its radius, 10 mm on a radius of 100 mm. Of two places closer together than about two and a quarter parts, which is a fifth of the radius, the search can find only one, and where that is the one at the tolerance or more, the one under it gives no point.
+- A crossing inside a face can be missing. The intersector gives one point for a stretch of an edge that stays within the tolerance of a plane or a cylinder. If that point is off the trimmed face it is dropped, and with it a crossing further along the stretch, on the face. The edge passes the face's boundary on the way and has a vertex there, and none where it crosses. At a tolerance of 2^-10, the rim of a drum of radius 64 that dips half a tolerance under the top of a cube, 5 tolerances past its edge, crosses the top face 118 tolerances inside it; with its lowest point over the face it is `TangentContact`. So does a straight edge that has an end outside the face, within the tolerance of its plane, and crosses the plane inside it further along that stretch. The point need not be off the face by more than rounding. The intersector can measure an end that stands exactly a tolerance past a plane as a hair under it, and gives that end in place of the crossing; `meet` then asks `locate_in_face`, which can measure the same point as a hair over, `Outside`, and drops it. So the corner of a cube exactly a tolerance past a face is accepted as no contact in a few turned copies of a hundred.
+- Contacts of two faces away from every edge of both are not looked for here, only where an edge meets a face or passes an edge. Two drums that cross at right angles and touch, or overlap by half a tolerance, give no vertex and no fault. Meeting the surfaces of each pair of faces is P5-23's.
+
+**When it matters.** The first, where the boolean is to refuse every near miss inside the guard band: the corpus of P5-20 asks for `GuardBandViolation` for two cylinders side by side in it, and this step gives it only where vertices or points of the two come that near. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice within a few parts. The sixth, for P5-23: it cuts the curve of two faces at these vertices and takes an end with no vertex for an internal fault, and the curve from the vertex on the face's edge to the lost crossing has such an end. The seventh, for any step that would take the silence of this one for no contact.
+
+**Options**
+1. **Leave the first five until P5-36, P5-37, P5-38 and P5-41, and the seventh to P5-23.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
+2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
+3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended with P5-23, the first step that needs them.
+
+**Cost.** Option 2 adds a comparison of surfaces that P5-38 writes anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
+
+**Source.** P5-22 (`crates/kernel/src/new_vertices.rs`, `new_vertices/approach.rs`).
 
 ## Nearest point on a cone does not search past the apex
 
@@ -4944,7 +4977,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **What.** `intersect_curve_surface` gives one point for each stretch of a curve that stays less than the tolerance from the surface. A spline fitted to a curve in the surface leaves the band and comes back wherever its error passes the tolerance, so one edge that was meant to lie in the surface gives many `Tangent` points and no `LiesIn`. An oblique ellipse in a cylinder of radius 10 mm, written as 50 cubics, is off the wall by up to 0.65 of the default tolerance and lies in it. If the cylinder is moved sideways by one tolerance, the same edge gives 20 `Tangent` points. With 64 cubics, off by up to 0.24, it gives 14.
 
-**When it matters.** When P5-22 meets a spline edge of an earlier boolean with the face it was cut from: it reads a `Tangent` as a contact to refuse.
+**When it matters.** When a spline edge of an earlier boolean meets the face it was cut from and stores less than its error: P5-22 calls with the stored tolerance, and reads a `Tangent` as a contact to refuse.
 
 **Options**
 1. **P5-22 calls with the edge's stored tolerance**, which covers the error of the fit. Recommended: the edge says how far off it may be, and the result is then `LiesIn`.
@@ -4988,7 +5021,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 - one that starts up to about 1e-5 mm after its highest point, on a plane through that point, is `Transversal`, though it starts just under the plane and moves away;
 - one that starts up to about 5e-11 mm after its highest point, past the plane, is `Tangent`, though it only crosses it.
 
-**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone.
+**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone. It takes an end that leaves the surface at a slope over 1/100 for a vertex either way; at a shallower one rounding still decides between a vertex and `TangentContact`.
 
 **Options**
 1. **Let P5-22 decide such a vertex from the faces around it**, and not from the contact of the end. Recommended: an edge that stops on a face neither crosses nor touches it by itself.

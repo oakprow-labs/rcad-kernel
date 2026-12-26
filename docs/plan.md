@@ -1836,7 +1836,7 @@ Coincident, tangent and singular cases return their errors here.
   apart count as overlapping (`<=`).
   _Depends on: P5-19._
 
-- [ ] **P5-22. New vertices.** _Decision._ Every edge of one body against the faces
+- [x] **P5-22. New vertices.** _Decision._ Every edge of one body against the faces
   it can meet in the other, keeping points inside the face or on its boundary. Join
   points that coincide with each other or with old vertices, using the same
   predicate as `validate()`. A joined vertex takes the old position if there is

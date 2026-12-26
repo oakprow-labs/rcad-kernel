@@ -277,7 +277,7 @@ pub(super) const SLOPE: f64 = 0.75;
 
 /// A cylinder about the z axis from `z = 0` to the plane
 /// `z = SLANTED_HEIGHT + SLOPE x`, so with an ellipse for its upper edge.
-pub(super) fn slanted() -> Body {
+pub(crate) fn slanted() -> Body {
     let (radius, height, turn) = (SLANTED_RADIUS, SLANTED_HEIGHT, ParameterRange::FULL_TURN);
     let tol = tolerance();
     let range = |a: f64, b: f64| ParameterRange::new(a, b).unwrap();

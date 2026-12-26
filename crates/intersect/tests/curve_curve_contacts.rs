@@ -179,3 +179,48 @@ fn a_crossing_past_the_end_of_either_curve_counts() {
         }
     }
 }
+
+/// The two segments, turned about the z axis in whole degrees, meet at one
+/// point, of this contact.
+fn one_turned(first: [[f64; 3]; 2], second: [[f64; 3]; 2], contact: Contact) {
+    for degrees in 0..360 {
+        let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+        let turned = |[x, y, z]: [f64; 3]| [x * cos - y * sin, x * sin + y * cos, z];
+        let [a, b] = [first, second].map(|[from, to]| segment(turned(from), turned(to)));
+        let result = solve(&a, &b, &floor(), tol());
+        assert!(result.overlaps().is_empty(), "{degrees}: {result:?}");
+        assert_eq!(result.points().len(), 1, "{degrees}: {result:?}");
+        let found = result.points()[0].contact;
+        assert_eq!(found, contact, "{degrees}: {result:?}");
+    }
+}
+
+/// Seen from above the segments are parallel, and one climbs past the other:
+/// they come near and never cross. Turned, rounding puts them a hair out of
+/// parallel.
+#[test]
+fn segments_that_are_parallel_from_above_do_not_cross() {
+    let level = [[-50.0, 0.0, 0.0], [50.0, 0.0, 0.0]];
+    for aside in [5e-6, -5e-6] {
+        let climbing = [[-50.0, aside, -9e-6], [50.0, aside, 9e-6]];
+        one_turned(level, climbing, Tangent);
+    }
+}
+
+/// Seen from above the segments are one line, and one climbs past the other.
+/// Rounding gives them a crossing anywhere, which is none.
+#[test]
+fn segments_that_are_one_line_from_above_do_not_cross() {
+    let falling = [[-50.0, 0.0, 9e-6], [50.0, 0.0, -9e-6]];
+    let climbing = [[-50.0, 0.0, -9e-6], [50.0, 0.0, 9e-6]];
+    one_turned(falling, climbing, Tangent);
+}
+
+/// Seen from above the segments cross at the origin, inside both and under the
+/// tolerance apart. They would be nearest in space past the end of the second.
+#[test]
+fn segments_cross_where_they_do_from_above() {
+    let level = [[-50.0, 0.0, -4e-6], [50.0, 0.0, -4e-6]];
+    let falling = [[-5.0, -5e-6, 9.5e-6], [1.0, 1e-6, 3.9e-6]];
+    one_turned(level, falling, Transversal);
+}

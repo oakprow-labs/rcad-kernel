@@ -323,7 +323,7 @@ fn a_line_runs_along_a_circle_that_is_large_enough() {
 fn segments_that_cross_on_the_floor_too_far_apart_in_height_meet_where_they_come_near() {
     // Their shadows cross at x = 0, where the heights differ by 1.1 of the
     // tolerance. Further on they differ less, and both differences together
-    // are least at x = 0.066 / 0.0052.
+    // are least at x = 0.066 / 0.0052, past the crossing.
     let level = segment([-2.0, 0.0, 0.4 * BINARY], [26.0, 0.0, 0.4 * BINARY]);
     let rising = segment(
         [-2.0, -0.08 * BINARY, -0.82 * BINARY],
@@ -331,7 +331,7 @@ fn segments_that_cross_on_the_floor_too_far_apart_in_height_meet_where_they_come
     );
     let t = 2.0 + 0.066 / 0.0052;
     let result = solve(&level, &rising, &floor(), binary());
-    only_points(&result, &[(t, t, Transversal)]);
+    only_points(&result, &[(t, t, Tangent)]);
 }
 
 #[test]

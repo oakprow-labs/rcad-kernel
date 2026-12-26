@@ -543,6 +543,110 @@ fn random_segments_of_one_line_share_what_both_cover() {
     assert!(stretches > 200 && empty > 50, "{stretches} {empty}");
 }
 
+/// A segment that runs at `heading` in the plane of `on` and is off it at its
+/// ends by less than the tolerance. The place of the plane where it is at
+/// `meeting` of its length, inside or outside it, is the origin of `on`.
+struct Slanted {
+    length: f64,
+    meeting: f64,
+    heading: (f64, f64),
+    /// How far off the plane it is at its start and end.
+    ends: [f64; 2],
+}
+
+impl Slanted {
+    fn draw(random: &mut Random, heading: f64) -> Self {
+        let off = tol().linear() * random.pick(&[0.3, 0.97]);
+        let inside = random.below(3) > 0;
+        Self {
+            length: random.pick(&[1.0, 100.0, 5000.0]) * random.between(0.3, 1.0),
+            meeting: if inside {
+                random.between(0.1, 0.9)
+            } else {
+                random.pick(&[-0.5, 1.4]) + random.between(-0.3, 0.3)
+            },
+            heading: heading.sin_cos(),
+            ends: [0; 2].map(|_| random.between(-off, off)),
+        }
+    }
+
+    /// The point at `share` of its length, in the coordinates of the plane.
+    fn at(&self, share: f64) -> [f64; 3] {
+        let along = (share - self.meeting) * self.length;
+        let (sin, cos) = self.heading;
+        let height = self.ends[0] + (self.ends[1] - self.ends[0]) * share;
+        [along * cos, along * sin, height]
+    }
+
+    fn line(&self, on: Frame) -> Line {
+        Line::between(out(on, self.at(0.0)), out(on, self.at(1.0)), tol()).unwrap()
+    }
+
+    /// The greater distance of the two ends of `other` from the line of this.
+    fn furthest(&self, other: &Self) -> f64 {
+        let vector = |[x, y, z]: [f64; 3]| Vector3::new(x, y, z);
+        let (from, to) = (vector(self.at(0.0)), vector(self.at(1.0)));
+        let along = to - from;
+        let gap = |p: [f64; 3]| (vector(p) - from).cross(along).length() / along.length();
+        gap(other.at(0.0)).max(gap(other.at(1.0)))
+    }
+
+    fn reaches(&self) -> bool {
+        (0.0..=1.0).contains(&self.meeting)
+    }
+}
+
+/// The segments cross where they do from above, if both reach that place and
+/// are under the tolerance apart there, and only come near anywhere else.
+#[test]
+fn random_segments_off_the_plane_cross_only_where_they_do_from_above() {
+    let mut random = Random(3636);
+    let tolerance = tol().linear();
+    let near_it = |gap: f64| (gap - tolerance).abs() < 0.02 * tolerance;
+    let mut judged = [0, 0];
+    for case in 0..4000 {
+        let on = world(&mut random);
+        let heading = random.between(0.0, TAU);
+        let first = Slanted::draw(&mut random, heading);
+        // From a crossing that leaves the tolerance at once to one that keeps
+        // within a tenth of it.
+        let most = random.pick(&[1.0, 5.0]);
+        let part = tolerance * 10f64.powf(random.between(-1.0, most));
+        let angle = (part / first.length).min(1.5) * random.pick(&[1.0, -1.0]);
+        let second = Slanted::draw(&mut random, heading + angle);
+        let apart = (first.at(first.meeting)[2] - second.at(second.meeting)[2]).abs();
+        let along = first.furthest(&second).min(second.furthest(&first));
+        // A short segment may part from the other, from above, by so little that
+        // rounding decides where they cross.
+        let parts = angle.abs() * first.length.min(second.length);
+        if near_it(apart) || near_it(along) || parts < 1e-7 {
+            continue;
+        }
+        let crosses = first.reaches() && second.reaches() && apart < tolerance && along > tolerance;
+        let wide = range(-10.0, 10.0);
+        let plane = Plane::new(on, wide, wide, tol()).unwrap();
+        let result = solve(&first.line(on), &second.line(on), &plane, tol());
+        let what = format!("case {case}: {result:?}");
+        if !result.overlaps().is_empty() {
+            assert!(result.points().is_empty(), "{what}");
+            continue;
+        }
+        let expected = if crosses {
+            Contact::Transversal
+        } else {
+            Contact::Tangent
+        };
+        assert!(result.points().len() <= 1, "{what}");
+        assert!(!crosses || result.points().len() == 1, "{what}");
+        assert!(
+            result.points().iter().all(|p| p.contact == expected),
+            "{what}"
+        );
+        judged[usize::from(crosses)] += result.points().len();
+    }
+    assert!(judged.iter().all(|&count| count > 80), "{judged:?}");
+}
+
 /// The least of `f` between `low` and `high`, where it has one dip.
 fn dip(f: impl Fn(f64) -> f64, mut low: f64, mut high: f64) -> f64 {
     for _ in 0..80 {

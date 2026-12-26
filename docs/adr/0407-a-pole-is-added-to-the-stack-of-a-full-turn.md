@@ -68,4 +68,4 @@ Lines are as of a23dce6.
 - Tests: crates/kernel/tests/revolve_poles.rs and crates/kernel/tests/revolve_poles_boundaries.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-26): PR #PRNUM builds the rest of P4-26. Part turns take spline sides and poles, and a profile of several edges clear of the axis takes splines all the way, so those are no longer `UnsupportedSide`. The three tests that asserted it now ask for the bodies (docs/test-changes.md).
+Edit (2026-12-26): PR #435 builds the rest of P4-26. Part turns take spline sides and poles, and a profile of several edges clear of the axis takes splines all the way, so those are no longer `UnsupportedSide`. The three tests that asserted it now ask for the bodies (docs/test-changes.md).

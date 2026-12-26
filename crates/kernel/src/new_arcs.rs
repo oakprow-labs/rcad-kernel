@@ -71,7 +71,9 @@ pub(crate) enum NewArcError {
     },
     /// An internal fault: an odd number of arcs ends at a vertex, so one is
     /// missing. The curves where two boundaries meet close up.
-    OddVertex { at: Point3 },
+    OddVertex {
+        at: Point3,
+    },
     Topology(TopologyError),
     Geometry(GeometryError),
     Locate(LocateError),
@@ -213,17 +215,24 @@ impl Pair<'_> {
         Ok(cuts)
     }
 
-    /// The arcs of one curve of the pair.
+    /// The arcs of one curve of the pair. `degrees` counts, for each vertex,
+    /// the pieces that end there.
     fn arcs(
         &self,
         curve: &IntersectionCurve,
         vertices: &[NewVertex],
         tolerance: Tolerance,
         arcs: &mut Vec<NewArc>,
+        degrees: &mut [usize],
     ) -> Result<(), NewArcError> {
         let cuts = self.cuts(curve, vertices, tolerance)?;
         for (from, to, ends) in pieces(curve, &cuts) {
             if tolerance.is_zero(length(curve, from, to)?) {
+                // Its two vertices are as one, so it joins what ends at them.
+                if let [Some(a), Some(b)] = ends {
+                    degrees[a.vertex] += 1;
+                    degrees[b.vertex] += 1;
+                }
                 continue;
             }
             let at = point_of(curve, from + 0.5 * (to - from))?;
@@ -255,6 +264,9 @@ impl Pair<'_> {
                     return Err(NewArcError::EndWithoutVertex { first, second, at });
                 }
             };
+            for cut in ends.into_iter().flatten() {
+                degrees[cut.vertex] += 1;
+            }
             arcs.push(NewArc {
                 faces: self.faces,
                 curve: curve.clone(),
@@ -336,6 +348,7 @@ pub(crate) fn new_arcs(
     tolerance: Tolerance,
 ) -> Result<Vec<NewArc>, NewArcError> {
     let mut arcs = Vec::new();
+    let mut degrees = vec![0; vertices.len()];
     for (a, b) in faces_that_can_meet(first, second, tolerance)? {
         let pair = Pair {
             bodies: [first, second],
@@ -374,8 +387,13 @@ pub(crate) fn new_arcs(
             }
         }
         for curve in found.curves() {
-            pair.arcs(curve, vertices, tolerance, &mut arcs)?;
+            pair.arcs(curve, vertices, tolerance, &mut arcs, &mut degrees)?;
         }
+    }
+    if let Some((vertex, _)) = vertices.iter().zip(degrees).find(|(_, n)| n % 2 == 1) {
+        return Err(NewArcError::OddVertex {
+            at: vertex.position,
+        });
     }
     Ok(arcs)
 }

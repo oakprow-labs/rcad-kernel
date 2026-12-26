@@ -536,6 +536,33 @@ fn an_arc_from_a_round_hole_back_to_it_goes_round_the_new_piece() {
     }
 }
 
+// The new piece is a tolerance and a half wide, and the lines are nearly one to
+// the right of their vertices. So its signed area is negative, by less than what
+// the tolerance allows, and that of the hole is far more so.
+#[test]
+fn a_sliver_beside_a_hole_is_a_piece_though_its_area_is_lost_in_the_tolerance() {
+    let at = [[3.0, 3.5], [3.0 - 1.5 * T, 4.0], [3.0, 4.5]];
+    let off = at.map(|[x, y]| [x + 0.9 * T, y]);
+    for pairs in [[[0, 1], [1, 2]], [[2, 1], [1, 0]]] {
+        let strokes = straight(&off, &pairs);
+        let drawn = Drawn::on(&pierced(&[MIDDLE]), [0.5, 0.25], &at, strokes);
+        let made = drawn.try_split().unwrap_or_else(|e| panic!("{e:?}"));
+        let name = drawn.edges[0].names[0].id;
+        let faces = made.body.faces();
+        let pieces = faces
+            .iter()
+            .filter(|&(face, _)| made.body.parents(Entity::Face(face)).unwrap() == [name]);
+        let mut found: Vec<_> = pieces
+            .map(|(face, f)| (area(&made.body, face), f.inner_loops().len()))
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(found.len(), 2);
+        assert!((-T..0.0).contains(&found[0].0), "{found:?}");
+        assert!((found[1].0 - 60.0).abs() < T, "{found:?}");
+        assert_eq!([found[0].1, found[1].1], [0, 1]);
+    }
+}
+
 /// A straight p-curve that is not known as one.
 struct Unknown(Line2);
 
@@ -569,7 +596,7 @@ fn a_p_curve_of_an_unknown_kind_does_not_tell_what_is_left_of_a_hole() {
     let at = [[3.0, 4.0], [1.0, 1.0], [4.0, 3.0]];
     let mut drawn = on_top(&pierced(&[MIDDLE]), &at, &[[0, 1], [1, 2]]);
     let on = drawn.edges[0].pcurves[0].as_any().downcast_ref::<Line2>();
-    let on: Arc<dyn Curve2 + Send + Sync> = Arc::new(Unknown(on.unwrap().clone()));
+    let on: Arc<dyn Curve2 + Send + Sync> = Arc::new(Unknown(*on.unwrap()));
     drawn.edges[0].pcurves = [on.clone(), on];
     let found = drawn.refused();
     assert!(
@@ -664,11 +691,9 @@ fn wanted(squares: &Squares, holes: &[[usize; 4]], arcs: &[[[usize; 2]; 2]]) -> 
         return Want::HasHoles;
     }
     let mut count = BTreeMap::new();
-    for x in 0..N {
-        for y in 0..N {
-            if squares[x][y].is_some() {
-                *count.entry(root(&pieces, x * N + y)).or_insert(0.0) += 1.0;
-            }
+    for (i, square) in squares.iter().flatten().enumerate() {
+        if square.is_some() {
+            *count.entry(root(&pieces, i)).or_insert(0.0) += 1.0;
         }
     }
     let mut areas: Vec<f64> = count.into_values().collect();

@@ -3695,7 +3695,7 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Cost.** Options 1 and 2 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. The scheduled run reads that file from `main`, so the change counts only once it is there.
 
-**Source.** PR #422; PR #PRNUM went from three shards to six.
+**Source.** PR #422; PR #434 went from three shards to six.
 
 ### The merge queue trusts a record that a collaborator could fake
 

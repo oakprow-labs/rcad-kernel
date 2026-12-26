@@ -356,8 +356,8 @@ fn conic_prism(weight: f64) -> Result<LayeredBody, LoftError> {
 /// conic stays about `2e-6` from its chord, under the tolerance, so there is
 /// nothing inside. A middle weight `w = cosh(a)` over 1 fills
 /// `w (w sinh(a) - a) / sinh(a)^3` of the triangle. So `1e4` and `1e6` are good
-/// solids, as `1e3` is: those refusals are wrong (docs/enhancements.md, "A good solid can be undecided if a
-/// spline has weights far apart").
+/// solids, as `1e3` is: those refusals are wrong (docs/enhancements.md, "A good
+/// solid can be undecided if a spline has weights far apart").
 #[test]
 fn a_conic_with_a_weight_far_from_its_ends() {
     within(

@@ -6,7 +6,7 @@
 //! parabolas through the three values, so where it crosses a cap follows from
 //! those by hand.
 
-use crate::loft::{Section, build, circle, mapped, p, polygon, row, square, turned};
+use crate::loft::{Section, build, circle, mapped, p, polygon, row, spline, square, turned};
 use construct::{LoftOptions, loft};
 use fit::Parameterization;
 use kernel::{LayeredBody, LoftBodyOptions, LoftError};
@@ -541,7 +541,11 @@ fn a_side_that_passes_the_plane_at_the_rim_is_built() {
     // Telling `0.9` tolerances from one along a circle takes about
     // `sqrt(radius / tolerance)` pieces, which is slow in a debug build.
     for (shape, halves, sizes) in [
-        (square as fn(f64, f64) -> Section, 2.0, &[2.0, 200.0, 1000.0][..]),
+        (
+            square as fn(f64, f64) -> Section,
+            2.0,
+            &[2.0, 200.0, 1000.0][..],
+        ),
         (circle, 1.0, &[2.0, 20.0]),
     ] {
         for &size in sizes {
@@ -609,4 +613,37 @@ fn a_short_crossing_at_a_corner_of_the_cap_is_judged_by_the_tolerance() {
             assert_built_at_either_end(&sections, &ruled, &name);
         }
     }
+}
+
+/// The section in the plane of the cap bows in from just outside its corners, so
+/// that each of its edges stays close to the cap's outline, with both ends
+/// outside and its middle inside.
+#[test]
+fn a_crossing_of_a_section_that_stays_beside_the_outline_is_found() {
+    let tolerance = Tolerance::default().linear();
+    let (out, inside) = (1.0 + 0.5 * tolerance, 1.0 - 10.0 * tolerance);
+    let corners = [[out, -out], [out, out], [-out, out], [-out, -out]];
+    let middles = [[inside, 0.0], [0.0, inside], [-inside, 0.0], [0.0, -inside]];
+    let bowed: Section = (0..4)
+        .map(|k| {
+            let [a, m, b] = [corners[k], middles[k], corners[(k + 1) % 4]];
+            spline(2, [a, m, b].map(|[x, y]| p(x, y, 0.0)).to_vec())
+        })
+        .collect();
+    assert_refused_at_either_end(&through_at(bowed), &LoftBodyOptions::ruled(), "bowed");
+}
+
+/// The section in the plane of a large round cap is just over a tolerance
+/// outside it: neither along its outline nor clear of it by a tolerance.
+#[test]
+fn a_side_that_passes_just_over_a_tolerance_outside_a_circle_is_built() {
+    let tolerance = Tolerance::default().linear();
+    let sections = [
+        circle(200.0, 0.0),
+        circle(100.0, -100.0),
+        circle(200.0 + 1.001 * tolerance, 0.0),
+        circle(100.0, 100.0),
+        circle(100.0, 200.0),
+    ];
+    assert_built_at_either_end(&sections, &LoftBodyOptions::ruled(), "circle");
 }

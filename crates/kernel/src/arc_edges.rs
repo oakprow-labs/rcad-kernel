@@ -45,22 +45,307 @@ pub(crate) struct ArcEdge {
     pub(crate) tolerance: Option<f64>,
 }
 
-/// The edges of `arcs`, in their order.
-pub(crate) fn arc_edges(
-    _first: &Body,
-    _second: &Body,
-    _arcs: &[NewArc],
-    _tolerance: Tolerance,
-) -> Result<Vec<ArcEdge>, SplitFaceError> {
-    Ok(Vec::new())
+/// A curve and its two p-curves on one range.
+struct Shapes {
+    curve: SharedCurve,
+    pcurves: [SharedPcurve; 2],
 }
 
+impl Shapes {
+    fn restricted(
+        &self,
+        range: ParameterRange,
+        tolerance: Tolerance,
+    ) -> Result<Self, SplitFaceError> {
+        let [first, second] = &self.pcurves;
+        Ok(Self {
+            curve: self.curve.restricted(range, tolerance)?,
+            pcurves: [first.restricted(range)?, second.restricted(range)?],
+        })
+    }
+
+    /// Whether either p-curve is outside its surface's domain at `t`.
+    fn outside(&self, surfaces: [&dyn Surface; 2], t: f64) -> Result<bool, SplitFaceError> {
+        for (pcurve, surface) in self.pcurves.iter().zip(surfaces) {
+            let at = pcurve.evaluate(t)?;
+            if surface.u_domain().check(at.u).is_err() || surface.v_domain().check(at.v).is_err() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The first parameter from the end `from` on, `towards` the other end,
+    /// where no p-curve is outside its surface's domain. `None` if there is
+    /// none in the first half.
+    fn inside_from(
+        &self,
+        surfaces: [&dyn Surface; 2],
+        from: f64,
+        towards: f64,
+    ) -> Result<Option<f64>, SplitFaceError> {
+        if !self.outside(surfaces, from)? {
+            return Ok(Some(from));
+        }
+        let domain = self.curve.domain();
+        let (mut out, mut inside) = (0.0, least_step(domain));
+        while self.outside(surfaces, from + towards * inside)? {
+            (out, inside) = (inside, 2.0 * inside);
+            if inside > 0.5 * domain.length() {
+                return Ok(None);
+            }
+        }
+        loop {
+            let middle = 0.5 * (out + inside);
+            if inside - out <= least_step(domain) {
+                return Ok(Some(from + towards * inside));
+            }
+            if self.outside(surfaces, from + towards * middle)? {
+                out = middle;
+            } else {
+                inside = middle;
+            }
+        }
+    }
+
+    /// Whether the curve is within the tolerance of one point at `a` and `b`.
+    fn moves_under(&self, a: f64, b: f64, tolerance: Tolerance) -> bool {
+        let at = |t| self.curve.evaluate(t);
+        matches!((at(a), at(b)), (Ok(a), Ok(b)) if near(a, b, tolerance))
+    }
+}
+
+/// The edges of `arcs`, in their order. `first` and `second` are the operands
+/// they were made for.
+pub(crate) fn arc_edges(
+    first: &Body,
+    second: &Body,
+    arcs: &[NewArc],
+    tolerance: Tolerance,
+) -> Result<Vec<ArcEdge>, SplitFaceError> {
+    let mut edges = Vec::with_capacity(arcs.len());
+    for arc in arcs {
+        let [a, b] = arc.faces;
+        let names = [
+            EntityRef::face(first.faces().id(a)?),
+            EntityRef::face(second.faces().id(b)?),
+        ];
+        let surfaces: [&dyn Surface; 2] = [
+            first.faces().get(a)?.surface(),
+            second.faces().get(b)?.surface(),
+        ];
+        let (shapes, error) = shapes_of(arc, names, surfaces, tolerance)?;
+        let Shapes { curve, pcurves } = held(shapes, names, surfaces, tolerance)?;
+        // An error of just the tolerance is not under it.
+        let loose = (error >= tolerance.linear()).then(|| error.next_up());
+        edges.push(ArcEdge {
+            faces: arc.faces,
+            names,
+            ends: arc.ends,
+            curve,
+            pcurves,
+            tolerance: arc.tolerance.into_iter().chain(loose).reduce(f64::max),
+        });
+    }
+    Ok(edges)
+}
+
+/// The shapes of an arc on its range, on the turn of a cylinder that its face
+/// has, and how far the surfaces at the p-curves can be from the curve.
+fn shapes_of(
+    arc: &NewArc,
+    names: [EntityRef; 2],
+    surfaces: [&dyn Surface; 2],
+    tolerance: Tolerance,
+) -> Result<(Shapes, f64), SplitFaceError> {
+    let whole = &arc.curve;
+    let domain = whole.curve.domain();
+    let (mut from, mut to) = (arc.from, arc.to);
+    let slack = AT_END * f64::EPSILON * domain.end().abs().max(1.0);
+    if whole.closed && from >= domain.end() - slack {
+        from = domain.start();
+        to = (to - domain.length()).min(domain.end());
+    } else if to <= domain.end() + slack {
+        to = to.min(domain.end());
+    } else {
+        // As a join moves the knots of the part past the end, to the last bit.
+        let later = domain.start() + (to - domain.end());
+        to = domain.end() + (later - domain.start());
+    }
+    let range = ParameterRange::new(from, to)?;
+    let (mut shapes, gap) = if to <= domain.end() {
+        let whole = Shapes {
+            curve: whole.curve.clone(),
+            pcurves: [whole.pcurve_first.clone(), whole.pcurve_second.clone()],
+        };
+        (whole.restricted(range, tolerance)?, 0.0)
+    } else {
+        run_on(whole, range, surfaces, tolerance)?
+            .ok_or(SplitFaceError::UnsupportedCurve { faces: names })?
+    };
+    let middle = from + 0.5 * (to - from);
+    for (pcurve, surface) in shapes.pcurves.iter_mut().zip(surfaces) {
+        let Some(cylinder) = surface.as_any().downcast_ref::<Cylinder>() else {
+            continue;
+        };
+        let turn = cylinder.u_domain();
+        let centre = turn.start() + 0.5 * turn.length();
+        let turns = ((centre - pcurve.evaluate(middle)?.u) / TAU).round();
+        if turns != 0.0 {
+            *pcurve = shifted(pcurve.as_ref(), turns * TAU)?
+                .ok_or(SplitFaceError::UnsupportedCurve { faces: names })?;
+        }
+    }
+    Ok((shapes, whole.error + gap))
+}
+
+/// `shapes`, drawn in at each end by the least that puts both p-curves inside
+/// the domains of their surfaces there: a rounding, or what a fit or a vertex
+/// is off by, and strictly less than the tolerance in space.
+fn held(
+    shapes: Shapes,
+    names: [EntityRef; 2],
+    surfaces: [&dyn Surface; 2],
+    tolerance: Tolerance,
+) -> Result<Shapes, SplitFaceError> {
+    let domain = shapes.curve.domain();
+    let ends = [domain.start(), domain.end()];
+    let mut to = ends;
+    for (end, towards) in [(0, 1.0), (1, -1.0)] {
+        to[end] = shapes
+            .inside_from(surfaces, ends[end], towards)?
+            .filter(|&t| shapes.moves_under(ends[end], t, tolerance))
+            .ok_or(SplitFaceError::OffPatch {
+                faces: names,
+                at: shapes.curve.evaluate(ends[end])?,
+            })?;
+    }
+    // A part of a spline can round to the other side of the end of a domain.
+    for _ in 0..ROUNDINGS {
+        let part = shapes.restricted(ParameterRange::new(to[0], to[1])?, tolerance)?;
+        let out = [
+            part.outside(surfaces, to[0])?,
+            part.outside(surfaces, to[1])?,
+        ];
+        if out == [false; 2] {
+            return Ok(part);
+        }
+        for (end, towards) in [(0, 1.0), (1, -1.0)] {
+            if out[end] {
+                to[end] += towards * least_step(domain);
+            }
+        }
+    }
+    let at = shapes.curve.evaluate(ends[0])?;
+    Err(SplitFaceError::OffPatch { faces: names, at })
+}
+
+/// The least step along a curve that is sure to change its parameter.
+fn least_step(domain: ParameterRange) -> f64 {
+    f64::EPSILON * domain.start().abs().max(domain.end().abs()).max(1.0)
+}
+
+fn near(a: Point3, b: Point3, tolerance: Tolerance) -> bool {
+    coincident([a.x, a.y, a.z], [b.x, b.y, b.z], tolerance) == Some(true)
+}
+
+/// A closed curve and its p-curves on `range`, which runs past the end of the
+/// domain, and the gap in millimetres that joining a p-curve closed. `None` for
+/// a curve that this cannot do.
+fn run_on(
+    whole: &IntersectionCurve,
+    range: ParameterRange,
+    surfaces: [&dyn Surface; 2],
+    tolerance: Tolerance,
+) -> Result<Option<(Shapes, f64)>, SplitFaceError> {
+    let any = whole.curve.as_any();
+    let curve: SharedCurve = if let Some(c) = any.downcast_ref::<Circle>() {
+        Arc::new(Circle::new(*c.frame(), c.radius(), range, tolerance)?)
+    } else if let Some(e) = any.downcast_ref::<Ellipse>() {
+        let (x, y) = (e.x_radius(), e.y_radius());
+        Arc::new(Ellipse::new(*e.frame(), x, y, range, tolerance)?)
+    } else {
+        return Ok(None);
+    };
+    let mut worst: f64 = 0.0;
+    let mut longer = |pcurve: &SharedPcurve, surface| -> Result<_, SplitFaceError> {
+        let any = pcurve.as_any();
+        let made: SharedPcurve = if let Some(l) = any.downcast_ref::<Line2>() {
+            Arc::new(Line2::new(l.origin(), l.velocity(), range)?)
+        } else if let Some(c) = any.downcast_ref::<Circle2>() {
+            Arc::new(Circle2::new(c.centre(), c.start(), c.winding(), range)?)
+        } else if let Some(e) = any.downcast_ref::<Ellipse2>() {
+            let (start, quarter) = (e.start(), e.quarter());
+            Arc::new(Ellipse2::new(e.centre(), start, quarter, range, tolerance)?)
+        } else if let Some(spline) = any.downcast_ref::<NurbsCurve2>() {
+            let Some((joined, gap)) = across_end(spline, range, surface)? else {
+                return Ok(None);
+            };
+            worst = worst.max(gap);
+            Arc::new(joined)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(made))
+    };
+    let first = longer(&whole.pcurve_first, surfaces[0])?;
+    let second = longer(&whole.pcurve_second, surfaces[1])?;
+    let (Some(first), Some(second)) = (first, second) else {
+        return Ok(None);
+    };
+    if worst >= tolerance.linear() {
+        return Ok(None);
+    }
+    let pcurves = [first, second];
+    Ok(Some((Shapes { curve, pcurves }, worst)))
+}
+
+/// The part of a closed spline from `range`'s start to the end of its domain,
+/// joined to the part from its start on, and the gap in millimetres between
+/// the two. On a cylinder the second part is a turn on from the first.
 fn across_end(
-    _spline: &NurbsCurve2,
-    _range: ParameterRange,
-    _surface: &dyn Surface,
+    spline: &NurbsCurve2,
+    range: ParameterRange,
+    surface: &dyn Surface,
 ) -> Result<Option<(NurbsCurve2, f64)>, SplitFaceError> {
-    Ok(None)
+    let domain = spline.domain();
+    if (domain.length() - TAU).abs() > TURN_SLACK {
+        return Ok(None);
+    }
+    let later = domain.start() + (range.end() - domain.end());
+    let before = spline.restrict(ParameterRange::new(range.start(), domain.end())?)?;
+    let after = spline.restrict(ParameterRange::new(domain.start(), later)?)?;
+    let end = before.control_points()[before.control_points().len() - 1];
+    let start = after.control_points()[0];
+    let radius = surface
+        .as_any()
+        .downcast_ref::<Cylinder>()
+        .map(Cylinder::radius);
+    let turn = radius.map_or(0.0, |_| ((end.u - start.u) / TAU).round() * TAU);
+    let gap = (radius.unwrap_or(1.0) * (end.u - start.u - turn)).hypot(end.v - start.v);
+    let rest = after.control_points()[1..].iter();
+    let points = [end].into_iter();
+    let points = points.chain(rest.map(|p| Point2::new(p.u + turn, p.v)));
+    let (knots, weights) = (after.knots().clone(), after.weights().to_vec());
+    let joined = before.join(&NurbsCurve2::new(knots, points.collect(), weights)?)?;
+    // The knots were moved with a rounding, and the curve has `range`.
+    Ok((joined.domain() == range).then_some((joined, gap)))
+}
+
+/// `pcurve` moved by `by` along `u`, or `None` for one that this cannot move.
+fn shifted(pcurve: &dyn Curve2, by: f64) -> Result<Option<SharedPcurve>, SplitFaceError> {
+    let any = pcurve.as_any();
+    let moved = |p: Point2| Point2::new(p.u + by, p.v);
+    Ok(if let Some(line) = any.downcast_ref::<Line2>() {
+        let line = Line2::new(moved(line.origin()), line.velocity(), line.domain())?;
+        Some(Arc::new(line))
+    } else if let Some(spline) = any.downcast_ref::<NurbsCurve2>() {
+        let points = spline.control_points().iter().map(|&p| moved(p)).collect();
+        let (knots, weights) = (spline.knots().clone(), spline.weights().to_vec());
+        Some(Arc::new(NurbsCurve2::new(knots, points, weights)?))
+    } else {
+        None
+    })
 }
 
 #[cfg(test)]

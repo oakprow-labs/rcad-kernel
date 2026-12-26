@@ -1857,7 +1857,7 @@ Coincident, tangent and singular cases return their errors here.
   tolerance.
   _Depends on: P5-13, P5-22; P5-14 and P5-15 for pairs of cylinders._
 
-- [ ] **P5-24. Split the edges.** Cut each edge at its new vertices; the pieces
+- [x] **P5-24. Split the edges.** Cut each edge at its new vertices; the pieces
   share the parameter of their p-curves.
   **Oracle:** counts; the geometric check. Tests: several cuts in any order give the
   same body; a cut at an existing vertex does nothing; a seam.

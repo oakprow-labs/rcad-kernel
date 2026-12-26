@@ -110,14 +110,14 @@ fn as_splines(corners: &[[f64; 2]]) -> Profile {
     profile(curves)
 }
 
-fn surfaces<S: Surface + 'static>(body: &Body) -> usize {
+pub fn surfaces<S: Surface + 'static>(body: &Body) -> usize {
     let faces = body.faces().iter();
     faces
         .filter(|(_, face)| face.surface().as_any().is::<S>())
         .count()
 }
 
-fn markers(body: &Body) -> usize {
+pub fn markers(body: &Body) -> usize {
     let halfedges = body.halfedges().iter();
     halfedges
         .filter(|(_, h)| h.collapsed_side().is_some())

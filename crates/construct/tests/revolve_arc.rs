@@ -270,6 +270,27 @@ fn a_sphere_about_a_moved_centre_goes_through_the_ends_of_the_arc() {
     }
 }
 
+/// From pole to pole there is no end to go through: the sphere has the arc's radius.
+#[test]
+fn a_half_circle_about_a_moved_centre_keeps_its_radius() {
+    for centre in [
+        -limit() * (1.0 - 1e-9),
+        limit() / 2.0,
+        limit() * (1.0 - 1e-9),
+    ] {
+        for [from, to] in [[-FRAC_PI_2, FRAC_PI_2], [FRAC_PI_2, -FRAC_PI_2]] {
+            let circle = arc([centre, 7.0], 2.0, from, to);
+            let made = turn(&circle, TAU).unwrap();
+            let sphere = sphere_of(&made);
+            assert_eq!(sphere.radius(), 2.0);
+            assert_eq!(made.collapsed.v_start && made.collapsed.v_end, true);
+            assert!((made.deviation - centre.abs()).abs() < 1e-15, "{centre:e}");
+            let off = miss(&circle, &made, ORIGIN, Z, TAU);
+            assert!(off <= made.deviation + 1e-14, "{centre:e}: {off:e}");
+        }
+    }
+}
+
 /// An end less than the linear tolerance from the axis is a pole (`<`), whether the
 /// arc stops short of it or goes past.
 #[test]
@@ -370,6 +391,28 @@ fn an_arc_a_little_out_of_the_axis_plane_is_judged_in_the_profiles_plane() {
     assert!(at(1.0 - 1e-6).unwrap().deviation < limit());
     let refused = Err(ConstructError::ProfileNotInAxisPlane);
     assert_eq!(at(1.0 + 1e-6), refused);
+}
+
+/// A very small circle can be tilted far out of the plane and still be within the
+/// tolerance of it. There it is narrower than itself, and `deviation` counts that.
+#[test]
+fn a_small_tilted_circle_is_as_far_off_as_the_deviation_says() {
+    let (radius, tilt) = (1.2e-5, 0.6_f64);
+    // Tilted about its radius, and started so that a corner of its control polygon is on
+    // that radius, and in the plane: it is the one farthest from the axis.
+    let normal = Vector3::new(0.0, tilt.cos(), tilt.sin());
+    let radial = Vector3::new(1.0, 0.0, 0.0);
+    let start = radial + normal.cross(radial);
+    let frame = Frame::new(Point3::new(1.0, 0.0, 0.0), normal, start, tol()).unwrap();
+    let circle = Circle::new(frame, radius, ParameterRange::FULL_TURN, tol()).unwrap();
+    let made = turn(&circle, 1.0).unwrap();
+    torus_of(&made);
+    let across = radius * tilt.sin();
+    let expected = across.hypot(radius * (1.0 - tilt.cos()));
+    assert!((made.deviation - expected).abs() < 1e-3 * across);
+    // The map also slides a point of it along the torus.
+    let off = miss(&circle, &made, ORIGIN, Z, 1.0);
+    assert!(off <= 1.1 * made.deviation, "{off:e}");
 }
 
 /// xorshift64: the same numbers on every run.

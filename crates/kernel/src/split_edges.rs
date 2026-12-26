@@ -16,7 +16,8 @@ pub(crate) struct SplitEdges {
     /// cut names that edge as its one parent.
     pub(crate) body: Body,
     /// For each new vertex, its vertex in `body`, or `None` if it has none on
-    /// this operand.
+    /// this operand. A vertex the operand already had keeps its own position
+    /// and tolerance, not those of the new vertex.
     pub(crate) vertices: Vec<Option<Handle<Vertex>>>,
 }
 
@@ -214,15 +215,21 @@ pub(crate) fn split_edges(
 
     let mut body = body.duplicate();
     for (id, (edge, mut of_edge)) in cuts {
-        // By position too, so that two vertices at one parameter come in one
-        // order however they were given.
+        // By position and tolerance too, so that the order they were given in
+        // never shows. The looser of two at one point comes first.
         of_edge.sort_by(|a, b| {
-            let [p, q] = [a, b].map(|cut| vertices[cut.vertex].position);
+            let [v, w] = [a, b].map(|cut| &vertices[cut.vertex]);
+            let [p, q] = [v.position, w.position];
             let along = a.parameter.total_cmp(&b.parameter);
             along
                 .then(p.x.total_cmp(&q.x))
                 .then(p.y.total_cmp(&q.y))
                 .then(p.z.total_cmp(&q.z))
+                .then_with(|| {
+                    w.tolerance
+                        .unwrap_or(0.0)
+                        .total_cmp(&v.tolerance.unwrap_or(0.0))
+                })
         });
         // The cuts run up the curve, so the next one is on the last piece.
         let mut last = edge;

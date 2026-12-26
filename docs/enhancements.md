@@ -4583,7 +4583,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 ## Two sections of a cylinder take milliseconds to meet
 
-**What.** `intersect_curve_curve` on two ellipses of a cylinder samples each curve and closes in on the turns of the samples, with a nearest-point search on the other ellipse at every step, which iterates in its turn. Random pairs took about 5 ms each in a release build, and up to 100 ms has been seen on a busy machine.
+**What.** `intersect_curve_curve` on two ellipses of a cylinder samples each curve and closes in on the turns of the samples, with a nearest-point search on the other ellipse at every step, which iterates in its turn. Random pairs took about 5 ms each in a release build, and up to 170 ms has been seen on a busy machine.
 
 **When it matters.** Where a body has many such pairs to try, as a Boolean of many cylinders would.
 

@@ -1013,6 +1013,17 @@ Three tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` f
 
 `backwards` and `check_markers` in `revolve_poles.rs` and `assert_flux` there are `pub`, for `revolve_spline_sides.rs`.
 
+## A spline side next to a cylinder is built (P4-26a) — 2026-12-26
+
+Six tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for a spline next to a cylinder, which is built now. They keep their names, and each profile and angle stays as a case. Where a name says "refused" it is no longer true of these profiles. The other assertions are as before. **Provisional until the owner agrees.**
+
+- `a_spline_beside_a_cylinder_is_refused` (`revolve_poles_boundaries.rs`): the bullet and the turned-over cup are built, with 3 vertices, 4 edges and 3 faces, a fitted rim, and a volume of `15.6 TAU`. The shouldered case is as before.
+- `a_spline_beside_a_cylinder_is_refused_in_a_part_turn_and_in_a_ring` (`revolve_spline_sides.rs`): both are built, pass the geometric check, and have their counts, genus, two fitted rims and volume.
+- `a_profile_end_as_far_from_the_axis_as_the_linear_tolerance` (`revolve_poles_boundaries.rs`): at the tolerance and one ulp over, a ring with a cylinder of that radius is built. Its counts, radius and rims are checked.
+- `a_part_turn_of_a_profile_end_as_far_from_the_axis_as_the_linear_tolerance` (`revolve_spline_sides.rs`): the same for a part turn, with the geometric check.
+- `a_profile_end_near_a_tilted_axis` (`revolve_poles_boundaries.rs`): the end just over the tolerance, on 50 tilted axes, is built. The geometric check, counts, radius, rims and the named side are checked.
+- `a_short_edge_on_the_axis_beside_the_sides_of_splines` (`revolve_poles_boundaries.rs`): with a wall beside the spline, the sides are built, so the edge on the axis just under the tolerance is now what is refused: `Side` with `ExtentBelowTolerance` of that length, at its own position, 4.
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.

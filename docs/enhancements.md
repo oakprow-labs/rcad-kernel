@@ -1063,6 +1063,25 @@ the bound. It refuses profiles that are built now.
 
 **Source.** The review of P4-26, part 1. The rule for lines is from PR #386.
 
+### A rim next to a cylinder is slow to fit on a very large body
+
+**What.** `revolve_solid` fits the p-curve of a spline side next to a cylinder to a
+hundredth of the linear tolerance. The bound of `fit_pcurve` comes down with the square of
+the distance between its points, and adds at most 65,536 of them, so on a large radius the
+aim is not reached. The fit is then made again within 10 times the tolerance, and the edge
+stores the bound if it is the tolerance or more. In a release build at the default tolerance,
+a full turn took 2 s at a radius of 3 m, 6 s at 100 m and 37 s at 300 m; at 300 m and 500 m
+the edge stores a tolerance of about 9 times the linear one. 500 m is as far as a model may
+reach from the axis at that tolerance.
+
+**When it matters.** For bodies of some metres and more, turned far round.
+
+**Options.** (1, recommended) A bound in `fit` that lets the derivatives of `S(p(t))` and
+`C(t)` cancel on this shape, which would need far fewer points. (2) Aim at a share of the
+tolerance that grows with the radius. (3) Write the arcs of the circle as separate edges.
+
+**Source.** P4-26a.
+
 ### A closed path's frames do not close
 
 **Limit.** The rotation-minimising frames of a closed path come back to the start

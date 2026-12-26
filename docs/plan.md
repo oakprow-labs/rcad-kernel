@@ -1512,7 +1512,7 @@ holds.
     axis.
   _Depends on: P4-19, P4-24._
 
-- [ ] **P4-26a. A spline side next to a cylinder.** _Decision._
+- [x] **P4-26a. A spline side next to a cylinder.** _Decision._
   - The shared edge stays an exact `Circle`, with the angle as its parameter. The
     p-curve on the spline side is fitted to P4-1's inverse angle map, which is
     smooth and known, so no search is needed. The fit aims far inside the linear

@@ -4602,16 +4602,23 @@ direction. For a full turn, pass exactly `TAU`.
 
 The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
 square to it, which sweep a `Plane`. It can also have splines, which sweep a
-`NurbsSurface`. A spline can be next to another or to a line square to the axis, but
-not yet to one along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
+`NurbsSurface`. A spline can be next to another, to a line square to the axis or to
+one along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
 line given as a spline is not.
 
 A part turn has two caps: one on the profile's plane, and one on that plane turned
 by the angle. Each corner of the profile goes round on a `Circle` whose parameter
-is the angle, or on a spline next to a spline side (below). A full turn has no caps. Its cylinders have their seam where the
+is the angle, or on a spline between a spline side and another or a plane (below). A full turn has no caps. Its cylinders have their seam where the
 profile was, and so do the sides of its splines. Its planes have no seam. A corner
 at the end of a spline goes round on a spline as well, whose parameter is the `u` of
 that side's surface and not the angle, so every p-curve on both of its sides is exact.
+
+Where a spline meets a line along the axis, the corner stays on a `Circle`, and the
+side of the line stays an exact `Cylinder`. The p-curve of the circle on the spline
+side is fitted, at the angle, with a knot where the arcs of the circle's spline meet.
+The fit aims at a hundredth of the linear tolerance, or at 4 times the gap between the
+two lines of the profile if that is more. If its bound on the distance is the linear
+tolerance or more, the edge stores it (the next `f64` above the bound).
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed
@@ -4645,7 +4652,7 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
-  a circle or a slanted line, and a spline next to a line that sweeps a `Cylinder`;
+  a circle or a slanted line;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts;
@@ -4664,7 +4671,9 @@ A `RevolveError` is one of:
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
   is that short. A spline gives it for a control point less than the tolerance from
-  the axis that does not go on to it with an end, with that distance;
+  the axis that does not go on to it with an end, with that distance. A p-curve
+  next to a cylinder that cannot be brought within 10 times the linear tolerance
+  gives `Fit` here, with the spline's position;
 - `Layered` and `Invalid`, as for an extrusion.
 
 `ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of

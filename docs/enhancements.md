@@ -1120,44 +1120,50 @@ points to hide it.
 
 **Source.** PR #182, task P4-16 part 2.
 
-### A frame step's rounding can be longer than the linear tolerance
+### Rounding in a chord longer than the linear tolerance turns a frame
 
-**Limit.** `double_reflection` takes a chord for rounding only within the linear
+**Limit.** `PathFrames` takes a chord for rounding only within the linear
 tolerance. Rounding in a point grows with the size of the coordinates, about
-1e-10 mm at 1 km, so with a linear tolerance under that, or a path far outside
-the tolerance's dynamic range, a chord just past a sample is longer than the
-tolerance, is used, and can turn the frame by any angle.
+1e-10 mm at 1 km. A chord just over the tolerance of 1e-5 mm so has a direction
+good to 1e-5 rad there. Just past a sample that does not matter, as the tangents
+are all but the same, but where a path passes a sample's point at an angle the
+frame turns by as much (9e-8 rad measured at 10 m). With a tolerance under the
+rounding a chord can turn the frame by any angle.
 
-**When it matters.** Not within the dynamic range of docs/design.md, where
-rounding stays far under the tolerance. A caller who sets a tolerance far finer
-than the range allows would meet it.
+**When it matters.** The first is far below what a sweep's fit asks. The second is
+not within the dynamic range of docs/design.md, where rounding stays far under
+the tolerance.
 
 **Options**
 
-1. **Take a chord for rounding up to some roundings of the largest coordinate
-   too.** Recommended if it is ever met: the test that a chord points along the
-   tangents keeps a longer honest chord in use.
-2. Leave it: the tolerance is outside what the kernel supports.
+1. **Leave it.** Recommended.
+2. Take a step for firm by its chord times its second mirror, against the rounding
+   of the largest coordinate. It needs a bound on the rounding of a curve's own
+   evaluation, which can be far larger than the coordinates suggest.
 
 **Source.** The branch aws/path-frame-just-past-a-sample.
 
-### A step from two ends alone cannot see what the path did between them
+### A path's frames do not follow what happens inside the linear tolerance
 
-**Limit.** For a chord within the linear tolerance, `double_reflection` has only
-two points and two tangents. A chord that is rounding can lie along the tangents
-by chance, and a half turn of radius under half the tolerance has an honest
-chord that is left out with the reversal. `PathFrames` steps through a point in
-between where the path leaves and comes back, but looks at two points only. A loop
-smaller than the tolerance is not seen as leaving, so at the parameter where it
-returns the frame can be turned by radians.
+**Limit.** Where a path loops, bends or turns back within the linear tolerance,
+`PathFrames` has no step whose ends fix the turn, and takes the smallest rotation
+between the tangents. On a plane path that is right. Elsewhere the frame where a
+small loop returns can be off by radians, and all frames after a cusp by up to
+1.2e-2 rad, or after a bend tighter than the tolerance by up to 1.4e-3 rad (the
+most in 1700 random cusps and 2300 random bends, up to 1 km from the origin). Near
+the origin the plain double reflection used before followed many of these.
 
-**When it matters.** A caller who carries frames by `double_reflection` across a
-path that crosses itself, or a path with features under the tolerance.
+**When it matters.** A path with a cusp or a feature under 1e-5 mm. A profile of
+any real size folds there, whatever its frames are.
 
 **Options**
 
-1. **Say so and use `PathFrames`.** Recommended: it has the path to look at.
-2. A public step that takes the curve and two parameters.
+1. **Leave it.** Recommended: no sweep of a real profile goes round such a bend.
+2. Step across a cusp from samples farther off on both sides, whose chord is
+   longer than its rounding. It needs an estimate of its own for the error.
+3. Trust a short chord where it is far longer than the rounding of the largest
+   coordinate. Tried: it is right near the origin, but plane cusps from 100 mm
+   out, right today, were then off by up to 1e-2 rad.
 
 **Source.** The branch aws/path-frame-just-past-a-sample.
 

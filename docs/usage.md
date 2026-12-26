@@ -2169,15 +2169,19 @@ samples that depend on the path and the tolerance only: each smooth piece starts
 as 4 equal steps (`INITIAL_STEPS_PER_PIECE`), and a step is halved while one
 step differs by more than `STEP_ERROR` (1e-12 rad) from two steps through its
 midpoint, or from two through a point 0.382 of the way along it (a difference of
-exactly `STEP_ERROR` is accepted). A step whose chord is at most the linear
-tolerance is judged by the two points instead: it is accepted if both are within
-that tolerance of its start, and halved if the path leaves and comes back. The
-second point keeps a step that holds whole turns of a helix from reading as no
-twist. A frame at a parameter between two
-samples is one step from the sample before it, so a frame never depends on which
-other parameters were asked, or in what order, and a second `PathFrames` on the
-same input gives the same frames bit for bit. `samples()` lists the parameters.
-More than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
+exactly `STEP_ERROR` is accepted). The second point keeps a step that holds
+whole turns of a helix from reading as no twist. A step whose ends do not fix the
+turn between them, because its chord is at most the linear tolerance or all but
+square to the two tangents, is halved too, unless its end and both those points
+are within that tolerance of its start.
+
+A frame at a parameter between two samples is one step from the sample before it.
+Where the ends of that step do not fix the turn, as just past a sample, it is one
+step from the sample after it instead, or two from the sample before through a
+point between. So a frame never depends on which other parameters were asked, or
+in what order, and a second `PathFrames` on the same input gives the same frames
+bit for bit. `samples()` lists the parameters. More than `MAX_STEPS` (2^18) steps
+is `FrameError::TooManySteps`.
 
 Failures are `FrameError`s. `new` checks, in order: the rule's vector (zero or
 not finite is `Geometry(InvalidDirection)`), then creases of the path at the
@@ -2190,12 +2194,9 @@ parameter, and `Geometry(ParameterOutOfDomain)` for a parameter off the path.
 The Frenet frame is refused where the size of the part of the second derivative
 square to the tangent, times the domain's length squared over two, is at most
 the linear tolerance. `frenet_frame`, `fixed_direction_frame` and `double_reflection`
-(one step) are also public. One step turns `x` with the
-tangent, by the smallest rotation, where the chord gives no direction to rely
-on: where it may be only rounding, as to a parameter just past a sample, and
-where it is all but square to the two tangents, as halfway round some loops.
-The documentation of `double_reflection` gives the exact rules, and the two
-exact cases where the single function answers otherwise than a path does.
+(one step) are also public. A single step can turn `x` by any angle where its
+chord is only rounding or is square to the two tangents; `PathFrames` goes round
+such steps.
 
 ```rust
 use construct::{FrameRule, PathFrames};

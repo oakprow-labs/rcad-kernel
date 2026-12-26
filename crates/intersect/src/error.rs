@@ -15,7 +15,8 @@ pub enum IntersectError {
     UnsupportedCurve,
     /// A curve that is to lie in a surface does not: it is the tolerance or
     /// more from it somewhere.
-    CurveNotOnSurface,
+    #[non_exhaustive]
+    CurveNotOnSurface {},
     /// The surface is not of a kind the function is solved for.
     UnsupportedSurface,
     /// The search for the points stopped without an answer: it used up its
@@ -34,7 +35,7 @@ impl fmt::Display for IntersectError {
             Self::UnsupportedCurve => {
                 write!(f, "this curve, or this pair of curves, is not supported")
             }
-            Self::CurveNotOnSurface => write!(f, "a curve does not lie in the surface"),
+            Self::CurveNotOnSurface {} => write!(f, "a curve does not lie in the surface"),
             Self::UnsupportedSurface => write!(f, "this surface is not supported"),
             Self::BudgetExceeded {} => {
                 write!(f, "no answer within the step budget or parameter precision")

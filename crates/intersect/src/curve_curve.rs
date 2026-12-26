@@ -222,6 +222,11 @@ pub fn intersect_curve_curve(
         let room = 1024.0 * number;
         finite(room * room)?;
     }
+    // Products of distances are to fit in an `f64`.
+    for number in one.key().1.into_iter().chain(two.key().1) {
+        let room = 1024.0 * number;
+        finite(room * room)?;
+    }
     // picked by the curves alone, so that the order they come in changes
     // nothing.
     let swapped = one.comes_before(&two);

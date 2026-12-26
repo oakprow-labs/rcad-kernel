@@ -89,8 +89,12 @@ fn split(body: &Body, vertices: &[NewVertex]) -> SplitEdges {
     split_edges(body, Operand::First, vertices, tolerance()).unwrap()
 }
 
+/// The entities and their shapes, without the last ID the source has given
+/// out: a refused cut does not give back the IDs it took.
 fn record(body: &Body) -> String {
-    serde_json::to_string(&body.record().unwrap()).unwrap()
+    let mut record = serde_json::to_value(body.record().unwrap()).unwrap();
+    record.as_object_mut().unwrap().remove("last_id").unwrap();
+    record.to_string()
 }
 
 fn counts(body: &Body) -> [usize; 3] {
@@ -304,7 +308,14 @@ fn a_cut_beside_the_seam_of_a_closed_edge_is_at_its_vertex() {
     let body = drum(p(0.0, 0.0, 0.0));
     let rim = edges(&body)
         .into_iter()
-        .find(|&e| ends(&body, e)[0] == ends(&body, e)[1])
+        .find(|&e| {
+            // Closed: both halfedges start at one vertex.
+            let out = body
+                .halfedges()
+                .get(body.edges().get(e).unwrap().halfedge());
+            let out = out.unwrap();
+            out.origin() == body.halfedges().get(out.twin()).unwrap().origin()
+        })
         .unwrap();
     let domain = body.edges().get(rim).unwrap().curve().domain();
     // The radius is 2, so an angle of `a` is a chord of just under `2 a`.
@@ -567,6 +578,44 @@ fn a_second_vertex_on_one_side_is_refused() {
         refused(&body, &[taken]),
         SplitError::SecondVertex { edge: id }
     );
+}
+
+#[test]
+fn two_vertices_at_one_parameter_cut_the_same_in_either_order() {
+    let body = cube([0.0; 3]);
+    let edge = line_of(&body);
+    let near = part_way(&body, edge, 0.5);
+    let mut beside = near.clone();
+    beside.position.y += T / 2.0;
+    for cuts in [[near.clone(), beside.clone()], [beside, near.clone()]] {
+        let made = split(&body, &cuts);
+        assert_eq!(made.vertices[0], made.vertices[1]);
+        let vertex = made.vertices[0].unwrap();
+        let vertex = made.body.vertices().get(vertex).unwrap();
+        assert_eq!(vertex.position(), near.position);
+    }
+}
+
+#[test]
+fn a_vertex_at_an_end_of_one_edge_and_inside_another_is_refused() {
+    let mut body = cube([0.0; 3]);
+    let edge = line_of(&body);
+    let upright = edge_between(&body, p(0.0, 0.0, 0.0), p(0.0, 0.0, 8.0));
+    // Loose enough to have the top of the upright edge on it.
+    body.set_edge_tolerance(edge, Some(10.0)).unwrap();
+    let domain = body.edges().get(upright).unwrap().curve().domain();
+    let [start, end] = ends(&body, upright);
+    let top = if start.z > end.z {
+        domain.start()
+    } else {
+        domain.end()
+    };
+    let mut cut = at(&body, upright, top);
+    cut.edges.extend(part_way(&body, edge, 0.5).edges);
+    assert!(matches!(
+        refused(&body, &[cut]),
+        SplitError::SecondVertex { .. }
+    ));
 }
 
 #[test]

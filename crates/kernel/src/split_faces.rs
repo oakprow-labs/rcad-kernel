@@ -103,18 +103,373 @@ impl From<NurbsError> for SplitFaceError {
     }
 }
 
-/// A copy of the operand `side` with each face split along the arcs on it.
+/// One end of an arc on a face.
+struct End {
+    at: Point3,
+    place: Point2,
+    way: Direction,
+}
+
+/// What is split, and what has been made.
+struct Work<'a> {
+    body: Body,
+    side: usize,
+    edges: &'a [ArcEdge],
+    new: &'a [NewVertex],
+    vertices: Vec<Option<Handle<Vertex>>>,
+    arcs: Vec<Option<Handle<HalfEdge>>>,
+    tolerance: Tolerance,
+}
+
+impl Work<'_> {
+    /// The halfedges of a loop, in order.
+    fn around(&self, bound: Handle<Loop>) -> Result<Vec<Handle<HalfEdge>>, TopologyError> {
+        let LoopBoundary::HalfEdges(first) = self.body.loops().get(bound)?.boundary() else {
+            return Ok(Vec::new());
+        };
+        let mut found = vec![first];
+        let mut at = self.body.halfedges().get(first)?.next();
+        while at != first {
+            found.push(at);
+            at = self.body.halfedges().get(at)?.next();
+        }
+        Ok(found)
+    }
+
+    fn surface(&self, face: Handle<Face>) -> Result<&(dyn Surface + Send + Sync), TopologyError> {
+        Ok(self.body.faces().get(face)?.surface())
+    }
+
+    /// The end of `arc` where its curve starts, or where it ends.
+    fn end(&self, arc: &ArcEdge, from_start: bool) -> Result<End, SplitFaceError> {
+        let surface = self.surface(arc.faces[self.side])?;
+        let pcurve = arc.pcurves[self.side].as_ref();
+        let curve = arc.curve.as_ref();
+        let (way, place) = Direction::leaving(curve, pcurve, surface, from_start, self.tolerance)?;
+        let domain = curve.domain();
+        let end = if from_start {
+            domain.start()
+        } else {
+            domain.end()
+        };
+        let at = curve.evaluate(end)?;
+        Ok(End { at, place, way })
+    }
+
+    /// The direction from a vertex along `halfedge`, which starts there, or
+    /// back along it if it ends there, and the place in (u, v).
+    fn beside(
+        &self,
+        halfedge: Handle<HalfEdge>,
+        starts: bool,
+        surface: &dyn Surface,
+    ) -> Result<(Direction, Point2), SplitFaceError> {
+        let side = self.body.halfedges().get(halfedge)?;
+        let edge = self.body.edges().get(side.edge())?;
+        let pcurve = side.pcurve().ok_or(TopologyError::FreeHalfEdge)?;
+        let from_start = (edge.halfedge() == halfedge) == starts;
+        let curve = edge.curve();
+        let tolerance = self.tolerance;
+        Ok(Direction::leaving(
+            curve, pcurve, surface, from_start, tolerance,
+        )?)
+    }
+
+    /// The one corner at `vertex`, on the pieces of a face that `loops` bound,
+    /// that `arc` leaves into, as the halfedge that starts there.
+    fn corner(
+        &self,
+        loops: &[Handle<Loop>],
+        vertex: Handle<Vertex>,
+        arc: &ArcEdge,
+        from_start: bool,
+    ) -> Result<Handle<HalfEdge>, SplitFaceError> {
+        let face = self.body.faces().get(arc.faces[self.side])?;
+        let surface = face.surface();
+        let End { at, place, way } = self.end(arc, from_start)?;
+        let mut found = Vec::new();
+        for &bound in loops {
+            for out in self.around(bound)? {
+                let halfedge = self.body.halfedges().get(out)?;
+                if halfedge.origin() != vertex {
+                    continue;
+                }
+                let (right, start) = self.beside(out, true, surface)?;
+                // The other side of a seam is a turn off.
+                if winds(surface, place, start) {
+                    continue;
+                }
+                let (left, _) = self.beside(halfedge.prev(), false, surface)?;
+                let all_round = halfedge.prev() == halfedge.twin();
+                // The face is on the left of its loop in (u, v), or on the right
+                // if the normal of its surface points into the solid.
+                let (right, left) = if face.same_sense() {
+                    (right, left)
+                } else {
+                    (left, right)
+                };
+                match is_between(right, way, left, all_round, self.tolerance)? {
+                    Some(true) => found.push(out),
+                    Some(false) => {}
+                    None => {
+                        let [first, second] = arc.names;
+                        let fault = BooleanFault::TangentContact { first, second };
+                        return Err(SplitFaceError::Fault(fault));
+                    }
+                }
+            }
+        }
+        match found[..] {
+            [corner] => Ok(corner),
+            _ => Err(SplitFaceError::NoCorner {
+                faces: arc.names,
+                at,
+                found: found.len(),
+            }),
+        }
+    }
+
+    /// Makes the vertex at the far end of `arc`, and its edge from `corner`.
+    /// The arc's curve starts at the corner if `from_start`, and else ends
+    /// there. Returns the halfedge that runs the way the curve does.
+    fn grow(
+        &mut self,
+        arc: &ArcEdge,
+        corner: Handle<HalfEdge>,
+        from_start: bool,
+        far: usize,
+    ) -> Result<Handle<HalfEdge>, SplitFaceError> {
+        let new = &self.new[far];
+        let shapes = geometry_of(arc, self.side);
+        let made = self
+            .body
+            .make_edge_vertex(Corner::Before(corner), new.position, shapes)?;
+        let back = self.body.halfedges().get(made)?.twin();
+        let vertex = self.body.halfedges().get(back)?.origin();
+        self.body.set_vertex_tolerance(vertex, new.tolerance)?;
+        self.vertices[far] = Some(vertex);
+        if from_start {
+            return Ok(made);
+        }
+        // That edge runs against its curve. One that runs with it goes beside
+        // it, which cuts off a face between the two, and it is taken out again.
+        let (from, to) = (Corner::Before(back), Corner::Before(made));
+        let shapes = geometry_of(arc, self.side);
+        let halfedge = self.body.make_edge_face(from, to, shapes, None)?;
+        self.body.kill_edge_face(made, None)?;
+        Ok(halfedge)
+    }
+
+    /// Stores on the edge of `halfedge` the tolerance that it needs to reach
+    /// its vertices and, in (u, v), the edges next to it.
+    fn loosen(&mut self, arc: &ArcEdge, halfedge: Handle<HalfEdge>) -> Result<(), SplitFaceError> {
+        let mut stored = arc.tolerance;
+        let twin = self.body.halfedges().get(halfedge)?.twin();
+        let surface = self.surface(arc.faces[self.side])?;
+        for (out, from_start) in [(halfedge, true), (twin, false)] {
+            let end = self.end(arc, from_start)?;
+            let start = self.body.halfedges().get(out)?;
+            let vertex = self.body.vertices().get(start.origin())?;
+            let reach = widened(self.tolerance, vertex.tolerance())?;
+            let before = self.beside(start.prev(), false, surface)?.1;
+            let other = if out == halfedge { twin } else { halfedge };
+            let after = self.body.halfedges().get(other)?.next();
+            let after = self.beside(after, true, surface)?.1;
+            let gaps = [
+                (end.at - vertex.position()).length(),
+                gap(surface, end.place, before)?,
+                gap(surface, end.place, after)?,
+            ];
+            for gap in gaps {
+                // Up by what the length can be rounded by.
+                let gap = gap * (1.0 + 4.0 * f64::EPSILON);
+                if gap >= reach.linear() {
+                    stored = Some(stored.unwrap_or(0.0).max(gap));
+                }
+            }
+        }
+        if stored.is_some_and(|stored| stored > self.tolerance.max_entity_linear()) {
+            let from = arc.names.to_vec();
+            let fault = BooleanFault::ToleranceExceeded { from };
+            return Err(SplitFaceError::Fault(fault));
+        }
+        let edge = self.body.halfedges().get(halfedge)?.edge();
+        Ok(self.body.set_edge_tolerance(edge, stored)?)
+    }
+
+    /// Whether `vertex` is on one of these loops.
+    fn is_on(&self, loops: &[Handle<Loop>], vertex: Handle<Vertex>) -> Result<bool, TopologyError> {
+        for &bound in loops {
+            for halfedge in self.around(bound)? {
+                if self.body.halfedges().get(halfedge)?.origin() == vertex {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The place in `left` of the first arc with an end on `loops`.
+    fn next_arc(
+        &self,
+        loops: &[Handle<Loop>],
+        left: &[usize],
+    ) -> Result<Option<usize>, TopologyError> {
+        for (place, &arc) in left.iter().enumerate() {
+            for end in self.edges[arc].ends.into_iter().flatten() {
+                if let Some(vertex) = self.vertices[end]
+                    && self.is_on(loops, vertex)?
+                {
+                    return Ok(Some(place));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Adds one arc, with an end on `loops`, to the face that these bound the
+    /// pieces of. Adds the loop of a new piece to them.
+    fn add(&mut self, loops: &mut Vec<Handle<Loop>>, index: usize) -> Result<(), SplitFaceError> {
+        let arc = &self.edges[index];
+        let faces = arc.names;
+        let Some([start, end]) = arc.ends else {
+            let face = faces[self.side];
+            return Err(SplitFaceError::NotOnBoundary { face });
+        };
+        let halfedge = match [start, end].map(|end| self.vertices[end]) {
+            [Some(from), Some(to)] => {
+                let from = self.corner(loops, from, arc, true)?;
+                let to = self.corner(loops, to, arc, false)?;
+                if from == to {
+                    let at = self.end(arc, true)?.at;
+                    return Err(SplitFaceError::ClosedAtCorner { faces, at });
+                }
+                let [a, b] = [from, to].map(|h| self.body.halfedges().get(h));
+                if a?.parent_loop() != b?.parent_loop() {
+                    return Err(SplitFaceError::EndsApart { faces });
+                }
+                let shapes = geometry_of(arc, self.side);
+                let (from, to) = (Corner::Before(from), Corner::Before(to));
+                let halfedge = self.body.make_edge_face(from, to, shapes, None)?;
+                loops.extend(self.body.halfedges().get(halfedge)?.parent_loop());
+                halfedge
+            }
+            [Some(from), None] => {
+                let corner = self.corner(loops, from, arc, true)?;
+                self.grow(arc, corner, true, end)?
+            }
+            [None, Some(to)] => {
+                let corner = self.corner(loops, to, arc, false)?;
+                self.grow(arc, corner, false, start)?
+            }
+            [None, None] => {
+                let face = faces[self.side];
+                return Err(SplitFaceError::NotOnBoundary { face });
+            }
+        };
+        self.arcs[index] = Some(halfedge);
+        self.loosen(arc, halfedge)
+    }
+
+    /// Splits `face`, whose ID is `id`, along the arcs in `left`.
+    fn split(
+        &mut self,
+        id: StableId,
+        face: Handle<Face>,
+        mut left: Vec<usize>,
+    ) -> Result<(), SplitFaceError> {
+        let bounds = self.body.faces().get(face)?;
+        let name = EntityRef::face(id);
+        if !bounds.inner_loops().is_empty() {
+            return Err(SplitFaceError::FaceHasHoles { face: name });
+        }
+        let mut loops = vec![bounds.outer_loop()];
+        let added = left.clone();
+        while !left.is_empty() {
+            let place = self
+                .next_arc(&loops, &left)?
+                .ok_or(SplitFaceError::NotOnBoundary { face: name })?;
+            self.add(&mut loops, left.remove(place))?;
+        }
+        for index in added {
+            let halfedges = self.body.halfedges();
+            if let Some(halfedge) = self.arcs[index] {
+                let halfedge = halfedges.get(halfedge)?;
+                if halfedge.parent_loop() == halfedges.get(halfedge.twin())?.parent_loop() {
+                    let faces = self.edges[index].names;
+                    return Err(SplitFaceError::LooseChain { faces });
+                }
+            }
+        }
+        self.body.renew_id(Entity::Face(face))?;
+        for bound in loops {
+            let piece = self.body.loops().get(bound)?.face();
+            self.body.set_parents(Entity::Face(piece), &[id])?;
+        }
+        Ok(())
+    }
+}
+
+fn geometry_of(arc: &ArcEdge, side: usize) -> EdgeGeometry {
+    EdgeGeometry {
+        curve: arc.curve.clone(),
+        along: arc.pcurves[side].clone(),
+        against: arc.pcurves[side].clone(),
+    }
+}
+
+/// How far apart in space two places of a surface near each other are, to first
+/// order at the first, as the geometric check has it.
+fn gap(surface: &dyn Surface, a: Point2, b: Point2) -> Result<f64, GeometryError> {
+    let d = surface.derivatives(a.u, a.v, 1)?;
+    let along = |i, j| d.get(i, j).ok_or(GeometryError::InvalidDirection);
+    Ok((along(1, 0)? * (b.u - a.u) + along(0, 1)? * (b.v - a.v)).length())
+}
+
+/// A copy of the operand `side`, whose edges were cut at `new`, with each face
+/// split along the arcs that are on it. `edges` are the arcs, as
+/// [`arc_edges`](crate::arc_edges::arc_edges) makes them.
+///
+/// The arcs are added one by one, each from an end that is on the boundary of
+/// the face or on an arc already there. Where a vertex has several corners, the
+/// arc goes into the one that its direction in (u, v) is in, and it is a
+/// [`TangentContact`](BooleanFault::TangentContact) if it leaves along an edge:
+/// exactly, for two straight p-curves, and else by less than the angular
+/// tolerance (`<`).
+///
+/// A face with holes, and arcs that do not reach the boundary of their face,
+/// are errors for now. `split` is left as it was, also where this fails.
 pub(crate) fn split_faces(
     split: &SplitEdges,
-    _side: Operand,
-    _edges: &[ArcEdge],
-    _new: &[NewVertex],
-    _tolerance: Tolerance,
+    side: Operand,
+    edges: &[ArcEdge],
+    new: &[NewVertex],
+    tolerance: Tolerance,
 ) -> Result<SplitFaces, SplitFaceError> {
-    Ok(SplitFaces {
+    let side = usize::from(side == Operand::Second);
+    let mut on: BTreeMap<StableId, (Handle<Face>, Vec<usize>)> = BTreeMap::new();
+    for (index, arc) in edges.iter().enumerate() {
+        let face = arc.faces[side];
+        let id = split.body.faces().id(face)?;
+        on.entry(id).or_insert((face, Vec::new())).1.push(index);
+    }
+    let mut work = Work {
         body: split.body.duplicate(),
+        side,
+        edges,
+        new,
         vertices: split.vertices.clone(),
-        arcs: Vec::new(),
+        arcs: vec![None; edges.len()],
+        tolerance,
+    };
+    for (id, (face, arcs)) in on {
+        work.split(id, face, arcs)?;
+    }
+    Ok(SplitFaces {
+        body: work.body,
+        vertices: work.vertices,
+        // Every arc is on one face, and that face took all of its arcs.
+        arcs: work.arcs.into_iter().flatten().collect(),
     })
 }
 

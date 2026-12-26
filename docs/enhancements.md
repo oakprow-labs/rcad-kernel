@@ -4553,7 +4553,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 
 **What.** `intersect_curve_curve` works out how far a curve of the surface gets from a whole line or circle, however narrow the part is where it is furthest. Three things rest on samples:
-1. Where two sections of a cylinder are nearest and farthest is looked for among 64 places of a turn, at 64 directions of one, and between the places where their heights agree or turn. Two such places closer together than that are found as one. Where a curve off the surface is nearest a line or a circle is looked for between the places where each of the two distances below turns, which are exact, and among 64 places of a turn.
+1. Where two sections of a cylinder are nearest and farthest is looked for among 64 places of a turn, at 64 directions of one, and between the places where their heights agree or turn. Two such places closer together than that are found as one. Where a curve off the surface is nearest a line or a circle is looked for between their crossings and the places where the distance in the surface turns, which are exact, and among 64 places of a turn.
 2. The distance of a curve from a line or a circle joins two distances, one in the surface and one out of it. Where their greatest values do not decide, it is looked at in 1,024 parts of the stretch, and can pass the tolerance between two of them by a small part of a thousandth of it.
 3. Whether a curve is all within the tolerance of the other's whole line, circle or ellipse, which makes its points touches, is looked at in 64 parts of it and at the peaks among them.
 

@@ -191,18 +191,96 @@ fn skew_axes_at_any_angle_follow_the_quadratic_on_each_ruling() {
 }
 
 #[test]
-fn nearly_equal_radii_leave_a_curve_a_few_tolerances_from_the_exact_one() {
-    // The surfaces cross at a flat angle near two rulings, and the curve is
-    // held to each of them rather than to where they cross: it can slide along
-    // them there, by less than this (docs/enhancements.md).
-    for (radius, other) in [(10.0, 10.001), (100.0, 100.1)] {
-        let a = upright(0.0, 0.0, radius, FULL, (-2.0 * other, 2.0 * other));
-        let b = slanted(other, FRAC_PI_2, 0.0, 2.0 * other);
+fn a_curve_stays_near_the_exact_one_where_the_surfaces_cross_flatly() {
+    // Near two rulings the surfaces cross at a flat angle, and a curve that is
+    // only near both could slide along them, by over 3 and over 50 tolerances.
+    let inside = 10.0 * tol().linear();
+    for (radius, other, angle, apart) in [
+        (100.0, 100.1, FRAC_PI_2, 0.0),
+        (10.0, 20.0, 0.1, 10.0 - inside),
+    ] {
+        let reach = 3.0 * (radius + other) / angle.sin();
+        let a = upright(0.0, 0.0, radius, FULL, (-reach, reach));
+        let b = slanted(other, angle, apart, reach);
         let result = solve(&a, &b, tol());
         expect_two_loops(&result);
         expect_on_both(&a, &b, &result);
-        expect_all_rulings(&a, &b, &result, 10.0 * tol().linear());
+        // About a turn, and closer about the ruling nearest to the wider's
+        // surface.
+        expect_all_rulings(&a, &b, &result, tol().linear());
+        for i in -40..=40 {
+            let u = 3.0 * FRAC_PI_2 + f64::from(i) * 2.5e-3;
+            for p in on_ruling(&a, &b, u).unwrap() {
+                let off = off_at(&result, u, p);
+                assert!(off < tol().linear(), "{u}: {off}");
+            }
+        }
     }
+}
+
+/// The lowest height of the upper curve where `b` cuts the
+/// upright `a`.
+fn lowest_of_the_upper(a: &Cylinder, b: &Cylinder) -> f64 {
+    let at = |u: f64| on_ruling(a, b, u).unwrap()[1].z;
+    let lower = |x: &f64, y: &f64| at(*x).total_cmp(&at(*y));
+    let turn = (0..720).map(|i| TAU * f64::from(i) / 720.0);
+    let mut best = turn.min_by(lower).unwrap();
+    let mut step = TAU / 720.0;
+    for _ in 0..60 {
+        best = [best, best - step, best + step]
+            .into_iter()
+            .min_by(lower)
+            .unwrap();
+        step /= 2.0;
+    }
+    at(best)
+}
+
+#[test]
+fn a_rim_beside_the_lowest_point_of_a_leaning_curve_keeps_the_loop_or_cuts_it() {
+    let t = tol().linear();
+    // How far under the lowest point the rim is.
+    let first = [t, 0.5 * t, 1e-3 * t, 0.0, -1e-2 * t, -0.5 * t, -t];
+    let second = [10.0, 7.0, 4.0, 2.0, 1.0, 0.5, 0.0, -0.5, -1.0].map(|k| k * t);
+    let cases: [(f64, f64, f64, f64, &[f64]); 2] = [
+        (15.0, 15.0, 4.5, 8.971_683_398_819_954, &first),
+        (20.0, 1.0, 9.5, 178.942_342_383_289_4, &second),
+    ];
+    for (other, degrees, apart, lowest, under) in cases {
+        let angle = f64::to_radians(degrees);
+        let reach = 3.0 * (10.0 + other) / angle.sin();
+        let whole = upright(0.0, 0.0, 10.0, FULL, (-reach, reach));
+        let b = slanted(other, angle, apart, reach);
+        let rim = lowest_of_the_upper(&whole, &b);
+        assert!((rim - lowest).abs() < 1e-9, "{rim}");
+        let cut = |under: f64| upright(0.0, 0.0, 10.0, FULL, (rim - under, reach));
+        let refused = |&&u: &&f64| intersect_surfaces(&cut(u), &b, tol()).is_err();
+        let refused: Vec<&f64> = under.iter().filter(refused).collect();
+        assert!(refused.is_empty(), "{degrees}: {refused:?}");
+        for &under in under {
+            let a = cut(under);
+            let result = checked(&a, &b);
+            // A rim at the lowest point, up to rounding, does not cut (`<=`).
+            assert_eq!(result.curves().len(), 1, "{under}: {result:?}");
+            assert!(result.points().is_empty(), "{under}: {result:?}");
+            assert_eq!(result.curves()[0].closed, under >= 0.0, "{under}");
+            expect_on_both(&a, &b, &result);
+            expect_all_rulings(&a, &b, &result, t);
+        }
+    }
+}
+
+#[test]
+fn curves_too_long_to_be_held_to_the_exact_one_are_still_found() {
+    // The p-curve of the closer curve would need more than 1,000 knots.
+    let (radius, other, angle) = (100.0, 200.0, 1.2e-4);
+    let reach = 3.0 * (radius + other) / angle;
+    let a = upright(0.0, 0.0, radius, FULL, (0.0, reach));
+    let b = slanted(other, angle, -30.0, reach);
+    let result = solve(&a, &b, tol());
+    assert_eq!(result.curves().len(), 1, "{result:?}");
+    assert!(result.curves()[0].closed);
+    expect_on_both(&a, &b, &result);
 }
 
 #[test]

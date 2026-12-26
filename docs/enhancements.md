@@ -1165,7 +1165,7 @@ spline whose control points make one at knots that differ only in the last few b
    bound on the rounding of a curve's own evaluation, which can be far larger than
    the coordinates suggest.
 
-**Source.** The branch aws/path-frame-just-past-a-sample.
+**Source.** PR #PRNUM.
 
 ### A path's frames do not follow what happens inside the linear tolerance
 
@@ -1176,9 +1176,9 @@ entry above, unless the tangent is reversed from one sample to the next. `x` sta
 there, where in the plane it would turn half round; it can end on either side where
 the tangent is reversed but for rounding. On any other path, every frame after a
 cusp or after a bend tighter than the tolerance is off, by any angle where the bend
-is all but a cusp. On the path (10 u^2, s u, 10 u^3), whose bend at 0 has
-the radius s^2 / 20, the frames after it are off as follows, the same from the
-origin to 1 km from it. Before, all of these took the plain double reflection.
+is all but a cusp. On the path (10 u^2, s u, 10 u^3) over [-1, 1.1], whose bend at
+0 has the radius s^2 / 20, the frames after it are off as follows, the same from
+the origin to 1 km from it. Before, all of these took the plain double reflection.
 
 | s | Radius in mm | Off by, in rad | Before |
 |---|---|---|---|
@@ -1196,6 +1196,11 @@ paths, 400 at each place, were off by up to 0.94 rad, the most where the path go
 back almost along itself: 27 were off by over 0.04 rad and 12 by over 0.1 rad.
 Before it was 148 and 90, but none at the origin or 100 mm from it, and 109 of the
 paths had a frame that was right, to 1e-7 rad (1e-6 from 10 m out), and is now off.
+A later run in the review of this change, of random cusps of the same kind from
+other seeds, found worse: up to 2.39 rad at the origin and 2.06 rad at 10 m, with
+one path at the origin going from 1.2e-3 rad before to 1.36 rad. Of its 4000 cusps
+at the origin 45 were off by over 0.04 rad and 16 by over 0.1 rad, where before
+none was over 0.04.
 The frame where a loop smaller than the tolerance returns can be off by any angle.
 
 **When it matters.** A path with a cusp or a feature under 1e-5 mm. A profile of
@@ -1215,7 +1220,7 @@ turned about the path.
    coordinate, not only one along the tangents. Tried: it is right near the origin,
    but plane cusps from 100 mm out, right today, were then off by up to 1e-2 rad.
 
-**Source.** The branch aws/path-frame-just-past-a-sample.
+**Source.** PR #PRNUM.
 
 ### A torus touching its axis
 

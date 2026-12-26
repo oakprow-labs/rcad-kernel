@@ -10,12 +10,12 @@ autotests = false
 [dependencies]
 geometry.workspace = true
 numeric.workspace = true
-topology = { path = "../topology", version = "0.7.0" }
+topology = { path = "../topology", version = "0.8.0" }
 
 [dev-dependencies]
 nurbs.workspace = true
 serde_json = { version = "1", features = ["float_roundtrip"] }
-topology = { path = "../topology", version = "0.7.0", features = ["serde"] }
+topology = { path = "../topology", version = "0.8.0", features = ["serde"] }
 
 [[test]]
 name = "test_bodies_tests"

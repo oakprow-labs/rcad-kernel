@@ -15,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
@@ -23,9 +23,9 @@ readme = "README.md"
 repository = "https://github.com/oakprow-labs/rcad-kernel"
 
 [workspace.dependencies]
-fit = { path = "crates/fit", version = "0.7.0" }
-geometry = { path = "crates/geometry", version = "0.7.0" }
-numeric = { path = "crates/numeric", version = "0.7.0" }
-records = { path = "crates/records", version = "0.7.0" }
-nurbs = { path = "crates/nurbs", version = "0.7.0" }
-shape-checks = { path = "crates/shape-checks", version = "0.7.0" }
+fit = { path = "crates/fit", version = "0.8.0" }
+geometry = { path = "crates/geometry", version = "0.8.0" }
+numeric = { path = "crates/numeric", version = "0.8.0" }
+records = { path = "crates/records", version = "0.8.0" }
+nurbs = { path = "crates/nurbs", version = "0.8.0" }
+shape-checks = { path = "crates/shape-checks", version = "0.8.0" }

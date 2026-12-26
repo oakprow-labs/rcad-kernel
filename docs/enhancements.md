@@ -451,23 +451,25 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Split faces: what is refused, and what is only checked at the ends of an arc
 
-**What.** Five limits of `arc_edges` and `split_faces`, the step of a boolean that splits the faces of one operand along the new arcs.
-- A face that falls apart is refused if it has a hole that no chain joins to the loop that is split (`FaceHasHoles`): nothing here finds the piece that the hole is in. That is also so where a chain splits the face beside that hole on its own. So are arcs that do not reach the boundary (`NotOnBoundary`), and one arc that starts and ends in one corner of its face (`ClosedAtCorner`).
+**What.** Six limits of `arc_edges` and `split_faces`, the step of a boolean that splits the faces of one operand along the new arcs.
+- Some faces are refused because nothing tells for certain what belongs where. `FaceHasHoles`: a hole that no chain touches has a corner, or the middle of an edge, strictly closer than the tolerance to the new piece, or crosses it with no vertex there. `SidesUnclear`: an arc parts the loop of a hole, or closes a curve inside the face, and the signed areas in (u, v) do not tell which part is the hole. That is so if a p-curve is not a line, a circle, an ellipse or a spline, if the curve is about as thin as the gaps between its p-curves at the corners, or if it goes round a cylinder and no vertex says that it meets the seam. `ClosedAtCorner`: one arc leaves a corner and comes back to it in one direction.
+- A hole that comes closer than the tolerance to an arc between those places, and does not cross it, is put on its side with no error. The steps before this one report such a contact (`TangentContact`, `EdgeOnFace`).
 - The corner that an arc goes into is found from its direction at the vertex alone. A curve that leaves along an edge and then bends away from it is a `TangentContact`, although its bend would tell which side it is on. One that leaves at an angle just over the angular tolerance, with its end off the vertex by up to the tolerance, can cross that edge beside the vertex. The two are then within about the tolerance of each other there, and nothing reports it.
 - A p-curve is held inside its surface's domain at its two ends. One that leaves the domain between them is not found here.
 - Where a face is split along fitted p-curves, their ends meet at a corner only within the tolerance. The areas of the pieces then add up to the face's within about the tolerance times the length of the arcs: at a tolerance of 2^-10, up to 4e-3 mm² in a sweep of faces of about 100 mm².
 - An arc that runs past the end of its closed curve is made for circles and ellipses only, `UnsupportedCurve` otherwise. The body is not run through `validate` or the geometric check, and the errors are the crate's own.
 
-**When it matters.** The first, for a cut that misses a hole of a plate, a boss on a face, or a drum through a box. The second, for bodies that nearly touch. The third, for an arc that grazes the edge of a patch. The fourth, for a caller that compares areas more closely than the tolerance. The fifth, when curves of two cylinders are fitted (P5-15).
+**When it matters.** The first, for a new kind of p-curve, a face on a closed surface with no seam, and a sharp drop-shaped curve. The second, for a caller that makes arcs without those steps. The third, for bodies that nearly touch. The fourth, for an arc that grazes the edge of a patch. The fifth, for a caller that compares areas more closely than the tolerance. The sixth, when curves of two cylinders are fitted (P5-15).
 
 **Options**
-1. **Take up the first in P5-26, and leave the others.** Recommended: P5-30 runs both checks on the result of a boolean, and they find a loop that winds wrongly and a p-curve outside its domain at their samples.
-2. **Compare the curvatures of two curves with one direction**, for the second. P5-41 needs it for tangent contacts.
-3. **Bound a p-curve between its ends**, for the third.
+1. **Leave them.** Recommended: no body that the kernel can make and intersect today is known to meet the first or the second. P5-30 runs both checks on the result of a boolean, and they find a loop that winds wrongly and a p-curve outside its domain at their samples.
+2. **Compare the curvatures of two curves with one direction**, for the third and for `ClosedAtCorner`. P5-41 needs it for tangent contacts.
+3. **Bound a p-curve between its ends**, for the fourth.
+4. **Measure the least distance between two loops**, for the second.
 
-**Cost.** Option 2 changes `crates/kernel/src/split_faces/corner.rs`. Option 3 needs a box of a p-curve, which `Curve2` does not have.
+**Cost.** Option 2 changes `crates/kernel/src/split_faces/corner.rs`. Option 3 needs a box of a p-curve, which `Curve2` does not have. Option 4 needs the distance between two curves, which `intersect` does not give.
 
-**Source.** P5-25 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`).
+**Source.** P5-25 and P5-26 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
 
 ### The geometric validity check samples
 

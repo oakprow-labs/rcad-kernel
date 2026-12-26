@@ -5093,7 +5093,7 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Cost.** Option 2 is small, in `crates/intersect/src/curve_curve/carrier.rs`, with tests of steep sections.
 
-**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 
@@ -5110,7 +5110,7 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Cost.** Option 2 changes `two_ways` and `conics` in `crates/intersect/src/curve_curve/carrier.rs`, and needs tests at the narrowest partings.
 
-**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
 ## The contact of a very shallow meeting can be up to rounding
 
@@ -5128,7 +5128,7 @@ Two more cases of the same kind were found in review:
 
 **Cost.** Option 2 changes `candidates` in `crates/intersect/src/curve_curve.rs`, and `Meeting` has to give the distance in the surface between two parameters.
 
-**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## Places at the two sides of a narrow gap in an arc can be one point
 
@@ -5142,7 +5142,7 @@ Two more cases of the same kind were found in review:
 
 **Cost.** Option 2 is a few lines in `assemble` in `crates/intersect/src/curve_curve.rs`, and a test at a gap just over twice the tolerance.
 
-**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## Two sections of a cylinder take milliseconds to meet
 
@@ -5157,7 +5157,7 @@ Two more cases of the same kind were found in review:
 
 **Cost.** Option 2 is small; option 3 rewrites the two ellipses' branch in `crates/intersect/src/curve_curve/carrier.rs` and its tests.
 
-**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
 ## A circle or an ellipse that bends more tightly than twice the tolerance can give an error for its meetings
 
@@ -5171,7 +5171,7 @@ Two more cases of the same kind were found in review:
 
 **Cost.** Option 2 is a rule for such curves in `near` in `crates/intersect/src/curve_curve.rs` and `apart` in `crates/intersect/src/curve_curve/carrier.rs`, and tests at it.
 
-**Source.** PR #PRNUM, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
+**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## A spline edge that is a circle gives no foot at its centre, and a spline face's flattening bound is coarse
 
@@ -5532,7 +5532,7 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 1 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs` and `cylinder.rs`, with tests of touches in many places.
 
-**Source.** PR #PRNUM, found in the review of P5-36, part 1; the code is P5-16's (`crates/intersect/src/curve_surface/cylinder.rs`).
+**Source.** PR #426, found in the review of P5-36, part 1; the code is P5-16's (`crates/intersect/src/curve_surface/cylinder.rs`).
 
 ## A spline that hardly moves on its first piece can get a touch at an end where it crosses
 

@@ -325,7 +325,8 @@ fn holed() -> Body {
 
 #[test]
 fn a_face_with_holes_is_refused_and_the_wall_of_one_is_split() {
-    let mut case = Case::new(&holed(), &boxed(&world(), [-1.0, 3.0, -1.0], [9.0; 3]));
+    // This plane misses the hole, so no chain joins it to the outer loop.
+    let case = Case::new(&holed(), &boxed(&world(), [-1.0, 7.0, -1.0], [9.0; 3]));
     let before = record(&case.cut[0].body);
     let refused = case.split(0).map(|_| ()).unwrap_err();
     let SplitFaceError::FaceHasHoles { face } = refused else {
@@ -342,6 +343,7 @@ fn a_face_with_holes_is_refused_and_the_wall_of_one_is_split() {
     assert_eq!(record(&case.cut[0].body), before);
 
     // The wall alone. Its seam is at x = 6, and the plane at half the radius.
+    let mut case = Case::new(&holed(), &boxed(&world(), [-1.0, 3.0, -1.0], [9.0; 3]));
     let walls: Vec<_> = case.bodies[0]
         .faces()
         .iter()

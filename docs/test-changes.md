@@ -971,6 +971,14 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
 
+## A plate cut through its hole is split now (P5-25, part 2) — 2026-12-26
+
+A face with holes was refused with `FaceHasHoles`. The second part of P5-25 splits it where chains join its holes to the loop that is split, so one half of a test in `crates/kernel/src/split_faces/tests.rs` changes.
+
+- `a_face_with_holes_is_refused_and_the_wall_of_one_is_split`: the refusal half cut the plate by the plane y = 3, through the hole and the outer edge. It cuts it by y = 7 now, which misses the hole and is still refused. Its assertions are the same, and so are the name and the half about the wall, which keeps y = 3. The old input, with its new answer (split, with the areas of the pieces and the operand untouched), is `a_plane_through_a_hole_and_the_outer_edge_cuts_both_ends_and_the_wall` in `split_faces/tests/holes.rs`, whose first place is the world's.
+
+Two helpers of the same file changed for the new tests, with no case or expected value changed. `Drawn::on`, which `Drawn::new` now calls, draws on a face of any body. `on_cube` takes the parameter of a point on an edge from `parameter_on`, not from its distance to the start, so that it also serves a round edge.
+
 ## A test of a point that is not finite says that it has a neighbour (P5-22, part 2) — 2026-12-25
 
 `a_point_that_is_not_finite_is_reported_before_any_fault_is_judged` in `crates/kernel/src/new_vertices/tests.rs` is now `a_point_that_is_not_finite_beside_another_is_reported_before_any_fault_is_judged`. The old name said more than the test shows: the error comes first only because the point has a neighbour to be compared with. A point on its own is reported when its vertex is made, after the chains are judged. Only the name changed.

@@ -96,6 +96,17 @@ impl Conic<'_> {
     }
 }
 
+/// How far one curve is to get past another to cross it, as a share of the
+/// tolerance. Rounding alone puts curves that touch a little past each other: at
+/// the largest size that a tolerance is good for, 1e11 times it, a unit in the
+/// last place is a 45,000th of it.
+const PAST: f64 = 1.0 / 1024.0;
+
+/// The tolerance under which one curve is not past another.
+fn past(tolerance: Tolerance) -> Tolerance {
+    Tolerance::new(PAST * tolerance.linear(), tolerance.angular()).unwrap_or(tolerance)
+}
+
 /// How `walked` meets the whole curve of `other`. A line is never walked
 /// against a circle or an ellipse, nor a circle against an ellipse.
 pub(super) fn meet<'a>(
@@ -156,7 +167,7 @@ fn conics<'a>(
     let height = (above.deviation)(start, start + TAU);
     let roots = match *on {
         Shared::Cylinder { origin, axis } if !tolerance.is_zero(height) => {
-            level(&whole, &other, origin, axis)
+            level(&whole, &other, (origin, axis), tolerance)
         }
         // Two ellipses that are not one are not solved on a plane, nor on a
         // cylinder where one keeps to the other's plane all the way round.
@@ -218,7 +229,12 @@ fn two_ways<'a>(
 /// They cross where they are at one height at the same angle about the axis,
 /// however far each is off the cylinder. The place where one passes through the
 /// plane of the other is as much further from it as the other is steep.
-fn level(whole: &Conic, other: &Conic, origin: Point3, axis: Vector3) -> Vec<Root> {
+fn level(
+    whole: &Conic,
+    other: &Conic,
+    (origin, axis): (Point3, Vector3),
+    tolerance: Tolerance,
+) -> Vec<Root> {
     let above = |t: f64| {
         let p = whole.whole_point(t);
         (p - other.whole_point(other.beside(p, origin, axis))).dot(axis)
@@ -232,6 +248,7 @@ fn level(whole: &Conic, other: &Conic, origin: Point3, axis: Vector3) -> Vec<Roo
     let [places] = places;
     let mut cuts = in_turn(start, places.into_iter().chain(turns.iter().copied()));
     cuts.push(start + TAU);
+    cuts.retain(|&t| !past(tolerance).is_zero(above(t)));
     let root = |contact| move |parameter| Root { parameter, contact };
     let crossed = trig::sign_changes(&above, &cuts).into_iter();
     let turned = turns.into_iter().map(root(Contact::Tangent));
@@ -321,15 +338,15 @@ fn under(distance: impl Fn(f64) -> f64, domain: ParameterRange, tolerance: Toler
 /// The crossings and touches of what `solve` solves for. Within the tolerance
 /// a solver gives one touch for the crossings beside it, but the curves are
 /// apart by more than what it solves for, and may be near at those crossings
-/// and not at the touch: so each crossing is solved for by itself as well.
+/// and not at the touch: so each crossing is solved for by itself as well,
+/// if one curve gets past the other there.
 fn crossings<'a>(
     tolerance: Tolerance,
     solve: impl Fn(Tolerance) -> Result<Found<'a>, IntersectError>,
 ) -> Result<Vec<Root>, IntersectError> {
-    let sharp = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular()).unwrap_or(tolerance);
     let mut roots = solve(tolerance)?.roots;
     roots.retain(|root| root.contact == Contact::Tangent);
-    let crossed = solve(sharp)?.roots.into_iter();
+    let crossed = solve(past(tolerance))?.roots.into_iter();
     roots.extend(crossed.filter(|root| root.contact == Contact::Transversal));
     Ok(roots)
 }

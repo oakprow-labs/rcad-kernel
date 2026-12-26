@@ -4535,7 +4535,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 ## Some pairs of circles and ellipses of one plane or cylinder are not solved
 
-**What.** `intersect_curve_curve` returns `IntersectError::UnsupportedCurve` for two circles or ellipses that are not one to within the tolerance where
+**What.** `intersect_curve_curve` takes two circles or ellipses for one if a bound on the distance between them, which can be about twice the real distance, is less than the tolerance. It returns `IntersectError::UnsupportedCurve` for two that it does not take for one, where
 1. both are ellipses and share a plane;
 2. both are ellipses of a cylinder, and the one that is followed stays less than the tolerance from the other's plane all the way round, which two steep sections can do while many tolerances apart where they are level;
 3. either is on a cylinder without going round its axis: a loop in or near a tangent plane, small enough to lie within the tolerance of the cylinder.
@@ -4566,6 +4566,20 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 **Cost.** Option 2 changes `two_ways` and `conics` in `crates/intersect/src/curve_curve/carrier.rs`, and needs tests at the narrowest partings.
 
 **Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+
+## The contact of a curve that ends on a very shallow crossing is up to rounding
+
+**What.** `intersect_curve_curve` counts a crossing if both curves reach it or end less than the tolerance short of it. Rounding moves the place where two curves cross by its own size over the angle between them, which 10 m from the origin is more than the default tolerance at angles under about 1e-6 radians. A curve that ends exactly on such a crossing has it or not by rounding, so its point is `Transversal` or `Tangent`, and can change when both curves are moved. In random checks at up to 10 m, with an end on the crossing, the contact changed for up to 12% of the pairs at angles under 1e-6 radians, and for none at larger ones. The number of points and stretches never changed.
+
+**When it matters.** For two edges that are meant to be one but are not quite, and end on each other. At 1e-6 radians two edges 1 m long are 100 times the tolerance apart at the far end, which is where design.md's guard band starts.
+
+**Options**
+1. **Leave it.** Recommended: the input is at or inside the guard band.
+2. **Count the crossing for an end that is beside it**: one with the other curve less than a 1,024th of the tolerance to its side all the way from the crossing.
+
+**Cost.** Option 2 changes `candidates` in `crates/intersect/src/curve_curve.rs`, and `Meeting` has to give the distance in the surface between two parameters.
+
+**Source.** P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 
 ## Places at the two sides of a narrow gap in an arc can be one point
 
@@ -4948,6 +4962,20 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 **Cost.** Option 2 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs`, and the same in `cylinder.rs`.
 
 **Source.** PR #379 (P5-17, part 2) and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`), and P5-16's solver (`plane.rs`, `cylinder.rs`).
+
+## Rounding can make a crossing of a line or an arc that ends where it touches a cylinder
+
+**What.** A line or an arc that touches a cylinder at its end should be `Tangent` there. Rounding can put the whole line a few units in the last place inside the cylinder, with a crossing on either side of the touch. The curve has one of the two, so `intersect_curve_surface` gives `Transversal`. Of 720 segments that start at their touch, turned by half a degree each, 2 to 138 came out so: 19 at a radius of 1000 mm about the origin, and 138 at a radius of 8 mm 13 m from it. For arcs it was up to 40, and none for arcs that touch a plane.
+
+**When it matters.** When P5-22 reads the contact of an edge that ends where it touches the other body's face, as a fillet's edges do.
+
+**Options**
+1. **Take the rule of `intersect_curve_curve`**, where a curve crosses only if it gets a 1,024th of the tolerance or more past the other. Recommended, in a change of its own: it changes contacts that callers of P5-16 already see.
+2. **Let P5-22 decide such a vertex from the faces around it**, as for an end that crosses a surface (above).
+
+**Cost.** Option 1 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs` and `cylinder.rs`, with tests of touches in many places.
+
+**Source.** Found in the review of P5-36, part 1; the code is P5-16's (`crates/intersect/src/curve_surface/cylinder.rs`).
 
 ## A spline that hardly moves on its first piece can get a touch at an end where it crosses
 

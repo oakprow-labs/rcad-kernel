@@ -72,3 +72,5 @@ mod sweep_boundaries;
 mod sweep_errors;
 mod sweep_fold_boundaries;
 mod sweep_folds;
+mod sweep_long_turns;
+mod sweep_loops;

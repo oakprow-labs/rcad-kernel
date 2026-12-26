@@ -8,7 +8,7 @@ use crate::loft::layered_sides;
 use crate::moved_profile::{SharedCurve2, straight};
 use construct::{
     ConstructError, FrameError, FrameRule, LoftPiece, PathFrames, Profile, ProfileEdge,
-    ProfileLoop, SweepLimits, sweep,
+    ProfileLoop, SweepLimits, sweep_loops,
 };
 use geometry::{
     Curve, Frame, GeometryError, ParameterRange, Plane, Point3, RigidTransform, Vector2,
@@ -165,22 +165,16 @@ impl From<LayeredError> for SweepError {
 /// profile is a tunnel from cap to cap.
 ///
 /// Each edge of the profile sweeps one side, a
-/// [`NurbsSurface`](nurbs::NurbsSurface) fitted by [`sweep`], also where the
-/// path is straight or a circle. So its error is that function's: at most
+/// [`NurbsSurface`](nurbs::NurbsSurface) fitted by [`sweep_loops`], also where
+/// the path is straight or a circle. So its error is that function's: at most
 /// [`SweepLimits::tolerance`] where it is measured, and not proved between. Its
 /// fold test looks at the same places only, so a profile that passes the centre
 /// of curvature by a little between them is not found. The edges are taken from
-/// the stored surfaces, not from the exact sweep, so the error opens no gap. Each
-/// loop of the profile is fitted on its own.
+/// the stored surfaces, not from the exact sweep, so the error opens no gap.
 ///
-/// So the sides of a hole and the outside get sections of their own, and each may
-/// be off by the sweep tolerance: a wall between them thinner than twice that can
-/// come out crossed, and the body still passes every check. Keep the tolerance
-/// well under the thinnest wall.
-///
-/// For now a smooth piece of the path that turns a long way can be refused with
-/// [`SweepToleranceNotMet`](ConstructError::SweepToleranceNotMet), such as a
-/// spiral of 3.5 turns in one piece. The same path with more knots is swept.
+/// All loops of the profile are fitted at one row of sections, so the sides of a
+/// hole and the outside stray together: a wall thinner than the sweep tolerance
+/// keeps its place between them, as [`sweep_loops`] says.
 ///
 /// The report's roles are those of [`build_layered`](crate::build_layered), with
 /// one layer. Their request index is the position in `profile.outer().edges()`,
@@ -204,8 +198,8 @@ impl From<LayeredError> for SweepError {
 ///   end of the path;
 /// - [`SweepError::NotSquare`] if a control point of the profile is the linear
 ///   tolerance or more out of square (`>=`);
-/// - [`SweepError::Construct`] with what [`sweep`] refuses, for the outer loop
-///   and then each hole: a profile that reaches the radius of curvature, where
+/// - [`SweepError::Construct`] with what [`sweep_loops`] refuses, for all the
+///   loops together: a profile that reaches the radius of curvature, where
 ///   it would fold over itself, a tolerance that is not met, sections that a
 ///   loft refuses, such as a spline whose end weights differ, and the rest;
 /// - [`SweepError::CornersMeet`] if a corner ends less than the linear tolerance
@@ -278,8 +272,7 @@ fn build(
     check_square(&loops, &plane, &start, tolerance)?;
 
     let mut tubes = Vec::with_capacity(loops.len());
-    for segments in &loops {
-        let swept = sweep(segments, path, options.rule, options.limits, tolerance)?;
+    for swept in sweep_loops(&loops, path, options.rule, options.limits, tolerance)? {
         let Some(piece) = swept.loft.pieces().first() else {
             return Err(ConstructError::NoSegments.into());
         };
@@ -373,7 +366,7 @@ fn check_turns(path: &dyn Curve, tolerance: Tolerance) -> Result<(), SweepError>
 }
 
 /// Refuses a profile that is not in a plane square to the path at its start.
-/// Only then does it fold exactly where [`sweep`] says it does.
+/// Only then does it fold exactly where [`sweep_loops`] says it does.
 fn check_square(
     loops: &[Vec<NurbsCurve>],
     plane: &Frame,

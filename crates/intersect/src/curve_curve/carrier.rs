@@ -365,6 +365,9 @@ fn across(line: &Line, on: &Shared) -> Result<Vector3, IntersectError> {
     Ok(normal.cross(line.direction()).normalized()?)
 }
 
+/// Two lines cross where they do as seen along `normal`, which is square to
+/// `other` in the surface. Off the surface by different amounts, they are
+/// nearest somewhere else.
 fn lines<'a>(walked: &'a Line, other: &Line, normal: Vector3, tolerance: Tolerance) -> Meeting<'a> {
     let from = walked.origin() - other.origin();
     let up = other.direction().cross(normal);
@@ -372,25 +375,30 @@ fn lines<'a>(walked: &'a Line, other: &Line, normal: Vector3, tolerance: Toleran
     // linear along the walked one.
     let (start, slope) = (from.dot(normal), walked.direction().dot(normal));
     let (rise, climb) = (from.dot(up), walked.direction().dot(up));
-    // Where the two are nearest: their crossing, if they are level. Parallel
-    // lines have no such place.
-    let t = -(start * slope + rise * climb) / (slope * slope + climb * climb);
-    let point = walked.origin() + walked.direction() * t;
-    let apart = move |t: f64| (start + slope * t).hypot(rise + climb * t);
-    let near = move |from, to| tolerance.is_zero(apart(from).max(apart(to)));
-    // Rounding gives lines that are one a slope, and so a crossing anywhere.
-    let along = walked.domain();
-    let everywhere = near(along.start(), along.end());
-    let contact = if slope == 0.0 {
-        Contact::Tangent
-    } else {
-        Contact::Transversal
+    let at = |t: f64| walked.origin() + walked.direction() * t;
+    let crossed = -start / slope;
+    let nearest = -(start * slope + rise * climb) / (slope * slope + climb * climb);
+    // Neither is a number if the lines are parallel.
+    let reached = |t: f64| {
+        let (domain, short) = (walked.domain(), tolerance.linear());
+        (domain.start() - short..=domain.end() + short).contains(&t)
     };
-    let met = (!everywhere && point.is_finite()).then_some((point, contact));
+    // Rounding gives lines that are one in the surface a slope, and so a
+    // crossing: a curve then does not get past the other's line.
+    let leaves = |line: &Line, t: f64| {
+        let domain = line.domain();
+        let furthest = (domain.start() - t).abs().max((domain.end() - t).abs());
+        !past(tolerance).is_zero(slope * furthest)
+    };
+    let beside = (at(crossed) - other.origin()).dot(other.direction());
+    let crosses = reached(crossed) && leaves(walked, crossed) && leaves(other, beside);
+    let points = crosses.then(|| (at(crossed), Contact::Transversal));
+    let nearest = reached(nearest).then(|| at(nearest));
+    let apart = move |t: f64| (start + slope * t).hypot(rise + climb * t);
     Meeting {
-        points: met.into_iter().collect(),
-        nearest: Vec::new(),
-        near: Box::new(near),
+        points: points.into_iter().collect(),
+        nearest: nearest.into_iter().collect(),
+        near: Box::new(move |from, to| tolerance.is_zero(apart(from).max(apart(to)))),
     }
 }
 

@@ -947,6 +947,16 @@ The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` a
 
 `every_revolved_solid_is_the_right_way_out` in `crates/kernel/tests/right_way_out.rs` now also turns the sections clear of the axis all the way, and the closed splines of `revolve_ring.rs`, so rings are inverted and checked too. Cases are added only.
 
+## The revolution tests' helpers take spline sides and poles (P4-26, part 1) — 2026-12-24
+
+No expected value of an earlier test changes. These helpers in `crates/kernel/tests/` do, so that `revolve_poles.rs` and `revolve_poles_boundaries.rs` can share them:
+
+- `revolve.rs`: `Axis::place` gives a point's height along the axis and its distance from it. `revolve_ring.rs` had that as a function of its own.
+- `revolve_ring.rs`: `integral_along` adds up every edge of the profile, where it took the one edge of a closed spline. For one edge it gives what it did. `assert_area` and `swept_area` are `pub`.
+- `revolve_on_axis.rs`: `check_valid` is now `check_valid_with` with no poles. With some, that many halfedges have to have a marker. `named` and `face_named` are `pub`.
+
+The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also makes a ball from half a circle. What it had is as it was.
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.

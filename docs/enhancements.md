@@ -806,11 +806,12 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
-`revolve_solid` also refuses a full turn of a closed spline with a control point
-less than the linear tolerance from the axis (`<`), on either side of it, with
-`RevolveError::Side` and that distance. So no ring comes nearer to the axis than
-the tolerance, but a curve that is clear of the axis is refused if its control
-polygon is not.
+`revolve_solid` also refuses a full turn of a spline with a control point less than
+the linear tolerance from the axis (`<`), on either side of it, with
+`RevolveError::Side` and that distance. Only the ones that go on to the axis with an
+end of the spline, at a pole, can be that near. So no side comes nearer to the axis
+than the tolerance between its ends, but a curve that is clear of the axis is refused
+if its control polygon is not.
 
 **When it matters.** A curve that runs close to the axis, within about its own
 bulge, such as a fitted arc that nearly touches it.
@@ -824,7 +825,8 @@ bulge, such as a fitted arc that nearly touches it.
 
 **Cost.** Small for option 2 in `Profile::check_crossing`, plus the cap's rule.
 
-**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25.
+**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25, and the same one
+beside a pole from P4-26.
 
 ### Revolutions: a profile that runs along the axis
 
@@ -834,7 +836,10 @@ it, is not reported: the surface is a single line there, and
 `ConstructError::ProfileOnAxis` is for a profile wholly on the axis.
 
 **When it matters.** A spline with a stretch on the axis reaches
-`validate()`, which sees a face with a degenerate stretch.
+`validate()`, which sees a face with a degenerate stretch. `validate_geometry` does not
+refuse one: it passed a body whose side was a line for the last piece of its spline.
+`revolve_solid` refuses such a spline itself, with `RevolveError::Side`, so only a
+caller that builds a body from `revolve_spline` can meet this.
 
 **Options**
 
@@ -845,7 +850,7 @@ it, is not reported: the surface is a single line there, and
 
 **Cost.** Small for option 2: a scan of the radii already found in `Profile::new`.
 
-**Source.** PR #185, task P4-8 part 2.
+**Source.** PR #185, task P4-8 part 2. The body that passed was found with P4-26.
 
 ### Revolutions: a short line far from the origin is not along the axis
 
@@ -1014,6 +1019,42 @@ more often than a shape.
 
 **Source.** PR #386, task P4-24 part 2. The edge past the axis and off its plane was
 found with P4-25.
+
+### The end of a line can be moved to the axis from farther off than the tolerance
+
+**Limit.** `revolve_solid` judges a corner of the profile by where the next edge
+starts. If that is on the axis, a line that ends there, square to the axis or along it,
+is taken to end on the axis with it, also when its own end is the linear tolerance or
+more away, across a gap. A line square to the axis is moved there. A line along the
+axis is on it, so it sweeps nothing, and its end becomes the pole beside a spline that
+starts there. A profile made with a tolerance of 1e-2 and turned with 1e-5 had such an
+end moved by 5e-3, and `validate_geometry` passed the body, since it does not see the
+profile. A spline that ends that far off is refused with `RevolveError::TouchesAxis`,
+or with `RevolveError::Side` if the edge on the axis is in two pieces, or with
+`RevolveError::UnsupportedSide` if neither end of that edge is on the axis any more, as
+on a ball whose spline is off at both ends.
+
+**When it matters.** For a profile that was made with a looser tolerance than it is
+turned with. With one tolerance for both, the end moves by less than twice that.
+
+**Options**
+
+1. **Refuse an end that is off by the tolerance and more than rounding.** Recommended.
+   It needs a bound on the rounding of the end of a `Line`, which is worked out from
+   its start: 3 mm out, the end of a line to a corner one ulp under the tolerance came
+   out at the tolerance or over it.
+2. **Take the farther of the two ends without a bound,** as for a spline, whose last
+   control point is exact. Tried: it refuses lines one ulp under the tolerance that are
+   built now, in three tests of the limit in
+   `crates/kernel/tests/revolve_boundaries.rs`.
+3. **Check in `revolve_solid` that a profile's gaps are within the tolerance it is
+   given.** That finds gaps away from the axis too, which are `RevolveError::Invalid`
+   now.
+
+**Cost.** Option 1 is a few lines in `Turn::new` (`crates/kernel/src/revolve.rs`) and
+the bound. It refuses profiles that are built now.
+
+**Source.** The review of P4-26, part 1. The rule for lines is from PR #386.
 
 ### A closed path's frames do not close
 
@@ -3915,18 +3956,27 @@ A slanted side is cut at each `u` and each `v` break it crosses, so its cost gro
 - In the same setting the strip (0, 0), (1, 0.03), (1, 0.06), (0, 0.03) took 8.5 times and the sliver (0, 0), (1, 0.03), (0, 0.01) 15 times. Their long sides cross every `u` break and no `v` break.
 - At tighter targets most faces cost less than before, since uncut sides needed far more points. With 1 to 15 breaks each way, 40 of the triangles and quads took 0.005 to 8.9 times at 1e-6. At 1e-9 they took 0.005 to 0.63 times, and nearly all missed that target before. Where the uncut sides met the target with few points, the cost is higher there too: on a flat surface of degree 1 the strip took 8.5 times at 1e-9 as well, since the bends of its two long sides cancel.
 
-**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
+The same can happen with no break at all, on a spline whose weights are far apart: most of the change is then in a very short part of `v`, and the first counts of points all miss it. Measured on a full turn, about the y axis, of the line from (0, 0) to (3, 0) and the cubic with control points (3, 0), (3, 1), (1, 2), (0, 2) and weights 1, w, w, 1, with a target of 1e-2:
+
+- For w = 1e3 and 1e4 the volume was right within its error.
+- For w = 2e4, with a target of 0.05, it was returned as `Ok` with 20.996 and an error of 0.039, where 41.881 is right. At a target of 1e-2 that is `ErrorNotReached` with the same two figures.
+- For w = 3e4, with a target of 0.05, it was returned as `Ok` with 20.979 and an error of 0.026, where 41.883 is right.
+- From w = 4e4 `revolve_solid` refuses the profile with `RevolveError::Invalid` and `ShellUndecided`, since `validate_geometry` cannot tell that the body is the right way out.
+
+A small body needs no such weights. The first counts of points already meet the default target of 1e-6 there, and the estimate is at its weakest with so few. Measured for the area of the same full turn at a thousandth of the size, with control points (0.003, 0), (0.001, 0.002), (0.003, 0.002), (0, 0.002) and weights 1, 0.3, 10, 1: it was returned as `Ok` with 9.1180e-5 and an error of 6.2e-8, where 8.9573e-5 is right. A target of 1e-10 gave the right area. Of 1077 outlines of that size, with other inner control points and weights from 0.1 to 10, 26 had an area farther off than its error, and of 371 at a fiftieth of the size 1 had.
+
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 2e4 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
 
 **Options**
-1. **Keep the estimate and document it.** Recommended until a real face has one of the two cases.
+1. **Keep the estimate and document it.** Recommended until a real face has one of these cases.
 2. **Find every turn of a spline p-curve,** by halving each piece until the control values of its derivative change sign at most once: the derivative changes sign no more often than they do. Complete for splines, and needs the control points of the p-curve, which `Curve2` does not give.
-3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
+3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface. The only one of these that finds the case of weights far apart.
 4. **Split p-curves at the knots the surface's own curves give,** in the surface's `u_breaks` and `v_breaks`, with exact crossings from the intersection phase.
 5. **Do not cut a step whose ends are both within a few roundings of the break,** for the cost alone. Needs a bound on the rounding of `evaluate`, which grows with the degree of the p-curve.
 
 **Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where neither case occurs. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Weights far apart and small bodies were found with P4-26, part 1.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified
@@ -4236,6 +4286,20 @@ A piece with a knot inside it can likely also stop halving too early.
 **Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs` and a test. A body needs its markers set for it to help.
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
+
+### The measuring oracle can take a curved integrand for a linear one (test-bodies `measure`)
+
+**What.** `integrate` in `test_bodies::measure` first compares the midpoint rule on the whole range with the one on its two halves, and takes the integrand as linear if they are equal to the last bit. Three samples cannot show that. On a full turn of a spline they are at `u` = π/2, π and 3π/2, which are knots, and seen from a point of the axis the integrand is the same at all three and different between them. On a ball of radius 2 the inner integral was taken as linear at 153 of 199 values of `v`, and was up to 10% off there. Where rounding breaks the tie it is right, so the outer integral has jumps and runs until `OracleError::TimedOut`. If every tie held, it would give a wrong value without an error. `volume` measures from the body's first vertex, which is on the axis if the only vertices are poles.
+
+**When it matters.** For `volume` of a ball or another body whose vertices are all on the axis, and for `face_integral` and `solid_angle` from a point of the axis. The tests of P4-26 measure the flux from a point off the axis, which takes 0.5 s and agrees to 14 digits.
+
+**Options**
+1. **Ask for a fourth sample** that is not placed evenly with the others, and take the shortcut only if it is on the line as well. Recommended, in a PR of its own: many tests rely on this measure, and some on exact values for boxes, where the fourth sample must not add rounding.
+2. **Measure from a point off every vertex** in `volume`. That avoids this case and leaves the flaw.
+
+**Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs`, a test with a symmetric integrand, and a run of every crate's tests that use it.
+
+**Source.** P4-26, part 1.
 
 ## Loft end and neighbour tests lost cases when they were condensed
 

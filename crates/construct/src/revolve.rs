@@ -722,38 +722,38 @@ impl<'a> Meridian<'a> {
         }
     }
 
-    /// The sphere through both ends of the arc, for a centre less than the linear
+    /// The sphere through the ends of the arc, for a centre less than the linear
     /// tolerance from the axis. Its own centre is where the line square to the chord
     /// through the middle meets the axis. No point of the arc is then further off than
     /// the arc's centre is from the axis. An end less than the linear tolerance from the
-    /// axis (`<`), or not on the profile's side of it, goes on to the pole.
+    /// axis (`<`), or not on the profile's side of it, goes on to the pole. Between two
+    /// poles the sphere has the circle's radius.
     fn sphere(&self) -> Result<Revolution, ConstructError> {
         let (radius, domain) = (self.circle.radius(), self.circle.domain());
         let [first, last] = self.ends;
         let (middle, half) = ((first + last) / 2.0, (last - first) / 2.0);
+        let at = |t| Radial::new(self.circle.evaluate(t)?, self.axis);
+        let at_ends = [at(domain.start())?, at(domain.end())?];
+        let poles =
+            at_ends.map(|end| self.tolerance.is_zero(end.radius) || end.arm.dot(self.x) <= 0.0);
         // How far the centre moves along the line, away from the arc.
         let moved = self.ring / middle.cos();
         let origin = self.foot - self.axis.z * (moved * middle.sin());
         let (out, side) = (radius * half.cos() + moved, radius * half.sin());
-        let (made, ends) = if self.ring == 0.0 {
+        // Between two poles it has no end to go through.
+        let (made, ends) = if self.ring == 0.0 || poles == [true; 2] {
             (radius, self.ends)
         } else {
             let half = side.atan2(out);
             (out.hypot(side), [middle - half, middle + half])
         };
         let mut in_plane = (made - moved - radius).abs();
-        let mut poles = [false; 2];
         let mut latitudes = ends;
-        for (k, t) in [domain.start(), domain.end()].into_iter().enumerate() {
-            let end = Radial::new(self.circle.evaluate(t)?, self.axis)?;
-            let rho = end.arm.dot(self.x);
-            if self.tolerance.is_zero(end.radius) || rho <= 0.0 {
-                poles[k] = true;
-                latitudes[k] = FRAC_PI_2.copysign(ends[k]);
-                let pole = made.copysign(ends[k]);
-                let rise = (end.foot - origin).dot(self.axis.z) - pole;
-                in_plane = in_plane.max(rho.hypot(rise));
-            }
+        for (k, end) in at_ends.into_iter().enumerate().filter(|&(k, _)| poles[k]) {
+            latitudes[k] = FRAC_PI_2.copysign(ends[k]);
+            let pole = made.copysign(ends[k]);
+            let rise = ((end.foot - origin).dot(self.axis.z) - pole).abs();
+            in_plane = in_plane.max(end.arm.dot(self.x).hypot(self.beyond_noise(rise)));
         }
         let frame = Frame::new(origin, self.axis.z, self.x, self.tolerance)?;
         let v = between(latitudes)?;
@@ -805,7 +805,7 @@ fn between([a, b]: [f64; 2]) -> Result<ParameterRange, ConstructError> {
 /// A sphere whose centre was off the axis still goes through both ends of the arc: its
 /// centre is where the line through the arc's centre and its middle meets the axis. So
 /// its radius can differ from the circle's, and for a short arc near a pole by far more
-/// than the centre was off.
+/// than the centre was off. An arc from pole to pole keeps its radius.
 ///
 /// A side is collapsed when its end of a sphere's arc is less than the linear tolerance
 /// from the axis (`<`), or is not on the profile's side of the axis in the profile's

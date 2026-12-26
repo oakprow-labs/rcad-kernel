@@ -12,15 +12,17 @@ use crate::poles::{Pole, add_part_poles, add_poles, build_between_poles};
 use crate::rim::{Rim, fit_rim, held};
 use crate::ring::close_to_ring;
 use construct::{
-    ConstructError, Profile, ProfileEdge, RevolvedSurface, revolve_line, revolve_spline,
+    ConstructError, Profile, ProfileEdge, Revolution, RevolvedSurface, revolve_circle,
+    revolve_line, revolve_spline,
 };
 use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Cylinder, Frame, GeometryError, Line, Line2,
-    ParameterRange, Plane, Point2, Point3, RigidTransform, Surface, Vector2, Vector3, Winding,
+    ParameterRange, Plane, Point2, Point3, RigidTransform, Sphere, Surface, Torus, Vector2,
+    Vector3, Winding,
 };
 use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
-use std::f64::consts::{FRAC_PI_4, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::fmt;
 use std::sync::Arc;
 use topology::{EdgeGeometry, GeometricError, IdSource};
@@ -37,10 +39,10 @@ pub enum RevolveError {
     #[non_exhaustive]
     Holes { count: usize },
     /// The side of edge `segment` of the profile's outer loop is not built yet: that
-    /// of a circle, or of a line within the angular tolerance of along or square to the
-    /// axis that would put a point of the side off by the linear tolerance or more, as
-    /// would a slanted line with an end past the axis in the profile's plane and further
-    /// from it than that.
+    /// of a line within the angular tolerance of along or square to the axis that would
+    /// put a point of the side off by the linear tolerance or more, as would a slanted
+    /// line with an end past the axis in the profile's plane and further from it than
+    /// that, or an arc that is off its sphere or torus by as much.
     #[non_exhaustive]
     UnsupportedSide { segment: usize },
     /// The angle is a full turn and the profile is clear of the axis, which makes
@@ -257,7 +259,11 @@ pub fn revolve_solid(
     tolerance: Tolerance,
     ids: IdSource,
 ) -> Result<LayeredBody, RevolveError> {
-    let edges = edges(profile)?;
+    let count = profile.holes().len();
+    if count > 0 {
+        return Err(RevolveError::Holes { count });
+    }
+    let edges = profile.outer().edges();
     let axis = Axis::new(axis_origin, axis_direction)?;
     let normal = profile.frame().z_axis();
     let mut turn = Turn::new(edges, normal, axis, check_angle(angle)?, tolerance)?;
@@ -274,7 +280,7 @@ pub fn revolve_solid(
     }
     turn.check_corners(&sweeps)?;
     turn.by_angle = sweeps.iter().map(Sweep::by_angle).collect();
-    turn.coned = sweeps.iter().map(Sweep::is_cone).collect();
+    turn.pointed = sweeps.iter().map(Sweep::can_be_pointed).collect();
     let mut hole_first = Vec::with_capacity(sweeps.len());
     for sweep in &sweeps {
         hole_first.push(match sweep {
@@ -290,6 +296,7 @@ pub fn revolve_solid(
         let made = match sweep {
             Sweep::Nothing => turn.still(&edges[segment], profile.frame(), &caps[1]),
             Sweep::Line(line, swept) => turn.segment(segment, &line, swept, profile.frame()),
+            Sweep::Arc(circle, swept) => turn.arc(circle, swept, profile.frame()),
             Sweep::Spline(curve, on_cap, surface) => {
                 let on_cap = turn.drawn_on_cap(segment, &curve, on_cap, profile.frame());
                 on_cap.and_then(|on_cap| {
@@ -324,7 +331,7 @@ pub fn revolve_solid(
             add_poles(finish_full_turn(built, &round, &hole_first)?, &poles)?
         }
     } else {
-        let uprights = turn.uprights(&segments)?;
+        let uprights = turn.uprights()?;
         let end_cap = caps[1].clone();
         let geometry = turn
             .motion
@@ -364,20 +371,6 @@ fn hold(
     Ok(LayeredBody::from_parts(body, report))
 }
 
-/// The profile's edges: lines and splines.
-fn edges(profile: &Profile) -> Result<&[ProfileEdge], RevolveError> {
-    let count = profile.holes().len();
-    if count > 0 {
-        return Err(RevolveError::Holes { count });
-    }
-    let edges = profile.outer().edges();
-    let circle = |edge: &ProfileEdge| matches!(edge, ProfileEdge::Circle { .. });
-    match edges.iter().position(circle) {
-        Some(segment) => Err(RevolveError::UnsupportedSide { segment }),
-        None => Ok(edges),
-    }
-}
-
 /// From 0 to the angle.
 fn check_angle(angle: f64) -> Result<ParameterRange, RevolveError> {
     if !(angle.is_finite() && angle > 0.0) {
@@ -411,6 +404,25 @@ impl Axis {
         let foot = self.origin + self.direction * height;
         (foot, point - foot)
     }
+
+    /// What is only rounding in the distance of `point` from the axis.
+    fn rounding(&self, point: Point3) -> f64 {
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let size = (point - origin).length() + (self.origin - origin).length();
+        16.0 * f64::EPSILON * size
+    }
+
+    /// The points inside the arc where it is nearest to the axis or farthest from it, or
+    /// goes along it, if it is in a plane with the axis.
+    fn extremes(&self, arc: &Circle) -> Result<Vec<Point3>, GeometryError> {
+        let (frame, domain) = (arc.frame(), arc.domain());
+        let out = frame.z_axis().cross(self.direction);
+        let first = frame.y_axis().dot(out).atan2(frame.x_axis().dot(out));
+        let turns = ((domain.start() - first) / FRAC_PI_2).ceil();
+        let quarters = (0..4).map(|k| first + (turns + f64::from(k)) * FRAC_PI_2);
+        let inside = quarters.filter(|&t| t > domain.start() && t < domain.end());
+        inside.map(|t| arc.evaluate(t)).collect()
+    }
 }
 
 /// A turn that was checked against a profile.
@@ -424,12 +436,13 @@ struct Turn<'a> {
     forward: Vector3,
     /// How far from the axis each edge of the profile starts or, if that is farther, the
     /// spline before it ends. The end of a line before it does not count: rounding can put
-    /// it at the linear tolerance when the start is under that.
+    /// it at the linear tolerance when the start is under that. The end of an arc counts
+    /// if it is at the tolerance by more than rounding, and the start is not.
     radii: Vec<f64>,
     /// Whether each edge sweeps a side whose parameter round the axis is the angle.
     by_angle: Vec<bool>,
-    /// Whether each edge sweeps a cone, which can have a pole.
-    coned: Vec<bool>,
+    /// Whether each edge sweeps a cone, a sphere or a spline side, which can have a pole.
+    pointed: Vec<bool>,
     motion: Motion,
 }
 
@@ -446,16 +459,29 @@ impl<'a> Turn<'a> {
             let start = edge.curve().evaluate(edge.curve().domain().start())?;
             radii.push(axis.arm(start).1.length());
             points.push(start);
-            if let ProfileEdge::Spline { curve, .. } = edge {
-                points.extend(curve.control_points());
+            match edge {
+                ProfileEdge::Line { .. } => {}
+                ProfileEdge::Circle { curve, .. } => points.extend(axis.extremes(curve)?),
+                ProfileEdge::Spline { curve, .. } => points.extend(curve.control_points()),
             }
         }
         for (segment, edge) in edges.iter().enumerate() {
-            if let ProfileEdge::Spline { curve, .. } = edge
-                && let Some(&end) = curve.control_points().last()
-            {
-                let corner = (segment + 1) % edges.len();
-                radii[corner] = radii[corner].max(axis.arm(end).1.length());
+            let radius = &mut radii[(segment + 1) % edges.len()];
+            match edge {
+                ProfileEdge::Line { .. } => {}
+                ProfileEdge::Circle { curve, .. } => {
+                    let end = curve.evaluate(curve.domain().end())?;
+                    let far = axis.arm(end).1.length();
+                    let rounding = axis.rounding(end) + 16.0 * f64::EPSILON * curve.radius();
+                    if tolerance.is_zero(*radius) && !tolerance.is_zero(far - rounding) {
+                        *radius = far;
+                    }
+                }
+                ProfileEdge::Spline { curve, .. } => {
+                    if let Some(&end) = curve.control_points().last() {
+                        *radius = radius.max(axis.arm(end).1.length());
+                    }
+                }
             }
         }
         let mut arms = Vec::with_capacity(points.len());
@@ -502,7 +528,7 @@ impl<'a> Turn<'a> {
             forward,
             radii,
             by_angle: Vec::new(),
-            coned: Vec::new(),
+            pointed: Vec::new(),
             motion: Motion {
                 transform: RigidTransform::new(end).compose(&back)?,
                 against_normal: forward.dot(normal) < 0.0,
@@ -514,6 +540,14 @@ impl<'a> Turn<'a> {
     /// The edge, or corner, after `segment`.
     fn after(&self, segment: usize) -> usize {
         (segment + 1) % self.edges.len()
+    }
+
+    /// Where corner `k` is, which is where the circle that it goes round on starts. An arc
+    /// that is drawn on to its sphere starts there but for rounding, which must not put
+    /// it on the other side of the linear tolerance from the axis.
+    fn corner(&self, k: usize) -> Result<Point3, GeometryError> {
+        let curve = self.edges[k].curve();
+        curve.evaluate(curve.domain().start())
     }
 
     fn before(&self, segment: usize) -> usize {
@@ -528,13 +562,17 @@ impl<'a> Turn<'a> {
     }
 
     /// Whether all of edge `segment` is on the axis. A spline can leave the axis and
-    /// come back, so its control points decide.
+    /// come back, so its control points decide, and for an arc its farthest point.
     fn on_axis(&self, segment: usize) -> bool {
         let still = match &self.edges[segment] {
+            ProfileEdge::Line { .. } => true,
+            ProfileEdge::Circle { curve, .. } => {
+                let points = self.axis.extremes(curve);
+                points.is_ok_and(|points| points.iter().all(|&point| self.near(point)))
+            }
             ProfileEdge::Spline { curve, .. } => {
                 curve.control_points().iter().all(|&point| self.near(point))
             }
-            _ => true,
         };
         still && self.ends_on_axis(segment) == [true, true]
     }
@@ -585,9 +623,7 @@ impl<'a> Turn<'a> {
             {
                 return Ok(None);
             }
-            // The circle of a corner starts where its edge of the profile does.
-            let curve = self.edges[corner].curve();
-            let circle = self.circle(curve.evaluate(curve.domain().start())?)?;
+            let circle = self.circle(self.corner(corner)?)?;
             fit_rim(&circle, surface, v, self.motion.tolerance).map(Some)
         };
         Ok([
@@ -667,8 +703,94 @@ impl<'a> Turn<'a> {
                 };
                 Ok(Some(Sweep::Spline(curve, pcurve.clone(), surface)))
             }
-            ProfileEdge::Circle { .. } => Ok(None),
+            ProfileEdge::Circle { curve: circle, .. } => {
+                let made = revolve_circle(circle, origin, direction, angle, tolerance)?;
+                match &made.surface {
+                    RevolvedSurface::Sphere(sphere) => self.arc_of_sphere(segment, circle, sphere),
+                    RevolvedSurface::Torus(torus) if made.deviation < tolerance.linear() => {
+                        self.arc_of_torus(segment, circle, torus, &made).map(Some)
+                    }
+                    _ => Ok(None),
+                }
+            }
         }
+    }
+
+    /// The arc of edge `segment` with its sphere, or `None` if the arc's centre is the
+    /// linear tolerance or more from the axis by being out of the profile's plane. The
+    /// corners decide where there is a pole, as for a cone.
+    ///
+    /// If an end goes on to the axis or the sphere is not the circle's own, since that is
+    /// about a centre a little off the axis, the arc is drawn on to the sphere, with its
+    /// latitude for its angle. An end that is not on the axis stays where it is, but for
+    /// how the profile leans across the axis.
+    fn arc_of_sphere(
+        &self,
+        segment: usize,
+        circle: &Circle,
+        sphere: &Sphere,
+    ) -> Result<Option<Sweep>, ConstructError> {
+        let tolerance = self.motion.tolerance;
+        let frame = sphere.frame();
+        let (centre, x, z) = (frame.origin(), frame.x_axis(), frame.z_axis());
+        let on_axis = self.ends_on_axis(segment);
+        let domain = circle.domain();
+        let ends = [
+            circle.evaluate(domain.start())?,
+            circle.evaluate(domain.end())?,
+        ];
+        let latitude = |k: usize| {
+            let from = ends[k] - centre;
+            if on_axis[k] {
+                FRAC_PI_2.copysign(from.dot(z))
+            } else {
+                from.dot(z).atan2(from.dot(x))
+            }
+        };
+        let latitudes = [latitude(0), latitude(1)];
+        if !self.near(circle.frame().origin()) {
+            return Ok(None);
+        }
+        if on_axis == [false; 2] && sphere.radius() == circle.radius() {
+            return Ok(Some(Sweep::Arc(*circle, Round::Ball(*sphere, latitudes))));
+        }
+        let up = (latitudes[1] - latitudes[0]).signum();
+        let (centre, normal) = if on_axis == [false; 2] {
+            // In a plane with the arc, which may be a little off the axis.
+            let across = frame.y_axis();
+            let own = circle.frame();
+            let off = (own.origin() - centre).dot(across);
+            (centre + across * off, own.z_axis())
+        } else {
+            (centre, x.cross(z) * up)
+        };
+        let frame = Frame::new(centre, normal, x, tolerance)?;
+        let domain = ParameterRange::new(up * latitudes[0], up * latitudes[1])?;
+        let drawn = Circle::new(frame, sphere.radius(), domain, tolerance)?;
+        Ok(Some(Sweep::Arc(drawn, Round::Ball(*sphere, latitudes))))
+    }
+
+    /// The arc of edge `segment` with its torus, which cannot have an end on the axis.
+    fn arc_of_torus(
+        &self,
+        segment: usize,
+        circle: &Circle,
+        torus: &Torus,
+        made: &Revolution,
+    ) -> Result<Sweep, ConstructError> {
+        let corners = [segment, self.after(segment)];
+        for (corner, on_axis) in corners.into_iter().zip(self.ends_on_axis(segment)) {
+            if on_axis {
+                let distance = self.radii[corner];
+                return Err(GeometryError::TorusReachesAxis { distance }.into());
+            }
+        }
+        let domain = circle.domain();
+        let ends = [
+            made.map.apply(domain.start(), 0.0)?.1,
+            made.map.apply(domain.end(), 0.0)?.1,
+        ];
+        Ok(Sweep::Arc(*circle, Round::Tube(*torus, ends)))
     }
 
     /// `cone`, which has an end of `line` for its apex though the corner there is clear
@@ -769,7 +891,7 @@ impl<'a> Turn<'a> {
     }
 
     /// Refuses a wall with one end on the axis, and a corner there between two walls or
-    /// flats that is on no edge along it. A spline or a cone has a pole there
+    /// flats that is on no edge along it. A spline, a cone or a sphere has a pole there
     /// instead. A wall that starts on the axis is refused before this, for its radius or
     /// for how far it is from its line, so the side at fault is the wall that ends there
     /// or, without one, the edge that starts there.
@@ -781,8 +903,11 @@ impl<'a> Turn<'a> {
             let before = self.before(corner);
             let segment = match (&sweeps[before], &sweeps[corner]) {
                 (Sweep::Line(_, Swept::Round(_)), _) => before,
-                (Sweep::Nothing | Sweep::Spline(..) | Sweep::Line(_, Swept::Slant(_)), _)
-                | (_, Sweep::Nothing | Sweep::Spline(..) | Sweep::Line(_, Swept::Slant(_))) => {
+                (one, other)
+                    if [one, other]
+                        .iter()
+                        .any(|side| matches!(side, Sweep::Nothing) || side.can_be_pointed()) =>
+                {
                     continue;
                 }
                 _ => corner,
@@ -795,15 +920,14 @@ impl<'a> Turn<'a> {
         Ok(())
     }
 
-    /// The ends on the axis of the spline and cone sides of edges `round`.
+    /// The ends on the axis of the spline, cone and sphere sides of edges `round`.
     fn poles<'s>(
         &self,
         round: &[usize],
         segments: &'s [Segment],
     ) -> Result<Vec<Pole<'s>>, GeometryError> {
         let mut poles = Vec::new();
-        let pointed = |segment: usize| self.is_spline(segment) || self.coned[segment];
-        for &segment in round.iter().filter(|&&segment| pointed(segment)) {
+        for &segment in round.iter().filter(|&&segment| self.pointed[segment]) {
             let side = &segments[segment];
             let seam = &side.curves[0];
             let corners = [segment, self.after(segment)];
@@ -1006,6 +1130,57 @@ impl<'a> Turn<'a> {
         })
     }
 
+    /// The arc `circle` of the profile, with its sphere or torus. The `u` of both is the
+    /// angle of the turn, and `v` goes from one end of the arc to the other.
+    fn arc(&self, circle: Circle, round: Round, frame: &Frame) -> Result<Segment, ConstructError> {
+        let (Round::Ball(_, ends) | Round::Tube(_, ends)) = round;
+        let domain = circle.domain();
+        let mut rise = (ends[1] - ends[0]) / domain.length();
+        let mut trim = f64::EPSILON;
+        let (across, v) = loop {
+            let across = |u| {
+                let from = (u, ends[0] - rise * domain.start());
+                straight(from, Vector2::new(0.0, rise), domain)
+            };
+            let near = across(0.0)?;
+            let v = [domain.start(), domain.end()].map(|t| near.evaluate(t).map(|p| p.v));
+            let [first, last] = v;
+            let v = [first?, last?];
+            // Rounding can make the turn of a whole circle longer than one.
+            if v[0].max(v[1]) <= v[0].min(v[1]) + TAU {
+                break ([near, across(self.range.end())?], v);
+            }
+            rise *= 1.0 - trim;
+            trim *= 2.0;
+        };
+        // As for a cylinder, the surface is made again to hold the p-curve.
+        let along = ParameterRange::new(v[0].min(v[1]), v[0].max(v[1]))?;
+        let tolerance = self.motion.tolerance;
+        // The normal of both is away from the arc's centre, so it is out of the solid if
+        // the arc goes the way of the latitude.
+        let inwards = rise < 0.0;
+        let side = match round {
+            Round::Ball(of, _) => {
+                let sphere = Sphere::new(*of.frame(), of.radius(), self.range, along, tolerance)?;
+                LayeredSurface::new(Arc::new(sphere), inwards)
+            }
+            Round::Tube(of, _) => {
+                let (ring, tube) = (of.major_radius(), of.minor_radius());
+                let torus = Torus::new(*of.frame(), ring, tube, self.range, along, tolerance)?;
+                LayeredSurface::new(Arc::new(torus), inwards)
+            }
+        };
+        let arc = |v| straight((0.0, v), Vector2::new(1.0, 0.0), self.range);
+        Ok(Segment {
+            curves: self.motion.ends(circle)?,
+            on_cap: Arc::new(circle_on_plane(&circle, frame)?),
+            on_side: across,
+            uprights: [arc(v[0])?, arc(v[1])?],
+            side,
+            still: false,
+        })
+    }
+
     /// The segment of a spline, whose surface has the parameter of the circles for its
     /// `u` and that of the edge for its `v`.
     fn spline(
@@ -1053,8 +1228,7 @@ impl<'a> Turn<'a> {
         // Between edge `k` and the next.
         let ring = |k: usize| -> Result<LayeredRing, ConstructError> {
             let (before, after) = (edges[k], edges[k + 1]);
-            let line = &after.curves[0];
-            let corner = line.evaluate(line.domain().start())?;
+            let corner = self.corner(round[k + 1])?;
             let circle = self.circle(corner)?;
             let circle = EdgeGeometry {
                 curve: if self.by_spline(round[k + 1]) {
@@ -1079,10 +1253,9 @@ impl<'a> Turn<'a> {
     }
 
     /// The path of each corner of the profile, or `None` if it is on the axis.
-    fn uprights(&self, segments: &[Segment]) -> Result<Vec<Option<SharedCurve>>, ConstructError> {
-        let upright = |(corner, segment): (usize, &Segment)| {
-            let foot = &segment.curves[0];
-            let at = foot.evaluate(foot.domain().start())?;
+    fn uprights(&self) -> Result<Vec<Option<SharedCurve>>, ConstructError> {
+        let upright = |corner: usize| {
+            let at = self.corner(corner)?;
             if self.near(at) {
                 return Ok(None);
             }
@@ -1094,14 +1267,13 @@ impl<'a> Turn<'a> {
             };
             Ok(Some(upright))
         };
-        segments.iter().enumerate().map(upright).collect()
+        (0..self.edges.len()).map(upright).collect()
     }
 
     /// Whether each corner of the profile stays where it is.
     fn corners_on_axis(&self) -> Result<Vec<bool>, GeometryError> {
-        let start = |edge: &ProfileEdge| edge.curve().evaluate(edge.curve().domain().start());
-        let near = |edge| start(edge).map(|at| self.near(at));
-        self.edges.iter().map(near).collect()
+        let near = |k| self.corner(k).map(|at| self.near(at));
+        (0..self.edges.len()).map(near).collect()
     }
 
     /// The way of a corner of the profile round the axis.
@@ -1118,6 +1290,7 @@ enum Sweep {
     /// The edge is on the axis.
     Nothing,
     Line(Line, Swept),
+    Arc(Circle, Round),
     /// The edge, its p-curve on the profile's plane, and the surface.
     Spline(NurbsCurve, NurbsCurve2, NurbsSurface),
 }
@@ -1125,12 +1298,25 @@ enum Sweep {
 impl Sweep {
     /// Whether its parameter round the axis is the angle.
     fn by_angle(&self) -> bool {
-        matches!(self, Self::Line(_, Swept::Round(_) | Swept::Slant(_)))
+        matches!(
+            self,
+            Self::Line(_, Swept::Round(_) | Swept::Slant(_)) | Self::Arc(..)
+        )
     }
 
-    fn is_cone(&self) -> bool {
-        matches!(self, Self::Line(_, Swept::Slant(_)))
+    /// Whether it has a pole where it ends on the axis.
+    fn can_be_pointed(&self) -> bool {
+        matches!(
+            self,
+            Self::Line(_, Swept::Slant(_)) | Self::Arc(_, Round::Ball(..)) | Self::Spline(..)
+        )
     }
+}
+
+/// What an arc of the profile sweeps, with the `v` of its start and of its end.
+enum Round {
+    Ball(Sphere, [f64; 2]),
+    Tube(Torus, [f64; 2]),
 }
 
 /// What a line of the profile sweeps.
@@ -1157,6 +1343,24 @@ fn on_plane(line: &Line, frame: &Frame) -> Result<Line2, GeometryError> {
         Point2::new(from.0, from.1),
         Vector2::new(along.0, along.1),
         line.domain(),
+    )
+}
+
+/// The p-curve of `circle` on the plane of `frame`, which it is in.
+fn circle_on_plane(circle: &Circle, frame: &Frame) -> Result<Circle2, GeometryError> {
+    let on = |v: Vector3| Vector2::new(v.dot(frame.x_axis()), v.dot(frame.y_axis()));
+    let axes = circle.frame();
+    let centre = on(axes.origin() - frame.origin());
+    let winding = if axes.z_axis().dot(frame.z_axis()) > 0.0 {
+        Winding::CounterClockwise
+    } else {
+        Winding::Clockwise
+    };
+    Circle2::new(
+        Point2::new(centre.u, centre.v),
+        on(axes.x_axis()).normalized()? * circle.radius(),
+        winding,
+        circle.domain(),
     )
 }
 

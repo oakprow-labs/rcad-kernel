@@ -7,13 +7,13 @@
 //! `t x n`.
 
 use crate::path_frames_support::{
-    Custom, DISTANCES, around, around_samples, assert_frame, in_order, p, place, spiral, tol, v,
-    viviani,
+    Custom, DISTANCES, Waves, around, around_samples, assert_frame, in_order, p, place, spiral,
+    sum_of, tol, v, viviani,
 };
 use construct::{FrameRule, PathFrames};
 use geometry::{Curve, ParameterRange, Point3, Vector3};
 use nurbs::{KnotVector, NurbsCurve};
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The rotation-minimising `x` at each of `parameters`, from `start`, for a
 /// `path` on a sphere about `centre`.
@@ -89,6 +89,68 @@ fn vivianis_curve_keeps_its_frame_inside_every_step() {
             let crossings: Vec<f64> = (1..8).map(|k| f64::from(k) * TAU).collect();
             let what = format!("{turns} turns at {distance}");
             check_on_sphere(&path, path.origin, &crossings, &what);
+        }
+    }
+}
+
+/// The curve with these coordinates seen from the origin on the sphere of radius
+/// 10 about it, with its first two derivatives.
+fn seen_from_origin([x, y, z]: [Waves; 3]) -> impl Fn(f64, usize) -> Vector3 {
+    move |u, k| {
+        let at = |k: usize| v(sum_of(x, u, k), sum_of(y, u, k), sum_of(z, u, k));
+        let (to, rate) = (at(0), at(1));
+        let length = to.length();
+        // The derivatives of one over the length.
+        let first = -to.dot(rate) / length.powi(3);
+        let second = 3.0 * to.dot(rate).powi(2) / length.powi(5)
+            - (rate.dot(rate) + to.dot(at(2))) / length.powi(3);
+        let on_unit = match k {
+            0 => to * (1.0 / length),
+            1 => rate * (1.0 / length) + to * first,
+            2 => at(2) * (1.0 / length) + rate * (2.0 * first) + to * second,
+            _ => Vector3::ZERO,
+        };
+        on_unit * 10.0
+    }
+}
+
+/// At the parameters given no step to the frame has a second mirror longer than
+/// a tenth, and that from the sample before is all but zero.
+#[test]
+fn a_curve_on_a_sphere_keeps_its_frame_where_no_step_is_firm() {
+    let curves: [([Waves; 3], f64); 2] = [
+        (
+            [
+                &[(6.0, 5.0, FRAC_PI_2), (-7.0, 5.0, 0.0)],
+                &[(-13.0, 4.0, FRAC_PI_2)],
+                &[(-1.0, 4.0, 0.0), (-4.0, 0.0, FRAC_PI_2)],
+            ],
+            5.5 * PI,
+        ),
+        (
+            [
+                &[
+                    (2.595_401_222_530_073_3, 4.0, FRAC_PI_2),
+                    (-2.0, 0.0, FRAC_PI_2),
+                ],
+                &[(-7.987_942_208_710_681, 4.0, FRAC_PI_2)],
+                &[
+                    (-6.284_318_801_785_7, 3.0, 0.0),
+                    (6.961_862_207_540_296, 2.0, 0.0),
+                ],
+            ],
+            PI,
+        ),
+    ];
+    for distance in DISTANCES {
+        for (k, (waves, again)) in curves.into_iter().enumerate() {
+            let path = Custom {
+                origin: place(distance),
+                domain: ParameterRange::new(0.0, 3.0 * TAU).unwrap(),
+                local: seen_from_origin(waves),
+            };
+            let what = format!("curve {k} at {distance}");
+            check_on_sphere(&path, path.origin, &[again], &what);
         }
     }
 }

@@ -92,16 +92,32 @@ fn tilted(from: Vector3, to: Vector3, length: f64) -> Vector3 {
     from * c + to * (1.0 - c * c).sqrt()
 }
 
+/// [`tilted`], with a difference whose length is `length` to the last bit.
+fn exactly_tilted(from: Vector3, to: Vector3, length: f64) -> Vector3 {
+    let near = tilted(from, to, length);
+    let ulp = near.dot(to).next_up() - near.dot(to);
+    (-32..=32)
+        .map(|k| near + to * (f64::from(k) * ulp))
+        .find(|t| (t.normalized().unwrap() - from).length() == length)
+        .unwrap()
+}
+
 /// Second mirrors just under, at and just over a tenth, and whether the step is
 /// firm.
 fn tenths(from: Vector3, to: Vector3) -> [(Vector3, bool); 3] {
-    let exact = from * 0.995 + to * 0.099_874_921_777_190_9;
-    assert_eq!((exact.normalized().unwrap() - from).length(), 0.1);
     [
         (tilted(from, to, 0.1 * (1.0 - 1e-9)), false),
-        (exact, false),
+        (exactly_tilted(from, to, 0.1), false),
         (tilted(from, to, 0.1 * (1.0 + 1e-9)), true),
     ]
+}
+
+/// The lengths of a chord that, times a second mirror of one over `share`, a
+/// power of two, are an ulp under, at and an ulp over the linear tolerance, and
+/// whether the step has a direction.
+fn chords(share: f64) -> [(f64, bool); 3] {
+    let at = tol().linear() * share;
+    [(at.next_down(), false), (at, false), (at.next_up(), true)]
 }
 
 /// The public step is the two reflections, whatever the length of its chord.
@@ -120,11 +136,12 @@ fn double_reflection_uses_a_chord_however_short() {
 
 /// A chord square to the two tangents flips `x`, unless it may be only rounding:
 /// at the linear tolerance and below it (`<=`), whether the path has nowhere
-/// else to step from or the sample after.
+/// else to step from or the sample after. The second mirror here is so long that
+/// the tolerance it has to pass with the chord is far below.
 #[test]
 fn a_chord_may_be_rounding_at_or_below_the_linear_tolerance() {
     let linear = tol().linear();
-    let (s, c) = 0.3f64.sin_cos();
+    let (s, c) = 1.5f64.sin_cos();
     let after = v(c, s, 0.0);
     let turned = v(-s, c, 0.0);
     for along in [waiting, moving] {
@@ -139,7 +156,7 @@ fn a_chord_may_be_rounding_at_or_below_the_linear_tolerance() {
             assert!(angle(to.x_axis(), x) < 1e-4, "chord {length:e}");
         }
     }
-    assert!(mirror_length(X, after, v(0.0, 0.0, 1.0)) > 0.29);
+    assert!(mirror_length(X, after, v(0.0, 0.0, 1.0)) > 1.3);
 }
 
 /// A short chord that lies along the sum of the tangents, as far as they differ,
@@ -221,41 +238,91 @@ fn a_second_mirror_is_too_short_at_or_below_a_tenth() {
     }
 }
 
-/// The step from the sample after, or from a probe, must have a second mirror
-/// longer than a tenth too (`>`), and so must the step to the probe.
+/// Where no way is firm, a step still has a direction while its chord times its
+/// second mirror is longer than the linear tolerance (`>`): the step from the
+/// sample before, whose chord is square to the tangents here and flips `x`.
+/// Else the frame takes the smallest rotation, however long the chord.
 #[test]
-fn a_step_through_another_point_is_taken_only_if_it_is_firm() {
+fn a_short_mirror_has_a_direction_only_with_a_chord_long_enough() {
+    let (y, z) = (v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0));
+    let after = exactly_tilted(X, y, 0.0625);
+    for (length, used) in chords(16.0) {
+        let to = asked(waiting, vec![(ASKED, (z * length, after))]);
+        let turned = reflected(y, X, after, X + after);
+        let x = if used { turned * -1.0 } else { turned };
+        assert!(angle(to.x_axis(), x) < 1e-9, "chord {length:e}");
+    }
+    for (mirror, used) in [(0.999e-5, false), (1.001e-5, true)] {
+        let to = asked(waiting, vec![(ASKED, (z, tilted(X, y, mirror)))]);
+        let x = if used { y * -1.0 } else { y };
+        assert!(angle(to.x_axis(), x) < 1e-4, "mirror {mirror:e}");
+    }
+}
+
+/// So must the step from the sample after, or from a probe, and the step to the
+/// probe.
+#[test]
+fn a_step_through_another_point_is_taken_only_if_it_has_a_direction() {
     let here = Vector3::ZERO;
     let (y, z) = (v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0));
-    // From the sample after, at x with the tangent z, back to the first point.
-    for (tangent, firm) in tenths(z, y) {
+    // From the sample after, along x with the tangent z, back to the first point.
+    let tangent = exactly_tilted(z, y, 0.0625);
+    for (length, used) in chords(16.0) {
         let nowhere = (here, X);
         let marks = vec![
             (ASKED, (here, tangent)),
             (PROBES[0], nowhere),
             (PROBES[1], nowhere),
-            (1.0, (X, z)),
+            (1.0, (X * length, z)),
         ];
         // The step to the sample after is in the plane square to y.
         let round = reflected(y, z, tangent, X);
         let direct = reflected(y, X, tangent, X + tangent);
         assert!(angle(round, direct) > 1.0);
-        let x = if firm { round } else { direct };
+        let x = if used { round } else { direct };
         let to = asked(moving, marks);
-        assert!(angle(to.x_axis(), x) < 1e-12, "after: {tangent:?}");
+        assert!(angle(to.x_axis(), x) < 1e-12, "after: {length:e}");
     }
-    // To a probe at y and back to the first point.
+    // To a probe along y and back to the first point.
     let target = v(0.0, 0.6, 0.8);
+    let tangent = exactly_tilted(X, z, 0.0625);
     for probe in PROBES {
-        for (tangent, firm) in tenths(X, z) {
-            let marks = vec![(ASKED, (here, target)), (probe, (y, tangent))];
+        for (length, used) in chords(16.0) {
+            let marks = vec![(ASKED, (here, target)), (probe, (y * length, tangent))];
             let round = reflected(reflected(y, X, tangent, y), tangent, target, y);
             let direct = reflected(y, X, target, X + target);
             assert!(angle(round, direct) > 1e-3);
-            let x = if firm { round } else { direct };
+            let x = if used { round } else { direct };
             let to = asked(waiting, marks);
-            assert!(angle(to.x_axis(), x) < 1e-12, "{probe}: {tangent:?}");
+            assert!(angle(to.x_axis(), x) < 1e-12, "{probe}: {length:e}");
         }
+    }
+}
+
+/// The step from the sample before is one of the ways: it is taken while its
+/// second mirror, 0.05 here, is the longest, though it is not firm.
+#[test]
+fn the_step_from_the_sample_before_counts_among_the_others() {
+    let (y, z) = (v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0));
+    let after = tilted(X, z, 0.05);
+    let through = z * 3.0;
+    for (out, direct) in [(0.02, true), (0.08, false)] {
+        let tangent = tilted(X, y, out);
+        let marks = vec![(ASKED, (y, after)), (PROBES[0], (through, tangent))];
+        let by_probe = reflected(
+            reflected(y, X, tangent, through),
+            tangent,
+            after,
+            y - through,
+        );
+        let by_chord = reflected(y, X, after, y);
+        assert!(angle(by_probe, by_chord) > 0.1);
+        assert!((mirror_length(X, after, y) - 0.05).abs() < 1e-12);
+        let back = mirror_length(tangent, after, y - through);
+        assert_eq!(out.min(back) < 0.05, direct);
+        let x = if direct { by_chord } else { by_probe };
+        let to = asked(waiting, marks);
+        assert!(angle(to.x_axis(), x) < 1e-12, "{out}");
     }
 }
 
@@ -335,6 +402,18 @@ fn a_step_with_a_short_mirror_is_halved() {
     for (tangent, firm) in tenths(X, y) {
         let path = marked(moving, vec![(1.0, (y, tangent))]);
         assert_eq!(steps(&path) == 4, firm, "{tangent:?}");
+    }
+}
+
+/// A step whose second mirror is longer than a tenth is halved too unless its
+/// chord times that mirror is longer than the linear tolerance.
+#[test]
+fn a_step_with_a_chord_too_short_for_its_mirror_is_halved() {
+    let y = v(0.0, 1.0, 0.0);
+    let tangent = exactly_tilted(X, y, 0.5);
+    for (length, firm) in chords(2.0) {
+        let path = marked(moving, vec![(1.0, (y * length, tangent))]);
+        assert_eq!(steps(&path) == 4, firm, "{length:e}");
     }
 }
 

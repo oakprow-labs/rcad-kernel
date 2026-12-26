@@ -230,6 +230,15 @@ pub fn in_plane(x: f64, y: f64, z: f64) -> Vector3 {
     along * x + normal.cross(along) * y + normal * z
 }
 
+/// The rotation-minimising `x` at `u`, from `start`, of a path in the plane
+/// square to `normal`: it keeps its components on `normal` and on `normal x t`.
+pub fn on_plane(path: &dyn Curve, normal: Vector3, start: Vector3, u: f64) -> Vector3 {
+    let tangent = |u: f64| path.tangent(u, tol()).unwrap();
+    let first = tangent(path.domain().start());
+    let x = (start - first * start.dot(first)).normalized().unwrap();
+    normal * x.dot(normal) + normal.cross(tangent(u)) * x.dot(normal.cross(first))
+}
+
 /// The `k`th derivative at `u` of the polynomial with these coefficients, the
 /// constant first.
 pub fn polynomial(coefficients: &[f64], u: f64, k: usize) -> f64 {
@@ -283,6 +292,16 @@ pub fn crossing_local<const TENTHS: u32>(u: f64, k: usize) -> Vector3 {
 pub fn wave(rate: f64, phase: f64, u: f64, k: usize) -> f64 {
     let turned = std::f64::consts::FRAC_PI_2 * k as f64;
     rate.powi(k as i32) * (rate * u + phase + turned).sin()
+}
+
+/// Terms `(amplitude, rate, phase)` of a sum of [`wave`]s.
+pub type Waves = &'static [(f64, f64, f64)];
+
+pub fn sum_of(waves: Waves, u: f64, k: usize) -> f64 {
+    let terms = waves.iter();
+    terms
+        .map(|&(a, rate, phase)| a * wave(rate, phase, u, k))
+        .sum()
 }
 
 /// A spiral of so many turns on the sphere of radius 10 about the origin, over

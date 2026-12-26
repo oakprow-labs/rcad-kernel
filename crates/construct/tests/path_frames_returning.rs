@@ -2,13 +2,13 @@
 //! a chord square to the tangents.
 
 use crate::path_frames_support::{
-    Custom, DISTANCES, Local, around, around_samples, assert_frame, check_every_rule,
-    crossing_local, in_order, in_plane, integrated, place, polynomial, tol, v,
+    Custom, DISTANCES, Local, Waves, around, around_samples, assert_frame, check_every_rule,
+    crossing_local, in_order, in_plane, integrated, on_plane, place, polynomial, sum_of, tol, v,
 };
 use construct::{FrameRule, PathFrames};
 use geometry::{Curve, ParameterRange, Vector3};
 use numeric::Tolerance;
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::hint::black_box;
 
 /// Four loops of a closed curve that is not plane, one loop to each initial
@@ -318,7 +318,7 @@ fn a_chord_square_to_the_tangents_does_not_turn_the_frame() {
             let mut asked = around_samples(&path);
             asked.extend(around(back, path.domain.length()));
             for &s in frames.samples() {
-                asked.extend(around(s + std::f64::consts::PI, path.domain.length()));
+                asked.extend(around(s + PI, path.domain.length()));
             }
             let asked = in_order(asked, path.domain);
             let what = format!("{name} at {distance}");
@@ -356,17 +356,85 @@ fn a_path_that_turns_back_keeps_its_frame() {
                 };
                 let rule = FrameRule::RotationMinimising { start };
                 let frames = PathFrames::new(&path, rule, tol()).unwrap();
-                let first = frames.frame_at(0.0).unwrap();
-                let (x, across) = (first.x_axis(), normal.cross(first.z_axis()));
+                let x = frames.frame_at(0.0).unwrap().x_axis();
                 let mut asked = around_samples(&path);
                 asked.extend(around(at, 1.0));
                 for u in in_order(asked, path.domain) {
-                    let frame = frames.frame_at(u).unwrap();
-                    let turned =
-                        normal * x.dot(normal) + normal.cross(frame.z_axis()) * x.dot(across);
+                    let turned = on_plane(&path, normal, start, u);
                     let expected = if bend == 0.0 { x } else { turned };
                     let what = format!("bend {bend} at {distance}");
-                    assert_frame(&frame, &path, u, expected, 1e-6, &what);
+                    assert_frame(
+                        &frames.frame_at(u).unwrap(),
+                        &path,
+                        u,
+                        expected,
+                        1e-6,
+                        &what,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The waves of `x` and `y`, the domain, and a parameter to ask around.
+type Figure = (Waves, Waves, (f64, f64), f64);
+
+/// Closed plane curves that are, at the parameter given, square to the chords
+/// from both samples, or back at one, and all but so seen from the probes: the
+/// longest second mirror there is 0.004 to 0.09.
+#[test]
+fn a_frame_comes_through_the_point_with_the_longest_mirror_however_short() {
+    let figures: [Figure; 4] = [
+        (
+            &[(8.0, 1.0, 0.0), (8.0, 5.0, FRAC_PI_2)],
+            &[(-7.0, 4.0, 0.0), (1.0, 2.0, 0.0)],
+            (0.0, 6.0 * PI),
+            PI,
+        ),
+        (
+            &[(-7.0, 3.0, 0.0), (7.0, 1.0, FRAC_PI_2)],
+            &[(13.0, 4.0, 0.0)],
+            (-PI, 5.0 * PI),
+            0.0,
+        ),
+        (
+            &[(-6.0, 2.0, 0.0), (7.0, 3.0, 0.0)],
+            &[(-10.0, 4.0, FRAC_PI_2)],
+            (-PI, 5.0 * PI),
+            3.0 * PI,
+        ),
+        (
+            &[
+                (2.580_276_276_692_960_6, 3.0, 0.0),
+                (1.061_900_369_310_473_4, 5.0, 0.0),
+            ],
+            &[
+                (6.091_875_688_440_891, 3.0, 0.0),
+                (-3.370_434_725_913_615, 2.0, 0.0),
+            ],
+            (-PI, 5.0 * PI),
+            14.073_429_952_608_578,
+        ),
+    ];
+    let start = v(0.2, 0.9, 0.3);
+    let rule = FrameRule::RotationMinimising { start };
+    for (figure, (x, y, (low, high), again)) in figures.into_iter().enumerate() {
+        for tilted in [false, true] {
+            let place_in = if tilted { in_plane } else { v };
+            for distance in DISTANCES {
+                let path = Custom {
+                    origin: place(distance),
+                    domain: ParameterRange::new(low, high).unwrap(),
+                    local: move |u, k| place_in(sum_of(x, u, k), sum_of(y, u, k), 0.0),
+                };
+                let frames = PathFrames::new(&path, rule, tol()).unwrap();
+                let even = (0..=960).map(|i| low + (high - low) * f64::from(i) / 960.0);
+                let asked = even.chain(around(again, high - low)).collect();
+                for u in in_order(asked, path.domain) {
+                    let x = on_plane(&path, place_in(0.0, 0.0, 1.0), start, u);
+                    let what = format!("figure {figure}, {tilted}, at {distance}");
+                    assert_frame(&frames.frame_at(u).unwrap(), &path, u, x, 1e-6, &what);
                 }
             }
         }

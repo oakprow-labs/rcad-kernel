@@ -4680,6 +4680,20 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-11 (`crates/intersect/tests/support/mod.rs`).
 
+## The result checker refuses a coincident result of a partial curved patch
+
+**What.** For a `Coincident` result the checker (`crates/intersect/tests/support/mod.rs`) reads the second normal at the nearest point of the second patch. Where the second patch covers only part of the first, such as part of a turn of one cylinder, the nearest point is on an edge with another normal, and a right result is `FacingWrong`.
+
+**When it matters.** When a test gives the checker two curved surfaces that are one, the partial one second. The P5-14 tests give it the partial one first.
+
+**Options**
+1. **Read the normal at the foot on the second carrier.** Recommended: facing is a property of the carriers.
+2. **Keep giving the partial patch first.**
+
+**Cost.** Option 1 is a carrier projection for each surface kind in the support module.
+
+**Source.** P5-14 (`crates/intersect/tests/surface_cylinders.rs`).
+
 ## A closed form that misses the tolerance is refused, not fitted
 
 **What.** `intersection_pcurve` takes `closed_form_pcurve`'s answer wherever there is one, measures it against the curve, and refuses it if it is further off than the tolerance. A closed form is the p-curve of a projection, so a curve that is slightly off its surface can be nearer to a fit than to the closed form: a line on a cylinder that is tilted round the axis follows it in `u`, where the closed form keeps one angle. No fit is tried.
@@ -4777,6 +4791,73 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is a convex polygon clip of some 30 lines, with a rule for patches that do not overlap and a change to the checker, which measures over the first patch.
 
 **Source.** P5-13 (`crates/intersect/src/surfaces/plane_plane.rs`).
+
+## One touching line stands for lines far from it where one cylinder is inside the other
+
+**What.** Two cylinders with parallel axes, radii that differ by the tolerance or more and circles that are less than the tolerance from touching give one `Tangent` line, by the rule of a plane along the axis, although they may still cut by less than the tolerance. With radii `r` and `s`, one inside the other, the two lines of that cut are up to about `sqrt(2 r s tol / |r - s|)` to each side of the line returned, and at most about the smaller radius: 0.4 mm for radii of 10 and 9.99 mm, 4 mm for 1000 and 999 mm and 134 mm for 10000 and 9999.9 mm with a cut of 0.9 of the default tolerance. The P5-11 checker reports such a result as `BranchMissing`.
+
+**When it matters.** When the face operations need the edges where a liner or a sleeve just presses into a bore.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces are within the tolerance of each other between those lines, and a touch is what a designed fit means.
+2. **Return the two lines when they are the tolerance or more to each side**, for planes and cylinders alike, which changes what a tangent pair gives.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/clip.rs` and new expected results in the tests of both kinds of pair.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## The ellipses of two cylinders are far from the exact curve at a small angle
+
+**What.** `intersect_surfaces` gives two ellipses where the radii differ by less than the tolerance and the axes pass less than the tolerance from each other. They are within the tolerance of both surfaces, but with `a` the angle between the axes and `d` the larger of the two differences, the exact curves of those surfaces are up to about `d / sin a` along the axes from them, and about `sqrt(2 r d) / sin a` near where the ellipses cross, where the exact curves need not cross at all. With a radius of 2 mm, an angle of 1e-3 rad and `d` of 1e-5 mm, that is up to 6 mm. A small patch near a crossing can then get `Empty` where the exact surfaces cross inside it: on those cylinders with `d` of 9e-6 mm, a patch 4 mm tall and 0.005 mm wide gets `Empty` although its corners are from 1.5e-5 mm inside the other cylinder to 4e-6 mm outside it. The P5-11 checker reports such a result as `BranchMissing`.
+
+Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance. Where a rim cuts an ellipse it starts sooner, once the radius difference and the miss add up to about the tolerance: the ellipse is then up to half the tolerance from a surface, and its p-curve may be held inside the rim with only the other half.
+
+**When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
+
+**Options**
+1. **Leave it.** Recommended: every point of the ellipses is within the tolerance of both surfaces.
+2. **Give such a pair to the general solver** unless the radii and the axes agree to the rounding, which gives up the closed form for real imported pipes.
+
+**Cost.** Option 2 changes which pairs `crates/intersect/src/surfaces/cylinder_cylinder.rs` solves, and needs the general solver for two cylinders (P5-15).
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## Two cylinders that are almost one surface have poorly placed lines
+
+**What.** Two cylinders with parallel axes and nearly equal radii that are just too far apart to be `Coincident` cross at a very flat angle, so that their two lines move far round the cylinders for a small change of either. The direction between axes only a few tolerances apart is known only to the rounding over that distance, and a line moves by that angle times the radius. Moving both can then move a line by more than the tolerance, through the rounding of the moved origins alone, and the further the wider the cylinders. Measured on two of one radius, 100 mm tall, at the default tolerance, over thousands of motions of up to 10 m along each axis, the worst distance of a line's end from the moved one was:
+
+| Radius | axes 1.1e-5 mm apart | axes 8e-6 mm apart halfway up, parting |
+| --- | --- | --- |
+| 50 mm | 4.9e-6 mm | 1.2e-5 mm |
+| 500 mm | 4.9e-5 mm | 8.3e-5 mm |
+| 2000 mm | 2.0e-4 mm | 3.2e-4 mm |
+| 10000 mm | 9.8e-4 mm | 1.6e-3 mm |
+
+As for planes, a pair that is one surface only where both patches reach, and neither whole patch is within the tolerance of the other, is not `Coincident`.
+
+**When it matters.** When P5-38 and P5-39 handle overlapping cylindrical faces of imported bodies.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces are only that accurate.
+2. **Measure the gap over the shared region**, with the change the entry for planes above needs.
+
+**Cost.** Option 2 is a clip of the two turns and heights in `crates/intersect/src/surfaces/cylinder_cylinder.rs`.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## A patch slit where two cylinders touch can get one curve twice
+
+**What.** Where both lines of a shallow cut of two cylinders of one radius are less than the tolerance `T` from the touching line, the result is that line. A patch that does not hold it keeps the lines of the cut as before. So a turn that is a full one but for a slit narrower than `T`, just where the touching line is, gets two `Transversal` lines less than `T` apart, which the P5-11 checker reports as `DuplicateBranch`.
+
+**When it matters.** Hardly: it takes a thin pipe, a very shallow cut and a slit narrower than the tolerance in just that place.
+
+**Options**
+1. **Leave it.** Recommended: both lines are within `T` of both surfaces.
+2. **Give only one of the two** where they are less than `T` apart.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/cylinder_cylinder.rs` and a test.
+
+**Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 
 ## The cylinder for a fit across the seam is chosen from samples
 

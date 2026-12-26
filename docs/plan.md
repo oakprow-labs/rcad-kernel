@@ -1764,7 +1764,7 @@ holds.
   1e-10 and 1e-5 rad; a very long ellipse, whose box outgrows the faces.
   _Depends on: P5-12._
 
-- [ ] **P5-14. Cylinder with cylinder, closed forms.** Parallel axes: two lines,
+- [x] **P5-14. Cylinder with cylinder, closed forms.** Parallel axes: two lines,
   one, or none. One axis: the same surface, or nothing. Equal radii with axes that
   meet: two ellipses, with their two crossing points marked.
   **Oracle:** the checker; the lens's corner angles. Boundaries: centre distance

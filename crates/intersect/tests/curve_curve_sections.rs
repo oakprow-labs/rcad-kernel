@@ -12,7 +12,7 @@ use crate::curve_roots::BINARY;
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange};
 use intersect::Contact::{self, Tangent, Transversal};
-use intersect::{CurveCurveIntersection, IntersectError, intersect_curve_curve};
+use intersect::{CurveCurveIntersection, CurveCurvePoint, IntersectError, intersect_curve_curve};
 use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -212,15 +212,54 @@ fn a_parting_narrower_than_the_samples_of_a_turn_keeps_two_points() {
     }
 }
 
-/// At slope 1990, `1001.1 - 1000 cos` of the angle leaves the curves 1.1 of the
-/// tolerance apart at angle 0 and nearest at 0.047 to either side of it: two
-/// places closer together than a sample step.
+/// Heights that differ by `large + 1.1 - large cos` of the angle, times the
+/// tolerance, leave steep curves 1.1 of it apart at angle 0 and nearest at about
+/// `sqrt(2.2 / large)` to either side of it: two places closer together than a
+/// sample step.
 #[test]
 fn two_nearest_places_closer_than_the_samples_are_both_found() {
-    let first = section(8.0, 0.0, 1990.0, 0.04);
-    let second = section(8.0, 1001.1 * BINARY, 1990.0 - 1000.0 * BINARY / 8.0, 0.04);
-    let result = solve(&first, &second, &can(), binary());
-    at_angles(&result, &[0.047, -0.047], Tangent, 1e-2);
+    for (slope, large, aside, within) in [
+        (1990.0, 1000.0, 0.047, 1e-2),
+        (250.0, 12000.0, 0.0123, 1e-3),
+        (300.0, 8000.0, 0.0159, 1e-3),
+    ] {
+        for seam in [0.04, 1.0] {
+            let first = section(8.0, 0.0, slope, seam);
+            let less = slope - large * BINARY / 8.0;
+            let second = section(8.0, (large + 1.1) * BINARY, less, seam);
+            let result = solve(&first, &second, &can(), binary());
+            at_angles(&result, &[aside, -aside], Tangent, within);
+        }
+    }
+}
+
+/// The second section is not quite round, nor about the axis: the two together
+/// put it up to 0.9 of the tolerance off the cylinder. Two parts of one steep
+/// side, from 7 to 43.5 degrees and from 90 to 134.75, are under the tolerance
+/// from the first, found a quarter of a degree at a time.
+#[test]
+fn a_section_that_is_not_round_comes_near_a_round_one_twice_on_a_steep_side() {
+    let wide = 300_f64.hypot(1.0);
+    let (x, y) = (300.0, -0.15 * wide * BINARY / 8.0);
+    let slope = f64::hypot(x, y);
+    let aside = -0.3 * BINARY;
+    let centre = [aside, 0.0, 0.95 * wide * BINARY + x * aside];
+    let f = frame(centre, [-x, -y, 1.0], [x, y, slope * slope]);
+    let (long, short) = (8.0 - 0.6 * BINARY, 8.0 + 0.6 * BINARY);
+    let whole = ParameterRange::FULL_TURN;
+    let oval = Ellipse::new(f, long * slope.hypot(1.0), short, whole, tol()).unwrap();
+    for seam in SEAMS {
+        let result = solve(&section(8.0, 0.0, x, seam), &oval, &can(), binary());
+        assert!(result.overlaps().is_empty(), "{result:?}");
+        assert_eq!(result.points().len(), 2, "{result:?}");
+        for (from, to) in [(7.0, 43.5), (90.0, 134.75)] {
+            let inside = |p: &CurveCurvePoint| {
+                let angle = p.point.y.atan2(p.point.x).to_degrees();
+                (from..to).contains(&angle) && p.contact == Tangent
+            };
+            assert!(result.points().iter().any(inside), "{from} {result:?}");
+        }
+    }
 }
 
 /// Sections about centres off the axis to opposite sides, along x. Their
@@ -421,6 +460,46 @@ fn steep_sections_cross_where_one_is_off_the_cylinder() {
                 });
                 let contact = found.map(|p| p.contact);
                 assert_eq!(contact, Some(Transversal), "{angle}: {what}");
+            }
+        }
+    }
+}
+
+/// The sections rise by 1 along x and along the angle `turn`. Their heights
+/// differ by `16 sin(turn / 2)` mm times the cosine of the angle from
+/// `middle`, less what leaves `parting` of the tolerance between them there.
+/// The crossings are about 0.003 radians apart, much less than a sample step,
+/// and the seam of the first, which is followed, is between them or far off.
+#[test]
+fn sections_that_part_between_crossings_closer_than_the_samples_cross_twice() {
+    let within = tol().linear();
+    for turn in [FRAC_PI_2, 1.4, 2.5] {
+        let middle = 0.5 * (turn - PI);
+        let most = 16.0 * (0.5 * turn).sin();
+        for (parting, contact) in [(0.99, Tangent), (1.01, Transversal)] {
+            let level = most - parting * within * middle.sin().hypot(1.0);
+            let aside = (level / most).acos();
+            let second = leaning(8.0, level, (turn.cos(), turn.sin()), 1.0);
+            for seam in [middle + TAU, middle + TAU + 0.3 * aside, 3.0] {
+                let first = section(8.0, 0.0, 1.0, seam);
+                let result = solve(&first, &second, &can(), tol());
+                let angle = |p: &CurveCurvePoint| (p.point.y.atan2(p.point.x) - middle).sin();
+                let mut found: Vec<f64> = result.points().iter().map(angle).collect();
+                found.sort_by(f64::total_cmp);
+                let expected = if parting < 1.0 {
+                    vec![0.0]
+                } else {
+                    vec![-aside, aside]
+                };
+                let what = format!("{turn} {parting} {seam} {result:?}");
+                assert_eq!(found.len(), expected.len(), "{what}");
+                for (found, expected) in found.iter().zip(expected) {
+                    assert!((found - expected).abs() < 1e-5, "{what}");
+                }
+                assert!(
+                    result.points().iter().all(|p| p.contact == contact),
+                    "{what}"
+                );
             }
         }
     }

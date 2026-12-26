@@ -242,6 +242,23 @@ fn a_short_chord_round_a_bend_is_used_only_if_it_is_longer_than_its_rounding() {
     }
 }
 
+/// The rounding is that of the largest coordinate, not of the point's distance
+/// from the origin: here the chord is longer than 1000 roundings of 800 but not
+/// of the 1131 that two such coordinates make.
+#[test]
+fn a_short_chord_round_a_bend_is_measured_against_one_coordinate() {
+    let after = v(0.6, 0.8, 0.0);
+    let origin = p(800.0, 800.0, 0.0);
+    let chord = v(24.0, 0.0, 7.0) * (40.0 * 1024.0 * f64::EPSILON);
+    // As the path's points have it, rounded at 800.
+    let chord = (origin + chord) - origin;
+    let distance = (origin - p(0.0, 0.0, 0.0)).length();
+    assert!(chord.length() > 1e3 * f64::EPSILON * 800.0);
+    assert!(chord.length() < 1e3 * f64::EPSILON * distance);
+    let to = asked_from(origin, chord, after);
+    assert_used(&to, chord, after, true, "two large coordinates");
+}
+
 /// Where the chord is only rounding, or zero, the frame takes the smallest
 /// rotation from the old tangent to the new one, at every angle between them
 /// short of a reversal.

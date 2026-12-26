@@ -63,5 +63,5 @@ unchanged.
 
 Edit (2026-12-26): in the first try-out run
 ([run 51901881099](https://github.com/oakprow-labs/rcad-kernel/actions/runs/51901881099))
-one shard lost its runner after 75 minutes. PR #PRNUM gives each test process
+one shard lost its runner after 75 minutes. PR #425 gives each test process
 a memory limit.

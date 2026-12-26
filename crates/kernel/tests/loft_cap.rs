@@ -69,7 +69,7 @@ fn dip(narrower: f64, apart: f64) -> f64 {
 
 /// The distance apart at which the side dips `depth` below the first section.
 fn apart_that_dips(narrower: f64, depth: f64) -> f64 {
-    let (mut low, mut high) = (0.001, 0.05);
+    let (mut low, mut high) = (0.001, f64::max(0.05, 5.0 * narrower.abs()));
     for _ in 0..100 {
         let middle = 0.5 * (low + high);
         if dip(narrower, middle) > depth {
@@ -447,4 +447,155 @@ fn random_near_coincident_circles_are_refused_only_if_they_cross_a_cap() {
         }
     }
     assert!(refused > 50 && accepted > 50, "{refused} {accepted}");
+}
+
+/// The linear tolerance does not grow with the part: a dip is judged by it at
+/// any size, at either end.
+#[test]
+fn the_tolerance_decides_a_dip_on_a_large_part() {
+    let tolerance = Tolerance::default().linear();
+    for radius in [10.0, 100.0, 500.0, 1000.0] {
+        for narrower in [0.001, 0.01, 0.1] {
+            for times in [0.1, 0.5, 0.9, 1.1, 2.0] {
+                let apart = apart_that_dips(narrower, times * tolerance / radius);
+                let sections = [
+                    circle(radius, 0.0),
+                    circle(radius * (1.0 - narrower), radius * apart),
+                    circle(radius, 2.0 * radius),
+                ];
+                let mirrored = sections
+                    .iter()
+                    .rev()
+                    .map(|s| mapped(s, |q| p(q.x, q.y, 2.0 * radius - q.z)))
+                    .collect::<Vec<_>>();
+                for (sections, at) in [(&sections[..], 0), (&mirrored[..], 2)] {
+                    let name = format!("radius {radius}, {narrower}, {times}");
+                    if times > 1.0 {
+                        assert_cap_refused(sections, &LoftBodyOptions::default(), at, &name);
+                    } else {
+                        assert_built(sections, &LoftBodyOptions::default(), &name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[track_caller]
+fn assert_built(sections: &[Section], options: &LoftBodyOptions, name: &str) {
+    let row = row(sections);
+    let found = build(&row, options, BodyKind::Solid, Tolerance::default());
+    assert!(found.is_ok(), "{name}: {:?}", found.err());
+}
+
+/// The sections, and the same upside down, about `z = 0`.
+#[track_caller]
+fn assert_built_at_either_end(sections: &[Section], options: &LoftBodyOptions, name: &str) {
+    assert_built(sections, options, name);
+    let mirrored: Vec<Section> = sections
+        .iter()
+        .rev()
+        .map(|section| mapped(section, |q| p(q.x, q.y, -q.z)))
+        .collect();
+    assert_built(&mirrored, options, name);
+}
+
+/// A ruled side of four layers that goes under the first cap, and comes back up
+/// through its plane where its own outline is `at` times the cap's.
+fn passing(shape: fn(f64, f64) -> Section, size: f64, at: f64) -> [Section; 4] {
+    [
+        shape(size, 0.0),
+        shape(at * size + 0.5 * size, -0.25 * size),
+        shape(at * size - 0.5 * size, 0.25 * size),
+        shape(size, 0.5 * size),
+    ]
+}
+
+#[test]
+fn a_side_that_passes_the_plane_clear_of_the_outline_is_built() {
+    let ruled = LoftBodyOptions::ruled();
+    for shape in [square as fn(f64, f64) -> Section, circle] {
+        for size in [2.0, 20.0, 200.0, 1000.0] {
+            for gap in [3e-5, 3e-4, 0.03] {
+                let sections = passing(shape, size, 1.0 + gap / size);
+                let name = format!("size {size}, gap {gap}");
+                assert_built_at_either_end(&sections, &ruled, &name);
+            }
+        }
+    }
+}
+
+/// Where no section is in the plane of the cap, a side through the rim is
+/// touching too, from the tolerance inside the outline to as far outside.
+#[test]
+fn a_side_that_passes_the_plane_at_the_rim_is_built() {
+    let tolerance = Tolerance::default().linear();
+    let ruled = LoftBodyOptions::ruled();
+    // A square is measured across, and a circle from its centre.
+    for (shape, halves) in [(square as fn(f64, f64) -> Section, 2.0), (circle, 1.0)] {
+        for size in [2.0, 200.0, 1000.0] {
+            for times in [-1.1, -0.9, -0.5, 0.0, 0.5, 0.9, 1.1] {
+                let sections = passing(shape, size, 1.0 + halves * times * tolerance / size);
+                let name = format!("size {size}, {times}");
+                if times < -1.0 {
+                    assert_refused_at_either_end(&sections, &ruled, &name);
+                } else {
+                    assert_built_at_either_end(&sections, &ruled, &name);
+                }
+            }
+        }
+    }
+}
+
+/// One wall of each layer, on the rim of the cap from under it to over it.
+#[test]
+fn a_wall_along_the_rim_is_built() {
+    let ruled = LoftBodyOptions::ruled();
+    let wall = |side: f64, z| {
+        polygon(
+            &[
+                [-0.5 * side, -1.0],
+                [1.0, -1.0],
+                [1.0, 1.0],
+                [-0.5 * side, 1.0],
+            ]
+            .map(|[x, y]| p(x, y, z)),
+        )
+    };
+    let sections = [
+        square(2.0, 0.0),
+        wall(3.0, -0.5),
+        wall(1.0, 0.5),
+        wall(1.0, 1.0),
+    ];
+    assert_built_at_either_end(&sections, &ruled, "wall");
+}
+
+/// The section on the plane clips the corners of the cap: along its edges only a
+/// short stretch is inside, with both ends far outside.
+#[test]
+fn a_short_crossing_at_a_corner_of_the_cap_is_judged_by_the_tolerance() {
+    let tolerance = Tolerance::default().linear();
+    let ruled = LoftBodyOptions::ruled();
+    for (times, refused) in [
+        (0.9, false),
+        (1.1, true),
+        (3.0, true),
+        (100.0, true),
+        (3000.0, true),
+    ] {
+        // The edge x + y = 2 - 2 d is d inside both edges of the corner.
+        let half_diagonal = 2.0 - 2.0 * times * tolerance;
+        let across = turned(
+            &square(half_diagonal * 2.0_f64.sqrt(), 0.0),
+            std::f64::consts::FRAC_PI_4,
+        );
+        let sections = through_at(across);
+        let name = format!("{times}");
+        if refused {
+            assert_refused_at_either_end(&sections, &ruled, &name);
+        } else {
+            assert_built_at_either_end(&sections, &ruled, &name);
+        }
+    }
 }

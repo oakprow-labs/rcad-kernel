@@ -234,9 +234,10 @@ impl From<LayeredError> for RevolveError {
 ///   distance of that end, for a line along the axis with only one end on it and
 ///   for a corner on the axis with no edge along it;
 /// - [`RevolveError::Side`] with [`ConstructError::Fit`], of the spline's segment, if
-///   a p-curve next to a `Cylinder` or a `Cone` cannot be brought under the largest tolerance an
-///   edge may hold, such as for a gap of that size in a profile made with a looser
-///   tolerance. A smaller gap in such a profile can be [`RevolveError::Invalid`];
+///   a p-curve next to a `Cylinder` or a `Cone` cannot be brought under the
+///   largest tolerance an edge may hold, such as for a gap of that size in a
+///   profile made with a looser tolerance. A smaller gap in such a profile can be
+///   [`RevolveError::Invalid`];
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge on
 ///   the axis whose ends are less than the linear tolerance apart along it (`<`);
 /// - [`RevolveError::Layered`] if the body has no IDs left;
@@ -731,9 +732,10 @@ impl<'a> Turn<'a> {
     }
 
     /// Refuses a wall with one end on the axis, and a corner there between two walls or
-    /// flats that is on no edge along it. A spline or a cone has a pole there instead. [`revolve_line`]
-    /// already refuses a wall that starts on the axis, so the side at fault is the wall
-    /// that ends there or, without one, the edge that starts there.
+    /// flats that is on no edge along it. A spline or a cone has a pole there
+    /// instead. [`revolve_line`] already refuses a wall that starts on the axis, so
+    /// the side at fault is the wall that ends there or, without one, the edge that
+    /// starts there.
     fn check_corners(&self, sweeps: &[Sweep]) -> Result<(), RevolveError> {
         for (corner, &extent) in self.radii.iter().enumerate() {
             if !self.motion.tolerance.is_zero(extent) {

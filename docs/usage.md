@@ -2161,7 +2161,8 @@ the axis, make a side of the surface a single point: a cone's apex, or the poles
 of a sphere. A cylinder and a plane have none. A spline surface is not moved onto
 the axis, but a cone's apex is on it exactly. For a line within the angular
 tolerance of parallel or perpendicular, and for an end of a cone's line that is
-put on the axis, `deviation` is the most a point can be off the true revolution.
+put on the axis or is out of the profile's plane, `deviation` is the most a point
+can be off the true revolution.
 
 The checks run in this order. The axis direction must not be zero or non-finite
 (`Geometry(InvalidDirection)`) and the origin must be finite

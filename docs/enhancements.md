@@ -881,6 +881,31 @@ refused.
 
 **Source.** PR #385, task P4-24 part 1. The rule is P4-8's (PR #185).
 
+### Revolutions: a long line of a very small angle far from the origin is refused
+
+**Limit.** `revolve_line` takes a cone's angle from the line's direction, while
+its ends carry the rounding of their coordinates. At an angle of a few
+nanoradians the two can put the apex more than the linear tolerance apart, and
+the line is refused with `Geometry(PastApex)`. The spline surface that P4-8 gave
+did not refuse it.
+
+**When it matters.** Only for lines tens of metres long, nearly along the axis,
+far from the origin. With a line of 88 m at 4.7e-9 rad, a random tilted axis
+within 100 m of the origin along each coordinate, and half of 40,000 lines ending
+on the axis, 3,208 lines were refused.
+
+**Options**
+
+1. **Take the angle from the two radii when an end is the apex,** so that the
+   cone goes through both ends. Recommended: it is a small change, and it needs a
+   rule for a quotient that falls under the angular tolerance.
+2. **Build near the origin and move the body,** with `Body::transform`.
+
+**Cost.** Option 1 is a few lines in `cone`
+(`crates/construct/src/revolve.rs`), with its boundary tests.
+
+**Source.** Task P4-27 part 1.
+
 ### Revolutions: a very short edge square to the axis is built
 
 **Limit.** `revolve_solid` refuses an edge along the axis that is shorter than the

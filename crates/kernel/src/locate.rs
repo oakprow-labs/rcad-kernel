@@ -135,12 +135,22 @@ pub fn locate_in_face(
     if !point.is_finite() {
         return Err(LocateError::NonFinitePoint);
     }
-    let face_entity = body.faces().get(face)?;
-    let boundary = boundary_of(body, face)?;
-    if let Some(found) = near_boundary(body, &boundary, point, tolerance)? {
+    let surface = body.faces().get(face)?.surface();
+    locate_within(body, surface, &boundary_of(body, face)?, point, tolerance)
+}
+
+/// Where a finite point is with respect to the part of `surface` that
+/// `boundary` bounds, as [`locate_in_face`] has it.
+pub(crate) fn locate_within(
+    body: &Body,
+    surface: &(dyn Surface + Send + Sync),
+    boundary: &Boundary,
+    point: Point3,
+    tolerance: Tolerance,
+) -> Result<PointInFace, LocateError> {
+    if let Some(found) = near_boundary(body, boundary, point, tolerance)? {
         return Ok(found);
     }
-    let surface = face_entity.surface();
     let Some((u, v, speed)) = foot_on_surface(surface, point, tolerance)? else {
         return Ok(PointInFace::Outside);
     };
@@ -515,7 +525,7 @@ pub(crate) fn ends_of(
 /// turn round the surface, and not a gap at a corner: it is then longer than
 /// half the domain in `u` or `v`. Such a loop is not closed in `(u, v)`, and a
 /// step back across the face would undo its crossings.
-fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
+pub(crate) fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
     2.0 * (b.u - a.u).abs() > surface.u_domain().length()
         || 2.0 * (b.v - a.v).abs() > surface.v_domain().length()
 }

@@ -2,6 +2,7 @@
 //! start and end on their boundaries.
 
 mod corner;
+mod pieces;
 
 use crate::arc_edges::ArcEdge;
 use crate::locate::{LocateError, ends_of, widened};
@@ -14,6 +15,7 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{NurbsCurve2, NurbsError};
+use pieces::Way;
 use std::collections::BTreeMap;
 use topology::{
     Body, Corner, EdgeGeometry, Entity, Face, HalfEdge, Handle, Loop, LoopBoundary, StableId,
@@ -48,8 +50,9 @@ pub(crate) enum SplitFaceError {
         faces: [EntityRef; 2],
         at: Point3,
     },
-    /// The face falls apart, and has a hole that no chain joins to the loop
-    /// that is split. Which piece it is in is not worked out yet.
+    /// The face falls apart, and nothing tells which piece one of its holes is
+    /// in: it is strictly closer than the tolerance to the new piece, on both
+    /// sides of an arc, or the new piece goes round the surface.
     FaceHasHoles {
         face: EntityRef,
     },
@@ -431,22 +434,34 @@ impl Work<'_> {
         let piece = self.body.loops().get(bound)?.face();
         let piece = self.body.faces().get(piece)?;
         let is_hole = piece.outer_loop() != bound;
-        // Any other hole can be on either side of the arc.
-        if piece.inner_loops().len() > usize::from(is_hole) {
-            let face = faces[self.side];
-            return Err(SplitFaceError::FaceHasHoles { face });
+        let others: Vec<_> = piece
+            .inner_loops()
+            .iter()
+            .copied()
+            .filter(|&hole| hole != bound)
+            .collect();
+        let mut way = Way {
+            corners: [from, to],
+            along: true,
+        };
+        let mut parted = self.part(arc, way, &[])?;
+        if is_hole && !self.is_round(parted.made, bound, arc)? {
+            self.rejoin(&parted)?;
+            way = Way {
+                corners: [to, from],
+                along: false,
+            };
+            parted = self.part(arc, way, &[])?;
         }
-        let shapes = || geometry_of(arc, self.side);
-        let (from, to) = (Corner::Before(from), Corner::Before(to));
-        let mut halfedge = self.body.make_edge_face(from, to, shapes(), None)?;
-        let mut made = self.loop_of(halfedge)?;
-        if is_hole && !self.is_round(made, bound, arc)? {
-            self.body.kill_edge_face(halfedge, None)?;
-            let back = self.body.make_edge_face(to, from, shapes(), None)?;
-            made = self.loop_of(back)?;
-            halfedge = self.turned(arc, back)?;
+        let inside = self.holes_in(&others, parted.made, faces[self.side])?;
+        if !inside.is_empty() {
+            self.rejoin(&parted)?;
+            parted = self.part(arc, way, &inside)?;
+            loops.retain(|bound| !inside.contains(bound));
         }
-        loops.push(made);
+        loops.push(parted.made);
+        loops.extend(parted.holes);
+        let halfedge = parted.halfedge;
         self.arcs[index] = Some(halfedge);
         self.loosen(arc, halfedge)
     }
@@ -577,10 +592,11 @@ fn gap(surface: &dyn Surface, a: Point2, b: Point2) -> Result<f64, GeometryError
 /// exactly, for two straight p-curves, and else by less than the angular
 /// tolerance (`<`).
 ///
-/// The arcs may join the holes of a face to each other and to its outer loop. A
-/// face that falls apart and has a hole left that is on none of the chains that
-/// split it, and arcs that do not reach the boundary of their face, are errors
-/// for now. `split` is left as it was, also where this fails.
+/// The arcs may join the holes of a face to each other and to its outer loop.
+/// Any other hole goes to the piece that it is in, and is
+/// [`FaceHasHoles`](SplitFaceError::FaceHasHoles) if a corner of it, or the
+/// middle of an edge, is strictly closer than the tolerance (`<`) to the new
+/// piece. Arcs that do not reach the boundary of their face are errors for now. `split` is left as it was, also where this fails.
 pub(crate) fn split_faces(
     split: &SplitEdges,
     side: Operand,

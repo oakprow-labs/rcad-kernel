@@ -2,7 +2,7 @@
 //! error.
 
 use crate::curve_surface::bernstein::largest;
-use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
+use fit::{FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason, fit_pcurve};
 use geometry::{
     Circle, Curve, Curve2, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane,
     Point2, Point3, Surface, Vector2, Vector3, closed_form_pcurve,
@@ -247,6 +247,26 @@ fn spline_past(spline: &NurbsCurve, patch: &Cylinder, within: f64) -> Result<f64
     Ok(past)
 }
 
+/// The fit of `curve` on `surface` within `tolerance`. A fitted curve of two wide
+/// or nearly equal cylinders has hundreds of knots, and its p-curves then need
+/// more than the 1,000 that `fit_pcurve` allows by itself.
+fn fitted(curve: &dyn Curve, surface: &dyn Surface, tolerance: f64) -> Result<PcurveFit, FitError> {
+    let limits = PcurveLimits::new(FitTolerance::new(tolerance)?).with_max_interior_knots(4_000);
+    match fit_pcurve(curve, surface, None, limits) {
+        // It had no samples left with `u` and `v` asked to one figure. Allowed no
+        // more knots than it had then, it fits them as lengths, which take fewer.
+        Err(FitError::ToleranceNotMet {
+            reason: StopReason::Stalled,
+            interior_knots,
+            ..
+        }) => {
+            let limits = limits.with_max_interior_knots(interior_knots);
+            fit_pcurve(curve, surface, None, limits)
+        }
+        fit => fit,
+    }
+}
+
 /// The fit for a curve that goes `past` the patch's heights: it is made on a
 /// taller cylinder, and its `v` is then drawn towards the middle of the patch
 /// until all of it is inside. The error takes what that moves it by.
@@ -269,8 +289,7 @@ fn held_fit(
     let (frame, radius, turn) = (*patch.frame(), patch.radius(), patch.u_domain());
     let taller = Cylinder::new(frame, radius, turn, tall, tolerance)?;
     let wide = stand_in(curve, &taller, tolerance)?;
-    let limits = PcurveLimits::new(FitTolerance::new(room)?);
-    let fit = fit_pcurve(curve, &wide, None, limits)?;
+    let fit = fitted(curve, &wide, room)?;
     let over = past + fit.bound + margin;
     let (middle, half) = (start / 2.0 + end / 2.0, end / 2.0 - start / 2.0);
     let points = fit.curve.control_points().iter();
@@ -351,16 +370,15 @@ pub(crate) fn intersection_pcurve(
             Err(PcurveError::OffSurface { error })
         };
     }
-    let limits = PcurveLimits::new(FitTolerance::new(asked)?);
     let fit = match carrier {
-        Carrier::Plane(plane) => fit_pcurve(curve, plane, None, limits)?,
+        Carrier::Plane(plane) => fitted(curve, plane, asked)?,
         Carrier::Cylinder(patch) => {
             let (past, rounding) = past_heights(curve, patch)?;
             if past > rounding {
                 return held_fit(curve, patch, past, tolerance);
             }
             let wide = stand_in(curve, patch, tolerance)?;
-            match fit_pcurve(curve, &wide, None, limits) {
+            match fitted(curve, &wide, asked) {
                 // The fit can take less for the rim itself than that.
                 Err(_) if past > 0.0 => return held_fit(curve, patch, past, tolerance),
                 fit => fit?,

@@ -40,8 +40,9 @@ const STEPS: f64 = 128.0;
 /// The most samples of one curve.
 const SAMPLES: usize = 32_768;
 
-/// The most interior knots of one curve, as for a fitted p-curve.
-const KNOTS: usize = 1_000;
+/// The most interior knots of one curve. Axes a few thousandths of a radian apart
+/// have needed over 1,000.
+const KNOTS: usize = 2_000;
 
 /// One of the two curves. `side` is 1 or -1, and the point at `t` is on the
 /// thinner cylinder at that angle and at the height
@@ -312,7 +313,7 @@ impl Branch {
                     if !wanted.contains(&true) {
                         return Ok(Some(curve));
                     }
-                    samples = halved(&samples, &with_neighbours(&wanted))?;
+                    samples = halved(&samples, &wanted)?;
                 }
                 Err(FitError::Overflow) => return Err(GeometryError::Overflow.into()),
                 Err(FitError::ToleranceNotMet {
@@ -415,15 +416,6 @@ impl Branch {
     }
 }
 
-/// Each interval that is `wanted` and the ones beside it. A fit swings where
-/// close samples meet sparse ones, so that the next interval would be wanted
-/// only in the next round.
-fn with_neighbours(wanted: &[bool]) -> Vec<bool> {
-    let at = |i: usize| wanted.get(i).copied().unwrap_or(false);
-    let beside = |i: usize| (i > 0 && at(i - 1)) || at(i + 1);
-    (0..wanted.len()).map(|i| at(i) || beside(i)).collect()
-}
-
 /// Whether every point of a Bezier piece with these control points and weights
 /// of 1 is within `near` of the carrier of `cylinder`. Its squared distance from
 /// the axis is a polynomial, which the piece keeps between `(r - near)^2` and
@@ -442,15 +434,19 @@ fn keeps(points: &[Point3], cylinder: &Cylinder, near: f64) -> bool {
     largest(&over, 0.0, above / 8.0) <= above && largest(&under, 0.0, below / 8.0) <= below
 }
 
-/// `samples` with the middle of each interval that is `wanted`, or
-/// `ToleranceNotMet` if that adds none or too many.
+/// `samples` with the middle of each interval that is `wanted` and of the ones
+/// beside it, or `ToleranceNotMet` if that adds none or too many. A fit swings
+/// where close samples meet sparse ones, so that the next interval would be wanted
+/// only in the next round.
 fn halved(samples: &[f64], wanted: &[bool]) -> Result<Vec<f64>, IntersectError> {
     let mut finer = Vec::with_capacity(samples.len() * 2);
-    for (pair, &wanted) in samples.windows(2).zip(wanted) {
+    let at = |i: usize| wanted.get(i).copied().unwrap_or(false);
+    for (i, pair) in samples.windows(2).enumerate() {
         let (a, b) = (pair[0], pair[1]);
         finer.push(a);
         let middle = a + (b - a) / 2.0;
-        if wanted && a < middle && middle < b {
+        let near = at(i) || at(i + 1) || (i > 0 && at(i - 1));
+        if near && a < middle && middle < b {
             finer.push(middle);
         }
     }

@@ -329,7 +329,7 @@ fn an_arc_that_ends_just_past_a_seam_and_to_one_side_is_a_stretch_to_the_seam() 
 /// before the seam, where the stretch is cut. The nearest place is further than
 /// the tolerance from the stretch on the whole circle and not on the arc.
 #[test]
-fn a_touch_just_past_the_end_of_a_stretch_on_either_curve_is_no_point() {
+fn a_touch_past_a_stretch_but_beside_its_end_on_the_arc_alone_is_no_point() {
     let whole = round(0.0, 0.0, 8.0);
     let angle = |share: f64| -share * BINARY / 8.0;
     // They are `0.3 + aside (1 - cos)` of the tolerance apart.
@@ -515,4 +515,18 @@ fn a_seam_wider_on_the_followed_arc_than_the_tolerance_bounds_no_stretch() {
     let result = solve(&arc, &closed, &floor(), binary());
     assert!(result.overlaps().is_empty(), "{result:?}");
     assert_eq!(result.points().len(), 1, "{result:?}");
+}
+
+/// The segment leaves the whole circle's seam and ends just past it, within the
+/// tolerance of the circle. The seam bounds no stretch.
+#[test]
+fn a_segment_that_ends_just_past_a_seam_touches_and_has_no_stretch() {
+    let past = (0.05 / 8.0_f64).atan();
+    for (from, to, on_whole, on_segment) in
+        [(-5.0, 0.05, past, 5.05), (-0.05, 5.0, TAU - past, 0.0)]
+    {
+        let beside = segment([8.0, from, 0.0], [8.0, to, 0.0]);
+        let result = solve(&round(0.0, 0.0, 8.0), &beside, &floor(), binary());
+        only_points(&result, &[(on_whole, on_segment, Tangent)]);
+    }
 }

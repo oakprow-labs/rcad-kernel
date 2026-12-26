@@ -37,10 +37,21 @@ pub(crate) fn fit_rim(
     let gap = gap(circle, surface, &angles, v)?;
     let most = tolerance.max_entity_linear().next_down();
     let aim = (tolerance.linear() / AIM).max(OVER_GAP * gap).min(most);
-    match fit_arcs(circle, surface, &angles, v, aim, tolerance) {
+    aim_or_most(aim, most, |request| {
+        fit_arcs(circle, surface, &angles, v, request, tolerance)
+    })
+}
+
+/// What `fit` gives for `aim`, or for `most` if it cannot come within `aim`.
+fn aim_or_most<T>(
+    aim: f64,
+    most: f64,
+    fit: impl Fn(f64) -> Result<T, ConstructError>,
+) -> Result<T, ConstructError> {
+    match fit(aim) {
         Err(ConstructError::Fit(
             FitError::PcurveBoundNotMet { .. } | FitError::ToleranceNotMet { .. },
-        )) => fit_arcs(circle, surface, &angles, v, most, tolerance),
+        )) => fit(most),
         fitted => fitted,
     }
 }
@@ -143,8 +154,8 @@ mod tests {
         assert_eq!(held(most.next_down(), tol()), Some(most));
     }
 
-    /// The bound that a fit gives is at most what it was asked for, at it and on
-    /// either side.
+    /// The bound that a fit gives is at most what it was asked for (`<=`), also
+    /// when that is just under, at or just over a bound it gave before.
     #[test]
     fn a_rim_fit_is_within_the_bound_it_was_asked_for() {
         for angle in [1.0, 4.0, std::f64::consts::TAU] {
@@ -158,6 +169,35 @@ mod tests {
                 assert!(found <= request, "{angle}: {found} {request}");
             }
         }
+    }
+
+    /// Only a fit that cannot come within its aim is given all that an edge may
+    /// hold.
+    #[test]
+    fn a_fit_that_cannot_reach_its_aim_may_use_all_that_an_edge_holds() {
+        let not_met = |request| -> Result<f64, ConstructError> {
+            Err(ConstructError::Fit(FitError::PcurveBoundNotMet {
+                bound: 2.0,
+                tolerance: request,
+                samples: 3,
+            }))
+        };
+        let from = |least: f64| {
+            aim_or_most(1.0, 3.0, move |request| match request >= least {
+                true => Ok(request),
+                false => not_met(request),
+            })
+        };
+        assert_eq!(from(1.0), Ok(1.0));
+        assert_eq!(from(1.0_f64.next_up()), Ok(3.0));
+        assert_eq!(from(3.0), Ok(3.0));
+        assert_eq!(from(3.0_f64.next_up()), not_met(3.0));
+        let other = ConstructError::Fit(FitError::Overflow);
+        let found: Result<f64, _> = aim_or_most(1.0, 3.0, |request| match request < 2.0 {
+            true => Err(other),
+            false => Ok(request),
+        });
+        assert_eq!(found, Err(other));
     }
 
     /// A surface that is off the circle by more than an edge may hold is refused.

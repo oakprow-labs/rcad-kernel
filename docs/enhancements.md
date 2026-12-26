@@ -4508,7 +4508,7 @@ The fitted curves that P5-15 adds do not take such a refused pair: cylinders of 
 - 200 random whole pairs, radii of 1 to 200 mm, the sine of the angle 0.01 to 1: over `T` for 83, over 10 `T` for 12, the worst 49 `T`;
 - 200 more at 1e-4 to 1e-2 rad: over `T` for 187, over 10 `T` for 103, the worst 484 `T` (0.005 mm).
 
-Moving both cylinders fits the curves anew, so a point can move by about as much: up to 11 `T` was seen for radii that nearly agree at 1e-4 to 3e-4 rad.
+Moving both cylinders fits the curves anew, so a point can move too: up to 5 `T` was measured over 400 moved pairs, and up to 11 `T` has been seen in another set, for radii that nearly agree.
 
 **When it matters.** When the booleans of P5-22 and after find the edge that two faces share by its place, or compare a curve with one found another way, for pipes of nearly one size or nearly one direction.
 

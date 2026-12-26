@@ -1375,8 +1375,7 @@ That is a distance to each surface, not to the exact curve. Where the two
 surfaces cross at a flat angle, as with nearly equal radii or a thinner
 cylinder that barely stays inside the wider, a point of a curve can be more
 than `100 T` along them from the exact one, and moving both cylinders can move
-it by more than `10 T`. Do not look for such a curve by its place to within
-`T`.
+it by several `T`. Do not look for such a curve by its place to within `T`.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side

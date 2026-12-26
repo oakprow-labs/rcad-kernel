@@ -154,7 +154,7 @@ use std::sync::Arc;
 ///   carriers cross at a flat angle, as with nearly equal radii or a thinner
 ///   cylinder barely inside the wider, a point of a curve can be more than
 ///   `100 tol` along them from the exact one, and moving both cylinders can
-///   move it by more than `10 tol`.
+///   move it by several `tol`.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the

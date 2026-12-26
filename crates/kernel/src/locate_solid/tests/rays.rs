@@ -3,8 +3,8 @@
 
 use super::bodies::{self, inside_out, point_in, shifted, together, world};
 use super::*;
-use geometry::{Circle, Ellipse};
-use nurbs::{KnotVector, NurbsCurve};
+use geometry::{Circle, Ellipse, Line2, Plane, Point2, Vector2};
+use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 fn vector([x, y, z]: [f64; 3]) -> Vector3 {
     Vector3::new(x, y, z)
@@ -292,14 +292,73 @@ fn a_ray_in_the_plane_of_a_face_is_dropped_even_beside_it() {
     }
 }
 
-/// On the long axis of an ellipse, two places of it are as near, and
+/// The cube with a round face of radius 2 in the middle of its top, its rim a
+/// spline: the middle is as near every part of it.
+fn with_a_spline_disc() -> Body {
+    let mut body = cube();
+    let top = bodies::plane_about(&body, p(4.0, 4.0, 8.0));
+    let surface = body.faces().get(top).unwrap().surface();
+    let frame = *surface.as_any().downcast_ref::<Plane>().unwrap().frame();
+    let on_top = |at: Point3| {
+        let from = at - frame.origin();
+        Point2::new(from.dot(frame.x_axis()), from.dot(frame.y_axis()))
+    };
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let square: [(f64, f64); 9] = [
+        (2.0, 0.0),
+        (2.0, 2.0),
+        (0.0, 2.0),
+        (-2.0, 2.0),
+        (-2.0, 0.0),
+        (-2.0, -2.0),
+        (0.0, -2.0),
+        (2.0, -2.0),
+        (2.0, 0.0),
+    ];
+    let points = square.map(|(x, y)| p(4.0 + x, 4.0 + y, 8.0)).to_vec();
+    let weights: Vec<f64> = [1.0, half].into_iter().cycle().take(9).collect();
+    let quarters = vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0];
+    let knots = || KnotVector::new(2, quarters.clone()).unwrap();
+    let uv = points.iter().map(|&at| on_top(at)).collect();
+    let pcurve = Arc::new(NurbsCurve2::new(knots(), uv, weights.clone()).unwrap());
+    let rim = EdgeGeometry {
+        curve: Arc::new(NurbsCurve::new(knots(), points, weights).unwrap()),
+        along: pcurve.clone(),
+        against: pcurve,
+    };
+    // A bridge from a corner of the top to the rim's start, taken away again.
+    let first = crate::locate::boundary_of(&body, top).unwrap().halfedges[0];
+    let corner = body.halfedges().get(first).unwrap().origin();
+    let from = body.vertices().get(corner).unwrap().position();
+    let start = p(6.0, 4.0, 8.0);
+    let line = Line::between(from, start, tolerance()).unwrap();
+    let (a, b) = (on_top(from), on_top(start));
+    let domain = line.domain();
+    let step = Vector2::new(b.u - a.u, b.v - a.v) * (1.0 / domain.length());
+    let straight = Arc::new(Line2::new(a, step, domain).unwrap());
+    let bridge = EdgeGeometry {
+        curve: Arc::new(line),
+        along: straight.clone(),
+        against: straight,
+    };
+    let out = body
+        .make_edge_vertex(Corner::Before(first), start, bridge)
+        .unwrap();
+    let at = Corner::Before(body.halfedges().get(out).unwrap().twin());
+    body.make_edge_face(at, at, rim, None).unwrap();
+    body.kill_edge_make_hole(out).unwrap();
+    body.validate_geometry(tolerance()).unwrap();
+    body
+}
+
+/// At the middle of a round spline rim every part of it is as near, and
 /// `locate_in_face` gives an error.
 #[test]
 fn a_crossing_that_cannot_be_placed_in_its_face_is_not_passed_over() {
-    let body = bodies::slanted();
+    let body = with_a_spline_disc();
     let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
-    let on = p(0.625, 0.0, bodies::SLANTED_HEIGHT + bodies::SLOPE * 0.625);
-    let start = p(0.5, 0.0, 3.0);
+    let on = p(4.0, 4.0, 8.0);
+    let start = p(3.5, 4.0, 3.0);
     let cast = solid.cast(start, on - start).unwrap();
     assert_ne!(cast, Some(PointInSolid::Outside));
     assert_eq!(place(&body, start), PointInSolid::Inside);
@@ -314,6 +373,20 @@ fn a_crossing_that_cannot_be_placed_in_its_face_is_not_passed_over() {
         ),
         "{found:?}"
     );
+}
+
+/// On the long axis of an ellipse, two places of it are as near. Either
+/// serves, so a crossing there is placed.
+#[test]
+fn a_crossing_on_the_long_axis_of_an_elliptic_end_is_placed() {
+    let body = bodies::slanted();
+    let solid = Solid::new(&body, tolerance()).unwrap().unwrap();
+    let on = p(0.625, 0.0, bodies::SLANTED_HEIGHT + bodies::SLOPE * 0.625);
+    let start = p(0.5, 0.0, 3.0);
+    let cast = solid.cast(start, on - start).unwrap();
+    assert_eq!(cast, Some(PointInSolid::Inside));
+    let found = locate_in_solid(&body, on, tolerance());
+    assert!(matches!(found, Ok(PointInSolid::OnFace(_))), "{found:?}");
 }
 
 #[test]

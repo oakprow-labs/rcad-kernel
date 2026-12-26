@@ -21,8 +21,8 @@ use std::f64::consts::PI;
 use std::fmt;
 use std::sync::Arc;
 use topology::{
-    Body, EdgeGeometry, GeometricError, IdSource, Measure, MeasureError, MeasureOptions,
-    TopologyError,
+    Body, CollapsedSideMarker, EdgeGeometry, GeometricError, IdSource, Measure, MeasureError,
+    MeasureOptions, TopologyError,
 };
 
 /// How a loft is made from its sections.
@@ -71,10 +71,11 @@ impl LoftBodyOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LoftError {
-    /// The section is marked sharp. Lifted by P4-29.
+    /// The section is marked sharp and is the first or the last: there is nothing
+    /// to split on one side of it.
     #[non_exhaustive]
     SharpSection { section: usize },
-    /// The section is a point. Lifted by P4-29.
+    /// The section is a point. Only the last section may be, until part 2 of P4-29.
     #[non_exhaustive]
     PointSection { section: usize },
     /// Every control point of a segment, counted as it was given, is less than
@@ -133,10 +134,13 @@ impl fmt::Display for LoftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SharpSection { section } => {
-                write!(f, "section {section} is sharp, which is not supported")
+                write!(f, "section {section} is sharp but is at an end of the loft")
             }
             Self::PointSection { section } => {
-                write!(f, "section {section} is a point, which is not supported")
+                write!(
+                    f,
+                    "section {section} is a point which is not supported there"
+                )
             }
             Self::ShortSegment {
                 section,
@@ -232,10 +236,19 @@ impl From<TopologyError> for LoftError {
 /// across the sections by default, or straight from each section to the next with
 /// [`LoftBodyOptions::ruled`]. A ruled loft has a layer of sides for each pair of
 /// neighbouring sections, and a smooth one has one layer, so only its end
-/// sections have edges. The edges are the sections' curves as [`loft_sections`]
-/// made them compatible. The edge between two sides, where the segments' ends
+/// sections have edges. A section between the ends that is marked
+/// [`sharp`](LoftSection::sharp) ends one layer and starts the next, as in
+/// [`loft_sections`]: each layer is fitted on its own, smooth inside and with a
+/// crease at that section, which has edges too. The edges are the sections' curves
+/// as [`loft_sections`] made them compatible. The edge between two sides, where the segments' ends
 /// run, is taken from the later side, and [`Body::validate_geometry`] confirms
 /// that the other one meets it. With one segment it is the side's seam.
+///
+/// The last section may be a [`LoftSection::point`], as the apex of a cone. The
+/// sides meet at one vertex there, with no edges and no cap, and each has a
+/// [collapsed-side marker](topology::CollapsedSideMarker) at it. That vertex is
+/// `RingVertex` of the last ring in the report, made for every position, and the
+/// ring has no `RingEdge`. A point at the first section is not built yet.
 ///
 /// The sections may go either way round and from either end: every face's normal,
 /// with its sense, points out of the solid. A loft that comes out inside out as a
@@ -248,14 +261,16 @@ impl From<TopologyError> for LoftError {
 /// # Errors
 ///
 /// In this order:
-/// - [`LoftError::SharpSection`] or [`LoftError::PointSection`] for the first
-///   section that is one;
+/// - [`LoftError::SharpSection`] for a section that is marked sharp and is the first
+///   or the last, or [`LoftError::PointSection`] for a section that is a point and
+///   is not the last, in the order of the sections, the first one being named;
 /// - [`LoftError::ShortSegment`] for a segment whose control points are all less
 ///   than the linear tolerance from its first (`<`, so a distance equal to it is
 ///   accepted, as in all that follows);
 /// - [`LoftError::Construct`] with what [`line_up_sections`] and then
 ///   [`loft_sections`] refuse, such as sections with different numbers of
-///   segments, or fewer than two;
+///   segments, or fewer than two, or a degree that a layer between sharp
+///   sections is too short for;
 /// - [`LoftError::OpenSections`] if the last segment ends the linear tolerance or
 ///   more from the start of the first;
 /// - [`LoftError::EndsCoincide`] for a ring: every control point of the last
@@ -315,15 +330,22 @@ pub fn loft_solid(
         return Err(ConstructError::NoSegments.into());
     };
     let end = sections.len().saturating_sub(1);
+    // A point is closed by its sides alone.
+    let pointed = ends_at_point(&loft);
     let caps = [
-        Cap::new(first, 0, false, tolerance)?,
-        Cap::new(last, end, true, tolerance)?,
+        Some(Cap::new(first, 0, false, tolerance)?),
+        if pointed {
+            None
+        } else {
+            Some(Cap::new(last, end, true, tolerance)?)
+        },
     ];
     finish(&loft, &rings, Some(&caps), tolerance, ids)
 }
 
 /// The sides of [`loft_solid`] without its caps: a sheet that is open at both
-/// ends, whose front is the outside of the solid.
+/// ends, whose front is the outside of the solid. An end at a point is not open: the
+/// sides meet there.
 ///
 /// No section has to be flat, so [`LoftError::Cap`] is never returned. Where an
 /// end section is not flat, the outside is told by the cone from its first corner.
@@ -344,49 +366,60 @@ fn fit(
     options: LoftBodyOptions,
     tolerance: Tolerance,
 ) -> Result<Loft, LoftError> {
+    let last = sections.len().saturating_sub(1);
     let mut given = Vec::with_capacity(sections.len());
     for (section, shape) in sections.iter().enumerate() {
-        if shape.is_sharp() {
+        if shape.is_sharp() && (section == 0 || section == last) {
             return Err(LoftError::SharpSection { section });
         }
-        let Some(segments) = shape.segments() else {
-            return Err(LoftError::PointSection { section });
-        };
-        given.push(segments.to_vec());
+        match shape.segments() {
+            Some(segments) => given.push((section, segments.to_vec())),
+            None if section == last => {}
+            None => return Err(LoftError::PointSection { section }),
+        }
     }
-    for (section, segments) in given.iter().enumerate() {
+    for (section, segments) in &given {
         for (segment, curve) in segments.iter().enumerate() {
             let extent = extent(curve.control_points());
             if tolerance.is_zero(extent) {
                 return Err(LoftError::ShortSegment {
-                    section,
+                    section: *section,
                     segment,
                     extent,
                 });
             }
         }
     }
-    let lined_up = line_up_sections(&given, options.line_up, tolerance)?;
+    // A point takes no part in lining up, and goes back where it was.
+    let curves: Vec<_> = given.iter().map(|(_, segments)| segments.clone()).collect();
+    let lined_up = line_up_sections(&curves, options.line_up, tolerance)?;
     let ruled = options.fit.degree == Some(1);
-    let inner = 1..given.len().saturating_sub(1);
-    let sections = lined_up.sections.into_iter().enumerate();
-    let sections: Vec<_> = sections
-        .map(|(k, segments)| {
-            let section = LoftSection::curves(segments);
-            // A crease splits the loft, and no face may have one inside.
-            if ruled && inner.contains(&k) {
-                section.sharp()
-            } else {
-                section
-            }
-        })
-        .collect();
-    let loft = loft_sections(&sections, options.fit, tolerance)?;
+    let inner = 1..last;
+    let mut curves = lined_up.sections.into_iter();
+    let mut lined = Vec::with_capacity(sections.len());
+    for (k, shape) in sections.iter().enumerate() {
+        let Some(segments) = shape.segments().and_then(|_| curves.next()) else {
+            lined.push(shape.clone());
+            continue;
+        };
+        let section = LoftSection::curves(segments);
+        // A crease splits the loft, and no face may have one inside.
+        let sharp = shape.is_sharp() || (ruled && inner.contains(&k));
+        lined.push(if sharp { section.sharp() } else { section });
+    }
+    let loft = loft_sections(&lined, options.fit, tolerance)?;
     check_shape(&loft, tolerance)?;
     Ok(loft)
 }
 
 type Ring = [CompatibleCurve];
+
+/// Whether the last section is a point.
+fn ends_at_point(loft: &Loft) -> bool {
+    loft.pieces()
+        .last()
+        .is_some_and(|piece| piece.collapsed.v_end)
+}
 
 /// The sections that have edges: the ends of the pieces.
 fn rings(loft: &Loft) -> Vec<&Ring> {
@@ -577,27 +610,43 @@ impl Cap {
 fn finish(
     loft: &Loft,
     rings: &[&Ring],
-    caps: Option<&[Cap; 2]>,
+    caps: Option<&[Option<Cap>; 2]>,
     tolerance: Tolerance,
     ids: IdSource,
 ) -> Result<LayeredBody, LoftError> {
     let last = rings.len().saturating_sub(1);
+    let pointed = ends_at_point(loft);
     let edges = rings.iter().enumerate().map(|(k, ring)| {
+        if pointed && k == last {
+            return point_ring(loft, ring);
+        }
         let [start, end] = [(k == 0), (k == last)];
-        let before = caps.filter(|_| start).map(|[cap, _]| cap);
-        let after = caps.filter(|_| end).map(|[_, cap]| cap);
-        layered_ring(ring, before, after)
+        let before = caps.filter(|_| start).and_then(|[cap, _]| cap.as_ref());
+        let after = caps.filter(|_| end).and_then(|[_, cap]| cap.as_ref());
+        Ok(layered_ring(ring, before, after)?)
     });
-    let mut edges = edges.collect::<Result<Vec<_>, _>>()?.into_iter();
+    let mut edges = edges.collect::<Result<Vec<_>, LoftError>>()?.into_iter();
     let mut sides = loft.pieces().iter().map(layered_sides);
     let (Some(start), Some(first), Some(end)) = (edges.next(), sides.next(), edges.next()) else {
         return Err(ConstructError::NoSegments.into());
     };
+    let first = first?;
     let mut geometry = match caps {
         Some([from, to]) => {
-            LayeredGeometry::solid(start, from.surface.clone(), first?, end, to.surface.clone())
+            // The cap at a point is not read: a side's surface stands in for it.
+            let side = loft
+                .pieces()
+                .first()
+                .and_then(|piece| piece.surfaces.first());
+            let side = side.ok_or(ConstructError::NoSegments)?;
+            let unread = LayeredSurface::new(Arc::new(side.clone()), true);
+            let surface = |cap: &Option<Cap>| {
+                cap.as_ref()
+                    .map_or_else(|| unread.clone(), |cap| cap.surface.clone())
+            };
+            LayeredGeometry::solid(start, surface(from), first, end, surface(to))
         }
-        None => LayeredGeometry::sheet(start, first?, end),
+        None => LayeredGeometry::sheet(start, first, end),
     };
     for (sides, end) in sides.zip(edges) {
         geometry = geometry.with_layer(sides?, end);
@@ -631,6 +680,23 @@ fn layered_ring(
     }
     let points = ring.iter().map(|segment| start_of(&segment.curve));
     Ok(LayeredRing::new(points.collect(), edges))
+}
+
+/// The ring at the point where the last section is one: its vertex, and for each
+/// side a marker for the path along `v = 1`, which the loop of the side runs from its
+/// end to its start in `u`.
+fn point_ring(loft: &Loft, ring: &Ring) -> Result<LayeredRing, LoftError> {
+    let sides = loft.pieces().last().map(|piece| piece.surfaces.as_slice());
+    let mut markers = Vec::with_capacity(ring.len());
+    for side in sides.unwrap_or_default() {
+        let at = (0.0, side.v_domain().end());
+        let path = straight(at, Vector2::new(1.0, 0.0), side.u_domain())?;
+        markers.push(CollapsedSideMarker::new(path, true));
+    }
+    let Some(point) = ring.first().map(|segment| start_of(&segment.curve)) else {
+        return Err(ConstructError::NoSegments.into());
+    };
+    Ok(LayeredRing::apex(point, markers))
 }
 
 fn layered_sides(piece: &LoftPiece) -> Result<LayeredSides, LoftError> {

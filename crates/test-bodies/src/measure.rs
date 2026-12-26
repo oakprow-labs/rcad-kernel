@@ -34,10 +34,27 @@
 //! 1260-1262). It is used up to `s = 4 d / chord`, where the surface may bend
 //! away from its tangent plane; beyond that `s` is integrated as it is.
 //!
-//! Every integral is adaptive Gauss-Legendre with five points to a relative
-//! error of about `1e-10`. A piece on which the integrand is linear is done by
-//! the midpoint rule, which is exact for it, and so exact in floating point for
-//! a box with integer corners.
+//! Every integral is adaptive Gauss-Legendre with five points, asked for a
+//! relative error of about `1e-10`, which a spline with many knots can miss
+//! (docs/enhancements.md). Where the integrand is linear the result is the
+//! midpoint rule, which is exact for it, and so exact in floating point for a
+//! box with integer corners. That it is linear is not told from the midpoint
+//! rule's own samples, which can all fall on one symmetry of a circle: the
+//! Gauss sum of the first pieces, at points that are no simple fractions of the
+//! range, has to agree with it to within rounding.
+//!
+//! A position carries the rounding of its coordinates, and where an integrand
+//! cancels, as the flux of a field that lies in a surface, or where a body is
+//! thin and far from the origin, that rounding is more than the error asked
+//! for relative to the integral itself. Halving cannot reach less than that
+//! rounding, and would run until the budget ends. So no integral is asked for
+//! less than a floor: `|f|` with the normal turned onto each axis, times
+//! `coordinate_noise`. The field of a solid angle has no bound at its point,
+//! which may be on a face, so there the scale is the whole sphere.
+//!
+//! `coordinate_noise` divides by the size of the whole body, so the floor is
+//! made for measures of the whole body. [`face_integral`] of a face that is
+//! small beside its body can have a floor under its own rounding, and time out.
 
 use geometry::{Curve2, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use std::cell::Cell;
@@ -128,11 +145,15 @@ const SOLID_ANGLE: Accuracy = (1e-9, 1e-10);
 struct Rule {
     accuracy: Accuracy,
     from: Option<Point3>,
+    /// The least error any integral is asked for, which [`weighted`] fills in:
+    /// see [`rounding_of`].
+    least: f64,
 }
 
 const EXACT_RULE: Rule = Rule {
     accuracy: EXACT,
     from: None,
+    least: 0.0,
 };
 
 /// The time one measure may take before it fails with
@@ -222,9 +243,32 @@ struct Tol {
     /// The relative difference between two estimates of a piece under which
     /// halving it again only adds noise.
     noise: f64,
-    /// Whether an integrand that two midpoint rules agree on is taken as
-    /// linear. Not near a peak, which two samples can step over.
+    /// Whether an integrand may be taken as linear, and integrated by the
+    /// midpoint rule (see [`linear`]). Not near a peak.
     shortcut: bool,
+}
+
+/// How far the midpoint rule may be from the Gauss sum of the first pieces,
+/// relative to the integral of `|f|`, and still be the result: the rounding of
+/// that sum.
+const LINEAR: f64 = 64.0 * f64::EPSILON;
+
+/// Whether the midpoint rule's `midpoint` is the integral that the Gauss sum
+/// `sum` found, where `size` is the integral of `|f|`, and `floor` is the
+/// least error asked for.
+fn linear(midpoint: f64, sum: f64, size: f64, floor: f64) -> bool {
+    (midpoint - sum).abs() <= (LINEAR * size).max(floor)
+}
+
+/// The midpoint rule over `[from, to]`, if the rules over its two halves add up
+/// to the same: what a linear integrand gives, and also one whose three samples
+/// happen to lie on a line.
+fn midpoint_rule(from: f64, to: f64, f: &mut dyn FnMut(f64) -> Result<f64>) -> Result<Option<f64>> {
+    let middle = from + (to - from) / 2.0;
+    let whole = (to - from) * f(middle)?;
+    let halves = (middle - from) * f(from + (middle - from) / 2.0)?
+        + (to - middle) * f(middle + (to - middle) / 2.0)?;
+    Ok((whole == halves).then_some(whole))
 }
 
 /// One integral over `[from, to]`, to `relative` of the integral of `|f|`, but
@@ -235,15 +279,11 @@ fn integrate(from: f64, to: f64, tol: Tol, f: &mut dyn FnMut(f64) -> Result<f64>
     if from == to {
         return Ok(0.0);
     }
-    if tol.shortcut {
-        let middle = from + (to - from) / 2.0;
-        let whole = (to - from) * f(middle)?;
-        let halves = (middle - from) * f(from + (middle - from) / 2.0)?
-            + (to - middle) * f(middle + (to - middle) / 2.0)?;
-        if whole == halves {
-            return Ok(whole);
-        }
-    }
+    let midpoint = if tol.shortcut {
+        midpoint_rule(from, to, f)?
+    } else {
+        None
+    };
     let step = (to - from) / f64::from(FIRST_PIECES);
     let mut scale = 0.0;
     let mut cuts = Vec::new();
@@ -252,6 +292,16 @@ fn integrate(from: f64, to: f64, tol: Tol, f: &mut dyn FnMut(f64) -> Result<f64>
         let (value, size) = gauss(a, b, f)?;
         scale += size;
         cuts.push((a, b, value));
+    }
+    if let Some(midpoint) = midpoint
+        && linear(
+            midpoint,
+            cuts.iter().map(|&(_, _, value)| value).sum(),
+            scale,
+            tol.floor,
+        )
+    {
+        return Ok(midpoint);
     }
     let tolerance = (tol.relative * scale).min(tol.ceiling).max(tol.floor);
     let mut total = 0.0;
@@ -339,6 +389,11 @@ fn halfedges_of(body: &Body, face: Handle<Face>) -> Result<Vec<Handle<HalfEdge>>
 /// The integral over the region of a face, in its own (u, v), of
 /// `f(S(u, v), S_u × S_v)`. The second argument is the surface's normal scaled
 /// by the area element, whichever way the face's sense says the solid is.
+///
+/// `f` is also called with a normal of the same length along each axis, to find
+/// the rounding that its values carry. A value that is not finite there is left
+/// out. A large one raises the least error asked for, so `f` should be no
+/// larger there than for the surface's own normal.
 ///
 /// The region is the one the face's loops say: the area is positive for a face
 /// whose loops wind the way its [sense](Face::same_sense) says.
@@ -553,9 +608,8 @@ fn round_loops(
             }
         }
         // What the outer integral takes of error from these.
-        let floor = FLOOR * size.unwrap_or(0.0) / (weight.abs() * length);
-        let ceiling =
-            (accuracy.0 / 100.0).max(FLOOR) * size.unwrap_or(0.0) / (weight.abs() * length);
+        let floor = (FLOOR * size.unwrap_or(0.0)).max(rule.least) / (weight.abs() * length);
+        let ceiling = accuracy.0 / 100.0 * size.unwrap_or(0.0) / (weight.abs() * length);
         let mut flow = 0.0;
         for (from, to, mut inner) in pieces {
             flow += match size {
@@ -597,7 +651,7 @@ fn round_loops(
                 Tol {
                     relative: accuracy.0,
                     ceiling: f64::INFINITY,
-                    floor: FLOOR * size,
+                    floor: (FLOOR * size).max(rule.least),
                     noise: ROUNDING.max(4.0 * accuracy.1),
                     shortcut: foot.is_none(),
                 },
@@ -622,6 +676,65 @@ fn size_of(
     Ok(size)
 }
 
+/// The least error to ask of the integrals of `f` over `faces`: the rounding of
+/// what `f` is the difference of. That is the integral of `|f|` with the normal
+/// turned onto each axis in turn, for a flux at least that of the field's
+/// length, which does not vanish where the field lies in the surface or the
+/// faces' own fluxes cancel. Not for a field that has no bound on the body: a
+/// sample next to its singularity would make this as large as it likes.
+fn rounding_of(
+    body: &Body,
+    faces: &[(Handle<Face>, f64)],
+    f: &dyn Fn(Point3, Vector3) -> f64,
+    rule: Rule,
+) -> Result<f64> {
+    let turned = |p: Point3, normal: Vector3| {
+        let a = normal.length();
+        [
+            Vector3::new(a, 0.0, 0.0),
+            Vector3::new(0.0, a, 0.0),
+            Vector3::new(0.0, 0.0, a),
+        ]
+        .into_iter()
+        .map(|axis| f(p, axis).abs())
+        .filter(|size| size.is_finite())
+        .sum()
+    };
+    let relative = coordinate_noise(body)?.max(LINEAR);
+    Ok(relative * size_of(body, faces, &turned, rule)?)
+}
+
+/// The rounding of a position relative to the body's size: a few roundings of
+/// the largest coordinate over the distance across the vertices and the middles
+/// of the edges.
+fn coordinate_noise(body: &Body) -> Result<f64> {
+    let mut points: Vec<Point3> = body.vertices().iter().map(|(_, v)| v.position()).collect();
+    for (_, edge) in body.edges().iter() {
+        let curve = edge.curve();
+        let domain = curve.domain();
+        points.push(curve.evaluate(domain.start() + domain.length() / 2.0)?);
+    }
+    let Some(&first) = points.first() else {
+        return Ok(0.0);
+    };
+    let (far, across) = points.iter().fold((0.0_f64, 0.0_f64), |(far, across), p| {
+        let largest = p.x.abs().max(p.y.abs()).max(p.z.abs());
+        (far.max(largest), across.max((*p - first).length()))
+    });
+    Ok(if across > 0.0 {
+        4.0 * f64::EPSILON * far / across
+    } else {
+        0.0
+    })
+}
+
+/// The least error to ask of the integrals of a solid angle. Its field has no
+/// bound at its point, so turned off a face it lies in it has no integral to
+/// sample. The angle's own size, the whole sphere, serves as the scale.
+fn angle_floor(body: &Body) -> Result<f64> {
+    Ok(coordinate_noise(body)?.max(LINEAR) * 2.0 * TAU)
+}
+
 /// The integrals about the loops of each face, each times its weight, added.
 fn weighted(
     body: &Body,
@@ -629,6 +742,11 @@ fn weighted(
     f: &dyn Fn(Point3, Vector3) -> f64,
     rule: Rule,
 ) -> Result<f64> {
+    let least = match rule.from {
+        Some(_) => angle_floor(body)?,
+        None => rounding_of(body, faces, f, rule)?,
+    };
+    let rule = Rule { least, ..rule };
     let size = size_of(body, faces, f, rule)?;
     let mut total = 0.0;
     for &(face, weight) in faces {
@@ -691,24 +809,214 @@ pub fn solid_angle(body: &Body, from: &Point3) -> Result<f64> {
 /// [`solid_angle`] with the given time to do it in, after which it fails with
 /// [`OracleError::TimedOut`].
 pub fn solid_angle_within(body: &Body, from: &Point3, budget: Duration) -> Result<f64> {
-    let field = |p: Point3| {
-        let offset = p - *from;
-        let r = offset.length();
-        if r == 0.0 {
-            Vector3::new(0.0, 0.0, 0.0)
-        } else {
-            offset * (1.0 / (r * r * r))
-        }
-    };
+    let flat = in_the_tangent_plane(body, from);
+    let field = |p: Point3, normal: Vector3| seen(p - *from, normal, flat);
     let rule = Rule {
         accuracy: SOLID_ANGLE,
         from: Some(*from),
+        least: 0.0,
     };
-    within(budget, || flux(body, &field, rule))
+    let faces = all_faces(body, |_| 1.0);
+    within(budget, || weighted(body, &faces, &field, rule))
+}
+
+/// The solid angle per unit of (u, v) of a surface at `offset` from the point,
+/// with the area element `normal`. Nothing where the point is no more than
+/// `flat` off the tangent plane: a height that is only rounding, divided by a
+/// small `r³`, is as large as it likes next to a point that is on the surface.
+fn seen(offset: Vector3, normal: Vector3, flat: f64) -> f64 {
+    let r = offset.length();
+    let height = offset.dot(normal);
+    if r == 0.0 || height.abs() <= flat * normal.length() {
+        0.0
+    } else {
+        height / (r * r * r)
+    }
+}
+
+/// The height over a surface's tangent plane up to which `from` is in that
+/// plane, to within the rounding of the coordinates.
+fn in_the_tangent_plane(body: &Body, from: &Point3) -> f64 {
+    let largest = |p: Point3| p.x.abs().max(p.y.abs()).max(p.z.abs());
+    let magnitude = body.vertices().iter().fold(largest(*from), |most, (_, v)| {
+        most.max(largest(v.position()))
+    });
+    64.0 * f64::EPSILON * magnitude
 }
 
 /// Whether the solid angle seen from `from` is over 2π. Not reliable for a
 /// point on the boundary: there it is 2π on a flat face, and rounding decides.
 pub fn contains(body: &Body, from: &Point3) -> Result<bool> {
     Ok(solid_angle(body, from)? > TAU)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{cylinder, world};
+    use geometry::Frame;
+    use numeric::Tolerance;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    fn tol() -> Tol {
+        Tol {
+            relative: EXACT.0,
+            ceiling: f64::INFINITY,
+            floor: 0.0,
+            noise: ROUNDING,
+            shortcut: true,
+        }
+    }
+
+    /// `1 + ((x - 1)(x - 2)(x - 3))²`, with `x` from 0 to 4 over the range, is
+    /// 1 at the middle and at the middles of the halves, and integrates to
+    /// `4 + 1712/105` in `x`.
+    #[test]
+    fn an_integrand_that_is_flat_at_the_midpoint_samples_is_not_linear() {
+        let ranges = [
+            (0.0, 4.0),
+            (0.0, FRAC_PI_2),
+            (0.0, PI),
+            (0.0, TAU),
+            (-PI, PI),
+            (1.0, 1.01),
+        ];
+        for (from, to) in ranges {
+            let width: f64 = to - from;
+            let mut f = |t: f64| {
+                let x = 4.0 * ((t - from) / width);
+                let g = (x - 1.0) * (x - 2.0) * (x - 3.0);
+                Ok(1.0 + g * g)
+            };
+            let found = integrate(from, to, tol(), &mut f).unwrap();
+            let wanted = width / 4.0 * (4.0 + 1712.0 / 105.0);
+            assert!(
+                (found - wanted).abs() <= 1e-10 * wanted,
+                "{from} to {to}: {found}, not {wanted}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_linear_integrand_keeps_the_exact_midpoint_rule() {
+        let found = integrate(0.0, 4.0, tol(), &mut |t| Ok(2.0 * t + 1.0)).unwrap();
+        assert_eq!(found, 20.0);
+        let through_zero = integrate(-3.0, 3.0, tol(), &mut |t| Ok(t)).unwrap();
+        assert_eq!(through_zero, 0.0);
+    }
+
+    #[test]
+    fn the_midpoint_rule_stands_up_to_and_at_the_rounding_of_the_gauss_sum() {
+        for (ulps, stands) in [(63.0, true), (64.0, true), (65.0, false)] {
+            let off = ulps * f64::EPSILON;
+            assert_eq!(linear(1.0 + off, 1.0, 1.0, 0.0), stands, "{ulps}");
+            assert_eq!(linear(1.0, 1.0 + off, 1.0, 0.0), stands, "{ulps}");
+        }
+    }
+
+    #[test]
+    fn the_midpoint_rule_stands_up_to_and_at_the_floor() {
+        let floor = 1024.0 * f64::EPSILON;
+        for (ulps, stands) in [(1023.0, true), (1024.0, true), (1025.0, false)] {
+            let off = ulps * f64::EPSILON;
+            assert_eq!(linear(1.0 + off, 1.0, 1.0, floor), stands, "{ulps}");
+        }
+    }
+
+    /// 0.3 everywhere but a quarter of the way along, where it is one ulp
+    /// more: the halves do not add up to the whole, so the midpoint value is
+    /// not the result, though the Gauss sum agrees with it.
+    #[test]
+    fn halves_that_differ_from_the_whole_leave_the_midpoint_value_unused() {
+        let (from, to) = (0.0, 3.0);
+        let mut f = |t: f64| Ok(if t == 0.75 { 0.3_f64.next_up() } else { 0.3 });
+        let midpoint = (to - from) * 0.3;
+        let adaptive = Tol {
+            shortcut: false,
+            ..tol()
+        };
+        let adaptive = integrate(from, to, adaptive, &mut f).unwrap();
+        assert_ne!(adaptive, midpoint);
+        assert_eq!(integrate(from, to, tol(), &mut f).unwrap(), adaptive);
+    }
+
+    /// The largest coordinate is the point's in the first case and a vertex's
+    /// in the second. The vertices of the cylinder reach 1002 mm along x.
+    #[test]
+    fn the_tangent_plane_band_is_64_roundings_of_the_largest_coordinate() {
+        let body = cylinder_at_1000();
+        for (from, largest) in [
+            (Point3::new(1.0, -3000.0, 2.0), 3000.0),
+            (Point3::new(1.0, 2.0, 3.0), 1002.0),
+        ] {
+            let found = in_the_tangent_plane(&body, &from);
+            assert_eq!(found, 64.0 * f64::EPSILON * largest, "{from:?}");
+        }
+    }
+
+    /// The whole sphere times the coordinates' rounding, which near the origin
+    /// is not taken as less than [`LINEAR`].
+    #[test]
+    fn the_least_error_of_a_solid_angle_is_the_rounding_of_the_whole_sphere() {
+        let near = cylinder(2.0, 3.0, &world(), Tolerance::default()).unwrap();
+        let found = angle_floor(&near.body).unwrap();
+        assert_eq!(found, LINEAR * 4.0 * PI);
+        let found = angle_floor(&cylinder_at_1000()).unwrap();
+        let wanted = 4.0 * f64::EPSILON * 1002.0 / 5.0 * 4.0 * PI;
+        assert!(wanted > LINEAR * 4.0 * PI);
+        assert!((found - wanted).abs() <= 1e-12 * wanted, "{found}");
+    }
+
+    fn cylinder_at_1000() -> Body {
+        let at = Frame::new(
+            Point3::new(1000.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Tolerance::default(),
+        )
+        .unwrap();
+        cylinder(2.0, 3.0, &at, Tolerance::default()).unwrap().body
+    }
+
+    /// The vertices of a cylinder are on its seam, so the distance across it
+    /// comes from the middles of its circles.
+    #[test]
+    fn the_coordinates_rounding_is_taken_across_vertices_and_edge_middles() {
+        let found = coordinate_noise(&cylinder_at_1000()).unwrap();
+        // From (1002, 0, 0) the farthest is (998, 0, 3).
+        let wanted = 4.0 * f64::EPSILON * 1002.0 / 5.0;
+        assert!((found - wanted).abs() <= 1e-12 * wanted, "{found}");
+    }
+
+    /// The area turned onto three axes is three times the area.
+    #[test]
+    fn the_least_error_is_the_rounding_of_the_turned_integrand() {
+        let built = cylinder(2.0, 3.0, &world(), Tolerance::default()).unwrap();
+        let faces = all_faces(
+            &built.body,
+            |face| {
+                if face.same_sense() { 1.0 } else { -1.0 }
+            },
+        );
+        let area = |_: Point3, normal: Vector3| normal.length();
+        let found = rounding_of(&built.body, &faces, &area, EXACT_RULE).unwrap();
+        let wanted = 3.0 * LINEAR * size_of(&built.body, &faces, &area, EXACT_RULE).unwrap();
+        assert!((found - wanted).abs() <= 1e-9 * wanted, "{found}");
+    }
+
+    #[test]
+    fn a_point_no_more_than_the_rounding_off_a_tangent_plane_is_in_it() {
+        let flat: f64 = 0.25;
+        let normal = Vector3::new(0.0, 0.0, 2.0);
+        for (height, inside) in [
+            (flat.next_down(), true),
+            (flat, true),
+            (flat.next_up(), false),
+        ] {
+            for height in [height, -height] {
+                let found = seen(Vector3::new(0.0, 0.0, height), normal, flat);
+                assert_eq!(found == 0.0, inside, "{height}");
+            }
+        }
+    }
 }

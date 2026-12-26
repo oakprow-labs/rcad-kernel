@@ -153,6 +153,7 @@ fn sections_with_different_numbers_of_segments_are_refused() {
     assert_eq!(refused(&row(&sections)), LoftError::Construct(expected));
 }
 
+/// A sharp section is refused at an end, and a point anywhere but at the last one.
 /// The first one is named, before anything else that is wrong.
 #[test]
 fn sharp_sections_and_points_are_refused() {
@@ -160,12 +161,16 @@ fn sharp_sections_and_points_are_refused() {
     for at in 0..3 {
         let mut sections = given.clone();
         sections[at] = sections[at].clone().sharp();
-        let error = refused(&sections);
-        assert!(matches!(error, LoftError::SharpSection { section, .. } if section == at));
+        if at != 1 {
+            let error = refused(&sections);
+            assert!(matches!(error, LoftError::SharpSection { section, .. } if section == at));
+        }
 
         sections[at] = LoftSection::point(p(0.0, 0.0, 5.0));
-        let error = refused(&sections);
-        assert!(matches!(error, LoftError::PointSection { section, .. } if section == at));
+        if at != 2 {
+            let error = refused(&sections);
+            assert!(matches!(error, LoftError::PointSection { section, .. } if section == at));
+        }
         if at > 0 {
             sections[0] = sections[0].clone().sharp();
             let error = refused(&sections);

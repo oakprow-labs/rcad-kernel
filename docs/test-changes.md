@@ -928,9 +928,28 @@ Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2,
 | `extending_a_piece_magnifies_its_rounding` | 0.75 / 16 | 0.375 / 4 | It moves by 0.375, and extending the piece makes the rounding 4 times as large |
 | `a_piece_of_few_parameters_moves_by_less_than_it_seems_to` | 0.09375 | 0.1875 | It moves by 0.25, less an eighth of the second move, 0.5 |
 
+## A sharp section and a point at the end are built now (P4-29, part 1) — 2026-12-25
+
+`loft_solid` and `loft_sheet` refused every sharp section and every point by name until P4-29, as the decisions file of PR 402 says. Part 1 builds a sharp section between the ends and a point at the last section, so one test in `crates/kernel/tests/loft_boundaries.rs` loses cases. Its name, its sections and the other cases are the same.
+
+- `sharp_sections_and_points_are_refused`: the sharp section in the middle (`at = 1`) and the point at the last place (`at = 2`) are not asked to be refused any more. What is left is a sharp first or last section, a point first or in the middle, and the first of them named when more than one is wrong. The cases that left are built by `crates/kernel/tests/loft_sharp.rs` and `crates/kernel/tests/loft_point.rs`. The test of the messages in that file, `errors_say_what_is_wrong`, is unchanged: its two cases are still refused, and the text of `SharpSection` and `PointSection` still has the words it looks for.
+
+`check_saved` in `crates/kernel/tests/loft.rs` is `pub`, for `loft_point.rs`. Nothing else in that file changed.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
+
+## A test of a point that is not finite says that it has a neighbour (P5-22, part 2) — 2026-12-25
+
+`a_point_that_is_not_finite_is_reported_before_any_fault_is_judged` in `crates/kernel/src/new_vertices/tests.rs` is now `a_point_that_is_not_finite_beside_another_is_reported_before_any_fault_is_judged`. The old name said more than the test shows: the error comes first only because the point has a neighbour to be compared with. A point on its own is reported when its vertex is made, after the chains are judged. Only the name changed.
+
+## Either of two places on an ellipse that are as near serves (P5-22, part 2) — 2026-12-25
+
+`locate_in_face` gave `AmbiguousNearest` for a point with two places of an elliptic edge as near, and now places it. In the unit tests of `crates/kernel/src/locate_solid`:
+
+- `a_crossing_that_cannot_be_placed_in_its_face_is_not_passed_over` crossed the long axis of an elliptic end, which can now be placed, so it no longer reached the code it is there for. It crosses the middle of a round spline rim in the top of a cube instead. Its assertions are unchanged. The crossing that it used has its own test, `a_crossing_on_the_long_axis_of_an_elliptic_end_is_placed`.
+- A comment in `a_cylinder_cut_at_an_angle_has_the_points_of_its_closed_form` said that such a point near the end is an error. Only the comment changed.
 
 ## Rings are built now (P4-25) — 2026-12-24
 
@@ -946,6 +965,16 @@ In `crates/kernel/tests/round_trip.rs`, `round_trip` is now `round_trip_unmeasur
 The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also turns its first rectangle all the way, for a ring with 4 faces and a volume of 16 pi. The quarter turn and the cylinder are as they were.
 
 `every_revolved_solid_is_the_right_way_out` in `crates/kernel/tests/right_way_out.rs` now also turns the sections clear of the axis all the way, and the closed splines of `revolve_ring.rs`, so rings are inverted and checked too. Cases are added only.
+
+## The revolution tests' helpers take spline sides and poles (P4-26, part 1) — 2026-12-24
+
+No expected value of an earlier test changes. These helpers in `crates/kernel/tests/` do, so that `revolve_poles.rs` and `revolve_poles_boundaries.rs` can share them:
+
+- `revolve.rs`: `Axis::place` gives a point's height along the axis and its distance from it. `revolve_ring.rs` had that as a function of its own.
+- `revolve_ring.rs`: `integral_along` adds up every edge of the profile, where it took the one edge of a closed spline. For one edge it gives what it did. `assert_area` and `swept_area` are `pub`.
+- `revolve_on_axis.rs`: `check_valid` is now `check_valid_with` with no poles. With some, that many halfedges have to have a marker. `named` and `face_named` are `pub`.
+
+The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also makes a ball from half a circle. What it had is as it was.
 
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 

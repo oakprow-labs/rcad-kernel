@@ -4501,23 +4501,30 @@ The fitted curves that P5-15 adds do not take such a refused pair: cylinders of 
 
 ## A fitted curve of two cylinders can be far from the exact curve where the surfaces cross flatly
 
-**What.** `intersect_surfaces` holds a fitted curve of two cylinders within a quarter of the linear tolerance `T` of each surface, not near the exact curve. With `a` the angle at which the two surfaces cross, a point that near both can be about `T / (2 sin a)` along them from where they meet. `a` is small near the ruling of the thinner nearest to the wider's surface where the radii are nearly equal or the thinner barely stays inside, and near the far ends of the loops of nearly parallel cylinders, where it is about the angle between the axes. Measured at the default tolerance, as the largest distance from a point of the exact curve to the result:
+**What.** `intersect_surfaces` holds a fitted curve of two cylinders within a quarter of the linear tolerance `T` of each surface all the way along. Where the surfaces cross at a flat angle, that alone lets a point slide far along them from the exact curve. So the curve is also compared with the exact point halfway between samples, and sampled more closely until it is at most `T / 2` from it there, plus the rounding of the shapes over the sine of the angle between the axes. That is a check at points, not a bound. Where such a curve or its p-curves need more knots or samples than are allowed, `4 T` is asked for, and if that fails too, only the distance to the surfaces is kept. Nothing in the result says which it was.
 
-- axes at right angles that meet: 3.6 `T` for radii of 100 and 100.1 mm, 2.2 `T` for 10 and 10.001, 8 `T` for 10 and 10.0002 and 25 `T` for 100 and 100.0002;
-- the thinner 10 `T` inside at its nearest, axes 0.1 rad apart: 53 `T` for radii of 10 and 20 mm and 140 `T` for 50 and 60 mm;
-- 200 random whole pairs, radii of 1 to 200 mm, the sine of the angle 0.01 to 1: over `T` for 83, over 10 `T` for 12, the worst 49 `T`;
-- 200 more at 1e-4 to 1e-2 rad: over `T` for 187, over 10 `T` for 103, the worst 484 `T` (0.005 mm).
+Measured at the default tolerance, as the largest distance from a point of the exact curve to the result, before and after that comparison:
 
-Moving both cylinders fits the curves anew, so a point can move too: up to 5 `T` was measured over 400 moved pairs, and up to 11 `T` has been seen in another set, for radii that nearly agree.
+| Pairs | Before | After |
+|---|---|---|
+| Axes at right angles that meet, radii of 100 and 100.1 mm, or 100 and 100.0002 mm | 3.6 `T`, 25 `T` | 0.4 `T`, 0.3 `T` |
+| The thinner 10 `T` inside at its nearest, axes 0.1 rad apart, radii of 50 and 60 mm | 140 `T` | 0.3 `T` |
+| 300 random, radii of 0.5 to 80 mm, axes 0.1 rad or more apart | 4.6 `T` | 0.5 `T` |
+| 300 with the thinner 1 to 100 `T` inside at its nearest, axes 0.01 rad or more apart | 1,673 `T`, over `T` in 295 | 1.3 `T`, over `T` in 1 |
+| 100 nearly parallel, radii of 1 to 600 mm, axes 1e-4 to 1e-2 rad apart | 834 `T`, over `T` in 99 | 651 `T` (0.007 mm), over `T` in 29 |
+| 252 wide, thinner radii of 100 mm to 10 m, the wider 1.001 to 4 times that | 15 `T` | 5.6 `T`, over `T` in 13 |
 
-**When it matters.** When the booleans of P5-22 and after find the edge that two faces share by its place, or compare a curve with one found another way, for pipes of nearly one size or nearly one direction.
+Moving both cylinders fits the curves anew, and the moved pair may be held more or less closely than the first. Of 500 moved pairs with axes 0.01 rad or more apart, all moved with their curves to within 3 `T`. Of 100 nearly parallel ones, 94 did to within `T`, 5 to within 12 `T`, and one curve moved by 359 `T` (0.004 mm).
+
+**When it matters.** When the booleans of P5-22 and after find the edge that two faces share by its place, or compare a curve with one found another way, for long pipes of nearly one direction.
 
 **Options**
-1. **Hold each knot span to a nearness that shrinks with the sine of `a` there,** and fit that much closer to the samples. Recommended: it bounds the distance along the surfaces by about `T / 2` wherever that nearness stays over the rounding. It takes more knots, so more time and more refusals for wide pairs, and for nearly parallel pairs that nearness is under the rounding.
-2. **Bound the distance to the exact curve itself,** which also holds where the surfaces are nearly parallel, such as with a certificate of the marching tasks.
-3. **Leave it:** every point is within the curve's stated error of both surfaces.
+1. **Make the p-curves take fewer knots,** as under "Wide cylinders with fitted curves are slow, and some are refused". Recommended: their limit of 1,000 knots is what stops the closer curves in the nearly parallel pairs traced, not the curves themselves.
+2. **Bound the distance to the exact curve itself,** such as with a certificate of the marching tasks.
+3. **Say in the result how closely a curve was held.** It is a new public name.
+4. **Leave it:** every point is within the curve's stated error of both surfaces.
 
-**Cost.** Option 1 is a change to `off` and `fit` in `crates/intersect/src/surfaces/cylinder_branches.rs`, with new measurements of time and refusals.
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests.
 
 **Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`).
 
@@ -4558,9 +4565,45 @@ As for planes, a pair that is one surface only where both patches reach, and nei
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 
+## A rim that grazes a curve of two nearly parallel cylinders can still be refused
+
+**What.** Where a rim or the end of a turn passes a fitted curve of two cylinders at its highest or lowest point, the curve may go past the rim by a part of the tolerance `T`, and its p-curve, which is held inside, has only the rest. With the curve held within `T / 2` of the exact one there is room. Where it can only be held more loosely (see the entry above), or the fit of the held p-curve stalls just over its smaller figure, the pair is `ToleranceNotMet`. Measured with rims up to 2 `T` below, at or up to 1 `T` above the lowest point of the upper curve, for radii of 1 to 40 mm, the refused pairs before and after the curves were held to the exact one:
+
+| Angle between the axes | Before | After |
+|---|---|---|
+| 15 degrees | 2 of 300 | 0 |
+| 5 degrees | 2 of 100 | 0 |
+| 2 degrees | 9 of 100 | 1 of 100 |
+| 1 degree | 19 of 100 | 0 |
+| 0.1 degrees | 50 of 100 | 0 |
+
+**When it matters.** When a pipe is cut to length just where another one's edge on it turns back.
+
+**Options**
+1. **Fit a held p-curve again with other samples, or as lengths, where the fit stalls.** Recommended: it is the same change to `fit_pcurve` that wide pairs want.
+2. **Leave it:** the error is typed, and a rim a few `T` away is solved.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests.
+
+**Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `held_fit` in `crates/intersect/src/pcurve.rs`).
+
 ## Wide cylinders with fitted curves are slow, and some are refused
 
-**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to one figure, set by `u`, and only where that runs out of knots fits each as the length it covers. So a wide pair first spends a fit that fails, and the p-curve of a few hundred knots then takes seconds to bound. In a release build on 4 cores, whole patches take under a second up to a radius of a few millimetres, up to about 3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre up. Some are still `ToleranceNotMet` at the default tolerance: of 42 pairs at each thinner radius, with the wider 1.001 to 4 times it, at two angles and three offsets, 1 at 1 m, none at 2 m, 4 at 5 m and 14 at 10 m, most with radii within a few percent of each other. How many depends on the angle between the axes and on how near the pair is to touching. A few nearly parallel pairs of nearly one radius whose curves are hundreds of metres long are refused too: a p-curve there needs more than 1,000 knots, such as for radii of 96.03 and 97.66 mm, axes 8.8e-4 rad apart. A thin pair whose radii are very nearly one can be refused too: for radii of 0.24406 and 0.24421 mm, axes 0.134 rad apart passing 7.19e-5 mm from each other, about 1 in 100 placements of the seams stops with the p-curve fit stalled just over its figure.
+**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to one figure, set by `u`, and only where that runs out of knots fits each as the length it covers. So a wide pair first spends a fit that fails, and the p-curve of a few hundred knots then takes seconds to bound. Of 42 pairs at each thinner radius, with the wider 1.001 to 4 times it, at two angles and three offsets, in a release build with 4 pairs at a time:
+
+| Thinner radius | Half take under | The slowest | Refused |
+|---|---|---|---|
+| 3 mm | 0.3 s | 1.4 s | 0 |
+| 100 mm | 2 s | 9 s | 0 |
+| 300 mm | 5 s | 10 s | 0 |
+| 1 m | 7 s | 17 s | 0 |
+| 2 m | 14 s | 41 s | 0 |
+| 5 m | 15 s | 33 s | 0 |
+| 10 m | 16 s | 37 s | 19 |
+
+A refused pair is `ToleranceNotMet` at the default tolerance. Of the 19, 18 have radii up to 3% apart and one has the wider twice the thinner, and another set has had them with radii 10% apart. How many depends on the angle between the axes and on how near the pair is to touching. It is not only 10 m: 2 of 40 random pairs with thinner radii of 100 mm to 1 m were refused, such as radii of 267.07 and 523.29 mm, axes 0.694 rad apart passing 59.04 mm from each other. Nearly parallel pairs are slow for their size too: 100 with radii of 1 to 600 mm and axes 1e-4 to 1e-2 rad apart took 9 s each on average and 36 s at the most.
+
+Holding the curves near the exact one is part of this. It took random pairs at larger angles the same time as before, pairs that barely stay inside 3 times as long, wide ones 1.1 to 1.8 times and nearly parallel ones 11 times, since a closer curve has two to six times the knots and each p-curve follows them. Stopping at 512 samples made the nearly parallel ones twice as fast, but then 7 of 40 grazing rims at 0.1 degrees were refused, and at 384 samples 19 were.
 
 **When it matters.** When a part of a metre or more is drilled or joined with another of its size, in the booleans of P5-22 and after.
 

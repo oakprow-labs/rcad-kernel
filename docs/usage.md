@@ -1361,22 +1361,36 @@ are made, a curve is within `T / 4` of both surfaces all the way along, not
 only where it was sampled: the squared distance of a Bezier piece from an axis
 is a polynomial, and its Bernstein coefficients bound it.
 
-That `T / 4` is a distance to each surface, not to the exact curve. Where the
-two surfaces cross at a flat angle, as with nearly equal radii or a thinner
-cylinder that barely stays inside the wider, a point of a curve can be more
-than `100 T` along them from the exact one, and moving both cylinders can move
-it by several `T`. Do not look for such a curve by its place to within `T`.
+That `T / 4` is a distance to each surface, and where the two cross at a flat
+angle a point near both can still be far along them from the exact curve. So the
+curve is also held to at most `T / 2` from the exact one halfway between its
+samples, plus the rounding of the shapes over the sine of the angle between the
+axes. Where that takes more knots or samples than are allowed, it is held to
+`4 T`, and as a last step only to the surfaces. The result does not say which.
+With the axes 0.01 radians or more apart, no point of over 1,200 random pairs was
+more than `2 T` from the exact curve, and for thinner radii of 100 mm to 10 m
+with the wider 1.001 to 4 times that the worst was `6 T`. With axes 1e-4 to 1e-2
+radians apart 29 of 100 pairs had a point over `T` away, the worst 651 `T`, and
+moving both cylinders moved a curve by up to 359 `T`. Do not look for the curves of nearly parallel or very wide cylinders by their place
+to within `T`.
 
-Where a curve or its p-curve needs more knots or samples than are allowed, the
-pair is `IntersectError::ToleranceNotMet`. At the default tolerance that
-happens to some pairs with a thinner radius of a metre or more, most with radii
-within a few percent of each other: of the pairs tried, about 1 in 40 at 1 m, 1
-in 10 at 5 m and 1 in 3 at 10 m. The share depends on the angle between the
-axes and on how near the pair is to touching. It also happens to a few nearly
-parallel pairs of nearly one radius whose curves are hundreds of metres long.
-Wide pairs are also slow: in a release build on 4 cores a pair takes under a
-second up to a radius of a few millimetres, up to about 3 s at 100 mm, 10 s at
-a few hundred millimetres and 30 s from a metre up.
+Where no such curve or p-curve can be had, the pair is
+`IntersectError::ToleranceNotMet`. At the default tolerance that happens to
+
+- pairs with a thinner radius of 10 m: 19 of the 42 tried, most with radii up to
+  3% apart, and one with the wider twice the thinner. None of as many at each of
+  1, 2 and 5 m was refused, but 2 of 40 random pairs of 100 mm to 1 m were;
+- now and then a pair where a rim or the end of a turn passes a curve at its
+  highest or lowest point, with axes a few degrees apart or less: 1 of 700 such
+  rims tried within `2 T` of the lowest point.
+
+The share depends on the angle between the axes and on how near the pair is to
+touching.
+
+Wide pairs and nearly parallel ones are slow. In a release build most pairs take
+under a second for radii of a few millimetres, 2 s at 100 mm, 5 s at 300 mm and 7
+to 16 s from a metre up, the slowest 41 s. With axes under 1e-2 radians apart a
+pair takes about 9 s and up to 36 s.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side

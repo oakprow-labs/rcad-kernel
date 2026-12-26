@@ -1,5 +1,6 @@
 //! Lofted bodies: a side face for each segment of a row of sections.
 
+use crate::cap_crossing::{CapOutline, Crossing};
 use crate::layered::{
     LayeredBody, LayeredError, LayeredGeometry, LayeredRing, LayeredSides, LayeredSurface,
     build_layered,
@@ -119,6 +120,23 @@ pub enum LoftError {
         section: usize,
         error: ConstructError,
     },
+    /// The side of `segment` in `layer` passes through the flat cap on the end
+    /// section `section`, so the solid would cross itself.
+    #[non_exhaustive]
+    CrossesCap {
+        section: usize,
+        layer: usize,
+        segment: usize,
+    },
+    /// Whether the side of `segment` in `layer` passes through the flat cap on
+    /// the end section `section` was not decided within the work allowed: it
+    /// meets the cap's plane along its outline.
+    #[non_exhaustive]
+    CapUndecided {
+        section: usize,
+        layer: usize,
+        segment: usize,
+    },
     /// The faces could not be put together.
     Layered(LayeredError),
     /// The sides enclose a `volume` (mm³) smaller than their `area` (mm²) times
@@ -175,6 +193,22 @@ impl fmt::Display for LoftError {
                 crease.angle
             ),
             Self::Cap { section, error } => write!(f, "cap at section {section}: {error}"),
+            Self::CrossesCap {
+                section,
+                layer,
+                segment,
+            } => write!(
+                f,
+                "the side of segment {segment} in layer {layer} passes through the cap at section {section}"
+            ),
+            Self::CapUndecided {
+                section,
+                layer,
+                segment,
+            } => write!(
+                f,
+                "could not decide whether the side of segment {segment} in layer {layer} passes through the cap at section {section}"
+            ),
             Self::Layered(error) => error.fmt(f),
             Self::NoInside { volume, area } => write!(
                 f,
@@ -296,14 +330,24 @@ impl From<TopologyError> for LoftError {
 ///   [`PLANARITY_FRACTION`](construct::PLANARITY_FRACTION) of the linear
 ///   tolerance or more out of its plane (`>=`), or if [`Profile`] refuses the
 ///   section otherwise;
+/// - [`LoftError::CrossesCap`] if a side passes through a cap: inside the cap's
+///   outline, it goes from more than the linear tolerance (`>`) on one side of
+///   the cap's plane to more than that on the other. A side that goes through
+///   the plane outside the outline, or comes to it and stays within the
+///   tolerance, is kept. It is decided from the control points of parts of the
+///   side, not from samples; `docs/enhancements.md` says what that can miss. The
+///   first section's cap is looked at first, then the layers and segments in
+///   order;
+/// - [`LoftError::CapUndecided`] if that was not decided within the work allowed,
+///   which takes a side that goes through the plane along the outline;
 /// - [`LoftError::Layered`] if the body has no IDs left;
 /// - [`LoftError::NoInside`] if the volume, less its error, is smaller than the
 ///   area of the sides times the linear tolerance;
 /// - [`LoftError::Invalid`] if the body fails `validate_geometry` with
 ///   `tolerance`.
 ///
-/// A loft that crosses itself or folds back through itself is not found. Its
-/// volume counts the parts that are turned the other way as negative.
+/// Apart from the caps, a loft that crosses itself or folds back through itself
+/// is not found. Its volume counts the parts that are turned the other way as negative.
 ///
 /// # Creases
 ///
@@ -351,6 +395,11 @@ pub fn loft_solid(
             .then(|| Cap::new(last, end, true, tolerance))
             .transpose()?,
     ];
+    for (cap, section) in caps.iter().zip([0, end]) {
+        if let Some(cap) = cap {
+            keeps_off(&loft, cap, section, tolerance)?;
+        }
+    }
     finish(&loft, &rings, Some(&caps), tolerance, ids)
 }
 
@@ -579,11 +628,43 @@ fn rounding_at(surface: &NurbsSurface, crease: &SurfaceCrease, tolerance: Tolera
     CREASE_ROUNDOFFS * f64::EPSILON * reach / shortest
 }
 
+/// Refuses a side that passes through the cap on `section`.
+fn keeps_off(
+    loft: &Loft,
+    cap: &Cap,
+    section: usize,
+    tolerance: Tolerance,
+) -> Result<(), LoftError> {
+    for (layer, piece) in loft.pieces().iter().enumerate() {
+        for (segment, side) in piece.surfaces.iter().enumerate() {
+            match cap.outline.crossed_by(side, tolerance)? {
+                Crossing::None => {}
+                Crossing::Found => {
+                    return Err(LoftError::CrossesCap {
+                        section,
+                        layer,
+                        segment,
+                    });
+                }
+                Crossing::Undecided => {
+                    return Err(LoftError::CapUndecided {
+                        section,
+                        layer,
+                        segment,
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The flat face on an end section.
 struct Cap {
     surface: LayeredSurface,
     /// The curves of the section on its plane.
     on_plane: Vec<SharedCurve2>,
+    outline: CapOutline,
 }
 
 impl Cap {
@@ -599,7 +680,7 @@ impl Cap {
         let profile = Profile::new(curves.collect(), Vec::new(), PI, tolerance).map_err(refused)?;
         let frame = profile.frame();
         let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        let mut on_plane: Vec<SharedCurve2> = Vec::with_capacity(ring.len());
+        let mut curves = Vec::with_capacity(ring.len());
         for segment in ring {
             let pcurve = segment.curve.pcurve_on_plane(frame, tolerance);
             let pcurve = pcurve.map_err(|error| refused(error.into()))?;
@@ -609,8 +690,11 @@ impl Cap {
                     high[k] = high[k].max(x);
                 }
             }
-            on_plane.push(Arc::new(pcurve));
+            curves.push(pcurve);
         }
+        let outline = CapOutline::new(*frame, &curves)?;
+        let shared = |curve| -> SharedCurve2 { Arc::new(curve) };
+        let on_plane = curves.into_iter().map(shared).collect();
         // Wider than the section, so that rounding puts no p-curve outside.
         let widen = tolerance.linear();
         let side = |k: usize| ParameterRange::new(low[k] - widen, high[k] + widen);
@@ -621,6 +705,7 @@ impl Cap {
         Ok(Self {
             surface: LayeredSurface::new(Arc::new(plane), forward == is_end),
             on_plane,
+            outline,
         })
     }
 }

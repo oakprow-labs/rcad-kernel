@@ -1,0 +1,532 @@
+//! Whether a side passes through a flat cap.
+//!
+//! The side is cut into Bézier patches, whose control points bound them since
+//! the weights are positive. A patch whose shadow on the cap's plane is clear of
+//! the cap is done with. One that is not inside it and has control points on
+//! both sides of the plane is cut in four. The rest are leaves. The side crosses
+//! the cap if a leaf inside it has points on both sides, or if a leaf with points
+//! under the plane meets one with points over it along an edge that runs into
+//! the cap, directly or through leaves that keep to the plane.
+//!
+//! The second test is needed beside a cap's own outline, where the side comes
+//! back through the plane close to the edge it starts from, and no one patch
+//! that is inside holds points of both sides.
+
+use geometry::{Frame, Vector3};
+use numeric::Tolerance;
+use nurbs::{NurbsCurve2, NurbsError, NurbsSurface};
+use std::collections::BTreeMap;
+
+/// Where a patch is cut, as a fraction of it. Not a half, so that a side made
+/// symmetrically does not cross the plane exactly along a cut.
+const CUT: f64 = 0.4846;
+
+/// How many patches of one side are looked at against one cap. A side that goes
+/// through the plane along the outline needs about its length over the linear
+/// tolerance, which is more.
+const BUDGET: usize = 100_000;
+
+/// Across the cap's plane, `(a w, b w)`, the height over it `h w`, and the
+/// weight `w`.
+type Homogeneous = [f64; 4];
+
+/// A Bézier patch, with control point `(i, j)` at `i * nv + j`. A curve is one
+/// with `nv = 1`.
+#[derive(Debug, Clone)]
+struct Patch {
+    points: Vec<Homogeneous>,
+    nv: usize,
+    /// The parameters it covers in `u` and in `v`.
+    over: [[f64; 2]; 2],
+}
+
+/// A patch that is not cut any further.
+struct Leaf {
+    patch: Patch,
+    /// Whether it has points more than the tolerance under the plane, and over.
+    reaches: [bool; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Crossing {
+    None,
+    Found,
+    Undecided,
+}
+
+/// The part of the cap's plane inside a closed row of curves.
+pub(crate) struct CapOutline {
+    frame: Frame,
+    pieces: Vec<Patch>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shadow {
+    Inside,
+    Outside,
+    Meets,
+}
+
+impl CapOutline {
+    /// `curves` are in the coordinates of `frame`.
+    pub(crate) fn new(frame: Frame, curves: &[NurbsCurve2]) -> Result<Self, NurbsError> {
+        let mut pieces = Vec::new();
+        for curve in curves {
+            let mut rest = curve.clone();
+            for knot in inner_knots(curve.knots().as_slice(), curve.degree()) {
+                let (before, after) = rest.split(knot)?;
+                pieces.push(curve_patch(&before));
+                rest = after;
+            }
+            pieces.push(curve_patch(&rest));
+        }
+        Ok(Self { frame, pieces })
+    }
+
+    /// Whether `side` has points more than the linear tolerance over and under
+    /// the plane within a part of it that is that far inside the outline.
+    pub(crate) fn crossed_by(
+        &self,
+        side: &NurbsSurface,
+        tolerance: Tolerance,
+    ) -> Result<Crossing, NurbsError> {
+        let patches = bezier_patches(side)?;
+        let patches: Vec<_> = patches.iter().map(|patch| self.patch(patch)).collect();
+        let tolerance = tolerance.linear();
+        // All but a few sides keep to one side of a cap, and are done with here.
+        let heights = patches.iter().map(Patch::heights);
+        let (low, high) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (c, d)| {
+            (a.min(c), b.max(d))
+        });
+        if keeps_to_one_side(low, high, tolerance) {
+            return Ok(Crossing::None);
+        }
+        Ok(self.search(patches, tolerance, BUDGET))
+    }
+
+    fn patch(&self, surface: &NurbsSurface) -> Patch {
+        let origin = self.frame.origin();
+        let axes = [
+            self.frame.x_axis(),
+            self.frame.y_axis(),
+            self.frame.z_axis(),
+        ];
+        let points = surface.control_points().iter().zip(surface.weights());
+        let points = points.map(|(&point, &w)| {
+            let [a, b, h] = axes.map(|axis: Vector3| (point - origin).dot(axis) * w);
+            [a, b, h, w]
+        });
+        Patch {
+            points: points.collect(),
+            nv: surface.v_knots().control_point_count(),
+            over: [surface.u_domain(), surface.v_domain()]
+                .map(|domain| [domain.start(), domain.end()]),
+        }
+    }
+
+    fn search(&self, mut patches: Vec<Patch>, tolerance: f64, mut budget: usize) -> Crossing {
+        let mut leaves = Vec::new();
+        while let Some(patch) = patches.pop() {
+            let Some(left) = budget.checked_sub(1) else {
+                return Crossing::Undecided;
+            };
+            budget = left;
+            let (low, high) = patch.heights();
+            let shadow = self.shadow(&patch, tolerance);
+            if shadow == Shadow::Outside {
+                continue;
+            }
+            if shadow == Shadow::Meets && !keeps_to_one_side(low, high, tolerance) {
+                patches.extend(patch.quarters());
+                continue;
+            }
+            let [Some(under), Some(over)] =
+                [-1.0, 1.0].map(|sign| reaches(patch.clone(), sign, tolerance, &mut budget))
+            else {
+                return Crossing::Undecided;
+            };
+            if shadow == Shadow::Inside && under && over {
+                return Crossing::Found;
+            }
+            leaves.push(Leaf {
+                patch,
+                reaches: [under, over],
+            });
+        }
+        self.joined(&leaves, tolerance)
+    }
+
+    /// Whether a leaf under the plane is joined to one over it through edges
+    /// that run into the outline, with only leaves on the plane between them.
+    fn joined(&self, leaves: &[Leaf], tolerance: f64) -> Crossing {
+        if (0..2).any(|side| !leaves.iter().any(|leaf| leaf.reaches[side])) {
+            return Crossing::None;
+        }
+        let mut next = vec![Vec::new(); leaves.len()];
+        for (a, b, edge) in neighbours(leaves) {
+            next[a].push((b, edge.clone()));
+            next[b].push((a, edge));
+        }
+        let mut seen: Vec<bool> = leaves.iter().map(|leaf| leaf.reaches[0]).collect();
+        let mut from: Vec<usize> = (0..leaves.len()).filter(|&k| seen[k]).collect();
+        while let Some(k) = from.pop() {
+            for (to, edge) in &next[k] {
+                if seen[*to] || !self.holds_part_of(edge.clone(), tolerance) {
+                    continue;
+                }
+                if leaves[*to].reaches[1] {
+                    return Crossing::Found;
+                }
+                seen[*to] = true;
+                from.push(*to);
+            }
+        }
+        Crossing::None
+    }
+
+    /// Whether a part of the curve `edge` is inside the outline: the edge of a
+    /// large leaf reaches past it where a part of the edge does not. It is cut
+    /// until a piece or an end of one is inside, or it is as good as straight.
+    fn holds_part_of(&self, edge: Patch, tolerance: f64) -> bool {
+        let mut pieces = vec![edge];
+        while let Some(piece) = pieces.pop() {
+            match self.shadow(&piece, tolerance) {
+                Shadow::Inside => return true,
+                Shadow::Outside => {}
+                Shadow::Meets => {
+                    let mut ends = [0, piece.points.len() - 1].into_iter();
+                    if ends.any(|k| self.shadow(&piece.point(k), tolerance) == Shadow::Inside) {
+                        return true;
+                    }
+                    if !is_straight(&piece.seen(), tolerance) {
+                        pieces.extend(piece.cut(0));
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Where the control points of `patch`, seen along the normal, are: all
+    /// more than `tolerance` clear of the outline and inside or outside it, or
+    /// not.
+    fn shadow(&self, patch: &Patch, tolerance: f64) -> Shadow {
+        let seen = patch.seen();
+        let Some(&from) = seen.first() else {
+            return Shadow::Outside;
+        };
+        let size = extent(&seen).max(tolerance);
+        let mut inside = false;
+        let mut pieces = self.pieces.clone();
+        while let Some(piece) = pieces.pop() {
+            let outline = piece.seen();
+            let (Some(&start), Some(&end)) = (outline.first(), outline.last()) else {
+                continue;
+            };
+            if apart(&seen, &outline, tolerance) {
+                // The point is clear of the control points of the piece, so the
+                // chord goes round it as the piece does.
+                if passes_right_of(from, start, end) {
+                    inside = !inside;
+                }
+            } else if extent(&outline) > size {
+                pieces.extend(piece.cut(0));
+            } else {
+                return Shadow::Meets;
+            }
+        }
+        if inside {
+            Shadow::Inside
+        } else {
+            Shadow::Outside
+        }
+    }
+}
+
+/// The pairs of leaves that share part of an edge, with the shorter of the two
+/// edges. Every cut is at the same place in the same span, so along a line the
+/// shorter edge is within the longer one.
+fn neighbours(leaves: &[Leaf]) -> Vec<(usize, usize, Patch)> {
+    // By the line the edge is on: those of the leaves before it and after it.
+    let mut lines = BTreeMap::<(usize, u64), [Vec<(f64, f64, usize)>; 2]>::new();
+    for (k, leaf) in leaves.iter().enumerate() {
+        for axis in 0..2 {
+            let along = leaf.patch.over[1 - axis];
+            for (after, at) in [(1, leaf.patch.over[axis][0]), (0, leaf.patch.over[axis][1])] {
+                let line = lines.entry((axis, at.to_bits())).or_default();
+                line[after].push((along[0], along[1], k));
+            }
+        }
+    }
+    let mut pairs = Vec::new();
+    for ((axis, _), [mut before, mut after]) in lines {
+        for side in [&mut before, &mut after] {
+            side.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        let (mut i, mut j) = (0, 0);
+        while let (Some(&a), Some(&b)) = (before.get(i), after.get(j)) {
+            if a.0.max(b.0) < a.1.min(b.1) {
+                let edge = if a.1 - a.0 <= b.1 - b.0 {
+                    leaves[a.2].patch.edge(axis, 1)
+                } else {
+                    leaves[b.2].patch.edge(axis, 0)
+                };
+                pairs.push((a.2, b.2, edge));
+            }
+            if a.1 <= b.1 {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    pairs
+}
+
+/// Heights within `tolerance` of the plane are on it, so a patch from `low` to
+/// `high` crosses it only if `low < -tolerance` and `high > tolerance`.
+fn keeps_to_one_side(low: f64, high: f64, tolerance: f64) -> bool {
+    low >= -tolerance || high <= tolerance
+}
+
+/// Whether the patch has a point more than `tolerance` over the plane, or under
+/// it with `sign = -1`. `None` if the budget ran out first.
+fn reaches(patch: Patch, sign: f64, tolerance: f64, budget: &mut usize) -> Option<bool> {
+    let mut patches = vec![patch];
+    while let Some(patch) = patches.pop() {
+        *budget = budget.checked_sub(1)?;
+        let (low, high) = patch.heights();
+        if (sign * low).max(sign * high) <= tolerance {
+            continue;
+        }
+        if patch.corners().any(|[_, _, h, w]| sign * h / w > tolerance) {
+            return Some(true);
+        }
+        patches.extend(patch.quarters());
+    }
+    Some(false)
+}
+
+impl Patch {
+    /// The curve along the low side (`end = 0`) or the high side of `axis`.
+    fn edge(&self, axis: usize, end: usize) -> Self {
+        let (nu, nv) = (self.points.len() / self.nv, self.nv);
+        let points = if axis == 0 {
+            let first = end * (nu - 1) * nv;
+            self.points[first..first + nv].to_vec()
+        } else {
+            let column = end * (nv - 1);
+            (0..nu).map(|i| self.points[i * nv + column]).collect()
+        };
+        Self {
+            points,
+            nv: 1,
+            over: self.over,
+        }
+    }
+
+    fn point(&self, k: usize) -> Self {
+        Self {
+            points: vec![self.points[k]],
+            nv: 1,
+            over: self.over,
+        }
+    }
+
+    fn heights(&self) -> (f64, f64) {
+        let heights = self.points.iter().map(|[_, _, h, w]| h / w);
+        heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), h| {
+            (low.min(h), high.max(h))
+        })
+    }
+
+    fn seen(&self) -> Vec<[f64; 2]> {
+        let points = self.points.iter();
+        points.map(|[a, b, _, w]| [a / w, b / w]).collect()
+    }
+
+    /// The control points that are on the patch.
+    fn corners(&self) -> impl Iterator<Item = Homogeneous> + '_ {
+        let last = self.points.len() - 1;
+        let corners = [0, self.nv - 1, last + 1 - self.nv, last];
+        corners.into_iter().map(|k| self.points[k])
+    }
+
+    /// In two along `u`, and each of those in two along `v`.
+    fn quarters(&self) -> impl Iterator<Item = Self> {
+        let halves = self.cut(0).into_iter();
+        halves.flat_map(|half| half.cut(1))
+    }
+
+    fn cut(&self, axis: usize) -> [Self; 2] {
+        let (nu, nv) = (self.points.len() / self.nv, self.nv);
+        let lines: Vec<Vec<usize>> = if axis == 0 {
+            (0..nv)
+                .map(|j| (0..nu).map(|i| i * nv + j).collect())
+                .collect()
+        } else {
+            (0..nu)
+                .map(|i| (0..nv).map(|j| i * nv + j).collect())
+                .collect()
+        };
+        let mut halves = [self.clone(), self.clone()];
+        let [low, high] = self.over[axis];
+        let at = low + CUT * (high - low);
+        halves[0].over[axis][1] = at;
+        halves[1].over[axis][0] = at;
+        for line in lines {
+            // De Casteljau: the first points of each round are one half, and
+            // the last are the other.
+            let mut row: Vec<_> = line.iter().map(|&k| self.points[k]).collect();
+            for round in 0..line.len() {
+                halves[0].points[line[round]] = row[0];
+                halves[1].points[line[line.len() - 1 - round]] = row[row.len() - 1];
+                row = row.windows(2).map(|p| between(p[0], p[1])).collect();
+            }
+        }
+        halves
+    }
+}
+
+fn between(a: Homogeneous, b: Homogeneous) -> Homogeneous {
+    std::array::from_fn(|k| (1.0 - CUT) * a[k] + CUT * b[k])
+}
+
+/// The knots strictly inside the domain, each once.
+fn inner_knots(knots: &[f64], degree: usize) -> Vec<f64> {
+    let mut inner = knots[degree + 1..knots.len() - degree - 1].to_vec();
+    inner.dedup();
+    inner
+}
+
+fn bezier_patches(surface: &NurbsSurface) -> Result<Vec<NurbsSurface>, NurbsError> {
+    let mut strips = Vec::new();
+    let mut rest = surface.clone();
+    for knot in inner_knots(surface.u_knots().as_slice(), surface.u_degree()) {
+        let (before, after) = rest.split_at_u(knot)?;
+        strips.push(before);
+        rest = after;
+    }
+    strips.push(rest);
+    let mut patches = Vec::new();
+    for mut rest in strips {
+        for knot in inner_knots(surface.v_knots().as_slice(), surface.v_degree()) {
+            let (before, after) = rest.split_at_v(knot)?;
+            patches.push(before);
+            rest = after;
+        }
+        patches.push(rest);
+    }
+    Ok(patches)
+}
+
+fn curve_patch(curve: &NurbsCurve2) -> Patch {
+    let points = curve.control_points().iter().zip(curve.weights());
+    let points = points.map(|(point, &w)| [point.u * w, point.v * w, 0.0, w]);
+    Patch {
+        points: points.collect(),
+        nv: 1,
+        over: [[curve.domain().start(), curve.domain().end()], [0.0; 2]],
+    }
+}
+
+/// The larger side of the box of the points.
+fn extent(points: &[[f64; 2]]) -> f64 {
+    let range = |axis| range(points, axis);
+    let [x, y] = [[1.0, 0.0], [0.0, 1.0]].map(range);
+    (x.1 - x.0).max(y.1 - y.0)
+}
+
+fn range(points: &[[f64; 2]], axis: [f64; 2]) -> (f64, f64) {
+    let along = points.iter().map(|p| p[0] * axis[0] + p[1] * axis[1]);
+    along.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
+        (low.min(x), high.max(x))
+    })
+}
+
+/// Whether no point is more than `bound` from the line through the first and
+/// the last. Points that start and end together are not.
+fn is_straight(points: &[[f64; 2]], bound: f64) -> bool {
+    let (Some(a), Some(b)) = (points.first(), points.last()) else {
+        return true;
+    };
+    let [x, y] = [b[0] - a[0], b[1] - a[1]];
+    let length = x.hypot(y);
+    let off = |p: &[f64; 2]| (x * (p[1] - a[1]) - y * (p[0] - a[0])).abs();
+    if length > bound {
+        points.iter().all(|p| off(p) <= bound * length)
+    } else {
+        extent(points) <= bound
+    }
+}
+
+/// Whether a line with more than `margin` between them parts the two sets:
+/// along an axis of the plane, or along the chord of the second.
+fn apart(patch: &[[f64; 2]], piece: &[[f64; 2]], margin: f64) -> bool {
+    let chord = piece.first().zip(piece.last()).and_then(|(a, b)| {
+        let [x, y] = [b[0] - a[0], b[1] - a[1]];
+        let length = x.hypot(y);
+        (length > 0.0).then(|| [-y / length, x / length])
+    });
+    let axes = [Some([1.0, 0.0]), Some([0.0, 1.0]), chord];
+    axes.into_iter().flatten().any(|axis| {
+        let (a, b) = (range(patch, axis), range(piece, axis));
+        a.0 - b.1 > margin || b.0 - a.1 > margin
+    })
+}
+
+/// Whether the segment passes to the right of `point`, at its height.
+fn passes_right_of(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> bool {
+    if (start[1] > point[1]) == (end[1] > point[1]) {
+        return false;
+    }
+    let along = (point[1] - start[1]) / (end[1] - start[1]);
+    start[0] + along * (end[0] - start[0]) > point[0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CapOutline, Crossing, Patch, keeps_to_one_side};
+    use geometry::{Frame, Point3, Vector3};
+    use numeric::Tolerance;
+    use nurbs::{KnotVector, NurbsCurve2};
+
+    #[test]
+    fn a_height_of_the_tolerance_is_on_the_plane() {
+        let t = 1e-6_f64;
+        for (low, high) in [(-t, 1.0), (-t.next_down(), 1.0), (-1.0, t), (0.0, 0.0)] {
+            assert!(keeps_to_one_side(low, high, t), "{low} {high}");
+        }
+        assert!(keeps_to_one_side(-1.0, t.next_down(), t));
+        assert!(!keeps_to_one_side(-t.next_up(), t.next_up(), t));
+    }
+
+    /// A wall on an edge of the square cap, from under it to over it, goes
+    /// through the plane along the whole edge.
+    #[test]
+    fn a_crossing_along_the_outline_runs_out_of_work() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]];
+        let sides = corners.windows(2).map(|ends| {
+            let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+            let points = ends.iter().map(|&[u, v]| geometry::Point2::new(u, v));
+            NurbsCurve2::new(knots, points.collect(), vec![1.0; 2]).unwrap()
+        });
+        let outline = CapOutline::new(frame, &sides.collect::<Vec<_>>()).unwrap();
+        let wall = Patch {
+            points: vec![
+                [0.0, 0.0, -1.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0],
+                [1.0, 0.0, -1.0, 1.0],
+                [1.0, 0.0, 1.0, 1.0],
+            ],
+            nv: 2,
+            over: [[0.0, 1.0]; 2],
+        };
+        let found = outline.search(vec![wall], tolerance.linear(), 1000);
+        assert_eq!(found, Crossing::Undecided);
+    }
+}

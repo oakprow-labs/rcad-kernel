@@ -60,3 +60,8 @@ unchanged.
 - Revisit: a shard takes over 250 minutes, or a mutant's result differs with
   the opt-level; add shards in the nightly workflow, or change the list in
   `.cargo/mutants.toml`.
+
+Edit (2026-12-26): in the first try-out run
+([run 51901881099](https://github.com/oakprow-labs/rcad-kernel/actions/runs/51901881099))
+one shard lost its runner after 75 minutes. PR #PRNUM gives each test process
+a memory limit.

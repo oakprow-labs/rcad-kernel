@@ -11,6 +11,9 @@ additional_cargo_args = [
     "--config", "profile.dev.package.nurbs.opt-level=1",
     "--config", "profile.dev.package.topology.opt-level=1",
     "--config", "profile.dev.debug=0",
+    # A mutant can make a test allocate without end. Each test process may use
+    # 1.5 GiB of address space, so that the test aborts and not the runner.
+    "--config", "target.x86_64-unknown-linux-gnu.runner=['prlimit', '--as=1610612736']",
 ]
 
 # Mutant i runs in shard i mod 3, so each shard gets a share of every crate.

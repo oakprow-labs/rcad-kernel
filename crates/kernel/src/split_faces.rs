@@ -4,14 +4,16 @@
 mod corner;
 
 use crate::arc_edges::ArcEdge;
-use crate::locate::{LocateError, widened};
+use crate::locate::{LocateError, ends_of, widened};
 use crate::new_vertices::NewVertex;
 use crate::split_edges::SplitEdges;
 use crate::{BooleanFault, EntityRef, Operand};
 use corner::{Direction, is_between};
-use geometry::{GeometryError, Point2, Point3, Surface};
+use geometry::{
+    Circle2, Ellipse2, GeometryError, Line2, Point2, Point3, SignedArea, Surface, Winding,
+};
 use numeric::Tolerance;
-use nurbs::NurbsError;
+use nurbs::{NurbsCurve2, NurbsError};
 use std::collections::BTreeMap;
 use topology::{
     Body, Corner, EdgeGeometry, Entity, Face, HalfEdge, Handle, Loop, LoopBoundary, StableId,
@@ -46,7 +48,8 @@ pub(crate) enum SplitFaceError {
         faces: [EntityRef; 2],
         at: Point3,
     },
-    /// The face has holes, which this does not split yet.
+    /// The face falls apart, and has a hole that no chain joins to the loop
+    /// that is split. Which piece it is in is not worked out yet.
     FaceHasHoles {
         face: EntityRef,
     },
@@ -69,8 +72,14 @@ pub(crate) enum SplitFaceError {
     EndsApart {
         faces: [EntityRef; 2],
     },
-    /// The arc does not part the face: a chain that it is on has a loose end.
+    /// The arc does not part the face: a chain that it is on has a loose end, or
+    /// is the only one between two loops.
     LooseChain {
+        faces: [EntityRef; 2],
+    },
+    /// The arc splits the loop of a hole, and the areas in (u, v) do not tell
+    /// which part is still a hole.
+    SidesUnclear {
         faces: [EntityRef; 2],
     },
     Topology(TopologyError),
@@ -245,11 +254,23 @@ impl Work<'_> {
         self.body.set_vertex_tolerance(vertex, new.tolerance)?;
         self.vertices[far] = Some(vertex);
         if from_start {
-            return Ok(made);
+            Ok(made)
+        } else {
+            self.turned(arc, made)
         }
-        // That edge runs against its curve. One that runs with it goes beside
-        // it, which cuts off a face between the two, and it is taken out again.
-        let (from, to) = (Corner::Before(back), Corner::Before(made));
+    }
+
+    /// Puts an edge that runs the way the arc's curve does in the place of that
+    /// of `made`, which was made to run against it, and returns the halfedge
+    /// that does so. It goes beside the old one, on the side of `made`, which
+    /// cuts off a face between the two, and the old one is taken out again.
+    fn turned(
+        &mut self,
+        arc: &ArcEdge,
+        made: Handle<HalfEdge>,
+    ) -> Result<Handle<HalfEdge>, SplitFaceError> {
+        let after = self.body.halfedges().get(made)?.next();
+        let (from, to) = (Corner::Before(after), Corner::Before(made));
         let shapes = geometry_of(arc, self.side);
         let halfedge = self.body.make_edge_face(from, to, shapes, None)?;
         self.body.kill_edge_face(made, None)?;
@@ -323,32 +344,55 @@ impl Work<'_> {
         Ok(None)
     }
 
-    /// Adds one arc, with an end on `loops`, to the face that these bound the
-    /// pieces of. Adds the loop of a new piece to them.
-    fn add(&mut self, loops: &mut Vec<Handle<Loop>>, index: usize) -> Result<(), SplitFaceError> {
+    /// The corners that `arc` leaves its first and its second vertex into.
+    fn corners(
+        &self,
+        loops: &[Handle<Loop>],
+        arc: &ArcEdge,
+        [from, to]: [Handle<Vertex>; 2],
+    ) -> Result<[Handle<HalfEdge>; 2], SplitFaceError> {
+        let from = self.corner(loops, from, arc, true)?;
+        Ok([from, self.corner(loops, to, arc, false)?])
+    }
+
+    fn loop_of(&self, halfedge: Handle<HalfEdge>) -> Result<Handle<Loop>, TopologyError> {
+        let halfedge = self.body.halfedges().get(halfedge)?;
+        halfedge.parent_loop().ok_or(TopologyError::FreeHalfEdge)
+    }
+
+    /// Adds an arc that has an end on `loops`, all of which are of one face, if
+    /// that does not split the face: it ends at a new vertex, or joins two
+    /// loops, and the one that is gone is taken from `loops`. Returns whether it
+    /// was added.
+    fn attach(
+        &mut self,
+        loops: &mut Vec<Handle<Loop>>,
+        index: usize,
+    ) -> Result<bool, SplitFaceError> {
         let arc = &self.edges[index];
-        let faces = arc.names;
+        let face = arc.names[self.side];
+        let not_on = SplitFaceError::NotOnBoundary { face };
         let Some([start, end]) = arc.ends else {
-            let face = faces[self.side];
-            return Err(SplitFaceError::NotOnBoundary { face });
+            return Err(not_on);
         };
         let halfedge = match [start, end].map(|end| self.vertices[end]) {
             [Some(from), Some(to)] => {
-                let from = self.corner(loops, from, arc, true)?;
-                let to = self.corner(loops, to, arc, false)?;
-                if from == to {
-                    let at = self.end(arc, true)?.at;
-                    return Err(SplitFaceError::ClosedAtCorner { faces, at });
-                }
-                let [a, b] = [from, to].map(|h| self.body.halfedges().get(h));
-                if a?.parent_loop() != b?.parent_loop() {
-                    return Err(SplitFaceError::EndsApart { faces });
+                let [from, to] = self.corners(loops, arc, [from, to])?;
+                let [first, second] = [self.loop_of(from)?, self.loop_of(to)?];
+                if first == second {
+                    return Ok(false);
                 }
                 let shapes = geometry_of(arc, self.side);
                 let (from, to) = (Corner::Before(from), Corner::Before(to));
-                let halfedge = self.body.make_edge_face(from, to, shapes, None)?;
-                loops.extend(self.body.halfedges().get(halfedge)?.parent_loop());
-                halfedge
+                let face = self.body.loops().get(second)?.face();
+                if self.body.faces().get(face)?.outer_loop() == second {
+                    let made = self.body.make_edge_kill_hole(to, from, shapes)?;
+                    loops.retain(|&bound| bound != first);
+                    self.turned(arc, made)?
+                } else {
+                    loops.retain(|&bound| bound != second);
+                    self.body.make_edge_kill_hole(from, to, shapes)?
+                }
             }
             [Some(from), None] => {
                 let corner = self.corner(loops, from, arc, true)?;
@@ -358,16 +402,112 @@ impl Work<'_> {
                 let corner = self.corner(loops, to, arc, false)?;
                 self.grow(arc, corner, false, start)?
             }
-            [None, None] => {
-                let face = faces[self.side];
-                return Err(SplitFaceError::NotOnBoundary { face });
-            }
+            [None, None] => return Err(not_on),
         };
+        self.arcs[index] = Some(halfedge);
+        self.loosen(arc, halfedge)?;
+        Ok(true)
+    }
+
+    /// Adds an arc that splits a piece of a face, with both ends on one of
+    /// `loops`. Adds the loop of the new piece to them.
+    fn close(&mut self, loops: &mut Vec<Handle<Loop>>, index: usize) -> Result<(), SplitFaceError> {
+        let arc = &self.edges[index];
+        let faces = arc.names;
+        let [Some(start), Some(end)] = arc.ends.map_or([None; 2], |e| e.map(|e| self.vertices[e]))
+        else {
+            let face = faces[self.side];
+            return Err(SplitFaceError::NotOnBoundary { face });
+        };
+        let [from, to] = self.corners(loops, arc, [start, end])?;
+        if from == to {
+            let at = self.end(arc, true)?.at;
+            return Err(SplitFaceError::ClosedAtCorner { faces, at });
+        }
+        let bound = self.loop_of(from)?;
+        if self.loop_of(to)? != bound {
+            return Err(SplitFaceError::EndsApart { faces });
+        }
+        let piece = self.body.loops().get(bound)?.face();
+        let piece = self.body.faces().get(piece)?;
+        let is_hole = piece.outer_loop() != bound;
+        // Any other hole can be on either side of the arc.
+        if piece.inner_loops().len() > usize::from(is_hole) {
+            let face = faces[self.side];
+            return Err(SplitFaceError::FaceHasHoles { face });
+        }
+        let shapes = || geometry_of(arc, self.side);
+        let (from, to) = (Corner::Before(from), Corner::Before(to));
+        let mut halfedge = self.body.make_edge_face(from, to, shapes(), None)?;
+        let mut made = self.loop_of(halfedge)?;
+        if is_hole && !self.is_round(made, bound, arc)? {
+            self.body.kill_edge_face(halfedge, None)?;
+            let back = self.body.make_edge_face(to, from, shapes(), None)?;
+            made = self.loop_of(back)?;
+            halfedge = self.turned(arc, back)?;
+        }
+        loops.push(made);
         self.arcs[index] = Some(halfedge);
         self.loosen(arc, halfedge)
     }
 
+    /// Whether `made` is the outer loop, and `other` the hole, of the two that
+    /// `arc` made of the loop of a hole.
+    ///
+    /// Their signed areas add up to that of the hole, which is negative for a
+    /// face on the left of its loops. So the outer one is larger by the area of
+    /// the hole at least, however small its piece is.
+    fn is_round(
+        &self,
+        made: Handle<Loop>,
+        other: Handle<Loop>,
+        arc: &ArcEdge,
+    ) -> Result<bool, SplitFaceError> {
+        let face = self.body.loops().get(made)?.face();
+        let anticlockwise = self.body.faces().get(face)?.same_sense();
+        let areas = [self.area(made)?, self.area(other)?];
+        let [Some(made), Some(other)] = areas else {
+            return Err(SplitFaceError::SidesUnclear { faces: arc.names });
+        };
+        match made.plus(other.reversed()).winding() {
+            Some(found) => Ok((found == Winding::CounterClockwise) == anticlockwise),
+            None => Err(SplitFaceError::SidesUnclear { faces: arc.names }),
+        }
+    }
+
+    /// The area in (u, v) that a loop goes round, positive if anticlockwise.
+    /// `None` if it has a p-curve of an unknown kind.
+    fn area(&self, bound: Handle<Loop>) -> Result<Option<SignedArea>, SplitFaceError> {
+        let mut corners = Vec::new();
+        let mut bulges = SignedArea::ZERO;
+        for handle in self.around(bound)? {
+            let (start, end) = ends_of(&self.body, handle)?;
+            corners.extend([start, end]);
+            let halfedge = self.body.halfedges().get(handle)?;
+            let pcurve = halfedge.pcurve().ok_or(TopologyError::FreeHalfEdge)?;
+            let any = pcurve.as_any();
+            let bulge = if any.is::<Line2>() {
+                SignedArea::ZERO
+            } else if let Some(circle) = any.downcast_ref::<Circle2>() {
+                circle.chord_area()
+            } else if let Some(ellipse) = any.downcast_ref::<Ellipse2>() {
+                ellipse.chord_area()
+            } else if let Some(spline) = any.downcast_ref::<NurbsCurve2>() {
+                spline.chord_area()?
+            } else {
+                return Ok(None);
+            };
+            let along = self.body.edges().get(halfedge.edge())?.halfedge() == handle;
+            bulges = bulges.plus(if along { bulge } else { bulge.reversed() });
+        }
+        Ok(Some(SignedArea::polygon(&corners).plus(bulges)))
+    }
+
     /// Splits `face`, whose ID is `id`, along the arcs in `left`.
+    ///
+    /// First come the arcs that split nothing: they join the holes to each other
+    /// and to the outer loop while all are still on one face. The arcs that are
+    /// left then split it.
     fn split(
         &mut self,
         id: StableId,
@@ -376,22 +516,26 @@ impl Work<'_> {
     ) -> Result<(), SplitFaceError> {
         let bounds = self.body.faces().get(face)?;
         let name = EntityRef::face(id);
-        if !bounds.inner_loops().is_empty() {
-            return Err(SplitFaceError::FaceHasHoles { face: name });
-        }
         let mut loops = vec![bounds.outer_loop()];
+        loops.extend(bounds.inner_loops());
         let added = left.clone();
+        let mut closing = Vec::new();
         while !left.is_empty() {
             let place = self
                 .next_arc(&loops, &left)?
                 .ok_or(SplitFaceError::NotOnBoundary { face: name })?;
-            self.add(&mut loops, left.remove(place))?;
+            let index = left.remove(place);
+            if !self.attach(&mut loops, index)? {
+                closing.push(index);
+            }
+        }
+        for index in closing {
+            self.close(&mut loops, index)?;
         }
         for index in added {
-            let halfedges = self.body.halfedges();
             if let Some(halfedge) = self.arcs[index] {
-                let halfedge = halfedges.get(halfedge)?;
-                if halfedge.parent_loop() == halfedges.get(halfedge.twin())?.parent_loop() {
+                let twin = self.body.halfedges().get(halfedge)?.twin();
+                if self.loop_of(halfedge)? == self.loop_of(twin)? {
                     let faces = self.edges[index].names;
                     return Err(SplitFaceError::LooseChain { faces });
                 }
@@ -433,8 +577,10 @@ fn gap(surface: &dyn Surface, a: Point2, b: Point2) -> Result<f64, GeometryError
 /// exactly, for two straight p-curves, and else by less than the angular
 /// tolerance (`<`).
 ///
-/// A face with holes, and arcs that do not reach the boundary of their face,
-/// are errors for now. `split` is left as it was, also where this fails.
+/// The arcs may join the holes of a face to each other and to its outer loop. A
+/// face that falls apart and has a hole left that is on none of the chains that
+/// split it, and arcs that do not reach the boundary of their face, are errors
+/// for now. `split` is left as it was, also where this fails.
 pub(crate) fn split_faces(
     split: &SplitEdges,
     side: Operand,

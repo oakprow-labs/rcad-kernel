@@ -155,10 +155,12 @@ use std::sync::Arc;
 ///   `tol / 2` from the exact one (`<=`) halfway between its samples, plus
 ///   `64 eps * size` over the sine of the angle between the axes. Where that
 ///   takes more knots or samples than are allowed it is held to `4 tol`, and
-///   as a last step to the carriers alone. That is so for some pairs with axes
-///   less than 1e-2 radians apart, where a point can be hundreds of `tol` from
-///   the exact curve and moving both cylinders can move it by as much, and
-///   for some with radii of 100 mm or more, where it has been up to `6 tol`.
+///   as a last step to the carriers alone. Of 830 pairs of whole cylinders with
+///   axes 1e-2 radians or more apart and thinner radii of up to 3 m, none was
+///   more than `tol` from the exact curve at any point, and with 5 and 10 m it
+///   has been `3.3 tol`. With axes closer to parallel the rounding is what
+///   counts: `size` is that of the patches, which are then long, and at 1e-4
+///   radians it has been `37 tol`.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the
@@ -182,15 +184,13 @@ use std::sync::Arc;
 /// the axis of a tall cylinder or two tall cylinders almost along each other,
 /// that `64 eps` times its reach from the origin of space is `tol` or more.
 /// A fitted curve cannot be had either where it or its p-curve needs more
-/// knots or samples than are allowed. At the default tolerance that happens to
-/// some pairs with a thinner radius of 10 m, most with radii within a few
-/// percent of each other but one with the wider twice the thinner, and rarely
-/// from 100 mm up. How many depends on the angle between the axes and on how
-/// near the pair is to touching. It also happens, rarely, where a rim or the
-/// end of a turn passes a fitted curve at its highest or lowest point and the
-/// axes are a few degrees apart or less: the curve then goes a little past the
-/// rim, and its p-curve, held inside, has only the rest of `tol`. Wide pairs and
-/// nearly parallel ones also take seconds, up to about 40 in a release build.
+/// knots or samples than are allowed, which no pair with a thinner radius of up
+/// to 10 m is known to. It also happens where a rim or the end of a turn passes a
+/// fitted curve at its highest or lowest point and `64 eps * size` over the sine
+/// of the angle between the axes is about `tol` or more, as for pipes hundreds of
+/// metres long whose axes are 3e-4 radians apart: the curve can then be past the
+/// rim by as much as that. Wide pairs, nearly parallel ones and those with nearly
+/// one radius also take seconds, tens of them at times, in a release build.
 /// The ellipses of two cylinders are up to about half the sum of the radius
 /// difference and the miss from a surface. Once that sum is about `tol`, a rim
 /// that cuts one can leave its p-curve half of `tol`, which is then not
@@ -473,7 +473,7 @@ mod tests {
     use fit::FitError;
     use geometry::GeometryError;
 
-    // Pairs that need the last share take minutes in a debug build.
+    // No pair is known to need the last share.
     #[test]
     fn a_curve_is_loosened_only_as_far_as_it_has_to_be() {
         let not_met = || Err(IntersectError::ToleranceNotMet {});

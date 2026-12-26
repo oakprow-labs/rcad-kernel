@@ -1367,30 +1367,37 @@ curve is also held to at most `T / 2` from the exact one halfway between its
 samples, plus the rounding of the shapes over the sine of the angle between the
 axes. Where that takes more knots or samples than are allowed, it is held to
 `4 T`, and as a last step only to the surfaces. The result does not say which.
-With the axes 0.01 radians or more apart, no point of over 1,200 random pairs was
-more than `2 T` from the exact curve, and for thinner radii of 100 mm to 10 m
-with the wider 1.001 to 4 times that the worst was `6 T`. With axes 1e-4 to 1e-2
-radians apart 29 of 100 pairs had a point over `T` away, the worst 651 `T`, and
-moving both cylinders moved a curve by up to 359 `T`. Do not look for the curves of nearly parallel or very wide cylinders by their place
-to within `T`.
+
+Measured at the default tolerance, on whole cylinders of random radii, angles,
+offsets and seams, the largest distance from a point of the exact curve was
+
+- under `T` in all of 830 pairs with the axes 0.01 radians or more apart and
+  thinner radii of 0.5 mm to 3 m, radii that nearly agree included;
+- `3.3 T` in 168 pairs with thinner radii of 1 to 10 m, over `T` in 3 of them,
+  all with radii of 5 or 10 m that are within 1% of each other;
+- `37 T` in 100 pairs with axes 1e-4 to 1e-2 radians apart, over `T` in 27, all
+  with axes under 3e-3 radians apart. There the rounding is most of it, since
+  the cylinders have to be long for the curves to be whole.
+
+Moving both cylinders moves the curves with them: to within `0.5 T` in 300 pairs
+with axes 0.01 radians or more apart, and in 56 pairs closer to parallel to within
+`0.3 T` but for one, which moved by `3.3 T`.
+
+So do not look for the curves of nearly parallel cylinders, or of two pipes some
+metres wide with nearly one radius, by their place to within `T`.
 
 Where no such curve or p-curve can be had, the pair is
-`IntersectError::ToleranceNotMet`. At the default tolerance that happens to
+`IntersectError::ToleranceNotMet`. No pair of whole cylinders with a thinner
+radius of up to 10 m did that in over 1,000 tried. It does happen where a rim or
+the end of a turn passes a curve at its highest or lowest point and that rounding
+over the sine is about `T` or more: 4 of 70 such rims with axes 1e-4 to 3.5e-4
+radians apart, and none of 340 with axes 0.1 to 15 degrees apart.
 
-- pairs with a thinner radius of 10 m: 19 of the 42 tried, most with radii up to
-  3% apart, and one with the wider twice the thinner. None of as many at each of
-  1, 2 and 5 m was refused, but 2 of 40 random pairs of 100 mm to 1 m were;
-- now and then a pair where a rim or the end of a turn passes a curve at its
-  highest or lowest point, with axes a few degrees apart or less: 1 of 700 such
-  rims tried within `2 T` of the lowest point.
-
-The share depends on the angle between the axes and on how near the pair is to
-touching.
-
-Wide pairs and nearly parallel ones are slow. In a release build most pairs take
-under a second for radii of a few millimetres, 2 s at 100 mm, 5 s at 300 mm and 7
-to 16 s from a metre up, the slowest 41 s. With axes under 1e-2 radians apart a
-pair takes about 9 s and up to 36 s.
+Wide pairs, nearly parallel ones and those with nearly one radius are slow. In a
+release build most pairs of a few millimetres take under a second. Half of those
+with thinner radii of 1 to 10 m take 7 to 24 s, and the slowest took 71 s. Nearly
+parallel ones take 11 s and up to 114 s, and radii of 80 to 400 mm within 5% of
+each other 16 s and up to 31 s.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side

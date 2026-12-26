@@ -23,6 +23,16 @@ fn solid(sections: &[Section]) -> Result<LayeredBody, LoftError> {
     made(sections, BodyKind::Solid)
 }
 
+fn made_ruled(sections: &[Section]) -> Result<LayeredBody, LoftError> {
+    let options = LoftBodyOptions::ruled();
+    build(
+        &row(sections),
+        &options,
+        BodyKind::Solid,
+        Tolerance::default(),
+    )
+}
+
 #[track_caller]
 fn assert_crosses(sections: &[Section], at: usize) {
     let found = solid(sections).err();
@@ -131,6 +141,43 @@ fn a_side_of_flat_sections_through_a_cap_is_refused() {
     let sections = [square(2.0, 0.0), square(1.98, 0.001), square(2.0, 2.0)];
     assert_crosses(&sections, 0);
     assert_crosses(&upside_down(&sections), 2);
+}
+
+/// Only the left side of the second layer comes up through the first cap, so
+/// the error names that layer and segment. The short section is found within
+/// one patch, and the long one across an edge between two.
+#[test]
+fn the_error_names_the_layer_and_segment_that_cross() {
+    for half in [0.5, 1.5] {
+        let beside = |z| {
+            let corners = [[-0.5, -half], [1.5, -half], [1.5, half], [-0.5, half]];
+            polygon(&corners.map(|[x, y]| p(x, y, z)))
+        };
+        let sections = [square(2.0, 0.0), beside(-1.0), beside(1.0)];
+        let found = made_ruled(&sections).err();
+        assert!(
+            matches!(
+                found,
+                Some(LoftError::CrossesCap {
+                    section: 0,
+                    layer: 1,
+                    segment: 3,
+                    ..
+                })
+            ),
+            "{half}: {found:?}"
+        );
+    }
+}
+
+/// Two corners of the second section are on the plane of the first cap, with a
+/// segment under it on one side of them and over it on the other, so the side
+/// crosses only where segments join.
+#[test]
+fn a_crossing_along_the_joint_of_two_segments_is_found() {
+    let tilted = mapped(&square(1.0, 0.0), |q| p(q.x, q.y, 0.5 * (q.x + q.y)));
+    let sections = [square(2.0, 0.0), tilted];
+    assert_cap_refused(&sections, &LoftBodyOptions::ruled(), 0, "joint");
 }
 
 /// A sheet has no cap to cross.

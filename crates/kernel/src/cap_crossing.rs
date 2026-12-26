@@ -637,9 +637,37 @@ mod tests {
         assert_eq!(pairs, [(0, 1), (1, 0)]);
     }
 
+    /// The longer edge can reach into the cap where the shared stretch does not.
+    #[test]
+    fn the_edge_of_two_neighbours_is_the_shorter_one() {
+        let leaf = |u: [f64; 2], v: [f64; 2]| Leaf {
+            patch: Patch {
+                points: u
+                    .into_iter()
+                    .flat_map(|u| v.map(|v| [u, v, 0.0, 1.0]))
+                    .collect(),
+                nv: 2,
+                over: [u, v],
+            },
+            reaches: [false; 2],
+        };
+        for (before, after) in [(1.0, 0.5), (0.5, 1.0)] {
+            let leaves = [
+                leaf([0.0, before], [0.0, 1.0]),
+                leaf([0.0, after], [1.0, 2.0]),
+            ];
+            let pairs = neighbours(&leaves, 2);
+            let [(0, 1, edge)] = pairs.as_slice() else {
+                panic!("{pairs:?}");
+            };
+            assert_eq!(edge.points, [[0.0, 1.0, 0.0, 1.0], [0.5, 1.0, 0.0, 1.0]]);
+        }
+    }
+
     /// A wall on an edge of the square cap, from under it to over it, goes
     /// through the plane along the whole edge. It only touches the cap, which
-    /// takes cutting it down to the tolerance to tell.
+    /// takes cutting it down to the tolerance to tell: it is decided with a
+    /// budget of 1000 patches and runs out with one of 10.
     #[test]
     fn a_crossing_along_the_outline_runs_out_of_work() {
         let tolerance = Tolerance::default();

@@ -171,14 +171,16 @@ fn circles_that_keep_to_one_plane_cross_where_their_radii_agree() {
         let f = frame([0.0; 3], [-slope, 0.0, 1.0], [1.0, 0.0, slope]);
         let tilted = Circle::new(f, radius, ParameterRange::FULL_TURN, tol()).unwrap();
         let result = solve(&level, &tilted, &can(), binary());
-        let quarter = FRAC_PI_2;
-        only_points(
-            &result,
-            &[
-                (quarter, quarter, contact),
-                (3.0 * quarter, 3.0 * quarter, contact),
-            ],
-        );
+        assert!(result.overlaps().is_empty(), "{result:?}");
+        assert_eq!(result.points().len(), 2, "{result:?}");
+        for (p, quarters) in result.points().iter().zip([1.0, 3.0]) {
+            // About a touch they are so nearly level that rounding moves the
+            // nearest place by some 2e-6.
+            for t in [p.parameter_first, p.parameter_second] {
+                assert!((t - quarters * FRAC_PI_2).abs() < 1e-4, "{result:?}");
+            }
+            assert_eq!(p.contact, contact, "{result:?}");
+        }
     }
 }
 

@@ -95,7 +95,7 @@ Overall score: 54%.
 | Booleans | Boolean contract types: Operation, BooleanOptions, BooleanError, BooleanResult (kernel) | P5-2 | unchecked | `crates/kernel/tests/boolean_contract.rs:7` |
 | Booleans | Union, intersection and subtraction of two solids | P5-19 to P5-43, P5-72 (open) | missing | P5-19 to P5-43 open; no operation in `crates/kernel/src/lib.rs` |
 | Booleans | Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges | P5-3, P5-5 to P5-7; P5-6a (open) | unchecked | `crates/topology/tests/split_edge.rs:537` |
-| Booleans | intersect crate: surface-surface intersection result types and result checker | P5-11, P5-12, P5-16, P5-17; P5-13 to P5-15 (open) | partial | P5-13 to P5-15 open; `crates/intersect/src/lib.rs:17` solves two planes and a plane with a cylinder along its axis, not a leaning plane or two cylinders |
+| Booleans | intersect crate: surface-surface intersection result types and result checker | P5-11, P5-16; P5-12 to P5-15, P5-17 (open) | partial | P5-12 to P5-15, P5-17 open; `crates/intersect/src/lib.rs:13` has curve with surface, no surface-surface solver |
 | Booleans | Change report (kernel crate): record of what an operation did, checker, and join of two steps | P6-1 | unchecked | `crates/kernel/tests/report_check.rs:140` |
 | Feature tree | Feature tree and history | Phase 6 | missing | no code in `crates/` |
 | Tessellation | Meshes from bodies | Phase 7 | missing | no code in `crates/` |
@@ -106,9 +106,8 @@ The largest gaps, by area. Smaller limits, each with its options, are in
 [enhancements.md](enhancements.md).
 
 - **Booleans.** No union, intersection or subtraction yet: the contract types,
-  the building blocks and the test measure exist, but surfaces are intersected
-  only for two planes and a plane with a cylinder along its axis (P5-13 to
-  P5-15) and no boolean is assembled (P5-19 onwards).
+  the building blocks and the test measure exist, but nothing intersects two
+  surfaces (P5-12 to P5-15, P5-17) and no boolean is assembled (P5-19 onwards).
 - **Construction.** Surfaces from curves work, but no extruded, revolved,
   lofted or swept body is built (P4-22 to P4-33). The collapsed-side marker
   at a cone's apex or a sphere's pole is stored, refused by operators at a

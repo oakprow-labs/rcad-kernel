@@ -107,8 +107,7 @@
   stays beside the new ones if it still passes.
 - If a test cannot stay under its name, someone who did not write the change
   checks, by planting faults, that everything it caught is still caught. A
-  dropped check, removed behaviour or a changed answer that is more than a
-  plain correction is mine to decide.
+  dropped check, a changed answer or removed behaviour is mine to decide.
 - No version number or count in a test's name.
 
 ## Protected files

@@ -228,7 +228,9 @@ pub fn sweep(
 ///
 /// # Errors
 ///
-/// Those of [`sweep`], and `NoSegments` also for no loops at all.
+/// Those of [`sweep`], and `NoSegments` also for no loops at all. An error of
+/// the loft, such as `SectionNotJoined`, names the segment within its loop and
+/// not the loop.
 pub fn sweep_loops(
     loops: &[Vec<NurbsCurve>],
     path: &dyn Curve,
@@ -849,9 +851,12 @@ fn distance(a: &[NurbsCurve], b: &[NurbsCurve]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bend, COARSE_TURN, FoldCheck, Samples, Stall, bends_apart, is_coarse, turns_far};
+    use super::{
+        Bend, COARSE_TURN, FoldCheck, Layout, Samples, Stall, bends_apart, is_coarse, turns_far,
+    };
     use geometry::{Circle, Frame, ParameterRange, Point3, Vector3};
     use numeric::Tolerance;
+    use nurbs::{KnotVector, NurbsCurve};
 
     /// A frame at the origin turned `angle` about z.
     fn turned(angle: f64) -> Frame {
@@ -892,6 +897,55 @@ mod tests {
         let start = turned(0.0);
         assert!(!is_coarse(1.0, &start, &turned(1.0), &straight(), 1e-3));
         assert!(is_coarse(1.0, &start, &turned(1.1), &straight(), 1e-3));
+    }
+
+    #[test]
+    fn a_frame_turned_at_any_one_sample_makes_a_span_coarse() {
+        let start = turned(0.0);
+        for k in 0..3 {
+            let mut samples = straight();
+            samples.frames[k] = turned(1.0);
+            assert!(!is_coarse(1.0, &start, &start, &samples, 1e-3), "{k}");
+            samples.frames[k] = turned(1.1);
+            assert!(is_coarse(1.0, &start, &start, &samples, 1e-3), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_span_of_a_layout_is_judged_by_its_own_length_frames_and_samples() {
+        let turning = |turning| {
+            let mut samples = straight();
+            samples.bends[1].turning = turning;
+            Some(samples)
+        };
+        let mut layout = Layout {
+            parameters: vec![10.0, 11.0, 11.5, 13.0],
+            curves: Vec::new(),
+            frames: vec![turned(0.0); 4],
+            samples: vec![turning(0.0), turning(0.8), turning(3.0)],
+        };
+        assert!(!layout.is_coarse(1, 1e-3));
+        assert!(layout.is_coarse(2, 1e-3));
+
+        layout.frames = [0.0, 0.0, 1.1, 1.1].map(turned).to_vec();
+        layout.samples = vec![turning(0.0); 3];
+        for (span, coarse) in [(0, false), (1, true)] {
+            assert_eq!(layout.is_coarse(span, 1e-3), coarse, "{span}");
+        }
+    }
+
+    #[test]
+    fn the_largest_coordinate_is_the_largest_in_magnitude() {
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let points = vec![Point3::new(1.0, -7.0, 3.0), Point3::new(2.0, 4.0, -5.0)];
+        let segment = NurbsCurve::new(knots, points, vec![1.0; 2]).unwrap();
+        let layout = Layout {
+            parameters: Vec::new(),
+            curves: vec![vec![vec![segment]]],
+            frames: Vec::new(),
+            samples: Vec::new(),
+        };
+        assert_eq!(layout.largest_coordinate(), 7.0);
     }
 
     #[test]
@@ -942,6 +996,9 @@ mod tests {
         assert!(bends_apart(&bends, 2.0, 1.0_f64.next_down()));
         assert!(!bends_apart(&bends, 2.0, 1.0));
         assert!(!bends_apart(&bends, 2.0, 1.0_f64.next_up()));
+        // Over a span of 4 it takes the path 2 * 4 * 4 / 8 from straight.
+        assert!(bends_apart(&bends, 4.0, 4.0_f64.next_down()));
+        assert!(!bends_apart(&bends, 4.0, 4.0));
         // One of the two is too slight to count.
         let slight = bent([2.0, 0.0, 0.0], [-1.0, 0.0, 0.0], off);
         assert!(!bends_apart(&slight, 2.0, 0.75));
@@ -962,5 +1019,23 @@ mod tests {
             assert!(!count(7.0, sections, false), "{sections}");
         }
         assert!(count(7.0, 16, false));
+    }
+
+    /// The coarse span has a higher error than the one that last halved, and
+    /// more sections.
+    #[test]
+    fn a_coarse_span_restarts_the_second_count_from_its_error_and_sections() {
+        let mut stall = Stall::NOT_YET;
+        let mut count = |error, sections, coarse| stall.count(error, sections, coarse, true);
+        assert!(!count(4.0, 5, false));
+        assert!(!count(10.0, 12, true));
+        for sections in 13..20 {
+            assert!(!count(6.0, sections, false), "{sections}");
+        }
+        // Half of 10, so the second count starts again, at 20 sections.
+        for sections in 20..40 {
+            assert!(!count(5.0, sections, false), "{sections}");
+        }
+        assert!(count(5.0, 40, false));
     }
 }

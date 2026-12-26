@@ -1056,14 +1056,16 @@ a tight bend, that the three samples step over.
 
 ### A path of very uneven speed can be refused as stalled
 
-**Limit.** A sweep waits for more sections only where the path, or its frame,
-turns. A path whose parameter runs very unevenly without turning gets no such
-wait. A line of two poles 10 mm apart with weights 1 and 1000, or a quarter-turn
-conic whose middle weight is 100, is refused as `Stalled` at 10 sections, and the
-message, that more sections would not reduce the error, is then wrong: the same
-curve with 32 knot spans is swept.
+**Limit.** A sweep waits for more sections only over a span that is too coarse to
+judge, going by the turn of the path or its frame, the way the path bends and the
+check between the samples. A parameter that runs very unevenly earns no wait of
+its own, whether or not the path turns. A line of two poles 10 mm apart with
+weights 1 and 1000, or a quarter-turn conic of radius 10 with weights 1, 40, 1
+(30 for the 40 is swept), is refused as `Stalled` at 10 sections, and the
+message, that more sections would not reduce the error, can then be wrong: the
+same line with 32 knot spans is swept.
 
-**When it matters.** A rational path with weights a hundred or more to one.
+**When it matters.** A rational path with weights some tens to one.
 
 **Options**
 
@@ -1164,10 +1166,14 @@ ten times tighter took up to twice the sections, so four times the time. Such
 spirals used to be refused at once, as `Stalled`. A tolerance of at most 256
 epsilons of the largest coordinate is under the rounding and is still refused
 early; one a little above it can take thousands of sections to meet or to give
-up on. A tolerance under the noise of a path is the same: a line with a ripple
-of 1e-4 mm, 100 rad/mm over 10 mm, its points noisy by 1e-6 mm and swept to 1e-7
-mm, takes 2126 sections and about 14 s before it is `Stalled` at the noise,
-where it used to stop at 44.
+up on.
+
+A tolerance that can never be met can take seconds to minutes to refuse, growing
+with about the square of the path's length. A line with a ripple of 1e-4 mm, 100
+rad/mm, its points noisy by 1e-6 mm and swept to 1e-7 mm, is `Stalled` in a
+release build after 29 s over 10 mm (3086 sections), 88 s over 20 mm (5166) and
+253 s over 30 mm (8629); over 10 mm it used to stop at 14. The figures depend on
+the noise: another sample over 10 mm took 2126 sections and 14 s.
 
 **When it matters.** A helix of many turns at a tight tolerance.
 `SweepLimits::with_max_added_sections` bounds the time.

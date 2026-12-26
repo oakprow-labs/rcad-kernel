@@ -2258,9 +2258,9 @@ splitting instead of stalling. A span is too coarse when the path or its frame
 turns more than 60 degrees over it, when the path bends toward directions more
 than 60 degrees apart at two samples (a steep spiral goes round while its tangent
 barely turns), or when the samples met the tolerance and the check between them
-did not. So a spiral given as one curve is swept. A path of very uneven speed
-that does not turn, such as a rational line with weights a thousand to one, can
-still stall; give it more knots. A tolerance of at most 256 epsilons of the
+did not. So a spiral given as one curve is swept. A path of very uneven speed,
+such as a rational curve with weights some tens to one, can still stall, whether
+or not it turns; give it more knots. A tolerance of at most 256 epsilons of the
 largest coordinate is under the rounding, and is not waited for.
 
 The sections grow with the turning and each pass fits them all again, so the time

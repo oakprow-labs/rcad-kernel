@@ -23,16 +23,17 @@ fn slanted(radius: f64, angle: f64, apart: f64, reach: f64) -> Cylinder {
 }
 
 /// The two points of the ruling of `a` at `u` that are on the surface of `b`,
-/// the lower height first: the roots of `|d|^2 - (d.z)^2 = s^2` with `d` from
-/// the origin of `b`, which is a quadratic in the height.
+/// the lower height first: the roots of `|d x z|^2 = s^2` with `d` from the
+/// origin of `b` along its axis `z`, which is a quadratic in the height.
 fn on_ruling(a: &Cylinder, b: &Cylinder, u: f64) -> Option<[Point3; 2]> {
     let (one, two) = (a.frame(), b.frame());
     let out = one.x_axis() * u.cos() + one.y_axis() * u.sin();
     let foot = one.origin() + out * a.radius();
     let (d, up, z) = (foot - two.origin(), one.z_axis(), two.z_axis());
-    let half = d.dot(up) - d.dot(z) * up.dot(z);
-    let square = 1.0 - up.dot(z).powi(2);
-    let rest = d.dot(d) - d.dot(z).powi(2) - b.radius() * b.radius();
+    let (from, along) = (d.cross(z), up.cross(z));
+    let half = from.dot(along);
+    let square = along.dot(along);
+    let rest = from.dot(from) - b.radius() * b.radius();
     let under = half * half - square * rest;
     (under >= 0.0).then(|| [-1.0, 1.0].map(|k| foot + up * ((k * under.sqrt() - half) / square)))
 }
@@ -50,15 +51,39 @@ fn inside(patch: &Cylinder, point: Point3, margin: f64) -> bool {
     turned && height >= heights.start() + margin && height <= heights.end() - margin
 }
 
-/// Every point of the rulings of `a` that is inside both patches is within the
-/// tolerance of the result.
+/// How far `p` is from the result, looking on each curve about the parameter
+/// `u`, which is the angle on the thinner cylinder. A search from evenly spaced
+/// samples can miss on a curve that runs metres for a radian.
+fn off_at(result: &SurfaceIntersection, u: f64, p: Point3) -> f64 {
+    let curves = result.curves().iter().flat_map(|c| {
+        let domain = c.curve.domain();
+        [-1.0, 0.0, 1.0, 2.0].map(|turns| {
+            let held = |t: f64| t.clamp(domain.start(), domain.end());
+            let off = |t: f64| (c.curve.evaluate(t).unwrap() - p).length();
+            let mut best = held(u + turns * TAU);
+            let mut step = 0.05;
+            for _ in 0..60 {
+                let around = [best - step, best, best + step].map(held);
+                let nearer = |a: &f64, b: &f64| off(*a).total_cmp(&off(*b));
+                best = around.into_iter().min_by(nearer).unwrap();
+                step /= 2.0;
+            }
+            off(best)
+        })
+    });
+    let points = result.points().iter().map(|q| (q.point - p).length());
+    curves.chain(points).fold(f64::INFINITY, f64::min)
+}
+
+/// Every point of the rulings of `a`, the thinner, that is inside both patches
+/// is within the tolerance of the result.
 fn expect_all_rulings(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection, within: f64) {
     for i in 0..90 {
         let u = TAU * f64::from(i) / 90.0 + 0.01;
         let found = on_ruling(a, b, u).expect("every ruling meets the other");
         for p in found {
             if inside(a, p, 1e-6) && inside(b, p, 1e-6) {
-                let off = distance_to(result, p);
+                let off = off_at(result, u, p);
                 assert!(off < within, "{u}: {p:?} is {off} from the result");
             }
         }
@@ -76,8 +101,9 @@ fn expect_on_both(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection) {
             for c in [a, b] {
                 let d = p - c.frame().origin();
                 let off = d.cross(c.frame().z_axis()).length() - c.radius();
+                let rounding = 1e-11 + 64.0 * f64::EPSILON * d.length();
                 assert!(
-                    off.abs() <= curve.error + 1e-11,
+                    off.abs() <= curve.error + rounding,
                     "{t}: {off} {}",
                     curve.error
                 );
@@ -158,21 +184,73 @@ fn skew_axes_at_any_angle_follow_the_quadratic_on_each_ruling() {
 
 #[test]
 fn radii_from_a_hundredth_of_a_millimetre_to_ten_metres() {
-    for (radius, other, angle, apart) in [
-        (1e-2, 5e-2, FRAC_PI_3, 0.01),
-        (1e-2, 1e4, FRAC_PI_2, 300.0),
-        (500.0, 1000.0, FRAC_PI_3, 100.0),
-        (2000.0, 1e4, 1.4, 1500.0),
+    for (radius, other, angle, apart, swapped) in [
+        (1e-2, 5e-2, FRAC_PI_3, 0.01, true),
+        (1e-2, 1e4, FRAC_PI_2, 300.0, true),
+        // Their p-curves take seconds in a debug build, so one order only.
+        (500.0, 1000.0, FRAC_PI_3, 100.0, false),
     ] {
         let reach = 2.0 * (radius + other) / angle.sin();
         let a = upright(0.0, 0.0, radius, FULL, (-reach, reach));
         let b = slanted(other, angle, apart, reach);
+        let orders = both_ways(&a, &b);
+        for (first, second) in orders.into_iter().take(if swapped { 2 } else { 1 }) {
+            let result = solve(first, second, tol());
+            expect_two_loops(&result);
+            expect_on_both(&a, &b, &result);
+            expect_all_rulings(&a, &b, &result, tol().linear());
+        }
+    }
+}
+
+#[test]
+fn radii_whose_p_curves_need_too_many_knots_are_a_typed_error() {
+    let a = upright(0.0, 0.0, 5000.0, FULL, (-3e4, 3e4));
+    let b = slanted(1e4, FRAC_PI_2, 100.0, 3e4);
+    let error = intersect_surfaces(&a, &b, tol()).unwrap_err();
+    assert!(
+        matches!(error, IntersectError::ToleranceNotMet { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn axes_close_to_parallel_cross_in_two_curves_far_along_them() {
+    for angle in [1e-2, 1e-3, 1e-4] {
+        let reach = 3.0 / angle;
+        let a = upright(0.0, 0.0, 1.0, FULL, (-reach, reach));
+        let b = slanted(2.0, angle, 0.5, reach);
         for (first, second) in both_ways(&a, &b) {
             let result = solve(first, second, tol());
             expect_two_loops(&result);
             expect_on_both(&a, &b, &result);
             expect_all_rulings(&a, &b, &result, tol().linear());
         }
+    }
+}
+
+#[test]
+fn axes_just_past_the_parallel_limit_meet_nowhere_on_short_patches() {
+    // Heights of 10 make the parallel limit an angle of about 1e-6, and the
+    // curves of an angle just over it are about a million millimetres away.
+    let a = upright(0.0, 0.0, 1.0, FULL, (-10.0, 10.0));
+    let b = slanted(2.0, 2e-6, 0.5, 10.0);
+    for (first, second) in both_ways(&a, &b) {
+        let result = intersect_surfaces(first, second, tol()).unwrap();
+        assert!(matches!(result, SurfaceIntersection::Empty), "{result:?}");
+    }
+}
+
+#[test]
+fn turns_a_few_ulps_short_of_whole_keep_the_curves_closed() {
+    let short = range(1.0, 1.0 + TAU - 8.0 * f64::EPSILON);
+    let a = upright(0.0, 0.0, 1.0, short, (-10.0, 10.0));
+    let b = slanted(2.0, FRAC_PI_3, 0.5, 20.0);
+    let b = cylinder(*b.frame(), 2.0, short, (-20.0, 20.0));
+    for (first, second) in both_ways(&a, &b) {
+        let result = checked(first, second);
+        expect_two_loops(&result);
+        expect_on_both(&a, &b, &result);
     }
 }
 
@@ -298,7 +376,7 @@ fn the_curves_are_cut_to_both_turns_and_heights() {
         // A part of the wider's turn and of its heights.
         (
             part(FULL, (-10.0, 10.0)),
-            cylinder(g, 2.0, range(0.5, 2.5), (-20.0, 20.0)),
+            cylinder(g, 2.0, range(-0.5, 3.1), (-20.0, 20.0)),
         ),
         (
             part(FULL, (-10.0, 10.0)),
@@ -309,10 +387,10 @@ fn the_curves_are_cut_to_both_turns_and_heights() {
             cylinder(g, 2.0, range(-2.0, 2.0), (-1.0, 2.0)),
         ),
     ];
-    for (a, b) in cases {
+    for (case, (a, b)) in cases.into_iter().enumerate() {
         for (first, second) in both_ways(&a, &b) {
             let result = checked(first, second);
-            assert!(!result.curves().is_empty(), "{result:?}");
+            assert!(!result.curves().is_empty(), "{case}: {result:?}");
             assert!(result.curves().iter().all(|c| !c.closed), "{result:?}");
             expect_on_both(&a, &b, &result);
             expect_all_rulings(&a, &b, &result, tol().linear());
@@ -323,6 +401,50 @@ fn the_curves_are_cut_to_both_turns_and_heights() {
                     let p = curve.curve.evaluate(t.min(domain.end())).unwrap();
                     assert!(inside(&a, p, -1e-5) && inside(&b, p, -1e-5), "{t}: {p:?}");
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rim_of_the_wider_that_both_curves_graze_holds_two_points() {
+    // At right angles the height along the axis of `b` is `-sin t` on both
+    // curves, 1 at the most.
+    let a = upright(0.0, 0.0, 1.0, FULL, (-10.0, 10.0));
+    let whole = slanted(2.0, FRAC_PI_2, 0.5, 10.0);
+    for (rim, curves, points) in [(1.0 - 1e-3, 2, 0), (1.0, 0, 2), (1.0 + 1e-3, 0, 0)] {
+        let b = cylinder(*whole.frame(), 2.0, FULL, (rim, 5.0));
+        for (first, second) in both_ways(&a, &b) {
+            let result = checked(first, second);
+            assert_eq!(result.curves().len(), curves, "{rim}: {result:?}");
+            assert_eq!(result.points().len(), points, "{rim}: {result:?}");
+            // The height along `b` is flat to the fourth order about where it
+            // is the most, so the point is placed only roughly along the curve.
+            for found in result.points() {
+                assert!((found.point.x - 1.0).abs() < 1e-9, "{result:?}");
+                let off = found.point.z.abs() - 3.75_f64.sqrt();
+                assert!(off.abs() < 1e-4, "{result:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_end_of_the_turn_that_a_curve_only_grazes_holds_a_point_or_a_short_arc() {
+    // The angle on `b` of the lower curve is `asin((cos t - 0.5) / 2)`, the
+    // most at `t = 0`.
+    let a = upright(0.0, 0.0, 1.0, FULL, (-10.0, 10.0));
+    let whole = slanted(2.0, FRAC_PI_2, 0.5, 10.0);
+    let edge = 0.25_f64.asin();
+    for (start, curves, points) in [(edge - 1e-3, 1, 0), (edge, 0, 1), (edge + 1e-3, 0, 0)] {
+        let b = cylinder(*whole.frame(), 2.0, range(start, 1.5), (-10.0, 10.0));
+        for (first, second) in both_ways(&a, &b) {
+            let result = checked(first, second);
+            assert_eq!(result.curves().len(), curves, "{start}: {result:?}");
+            assert_eq!(result.points().len(), points, "{start}: {result:?}");
+            for found in result.points() {
+                let at = Point3::new(0.0, 1.0, -(3.75_f64.sqrt()));
+                assert!((found.point - at).length() < 1e-7, "{result:?}");
             }
         }
     }

@@ -4553,8 +4553,8 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 
 **What.** `intersect_curve_curve` works out how far a curve of the surface gets from a whole line or circle, however narrow the part is where it is furthest. Three things rest on samples:
-1. Where a curve off the surface is nearest a circle, or two sections of a cylinder are nearest and farthest between their crossings, is looked for among 64 places of a turn, and between two sections also at 64 directions of one and at their crossings. Two such places closer together than that are found as one.
-2. The distance of a curve off the plane of a circle joins two distances, one in the plane and one out of it. Where their greatest values do not decide, it is looked at in 1,024 parts of the stretch, and can pass the tolerance between two of them by a small part of a thousandth of it.
+1. Where two sections of a cylinder are nearest and farthest is looked for among 64 places of a turn, at 64 directions of one, and between the places where their heights agree or turn. Two such places closer together than that are found as one. Where a curve off the surface is nearest a line or a circle is looked for between the places where each of the two distances below turns, which are exact, and among 64 places of a turn.
+2. The distance of a curve from a line or a circle joins two distances, one in the surface and one out of it. Where their greatest values do not decide, it is looked at in 1,024 parts of the stretch, and can pass the tolerance between two of them by a small part of a thousandth of it.
 3. Whether a curve is all within the tolerance of the other's whole line, circle or ellipse, which makes its points touches, is looked at in 64 parts of it and at the peaks among them.
 
 **When it matters.** Only where curves are off their surface by about the tolerance, or where two sections are nearly one. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
@@ -4563,7 +4563,7 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 1. **Leave it** until part 2 of P5-36. Recommended: its search in space can take these pairs too.
 2. **Work out where the distance turns** as the zeros of a trigonometric polynomial.
 
-**Cost.** Option 2 changes the circle's branch and the two ellipses' branch in `crates/intersect/src/curve_curve/carrier.rs`, and needs tests at the narrowest partings.
+**Cost.** Option 2 changes `two_ways` and `conics` in `crates/intersect/src/curve_curve/carrier.rs`, and needs tests at the narrowest partings.
 
 **Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
@@ -4596,17 +4596,17 @@ A point on the long axis of an elliptical end, near its middle, is an error too 
 
 **Source.** P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
-## A circle or an ellipse no larger than a few tolerances can give an error for its meetings
+## A circle or an ellipse that bends more tightly than twice the tolerance can give an error for its meetings
 
-**What.** Where a circle or an ellipse bends more tightly than twice the tolerance, a point near it may have no single nearest point, and `intersect_curve_curve` returns `IntersectError::Geometry` with `AmbiguousNearest`.
+**What.** A point near such a curve may have no single nearest point on it. `intersect_curve_curve` then returns `IntersectError::Geometry` with `AmbiguousNearest`, or, for two sections of a cylinder, can give two points for one part where they are near.
 
-**When it matters.** For a curve about as small as the tolerance, such as a circle of radius 0.01 mm at a tolerance of 0.008 mm. At the default tolerance no such curve is a real feature.
+**When it matters.** For a curve about as small as the tolerance, such as a circle of radius 0.01 mm at a tolerance of 0.008 mm, and for a section of a cylinder of radius `r` that rises by more than `r` over twice the tolerance for each unit across, such as 50 at a radius of 0.1 mm and a tolerance of 0.001 mm. At the default tolerance no such curve is a real feature.
 
 **Options**
-1. **Leave it.** Recommended: an error says that the input is degenerate.
-2. **Take any of the nearest points**, and treat a curve all within the tolerance of a point as one.
+1. **Leave it.** Recommended: the input is degenerate.
+2. **Take any of the nearest points**, whose distance is the same, and treat a curve all within the tolerance of a point as one.
 
-**Cost.** Option 2 is a rule for such curves in `near` in `crates/intersect/src/curve_curve.rs`, and tests at it.
+**Cost.** Option 2 is a rule for such curves in `near` in `crates/intersect/src/curve_curve.rs` and `apart` in `crates/intersect/src/curve_curve/carrier.rs`, and tests at it.
 
 **Source.** P5-36, part 1 (`crates/intersect/src/curve_curve.rs`).
 

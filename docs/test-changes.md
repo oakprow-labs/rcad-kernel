@@ -967,6 +967,10 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 
 `loft_solid` refuses a side that passes through a cap now. The comment on `nearly_coincident_sections_fold_the_loft_through_its_cap` in `crates/kernel/tests/corpus_hard_inputs.rs` said that its side passes through the flat cap, and that building it is wrong. It does not: the radius is over 1 wherever `z` is under 0, so the side passes through the plane of the cap outside the cap. Only the comment changed. The name, the sections, every assertion and every expected value are the same, the solid is still built, and the name says more than is true. `crates/kernel/tests/loft_cap.rs` has the case with the middle circle narrower, which is refused.
 
+## The unit test of a wall along the outline of a cap has a new budget — 2026-12-26
+
+`a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.

@@ -129,8 +129,8 @@ pub enum LoftError {
         segment: usize,
     },
     /// Whether the side of `segment` in `layer` passes through the flat cap on
-    /// the end section `section` was not decided within the work allowed: it
-    /// meets the cap's plane along its outline.
+    /// the end section `section` was not decided within the work allowed, as
+    /// along a curved outline very large next to the tolerance.
     #[non_exhaustive]
     CapUndecided {
         section: usize,
@@ -330,17 +330,22 @@ impl From<TopologyError> for LoftError {
 ///   [`PLANARITY_FRACTION`](construct::PLANARITY_FRACTION) of the linear
 ///   tolerance or more out of its plane (`>=`), or if [`Profile`] refuses the
 ///   section otherwise;
-/// - [`LoftError::CrossesCap`] if the sides pass through a cap: inside the cap's
-///   outline by more than the linear tolerance (`>`), they go from more than
-///   that on one side of the cap's plane to more than that on the other, in one
-///   face or from one face to the next. A side that goes through the plane
-///   outside the outline or along it, or comes to it and stays within the
-///   tolerance, is kept. It is decided from the control points of parts of the
-///   sides, not from samples; `docs/enhancements.md` says what that can miss.
-///   The first section's cap is looked at first; `layer` and `segment` name a
-///   side where the crossing was seen;
-/// - [`LoftError::CapUndecided`] if that was not decided within the work allowed,
-///   which takes a side that goes through the plane along the outline;
+/// - [`LoftError::CrossesCap`] if the sides pass through a cap: they go from
+///   more than the linear tolerance on one side of the cap's plane to more than
+///   that on the other, all the while more than that inside the cap's outline
+///   (`>` in each), in one face or from one face to the next. A side that,
+///   where it passes through the plane, is outside the outline or no more than
+///   the tolerance inside it is kept, and so is one that comes to the plane and
+///   goes back. Between the two, where the side is that far to one side of the
+///   plane only outside the outline or near it, either can happen. It is decided
+///   from the control points of parts of the sides, not from samples;
+///   `docs/enhancements.md` says what that can miss. The first section's cap is
+///   looked at first; `layer` and `segment` name a side where the crossing was
+///   seen;
+/// - [`LoftError::CapUndecided`] if that was not decided within the work
+///   allowed, which takes a curved outline very large next to the tolerance: a
+///   circle of radius 10 000 mm with the default tolerance, and a side that
+///   passes through the cap's plane right at its rim;
 /// - [`LoftError::Layered`] if the body has no IDs left;
 /// - [`LoftError::NoInside`] if the volume, less its error, is smaller than the
 ///   area of the sides times the linear tolerance;
@@ -348,7 +353,8 @@ impl From<TopologyError> for LoftError {
 ///   `tolerance`.
 ///
 /// Apart from the caps, a loft that crosses itself or folds back through itself
-/// is not found. Its volume counts the parts that are turned the other way as negative.
+/// is not found. Its volume counts the parts that are turned the other way as
+/// negative.
 ///
 /// # Creases
 ///

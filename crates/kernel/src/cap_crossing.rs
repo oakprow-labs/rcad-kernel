@@ -3,13 +3,13 @@
 //! All the sides of a loft are looked at together, so that a crossing along the
 //! joint of two layers or of two segments is one like any other. A side is cut
 //! into Bézier patches, whose control points bound them since the weights are
-//! positive. A patch whose shadow on the cap's plane is clear of the cap, or
-//! within the tolerance of its outline, is done with. One that is not inside it
-//! and has control points on both sides of the plane is cut in two, across the
-//! parameter along which its height changes more. The rest are leaves. The sides
-//! cross the cap if a leaf inside it has points on both sides, or if a leaf with
-//! points under the plane meets one with points over it along an edge that runs
-//! into the cap, directly or through leaves that keep to the plane.
+//! positive. A patch whose shadow on the cap's plane is clear of the cap is done
+//! with. One that is not inside it and has control points on both sides of the
+//! plane is cut in two, across the parameter along which its height changes
+//! more. The rest are leaves. The sides cross the cap if a leaf inside it has
+//! points on both sides, or if a leaf with points under the plane meets one with
+//! points over it along an edge that runs into the cap, directly or through
+//! leaves that keep to the plane.
 //!
 //! The second test is needed where no one patch that is inside holds points of
 //! both sides: where the plane is crossed on a knot of a side, and beside a
@@ -184,10 +184,7 @@ impl CapOutline {
             budget = left;
             let (low, high) = patch.heights();
             let shadow = self.shadow(&patch, tolerance);
-            // No point of either is more than the tolerance inside the outline.
-            if shadow == Shadow::Outside
-                || shadow == Shadow::Meets && self.runs_along(&patch.seen(), tolerance)
-            {
+            if shadow == Shadow::Outside {
                 continue;
             }
             if shadow == Shadow::Meets && !keeps_to_one_side(low, high, PASSING * tolerance) {
@@ -640,10 +637,9 @@ mod tests {
         assert_eq!(pairs, [(0, 1), (1, 0)]);
     }
 
-    /// A wall that leans into the square cap over one of its edges, from under
-    /// the cap's plane to over it, goes through the plane along the whole edge.
-    /// It only touches the cap, which takes cutting it down to the tolerance to
-    /// tell.
+    /// A wall on an edge of the square cap, from under it to over it, goes
+    /// through the plane along the whole edge. It only touches the cap, which
+    /// takes cutting it down to the tolerance to tell.
     #[test]
     fn a_crossing_along_the_outline_runs_out_of_work() {
         let tolerance = Tolerance::default();
@@ -659,10 +655,10 @@ mod tests {
         let outline = CapOutline::new(frame, &sides.collect::<Vec<_>>()).unwrap();
         let wall = Patch {
             points: vec![
-                [0.0, -1.0, -1.0, 1.0],
-                [0.0, 1.0, 1.0, 1.0],
-                [1.0, -1.0, -1.0, 1.0],
-                [1.0, 1.0, 1.0, 1.0],
+                [0.0, 0.0, -1.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0],
+                [1.0, 0.0, -1.0, 1.0],
+                [1.0, 0.0, 1.0, 1.0],
             ],
             nv: 2,
             over: [[0.0, 1.0]; 2],

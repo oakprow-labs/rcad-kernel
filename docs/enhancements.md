@@ -3829,11 +3829,20 @@ the lip and the crossing away. Both change surfaces that are good today.
 
 **Limit.** `loft_solid` refuses a side that passes through one of its own two
 caps (`CrossesCap`), and no other way a body can cross itself: side through side,
-and the sides of a swept or a revolved body, are not looked at. A side that
-passes through the plane within the linear tolerance of the outline is kept as
-touching the edge of the cap. One that passes through it along the outline can be
-refused as `CapUndecided`, as can one that runs along the outline close to one
-tolerance from it.
+and the sides of a swept or a revolved body, are not looked at. A side that,
+where it passes through the plane, is outside the outline or no more than the
+linear tolerance inside it is kept as touching the edge of the cap. A side that
+passes through the plane deeper than that is refused only if it is also more
+than the tolerance under the plane and over it there.
+
+A curved outline of radius `r` needs about `sqrt(r / tolerance)` parts of an edge
+that runs beside it, and a fixed number are looked at. With the default
+tolerance and ruled sides that pass through the plane at 45 degrees to it, a
+circle is decided up to a radius of 3000 and is `CapUndecided` from 10 000 when
+they pass at the rim or 0.9 tolerances inside it, and from 100 000 when they pass
+3 tolerances outside. Those decided take up to 6 seconds optimised. A side that
+stays all along within a hundredth of a tolerance of one tolerance inside the
+outline can be `CapUndecided` at any size.
 
 **When it matters.** Sections that double back over an end of the loft, and, for
 the other operations, any body that folds back on itself.
@@ -3844,6 +3853,9 @@ the other operations, any body that folds back on itself.
    code. Recommended: it covers side through side and the other operations.
 2. **The cap check for sweeps and revolutions too,** which have flat caps of the
    same kind. It closes their caps only.
+3. **Compare an arc of a side with an arc of the outline by their centres and
+   radii,** where both are circles. It takes the limit on large circles away, and
+   does nothing for other curves.
 
 **Source.** PR that adds `LoftError::CrossesCap`.
 

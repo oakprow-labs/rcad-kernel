@@ -273,6 +273,28 @@ fn a_rim_beside_the_lowest_point_of_a_leaning_curve_keeps_the_loop_or_cuts_it() 
 }
 
 #[test]
+fn a_curve_that_cannot_be_had_closest_is_still_held_near_the_exact_one() {
+    // A p-curve of the closest curve stops just over its figure here, and one
+    // held to the surfaces alone is hundreds of tolerances off.
+    let (radius, other) = (46.726_816_420_869_135, 95.876_976_042_156_26);
+    let (angle, apart) = (0.436_861_735_180_469_f64, 49.149_752_713_551_884);
+    let reach = 3.0 * (radius + other) / angle.sin();
+    let a = upright(0.0, 0.0, radius, FULL, (-reach, reach));
+    let b = slanted(other, angle, apart, reach);
+    let result = solve(&a, &b, tol());
+    expect_two_loops(&result);
+    expect_on_both(&a, &b, &result);
+    for i in -40..=40 {
+        // Closest about the ruling nearest to the wider's surface.
+        let u = 3.0 * FRAC_PI_2 + (f64::from(i) / 40.0).powi(3) / 10.0;
+        for p in on_ruling(&a, &b, u).unwrap() {
+            let off = off_at(&result, u, p);
+            assert!(off < 5.0 * tol().linear(), "{u}: {off}");
+        }
+    }
+}
+
+#[test]
 fn curves_too_long_to_be_held_to_the_exact_one_are_still_found() {
     // The p-curve of the closer curve would need more than 1,000 knots.
     let (radius, other, angle) = (100.0, 200.0, 1.2e-4);

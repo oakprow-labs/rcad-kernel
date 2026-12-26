@@ -158,9 +158,13 @@ use std::sync::Arc;
 ///   as a last step to the carriers alone. Of 830 pairs of whole cylinders with
 ///   axes 1e-2 radians or more apart and thinner radii of up to 3 m, none was
 ///   more than `tol` from the exact curve at any point, and with 5 and 10 m it
-///   has been `3.3 tol`. With axes closer to parallel the rounding is what
-///   counts: `size` is that of the patches, which are then long, and at 1e-4
-///   radians it has been `37 tol`.
+///   has been `3.3 tol`. With axes closer to parallel it has been `46 tol`:
+///   mostly by rounding, as `size` is that of the patches, which are then long,
+///   and thin pairs, about 1 mm in radius, can also need `4 tol`.
+///
+///   These figures are for the default tolerance. At finer ones, down to
+///   1e-8 mm, a curve has been `176 tol` from the exact one, held to the
+///   carriers alone.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the
@@ -177,15 +181,17 @@ use std::sync::Arc;
 /// cylinders that are not one surface, whose axes are not parallel, that have
 /// no ellipses and are neither `tol` or more apart nor with every ruling of
 /// the thinner `tol` or more inside the wider.
-/// [`IntersectError::Geometry`] if a distance is too large for an `f64`.
+/// [`IntersectError::Geometry`] if a distance, or a product of two such as the
+/// square of a radius, is too large for an `f64`.
 /// [`IntersectError::ToleranceNotMet`] if a curve or its p-curve cannot be
 /// had within `tol`, which takes shapes so large or so far off that `f64`
 /// rounds by more than that. So does an ellipse so long, a plane almost along
 /// the axis of a tall cylinder or two tall cylinders almost along each other,
 /// that `64 eps` times its reach from the origin of space is `tol` or more.
 /// A fitted curve cannot be had either where it or its p-curve needs more
-/// knots or samples than are allowed, which no pair with a thinner radius of up
-/// to 10 m is known to. It also happens where a rim or the end of a turn passes a
+/// knots or samples than are allowed. That refuses some wide pairs that barely
+/// pass one through the other: it has been seen with a thinner radius from about
+/// 5 m and the thinner a few `tol` inside the wider. It also happens where a rim or the end of a turn passes a
 /// fitted curve at its highest or lowest point and `64 eps * size` over the sine
 /// of the angle between the axes is about `tol` or more, as for pipes hundreds of
 /// metres long whose axes are 3e-4 radians apart: the curve can then be past the
@@ -473,7 +479,7 @@ mod tests {
     use fit::FitError;
     use geometry::GeometryError;
 
-    // No pair is known to need the last share.
+    // Only a fine tolerance has been seen to need the last share.
     #[test]
     fn a_curve_is_loosened_only_as_far_as_it_has_to_be() {
         let not_met = || Err(IntersectError::ToleranceNotMet {});

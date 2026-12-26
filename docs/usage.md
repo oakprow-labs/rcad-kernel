@@ -1375,20 +1375,32 @@ offsets and seams, the largest distance from a point of the exact curve was
   thinner radii of 0.5 mm to 3 m, radii that nearly agree included;
 - `3.3 T` in 168 pairs with thinner radii of 1 to 10 m, over `T` in 3 of them,
   all with radii of 5 or 10 m that are within 1% of each other;
-- `37 T` in 100 pairs with axes 1e-4 to 1e-2 radians apart, over `T` in 27, all
-  with axes under 3e-3 radians apart. There the rounding is most of it, since
-  the cylinders have to be long for the curves to be whole.
+- `46 T` with axes 1e-4 to 1e-2 radians apart: in one set of 100 such pairs
+  27 were over `T`, the worst `37 T`, and in another of 40 pairs 11 were, the
+  worst `46 T`. There the rounding is most of it, since the cylinders have to be
+  long for the curves to be whole. Thin pairs, about 1 mm in radius, can also be
+  held only to `4 T`, and have been `2.3 T` off.
+
+These figures are for the default tolerance. Of 60 pairs with radii of 0.5 to
+50 mm and tolerances of 1e-8 to 1e-6 mm, 5 were over `T`, one of them by
+`176 T`, held only to the surfaces; a second set of 40 had none over `T`.
 
 Moving both cylinders moves the curves with them: to within `0.5 T` in 300 pairs
 with axes 0.01 radians or more apart, and in 56 pairs closer to parallel to within
 `0.3 T` but for one, which moved by `3.3 T`.
 
-So do not look for the curves of nearly parallel cylinders, or of two pipes some
-metres wide with nearly one radius, by their place to within `T`.
+So do not look for the curves of nearly parallel cylinders, of two pipes some
+metres wide with nearly one radius, or those made at a tolerance finer than the
+default, by their place to within `T`.
 
 Where no such curve or p-curve can be had, the pair is
-`IntersectError::ToleranceNotMet`. No pair of whole cylinders with a thinner
-radius of up to 10 m did that in over 1,000 tried. It does happen where a rim or
+`IntersectError::ToleranceNotMet`. That happens to wide pairs that barely pass
+one through the other, with a thinner radius from about 5 m and the thinner only
+a few `T` inside the wider: the p-curves need more samples than are allowed. Of
+40 random pairs with thinner radii of 1 to 10 m, 1 to 5 `T` inside, 9 were
+refused, none under 6 m; another such set of 80 had 20 refused, from 4.9 m. For
+example radii of 9000 and 12000 mm at a right angle, the axes 2999.99998 mm
+apart, are refused after about half a minute. It also happens where a rim or
 the end of a turn passes a curve at its highest or lowest point and that rounding
 over the sine is about `T` or more: 4 of 70 such rims with axes 1e-4 to 3.5e-4
 radians apart, and none of 340 with axes 0.1 to 15 degrees apart.

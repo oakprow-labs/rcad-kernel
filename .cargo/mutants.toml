@@ -8,6 +8,7 @@ additional_cargo_args = [
     "--config", "profile.dev.package.geometry.opt-level=1",
     "--config", "profile.dev.package.records.opt-level=1",
     "--config", "profile.dev.package.shape-checks.opt-level=1",
+    "--config", "profile.dev.package.test-bodies.opt-level=1",
     "--config", "profile.dev.package.nurbs.opt-level=1",
     "--config", "profile.dev.package.topology.opt-level=1",
     "--config", "profile.dev.debug=0",

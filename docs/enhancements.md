@@ -431,6 +431,24 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** PR #301 (task P5-5).
 
+## Split edges: a cut takes the first position it meets and checks only its own place
+
+**What.** Four limits of `split_edges`, which cuts the edges of one operand of a boolean at its new vertices.
+- Two cuts of one edge strictly within the tolerance of each other make one vertex, at the position and with the stored tolerance of the one with the lower parameter. It may not cover the other's position. `new_vertices` joins such points before this step, so it does not give them.
+- A vertex is taken to be at an end of an edge only where it is within the tolerance of the end vertex. An edge that leaves its own end and comes back to it within the tolerance is refused there (`ThroughEnd`), and not cut into a loop at that vertex.
+- The body is not run through `validate` or the geometric check after the cuts, and the errors of this step are the crate's own, not a `BooleanFault`.
+- Whether a cut is at an end does not count the edge's own stored tolerance. On an edge that stores more than its end vertices, a position beside an end, off it by their tolerance or more and within the edge's, is cut and not taken as the end. The call then fails where the piece would be too short, with a wrapped `GeometryError`: `InvalidParameterRange` for a cut at the end's parameter, `ExtentBelowTolerance` for one that would leave a piece shorter than the tolerance. The operand is unchanged.
+
+**When it matters.** The first, for a caller that makes new vertices without joining them. The second, for an operand with an edge that touches its own end. The third, when the public boolean is wired: it must map these errors and check what it built. The fourth, for an operand with loose edges between tighter vertices.
+
+**Options**
+1. **Leave them.** Recommended: the joining of P5-22 rules out the first, the second is an operand that touches itself, and P5-29 checks the result of a boolean as a whole.
+2. **Loosen the vertex of two close cuts** to cover both, with the growth limit as P5-22 has it.
+3. **Check each operand after its cuts.** It costs a geometric check of a body that is thrown away after the faces are split.
+4. **Widen the end test by the edge's tolerance**, for the fourth. It would take as the end a position farther from the vertex than its tolerance covers, so the vertex would have to be loosened too.
+
+**Source.** P5-24 (`crates/kernel/src/split_edges.rs`).
+
 ### The geometric validity check samples
 
 **Limit.** `validate_geometry` compares the surface at each p-curve with the

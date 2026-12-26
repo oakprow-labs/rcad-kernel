@@ -1498,7 +1498,7 @@ holds.
     `V=1, E=2, F=1`; volume by Pappus.
   _Depends on: P4-20, P4-24._
 
-- [ ] **P4-26. Revolved bodies with spline sides, and poles.**
+- [x] **P4-26. Revolved bodies with spline sides, and poles.**
   - Sides of spline type, next to one another or to a `Plane`. The circles
     between them are spline edges, so every p-curve is exact and nothing is
     fitted.

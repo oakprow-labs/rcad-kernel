@@ -1003,6 +1003,16 @@ No expected value of an earlier test changes. These helpers in `crates/kernel/te
 
 The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also makes a ball from half a circle. What it had is as it was.
 
+## Spline sides are built in part turns and in rings (P4-26) — 2026-12-26
+
+Three tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for profiles that P4-26 builds now. They keep their names, and each profile and angle stays as a case. A body that is built is checked with `validate()`, the geometric check, its counts, and its volume by Pappus's theorem (`check_part` and `check_ring` of `revolve_spline_sides.rs`, which are `pub` now).
+
+- `a_side_of_another_kind_is_refused` (`revolve_boundaries.rs`): the washer with a bulging outer wall, turned 1 radian, has 8 vertices, 12 edges, 6 faces and a volume of 152/15. The slanted line and the circle are refused as before.
+- `a_closed_spline_by_a_full_turn_and_one_ulp_either_side` (`revolve_ring_boundaries.rs`): half a turn is built, with 2 vertices, 3 edges and 3 faces. One ulp less than `TAU` is `CapsTooClose`, one ulp more is `ExceedsFullTurn`, and 0 and NaN are `InvalidAngle`.
+- `other_curved_sides_have_no_full_turn` (same file): the lens of two parabolas, the washer with a bulging wall and the closed spline with a crease are rings now, with volumes of `16 TAU`, `152/15 TAU` and `16 TAU`. The circle is refused as before. The name now holds for the circle only.
+
+`backwards` and `check_markers` in `revolve_poles.rs` and `assert_flux` there are `pub`, for `revolve_spline_sides.rs`.
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.

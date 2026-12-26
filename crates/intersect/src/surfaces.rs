@@ -14,7 +14,7 @@ use crate::{
     Contact, CurveParameter, Facing, IntersectError, IntersectionCurve, IntersectionPoint,
     SurfaceIntersection,
 };
-use cylinder_branches::{Branch, Hold};
+use cylinder_branches::{BETWEEN, Branch};
 use geometry::{Curve, Cylinder, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use plane_cylinder::Conic;
@@ -294,30 +294,36 @@ impl Path {
 
 impl Piece {
     /// The piece as a curve of the result, `None` if it is shorter than the
-    /// tolerance. Where a fitted curve or its p-curves cannot be had close to
-    /// the exact one, it is held to the surfaces alone.
+    /// tolerance. A fitted curve is held as near to the exact one as it and its
+    /// p-curves can be had.
     fn recorded(
         &self,
         first: &dyn Surface,
         second: &dyn Surface,
         tolerance: Tolerance,
     ) -> Result<Option<IntersectionCurve>, IntersectError> {
-        let held = |hold| {
-            let curve = self.curve(hold, tolerance)?;
+        let made = |between| {
+            let curve = self.curve(between, tolerance)?;
             let on_both = |curve| record(curve, self.contact, first, second, tolerance);
             curve.map(on_both).transpose()
         };
-        match (held(Hold::Exact), &self.path) {
-            (Err(IntersectError::ToleranceNotMet { .. }), Path::Branch(_)) => held(Hold::Surfaces),
-            (found, _) => found,
+        let [closest, looser @ ..] = BETWEEN;
+        let mut found = made(closest);
+        if matches!(self.path, Path::Branch(_)) {
+            for between in looser {
+                if matches!(found, Err(IntersectError::ToleranceNotMet { .. })) {
+                    found = made(between);
+                }
+            }
         }
+        found
     }
 
-    /// The curve of the piece, a fitted one held to what `hold` says, `None` if
-    /// it is shorter than the tolerance.
+    /// The curve of the piece, `None` if it is shorter than the tolerance. A
+    /// fitted one keeps the share `between` of it to the exact curve.
     fn curve(
         &self,
-        hold: Hold,
+        between: f64,
         tolerance: Tolerance,
     ) -> Result<Option<Arc<dyn Curve + Send + Sync>>, IntersectError> {
         let (from, to) = (self.from, self.to);
@@ -336,7 +342,7 @@ impl Piece {
             }
             Path::Conic(conic) => conic.curve(from, to, tolerance),
             Path::Branch(branch) => {
-                let curve = branch.curve(from, to, hold, tolerance)?;
+                let curve = branch.curve(from, to, between, tolerance)?;
                 Ok(curve.map(|curve| Arc::new(curve) as _))
             }
         }

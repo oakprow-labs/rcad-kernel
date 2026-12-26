@@ -27,9 +27,12 @@ const NEAR: f64 = 0.25;
 /// The share that it keeps to its samples.
 const FIT: f64 = 0.125;
 
-/// The share that it keeps to the exact curve halfway between two samples,
-/// where it is held to that.
-const BETWEEN: f64 = 0.5;
+/// The shares that it keeps to the exact curve halfway between two samples: the
+/// first, and each next one where a curve or its p-curves cannot be had with the
+/// one before. Where the surfaces cross at a flat angle a curve near both can be
+/// far along them from the exact one, and past a rim by more than its p-curve
+/// can take. With the last it is held to the surfaces alone.
+pub(super) const BETWEEN: [f64; 3] = [0.5, 4.0, f64::INFINITY];
 
 /// How many steps a turn is first sampled in.
 const STEPS: f64 = 128.0;
@@ -39,17 +42,6 @@ const SAMPLES: usize = 32_768;
 
 /// The most interior knots of one curve, as for a fitted p-curve.
 const KNOTS: usize = 1_000;
-
-/// What a fitted curve is held to between its samples.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Hold {
-    /// Both surfaces, all the way along.
-    Surfaces,
-    /// Also the exact curve, halfway between samples. Where the surfaces cross
-    /// at a flat angle a curve near both can be far along them from it, and
-    /// past a rim by more than its p-curve can take.
-    Exact,
-}
 
 /// One of the two curves. `side` is 1 or -1, and the point at `t` is on the
 /// thinner cylinder at that angle and at the height
@@ -134,6 +126,13 @@ fn allowances(size: f64, sine: f64, tolerance: Tolerance) -> [Allowance; 2] {
 fn nearness(size: f64, tolerance: Tolerance) -> Option<f64> {
     let near = NEAR * tolerance.linear() - rounding(size);
     (near > 0.0).then_some(near)
+}
+
+/// How far halfway between samples a curve may be from the exact point (`<=`):
+/// the share `between` of the tolerance and what rounding may move that point by
+/// along surfaces whose axes are at an angle with the sine `sine`.
+fn closeness(between: f64, size: f64, sine: f64, tolerance: Tolerance) -> f64 {
+    between * tolerance.linear() + rounding(size) / sine
 }
 
 impl Branch {
@@ -280,13 +279,14 @@ impl Branch {
         breaks
     }
 
-    /// The curve from `from` to `to`, held to what `hold` says, `None` if it is
-    /// shorter than the tolerance.
+    /// The curve from `from` to `to`, `None` if it is shorter than the
+    /// tolerance. It keeps the share `between` of the tolerance to the exact
+    /// curve halfway between its samples.
     pub(super) fn curve(
         &self,
         from: f64,
         to: f64,
-        hold: Hold,
+        between: f64,
         tolerance: Tolerance,
     ) -> Result<Option<NurbsCurve>, IntersectError> {
         let steps = (0..=16).map(|i| self.point(from + (to - from) * f64::from(i) / 16.0));
@@ -297,16 +297,13 @@ impl Branch {
         }
         let size = cylinder_reach(&self.thin) + cylinder_reach(&self.wide);
         let near = nearness(size, tolerance).ok_or(IntersectError::ToleranceNotMet {})?;
-        let between = BETWEEN * tolerance.linear() + rounding(size) / self.sine;
+        let between = closeness(between, size, self.sine, tolerance);
         let mut samples = self.samples(from, to);
         loop {
             match self.fit(&samples, tolerance) {
                 Ok(curve) => {
                     let off = self.off(&curve, near)?;
-                    let mut wanted = match hold {
-                        Hold::Surfaces => vec![false; samples.len() - 1],
-                        Hold::Exact => self.strays(&curve, &samples, between)?,
-                    };
+                    let mut wanted = self.strays(&curve, &samples, between)?;
                     for (pair, wanted) in samples.windows(2).zip(&mut wanted) {
                         *wanted |= off
                             .iter()
@@ -540,6 +537,19 @@ mod tests {
         let worst = samples.iter().map(off).fold(0.0, f64::max);
         assert!(worst <= eighth + 1e-13, "{worst}");
         assert!(worst > eighth / 2.0, "{worst}");
+    }
+
+    #[test]
+    fn a_middle_may_first_be_off_by_half_the_tolerance_and_the_rounding() {
+        // A size of `2^10` rounds by `2^-36`, and that over the sine is `2^-26`.
+        let tolerance = Tolerance::new(2.0_f64.powi(-16), 1e-9).unwrap();
+        let half = 2.0_f64.powi(-17);
+        assert_eq!(closeness(BETWEEN[0], 0.0, 1.0, tolerance), half);
+        let moved = half + 2.0_f64.powi(-26);
+        assert_eq!(
+            closeness(BETWEEN[0], 1024.0, 2.0_f64.powi(-10), tolerance),
+            moved
+        );
     }
 
     #[test]

@@ -20,11 +20,11 @@
 - After opening or updating a PR, check CI before reporting the task done.
 - Request `gpullela` as reviewer on every PR. The account that opened it is the
   assignee.
-- Every commit ends with my co-author line, exactly once:
+- Every commit you write ends with my co-author line, exactly once:
   `Co-authored-by: Gourav Pullela <41987728+gpullela@users.noreply.github.com>`.
 - No AI attribution anywhere, releases included: no co-author line that names an
   AI, no "Generated with" footer, no session link.
-- If your branch falls behind main, merge main into it and resolve any
+- If your branch conflicts with its base, merge the base into it and resolve the
   conflicts. Say so in the PR.
 - From phase 2 on, open a PR into `main` only when every task of the current
   phase is done. For a large phase I may decide that 30-50% of it is enough:
@@ -43,8 +43,7 @@
     build, within what the machine allows. One agent working through a million
     cases in turn is the slowest part of the freeze.
   - Other work continues on side branches cut from the frozen commit. Their
-    PRs into the development branch may open but stay unmerged; the `main`
-    PR counts toward the three-PR limit.
+    PRs into the development branch may open but stay unmerged.
   - The one exception is a fix for something the stress test or my review
     finds. It lands through its own PR, and the stress test reruns on the
     new commit.
@@ -104,11 +103,11 @@
 
 ## Tests that go away
 
-- A branch never loses a check or a function. An existing test stays beside the
-  new ones if it still passes.
-- If a test's statement becomes false on purpose, someone who did not write the
-  change checks, by planting faults, that nothing it caught goes unseen. A
-  changed answer is mine to decide.
+- A branch never loses a check or something the kernel can do. An existing test
+  stays beside the new ones if it still passes.
+- If a test cannot stay under its name, someone who did not write the change
+  checks, by planting faults, that everything it caught is still caught. A
+  dropped check, a changed answer or removed behaviour is mine to decide.
 - No version number or count in a test's name.
 
 ## Protected files

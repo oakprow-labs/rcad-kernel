@@ -1364,9 +1364,19 @@ curve or its p-curve needs more knots or samples than are allowed, the pair is
 `IntersectError::ToleranceNotMet`. At the default tolerance that happens to
 some pairs with a thinner radius of a metre or more, most with radii within a
 few percent of each other: of the pairs tried, about 1 in 40 at 1 m, 1 in 10 at
-5 m and 1 in 3 at 10 m. Wide pairs are also slow: in a release build on 4 cores
-a pair takes under a second up to a radius of a few millimetres, up to about
-3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre up.
+5 m and 1 in 3 at 10 m. The share depends on the angle between the axes and on
+how near the pair is to touching. It also happens to a few nearly parallel
+pairs of nearly one radius whose curves are hundreds of metres long. Wide pairs are also slow: in a release build
+on 4 cores a pair takes under a second up to a radius of a few millimetres, up
+to about 3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre
+up.
+
+That is a distance to each surface, not to the exact curve. Where the two
+surfaces cross at a flat angle, as with nearly equal radii or a thinner
+cylinder that barely stays inside the wider, a point of a curve can be more
+than `100 T` along them from the exact one, and moving both cylinders can move
+it by more than `10 T`. Do not look for such a curve by its place to within
+`T`.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side
@@ -1397,6 +1407,10 @@ A curve is cut to the part inside both patches, up to rounding, so that a line
 can be outside one by up to twice `T` at the most, and any other curve by up
 to `T`. A part shorter than `T` is an isolated point. A curve whose ends
 are less than `T` apart is closed.
+
+A fitted curve of two cylinders that is `T` or longer goes no more than `T / 2`
+past an edge. Where two rims cut it a little apart, as on two pipes that stand
+on one plane with a slight lean, the two are not run together.
 
 An arc ends at the edge of the patch itself. A conic that passes an edge by
 rounding alone is not cut there, and one that stops that little short of it

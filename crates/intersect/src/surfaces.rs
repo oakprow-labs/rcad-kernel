@@ -145,7 +145,15 @@ use std::sync::Arc;
 ///   squared distance from each axis show. It is cut to the patches up to the
 ///   rounding that an ellipse is, at angles found from the rims and the ends of
 ///   the turns, and a part shorter than `tol` (`<`) is an
-///   [isolated point](crate::PointKind::Isolated).
+///   [isolated point](crate::PointKind::Isolated). A part that is not shorter
+///   goes no further than `tol / 2` past a rim or an end of a turn, so two
+///   rims a little apart are not run together.
+///
+///   A fitted curve is held to each carrier, not to the exact curve. Where the
+///   carriers cross at a flat angle, as with nearly equal radii or a thinner
+///   cylinder barely inside the wider, a point of a curve can be more than
+///   `100 tol` along them from the exact one, and moving both cylinders can
+///   move it by more than `10 tol`.
 ///
 /// A line is cut to the part inside both patches, up to rounding, which is
 /// allowed to move a line further the smaller the angle between the
@@ -171,9 +179,12 @@ use std::sync::Arc;
 /// A fitted curve cannot be had either where it or its p-curve needs more
 /// knots or samples than are allowed. At the default tolerance that happens to
 /// some pairs with a thinner radius of a metre or more, more of them as it
-/// grows, most with radii within a few percent of each other, and to a few
-/// thin pairs whose radii are very nearly one. Wide pairs also take seconds,
-/// up to half a minute for radii of metres in a release build.
+/// grows, most with radii within a few percent of each other, to a few thin
+/// pairs whose radii are very nearly one, and to a few nearly parallel pairs
+/// of nearly one radius whose curves are hundreds of metres long. How many
+/// depends on the angle between the axes and on how near the pair is to
+/// touching. Wide pairs also take seconds, up to half a minute for radii of
+/// metres in a release build.
 /// The ellipses of two cylinders are up to about half the sum of the radius
 /// difference and the miss from a surface. Once that sum is about `tol`, a rim
 /// that cuts one can leave its p-curve half of `tol`, which is then not

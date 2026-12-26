@@ -4499,6 +4499,28 @@ The fitted curves that P5-15 adds do not take such a refused pair: cylinders of 
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 
+## A fitted curve of two cylinders can be far from the exact curve where the surfaces cross flatly
+
+**What.** `intersect_surfaces` holds a fitted curve of two cylinders within a quarter of the linear tolerance `T` of each surface, not near the exact curve. With `a` the angle at which the two surfaces cross, a point that near both can be about `T / (2 sin a)` along them from where they meet. `a` is small near the ruling of the thinner nearest to the wider's surface where the radii are nearly equal or the thinner barely stays inside, and near the far ends of the loops of nearly parallel cylinders, where it is about the angle between the axes. Measured at the default tolerance, as the largest distance from a point of the exact curve to the result:
+
+- axes at right angles that meet: 3.6 `T` for radii of 100 and 100.1 mm, 2.2 `T` for 10 and 10.001, 8 `T` for 10 and 10.0002 and 25 `T` for 100 and 100.0002;
+- the thinner 10 `T` inside at its nearest, axes 0.1 rad apart: 53 `T` for radii of 10 and 20 mm and 140 `T` for 50 and 60 mm;
+- 200 random whole pairs, radii of 1 to 200 mm, the sine of the angle 0.01 to 1: over `T` for 83, over 10 `T` for 12, the worst 49 `T`;
+- 200 more at 1e-4 to 1e-2 rad: over `T` for 187, over 10 `T` for 103, the worst 484 `T` (0.005 mm).
+
+Moving both cylinders fits the curves anew, so a point can move by about as much: up to 11 `T` was seen for radii that nearly agree at 1e-4 to 3e-4 rad.
+
+**When it matters.** When the booleans of P5-22 and after find the edge that two faces share by its place, or compare a curve with one found another way, for pipes of nearly one size or nearly one direction.
+
+**Options**
+1. **Hold each knot span to a nearness that shrinks with the sine of `a` there,** and fit that much closer to the samples. Recommended: it bounds the distance along the surfaces by about `T / 2` wherever that nearness stays over the rounding. It takes more knots, so more time and more refusals for wide pairs, and for nearly parallel pairs that nearness is under the rounding.
+2. **Bound the distance to the exact curve itself,** which also holds where the surfaces are nearly parallel, such as with a certificate of the marching tasks.
+3. **Leave it:** every point is within the curve's stated error of both surfaces.
+
+**Cost.** Option 1 is a change to `off` and `fit` in `crates/intersect/src/surfaces/cylinder_branches.rs`, with new measurements of time and refusals.
+
+**Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`).
+
 ## Two cylinders that are almost one surface have poorly placed lines
 
 **What.** Two cylinders with parallel axes and nearly equal radii that are just too far apart to be `Coincident` cross at a very flat angle, so that their two lines move far round the cylinders for a small change of either. The direction between axes only a few tolerances apart is known only to the rounding over that distance, and a line moves by that angle times the radius. Moving both can then move a line by more than the tolerance, through the rounding of the moved origins alone, and the further the wider the cylinders. Measured on two of one radius, 100 mm tall, at the default tolerance, over thousands of motions of up to 10 m along each axis, the worst distance of a line's end from the moved one was:
@@ -4538,7 +4560,7 @@ As for planes, a pair that is one surface only where both patches reach, and nei
 
 ## Wide cylinders with fitted curves are slow, and some are refused
 
-**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to one figure, set by `u`, and only where that runs out of knots fits each as the length it covers. So a wide pair first spends a fit that fails, and the p-curve of a few hundred knots then takes seconds to bound. In a release build on 4 cores, whole patches take under a second up to a radius of a few millimetres, up to about 3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre up. Some are still `ToleranceNotMet` at the default tolerance: of 42 pairs at each thinner radius, with the wider 1.001 to 4 times it, at two angles and three offsets, 1 at 1 m, none at 2 m, 4 at 5 m and 14 at 10 m, most with radii within a few percent of each other. A thin pair whose radii are very nearly one can be refused too: for radii of 0.24406 and 0.24421 mm, axes 0.134 rad apart passing 7.19e-5 mm from each other, about 1 in 100 placements of the seams stops with the p-curve fit stalled just over its figure.
+**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to one figure, set by `u`, and only where that runs out of knots fits each as the length it covers. So a wide pair first spends a fit that fails, and the p-curve of a few hundred knots then takes seconds to bound. In a release build on 4 cores, whole patches take under a second up to a radius of a few millimetres, up to about 3 s at 100 mm, 10 s at a few hundred millimetres and 30 s from a metre up. Some are still `ToleranceNotMet` at the default tolerance: of 42 pairs at each thinner radius, with the wider 1.001 to 4 times it, at two angles and three offsets, 1 at 1 m, none at 2 m, 4 at 5 m and 14 at 10 m, most with radii within a few percent of each other. How many depends on the angle between the axes and on how near the pair is to touching. A few nearly parallel pairs of nearly one radius whose curves are hundreds of metres long are refused too: a p-curve there needs more than 1,000 knots, such as for radii of 96.03 and 97.66 mm, axes 8.8e-4 rad apart. A thin pair whose radii are very nearly one can be refused too: for radii of 0.24406 and 0.24421 mm, axes 0.134 rad apart passing 7.19e-5 mm from each other, about 1 in 100 placements of the seams stops with the p-curve fit stalled just over its figure.
 
 **When it matters.** When a part of a metre or more is drilled or joined with another of its size, in the booleans of P5-22 and after.
 

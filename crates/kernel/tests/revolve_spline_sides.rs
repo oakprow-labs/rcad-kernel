@@ -8,7 +8,7 @@ use crate::revolve_boundaries::{
     assert_touches, assert_unsupported, construct_error, refused, revolve,
 };
 use crate::revolve_on_axis::{check_valid_with, face_named, named};
-use crate::revolve_poles::{assert_flux, backwards, bezier, check_markers, dome, outlines, sphere};
+use crate::revolve_poles::{assert_flux, backwards, bezier, check_markers, outlines, sphere};
 use crate::revolve_ring::{
     assert_area, assert_volume_and_error, closed_splines, swept_area, teardrop,
 };
@@ -126,7 +126,7 @@ fn wedges() -> Vec<Ring> {
 
 /// A full turn of a ring: a circle and a seam for each corner and edge, a face for each
 /// edge, and genus 1.
-fn check_ring(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
+pub fn check_ring(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
     let built = axis.solid(profile, TAU);
     let body = built.body();
     let edges = profile.outer().edges();
@@ -155,7 +155,7 @@ fn check_ring(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody {
 }
 
 /// What a part turn has of each corner and edge of the profile, and where it is.
-fn check_part(axis: &Axis, profile: &Profile, angle: f64, what: &str) -> LayeredBody {
+pub fn check_part(axis: &Axis, profile: &Profile, angle: f64, what: &str) -> LayeredBody {
     let built = axis.solid(profile, angle);
     let body = built.body();
     let edges = profile.outer().edges();
@@ -500,7 +500,8 @@ fn gapped_dome(end: f64, start: f64) -> Vec<ProfileCurve> {
 #[test]
 fn a_part_turn_with_a_pole_one_ulp_inside_the_linear_tolerance() {
     let under = Tolerance::default().linear().next_down();
-    let moment = dome().moment;
+    // x = 3(1 - t^2) and y = 2t(2 - t), and the integral of x^2 / 2 over y.
+    let moment = 33.0 / 5.0;
     for (end, start) in [
         (under, 0.0),
         (under, under / 2.0),

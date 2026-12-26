@@ -883,7 +883,7 @@ Rules for every shape in this track:
   - **Boundaries:** radius at `v` exactly at, under and over the tolerance.
   _Depends on: 23a._
 
-- [ ] **G6. `Sphere`.**
+- [x] **G6. `Sphere`.**
   - Frame and radius; `u` the longitude, `v` the latitude in `[−π/2, π/2]`.
   - Normal undefined where `R·cos v <=` tolerance, by task 21's rule.
   - **Oracle:** `|P − C| = R`; the normal is `(P − C)/R` away from the poles;

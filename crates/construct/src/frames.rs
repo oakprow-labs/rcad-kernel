@@ -182,13 +182,34 @@ pub(crate) fn mirror_length(from: &Frame, point: Point3, tangent: Vector3, tol: 
     }
 }
 
+/// The farthest apart (`<=`) that two tangents may be for a chord along their sum
+/// to be used although it may be only rounding.
+const CLOSE_TANGENTS: f64 = 0.1;
+
+/// How many roundings of the largest coordinate a chord between tangents farther
+/// apart must be longer than (`>`) to show the way round a bend.
+const CHORD_ROUNDINGS: f64 = 1e3;
+
+/// Whether a chord to `point` between the unit tangents `before` and `after` is
+/// used although the step has no direction (see [`mirror_length`]). It must point
+/// along the sum of the tangents, as that of a short arc does: off it by an angle
+/// whose tangent is below (`<`) the length of their difference. The farther apart
+/// the tangents are, the more a chord that is only rounding passes that by chance
+/// and the more it twists the frame, so past [`CLOSE_TANGENTS`] it must be longer
+/// than its rounding too.
+fn is_along(before: Vector3, after: Vector3, chord: Vector3, point: Point3) -> bool {
+    let sum = before + after;
+    let apart = (after - before).length();
+    let largest = point.x.abs().max(point.y.abs()).max(point.z.abs());
+    chord.cross(sum).length() < chord.dot(sum) * apart
+        && (apart <= CLOSE_TANGENTS || chord.length() > CHORD_ROUNDINGS * f64::EPSILON * largest)
+}
+
 /// [`double_reflection`] to the unit `tangent` at `point`, except where the step
-/// has no direction (see [`mirror_length`]). There a chord is used only if it
-/// points along the sum of the two tangents, as that of a short arc does: off it
-/// by an angle whose tangent is below (`<`) the length of their difference. Else
-/// the sum takes the chord's place, which gives the smallest rotation between
-/// the tangents. Where these are reversed the sum is only rounding too, and `x`
-/// stays.
+/// has no direction (see [`mirror_length`]) and its chord is not along the
+/// tangents (see [`is_along`]). There the sum of the two tangents takes the
+/// chord's place, which gives the smallest rotation between them. Where these are
+/// reversed the sum is only rounding too, and `x` stays.
 pub(crate) fn carry(
     from: &Frame,
     point: Point3,
@@ -198,8 +219,7 @@ pub(crate) fn carry(
     let before = from.z_axis();
     let chord = point - from.origin();
     let sum = before + tangent;
-    let along = chord.cross(sum).length() < chord.dot(sum) * (tangent - before).length();
-    if along || mirror_length(from, point, tangent, tol) > 0.0 {
+    if is_along(before, tangent, chord, point) || mirror_length(from, point, tangent, tol) > 0.0 {
         return double_reflection(from, point, tangent, tol);
     }
     let mean = if sum.length() <= tol.angular() {

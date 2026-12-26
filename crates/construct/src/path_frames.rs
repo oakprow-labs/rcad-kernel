@@ -91,17 +91,30 @@ pub enum FrameRule {
 ///
 /// Where no way has a direction, as where the path stays within the tolerance,
 /// `x` takes the smallest rotation from the tangent of the sample before to the
-/// new one, or stays where the tangent is reversed. Only a chord that points
-/// along the sum of the two tangents, as that of a short arc does, is still used.
+/// new one, or stays where the tangent is reversed: where the sum of the two is at
+/// most `tol.angular()` long. A chord is still used there only if it points along
+/// that sum, as that of a short arc does, and the tangents are at most 0.1 apart
+/// or it is longer than 1000 times the rounding of the largest coordinate.
 ///
 /// # What is not followed
 ///
-/// The smallest rotation is right on a plane path, up to rounding. On any other,
-/// what the path does within the tolerance is not followed. After a cusp, or a
-/// bend tighter than the tolerance, every later frame is off: by some 1e-5 rad
-/// for a radius of half the tolerance, and by any angle for a bend that is all
-/// but a cusp. Where a loop smaller than the tolerance returns, the frame can be
-/// off by any angle too.
+/// The smallest rotation is right on a plane path, so the frames of one are right
+/// after a cusp, or a bend tighter than the tolerance, too. That is up to
+/// rounding, which after such a bend was up to 5e-4 rad 10 m from the origin and
+/// 1.2e-3 rad at 1 km, with these exceptions:
+///
+/// - Where the tangent is reversed from one sample to the next within the
+///   tolerance, `x` stays and does not turn half round in the plane. Where it is
+///   reversed but for rounding, `x` can end on either side.
+/// - Where a spline goes round a corner between knots a few ulps apart, the chords
+///   are only rounding. Each step there between tangents at most 0.1 apart can
+///   turn `x` by up to 0.01 rad, and every later frame with it.
+///
+/// On any other path, what it does within the tolerance is not followed. After a
+/// cusp, or a bend tighter than the tolerance, every later frame is off: by some
+/// 1e-5 rad for a radius of half the tolerance, and by any angle for a bend that is
+/// all but a cusp. Where a loop smaller than the tolerance returns, the frame can
+/// be off by any angle too.
 ///
 /// # Other rules
 ///

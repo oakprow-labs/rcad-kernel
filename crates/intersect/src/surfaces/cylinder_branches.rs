@@ -79,9 +79,7 @@ pub(super) fn pieces(
         return Err(IntersectError::UnsupportedSurface);
     }
     let size = cylinder_reach(thin) + cylinder_reach(wide);
-    let short = Allowance::new(size, branch.sine, tolerance);
-    let mut past = short;
-    past.length = past.length.min(tolerance.linear() / 2.0);
+    let [short, past] = allowances(size, branch.sine, tolerance);
     let start = thin.u_domain().start();
     let breaks: Vec<f64> = branch.breaks().iter().map(|t| t - start).collect();
     let mut pieces = Vec::new();
@@ -101,6 +99,24 @@ pub(super) fn pieces(
         }));
     }
     Ok(pieces)
+}
+
+/// What rounding allows the end of an arc: the first where the arc is shorter
+/// than the tolerance, and the second for any other, which is never more than
+/// half of it, so that a p-curve has the other half.
+fn allowances(size: f64, sine: f64, tolerance: Tolerance) -> [Allowance; 2] {
+    let short = Allowance::new(size, sine, tolerance);
+    let mut past = short;
+    past.length = past.length.min(tolerance.linear() / 2.0);
+    [short, past]
+}
+
+/// How close to both surfaces a fitted curve has to stay, for shapes `size`
+/// from the origin of space: its share of the tolerance less what rounding may
+/// add, `None` if that leaves nothing (`<=`).
+fn nearness(size: f64, tolerance: Tolerance) -> Option<f64> {
+    let near = NEAR * tolerance.linear() - rounding(size);
+    (near > 0.0).then_some(near)
 }
 
 impl Branch {
@@ -252,10 +268,7 @@ impl Branch {
             return Ok(None);
         }
         let size = cylinder_reach(&self.thin) + cylinder_reach(&self.wide);
-        let near = NEAR * tolerance.linear() - rounding(size);
-        if near <= 0.0 {
-            return Err(IntersectError::ToleranceNotMet {});
-        }
+        let near = nearness(size, tolerance).ok_or(IntersectError::ToleranceNotMet {})?;
         let mut samples = self.samples(from, to);
         loop {
             match self.fit(&samples, tolerance) {

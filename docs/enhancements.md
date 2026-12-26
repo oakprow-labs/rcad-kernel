@@ -3547,6 +3547,32 @@ control points in every such loft. Option 3 needs a section type for circles.
 `a_bent_tube_of_circles_is_lofted_as_given` in
 `crates/kernel/tests/loft_boundaries.rs`).
 
+### A circle among splines without weights is refused as a crease
+
+**Limit.** A smooth loft through three or more sections, where one is a spline
+circle (weighted) and others are splines without weights, has a crease of about
+0.1 rad at the circle's quarters, though every section is smooth. It is the
+cause of the entry above, met without any start being moved. `loft_solid` and
+`loft_sheet` return `LoftError::Crease`. `construct`'s `loft` and
+`loft_with_ends` give the creased surface with nothing said. Two sections, or
+sections that are all alike, are lofted.
+
+**When it matters.** A smooth loft that starts on a round edge, of a hole or a
+boss, and goes on through fitted sections. The validation case of P4-33 is one,
+and uses fitted circles for that reason.
+
+**Options**
+
+1. **Make the weights of each section smooth before the fit** (option 2 of the
+   entry above). Recommended: it mends both.
+2. **The caller fits the circle too**, to a spline without weights. It is then
+   round only within the fit's tolerance.
+
+**Cost.** As in the entry above.
+
+**Source.** P4-33 (`a_circle_among_splines_without_weights_is_refused_as_a_crease`
+in `crates/kernel/tests/corpus_hard_inputs.rs`).
+
 ### A crease beside a very short leg can stay inside a loft's side
 
 **Limit.** `loft_solid` and `loft_sheet` look for creases by comparing the normals on
@@ -3785,6 +3811,14 @@ crates/construct/src/loft.rs.
 
 **Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
 
+**Update (P4-33).** A turn back can go through a cap. Circles of radius 1 at
+`z = 0`, 1.01 at `z = 0.001` and 1 at `z = 2` loft to a side whose `z` falls
+about 0.0028 below the first section, and `loft_solid` builds it, as "A stack
+of layers that folds back passes every check" says it will. A ruled loft does
+not turn back
+(`nearly_coincident_sections_fold_the_loft_through_its_cap` in
+`crates/kernel/tests/corpus_hard_inputs.rs`).
+
 ### A loft meets its sections but does not keep a rational scale across `v`
 
 **Limit.** `make_compatible` scales every curve so that its end weights are
@@ -3826,6 +3860,26 @@ of a large loft.
 **Cost.** Option 1 is nothing. Option 2 is one variant and a `map_err`.
 
 **Source.** Task P4-13, part b.
+
+### A loft can need a negative control weight where its weights stay positive
+
+**Limit.** Weights of 1000, 1 and 1000 at the middle control point of three even
+sections are met by a parabola that is 1 at its lowest, but its middle control
+value is -998, and `loft` refuses it with `NonPositiveWeight`, as its contract
+says.
+
+**When it matters.** Sections from different sources, with weights far apart.
+
+**Options**
+
+1. **The caller lofts them ruled.** Recommended.
+2. **Insert knots across `v`** until the control weights are positive, which
+   keeps the surface.
+
+**Cost.** Option 1 is nothing. Option 2 is a step in `fit_loft`
+(`crates/construct/src/loft.rs`).
+
+**Source.** P4-33 (`crates/kernel/tests/corpus_hard_inputs.rs`).
 
 ### `InvalidDegree` and `NonPositiveWeight` from a split loft do not name the piece
 
@@ -4060,6 +4114,25 @@ a crease that must still follow a neighbouring surface at its own section.
 
 **Source.** Task P4-15, part a.
 
+### A lofted body takes no end derivatives
+
+**Limit.** `loft_with_ends` gives surfaces that meet a neighbour with G1 or G2,
+but `loft_solid` and `loft_sheet` take no `LoftEnds`, so they build no body from
+such a loft.
+
+**When it matters.** A lofted body that must blend into a face.
+
+**Options**
+
+1. **A `LoftEnds` in `LoftBodyOptions`.** Recommended: the struct is
+   `#[non_exhaustive]`, so adding a field breaks nobody.
+2. **The caller builds the body** from the surfaces with `build_layered`.
+
+**Cost.** Option 1 is a field, a setter and one call in
+`crates/kernel/src/loft.rs`, with tests.
+
+**Source.** P4-33.
+
 ### The degree of a piece counts only its own end derivatives
 
 **Limit.** In a split loft each piece has its own degree, and the derivatives
@@ -4081,6 +4154,29 @@ above its section count minus one.
 **Cost.** Option 1 is nothing. Option 2 is a change to the fit of each piece.
 
 **Source.** Task P4-15, part a.
+
+### The size of `across` shapes a loft that continues a neighbour
+
+**Limit.** `across` sets the length of the tangent carried over, and with it the
+whole loft, with nothing to say what length fits. In the validation case of
+P4-33, a loft from a circle of radius 2 through a section at height 1.5 to a
+point at 3 stays below the point with `across` 1, and with 0.5 rises 0.14 past
+it and comes back down. Both meet the neighbour with G2.
+
+**When it matters.** A loft with end derivatives whose `across` is far from the
+ratio of the two surfaces' speeds.
+
+**Options**
+
+1. **Say in the documentation to match the speeds:** `across` about the loft's
+   length over the neighbour's length per unit of its parameter. Recommended.
+2. **An option that scales `across` from the two lengths.**
+
+**Cost.** Option 1 is a paragraph in docs/usage.md. Option 2 is a setter on
+`EndSurfaceOptions`, which is `#[non_exhaustive]`.
+
+**Source.** P4-33 (`with_a_short_tangent_the_loft_rises_past_its_apex` in
+`crates/kernel/tests/validation_case.rs`).
 
 ### End derivatives from a neighbour are exact only in the section's space
 
@@ -4282,6 +4378,11 @@ Both ways are estimates, not proofs. A piece that leaves and comes back to the s
 
 **Source.** S9 and its reviews. crates/topology/tests/right_way_out_weights.rs has the cases.
 
+
+**Update (P4-33).** A lofted prism 1 mm high, of a conic over a chord of 2 mm
+with a middle weight of 1e6, is one: `loft_solid` refuses it with
+`ShellUndecided` (`a_conic_with_a_weight_far_from_its_ends` in
+`crates/kernel/tests/corpus_hard_inputs.rs`).
 
 ## Volume, area and a profile's area can be wrong if a spline has weights far apart
 

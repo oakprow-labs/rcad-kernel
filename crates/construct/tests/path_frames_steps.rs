@@ -300,7 +300,8 @@ fn a_step_through_another_point_is_taken_only_if_it_has_a_direction() {
 }
 
 /// The step from the sample before is one of the ways: it is taken while its
-/// second mirror, 0.05 here, is the longest, though it is not firm.
+/// second mirror, 0.05 here, is the longest, though it is not firm. The sample
+/// after is at the point asked, so that the step from it has no direction.
 #[test]
 fn the_step_from_the_sample_before_counts_among_the_others() {
     let (y, z) = (v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0));
@@ -308,7 +309,11 @@ fn the_step_from_the_sample_before_counts_among_the_others() {
     let through = z * 3.0;
     for (out, direct) in [(0.02, true), (0.08, false)] {
         let tangent = tilted(X, y, out);
-        let marks = vec![(ASKED, (y, after)), (PROBES[0], (through, tangent))];
+        let marks = vec![
+            (ASKED, (y, after)),
+            (PROBES[0], (through, tangent)),
+            (1.0, (y, tilted(X, z, 0.3))),
+        ];
         let by_probe = reflected(
             reflected(y, X, tangent, through),
             tangent,

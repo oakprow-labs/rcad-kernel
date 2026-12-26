@@ -148,7 +148,7 @@ use std::sync::Arc;
 ///   [isolated point](crate::PointKind::Isolated). A stretch further than
 ///   `tol / 2` outside the patches is not added to one that is inside them or
 ///   nearer, so two rims a little apart are not run together. On its own,
-///   within `tol`, it is still reported.
+///   within `tol`, it is still reported, as a short curve or as points.
 ///
 ///   A fitted curve is held to each carrier, not to the exact curve. Where the
 ///   carriers cross at a flat angle, as with nearly equal radii or a thinner

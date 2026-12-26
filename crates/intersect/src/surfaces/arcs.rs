@@ -197,7 +197,7 @@ pub(super) fn inside(
 /// at most a turn long. One of no length is a single point. `holds` is asked
 /// whether what it is asked about is `short`. In a run of intervals between
 /// breaks that hold, one that is not `firm` holds only as a short one, and does
-/// not lengthen those that are unless the whole run is short.
+/// not lengthen those that are.
 pub(super) fn ranges(
     mut breaks: Vec<f64>,
     holds: impl Fn(f64, bool) -> bool,
@@ -246,15 +246,11 @@ pub(super) fn ranges(
     };
     let sound = |i: usize| firm(at(i), at(i + 1));
     // Whether the interval from a break to the next is part of a range: what is
-    // firm, all of a short run, as at a corner, and in a run with nothing firm
-    // what holds at both its ends too.
+    // firm, and in a run with nothing firm what holds at both its ends too.
     let after: Vec<bool> = (0..count)
         .map(|i| {
-            let mut all = run(i);
             held[i]
-                && (sound(i)
-                    || all.clone().all(|j| brief(j % count)) && short(at(all.start), at(all.end))
-                    || !all.any(sound) && holds(at(i), true) && holds(at(i + 1), true))
+                && (sound(i) || !run(i).any(sound) && holds(at(i), true) && holds(at(i + 1), true))
         })
         .collect();
     // Whether a range stands for what holds in the interval `i`.

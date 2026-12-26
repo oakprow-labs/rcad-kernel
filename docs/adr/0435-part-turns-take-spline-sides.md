@@ -37,3 +37,5 @@ Revisit: the error across a gap, if callers meet it; `Turn::new` in `crates/kern
 - [ADR 0407](0407-a-pole-is-added-to-the-stack-of-a-full-turn.md), [PR 385](0385-part-turns-are-layered-solids-with-arcs-as-uprights.md) and [PR 386](0386-take-out-what-is-on-the-axis-after-the-layered-build.md).
 - Tests: crates/kernel/tests/revolve_spline_sides.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-26): P4-26a builds a spline next to a line along the axis, so that is no longer `UnsupportedSide`.

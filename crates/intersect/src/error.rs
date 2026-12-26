@@ -17,7 +17,8 @@ pub enum IntersectError {
     /// more from it somewhere.
     #[non_exhaustive]
     CurveNotOnSurface {},
-    /// The surface is not of a kind the function is solved for.
+    /// The surface is not of a kind the function is solved for, or the two
+    /// surfaces do not lie in a way it is solved for.
     UnsupportedSurface,
     /// The search for the points stopped without an answer: it used up its
     /// steps, or the curve moves by the tolerance or more between two
@@ -25,6 +26,9 @@ pub enum IntersectError {
     /// crossing. More steps would not help in the second case.
     #[non_exhaustive]
     BudgetExceeded {},
+    /// A curve or a p-curve of the result cannot be had within the tolerance.
+    #[non_exhaustive]
+    ToleranceNotMet {},
     /// Evaluating a curve or a surface failed.
     Geometry(GeometryError),
 }
@@ -40,6 +44,7 @@ impl fmt::Display for IntersectError {
             Self::BudgetExceeded {} => {
                 write!(f, "no answer within the step budget or parameter precision")
             }
+            Self::ToleranceNotMet {} => write!(f, "no curve within the tolerance"),
             Self::Geometry(error) => write!(f, "geometry failed: {error}"),
         }
     }

@@ -154,7 +154,7 @@ fn sides_of(axis: &Axis, profile: &Profile) -> Vec<Side> {
 }
 
 /// The entity made for `role` and entry `index` of the request, if there is one.
-fn named(
+pub fn named(
     built: &LayeredBody,
     kind: Kind,
     role: LayeredRole,
@@ -172,20 +172,26 @@ fn named(
     first
 }
 
-fn face_named(built: &LayeredBody, role: LayeredRole, index: Option<usize>) -> Handle<Face> {
+pub fn face_named(built: &LayeredBody, role: LayeredRole, index: Option<usize>) -> Handle<Face> {
     let id = named(built, Kind::Face, role, index).unwrap();
     built.body().faces().handle(id).unwrap()
 }
 
 pub fn check_valid(built: &LayeredBody, edges: usize) {
+    check_valid_with(built, edges, 0);
+}
+
+/// [`check_valid`] for a solid with as many markers as `poles`.
+pub fn check_valid_with(built: &LayeredBody, edges: usize, poles: usize) {
     let body = built.body();
     assert_eq!(body.kind(), BodyKind::Solid);
     body.validate(Tolerance::default()).unwrap();
     body.validate_geometry(Tolerance::default()).unwrap();
     let inventory = Inventory::of(body);
     built.report().check(&[], &inventory, edges).unwrap();
-    let mut halfedges = body.halfedges().iter();
-    assert!(halfedges.all(|(_, h)| h.collapsed_side().is_none()));
+    let marked = body.halfedges().iter();
+    let marked = marked.filter(|(_, h)| h.collapsed_side().is_some());
+    assert_eq!(marked.count(), poles);
 }
 
 /// The surface that side `i` is on.

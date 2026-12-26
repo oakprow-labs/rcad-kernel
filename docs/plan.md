@@ -1552,7 +1552,7 @@ holds.
     limit: refused for a solid and accepted for a sheet.
   _Depends on: P4-9, P4-10, P4-11, P4-13, P4-21._
 
-- [ ] **P4-29. Lofted bodies with sharp sections and point ends.**
+- [x] **P4-29. Lofted bodies with sharp sections and point ends.**
   - A sharp section is an extra layer. A point end has one vertex, no cap, and a
     marker on each side face.
   - **Oracles:** a square and a point give a pyramid's counts and volume; a
@@ -1561,7 +1561,7 @@ holds.
   - **Boundaries:** points at both ends, with one section and with two between.
   _Depends on: P4-14, P4-19, P4-28._
 
-- [ ] **P4-30. Swept bodies.**
+- [x] **P4-30. Swept bodies.**
   - A profile with any holes along an open smooth path, as a solid or sheet. The
     profile is given in place, at the path's start, or relative to its frame.
   - The edges come from the stored surface, so a sweep's error never opens a gap.
@@ -1745,7 +1745,7 @@ holds.
   **Oracle:** the checker rejects results damaged by hand, one per rule.
   _Depends on: P5-2, P5-4._
 
-- [ ] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
+- [x] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
   one exists: a line or circle on a plane or cylinder, an ellipse on its plane.
   The closed forms are G4's, in `geometry`, and this task uses them. Otherwise the shared fit, S7, at the
   curve's parameter, with its error. Rejected: a second copy of the closed forms
@@ -1755,7 +1755,7 @@ holds.
   over the tolerance asked for.
   _Depends on: P5-11, T1, S7, G3, G4._
 
-- [ ] **P5-13. Plane with plane and with cylinder.** Closed forms: a line; a
+- [x] **P5-13. Plane with plane and with cylinder.** Closed forms: a line; a
   circle; an ellipse; two lines; one touching line; nothing; the same surface. The
   rule for each case is stated as a distance across the faces' extent, not a bare
   angle, so that "parallel" means the gap stays under tolerance where it matters.
@@ -1836,7 +1836,7 @@ Coincident, tangent and singular cases return their errors here.
   apart count as overlapping (`<=`).
   _Depends on: P5-19._
 
-- [ ] **P5-22. New vertices.** _Decision._ Every edge of one body against the faces
+- [x] **P5-22. New vertices.** _Decision._ Every edge of one body against the faces
   it can meet in the other, keeping points inside the face or on its boundary. Join
   points that coincide with each other or with old vertices, using the same
   predicate as `validate()`. A joined vertex takes the old position if there is

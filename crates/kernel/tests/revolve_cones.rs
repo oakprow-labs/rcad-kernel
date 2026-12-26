@@ -242,8 +242,13 @@ fn a_corner_of_a_cone_at_the_linear_tolerance_from_the_axis() {
             assert!(matches!(error, RevolveError::TouchesAxis { corner: 0, .. }));
         } else {
             let built = axis.solid(&given, TAU);
+            check_valid_with(&built, 3, 0);
+            assert_eq!(counts(built.body()), [3, 6, 3, 3, 1], "{near:e}");
             assert_eq!(genus(built.body()), 1, "{near:e}");
             assert_eq!(surfaces::<Cone>(built.body()), 3, "{near:e}");
+            // By Pappus: the area of the triangle and the mean of its radii.
+            let volume = TAU * (3.5 - near) * (5.0 + near) / 3.0;
+            assert_volume_and_error(built.body(), volume, "clear corner");
         }
     }
 }
@@ -468,5 +473,28 @@ fn a_cone_with_an_end_past_the_axis_in_the_profiles_plane_is_refused() {
             "{angle}: {:?}",
             found.map(|_| ())
         );
+    }
+}
+
+/// Across a gap the corner is clear of the axis by where the next line starts, though
+/// the line that comes to it ends nearer. Its cone is not drawn to the axis.
+#[test]
+fn a_cone_that_ends_across_a_gap_from_a_clear_corner_has_no_apex() {
+    let limit = Tolerance::default().linear();
+    let (near, clear) = (0.5 * limit, 1.2 * limit);
+    let curves = vec![
+        line(at(clear, 1.0), at(3.0, 0.0)),
+        line(at(3.0, 0.0), at(3.0, 2.0)),
+        line(at(3.0, 2.0), at(near, 1.0)),
+    ];
+    for angle in [4.0, TAU] {
+        let built = upright().solid(&profile(curves.clone()), angle);
+        check_valid_with(&built, 3, 0);
+        let faces = built.body().faces().iter();
+        let cones = faces.filter_map(|(_, f)| f.surface().as_any().downcast_ref::<Cone>());
+        let mut slopes: Vec<_> = cones.map(|cone| cone.half_angle().tan()).collect();
+        slopes.sort_by(f64::total_cmp);
+        assert_close(slopes[0], 3.0 - clear, "the line from the corner");
+        assert_close(slopes[1], 3.0 - near, "the line to the corner");
     }
 }

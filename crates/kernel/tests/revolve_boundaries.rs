@@ -168,10 +168,14 @@ fn a_profile_that_meets_the_axis_at_one_point_has_no_full_turn() {
         assert_eq!(counts(built.body()), [5, 8, 5, 5, 1], "{x:e}");
         assert_volume_and_error(built.body(), full, "tip");
     }
-    for x in [limit, limit.next_up()] {
+    for x in [limit, limit.next_up(), limit * (1.0 + 1e-12)] {
         // Clear of the axis, a full turn is a ring.
-        let built = check_slanted(&tip(x), TAU, 2);
-        assert_eq!(counts(built.body()), [3, 6, 3, 3, 1], "{x:e}");
+        for (angle, expected) in [(TAU, [3, 6, 3, 3, 1]), (4.0, [6, 9, 5, 5, 1])] {
+            let built = check_slanted(&tip(x), angle, 2);
+            assert_eq!(counts(built.body()), expected, "{x:e}");
+            let volume = angle * (6.0 - x - x * x / 3.0);
+            assert_volume_and_error(built.body(), volume, "clear tip");
+        }
     }
 
     // Beside an edge on the axis, from corner 5 to corner 0.

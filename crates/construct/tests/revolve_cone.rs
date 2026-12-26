@@ -399,3 +399,33 @@ fn an_end_past_the_axis_in_the_profiles_plane_is_the_apex() {
         assert!(made.deviation >= tol().linear());
     }
 }
+
+/// Where an angular tolerance is coarse, a line with an end moved to the axis can be
+/// along it in the profile's plane though its direction is not. It is a cylinder
+/// through the end that is off the axis, whichever way the line runs.
+#[test]
+fn a_moved_line_along_the_axis_in_the_profiles_plane_is_a_cylinder() {
+    let cases = [
+        ([-3.2e-6, 0.0, 0.0], [1.9e-5, 0.0, 0.0202], 1e-3),
+        ([-7e-7, 6.9e-6, 0.0], [1.08e-5, 0.0, 10.85], 1e-6),
+    ];
+    let point = |[x, y, height]: [f64; 3]| Point3::new(x, y, height);
+    for (near, far, angular) in cases {
+        for [from, to] in [[near, far], [far, near]] {
+            let line = Line::between(point(from), point(to), tol()).unwrap();
+            let coarse = Tolerance::new(tol().linear(), angular).unwrap();
+            let made = revolve_line(&line, Point3::new(0.0, 0.0, 0.0), z(), 4.0, coarse).unwrap();
+            let RevolvedSurface::Cylinder(cylinder) = &made.surface else {
+                panic!("{:?}", made.surface);
+            };
+            assert!((cylinder.radius() - far[0]).abs() < 1e-15);
+            assert_eq!([made.collapsed.v_start, made.collapsed.v_end], [false; 2]);
+            for t in spaced(&line) {
+                let (u, v) = made.map.apply(t, 0.0).unwrap();
+                let found = cylinder.evaluate(u, v).unwrap();
+                let miss = (found - Curve::evaluate(&line, t).unwrap()).length();
+                assert!(miss <= made.deviation + 1e-12, "{miss:e}");
+            }
+        }
+    }
+}

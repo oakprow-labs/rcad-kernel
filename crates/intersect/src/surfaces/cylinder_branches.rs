@@ -2,7 +2,8 @@
 //! the wider: two closed curves, one on each side. On the ruling at the angle
 //! `t` of the thinner the wider is met where a quadratic in the height is zero.
 //! That is sampled and fitted, and the fit is held near both surfaces by the
-//! Bernstein coefficients of its squared distance from each axis.
+//! Bernstein coefficients of its squared distance from each axis, and near the
+//! exact curve halfway between samples.
 
 use super::arcs::ranges;
 use super::clip::{Allowance, cylinder_reach, in_turn, rounding};
@@ -13,7 +14,7 @@ use crate::{Contact, IntersectError};
 use fit::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, StopReason, approximate_curve,
 };
-use geometry::{Cylinder, GeometryError, ParameterRange, Point3, Surface, Vector3};
+use geometry::{Curve, Cylinder, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use std::f64::consts::{PI, TAU};
@@ -26,6 +27,10 @@ const NEAR: f64 = 0.25;
 /// The share that it keeps to its samples.
 const FIT: f64 = 0.125;
 
+/// The share that it keeps to the exact curve halfway between two samples,
+/// where it is held to that.
+const BETWEEN: f64 = 0.5;
+
 /// How many steps a turn is first sampled in.
 const STEPS: f64 = 128.0;
 
@@ -34,6 +39,17 @@ const SAMPLES: usize = 32_768;
 
 /// The most interior knots of one curve, as for a fitted p-curve.
 const KNOTS: usize = 1_000;
+
+/// What a fitted curve is held to between its samples.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Hold {
+    /// Both surfaces, all the way along.
+    Surfaces,
+    /// Also the exact curve, halfway between samples. Where the surfaces cross
+    /// at a flat angle a curve near both can be far along them from it, and
+    /// past a rim by more than its p-curve can take.
+    Exact,
+}
 
 /// One of the two curves. `side` is 1 or -1, and the point at `t` is on the
 /// thinner cylinder at that angle and at the height
@@ -264,12 +280,13 @@ impl Branch {
         breaks
     }
 
-    /// The curve from `from` to `to`, `None` if it is shorter than the
-    /// tolerance.
+    /// The curve from `from` to `to`, held to what `hold` says, `None` if it is
+    /// shorter than the tolerance.
     pub(super) fn curve(
         &self,
         from: f64,
         to: f64,
+        hold: Hold,
         tolerance: Tolerance,
     ) -> Result<Option<NurbsCurve>, IntersectError> {
         let steps = (0..=16).map(|i| self.point(from + (to - from) * f64::from(i) / 16.0));
@@ -280,17 +297,25 @@ impl Branch {
         }
         let size = cylinder_reach(&self.thin) + cylinder_reach(&self.wide);
         let near = nearness(size, tolerance).ok_or(IntersectError::ToleranceNotMet {})?;
+        let between = BETWEEN * tolerance.linear() + rounding(size) / self.sine;
         let mut samples = self.samples(from, to);
         loop {
             match self.fit(&samples, tolerance) {
                 Ok(curve) => {
                     let off = self.off(&curve, near)?;
-                    if off.is_empty() {
+                    let mut wanted = match hold {
+                        Hold::Surfaces => vec![false; samples.len() - 1],
+                        Hold::Exact => self.strays(&curve, &samples, between)?,
+                    };
+                    for (pair, wanted) in samples.windows(2).zip(&mut wanted) {
+                        *wanted |= off
+                            .iter()
+                            .any(|span| pair[0] < span[1] && span[0] < pair[1]);
+                    }
+                    if !wanted.contains(&true) {
                         return Ok(Some(curve));
                     }
-                    samples = halved(&samples, |a, b| {
-                        off.iter().any(|&[from, to]| a < to && from < b)
-                    })?;
+                    samples = halved(&samples, &with_neighbours(&wanted))?;
                 }
                 Err(FitError::Overflow) => return Err(GeometryError::Overflow.into()),
                 Err(FitError::ToleranceNotMet {
@@ -298,7 +323,7 @@ impl Branch {
                     ..
                 }) => return Err(IntersectError::ToleranceNotMet {}),
                 // More samples give the fit more places for its knots.
-                Err(_) => samples = halved(&samples, |_, _| true)?,
+                Err(_) => samples = halved(&samples, &vec![true; samples.len() - 1])?,
             }
         }
     }
@@ -376,6 +401,30 @@ impl Branch {
         }
         Ok(off)
     }
+
+    /// For each interval between `samples`, whether the curve is further than
+    /// `allowed` (`>`) from the exact point halfway along it.
+    fn strays(
+        &self,
+        curve: &NurbsCurve,
+        samples: &[f64],
+        allowed: f64,
+    ) -> Result<Vec<bool>, IntersectError> {
+        let stray = |pair: &[f64]| {
+            let middle = pair[0] + (pair[1] - pair[0]) / 2.0;
+            Ok((curve.evaluate(middle)? - self.point(middle)).length() > allowed)
+        };
+        samples.windows(2).map(stray).collect()
+    }
+}
+
+/// Each interval that is `wanted` and the ones beside it. A fit swings where
+/// close samples meet sparse ones, so that the next interval would be wanted
+/// only in the next round.
+fn with_neighbours(wanted: &[bool]) -> Vec<bool> {
+    let at = |i: usize| wanted.get(i).copied().unwrap_or(false);
+    let beside = |i: usize| (i > 0 && at(i - 1)) || at(i + 1);
+    (0..wanted.len()).map(|i| at(i) || beside(i)).collect()
 }
 
 /// Whether every point of a Bezier piece with these control points and weights
@@ -398,13 +447,13 @@ fn keeps(points: &[Point3], cylinder: &Cylinder, near: f64) -> bool {
 
 /// `samples` with the middle of each interval that is `wanted`, or
 /// `ToleranceNotMet` if that adds none or too many.
-fn halved(samples: &[f64], wanted: impl Fn(f64, f64) -> bool) -> Result<Vec<f64>, IntersectError> {
+fn halved(samples: &[f64], wanted: &[bool]) -> Result<Vec<f64>, IntersectError> {
     let mut finer = Vec::with_capacity(samples.len() * 2);
-    for pair in samples.windows(2) {
+    for (pair, &wanted) in samples.windows(2).zip(wanted) {
         let (a, b) = (pair[0], pair[1]);
         finer.push(a);
         let middle = a + (b - a) / 2.0;
-        if wanted(a, b) && a < middle && middle < b {
+        if wanted && a < middle && middle < b {
             finer.push(middle);
         }
     }
@@ -476,6 +525,52 @@ mod tests {
             let moved = NurbsCurve::new(knots, points, curve.weights().to_vec()).unwrap();
             assert!(!branch.off(&moved, near).unwrap().is_empty(), "{along:?}");
         }
+    }
+
+    #[test]
+    fn a_fit_keeps_an_eighth_of_the_tolerance_to_its_samples() {
+        let tolerance = Tolerance::default();
+        let eighth = tolerance.linear() / 8.0;
+        let branch = branch(2.0);
+        // Far more samples than the fit needs, so that it does not go through
+        // each of them.
+        let samples: Vec<f64> = (0..=2000).map(|i| TAU * f64::from(i) / 2000.0).collect();
+        let curve = branch.fit(&samples, tolerance).unwrap();
+        let off = |&t: &f64| (curve.evaluate(t).unwrap() - branch.point(t)).length();
+        let worst = samples.iter().map(off).fold(0.0, f64::max);
+        assert!(worst <= eighth + 1e-13, "{worst}");
+        assert!(worst > eighth / 2.0, "{worst}");
+    }
+
+    #[test]
+    fn an_interval_strays_where_its_middle_is_over_the_distance_allowed() {
+        let branch = branch(2.0);
+        let samples = branch.samples(0.0, TAU);
+        let curve = branch.fit(&samples, Tolerance::default()).unwrap();
+        let middle = samples[10] + (samples[11] - samples[10]) / 2.0;
+        let off = (curve.evaluate(middle).unwrap() - branch.point(middle)).length();
+        assert!(off > 0.0);
+        for (allowed, stray) in [
+            (off.next_up(), false),
+            (off, false),
+            (off.next_down(), true),
+        ] {
+            let strays = branch.strays(&curve, &samples, allowed).unwrap();
+            assert_eq!(strays.len(), samples.len() - 1);
+            assert_eq!(strays[10], stray, "{allowed}");
+        }
+    }
+
+    #[test]
+    fn only_the_intervals_wanted_and_those_beside_them_are_halved() {
+        let samples = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
+        let wanted = with_neighbours(&[true, false, false, false, true]);
+        assert_eq!(wanted, [true, true, false, true, true]);
+        let finer = halved(&samples, &wanted).unwrap();
+        assert_eq!(finer, [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0]);
+        // Nothing to add, or no `f64` between two samples, is an end to it.
+        assert!(halved(&samples, &[false; 5]).is_err());
+        assert!(halved(&[1.0, 1.0_f64.next_up()], &[true]).is_err());
     }
 
     #[test]

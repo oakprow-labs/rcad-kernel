@@ -14,7 +14,7 @@ use crate::{
     Contact, CurveParameter, Facing, IntersectError, IntersectionCurve, IntersectionPoint,
     SurfaceIntersection,
 };
-use cylinder_branches::Branch;
+use cylinder_branches::{Branch, Hold};
 use geometry::{Curve, Cylinder, Line, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use plane_cylinder::Conic;
@@ -224,13 +224,13 @@ pub fn intersect_surfaces(
     // The curves through each crossing.
     let mut through = vec![Vec::new(); crossings.len()];
     for piece in pieces {
-        match piece.curve(tolerance)? {
+        match piece.recorded(first, second, tolerance)? {
             Some(curve) => {
                 for (&at, on) in crossings.iter().zip(&mut through) {
                     let passes = piece.passes(at, tolerance);
                     on.extend(passes.map(|t| CurveParameter::new(curves.len(), t)));
                 }
-                curves.push(record(curve, piece.contact, first, second, tolerance)?);
+                curves.push(curve);
             }
             None => {
                 let point = piece.path.point(piece.from + (piece.to - piece.from) / 2.0);
@@ -293,9 +293,31 @@ impl Path {
 }
 
 impl Piece {
-    /// The curve of the piece, `None` if it is shorter than the tolerance.
+    /// The piece as a curve of the result, `None` if it is shorter than the
+    /// tolerance. Where a fitted curve or its p-curves cannot be had close to
+    /// the exact one, it is held to the surfaces alone.
+    fn recorded(
+        &self,
+        first: &dyn Surface,
+        second: &dyn Surface,
+        tolerance: Tolerance,
+    ) -> Result<Option<IntersectionCurve>, IntersectError> {
+        let held = |hold| {
+            let curve = self.curve(hold, tolerance)?;
+            let on_both = |curve| record(curve, self.contact, first, second, tolerance);
+            curve.map(on_both).transpose()
+        };
+        match (held(Hold::Exact), &self.path) {
+            (Err(IntersectError::ToleranceNotMet { .. }), Path::Branch(_)) => held(Hold::Surfaces),
+            (found, _) => found,
+        }
+    }
+
+    /// The curve of the piece, a fitted one held to what `hold` says, `None` if
+    /// it is shorter than the tolerance.
     fn curve(
         &self,
+        hold: Hold,
         tolerance: Tolerance,
     ) -> Result<Option<Arc<dyn Curve + Send + Sync>>, IntersectError> {
         let (from, to) = (self.from, self.to);
@@ -314,7 +336,7 @@ impl Piece {
             }
             Path::Conic(conic) => conic.curve(from, to, tolerance),
             Path::Branch(branch) => {
-                let curve = branch.curve(from, to, tolerance)?;
+                let curve = branch.curve(from, to, hold, tolerance)?;
                 Ok(curve.map(|curve| Arc::new(curve) as _))
             }
         }

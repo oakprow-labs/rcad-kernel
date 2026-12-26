@@ -1,4 +1,5 @@
-//! What intersecting two curves of one plane or cylinder returns.
+//! Intersecting two curves of one plane or cylinder: what is returned, and the
+//! solver.
 
 mod carrier;
 

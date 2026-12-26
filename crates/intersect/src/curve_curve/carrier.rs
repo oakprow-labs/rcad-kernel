@@ -99,7 +99,8 @@ impl Conic<'_> {
 /// How far one curve is to get past another to cross it, as a share of the
 /// tolerance. Rounding alone puts curves that touch a little past each other: at
 /// the largest size that a tolerance is good for, 1e11 times it, a unit in the
-/// last place is a 45,000th of it.
+/// last place is a 65,536th of it, and the machine epsilon times that size a
+/// 45,000th.
 const PAST: f64 = 1.0 / 1024.0;
 
 /// The tolerance under which one curve is not past another.

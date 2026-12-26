@@ -182,10 +182,11 @@ pub(crate) fn straight(
     Ok(Arc::new(Line2::new(Point2::new(u, v), velocity, domain)?))
 }
 
-/// The profile's plane, as large as the outer loop and wider by twice the linear
-/// tolerance, so that no p-curve is outside: a turn draws an edge on to its axis
-/// from less than that tolerance away, and the rest is for rounding. The holes are
-/// inside the outer loop.
+/// The profile's plane, as large as the box round the outer loop's line ends, its
+/// arcs' whole circles and its splines' control points, and wider by twice the
+/// linear tolerance, so that no p-curve is outside: a turn draws an edge on to its
+/// axis from less than that tolerance away, and the rest is for rounding. The holes
+/// are inside the outer loop.
 fn cap(profile: &Profile, tolerance: Tolerance) -> Result<Plane, GeometryError> {
     let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     let mut include = |p: Point2, reach: f64| {

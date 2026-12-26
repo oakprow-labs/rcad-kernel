@@ -745,14 +745,16 @@ fn the_curves_check_the_counts_then_the_knots_then_the_points() {
 #[test]
 fn a_row_that_is_missed_is_an_error() {
     // Two parameters `g` apart whose values differ by 0.3 force control
-    // points about 0.3 / g in size, and the residual is some ulps of those.
+    // points about 0.3 / g in size, and the residual is some ulps of those. At 1e-3 that
+    // is far under the limit of 1e-12 whatever the maths library, and at 1e-7 far over it.
+    // At 1e-4 it was close enough to the limit to hang on the last bit of a `hypot`.
     let fit = |g: f64| {
         let t = [0.0, 0.2, 0.5, 0.5 + g, 0.8, 1.0];
         let k = interpolation_knots(3, &t, 0, 0).unwrap();
         let y = column(&[0.0, 1.0, 0.0, 0.3, 1.0, 0.0]);
         interpolate_control_points(&k, &t, &y, &[], &[])
     };
-    assert!(fit(1e-4).is_ok());
+    assert!(fit(1e-3).is_ok());
     match fit(1e-7).unwrap_err() {
         FitError::NotInterpolated {
             index,

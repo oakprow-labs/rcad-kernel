@@ -59,3 +59,5 @@ Lines as of 3570911.
 - docs/adr: 0241 (the genus operator works within one shell), 0350 (the layered builder), 0356 (layered sheets), 0384 (extrusion and its numbering), 0385 (part turns)
 - Tests: crates/kernel/tests/extrude_holes.rs, crates/kernel/tests/extrude_holes_boundaries.rs, crates/kernel/src/layered/tests.rs
 - No other kernel's code was read.
+
+Edit (2026-12-26): the caps are wider than the outer loop by twice the linear tolerance only where that loop is made of lines. For an arc they take in its whole circle, and for a spline its control points, so a hole outside an outer loop with arcs or splines, but still on the caps, is not found.

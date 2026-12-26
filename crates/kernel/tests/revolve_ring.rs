@@ -12,7 +12,7 @@ use crate::revolve::{Axis, Section, sections, upright, washer};
 use crate::revolve_on_axis::{check_full, check_valid, each_placed};
 use crate::round_trip::{round_trip, round_trip_unmeasured};
 use construct::{Profile, ProfileCurve};
-use geometry::{Plane, Point3, RigidTransform, Vector3};
+use geometry::{Curve, Plane, Point3, RigidTransform, Vector3};
 use kernel::{Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
@@ -30,7 +30,7 @@ pub fn assert_volume_and_error(body: &Body, exact: f64, what: &str) {
     assert_measured(measured, exact, what);
 }
 
-fn assert_area(body: &Body, exact: f64, what: &str) {
+pub fn assert_area(body: &Body, exact: f64, what: &str) {
     let measured = body.area(&MeasureOptions::default()).unwrap();
     assert_measured(measured, exact, what);
 }
@@ -186,11 +186,17 @@ pub fn closed_splines() -> Vec<Closed> {
     ]
 }
 
-/// The integral over the parameter of the profile's one edge of `f`, of the point and
-/// the derivative there. By three Gauss points on each of `pieces` equal parts, which
-/// is exact for a polynomial of degree 5.
+/// The integral over the parameter of each edge of the profile, in turn, of `f`, of the
+/// point and the derivative there. By three Gauss points on each of `pieces` equal
+/// parts, which is exact for a polynomial of degree 5.
 pub fn integral_along(profile: &Profile, pieces: u32, f: impl Fn(Point3, Vector3) -> f64) -> f64 {
-    let edge = profile.outer().edges()[0].curve();
+    let edges = profile.outer().edges().iter();
+    edges
+        .map(|edge| integral_along_one(edge.curve(), pieces, &f))
+        .sum()
+}
+
+fn integral_along_one(edge: &dyn Curve, pieces: u32, f: impl Fn(Point3, Vector3) -> f64) -> f64 {
     let (start, length) = (edge.domain().start(), edge.domain().length());
     let piece = length / f64::from(pieces);
     let far = 0.6_f64.sqrt() / 2.0;
@@ -206,7 +212,7 @@ pub fn integral_along(profile: &Profile, pieces: u32, f: impl Fn(Point3, Vector3
 
 /// What `profile` sweeps about the y axis: `TAU` times the integral of the distance
 /// from it over the length. With 1000 parts only rounding is left of the error.
-fn swept_area(profile: &Profile) -> f64 {
+pub fn swept_area(profile: &Profile) -> f64 {
     TAU * integral_along(profile, 1000, |point, along| point.x * along.length())
 }
 
@@ -248,11 +254,6 @@ fn check_spline_ring(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody 
             what,
         );
     }
-    let place = |p: Point3| {
-        let height = (p - axis.origin).dot(axis.direction);
-        let arm = p - (axis.origin + axis.direction * height);
-        (height, arm.length())
-    };
     for k in 0..=8 {
         let t = domain.start() + domain.length() * f64::from(k) / 8.0;
         let t = t.min(domain.end());
@@ -263,8 +264,8 @@ fn check_spline_ring(axis: &Axis, profile: &Profile, what: &str) -> LayeredBody 
             assert_at(there, axis.turn(point, angle), what);
         }
         for u in [0.3, 2.0, 5.9] {
-            let (height, radius) = place(surface.evaluate(u, t).unwrap());
-            let expected = place(point);
+            let (height, radius) = axis.place(surface.evaluate(u, t).unwrap());
+            let expected = axis.place(point);
             assert!((height - expected.0).abs() < 1e-8, "{what}");
             assert!((radius - expected.1).abs() < 1e-8, "{what}");
         }

@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 use topology::{
-    Body, BodyKind, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource,
-    TopologyError,
+    Body, BodyKind, CollapsedSideMarker, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge,
+    Handle, IdSource, TopologyError,
 };
 
 /// The fewest segments a ring can have: one closed edge.
@@ -22,8 +22,8 @@ const MIN_SEGMENTS: usize = 1;
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct LayeredSurface {
-    surface: Arc<dyn Surface + Send + Sync>,
-    same_sense: bool,
+    pub(crate) surface: Arc<dyn Surface + Send + Sync>,
+    pub(crate) same_sense: bool,
 }
 
 impl LayeredSurface {
@@ -48,6 +48,8 @@ impl LayeredSurface {
 pub struct LayeredRing {
     points: Vec<Point3>,
     edges: Vec<EdgeGeometry>,
+    /// Set for a ring that has shrunk to one point: the marker of each side there.
+    markers: Option<Vec<CollapsedSideMarker>>,
 }
 
 impl LayeredRing {
@@ -60,7 +62,26 @@ impl LayeredRing {
     /// a side). A sheet has no face past its ends: there, give the edge's other
     /// p-curve again. It is not read.
     pub fn new(points: Vec<Point3>, edges: Vec<EdgeGeometry>) -> Self {
-        Self { points, edges }
+        Self {
+            points,
+            edges,
+            markers: None,
+        }
+    }
+
+    /// A ring that has shrunk to `point`, at the start or the end of a stack: one
+    /// vertex and no edges, where every upright of the first layer starts or of the
+    /// last layer ends. `markers[i]` is that of side `i` of that layer at `point`, and
+    /// the number of sides is their number.
+    ///
+    /// A solid has no cap there, and the cap given for that end is not read. A stack
+    /// with holes has no such ring. A layer may run from a point to a point.
+    pub(crate) fn apex(point: Point3, markers: Vec<CollapsedSideMarker>) -> Self {
+        Self {
+            points: vec![point],
+            edges: Vec::new(),
+            markers: Some(markers),
+        }
     }
 }
 
@@ -95,45 +116,76 @@ struct Tube {
 
 impl Tube {
     fn segments(&self) -> usize {
-        self.start.points.len()
+        let markers = self.start.markers.as_ref();
+        markers.map_or(self.start.points.len(), Vec::len)
     }
 
     /// Checks that there are as many layers as `layers`, and every list against
-    /// the points of the start ring.
-    fn check(&self, layers: usize) -> Result<(), LayeredError> {
+    /// the points of the start ring. A ring that is one point has one point and a
+    /// marker for each segment, and is allowed only at an end of a stack that
+    /// `apex_allowed`. A start that is a point sets the number of segments by its
+    /// markers, and needs a layer, as its sides are cut off the first one.
+    fn check(&self, layers: usize, apex_allowed: bool) -> Result<(), LayeredError> {
         let segments = self.segments();
+        let layers = if self.start.markers.is_some() {
+            layers.max(1)
+        } else {
+            layers
+        };
         if segments < MIN_SEGMENTS {
             return Err(LayeredError::TooFewSegments {
                 found: segments,
                 minimum: MIN_SEGMENTS,
             });
         }
-        let first = (LayeredPart::RingEdges { ring: 0 }, self.start.edges.len());
+        let first = match self.start.markers {
+            Some(_) => (
+                LayeredPart::RingPoints { ring: 0 },
+                self.start.points.len(),
+                usize::from(apex_allowed),
+            ),
+            None => (
+                LayeredPart::RingEdges { ring: 0 },
+                self.start.edges.len(),
+                segments,
+            ),
+        };
         let later = (0..layers).flat_map(|layer| {
             let ring = layer + 1;
+            let is_apex = |end: &LayeredRing| end.markers.is_some();
             // A layer that is missing has nothing in its lists.
             let found = self.layers.get(layer).map_or([0; 4], |(sides, end)| {
+                let edges = end.markers.as_ref().map_or(end.edges.len(), Vec::len);
                 [
                     end.points.len(),
-                    end.edges.len(),
+                    edges,
                     sides.uprights.len(),
                     sides.surfaces.len(),
                 ]
             });
+            let points = match self.layers.get(layer) {
+                Some((_, end)) if is_apex(end) => usize::from(apex_allowed && ring == layers),
+                _ => segments,
+            };
             let parts = [
                 LayeredPart::RingPoints { ring },
                 LayeredPart::RingEdges { ring },
                 LayeredPart::Uprights { layer },
                 LayeredPart::Sides { layer },
             ];
-            parts.into_iter().zip(found)
+            let expected = [points, segments, segments, segments];
+            parts
+                .into_iter()
+                .zip(found)
+                .zip(expected)
+                .map(|((part, found), expected)| (part, found, expected))
         });
         let mut lists = std::iter::once(first).chain(later);
-        match lists.find(|&(_, found)| found != segments) {
-            Some((part, found)) => Err(LayeredError::WrongCount {
+        match lists.find(|&(_, found, expected)| found != expected) {
+            Some((part, found, expected)) => Err(LayeredError::WrongCount {
                 part,
                 found,
-                expected: segments,
+                expected,
             }),
             None => Ok(()),
         }
@@ -244,7 +296,8 @@ pub enum LayeredRole {
     /// segment, the seam of the layer's side. After a full turn, the closed circle
     /// of its point.
     Upright { layer: usize },
-    /// A vertex of a ring.
+    /// A vertex of a ring. The one vertex of a ring that is a point is made for all
+    /// its points: its request has every position.
     RingVertex { ring: usize },
 }
 
@@ -380,7 +433,10 @@ pub fn build_layered(
 ) -> Result<LayeredBody, LayeredError> {
     let layers = geometry.tubes().map(|tube| tube.layers.len()).max();
     let layers = layers.unwrap_or_default();
-    geometry.tubes().try_for_each(|tube| tube.check(layers))?;
+    let alone = geometry.holes.is_empty();
+    geometry
+        .tubes()
+        .try_for_each(|tube| tube.check(layers, alone))?;
     let outer = &geometry.outer;
     // The operators need a face at each end. A sheet's are removed once its
     // sides are there, so any surface does for them.
@@ -388,33 +444,51 @@ pub fn build_layered(
         Some([start, end]) => [start, end],
         None => [&outer.layers[0].0.surfaces[0]; 2],
     };
+    // A start that is a point has no cap: the face there is the last side of its
+    // layer, once the other sides are cut off it.
+    let first_face = match outer.start.markers {
+        Some(_) => &outer.layers[0].0.surfaces[outer.segments() - 1],
+        None => start_cap,
+    };
 
     let mut body = Body::new(ids);
-    let surface = start_cap.surface.clone();
+    let surface = first_face.surface.clone();
     let start_loop = body.make_vertex_face_shell(outer.start.points[0], surface)?;
     let walls = add_tube(&mut body, Corner::LoneVertex(start_loop), outer, end_cap)?;
-    let on_start = body.halfedges().get(walls.rings[0][0])?.twin();
-    let on_end = walls.rings[layers][0];
+    // A ring that is one point has no edges, and no face to close it.
+    let on_start = walls.rings[0]
+        .first()
+        .map(|&first| body.halfedges().get(first));
+    let on_start = on_start.transpose()?.map(HalfEdge::twin);
+    let on_end = walls.rings[layers].first().copied();
     let mut drawn = vec![walls];
     for hole in &geometry.holes {
+        // `check` allows no point in a stack with holes.
+        let on_start = on_start.ok_or(TopologyError::LoopHasNoEdges)?;
+        let on_end = on_end.ok_or(TopologyError::LoopHasNoEdges)?;
         drawn.push(add_tunnel(&mut body, on_start, on_end, hole, end_cap)?);
     }
 
     let mut faces = Vec::new();
     if geometry.caps.is_some() {
-        faces.push((on_start, start_cap, LayeredRole::StartCap, None));
-        faces.push((on_end, end_cap, LayeredRole::EndCap, None));
+        if let Some(on_start) = on_start {
+            faces.push((on_start, start_cap, LayeredRole::StartCap, None));
+        }
+        if let Some(on_end) = on_end {
+            faces.push((on_end, end_cap, LayeredRole::EndCap, None));
+        }
     } else {
-        let ends = [face_of(&body, on_start)?, face_of(&body, on_end)?];
-        body.remove_faces(&ends)?;
+        let ends = on_start.into_iter().chain(on_end);
+        let ends = ends.map(|halfedge| face_of(&body, halfedge));
+        body.remove_faces(&ends.collect::<Result<Vec<_>, _>>()?)?;
         body.set_kind(BodyKind::Sheet);
     }
     let mut report = Report::new();
-    let mut made = |entity, role, index: Option<usize>| {
+    let mut made = |entity, role, request: &[usize]| {
         let entry = Entry::Made {
             role,
             from: BTreeSet::new(),
-            request: index.into_iter().collect(),
+            request: request.iter().copied().collect(),
         };
         report.set(entity, entry);
     };
@@ -425,19 +499,40 @@ pub fn build_layered(
                 let halfedge = body.halfedges().get(halfedge)?;
                 let vertex = EntityRef::vertex(body.vertices().id(halfedge.origin())?);
                 let edge = EntityRef::edge(body.edges().id(halfedge.edge())?);
-                made(vertex, LayeredRole::RingVertex { ring }, Some(i));
-                made(edge, LayeredRole::RingEdge { ring }, Some(i));
+                made(vertex, LayeredRole::RingVertex { ring }, &[i]);
+                made(edge, LayeredRole::RingEdge { ring }, &[i]);
             }
         }
         for (layer, risers) in drawn.risers.iter().enumerate() {
             for (i, &riser) in (first..).zip(risers) {
                 let edge = body.halfedges().get(riser)?.edge();
                 let edge = EntityRef::edge(body.edges().id(edge)?);
-                made(edge, LayeredRole::Upright { layer }, Some(i));
+                made(edge, LayeredRole::Upright { layer }, &[i]);
             }
         }
-        for (layer, (feet, (sides, _))) in drawn.rings.iter().zip(&tube.layers).enumerate() {
-            for (i, (&foot, surface)) in (first..).zip(feet.iter().zip(&sides.surfaces)) {
+        // The one vertex of a ring that is a point is made for all its points.
+        let points: Vec<_> = (first..first + tube.segments()).collect();
+        let at_start = tube.start.markers.is_some();
+        if let Some(&riser) = drawn.risers.first().and_then(|risers| risers.first())
+            && at_start
+        {
+            let apex = point_vertex(&body, riser, false)?;
+            made(apex, LayeredRole::RingVertex { ring: 0 }, &points);
+        }
+        let at_end = tube
+            .layers
+            .last()
+            .is_some_and(|(_, end)| end.markers.is_some());
+        if let Some(&riser) = drawn.risers.last().and_then(|risers| risers.first())
+            && at_end
+        {
+            let apex = point_vertex(&body, riser, true)?;
+            let ring = tube.layers.len();
+            made(apex, LayeredRole::RingVertex { ring }, &points);
+        }
+        for (layer, (sides, _)) in tube.layers.iter().enumerate() {
+            let feet = drawn.on_sides(layer, at_start);
+            for (i, (foot, surface)) in (first..).zip(feet.into_iter().zip(&sides.surfaces)) {
                 faces.push((foot, surface, LayeredRole::Side { layer }, Some(i)));
             }
         }
@@ -446,17 +541,72 @@ pub fn build_layered(
     for (halfedge, surface, role, index) in faces {
         let face = face_of(&body, halfedge)?;
         body.set_face_sense(face, surface.same_sense)?;
-        made(EntityRef::face(body.faces().id(face)?), role, index);
+        made(
+            EntityRef::face(body.faces().id(face)?),
+            role,
+            index.as_slice(),
+        );
+    }
+    // Last, since an operator refuses to touch the corner of a marker.
+    for (tube, drawn) in geometry.tubes().zip(&drawn) {
+        let starts = tube.start.markers.as_ref().into_iter().flatten();
+        let first_risers = drawn.risers.first().into_iter().flatten();
+        // Side `i` goes down upright `i`, across the point, and up upright `i + 1`.
+        for (marker, &up) in starts.zip(first_risers.cycle().skip(1)) {
+            body.set_collapsed_side(up, marker.clone())?;
+        }
+        let ends = tube.layers.last().and_then(|(_, end)| end.markers.as_ref());
+        let last_risers = drawn.risers.last().into_iter().flatten();
+        // Side `i` goes up upright `i + 1`, across the point, and down upright `i`.
+        for (marker, &riser) in ends.into_iter().flatten().zip(last_risers) {
+            let down = body.halfedges().get(riser)?.twin();
+            body.set_collapsed_side(down, marker.clone())?;
+        }
     }
     Ok(LayeredBody { body, report })
 }
 
 /// Where a tube is in the body.
 struct Drawn {
-    /// The halfedges along each ring, on the face past it.
+    /// The halfedges along each ring, on the face past it. A ring that is a point
+    /// has none.
     rings: Vec<Vec<Handle<HalfEdge>>>,
     /// Those up the uprights of each layer.
     risers: Vec<Vec<Handle<HalfEdge>>>,
+}
+
+impl Drawn {
+    /// A halfedge on each side of `layer`, in order. Where the layer starts at a
+    /// point, there is no ring to take them from, and side `i` has the one up
+    /// upright `i + 1`.
+    fn on_sides(&self, layer: usize, starts_at_point: bool) -> Vec<Handle<HalfEdge>> {
+        match self.risers.get(layer) {
+            Some(risers) if layer == 0 && starts_at_point => risers
+                .iter()
+                .cycle()
+                .skip(1)
+                .take(risers.len())
+                .copied()
+                .collect(),
+            _ => self.rings[layer].clone(),
+        }
+    }
+}
+
+/// The vertex that a ring which is a point is, from the halfedge `riser` up the first
+/// upright of the layer: it starts there, or it ends there if `at_end`.
+fn point_vertex(
+    body: &Body,
+    riser: Handle<HalfEdge>,
+    at_end: bool,
+) -> Result<EntityRef, TopologyError> {
+    let riser = if at_end {
+        body.halfedges().get(riser)?.twin()
+    } else {
+        riser
+    };
+    let apex = body.halfedges().get(riser)?.origin();
+    Ok(EntityRef::vertex(body.vertices().id(apex)?))
 }
 
 /// Builds a tube from the vertex at `at`, which is point 0 of its start ring. The
@@ -474,10 +624,17 @@ fn add_tube(
         let face = layer.map_or(end_cap, |(sides, _)| &sides.surfaces[tube.segments() - 1]);
         face.surface.clone()
     };
-    let feet = close_ring(body, at, &tube.start, past(0))?;
-    let (mut rings, mut risers) = (vec![feet], Vec::with_capacity(tube.layers.len()));
-    let mut below = &tube.start;
-    for (layer, (sides, end)) in tube.layers.iter().enumerate() {
+    let (mut rings, mut risers, mut below, done) = match tube.layers.first() {
+        Some((sides, end)) if tube.start.markers.is_some() => {
+            let [heads, rising] = add_start_layer(body, at, sides, end, past(1))?;
+            (vec![Vec::new(), heads], vec![rising], end, 1)
+        }
+        _ => {
+            let feet = close_ring(body, at, &tube.start, past(0))?;
+            (vec![feet], Vec::new(), &tube.start, 0)
+        }
+    };
+    for (layer, (sides, end)) in tube.layers.iter().enumerate().skip(done) {
         let [heads, rising] = add_layer(body, &rings[layer], below, sides, end, past(layer + 1))?;
         rings.push(heads);
         risers.push(rising);
@@ -551,6 +708,9 @@ fn add_layer(
     end: &LayeredRing,
     past: Arc<dyn Surface + Send + Sync>,
 ) -> Result<[Vec<Handle<HalfEdge>>; 2], TopologyError> {
+    if end.markers.is_some() {
+        return Ok([Vec::new(), add_apex_layer(body, feet, below, sides, end)?]);
+    }
     let LayeredSides { uprights, surfaces } = sides;
     let first = shared(&uprights[0]);
     let rising = body.make_edge_vertex(Corner::Before(feet[0]), end.points[0], first)?;
@@ -577,6 +737,92 @@ fn add_layer(
         )?);
     }
     Ok([heads, risers])
+}
+
+/// Builds the first layer of a tube that starts at a point, from the lone vertex at
+/// `at` to `end`, which is a ring on `past` or another point. Returns the halfedges
+/// along `end`, as [`close_ring`] does (none for a point), and those up the
+/// uprights.
+///
+/// The face the shell started with is the layer's last side. Each upright but the
+/// first cuts a side off it, from the point to the corner `end` has there, and
+/// the sides come in order.
+fn add_start_layer(
+    body: &mut Body,
+    at: Corner,
+    sides: &LayeredSides,
+    end: &LayeredRing,
+    past: Arc<dyn Surface + Send + Sync>,
+) -> Result<[Vec<Handle<HalfEdge>>; 2], TopologyError> {
+    let LayeredSides { uprights, surfaces } = sides;
+    let first = body.make_edge_vertex(at, end.points[0], shared(&uprights[0]))?;
+    let heads = if end.markers.is_some() {
+        Vec::new()
+    } else {
+        let top = Corner::Before(body.halfedges().get(first)?.twin());
+        close_ring(body, top, end, past)?
+    };
+    let from = Corner::Before(first);
+    let mut risers = vec![first];
+    for i in 1..surfaces.len() {
+        let side = i - 1;
+        // Where side `side` meets its upright `i`, and the halfedges it takes from
+        // the face: the edge of `end` that runs back, if there is one, and the
+        // upright before.
+        let (to, back) = match heads.get(side) {
+            Some(&head) => (head, Some(end.edges[side].against.clone())),
+            None => (risers[side], None),
+        };
+        let to = Corner::Before(body.halfedges().get(to)?.twin());
+        let face = FaceGeometry {
+            surface: surfaces[side].surface.clone(),
+            pcurves: back
+                .into_iter()
+                .chain([uprights[side].against.clone()])
+                .collect(),
+        };
+        risers.push(body.make_edge_face(from, to, shared(&uprights[i]), Some(face))?);
+    }
+    Ok([heads, risers])
+}
+
+/// Builds a layer on the ring `below`, whose halfedges on the face past it are
+/// `feet`, that ends at the point of `end`. That face becomes the layer's last side,
+/// and no face is past the point. Returns the halfedges up the uprights.
+///
+/// Each upright but the first splits a side off the face, with the corner at the
+/// point that the one before it made.
+fn add_apex_layer(
+    body: &mut Body,
+    feet: &[Handle<HalfEdge>],
+    below: &LayeredRing,
+    sides: &LayeredSides,
+    end: &LayeredRing,
+) -> Result<Vec<Handle<HalfEdge>>, TopologyError> {
+    let LayeredSides { uprights, surfaces } = sides;
+    let rising =
+        body.make_edge_vertex(Corner::Before(feet[0]), end.points[0], shared(&uprights[0]))?;
+    let mut risers = vec![rising];
+    let mut down = body.halfedges().get(rising)?.twin();
+    for i in 1..feet.len() {
+        let side = i - 1;
+        let face = FaceGeometry {
+            surface: surfaces[side].surface.clone(),
+            pcurves: vec![
+                uprights[side].against.clone(),
+                below.edges[side].along.clone(),
+            ],
+        };
+        let up = body.make_edge_face(
+            Corner::Before(feet[i]),
+            Corner::Before(down),
+            shared(&uprights[i]),
+            Some(face),
+        )?;
+        down = body.halfedges().get(up)?.twin();
+        risers.push(up);
+    }
+    Ok(risers)
 }
 
 /// The same geometry again, sharing its shapes.

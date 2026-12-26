@@ -309,7 +309,7 @@ struct Found<'a> {
 }
 
 /// `value`, or an overflow error if it is not finite.
-fn finite(value: f64) -> Result<f64, IntersectError> {
+pub(crate) fn finite(value: f64) -> Result<f64, IntersectError> {
     if value.is_finite() {
         Ok(value)
     } else {
@@ -328,7 +328,7 @@ fn within(parameter: f64, scale: f64, domain: ParameterRange) -> Option<f64> {
 
 /// The angle congruent to `angle` modulo a turn that is in `domain`, or the
 /// end of `domain` it is a rounding error past, if any.
-fn shift_into(angle: f64, domain: ParameterRange) -> Option<f64> {
+pub(crate) fn shift_into(angle: f64, domain: ParameterRange) -> Option<f64> {
     shift_between(angle, domain.start(), domain.end())
 }
 

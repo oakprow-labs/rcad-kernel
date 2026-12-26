@@ -489,21 +489,41 @@ fn thin_lens(radius: f64) -> (Point2, Vec<Piece>) {
     (p, pieces)
 }
 
+/// The lens of `thin_lens` as one rational quadratic for each arc, its chord on the diagonal
+/// from (0, 0) to (2, 2): the middle points are `1 / h` from (1, 1) in each coordinate, to
+/// the two sides, and weigh `h / radius`. No sines, and the arithmetic and `sqrt` are the
+/// same in every maths library. Rounding keeps each middle point on its own side of the
+/// chord or puts it on the chord, so the loop never turns the other way. A circle turned
+/// into a spline rounds its points by more than the lens is thick from radius 1e8 on, and
+/// which way such a loop turns hangs on the last bits of its sines.
+fn thin_lens_of_exact_points(radius: f64) -> (Point2, Vec<Piece>) {
+    let h = (radius * radius - 1.0).sqrt();
+    let (p, q) = (uv(0.0, 0.0), uv(2.0, 2.0));
+    let arc = |from: Point2, d: f64, to: Point2| Piece::Spline {
+        degree: 2,
+        knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        points: vec![from, uv(1.0 + d, 1.0 - d), to],
+        weights: vec![1.0, h / radius, 1.0],
+    };
+    (p, vec![arc(p, 1.0 / h, q), arc(q, -1.0 / h, p)])
+}
+
 // As the lens thins, its spline form is judged, then refused: never judged the
 // wrong way, and the change happens once. The exact area is `delta / 9`, so
-// the sweep goes far below any rounding error before the loop is refused. Over the range S8a swept.
+// the sweep goes far below any rounding error before the loop is refused. Over the range S8a swept,
+// and on to 1e20, since these points stay off the chord up to about 1e16.
 #[test]
 fn a_spline_lens_thinner_than_its_bound_is_refused_not_misjudged() {
     let mut refused = false;
     let mut radius = 1e3;
-    while radius <= 1e12 {
-        let (first, pieces) = thin_lens(radius);
+    while radius <= 1e20 {
+        let (first, pieces) = thin_lens_of_exact_points(radius);
         let judged = is_judged(first, &pieces, true, &format!("radius {radius:e}"));
         assert!(!(refused && judged), "judged again at radius {radius:e}");
         refused |= !judged;
         radius *= 10.0;
     }
-    let (first, pieces) = thin_lens(1e3);
+    let (first, pieces) = thin_lens_of_exact_points(1e3);
     assert!(is_judged(first, &pieces, true, "radius 1e3"));
     assert!(refused);
 }

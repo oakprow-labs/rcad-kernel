@@ -5,7 +5,7 @@
 **An exact B-rep CAD kernel for agent-driven modeling, written from scratch in Rust.**
 
 [![CI](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oakprow-labs/rcad-kernel/actions/workflows/ci.yml)
-[![Licence: PolyForm Shield 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Shield%201.0.0-blue.svg)](LICENSE)
+[![Licence: AGPL-3.0-only](https://img.shields.io/badge/licence-AGPL--3.0--only-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
 
@@ -47,9 +47,9 @@ parametric feature history, then speed.
 | ✅ | `validate()`, saving and loading records, JSON | Phase 1 |
 | ✅ | Exact orientation, vertex coincidence and loop winding | Phase 2 |
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
-| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, and turning a body inside out. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
-| 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, and revolved solids whose sides are planes and cylinders, by a part turn or a full one, rings included. A closed spline makes a ring too. No other revolved body, and no lofted or swept one, is built yet | Phase 4 |
-| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle, ellipse or spline meets a plane or a cylinder, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
+| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, and a check that a solid faces outward. Started: the sphere, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
+| 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids whose sides are planes and cylinders, by a part turn or a full one, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies. By a full turn the sides of a revolved solid can also be splines, if the profile has an edge on the axis or is one closed spline: half a circle given as a spline makes a ball. No other revolved body is built yet | Phase 4 |
+| 🚧 | Booleans: union, intersection and subtraction. Done so far: the nearest point on analytic shapes, where a line, circle, ellipse or spline meets a plane or a cylinder, where two planes, or a plane and a cylinder, meet, and an independent measure of a body for tests. The boolean itself is not written | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -66,9 +66,9 @@ rcad is experimental. What works today, checked against independent
 references: bodies built and checked through Euler operators, exact
 orientation and coincidence, analytic and NURBS geometry, fitting splines to
 points, surfaces from curves, extruded bodies from a profile with any holes,
-and simple revolutions of one without. Coded but checked only against rcad
-itself: saving and loading. STEP support has been removed and is not on the
-current roadmap. Not yet: booleans, other revolved bodies, lofted and swept
+simple revolutions of one without, and lofted and swept bodies. Coded but
+checked only against rcad itself: saving and loading. STEP support has been
+removed and is not on the current roadmap. Not yet: booleans, other revolved
 bodies, a feature tree and tessellation.
 
 Current focus: phase 5, booleans, starting with the `intersect` crate and the
@@ -96,14 +96,14 @@ below that, Missing at 0.
 
 | Area | State | Notes |
 |---|---|---|
-| Geometry | Mostly works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body, and one seam rule for every periodic surface, are still to come |
+| Geometry | Works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body is still to come |
 | B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided |
-| Exact tests, area, volume | Mostly works | Exact predicates and winding. Area and volume are checked on planes and cylinders only |
+| Exact tests, area, volume | Works | Exact predicates and winding. Area and volume are checked on planes, cylinders and spline faces |
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
-| Construction | Mostly works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Of the bodies, only extrusions and simple revolutions are built, the revolutions from a profile without holes |
-| Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report. Nothing intersects or combines bodies yet |
+| Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, lofted, swept and simple revolved bodies are built, the revolved ones from a profile without holes |
+| Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report, and where curves meet planes and cylinders, and planes meet planes and cylinders. Nothing combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
 
@@ -206,18 +206,19 @@ flowchart LR
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
     construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
-    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded, revolved<br/>and lofted bodies"]
-    intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>result types"]
+    kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded, revolved,<br/>lofted and swept bodies"]
+    intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>planes with planes and cylinders"]
     checks["<b>shape-checks</b><br/>test support, never published"]
     bodies["<b>test-bodies</b><br/>test support, never published"]
     numeric --> geometry --> records --> topology
     geometry --> nurbs --> fit
     nurbs --> records
     geometry --> fit
-    nurbs --> intersect
+    fit --> intersect
     fit --> construct
     topology --> kernel
     construct --> kernel
+    intersect --> kernel
     geometry --> checks
     checks -.->|tests only| nurbs
     checks -.->|tests only| geometry
@@ -240,9 +241,9 @@ joins two crates, a direct one is left out.
 | [`construct`](crates/construct) 🚧 | Surfaces from curves. A line, circle or spline pushed along a direction gives a plane, a cylinder or a spline surface, with the map from the profile's parameter and distance to the surface's `(u, v)`. A line, circle or spline turned about an axis, up to a full turn, gives a surface of revolution. Frames along a path, rotation-minimising or Frenet, from samples fixed by the path and the tolerance. Planar profiles: an outer loop and holes in one plane, each curve with its p-curve, turned the right way round |
 | [`shape-checks`](crates/shape-checks) | Test support: checks that a curve or surface keeps its contract. Used by other crates' tests |
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
-| [`intersect`](crates/intersect) 🚧 | Where a line, circle, ellipse or spline meets a plane or a cylinder, and the result types for surface-surface intersection, which is not written yet |
+| [`intersect`](crates/intersect) 🚧 | Where a line, circle, ellipse or spline meets a plane or a cylinder, and where two planes, or a plane and a cylinder, meet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
-| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, if its sides are planes and cylinders or it is one closed spline turned all the way, and builds layered solids and sheets from rings of given geometry. It has the change report that each operation returns, with its checker and a join of two steps |
+| [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, lofts and sweeps profiles into solids and sheets, and builds layered solids and sheets from rings of given geometry. The sides of a turned profile are planes and cylinders, and by a full turn also splines, if the profile has an edge on the axis or is one closed spline. A spline next to a cylinder is not built yet. It has the change report that each operation returns, with its checker and a join of two steps |
 
 Every crate sets `publish = false`; none is released. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
 
@@ -264,11 +265,12 @@ flowchart LR
 Phases 1, 2 and 3 are done (✅). Phase 4 and the shared
 tracks are in progress (🚧): phase 4 has all its tasks planned, with its
 surfaces from curves (including lofts and sweeps), planar profiles, path
-frames, the operator that makes a hole through a solid and extruded bodies
-done, revolved bodies started with part turns, solids on the axis and rings, and
-no lofted or swept body built yet. Phase 5 has started (🚧) with its
-groundwork: nearest points, where a line, circle, ellipse or spline meets a
-plane or a cylinder, and a measure of a body for tests; the boolean itself is
+frames, the operator that makes a hole through a solid and extruded, lofted
+and swept bodies done, and revolved bodies done for part turns, solids on the
+axis and rings, with full turns of spline sides in progress. Phase 5
+has started (🚧) with its groundwork: nearest points, where a line, circle,
+ellipse or spline meets a plane or a cylinder, where two planes, or a plane
+and a cylinder, meet, and a measure of a body for tests; the boolean itself is
 not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
@@ -310,19 +312,22 @@ rules and the like. Its results stay on GitHub, with the run.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md).
 
-rcad is source available under the [PolyForm Shield License 1.0.0](LICENSE),
-unmodified. It is not an open source licence. In short, anyone may use, change
-and share the software for any purpose, including commercial, except to provide
-a product that competes with rcad, or with a product the licensor or its
-affiliates provide using it. The licence text decides; this summary does not
-change it. [NOTICE](NOTICE) holds the notice line to pass on with copies.
+rcad is open source under the
+[GNU Affero General Public License, version 3 only](LICENSE)
+(`AGPL-3.0-only`). In short, anyone may use, change and share it, including
+commercially. A program that includes it and is shared, or a modified version
+that people use over a network, must offer its source code under the same
+licence. The licence text decides; this summary does not change it.
+[NOTICE](NOTICE) holds the copyright notice.
 
-Companies interested in a use the licence does not cover can get in touch at
+Companies that need terms other than the AGPL can get in touch at
 <team@oakprow.com>.
 
 Earlier commits and releases keep the licence they were published under: the
-Apache License 2.0, and later the
-[Apache License 2.0 with Anti-Hypocrite Exclusion](https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE).
+Apache License 2.0; later the
+[Apache License 2.0 with Anti-Hypocrite Exclusion](https://github.com/oakprow-labs/rcad-kernel/blob/86e37829d39e221e08af99b5f9d9eb23850772cf/LICENSE);
+and later the
+[PolyForm Shield License 1.0.0](https://github.com/oakprow-labs/rcad-kernel/blob/v0.7.0/LICENSE).
 
 [docs/STATUS.md](docs/STATUS.md) is the source of truth for progress by
 release, and [docs/PROGRESS.md](docs/PROGRESS.md) for what each feature does

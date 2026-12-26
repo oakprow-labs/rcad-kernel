@@ -164,7 +164,9 @@ fn circle_both_sides_of_the_seam() {
     let n = c.nearest_point(at(1.0 - 1e-6), tol()).unwrap();
     assert_close(n.parameter, 1.0 + TAU - 1e-6, "just before the seam");
     let n = c.nearest_point(at(1.0), tol()).unwrap();
-    assert!(n.parameter == 1.0 || (n.parameter - (1.0 + TAU)).abs() <= EPS);
+    // On the seam itself the last bit of the point's angle says which end it is, or
+    // one float inside that end.
+    assert!((n.parameter - 1.0).abs() <= EPS || (n.parameter - (1.0 + TAU)).abs() <= EPS);
     assert!(dist(c.evaluate(n.parameter).unwrap(), at(1.0)) <= EPS);
 }
 

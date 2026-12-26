@@ -173,6 +173,13 @@ impl Axis {
         self.origin + self.turned(p - self.origin, angle)
     }
 
+    /// How far along the axis a point is, and how far from it.
+    pub fn place(&self, p: Point3) -> (f64, f64) {
+        let height = (p - self.origin).dot(self.direction);
+        let arm = p - (self.origin + self.direction * height);
+        (height, arm.length())
+    }
+
     pub fn solid(&self, profile: &Profile, angle: f64) -> LayeredBody {
         let tolerance = Tolerance::default();
         let ids = IdSource::new();

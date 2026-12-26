@@ -327,7 +327,9 @@ must also fit together:
 - each vertex is at the end of each of its edges' curves;
 - each p-curve, mapped through its face's surface, follows its edge's curve at
   the same parameter;
-- each p-curve lies in its surface's domain, and has its edge's domain.
+- each p-curve lies in its surface's domain, and has its edge's domain;
+- each shell of a solid has a positive volume, larger than the error of
+  measuring it (until voids are modelled).
 
 Distances are judged strictly (`<`) at the larger tolerance of the entities
 compared. The level is separate because it evaluates geometry along every
@@ -912,8 +914,9 @@ keeps its solver out of the core.
 
 ## Licensing
 
-The kernel is source available under the PolyForm Shield License 1.0.0, which
-is not an open source licence. It includes a patent licence from the licensor.
+The kernel is open source under the GNU Affero General Public License,
+version 3 only (`AGPL-3.0-only`). It includes a patent licence from each
+contributor.
 
 Contributors sign the CLA in CLA.md, which keeps relicensing options open;
 without one, the licence is effectively frozen by the contributor set.

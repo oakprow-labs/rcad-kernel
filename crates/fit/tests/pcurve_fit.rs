@@ -272,12 +272,14 @@ fn check_the_rounds_without_a_fit(
 }
 
 /// In some round of each of these the fit has no sample left where it needs a knot.
+/// Whether it does can hang on the last bits of the maths library. These cases stalled for
+/// every one of many ways of moving them.
 #[test]
 fn every_interval_is_cut_after_a_fit_that_stalls() {
     for (degree, degrees, request) in [
         (2, 30.0, 1e-3),
         (2, 60.0, 1e-3),
-        (4, 30.0, 1e-3),
+        (4, 55.0, 3e-4),
         (6, 30.0, 1e-7),
     ] {
         let what = format!("degree {degree}, {degrees} degrees, {request:e}");

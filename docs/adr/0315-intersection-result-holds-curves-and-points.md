@@ -10,3 +10,5 @@ P5-11, part 1: the result types of intersecting two surfaces, split out of #314 
 - Every enum, struct and struct-like variant is `#[non_exhaustive]`, as in PR #312. The new test file is its own module in `tests/main.rs` because CI requires every test file to be declared there.
 
 Sources: docs/plan.md P5-11; docs/design.md:258-260, :394-398, :565-574; docs/drafts/phase-5.md:119-122; docs/decisions/PR-312.md; `crates/geometry/src/cylinder.rs:18-23`, `crates/geometry/src/pcurve.rs:114`, `crates/geometry/src/surface.rs:22`. No other kernel's code was read.
+
+Edit (2026-12-25): PR #416. `intersect_surfaces` gives `Coincident` if either patch is within tolerance of the other's carrier, so `deviation` is the largest distance over the first patch if that is within tolerance, and over the second if not. The P5-11 checker measures over the first patch only and rejects the second case.

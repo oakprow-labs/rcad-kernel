@@ -268,7 +268,10 @@ pub fn revolve_solid(
         let made = match sweep {
             Sweep::Nothing => turn.still(&edges[segment], profile.frame(), &caps[1]),
             Sweep::Line(line, swept) => turn.segment(segment, &line, swept, profile.frame()),
-            Sweep::Spline(curve, on_cap, surface) => turn.spline(curve, on_cap, surface),
+            Sweep::Spline(curve, on_cap, surface) => {
+                let on_cap = turn.drawn_on_cap(segment, &curve, on_cap, profile.frame());
+                on_cap.and_then(|on_cap| turn.spline(curve, on_cap, surface))
+            }
         };
         segments.push(made.map_err(|error| RevolveError::Side { segment, error })?);
     }
@@ -607,6 +610,33 @@ impl<'a> Turn<'a> {
         }
         let (knots, weights) = (curve.knots().clone(), curve.weights().to_vec());
         Ok(NurbsCurve::new(knots, points, weights)?)
+    }
+
+    /// The p-curve on the plane of `frame` of edge `segment`, which is `drawn`, with
+    /// the control points that [`Turn::spline_drawn_to_axis`] moved. Left behind, an
+    /// end can be the linear tolerance from the p-curve next to it on a cap, by
+    /// rounding.
+    fn drawn_on_cap(
+        &self,
+        segment: usize,
+        drawn: &NurbsCurve,
+        on_cap: NurbsCurve2,
+        frame: &Frame,
+    ) -> Result<NurbsCurve2, ConstructError> {
+        let ProfileEdge::Spline { curve, .. } = &self.edges[segment] else {
+            return Ok(on_cap);
+        };
+        let moved = curve.control_points().iter().zip(drawn.control_points());
+        let points = on_cap.control_points().iter().zip(moved);
+        let points = points.map(|(&point, (before, &after))| {
+            if *before == after {
+                return point;
+            }
+            let from = after - frame.origin();
+            Point2::new(from.dot(frame.x_axis()), from.dot(frame.y_axis()))
+        });
+        let (knots, weights) = (on_cap.knots().clone(), on_cap.weights().to_vec());
+        Ok(NurbsCurve2::new(knots, points.collect(), weights)?)
     }
 
     /// Refuses a wall with one end on the axis, and a corner there between two lines

@@ -103,7 +103,7 @@ below that, Missing at 0.
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
 | Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, lofted, swept and simple revolved bodies are built, the revolved ones from a profile without holes |
-| Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report, and where curves meet planes and cylinders, and planes meet planes and cylinders. Nothing combines bodies yet |
+| Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report, and where curves meet planes and cylinders, planes meet planes and cylinders, and cylinders with a closed form meet. Nothing combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
 
@@ -269,8 +269,8 @@ frames, the operator that makes a hole through a solid and extruded, lofted
 and swept bodies done, and revolved bodies done for part turns, solids on the
 axis and rings, with full turns of spline sides in progress. Phase 5
 has started (🚧) with its groundwork: nearest points, where a line, circle,
-ellipse or spline meets a plane or a cylinder, where two planes, or a plane
-and a cylinder, meet, and a measure of a body for tests; the boolean itself is
+ellipse or spline meets a plane or a cylinder, where two planes, a plane
+and a cylinder, or two cylinders with a closed form, meet, and a measure of a body for tests; the boolean itself is
 not written.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 

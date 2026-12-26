@@ -2373,6 +2373,26 @@ searches, which phase 3 does not yet do.
 
 **Source.** PR #88 (task 25).
 
+### Derivative bounds can be low at subnormal coordinates
+
+**Limit.** With control points at coordinates in the subnormal range (about
+1e-317), the weighted points are rounded there, and `derivative_bounds` can be
+below the true maximum by more than the rounding its documentation allows: by
+0.16% on one line of degree 1.
+
+**When it matters.** Not for any model: such coordinates are far below every
+tolerance.
+
+**Options**
+
+1. **Say so in the documentation of `derivative_bounds`.** Recommended.
+2. **Scale the points up before bounding them.**
+
+**Cost.** Option 1 is a sentence. Option 2 is a pass in
+`crates/nurbs/src/bounds.rs`, with tests.
+
+**Source.** PR #380 and #381; found by the release 8 stress test.
+
 ### Derivative bounds are loose with uneven weights
 
 **Limit.** `derivative_bounds` gives one bound for the whole curve, dividing by
@@ -2874,7 +2894,8 @@ outer loop. Such a profile is accepted, and its signed area, orientation and
 every later step that relies on a simple region are then wrong. `extrude_solid`
 and `extrude_sheet` build a body from it that crosses itself, and
 `validate_geometry` does not look for that. Only a hole that leaves the box round
-the outer loop is refused, as `ExtrudeError::Invalid`, and only for a solid.
+the outer loop is refused, as `ExtrudeError::Invalid`, and only for a solid. The
+box is larger than the loop where the loop has arcs or splines (next entry).
 
 **When it matters.** As soon as a profile comes from imported or sketched
 curves, rather than from a caller who built them to be simple.
@@ -2891,6 +2912,28 @@ curves, rather than from a caller who built them to be simple.
 
 **Source.** PR #183, task P4-9 part 1 (the plan says it is not checked), and
 P4-23 for the bodies.
+
+### A hole past an outer loop with arcs can be accepted
+
+**Limit.** The cap takes each arc's whole circle, and each spline's control
+points, so it can be far larger than the outer loop, above all for a nearly
+straight arc. A hole outside the loop but on that cap gives a solid that passes
+`validate_geometry`. With an outer square of side 10 whose bottom side is an arc
+of sagitta 0.1, `extrude_solid` accepts a hole of radius 2 centred at (20, 5).
+
+**When it matters.** For a profile with holes from imported or sketched curves.
+
+**Options**
+
+1. **The pairwise test of the entry above,** which finds every hole outside the
+   outer loop. Recommended.
+2. **A box of the arc itself instead of its whole circle.** It narrows the gap
+   but does not close it: the box round a loop is not the loop.
+
+**Cost.** Option 2 is a change to `cap` in `crates/kernel/src/moved_profile.rs`,
+with tests.
+
+**Source.** PR #395; found by the release 8 stress test.
 
 ### Planarity is tested at control points
 
@@ -3638,6 +3681,22 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Source.** PR #398.
 
+### A nightly mutation shard can reach its time limit
+
+**Limit.** Each of the nightly run's three mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
+
+**When it matters.** When much code merges between two completed mutation runs, as before a release, since `main`'s gate needs the tag.
+
+**Options**
+
+1. **More shards in the nightly workflow.** Recommended: each shard then has fewer mutants, though each still pays for its own setup and first test run.
+2. **A longer time limit.** A job on GitHub's runners can run for [6 hours](https://docs.github.com/en/actions/reference/limits), so this gains at most one hour.
+3. **Leave it.** No change goes unchecked, but after a timeout the next night has no less to do.
+
+**Cost.** Options 1 and 2 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. The scheduled run reads that file from `main`, so the change counts only once it is there.
+
+**Source.** PR #422.
+
 ### The merge queue trusts a record that a collaborator could fake
 
 **Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.
@@ -3850,10 +3909,12 @@ Everywhere else it passes `validate` and `validate_geometry`:
 The loop of each side there is still a rectangle in (u, v), so nothing shows
 that its edge has no length.
 
-**When it matters.** For a loft or a revolution whose sections or profile shrink
-to a point, closed solids included, until the marked point ends of P4-26 and P4-29
-are built. `loft_solid` and `loft_sheet` refuse one as option 1 says, with
-`LoftError::ShortSegment`. A valid result of `build_layered` does not show that no
+**When it matters.** For a caller of `build_layered` whose rings shrink to a
+point, closed solids included. `loft_solid` and `loft_sheet` take a point as a
+`LoftSection::point` at an end, and refuse a section of splines that stays at one
+point, as option 1 says, with `LoftError::ShortSegment`. Revolved bodies with
+spline sides and poles are P4-26, partly built: a full turn takes them, a part
+turn does not. A valid result of `build_layered` does not show that no
 inner section was a point. `Circle` and `Line` refuse to be that small, so it takes
 a spline.
 

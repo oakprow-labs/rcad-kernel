@@ -23,10 +23,10 @@ serde = ["dep:serde", "geometry/serde", "records/serde"]
 
 [dev-dependencies]
 # For the examples in docs/usage.md, which run as doctests of this crate.
-construct = { path = "../construct", version = "0.7.0" }
-fit = { path = "../fit", version = "0.7.0" }
+construct = { path = "../construct", version = "0.8.0" }
+fit = { path = "../fit", version = "0.8.0" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-test-bodies = { path = "../test-bodies", version = "0.7.0" }
+test-bodies = { path = "../test-bodies", version = "0.8.0" }
 
 [[example]]
 name = "make_bodies"

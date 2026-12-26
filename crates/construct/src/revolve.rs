@@ -1,10 +1,13 @@
 use crate::{CollapsedSides, ConstructError, Revolution, RevolutionMap, RevolvedSurface};
 use geometry::{
-    Circle, Curve, Cylinder, Frame, GeometryError, Line, ParameterRange, Plane, Point3, Vector3,
+    Circle, Cone, Curve, Cylinder, Frame, GeometryError, Line, ParameterRange, Plane, Point3,
+    Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve, NurbsError, NurbsSurface};
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+
+const ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
 
 /// The axis: a point on it and its unit direction.
 struct Axis {
@@ -284,16 +287,76 @@ pub fn revolve_spline(
     spline_core(curve, None, &profile, &axis, turn, tolerance)
 }
 
-/// `revolve_spline`'s core for the profile `line`, as a cone or a conical band.
+/// A cone through the line's two ends, with `v` along its axis from the start's
+/// foot. Its `z` is the axis or the axis reversed, whichever way the line gets
+/// farther from it. An end less than the linear tolerance from the axis (`<`) is
+/// the apex, and the cone goes through it there exactly.
 fn cone(
     line: &Line,
+    ends_size: f64,
     profile: &Profile,
     axis: &Axis,
     turn: ParameterRange,
     tolerance: Tolerance,
 ) -> Result<Revolution, ConstructError> {
-    let curve = NurbsCurve::from_line(line)?;
-    spline_core(&curve, None, profile, axis, turn, tolerance)
+    // Only for what it refuses: a line past `nurbs::MAX_KNOT`, which was refused
+    // while a cone was a spline, stays refused.
+    NurbsCurve::from_line(line)?;
+    let [start, end] = [profile.radials[0], profile.radials[1]];
+    let on_axis = [start, end].map(|r| tolerance.is_zero(r.radius));
+    let [first, last] = [0, 1].map(|k| if on_axis[k] { 0.0 } else { profile.rho[k] });
+    let d = line.direction();
+    let length = line.domain().length();
+    let up = d.dot(axis.z);
+    let sense = if (last - first) * up < 0.0 { -1.0 } else { 1.0 };
+    let z = axis.z * sense;
+    // How far the apex's end of the line is from the axis. What is only rounding
+    // of the coordinates is nothing.
+    let noise = 16.0 * f64::EPSILON * (ends_size + (axis.origin - ORIGIN).length());
+    let deviation = [(start, on_axis[0]), (end, on_axis[1])]
+        .iter()
+        .filter(|(r, on_axis)| *on_axis && r.radius > noise)
+        .fold(0.0_f64, |most, (r, _)| most.max(r.radius));
+    let alpha = d.cross(axis.z).length().atan2(up);
+    let half_angle = if deviation > 0.0 {
+        (last - first).abs().atan2((up * length).abs())
+    } else if alpha > FRAC_PI_2 {
+        PI - alpha
+    } else {
+        alpha
+    };
+    // How far `v` goes for each unit of `t`. Next to a quarter turn the tangent of
+    // the half angle is coarse, so there the radius decides: the cone holds the
+    // line's radius, and its height to rounding.
+    let rise = if half_angle > FRAC_PI_4 {
+        (last - first) / length / half_angle.tan()
+    } else {
+        up * sense
+    };
+    let hint = if on_axis[0] { profile.x } else { start.arm };
+    let frame = Frame::new(start.foot, z, hint, tolerance)?;
+    let u = if sense < 0.0 {
+        ParameterRange::new(-turn.end(), 0.0)?
+    } else {
+        turn
+    };
+    let cone = Cone::new(
+        frame,
+        first,
+        half_angle,
+        u,
+        between_zero_and(rise * length)?,
+        tolerance,
+    )?;
+    Ok(Revolution {
+        surface: RevolvedSurface::Cone(cone),
+        map: RevolutionMap::cone(turn, line.domain().start(), rise, sense < 0.0),
+        collapsed: CollapsedSides {
+            v_start: on_axis[0],
+            v_end: on_axis[1],
+        },
+        deviation,
+    })
 }
 
 /// The range from `0` to `end`, whichever way round.
@@ -413,12 +476,16 @@ fn plane(
 /// origin, `x` along the farther end, and a domain that holds the swept sector
 /// widened by the linear tolerance on each side; the map is polar. The
 /// `deviation` is then the sideways error of taking the line as exactly parallel
-/// or perpendicular: `L |d x z|`, or `L |d . z|`. Any other line is a cone, a
-/// spline surface as for [`revolve_spline`] with `v` the line's own parameter.
+/// or perpendicular: `L |d x z|`, or `L |d . z|`. Any other line is a [`Cone`]
+/// through its two ends. Its frame has the start's foot as origin and, as `z`, the
+/// axis or the axis reversed, whichever way the line gets farther from the axis.
+/// `u` is the angle, or its negative when `z` is reversed, over `[0, angle]` or
+/// `[-angle, 0]`, and `v` runs from 0 at the start along that `z`.
 ///
 /// A side is collapsed when its end of a cone is less than the linear tolerance
-/// from the axis (the apex). A cylinder and a plane have no collapsed sides; the
-/// centre of a disc is an inside point.
+/// from the axis (`<`): that end is the apex, the cone goes to the axis there
+/// exactly, and `deviation` is the end's distance. A cylinder and a plane have no
+/// collapsed sides; the centre of a disc is an inside point.
 ///
 /// # Errors
 ///
@@ -426,7 +493,8 @@ fn plane(
 /// tested at the ends, which is exact for a line); then, for a cylinder or a
 /// plane, whatever building it refuses, such as a radius under the linear
 /// tolerance; for a cone, `Nurbs(KnotOutOfRange)` for a domain end further from
-/// zero than `nurbs::MAX_KNOT`, then as for a spline.
+/// zero than `nurbs::MAX_KNOT`, then what [`Cone::new`] refuses, such as a line
+/// that is the linear tolerance long and by rounding a little less.
 pub fn revolve_line(
     line: &Line,
     axis_origin: Point3,
@@ -450,7 +518,9 @@ pub fn revolve_line(
     } else if (alpha - FRAC_PI_2).abs() < tolerance.angular() {
         plane(line, &profile, &axis, turn, tolerance)
     } else {
-        cone(line, &profile, &axis, turn, tolerance)
+        let size = ends.iter().map(|&p| (p - ORIGIN).length());
+        let size = size.fold(0.0, f64::max);
+        cone(line, size, &profile, &axis, turn, tolerance)
     }
 }
 

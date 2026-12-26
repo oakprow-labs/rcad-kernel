@@ -275,7 +275,7 @@ fn a_rim_beside_the_lowest_point_of_a_leaning_curve_keeps_the_loop_or_cuts_it() 
 #[test]
 fn a_curve_that_cannot_be_had_closest_is_still_held_near_the_exact_one() {
     // A p-curve of the closest curve stops just over its figure here, and one
-    // held to the surfaces alone is hundreds of tolerances off.
+    // held to the surfaces alone is over 5 tolerances off.
     let (radius, other) = (46.726_816_420_869_135, 95.876_976_042_156_26);
     let (angle, apart) = (0.436_861_735_180_469_f64, 49.149_752_713_551_884);
     let reach = 3.0 * (radius + other) / angle.sin();

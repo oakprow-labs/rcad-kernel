@@ -338,32 +338,49 @@ fn ball() -> Body {
     revolved(vec![half, line(p(0.0, 3.0, 0.0), p(0.0, -3.0, 0.0))])
 }
 
-fn cone() -> Body {
-    let (base, rim, apex) = (p(0.0, 0.0, 0.0), p(2.0, 0.0, 0.0), p(0.0, 3.0, 0.0));
-    revolved(vec![line(base, rim), line(rim, apex), line(apex, base)])
+/// Half a ball on a flat base: one pole.
+fn dome() -> Body {
+    let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+    let centre = p(0.0, 0.0, 0.0);
+    let frame = Frame::new(centre, z, x, tolerance()).unwrap();
+    let quarter = ParameterRange::new(0.0, FRAC_PI_2).unwrap();
+    let quarter = Circle::new(frame, 3.0, quarter, tolerance()).unwrap();
+    let quarter = ProfileCurve::Spline(NurbsCurve::from_circle(&quarter).unwrap());
+    let (rim, top) = (p(3.0, 0.0, 0.0), p(0.0, 3.0, 0.0));
+    revolved(vec![line(centre, rim), quarter, line(top, centre)])
 }
 
-/// A smooth loft through three squares: spline sides.
-fn lofted() -> Body {
+/// A smooth loft through two squares, and on to a point if `apex`: spline sides.
+fn lofted(apex: bool) -> Body {
+    let fine = Tolerance::default();
     let square = |half: f64, z: f64| {
         let corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
         let corners = corners.map(|(x, y)| p(x, y, z));
         let side = |i: usize| {
-            let fine = Tolerance::default();
             let line = Line::between(corners[i], corners[(i + 1) % 4], fine).unwrap();
             NurbsCurve::from_line(&line).unwrap()
         };
         LoftSection::curves((0..4).map(side).collect())
     };
-    let sections = [square(1.0, 0.0), square(2.0, 3.0), square(1.0, 6.0)];
-    let fine = Tolerance::default();
+    let last = if apex {
+        LoftSection::point(p(0.0, 0.0, 6.0))
+    } else {
+        square(1.0, 6.0)
+    };
+    let sections = [square(1.0, 0.0), square(2.0, 3.0), last];
     let made = loft_solid(&sections, Default::default(), fine, IdSource::new()).unwrap();
     made.body().duplicate()
 }
 
 #[test]
 fn every_edge_with_a_pole_at_an_end_or_of_a_spline_is_cut() {
-    for (name, body) in [("ball", ball()), ("cone", cone()), ("loft", lofted())] {
+    let bodies = [
+        ("ball", ball()),
+        ("dome", dome()),
+        ("loft", lofted(false)),
+        ("loft to a point", lofted(true)),
+    ];
+    for (name, body) in bodies {
         assert_good(&body, name);
         let volume = |body: &Body| body.volume(&MeasureOptions::default()).unwrap().value();
         for edge in edges(&body) {

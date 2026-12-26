@@ -36,5 +36,8 @@ mod revolve_ring;
 mod revolve_ring_boundaries;
 mod right_way_out;
 mod round_trip;
+mod sweep;
+mod sweep_boundaries;
+mod sweep_walls;
 mod threads;
 mod usage;

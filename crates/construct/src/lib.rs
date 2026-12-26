@@ -196,4 +196,4 @@ pub use sections::{
     LineUpOptions, LinedUp, MatchPoint, MatchPoints, SectionChange, StartMove, line_up_sections,
     split_sections_at,
 };
-pub use sweep::{Sweep, SweepLimits, SweepStop, sweep};
+pub use sweep::{Sweep, SweepLimits, SweepStop, sweep, sweep_loops};

@@ -1561,7 +1561,7 @@ holds.
   - **Boundaries:** points at both ends, with one section and with two between.
   _Depends on: P4-14, P4-19, P4-28._
 
-- [ ] **P4-30. Swept bodies.**
+- [x] **P4-30. Swept bodies.**
   - A profile with any holes along an open smooth path, as a solid or sheet. The
     profile is given in place, at the path's start, or relative to its frame.
   - The edges come from the stored surface, so a sweep's error never opens a gap.

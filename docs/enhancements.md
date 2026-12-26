@@ -3638,6 +3638,22 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 **Source.** PR #398.
 
+### A nightly mutation shard can reach its time limit
+
+**Limit.** Each of the nightly run's three mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
+
+**When it matters.** When much code merges between two completed mutation runs, as before a release, since `main`'s gate needs the tag.
+
+**Options**
+
+1. **More shards in the nightly workflow.** Recommended: each shard then has fewer mutants, though each still pays for its own setup and first test run.
+2. **A longer time limit.** A job on GitHub's runners can run for [6 hours](https://docs.github.com/en/actions/reference/limits), so this gains at most one hour.
+3. **Leave it.** No change goes unchecked, but after a timeout the next night has no less to do.
+
+**Cost.** Options 1 and 2 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. The scheduled run reads that file from `main`, so the change counts only once it is there.
+
+**Source.** The PR that adds `.cargo/mutants.toml`.
+
 ### The merge queue trusts a record that a collaborator could fake
 
 **Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.

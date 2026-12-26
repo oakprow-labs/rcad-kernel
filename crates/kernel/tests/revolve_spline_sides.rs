@@ -8,7 +8,7 @@ use crate::revolve_boundaries::{
     assert_touches, assert_unsupported, construct_error, refused, revolve,
 };
 use crate::revolve_on_axis::{check_valid_with, face_named, named};
-use crate::revolve_poles::{assert_flux, backwards, bezier, check_markers, outlines, sphere};
+use crate::revolve_poles::{assert_flux, backwards, bezier, check_markers, dome, outlines, sphere};
 use crate::revolve_ring::{
     assert_area, assert_volume_and_error, closed_splines, swept_area, teardrop,
 };
@@ -20,6 +20,7 @@ use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsSurface};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::placements::Placements;
+use topology::{GeometricError, MisfitKind};
 
 const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
 const START: LayeredRole = LayeredRole::RingEdge { ring: 0 };
@@ -481,5 +482,113 @@ fn a_spline_beside_a_cylinder_is_refused_in_a_part_turn_and_in_a_ring() {
     ]);
     for angle in [1.0, TAU] {
         assert_unsupported(&refused(&beside, angle), 2);
+    }
+}
+
+/// A flat base, and a parabola from its rim that ends `end` from the axis, where the
+/// line on the axis starts `start` from it.
+fn gapped_dome(end: f64, start: f64) -> Vec<ProfileCurve> {
+    vec![
+        segment([0.0, 0.0], [3.0, 0.0]),
+        bezier(&[[3.0, 0.0], [3.0, 2.0], [end, 2.0]]),
+        segment([start, 2.0], [0.0, 0.0]),
+    ]
+}
+
+/// The end of the spline goes on to the axis, and its p-curve on the caps with it, so
+/// that rounding cannot take the two p-curves of a cap the tolerance apart.
+#[test]
+fn a_part_turn_with_a_pole_one_ulp_inside_the_linear_tolerance() {
+    let under = Tolerance::default().linear().next_down();
+    let moment = dome().moment;
+    for (end, start) in [
+        (under, 0.0),
+        (under, under / 2.0),
+        (under, under),
+        (-under, 0.0),
+        (-under, -under),
+    ] {
+        let profile = profile(gapped_dome(end, start));
+        for angle in ANGLES {
+            let what = format!("{end:e} {start:e} {angle}");
+            let built = check_part(&upright(), &profile, angle, &what);
+            assert_eq!(counts(built.body()), [4, 6, 4, 4, 1], "{what}");
+            assert_flux(built.body(), angle * moment, &what);
+        }
+    }
+}
+
+/// A spline that ends the linear tolerance or more from the axis has no pole, also
+/// when the next line starts nearer, across a gap. A part turn is then an error.
+#[test]
+fn a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis() {
+    let limit = Tolerance::default().linear();
+    let near = limit / 2.0;
+    let loose = Tolerance::new(1e-2, 1e-11).unwrap();
+    let square = |end: f64, start: f64| {
+        vec![
+            bezier(&[[3.0, 0.0], [3.0, 1.0], [end, 1.0]]),
+            segment([start, 1.0], [2.0, 1.0]),
+            bezier(&[[2.0, 1.0], [2.0, 3.0], [3.0, 0.0]]),
+        ]
+    };
+    let made = |curves, tolerance: Tolerance| {
+        Profile::new(curves, vec![], tolerance.angular(), tolerance).unwrap()
+    };
+    let on_axis = |error: RevolveError| {
+        let expected = matches!(
+            error,
+            RevolveError::Side {
+                segment: 2,
+                error: ConstructError::ProfileOnAxis,
+                ..
+            }
+        );
+        assert!(expected, "{error:?}");
+    };
+    // Turned a little, the corner comes back within the tolerance of where it was.
+    let error = refused(&profile(gapped_dome(limit, near)), 0.3);
+    assert!(
+        matches!(error, RevolveError::CapsTooClose { corner: 2, .. }),
+        "{error:?}"
+    );
+    for angle in [2.0, PI, 4.5] {
+        for end in [limit, limit.next_up(), 1.4 * limit] {
+            on_axis(refused(&profile(gapped_dome(end, near)), angle));
+            let error = refused(&profile(square(end, near)), angle);
+            let short = matches!(
+                error,
+                RevolveError::Side {
+                    segment: 1,
+                    error: ConstructError::Geometry(GeometryError::ExtentBelowTolerance {
+                        extent
+                    }),
+                    ..
+                } if extent == near
+            );
+            assert!(short, "{error:?}");
+        }
+
+        // A profile made with a looser tolerance has wider gaps.
+        on_axis(refused(&made(gapped_dome(5e-3, 0.0), loose), angle));
+        let error = refused(&made(gapped_dome(5e-3, 1e-3), loose), angle);
+        assert_unsupported(&error, 2);
+        let error = refused(&made(square(5e-3, 0.0), loose), angle);
+        let no_circle = matches!(
+            error,
+            RevolveError::Side {
+                segment: 1,
+                error: ConstructError::Geometry(GeometryError::InvalidDirection),
+                ..
+            }
+        );
+        assert!(no_circle, "{error:?}");
+        let error = refused(&made(square(5e-3, 1e-3), loose), angle);
+        let off = matches!(
+            error,
+            RevolveError::Invalid { error: GeometricError::Misfit(misfit), .. }
+                if misfit.kind == MisfitKind::VertexOffCurve
+        );
+        assert!(off, "{error:?}");
     }
 }

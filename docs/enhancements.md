@@ -881,18 +881,18 @@ refused.
 
 **Source.** PR #385, task P4-24 part 1. The rule is P4-8's (PR #185).
 
-### Revolutions: a long line of a very small angle far from the origin is refused
+### Revolutions: a line of a very small angle far from the origin is refused
 
 **Limit.** `revolve_line` takes a cone's angle from the line's direction, while
-its ends carry the rounding of their coordinates. At an angle of a few
-nanoradians the two can put the apex more than the linear tolerance apart, and
-the line is refused with `Geometry(PastApex)`. The spline surface that P4-8 gave
-did not refuse it.
+its ends carry the rounding of their coordinates. At a very small angle the two
+can put the apex more than the linear tolerance apart, and the line is refused
+with `Geometry(PastApex)`. The spline surface that P4-8 gave did not refuse it.
 
-**When it matters.** Only for lines tens of metres long, nearly along the axis,
-far from the origin. With a line of 88 m at 4.7e-9 rad, a random tilted axis
-within 100 m of the origin along each coordinate, and half of 40,000 lines ending
-on the axis, 3,208 lines were refused.
+**When it matters.** For lines nearly along the axis, ending on it, far from the
+origin. It takes a small angle and a distance, not a great length. With a random
+tilted axis within 100 m of the origin along each coordinate and 40,000 lines
+ending on the axis, the refused were 16,312 at 500 mm and 5e-8 rad, and 18,958
+at 2.3 m and 1.3e-8 rad.
 
 **Options**
 
@@ -905,6 +905,24 @@ on the axis, 3,208 lines were refused.
 (`crates/construct/src/revolve.rs`), with its boundary tests.
 
 **Source.** Task P4-27 part 1.
+
+### Revolutions: a plane can miss a line by more than its deviation
+
+**Limit.** For a line square to the axis whose ends are out of the profile's
+plane by different amounts, `revolve_line` gives a `Plane` whose `deviation`
+counts only the line's rise along the axis. The plane can be off the true
+revolution by what an end is out of the profile's plane, under the linear
+tolerance.
+
+**When it matters.** For a caller that adds up `deviation` to bound an error.
+
+**Options**
+
+1. **Report the larger of the two,** as a cone does. Recommended: it is a few
+   lines in `plane` (`crates/construct/src/revolve.rs`), with a test.
+2. **Say in the docs that a plane's `deviation` is along the axis only.**
+
+**Source.** Task P4-27 part 1. The plane is P4-8's (PR #185).
 
 ### Revolutions: a very short edge square to the axis is built
 

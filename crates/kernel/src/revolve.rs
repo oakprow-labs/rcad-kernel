@@ -38,7 +38,9 @@ pub enum RevolveError {
     Holes { count: usize },
     /// The side of edge `segment` of the profile's outer loop is not built yet: that
     /// of a circle, or of a line within the angular tolerance of along or square to the
-    /// axis that would put a point of the side off by the linear tolerance or more.
+    /// axis that would put a point of the side off by the linear tolerance or more, as
+    /// would a slanted line with an end past the axis in the profile's plane and further
+    /// from it than that.
     #[non_exhaustive]
     UnsupportedSide { segment: usize },
     /// The angle is a full turn and the profile is clear of the axis, which makes
@@ -165,9 +167,9 @@ impl From<LayeredError> for RevolveError {
 ///
 /// Next to a line along the axis or a slanted one, which sweep a `Cylinder` or a
 /// `Cone`, the edge stays a `Circle` whose parameter is the angle. The p-curve on the
-/// spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a knot of full
-/// multiplicity where its arcs meet. The fit aims at a hundredth of the linear
-/// tolerance, or 4 times the gap between the profile's two edges if that is more. If
+/// spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap),
+/// with a knot of full multiplicity where its arcs meet. The fit aims at a
+/// hundredth of the linear tolerance, or 4 times the gap between the profile's two edges if that is more. If
 /// that would take too long, which it does on a radius very large against the
 /// tolerance, the fit may use up to 10 times the tolerance. If its bound is the linear
 /// tolerance or more, the edge stores the next `f64` above it.

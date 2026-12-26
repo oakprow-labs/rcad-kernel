@@ -485,7 +485,15 @@ fn plane(
 /// origin, `x` along the farther end, and a domain that holds the swept sector
 /// widened by the linear tolerance on each side; the map is polar. The
 /// `deviation` is then the sideways error of taking the line as exactly parallel
-/// or perpendicular: `L |d x z|`, or `L |d . z|`. Any other line is a [`Cone`]
+/// or perpendicular: `L |d x z|`, or `L |d . z|`.
+///
+/// A line whose ends are out of the profile's plane by different amounts is skew
+/// to the axis. What it goes sideways widens nothing: unless it is within the
+/// tolerance by its direction, `alpha` is then its angle in that plane. A skew
+/// line within the tolerance of 0 by that angle is a cylinder of the start's
+/// signed distance from the axis, with `u = 0` in the profile's plane.
+///
+/// Any other line is a [`Cone`]
 /// through its two ends. Its frame has the start's foot as origin, `x` towards the
 /// farther end and, as `z`, the axis or the axis reversed, whichever way the line
 /// gets farther from the axis.
@@ -493,7 +501,8 @@ fn plane(
 /// `[-angle, 0]`, and `v` runs from 0 at the start along that `z`.
 ///
 /// A side is collapsed when its end of a cone is less than the linear tolerance
-/// from the axis (`<`): that end is the apex, and the cone goes to the axis there
+/// from the axis (`<`), or is not on the profile's side of the axis in the
+/// profile's plane: that end is the apex, and the cone goes to the axis there
 /// exactly. A cone's `deviation` is the larger of the apex end's distance from the
 /// axis and an end's distance out of the profile's plane, each 0 where it is only
 /// rounding of the coordinates. A cylinder and a plane have no collapsed sides; the
@@ -509,8 +518,8 @@ fn plane(
 /// that is the linear tolerance long and by rounding a little less, or a line from
 /// the axis to a radius of the linear tolerance. A cone's angle comes from the
 /// line's direction and its ends carry the rounding of their coordinates, so a
-/// long line of a very small angle far from the origin can be refused with
-/// `Geometry(PastApex)`.
+/// line of a very small angle that ends on the axis far from the origin can be
+/// refused with `Geometry(PastApex)`.
 pub fn revolve_line(
     line: &Line,
     axis_origin: Point3,

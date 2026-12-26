@@ -2142,7 +2142,11 @@ by the linear tolerance, as import widens one, and whose map is polar: the
 a `Cone` through its two ends. Its `z` is the axis, or the axis reversed where
 the line gets farther from the axis that way, since a `Cone` widens along its
 `z`. `u` is the angle, or its negative when `z` is reversed, and `v` runs along
-that `z` from the foot of the line's start. A circle and a spline give a
+that `z` from the foot of the line's start. A line whose ends are out of the
+profile's plane by different amounts is skew to the axis: what it goes sideways
+widens nothing, so unless it is within the tolerance of along or square to the
+axis by its direction, its angle is the one in that plane, which can make it a
+`Cylinder` too. A circle and a spline give a
 `NurbsSurface` of degree 2 in `u`, where `u` goes
 round the axis and `v` along the profile, and `u` is the parameter of the spline
 `NurbsCurve::from_circle` makes of a circle over `[0, angle]`, not the angle (see
@@ -2158,7 +2162,8 @@ for an angle outside `[0, turn]` (both ends are inside), and for a circle, whose
 checked: the surface refuses a `v` outside its domain when it is evaluated.
 `collapsed` says which ends of the profile, less than the linear tolerance from
 the axis, make a side of the surface a single point: a cone's apex, or the poles
-of a sphere. A cylinder and a plane have none. A spline surface is not moved onto
+of a sphere. A cone also has its apex at an end that is past the axis in the
+profile's plane, though out of that plane by enough to be further from it. A cylinder and a plane have none. A spline surface is not moved onto
 the axis, but a cone's apex is on it exactly. For a line within the angular
 tolerance of parallel or perpendicular, and for an end of a cone's line that is
 put on the axis or is out of the profile's plane, `deviation` is the most a point

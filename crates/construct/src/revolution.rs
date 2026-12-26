@@ -32,8 +32,9 @@ impl RevolvedSurface {
 /// control points of such a side is that one point.
 ///
 /// A side is collapsed when its end of the profile is less than the linear
-/// tolerance from the axis. The surface is not moved onto the axis: the row at
-/// `u = 0` is still the profile.
+/// tolerance from the axis. A spline surface is not moved onto the axis: the row
+/// at `u = 0` is still the profile. A cone's apex is on the axis, and a cone also
+/// has one at an end past the axis in the profile's plane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CollapsedSides {

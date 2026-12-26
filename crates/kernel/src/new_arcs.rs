@@ -152,6 +152,24 @@ impl Pair<'_> {
         Ok([place(0)?, place(1)?])
     }
 
+    /// Whether any of the places along a piece, its ends among them, is inside
+    /// both faces.
+    fn gets_inside(
+        &self,
+        curve: &IntersectionCurve,
+        from: f64,
+        to: f64,
+        tolerance: Tolerance,
+    ) -> Result<bool, NewArcError> {
+        for i in 0..=CHORDS {
+            let [a, b] = self.places(point_of(curve, along(from, to, i))?, tolerance)?;
+            if judged(a, b) == Some(true) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The vertices that lie on both faces and on `curve`, along it. A vertex
     /// is on the curve if it is strictly within its tolerance of it, or that of
     /// an edge it is on.
@@ -217,6 +235,12 @@ impl Pair<'_> {
                 return Err(NewArcError::Fault(fault));
             }
             if kept.is_none() {
+                // The patch of a surface may reach past its face, which leaves a
+                // stub past the last vertex that stays along the boundary.
+                let loose = !curve.closed && ends.iter().any(Option::is_none);
+                if loose && !self.gets_inside(curve, from, to, tolerance)? {
+                    continue;
+                }
                 return Err(NewArcError::MidpointOnBoundary { first, second, at });
             }
             let ends = match ends {
@@ -271,17 +295,21 @@ fn pieces<'a>(curve: &IntersectionCurve, cuts: &'a [Cut]) -> Vec<Piece<'a>> {
     }
 }
 
+/// The parameter `i` chords along a piece.
+fn along(from: f64, to: f64, i: u32) -> f64 {
+    if i == CHORDS {
+        to
+    } else {
+        from + (to - from) * f64::from(i) / f64::from(CHORDS)
+    }
+}
+
 /// The length of a piece, from below, by its chords.
 fn length(curve: &IntersectionCurve, from: f64, to: f64) -> Result<f64, GeometryError> {
     let mut sum = 0.0;
     let mut last = point_of(curve, from)?;
     for i in 1..=CHORDS {
-        let t = if i == CHORDS {
-            to
-        } else {
-            from + (to - from) * f64::from(i) / f64::from(CHORDS)
-        };
-        let next = point_of(curve, t)?;
+        let next = point_of(curve, along(from, to, i))?;
         sum += (next - last).length();
         last = next;
     }
@@ -291,7 +319,8 @@ fn length(curve: &IntersectionCurve, from: f64, to: f64) -> Result<f64, Geometry
 /// The arcs of a boolean of `first` and `second`: for each pair of faces that
 /// can meet, the pieces of the curves of their surfaces, cut at `vertices`,
 /// whose midpoints are inside both faces. A piece shorter than the tolerance
-/// (`<`) is none. They are in the order of the first face's ID, then the
+/// (`<`) is none, and nor is one with an end without a vertex that stays on a
+/// boundary. They are in the order of the first face's ID, then the
 /// second's, then the curve and the parameter on it.
 ///
 /// `vertices` are what [`new_vertices`](crate::new_vertices::new_vertices)

@@ -56,6 +56,7 @@ mod profile_full_turn_reversal;
 mod profile_full_turn_reversed_domain;
 mod profile_limits;
 mod profile_orientation;
+mod revolve_arc;
 mod revolve_boundaries;
 mod revolve_circle;
 mod revolve_cone;

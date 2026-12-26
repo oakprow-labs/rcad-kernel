@@ -4944,10 +4944,7 @@ crossed. The report has the same roles as an extrusion's.
 
 A spiral given as one curve takes sections in proportion to its turns, and time
 that grows with their square. A tolerance much coarser than the profile can leave
-a solid inside out, which is `Invalid`; a sheet has no inside and is built. For
-now a path away from the origin, or a spline with uneven knots, can also be
-refused without cause, as `SweepToleranceNotMet` or `SweepFolds`, because of a
-fault in `PathFrames` that is being fixed separately.
+a solid inside out, which is `Invalid`; a sheet has no inside and is built.
 
 A `SweepError` is one of:
 

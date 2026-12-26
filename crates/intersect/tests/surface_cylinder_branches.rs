@@ -229,6 +229,41 @@ fn axes_close_to_parallel_cross_in_two_curves_far_along_them() {
     }
 }
 
+/// The cylinder of radius `radius` whose axis leans `lean` from z towards x
+/// and passes through `(aside, 0, 0)`, between the two `heights` along it.
+fn leaning(radius: f64, lean: f64, aside: f64, heights: (f64, f64)) -> Cylinder {
+    let (sin, cos) = lean.sin_cos();
+    let f = frame([aside, 0.0, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
+    cylinder(f, radius, FULL, heights)
+}
+
+#[test]
+fn a_rim_cuts_the_curves_of_cylinders_that_lean_a_little() {
+    // The height changes by about `1 / lean` millimetres for a millimetre
+    // across, so an arc ends past a rim by far more than its angle rounds by.
+    // The axes are `aside` apart at the height 0, where the circles cross.
+    for lean in [3e-2, 3e-3, 2e-3, 1e-3, 1e-4] {
+        for aside in [6.0, 9.0, 12.0] {
+            // The rims of the thinner cut, then those of the wider: its
+            // heights are reached by the thinner's curves a long way up.
+            let cases = [
+                ((0.0, 100.0), (0.0, 300.0)),
+                ((-2e5, 2e5), (0.0, 100.0)),
+            ];
+            for (of_thin, of_wide) in cases {
+                let thin = upright(0.0, 0.0, 5.0, FULL, of_thin);
+                let wide = leaning(10.0, lean, aside, of_wide);
+                for (first, second) in both_ways(&thin, &wide) {
+                    let result = checked(first, second);
+                    assert!(!result.curves().is_empty(), "{lean} {aside}");
+                    expect_on_both(&thin, &wide, &result);
+                    expect_all_rulings(&thin, &wide, &result, tol().linear());
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn axes_just_past_the_parallel_limit_meet_nowhere_on_short_patches() {
     // Heights of 10 make the parallel limit an angle of about 1e-6, and the

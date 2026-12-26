@@ -585,7 +585,7 @@ fn apart(patch: &[[f64; 2]], piece: &[[f64; 2]], margin: f64) -> bool {
     let chord = piece.first().zip(piece.last()).and_then(|(a, b)| {
         let [x, y] = [b[0] - a[0], b[1] - a[1]];
         let length = x.hypot(y);
-        (length > 0.0).then(|| [-y / length, x / length])
+        (length > 0.0).then_some([-y / length, x / length])
     });
     let axes = [Some([1.0, 0.0]), Some([0.0, 1.0]), chord];
     axes.into_iter().flatten().any(|axis| {

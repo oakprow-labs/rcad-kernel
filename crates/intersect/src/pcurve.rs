@@ -329,7 +329,10 @@ fn stand_in(
 /// It is the closed form where there is one, and otherwise a fit at the curve's
 /// parameter. Either may run past the ends of a cylinder's `u` domain, and is
 /// then read modulo a turn. The `v` of a fit, and the `u` and `v` on a plane,
-/// are inside the domain; a closed form is not held to it.
+/// are inside the domain wherever `fit_pcurve` checks them. Between those
+/// points, where the curve only touches a rim, they can be outside it by a
+/// small part of the tolerance (0.05 of it has been measured). A closed form is
+/// not held to the domain.
 pub(crate) fn intersection_pcurve(
     curve: &dyn Curve,
     surface: &dyn Surface,

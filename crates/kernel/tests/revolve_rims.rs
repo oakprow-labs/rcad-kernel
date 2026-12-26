@@ -22,11 +22,17 @@ const ANGLES: [f64; 8] = [0.3, FRAC_PI_2, 1.6, PI, 4.0, 5.5, TAU - 0.01, TAU];
 
 /// A flat base, a wall of radius 3 and height 2, and a parabola to the axis.
 fn domed_cylinder() -> Vec<ProfileCurve> {
+    domed(1.0)
+}
+
+/// The domed cylinder, `size` times as large.
+fn domed(size: f64) -> Vec<ProfileCurve> {
+    let [r, low, high] = [3.0 * size, 2.0 * size, 4.0 * size];
     vec![
-        line(at(0.0, 0.0), at(3.0, 0.0)),
-        line(at(3.0, 0.0), at(3.0, 2.0)),
-        bezier(&[[3.0, 2.0], [3.0, 4.0], [0.0, 4.0]]),
-        line(at(0.0, 4.0), at(0.0, 0.0)),
+        line(at(0.0, 0.0), at(r, 0.0)),
+        line(at(r, 0.0), at(r, low)),
+        bezier(&[[r, low], [r, high], [0.0, high]]),
+        line(at(0.0, high), at(0.0, 0.0)),
     ]
 }
 
@@ -178,18 +184,8 @@ fn a_spline_beside_a_cylinder_is_built_moved_and_turned_either_way() {
 #[test]
 fn rims_of_small_and_large_radius_are_fitted() {
     for size in [1e-3, 1.0, 100.0] {
-        let curves = vec![
-            line(at(0.0, 0.0), at(3.0 * size, 0.0)),
-            line(at(3.0 * size, 0.0), at(3.0 * size, 2.0 * size)),
-            bezier(&[
-                [3.0 * size, 2.0 * size],
-                [3.0 * size, 4.0 * size],
-                [0.0, 4.0 * size],
-            ]),
-            line(at(0.0, 4.0 * size), at(0.0, 0.0)),
-        ];
         for angle in [1.6, TAU] {
-            let built = built(&upright(), curves.clone(), angle);
+            let built = built(&upright(), domed(size), angle);
             assert_rims(
                 built.body(),
                 angle,
@@ -199,6 +195,26 @@ fn rims_of_small_and_large_radius_are_fitted() {
             );
         }
     }
+}
+
+/// On a radius of 1.5e5, 1.5e10 times the tolerance, the aim takes minutes to reach.
+/// It is given up, and the edge stores the bound of a looser fit.
+#[test]
+fn a_rim_on_a_very_large_radius_gives_up_its_aim_and_holds_its_bound() {
+    let tolerance = Tolerance::default();
+    let built = built(&upright(), domed(5e4), TAU);
+    built.body().validate_geometry(tolerance).unwrap();
+    let found = rims(built.body());
+    let [rim] = &found[..] else {
+        panic!("{} rims", found.len())
+    };
+    let Some(stored) = rim.tolerance else {
+        panic!("no tolerance is stored")
+    };
+    let off = distance(rim);
+    assert!(off <= stored, "{off} {stored}");
+    assert!(stored > tolerance.linear(), "{stored}");
+    assert!(stored <= tolerance.max_entity_linear(), "{stored}");
 }
 
 /// The wall starts `gap` outside the end of the spline, which is strictly under the

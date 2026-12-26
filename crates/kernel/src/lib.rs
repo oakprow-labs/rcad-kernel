@@ -308,6 +308,7 @@ mod operands;
 mod poles;
 mod report;
 mod revolve;
+mod rim;
 mod ring;
 mod sweep;
 

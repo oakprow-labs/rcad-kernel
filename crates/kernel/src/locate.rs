@@ -515,7 +515,7 @@ pub(crate) fn ends_of(
 /// turn round the surface, and not a gap at a corner: it is then longer than
 /// half the domain in `u` or `v`. Such a loop is not closed in `(u, v)`, and a
 /// step back across the face would undo its crossings.
-fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
+pub(crate) fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
     2.0 * (b.u - a.u).abs() > surface.u_domain().length()
         || 2.0 * (b.v - a.v).abs() > surface.v_domain().length()
 }

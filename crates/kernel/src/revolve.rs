@@ -166,7 +166,9 @@ impl From<LayeredError> for RevolveError {
 /// fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a knot of full
 /// multiplicity where its arcs meet. The fit aims at a hundredth of the linear
 /// tolerance, or 4 times the gap between the profile's two edges if that is more. If
-/// its bound is the linear tolerance or more, the edge stores the next `f64` above it.
+/// that would take too long, which it does on a radius very large against the
+/// tolerance, the fit may use up to 10 times the tolerance. If its bound is the linear
+/// tolerance or more, the edge stores the next `f64` above it.
 ///
 /// An outer loop of one closed spline that the profile did not cut at a crease makes
 /// a ring of one side, whose other seam is the circle of the point where it closes.
@@ -232,7 +234,7 @@ impl From<LayeredError> for RevolveError {
 /// - [`RevolveError::Side`] with [`ConstructError::Fit`], of the spline's segment, if
 ///   a p-curve next to a `Cylinder` cannot be brought under the largest tolerance an
 ///   edge may hold, such as for a gap of that size in a profile made with a looser
-///   tolerance;
+///   tolerance. A smaller gap in such a profile can be [`RevolveError::Invalid`];
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` for an edge on
 ///   the axis whose ends are less than the linear tolerance apart along it (`<`);
 /// - [`RevolveError::Layered`] if the body has no IDs left;

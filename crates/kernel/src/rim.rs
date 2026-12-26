@@ -15,6 +15,10 @@ const AIM: f64 = 100.0;
 /// brings the gap down, and a request under twice it can be refused.
 const OVER_GAP: f64 = 4.0;
 
+/// The most interior knots of one arc for a fit that may yet be given more room. The
+/// time of a fit grows steeply with its knots, and this keeps a full turn to seconds.
+const AIM_KNOTS: usize = 600;
+
 /// The p-curve of a rim on its spline side.
 pub(crate) struct Rim {
     pub pcurve: NurbsCurve2,
@@ -26,7 +30,8 @@ pub(crate) struct Rim {
 /// parameter of the circle's spline.
 ///
 /// The fit aims at a hundredth of the linear tolerance, or at 4 times the gap between
-/// the two shapes if that is more. If it cannot, it may use all that an edge may hold.
+/// the two shapes if that is more. If it cannot within [`AIM_KNOTS`] knots an arc, it
+/// may use all that an edge may hold.
 pub(crate) fn fit_rim(
     circle: &Circle,
     surface: &NurbsSurface,
@@ -35,10 +40,27 @@ pub(crate) fn fit_rim(
 ) -> Result<Rim, ConstructError> {
     let angles = AngleMap::from_circle(circle);
     let gap = gap(circle, surface, &angles, v)?;
+    let (aim, most) = requests(gap, tolerance);
+    aim_or_most(aim, most, |request| {
+        let limits = limits(request, most)?;
+        fit_arcs(circle, surface, &angles, v, limits, tolerance)
+    })
+}
+
+/// What a fit first asks for, and what it asks for if it cannot come within that. The
+/// bound of the second, held, is no more than an edge may hold.
+fn requests(gap: f64, tolerance: Tolerance) -> (f64, f64) {
     let most = tolerance.max_entity_linear().next_down();
     let aim = (tolerance.linear() / AIM).max(OVER_GAP * gap).min(most);
-    aim_or_most(aim, most, |request| {
-        fit_arcs(circle, surface, &angles, v, request, tolerance)
+    (aim, most)
+}
+
+/// The limits of a fit that asks for `request`, where `most` is the last it may ask.
+fn limits(request: f64, most: f64) -> Result<PcurveLimits, FitError> {
+    let limits = PcurveLimits::new(FitTolerance::new(request)?);
+    Ok(match request < most {
+        true => limits.with_max_interior_knots(AIM_KNOTS),
+        false => limits,
     })
 }
 
@@ -83,13 +105,15 @@ fn fit_arcs(
     surface: &NurbsSurface,
     angles: &AngleMap,
     v: f64,
-    request: f64,
+    limits: PcurveLimits,
     tolerance: Tolerance,
 ) -> Result<Rim, ConstructError> {
     // An arc can be shorter than the circle may be. It is only fitted to.
-    let finer = Tolerance::new(tolerance.linear() / AIM, tolerance.angular())
-        .map_err(|_| FitError::InvalidTolerance { distance: request })?;
-    let limits = PcurveLimits::new(FitTolerance::new(request)?);
+    let finer = Tolerance::new(tolerance.linear() / AIM, tolerance.angular()).map_err(|_| {
+        FitError::InvalidTolerance {
+            distance: limits.tolerance.distance(),
+        }
+    })?;
     let map = |t: f64| Point2::new(angles.parameter_at(t).unwrap_or(f64::NAN), v);
     let fit = |ends: &[f64]| -> Result<Rim, ConstructError> {
         let domain = ParameterRange::new(ends[0], ends[1])?;
@@ -161,7 +185,10 @@ mod tests {
         for angle in [1.0, 4.0, std::f64::consts::TAU] {
             let (circle, surface) = cone(10.0, angle);
             let angles = AngleMap::from_circle(&circle);
-            let fit = |request| fit_arcs(&circle, &surface, &angles, 0.0, request, tol());
+            let fit = |request| {
+                let limits = PcurveLimits::new(FitTolerance::new(request).unwrap());
+                fit_arcs(&circle, &surface, &angles, 0.0, limits, tol())
+            };
             let bound = fit(1e-6).unwrap().bound;
             assert!(bound <= 1e-6, "{angle}: {bound}");
             for request in [bound.next_down(), bound, bound.next_up()] {
@@ -198,6 +225,23 @@ mod tests {
             false => Ok(request),
         });
         assert_eq!(found, Err(other));
+    }
+
+    #[test]
+    fn the_requests_are_a_hundredth_or_over_the_gap_and_at_most_what_an_edge_holds() {
+        let (limit, most) = (tol().linear(), tol().max_entity_linear());
+        let last = most.next_down();
+        assert_eq!(requests(0.0, tol()), (limit / 100.0, last));
+        assert_eq!(requests(limit / 2.0, tol()), (2.0 * limit, last));
+        assert_eq!(requests(most, tol()), (last, last));
+        assert_eq!(held(last, tol()), Some(most));
+    }
+
+    #[test]
+    fn only_a_fit_that_may_be_given_more_room_has_fewer_knots() {
+        let knots = |request| limits(request, 1.0).unwrap().max_interior_knots;
+        assert_eq!(knots(1.0_f64.next_down()), AIM_KNOTS);
+        assert_eq!(knots(1.0), 1_000);
     }
 
     /// A surface that is off the circle by more than an edge may hold is refused.

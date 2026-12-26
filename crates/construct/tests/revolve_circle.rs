@@ -1,11 +1,11 @@
-//! A circle revolved is always a spline surface (a sphere or torus, as a
-//! spline: the exact types come with P4-27). `u` goes round the axis by the
-//! turn spline's parameter, `v` along the circle by the circle spline's
-//! parameter, which `AngleMap::from_circle(profile)` relates to the circle's
-//! angle. Oracles: Rodrigues' rotation written in this file, the torus
-//! equation, the circle's own points and `NurbsCurve::from_circle`.
+//! A circle revolved is a `Sphere` or a `Torus`. The spline surface of the circle's
+//! spline is the same point set: there `u` goes round the axis by the turn spline's
+//! parameter, `v` along the circle by the circle spline's parameter, which
+//! `AngleMap::from_circle(profile)` relates to the circle's angle. Oracles:
+//! Rodrigues' rotation written in this file, the torus equation, the circle's own
+//! points and `NurbsCurve::from_circle`.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle};
+use construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_spline};
 use geometry::{Circle, Curve, Frame, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve, NurbsSurface};
@@ -337,6 +337,37 @@ fn revolve(circle: &Circle, w: &World, angle: f64) -> Revolution {
         .unwrap_or_else(|e| panic!("revolve_circle({angle}) failed: {e:?}"))
 }
 
+/// The spline surface of the same circle, or `None` for an arc whose corner is past
+/// the axis, which is refused as a spline.
+fn revolve_as_spline(circle: &Circle, w: &World, angle: f64) -> Option<Revolution> {
+    let spline = NurbsCurve::from_circle(circle).unwrap();
+    let made = revolve_spline(&spline, point(w.origin), vector(w.direction), angle, tol());
+    match made {
+        Err(ConstructError::ProfileCrossesAxis) => None,
+        made => Some(made.unwrap()),
+    }
+}
+
+/// The circle revolved, and its spline revolved where that is not refused.
+fn both(circle: &Circle, w: &World, angle: f64) -> Vec<Revolution> {
+    let made = revolve(circle, w, angle);
+    [Some(made), revolve_as_spline(circle, w, angle)]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// A sphere if its centre is on the axis, and a torus otherwise.
+#[track_caller]
+fn assert_kind(rev: &Revolution, case: &Case) {
+    let expected = if case.centre[0] == 0.0 {
+        matches!(rev.surface, RevolvedSurface::Sphere(_))
+    } else {
+        matches!(rev.surface, RevolvedSurface::Torus(_))
+    };
+    assert!(expected, "{}: {:?}", case.name, rev.surface);
+}
+
 #[track_caller]
 fn surface_of(rev: &Revolution) -> &NurbsSurface {
     match &rev.surface {
@@ -390,11 +421,7 @@ fn every_point_is_the_circle_turned_by_the_angle() {
             let size = size_of(&circle, &w);
             for angle in ANGLES {
                 let rev = revolve(&circle, &w, angle);
-                assert!(
-                    matches!(rev.surface, RevolvedSurface::Spline(_)),
-                    "{}",
-                    case.name
-                );
+                assert_kind(&rev, &case);
                 assert_eq!(rev.deviation, 0.0);
                 assert_turned_profile(
                     &rev,
@@ -418,9 +445,9 @@ fn the_surface_is_a_torus_or_sphere_with_the_circles_ring_as_its_core() {
             let size = size_of(&circle, &w);
             let (ring, h_ring) = radial_of(pt(circle.frame().origin()), &w);
             let rho_c = norm(ring);
-            for angle in ANGLES {
-                let rev = revolve(&circle, &w, angle);
-                let surface = surface_of(&rev);
+            for rev in ANGLES.iter().flat_map(|&angle| both(&circle, &w, angle)) {
+                let surface = rev.surface.as_surface();
+                let angle = surface.u_domain().end();
                 for u in spaced(0.0, angle, 24) {
                     for v in spaced(surface.v_domain().start(), surface.v_domain().end(), 24) {
                         let (a, h) = radial_of(pt(surface.evaluate(u, v).unwrap()), &w);
@@ -444,10 +471,11 @@ fn a_half_circle_with_its_centre_on_the_axis_is_a_sphere() {
         let circle = make_circle(&case, &pl);
         let w = world(&pl, 0.0);
         let centre = pt(circle.frame().origin());
-        for angle in ANGLES {
-            let rev = revolve(&circle, &w, angle);
+        assert_kind(&revolve(&circle, &w, TAU), &case);
+        for rev in ANGLES.iter().flat_map(|&angle| both(&circle, &w, angle)) {
             assert_eq!((rev.collapsed.v_start, rev.collapsed.v_end), (true, true));
-            let surface = surface_of(&rev);
+            let surface = rev.surface.as_surface();
+            let angle = surface.u_domain().end();
             for u in spaced(0.0, angle, 40) {
                 for v in spaced(surface.v_domain().start(), surface.v_domain().end(), 40) {
                     assert_near(
@@ -469,13 +497,14 @@ fn the_ends_on_the_axis_are_the_collapsed_sides() {
             let circle = make_circle(&case, &pl);
             let w = world(&pl, 0.0);
             for angle in [0.5, PI, TAU] {
-                let rev = revolve(&circle, &w, angle);
-                assert_eq!(
-                    (rev.collapsed.v_start, rev.collapsed.v_end),
-                    case.collapsed,
-                    "{}, angle {angle}",
-                    case.name
-                );
+                for rev in both(&circle, &w, angle) {
+                    assert_eq!(
+                        (rev.collapsed.v_start, rev.collapsed.v_end),
+                        case.collapsed,
+                        "{}, angle {angle}",
+                        case.name
+                    );
+                }
             }
         }
     }
@@ -495,7 +524,10 @@ fn v_is_the_circle_splines_parameter_and_the_angle_map_relates_it_to_the_angle()
             let spline = NurbsCurve::from_circle(&circle).unwrap();
             let map = AngleMap::from_circle(&circle);
             for angle in [0.9, PI, TAU] {
-                let rev = revolve(&circle, &w, angle);
+                let made = revolve(&circle, &w, angle);
+                let Some(rev) = revolve_as_spline(&circle, &w, angle) else {
+                    continue;
+                };
                 let surface = surface_of(&rev);
                 let turn_map = AngleMap::from_circle(&turn_circle(angle));
                 assert_eq!(surface.v_domain(), spline.domain());
@@ -514,9 +546,17 @@ fn v_is_the_circle_splines_parameter_and_the_angle_map_relates_it_to_the_angle()
                 for t in spaced(circle.domain().start(), circle.domain().end(), 40) {
                     // The circle's angle `t` is at the spline's parameter `v`.
                     let v = map.parameter_at(t).unwrap();
-                    let (mu, mv) = rev.map.apply(t, 0.0).unwrap();
+                    let (mu, mv) = rev.map.apply(v, 0.0).unwrap();
                     assert_eq!(mu, 0.0);
                     assert_near(mv, v, 4.0 * f64::EPSILON * (1.0 + v.abs()), "v of apply");
+                    for theta in spaced(0.0, angle, 4) {
+                        assert_close(
+                            at(&made, t, theta),
+                            at(&rev, v, theta),
+                            1e-12 * (1.0 + size),
+                            "the circle and its spline",
+                        );
+                    }
                     assert_close(
                         pt(first.point_at(v).unwrap()),
                         pt(circle.evaluate(t).unwrap()),
@@ -533,6 +573,8 @@ fn v_is_the_circle_splines_parameter_and_the_angle_map_relates_it_to_the_angle()
                 for theta in spaced(0.0, angle, 12) {
                     let (mu, _) = rev.map.apply(circle.domain().start(), theta).unwrap();
                     assert_eq!(mu, turn_map.parameter_at(theta).unwrap());
+                    let (mu, _) = made.map.apply(circle.domain().start(), theta).unwrap();
+                    assert_eq!(mu, theta);
                 }
             }
         }
@@ -548,7 +590,9 @@ fn the_net_is_the_turn_spline_by_the_circle_spline() {
         let spline = NurbsCurve::from_circle(&circle).unwrap();
         let nv = spline.control_points().len();
         for angle in ANGLES {
-            let rev = revolve(&circle, &w, angle);
+            let Some(rev) = revolve_as_spline(&circle, &w, angle) else {
+                continue;
+            };
             let surface = surface_of(&rev);
             let turn = NurbsCurve::from_circle(&turn_circle(angle)).unwrap();
             assert_eq!(
@@ -583,15 +627,16 @@ fn a_full_turn_closes_to_rounding() {
             let circle = make_circle(&case, &pl);
             let w = world(&pl, 0.0);
             let size = size_of(&circle, &w);
-            let rev = revolve(&circle, &w, TAU);
-            let surface = surface_of(&rev);
-            for v in spaced(surface.v_domain().start(), surface.v_domain().end(), 40) {
-                assert_close(
-                    pt(surface.evaluate(TAU, v).unwrap()),
-                    pt(surface.evaluate(0.0, v).unwrap()),
-                    1e-12 * (1.0 + size),
-                    &format!("{}: the seam at v = {v}", case.name),
-                );
+            for rev in both(&circle, &w, TAU) {
+                let surface = rev.surface.as_surface();
+                for v in spaced(surface.v_domain().start(), surface.v_domain().end(), 40) {
+                    assert_close(
+                        pt(surface.evaluate(TAU, v).unwrap()),
+                        pt(surface.evaluate(0.0, v).unwrap()),
+                        1e-12 * (1.0 + size),
+                        &format!("{}: the seam at v = {v}", case.name),
+                    );
+                }
             }
         }
     }
@@ -706,8 +751,9 @@ fn the_map_refuses_an_angle_outside_the_turn() {
 
 #[test]
 fn the_map_refuses_a_circle_angle_outside_the_circles_domain_and_takes_both_ends() {
-    // Unlike a line or a spline, a circle's `t` is its angle, which the map
-    // turns into its spline's parameter, so it must lie on the arc.
+    // Unlike a line or a spline, a circle's `t` is its angle, and it must lie on
+    // the arc. The case's angle is 0 along the axis and grows outwards, so the
+    // torus's `v` is a quarter turn less it.
     let case = cases()[0];
     let pl = placements()[0];
     let circle = make_circle(&case, &pl);
@@ -726,18 +772,40 @@ fn the_map_refuses_a_circle_angle_outside_the_circles_domain_and_takes_both_ends
             other => panic!("t {t}: got {other:?}"),
         }
     }
-    let angles = AngleMap::from_circle(&circle);
     for t in [start, end] {
-        assert_eq!(
-            rev.map.apply(t, 0.0),
-            Ok((0.0, angles.parameter_at(t).unwrap()))
-        );
+        assert_eq!(rev.map.apply(t, 0.0), Ok((0.0, FRAC_PI_2 - t)));
     }
 }
 
 // ---------------------------------------------------------------------------
 // Properties.
 // ---------------------------------------------------------------------------
+
+/// The same (u, v) on a moved surface: the parameters do not depend on where the
+/// thing is, but for rounding of the latitudes of a sphere and a torus.
+#[track_caller]
+fn assert_same_at_each_parameter(
+    a: &dyn Surface,
+    b: &dyn Surface,
+    to: impl Fn(V3) -> V3,
+    error: f64,
+    name: &str,
+) {
+    let (ends, there) = (a.v_domain(), b.v_domain());
+    assert_near(there.start(), ends.start(), 1e-13, name);
+    assert_near(there.end(), ends.end(), 1e-13, name);
+    for u in spaced(a.u_domain().start(), a.u_domain().end(), 12) {
+        for v in spaced(ends.start(), ends.end(), 12) {
+            let moved = v.clamp(there.start(), there.end());
+            assert_close(
+                pt(b.evaluate(u, moved).unwrap()),
+                to(pt(a.evaluate(u, v).unwrap())),
+                error,
+                &format!("{name}, (u, v) = ({u}, {v})"),
+            );
+        }
+    }
+}
 
 #[test]
 fn a_rigid_motion_of_profile_and_axis_moves_every_point_of_the_surface() {
@@ -746,27 +814,26 @@ fn a_rigid_motion_of_profile_and_axis_moves_every_point_of_the_surface() {
         let c0 = make_circle(&case, &reference_pl);
         let w0 = world(&reference_pl, -0.7);
         for angle in [0.9, PI, TAU] {
-            let reference = revolve(&c0, &w0, angle);
+            let references = both(&c0, &w0, angle);
             for pl in &placements()[1..] {
                 let circle = make_circle(&case, pl);
                 let w = world(pl, -0.7);
-                let rev = revolve(&circle, &w, angle);
-                assert_eq!(rev.collapsed, reference.collapsed);
-                let (a, b) = (surface_of(&reference), surface_of(&rev));
-                assert_eq!(a.u_knots(), b.u_knots());
-                assert_eq!(a.v_knots(), b.v_knots());
-                let error = 1e-12 * (1.0 + size_of(&circle, &w));
-                // The same (u, v) on the moved surface: the parameters do
-                // not depend on where the thing is.
-                for u in spaced(0.0, angle, 12) {
-                    for v in spaced(a.v_domain().start(), a.v_domain().end(), 12) {
-                        assert_close(
-                            pt(b.evaluate(u, v).unwrap()),
-                            pl.point(pt(a.evaluate(u, v).unwrap())),
-                            error,
-                            &format!("{}, (u, v) = ({u}, {v})", case.name),
-                        );
+                let revs = both(&circle, &w, angle);
+                assert_eq!(revs.len(), references.len());
+                for (reference, rev) in references.iter().zip(&revs) {
+                    assert_eq!(rev.collapsed, reference.collapsed);
+                    if let RevolvedSurface::Spline(a) = &reference.surface {
+                        assert_eq!(a.u_knots(), surface_of(rev).u_knots());
+                        assert_eq!(a.v_knots(), surface_of(rev).v_knots());
                     }
+                    let error = 1e-12 * (1.0 + size_of(&circle, &w));
+                    assert_same_at_each_parameter(
+                        reference.surface.as_surface(),
+                        rev.surface.as_surface(),
+                        |p| pl.point(p),
+                        error,
+                        case.name,
+                    );
                 }
             }
         }
@@ -780,26 +847,24 @@ fn moving_the_axis_origin_along_the_axis_changes_nothing_beyond_rounding() {
         let circle = make_circle(&case, &pl);
         let w = world(&pl, -0.7);
         let size = size_of(&circle, &w);
-        let reference = revolve(&circle, &w, 2.5);
+        let references = both(&circle, &w, 2.5);
         for (along, length) in [(0.0, 1.0), (7.3, 0.01), (-40.0, 300.0)] {
             let moved = World {
                 origin: add(w.origin, scale(w.z, along)),
                 direction: scale(w.z, length),
                 z: w.z,
             };
-            let rev = revolve(&circle, &moved, 2.5);
-            assert_eq!(rev.collapsed, reference.collapsed);
-            let (a, b) = (surface_of(&reference), surface_of(&rev));
-            let error = 1e-12 * (1.0 + size + along.abs());
-            for u in spaced(0.0, 2.5, 10) {
-                for v in spaced(a.v_domain().start(), a.v_domain().end(), 10) {
-                    assert_close(
-                        pt(b.evaluate(u, v).unwrap()),
-                        pt(a.evaluate(u, v).unwrap()),
-                        error,
-                        &format!("{}, along = {along}, (u, v) = ({u}, {v})", case.name),
-                    );
-                }
+            let revs = both(&circle, &moved, 2.5);
+            assert_eq!(revs.len(), references.len());
+            for (reference, rev) in references.iter().zip(&revs) {
+                assert_eq!(rev.collapsed, reference.collapsed);
+                assert_same_at_each_parameter(
+                    reference.surface.as_surface(),
+                    rev.surface.as_surface(),
+                    |p| p,
+                    1e-12 * (1.0 + size + along.abs()),
+                    &format!("{}, along = {along}", case.name),
+                );
             }
         }
     }
@@ -830,6 +895,22 @@ fn a_turn_about_the_reversed_axis_is_the_mirror_image_in_the_profile_plane() {
                     angle,
                     size,
                 );
+                // `v` is an angle towards the axis's direction, so the same point of
+                // the circle is at another `v` about the reversed axis.
+                for t in spaced(circle.domain().start(), circle.domain().end(), 10) {
+                    for theta in spaced(0.0, angle, 10) {
+                        assert_close(
+                            at(&backward, t, theta),
+                            mirror(at(&forward, t, theta), w.origin, normal),
+                            1e-12 * (1.0 + size),
+                            &format!("{}, t = {t}, theta = {theta}", case.name),
+                        );
+                    }
+                }
+                let splines = [&w, &reversed].map(|w| revolve_as_spline(&circle, w, angle));
+                let [Some(forward), Some(backward)] = splines else {
+                    continue;
+                };
                 let (f, b) = (surface_of(&forward), surface_of(&backward));
                 for u in spaced(0.0, angle, 10) {
                     for v in spaced(f.v_domain().start(), f.v_domain().end(), 10) {
@@ -982,7 +1063,11 @@ fn random_circles_from_a_fixed_seed() {
             angle,
             size_of(&circle, &w),
         );
+        assert_kind(&rev, &c);
         let spline = NurbsCurve::from_circle(&circle).unwrap();
+        let Some(rev) = revolve_as_spline(&circle, &w, angle) else {
+            continue;
+        };
         let surface = surface_of(&rev);
         assert_eq!(
             bits(&surface.control_points()[..spline.control_points().len()]),
@@ -1034,11 +1119,24 @@ fn an_arc_clear_of_the_axis_is_accepted_though_its_corner_is_past_it() {
     assert!(revolve_about_z(&arc, tol()).is_ok());
 }
 
+/// It does not cross the axis, but its torus reaches it.
+#[track_caller]
+fn assert_reaches_the_axis(result: &Result<Revolution, ConstructError>, distance: f64) {
+    match result {
+        Err(ConstructError::Geometry(GeometryError::TorusReachesAxis { distance: found })) => {
+            assert_near(*found, distance, 1e-15, "the distance from the axis");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn an_arc_whose_interior_is_within_the_tolerance_past_the_axis_is_accepted() {
     // Nearest point 0.999e-5 past the axis, inside the arc, default tolerance.
+    // The test for crossing the axis accepts it, but a torus that reaches its
+    // axis is an error (docs/plan.md, P4-27), where the spline surface was not.
     let arc = bowed_arc(1.0 - 0.999e-5, 1.0, 0.7, tol());
-    assert!(revolve_about_z(&arc, tol()).is_ok());
+    assert_reaches_the_axis(&revolve_about_z(&arc, tol()), -0.999e-5);
 }
 
 #[test]
@@ -1053,10 +1151,10 @@ fn an_interior_nearest_point_at_minus_the_tolerance_crosses_and_just_above_does_
     let below = f64::from_bits(at.to_bits() - 1);
     assert!(above - 1.0 > -linear && below - 1.0 < -linear);
 
-    assert!(
-        revolve_about_z(&bowed_arc(above, 1.0, 0.7, tolerance), tolerance).is_ok(),
-        "just above minus the tolerance"
-    );
+    // Just above minus the tolerance it does not cross, but its torus reaches the
+    // axis.
+    let just_above = revolve_about_z(&bowed_arc(above, 1.0, 0.7, tolerance), tolerance);
+    assert_reaches_the_axis(&just_above, above - 1.0);
     assert!(matches!(
         revolve_about_z(&bowed_arc(at, 1.0, 0.7, tolerance), tolerance),
         Err(ConstructError::ProfileCrossesAxis)

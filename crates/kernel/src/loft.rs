@@ -63,7 +63,7 @@ impl LoftBodyOptions {
 }
 
 /// Why sections were not lofted. Sections are numbered from 0 in the order given,
-/// and segments and corners as in the first section.
+/// and segments and corners as in the first section that is not a point.
 ///
 /// A variant that a later task lifts stays defined and is no longer returned.
 /// Matching on a variant with named fields needs `..`, so that fields can be
@@ -75,7 +75,8 @@ pub enum LoftError {
     /// to split on one side of it.
     #[non_exhaustive]
     SharpSection { section: usize },
-    /// The section is a point. Only the last section may be, until part 2 of P4-29.
+    /// The section is a point between the first and the last: only an end may be
+    /// one.
     #[non_exhaustive]
     PointSection { section: usize },
     /// Every control point of a segment, counted as it was given, is less than
@@ -139,7 +140,7 @@ impl fmt::Display for LoftError {
             Self::PointSection { section } => {
                 write!(
                     f,
-                    "section {section} is a point which is not supported there"
+                    "section {section} is a point but is not at an end of the loft"
                 )
             }
             Self::ShortSegment {
@@ -226,11 +227,11 @@ impl From<TopologyError> for LoftError {
 ///
 /// By default the sections are first lined up with [`line_up_sections`], which
 /// may turn a later section round or move its start. Call it yourself to see what
-/// it changes. Segment `i` of the body is segment `i` of the first section, which
-/// it never changes. A section of one closed curve with a crease where it closes,
-/// more than rounding can cause there, keeps its start: its side twists by as much
-/// as the starts differ. That holds except for a start a rounding length from a knot of its
-/// own curve: see `docs/enhancements.md`.
+/// it changes. Segment `i` of the body is segment `i` of the first section that is
+/// not a point, which it never changes. A section of one closed curve with a crease
+/// where it closes, more than rounding can cause there, keeps its start: its side
+/// twists by as much as the starts differ. That holds except for a start a rounding
+/// length from a knot of its own curve: see `docs/enhancements.md`.
 ///
 /// The surfaces are those of [`loft_sections`], each a `NurbsSurface`: smooth
 /// across the sections by default, or straight from each section to the next with
@@ -244,11 +245,16 @@ impl From<TopologyError> for LoftError {
 /// run, is taken from the later side, and [`Body::validate_geometry`] confirms
 /// that the other one meets it. With one segment it is the side's seam.
 ///
-/// The last section may be a [`LoftSection::point`], as the apex of a cone. The
-/// sides meet at one vertex there, with no edges and no cap, and each has a
-/// [collapsed-side marker](topology::CollapsedSideMarker) at it. That vertex is
-/// `RingVertex` of the last ring in the report, made for every position, and the
-/// ring has no `RingEdge`. A point at the first section is not built yet.
+/// The first section or the last may be a [`LoftSection::point`], as the apex of a
+/// cone, and so may both. The sides meet at one vertex there, with no edges and no
+/// cap, and each has a [collapsed-side marker](topology::CollapsedSideMarker) at it.
+/// That vertex is `RingVertex` of that ring in the report, made for every position,
+/// and the ring has no `RingEdge`. A smooth loft from a point to a point, with no
+/// sharp section between, has one layer, and neither end of it has edges: its sides
+/// run from vertex to vertex. A point takes no part in lining up or in making the
+/// segments compatible, so the `index` of an error from either counts the curve
+/// sections only, which after a first point is one less than the section's place in
+/// `sections`.
 ///
 /// The sections may go either way round and from either end: every face's normal,
 /// with its sense, points out of the solid. A loft that comes out inside out as a
@@ -262,15 +268,20 @@ impl From<TopologyError> for LoftError {
 ///
 /// In this order:
 /// - [`LoftError::SharpSection`] for a section that is marked sharp and is the first
-///   or the last, or [`LoftError::PointSection`] for a section that is a point and
-///   is not the last, in the order of the sections, the first one being named;
+///   or the last, or [`LoftError::PointSection`] for a section between the ends that
+///   is a point, in the order of the sections, the first one being named;
 /// - [`LoftError::ShortSegment`] for a segment whose control points are all less
 ///   than the linear tolerance from its first (`<`, so a distance equal to it is
 ///   accepted, as in all that follows);
 /// - [`LoftError::Construct`] with what [`line_up_sections`] and then
 ///   [`loft_sections`] refuse, such as sections with different numbers of
 ///   segments, or fewer than two, or a degree that a layer between sharp
-///   sections is too short for;
+///   sections is too short for. The index of one from lining up, or of one of
+///   [`make_compatible`](construct::make_compatible) that [`loft_sections`] passes on,
+///   counts only the curve sections, so it is one less than the section's place after
+///   a first point. The others, such as [`LoftError::ShortSegment`],
+///   [`LoftError::Cap`] and [`ConstructError::SectionsTooClose`], name the section as
+///   it was given;
 /// - [`LoftError::OpenSections`] if the last segment ends the linear tolerance or
 ///   more from the start of the first;
 /// - [`LoftError::EndsCoincide`] for a ring: every control point of the last
@@ -331,14 +342,14 @@ pub fn loft_solid(
     };
     let end = sections.len().saturating_sub(1);
     // A point is closed by its sides alone.
-    let pointed = ends_at_point(&loft);
+    let [from_point, to_point] = points_at_ends(&loft);
     let caps = [
-        Some(Cap::new(first, 0, false, tolerance)?),
-        if pointed {
-            None
-        } else {
-            Some(Cap::new(last, end, true, tolerance)?)
-        },
+        (!from_point)
+            .then(|| Cap::new(first, 0, false, tolerance))
+            .transpose()?,
+        (!to_point)
+            .then(|| Cap::new(last, end, true, tolerance))
+            .transpose()?,
     ];
     finish(&loft, &rings, Some(&caps), tolerance, ids)
 }
@@ -374,7 +385,7 @@ fn fit(
         }
         match shape.segments() {
             Some(segments) => given.push((section, segments.to_vec())),
-            None if section == last => {}
+            None if section == 0 || section == last => {}
             None => return Err(LoftError::PointSection { section }),
         }
     }
@@ -414,14 +425,18 @@ fn fit(
 
 type Ring = [CompatibleCurve];
 
-/// Whether the last section is a point.
-fn ends_at_point(loft: &Loft) -> bool {
-    loft.pieces()
-        .last()
-        .is_some_and(|piece| piece.collapsed.v_end)
+/// Whether the first section is a point, and whether the last one is.
+fn points_at_ends(loft: &Loft) -> [bool; 2] {
+    let first = loft.pieces().first();
+    let last = loft.pieces().last();
+    [
+        first.is_some_and(|piece| piece.collapsed.v_start),
+        last.is_some_and(|piece| piece.collapsed.v_end),
+    ]
 }
 
-/// The sections that have edges: the ends of the pieces.
+/// The first section of the first piece and the last of each piece: the rings of the
+/// body, which a point makes one vertex of, with no edges.
 fn rings(loft: &Loft) -> Vec<&Ring> {
     let start = loft.pieces().first();
     let start = start.and_then(|piece| piece.sections.first());
@@ -433,12 +448,16 @@ fn rings(loft: &Loft) -> Vec<&Ring> {
 /// Refuses what would make a body with a face, an edge or an opening missing.
 fn check_shape(loft: &Loft, tolerance: Tolerance) -> Result<(), LoftError> {
     let rings = rings(loft);
-    if let (Some(first), Some(last)) = (rings.first(), rings.last()) {
-        let ends = first.first().zip(first.last());
+    // A point is closed, so a first one must not hide that the others are not.
+    let all = loft.pieces().iter().flat_map(|piece| &piece.sections);
+    for section in all {
+        let ends = section.first().zip(section.last());
         let gap = ends.map(|(first, last)| (end_of(&last.curve) - start_of(&first.curve)).length());
         if gap.is_some_and(|gap| !tolerance.is_zero(gap)) {
             return Err(LoftError::OpenSections);
         }
+    }
+    if let (Some(first), Some(last)) = (rings.first(), rings.last()) {
         let points = |ring: &Ring| -> Vec<Point3> {
             let points = ring.iter().map(|segment| segment.curve.control_points());
             points.flatten().copied().collect()
@@ -615,10 +634,13 @@ fn finish(
     ids: IdSource,
 ) -> Result<LayeredBody, LoftError> {
     let last = rings.len().saturating_sub(1);
-    let pointed = ends_at_point(loft);
+    let [from_point, to_point] = points_at_ends(loft);
     let edges = rings.iter().enumerate().map(|(k, ring)| {
-        if pointed && k == last {
-            return point_ring(loft, ring);
+        if from_point && k == 0 {
+            return point_ring(loft, ring, At::Start);
+        }
+        if to_point && k == last {
+            return point_ring(loft, ring, At::End);
         }
         let [start, end] = [(k == 0), (k == last)];
         let before = caps.filter(|_| start).and_then(|[cap, _]| cap.as_ref());
@@ -682,16 +704,31 @@ fn layered_ring(
     Ok(LayeredRing::new(points.collect(), edges))
 }
 
-/// The ring at the point where the last section is one: its vertex, and for each
-/// side a marker for the path along `v = 1`, which the loop of the side runs from its
-/// end to its start in `u`.
-fn point_ring(loft: &Loft, ring: &Ring) -> Result<LayeredRing, LoftError> {
-    let sides = loft.pieces().last().map(|piece| piece.surfaces.as_slice());
+/// Which end of the loft a point is at.
+#[derive(Clone, Copy)]
+enum At {
+    Start,
+    End,
+}
+
+/// The ring at a point that the first or last section is: its vertex, and for each
+/// side a marker for the path along `v = 0` at the start, which the loop of the side
+/// runs along in the direction of `u`, or along `v = 1` at the end, which it runs
+/// from its end to its start in `u`.
+fn point_ring(loft: &Loft, ring: &Ring, at: At) -> Result<LayeredRing, LoftError> {
+    let piece = match at {
+        At::Start => loft.pieces().first(),
+        At::End => loft.pieces().last(),
+    };
+    let sides = piece.map(|piece| piece.surfaces.as_slice());
     let mut markers = Vec::with_capacity(ring.len());
     for side in sides.unwrap_or_default() {
-        let at = (0.0, side.v_domain().end());
-        let path = straight(at, Vector2::new(1.0, 0.0), side.u_domain())?;
-        markers.push(CollapsedSideMarker::new(path, true));
+        let (v, reversed) = match at {
+            At::Start => (side.v_domain().start(), false),
+            At::End => (side.v_domain().end(), true),
+        };
+        let path = straight((0.0, v), Vector2::new(1.0, 0.0), side.u_domain())?;
+        markers.push(CollapsedSideMarker::new(path, reversed));
     }
     let Some(point) = ring.first().map(|segment| start_of(&segment.curve)) else {
         return Err(ConstructError::NoSegments.into());

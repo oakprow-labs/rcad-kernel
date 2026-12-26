@@ -21,6 +21,7 @@ mod locate_spline;
 mod loft;
 mod loft_boundaries;
 mod loft_point;
+mod loft_point_start;
 mod loft_sharp;
 mod operands;
 mod report_bodies;

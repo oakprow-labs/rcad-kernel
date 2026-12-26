@@ -11,8 +11,8 @@
 //!
 //! [`loft_solid`] and [`loft_sheet`] put a side for each segment through a row of
 //! closed sections, smooth across them or straight from each to the next. A section
-//! between the ends can be sharp, which gives a layer of sides of its own, and the last
-//! one can be a point, where the sides meet with no cap.
+//! between the ends can be sharp, which gives a layer of sides of its own, and the first
+//! or the last, or both, can be a point, where the sides meet with no cap.
 //!
 //! # Example
 //!
@@ -216,6 +216,17 @@
 //! assert_eq!(pyramid.body().faces().len(), 5);
 //! let volume = pyramid.body().volume(&MeasureOptions::default())?;
 //! assert!((volume.value() - 4.0).abs() < 1e-9);
+//!
+//! // The first section can be a point too, and both ends can be. The first square
+//! // between two points, 3 mm above and below it, makes two pyramids of four sides
+//! // each, and no cap at all.
+//! let [above, below] = [3.0, -3.0].map(|z| LoftSection::point(Point3::new(0.0, 0.0, z)));
+//! let double = [above, sections[0].clone(), below];
+//! let options = LoftBodyOptions::ruled();
+//! let double = loft_solid(&double, options, tolerance, IdSource::new())?;
+//! assert_eq!(double.body().faces().len(), 8);
+//! let volume = double.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - 8.0).abs() < 1e-9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

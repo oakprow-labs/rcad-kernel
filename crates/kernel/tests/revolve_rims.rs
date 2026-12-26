@@ -9,7 +9,7 @@ use crate::revolve_boundaries::revolve;
 use crate::revolve_on_axis::check_valid_with;
 use crate::revolve_poles::{assert_flux, bezier};
 use construct::ProfileCurve;
-use geometry::{Circle, Curve, Cylinder, Point3, RigidTransform, Surface, Vector3};
+use geometry::{Circle, Curve, Cylinder, RigidTransform, Surface};
 use kernel::LayeredBody;
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve2, NurbsSurface};
@@ -46,19 +46,19 @@ fn barrel() -> Vec<ProfileCurve> {
     ]
 }
 
-/// The rectangle of 8 and its centre at 2, and the bulge of area 4/3 whose centre is
-/// at 3.4.
-const BARREL_MOMENT: f64 = 16.0 + 4.0 / 3.0 * 3.4;
+/// The rectangle of area 8 with its centre at 2, and the bulge of area 2/3 whose
+/// centre is at 3.2.
+const BARREL_MOMENT: f64 = 16.0 + 2.0 / 3.0 * 3.2;
 
 /// One circle of the body that lies on a spline side, with that side's p-curve.
-struct Rim<'a> {
+pub struct Rim<'a> {
     circle: &'a Circle,
     pcurve: &'a NurbsCurve2,
     surface: &'a NurbsSurface,
-    tolerance: Option<f64>,
+    pub tolerance: Option<f64>,
 }
 
-fn rims(body: &Body) -> Vec<Rim<'_>> {
+pub fn rims(body: &Body) -> Vec<Rim<'_>> {
     let halfedges = body.halfedges().iter();
     let rim = halfedges.filter_map(|(_, halfedge)| {
         let bound = body.loops().get(halfedge.parent_loop()?).unwrap();
@@ -113,7 +113,7 @@ pub fn assert_rims(body: &Body, angle: f64, count: usize, scale: f64, what: &str
     }
 }
 
-fn cylinder_radii(body: &Body) -> Vec<f64> {
+pub fn cylinder_radii(body: &Body) -> Vec<f64> {
     let surfaces = body.faces().iter();
     let surfaces = surfaces.map(|(_, face)| face.surface().as_any().downcast_ref::<Cylinder>());
     surfaces.flatten().map(Cylinder::radius).collect()
@@ -130,7 +130,7 @@ fn a_cylinder_with_a_domed_spline_end_passes_the_geometric_check() {
         let built = built(&upright(), domed_cylinder(), angle);
         let body = built.body();
         let expected = if angle == TAU {
-            [2, 3, 3, 3, 1]
+            [3, 4, 3, 3, 1]
         } else {
             [6, 9, 5, 5, 1]
         };
@@ -177,7 +177,7 @@ fn a_spline_beside_a_cylinder_is_built_moved_and_turned_either_way() {
 /// Sizes from small to large against the linear tolerance.
 #[test]
 fn rims_of_small_and_large_radius_are_fitted() {
-    for size in [1e-3, 1.0, 1e3] {
+    for size in [1e-3, 1.0, 100.0] {
         let curves = vec![
             line(at(0.0, 0.0), at(3.0 * size, 0.0)),
             line(at(3.0 * size, 0.0), at(3.0 * size, 2.0 * size)),

@@ -4,7 +4,7 @@
 mod corner;
 
 use crate::arc_edges::ArcEdge;
-use crate::locate::{LocateError, widened, winds};
+use crate::locate::{LocateError, widened};
 use crate::new_vertices::NewVertex;
 use crate::split_edges::SplitEdges;
 use crate::{BooleanFault, EntityRef, Operand};
@@ -186,7 +186,7 @@ impl Work<'_> {
     ) -> Result<Handle<HalfEdge>, SplitFaceError> {
         let face = self.body.faces().get(arc.faces[self.side])?;
         let surface = face.surface();
-        let End { at, place, way } = self.end(arc, from_start)?;
+        let End { at, way, .. } = self.end(arc, from_start)?;
         let mut found = Vec::new();
         for &bound in loops {
             for out in self.around(bound)? {
@@ -194,11 +194,7 @@ impl Work<'_> {
                 if halfedge.origin() != vertex {
                     continue;
                 }
-                let (right, start) = self.beside(out, true, surface)?;
-                // The other side of a seam is a turn off.
-                if winds(surface, place, start) {
-                    continue;
-                }
+                let (right, _) = self.beside(out, true, surface)?;
                 let (left, _) = self.beside(halfedge.prev(), false, surface)?;
                 let all_round = halfedge.prev() == halfedge.twin();
                 // The face is on the left of its loop in (u, v), or on the right

@@ -26,9 +26,6 @@ const AT_END: f64 = 64.0;
 /// long, in radians (`<=`).
 const TURN_SLACK: f64 = 1e-12;
 
-/// How often an end that a part of a spline rounds past a domain is moved.
-const ROUNDINGS: usize = 8;
-
 /// An arc as an edge. It is one object, for the pieces of both bodies.
 #[derive(Clone)]
 pub(crate) struct ArcEdge {
@@ -220,24 +217,15 @@ fn held(
                 at: shapes.curve.evaluate(ends[end])?,
             })?;
     }
-    // A part of a spline can round to the other side of the end of a domain.
-    for _ in 0..ROUNDINGS {
-        let part = shapes.restricted(ParameterRange::new(to[0], to[1])?, tolerance)?;
-        let out = [
-            part.outside(surfaces, to[0])?,
-            part.outside(surfaces, to[1])?,
-        ];
-        if out == [false; 2] {
-            return Ok(part);
-        }
-        for (end, towards) in [(0, 1.0), (1, -1.0)] {
-            if out[end] {
-                to[end] += towards * least_step(domain);
-            }
+    let part = shapes.restricted(ParameterRange::new(to[0], to[1])?, tolerance)?;
+    for t in to {
+        // The last point of a part of a spline is worked out anew.
+        if part.outside(surfaces, t)? {
+            let at = shapes.curve.evaluate(t)?;
+            return Err(SplitFaceError::OffPatch { faces: names, at });
         }
     }
-    let at = shapes.curve.evaluate(ends[0])?;
-    Err(SplitFaceError::OffPatch { faces: names, at })
+    Ok(part)
 }
 
 /// The least step along a curve that is sure to change its parameter.

@@ -715,6 +715,46 @@ fn an_arc_stores_what_it_needs_to_reach_a_vertex_from_the_tolerance_on() {
     );
 }
 
+// The third arc comes to the vertex between the other two. All three are within
+// the tolerance of the vertex, and it is farther than that from one of them.
+#[test]
+fn an_arc_stores_what_it_needs_to_reach_the_edges_on_either_side_of_it() {
+    let at = [[0.0, 4.0], [4.0, 4.0], [8.0, 4.0], [4.0, 0.0]];
+    let far = 0.6 * T;
+    for [left, down, right] in [[-far, far, 0.0], [0.0, -far, far]] {
+        let line = |[x, y]: [f64; 2], off: f64, end| -> Stroke {
+            let (a, b) = (p([x, y, 8.0]), p([4.0 + off, 4.0, 8.0]));
+            (
+                Arc::new(Line::between(a, b, tolerance()).unwrap()),
+                [end, 1],
+            )
+        };
+        let strokes = vec![
+            line(at[0], left, 0),
+            line(at[2], right, 2),
+            line(at[3], down, 3),
+        ];
+        let drawn = Drawn::new(&at, strokes);
+        let made = drawn.try_split().unwrap();
+        let found = pieces(&drawn.cut.body, &made, 3);
+        assert_areas_within(&found, &[&[16.0, 16.0, 32.0]], 8.0 * T);
+        let last = made.body.halfedges().get(made.arcs[2]).unwrap().edge();
+        let kept = made.body.edges().get(last).unwrap().tolerance().unwrap();
+        assert!((kept - 2.0 * far).abs() < 1e-12, "{kept}");
+    }
+}
+
+#[test]
+fn an_edge_keeps_the_tolerance_of_its_arc() {
+    let at = [[0.0, 4.0], [8.0, 4.0]];
+    let mut drawn = Drawn::lines(&at, &[[0, 1]]);
+    drawn.edges[0].tolerance = Some(2.0 * T);
+    let made = drawn.try_split().unwrap();
+    let edge = made.body.halfedges().get(made.arcs[0]).unwrap().edge();
+    let edge = made.body.edges().get(edge).unwrap();
+    assert_eq!(edge.tolerance(), Some(2.0 * T));
+}
+
 #[test]
 fn a_new_vertex_in_a_face_takes_its_stored_tolerance() {
     let at = [[0.0, 4.0], [4.0, 4.0], [8.0, 4.0]];

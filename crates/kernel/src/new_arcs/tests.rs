@@ -161,20 +161,32 @@ fn a_bar_through_a_box_has_a_square_of_arcs_at_each_face_it_passes() {
     assert_ends_are_vertices(&vertices, &arcs);
 }
 
+fn rectangle([x0, y0]: [f64; 2], [x1, y1]: [f64; 2], tolerance: Tolerance) -> Vec<ProfileCurve> {
+    let c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(|[x, y]| p([x, y, 0.0]));
+    (0..4)
+        .map(|i| Line::between(c[i], c[(i + 1) % 4], tolerance).unwrap())
+        .map(ProfileCurve::Line)
+        .collect()
+}
+
+/// A rectangle with holes, extruded from `z = 0` by `height`. The planes of
+/// its caps reach twice the tolerance past them.
+fn extruded(
+    outline: Vec<ProfileCurve>,
+    holes: Vec<Vec<ProfileCurve>>,
+    height: f64,
+    tolerance: Tolerance,
+) -> Body {
+    let profile = Profile::new(outline, holes, tolerance.angular(), tolerance).unwrap();
+    let up = Vector3::new(0.0, 0.0, height);
+    let made = crate::extrude_solid(&profile, up, tolerance, IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
 /// A plate of 8 by 8 by 2 with a square hole from 2 to 6.
 fn frame_plate() -> Body {
-    let square = |low: f64, high: f64| -> Vec<ProfileCurve> {
-        let c = [[low, low], [high, low], [high, high], [low, high]].map(|[x, y]| p([x, y, 0.0]));
-        (0..4)
-            .map(|i| Line::between(c[i], c[(i + 1) % 4], tolerance()).unwrap())
-            .map(ProfileCurve::Line)
-            .collect()
-    };
-    let (outline, hole) = (square(0.0, 8.0), square(2.0, 6.0));
-    let profile = Profile::new(outline, vec![hole], tolerance().angular(), tolerance()).unwrap();
-    let up = Vector3::new(0.0, 0.0, 2.0);
-    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
-    pair(made.body(), made.body()).0
+    let square = |low: f64, high: f64| rectangle([low; 2], [high; 2], tolerance());
+    extruded(square(0.0, 8.0), vec![square(2.0, 6.0)], 2.0, tolerance())
 }
 
 #[test]
@@ -535,4 +547,214 @@ fn moved_copies_have_the_same_arcs() {
             assert!(ends.values().all(|&n| n == 2), "{ends:?}");
         }
     }
+}
+
+/// A number from 0 to 1 that is off every grid, the same on every machine.
+fn spread(i: u32) -> f64 {
+    (f64::from(i) * 0.618_033_988_749_894_9).fract()
+}
+
+/// The six arcs where the far corner of a box from the origin meets the near
+/// corner of another.
+fn corner_arcs([x, y, z]: [f64; 3], [u, v, w]: [f64; 3]) -> [[[f64; 3]; 2]; 6] {
+    let c = [
+        [x, v, w],
+        [x, y, w],
+        [u, y, w],
+        [u, y, z],
+        [u, v, z],
+        [x, v, z],
+    ];
+    [0, 1, 2, 3, 4, 5].map(|i| [c[i], c[(i + 1) % 6]])
+}
+
+/// Each arc is one of the wanted ones, to within `near`, and each is there once.
+fn assert_straight(arcs: &[NewArc], want: &[[[f64; 3]; 2]], near: f64) {
+    assert_eq!(arcs.len(), want.len());
+    for [a, b] in want {
+        let (a, b) = (p(*a), p(*b));
+        let is = |arc: &&NewArc| {
+            let [from, to] = [arc.from, arc.to].map(|t| arc.point(t).unwrap());
+            let gap = |x: Point3, y: Point3| (x - y).length();
+            gap(from, a).max(gap(to, b)) < near || gap(from, b).max(gap(to, a)) < near
+        };
+        assert_eq!(arcs.iter().filter(is).count(), 1, "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn extruded_bodies_off_the_grid_drop_what_their_caps_overhang() {
+    let tolerance = Tolerance::new(1e-6, 1e-11).unwrap();
+    for (size, shift) in [(8.0, 0.0), (8.0, 50.0), (500.0, 1000.0)] {
+        for i in 0..24 {
+            let n = |k: u32| spread(6 * i + k + 1);
+            let low = [shift + size * 0.1 * n(0), shift + size * 0.1 * n(1)];
+            let high = [
+                low[0] + size * (0.6 + 0.4 * n(2)),
+                low[1] + size * (0.6 + 0.4 * n(3)),
+            ];
+            let corner = [
+                low[0] + size * (0.2 + 0.3 * n(4)),
+                low[1] + size * (0.2 + 0.3 * n(5)),
+                0.4 * size,
+            ];
+            let outline = rectangle(low, high, tolerance);
+            let a = extruded(outline, Vec::new(), size, tolerance);
+            let side = 2.0 * size;
+            let b = block([side; 3], &upright(corner), tolerance).unwrap().body;
+            let (a, b) = pair(&a, &b);
+            let vertices = new_vertices(&a, &b, tolerance).unwrap();
+            let found = new_arcs(&a, &b, &vertices, tolerance).unwrap();
+            let far = [high[0], high[1], size];
+            assert_straight(&found, &corner_arcs(far, corner), 1e-6);
+        }
+    }
+}
+
+// The stubs that the caps leave past the last vertex are `2T` long, with their
+// middles `T` outside the face: a stored tolerance from `T` puts the middle on
+// the edge, and one from `2T` the end too.
+#[test]
+fn stubs_past_the_last_vertex_are_no_fault_at_any_stored_tolerance() {
+    let beside = [
+        [0.0, 3.0, 0.0],
+        [8.0, 3.0, 0.0],
+        [8.0, 3.0, 8.0],
+        [0.0, 3.0, 8.0],
+    ];
+    let beside = [0, 1, 2, 3].map(|i| [beside[i], beside[(i + 1) % 4]]);
+    let cases = [
+        (
+            boxed([4.0; 3], [12.0; 3]),
+            corner_arcs([8.0; 3], [4.0; 3]).to_vec(),
+        ),
+        (boxed([-1.0, 3.0, -1.0], [9.0, 12.0, 9.0]), beside.to_vec()),
+    ];
+    let around = |x: f64| [x.next_down(), x, x.next_up()];
+    let stored = around(T)
+        .into_iter()
+        .chain(around(2.0 * T))
+        .chain([1.5, 3.0, 8.0, 10.0].map(|n| n * T));
+    for loose in [None].into_iter().chain(stored.map(Some)) {
+        for vertices_too in [false, true] {
+            for (other, want) in &cases {
+                let outline = rectangle([0.0; 2], [8.0; 2], tolerance());
+                let mut a = extruded(outline, Vec::new(), 8.0, tolerance());
+                let edges: Vec<_> = a.edges().iter().map(|(h, _)| h).collect();
+                for edge in edges {
+                    a.set_edge_tolerance(edge, loose).unwrap();
+                }
+                if vertices_too {
+                    let all: Vec<_> = a.vertices().iter().map(|(h, _)| h).collect();
+                    for vertex in all {
+                        a.set_vertex_tolerance(vertex, loose).unwrap();
+                    }
+                }
+                let (first, second) = pair(&a, other);
+                let options = crate::BooleanOptions::default().with_tolerance(tolerance());
+                crate::check_operands(first, second, options).unwrap();
+                let (a, b) = pair(&a, other);
+                let vertices = vertices_of(&a, &b);
+                let found = arcs_of(&a, &b, &vertices)
+                    .unwrap_or_else(|e| panic!("{loose:?} {vertices_too}: {e:?}"));
+                assert_straight(&found, want, T);
+                assert!(found.iter().all(|arc| arc.tolerance.is_none()));
+            }
+        }
+    }
+}
+
+// Without the vertex at `x = 8` the piece of the line across the plate from the
+// hole on has its middle on the outer edge, and a part of it inside.
+#[test]
+fn a_loose_piece_with_its_middle_on_a_boundary_and_a_part_inside_is_an_error() {
+    let (a, b) = pair(&frame_plate(), &boxed([-1.0, 3.0, -1.0], [19.0, 5.0, 3.0]));
+    let mut vertices = vertices_of(&a, &b);
+    vertices.retain(|v| key(v.position)[0] != 8000);
+    let found = arcs_of(&a, &b, &vertices);
+    assert!(
+        matches!(
+            found,
+            Err(NewArcError::MidpointOnBoundary { .. } | NewArcError::EndWithoutVertex { .. })
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_vertex_that_is_not_on_both_faces_cuts_no_curve_of_theirs() {
+    let (a, b, vertices, line) = one_line();
+    for side in [0, 1] {
+        let mut all = vertices.clone();
+        let mut other = extra(&line, [8.0, 6.0, 4.0]);
+        other.faces = vec![other.faces[side]];
+        all.push(other);
+        let found = arcs_of(&a, &b, &all).unwrap();
+        assert_eq!(on_faces(&found, line.faces).len(), 1);
+    }
+}
+
+#[test]
+fn an_arc_stores_what_the_looser_of_its_two_ends_needs() {
+    let (mut a, b, vertices, line) = one_line();
+    let (edge, _) = a.edges().iter().next().unwrap();
+    a.set_edge_tolerance(edge, Some(4.0 * T)).unwrap();
+    for offs in [[2.0, 3.0], [3.0, 2.0]] {
+        let mut all = vertices.clone();
+        for (off, y) in offs.into_iter().zip([5.0, 7.0]) {
+            let mut near = extra(&line, [8.0 + off * T, y, 4.0]);
+            near.edges.push(EdgeAt {
+                side: Operand::First,
+                edge,
+                parameter: 0.0,
+            });
+            all.push(near);
+        }
+        let found = arcs_of(&a, &b, &all).unwrap();
+        let between = on_faces(&found, line.faces)
+            .into_iter()
+            .find(|arc| key(arc.point(0.5 * (arc.from + arc.to)).unwrap())[1] == 6000)
+            .unwrap();
+        assert_eq!(between.tolerance, Some((3.0 * T).next_up()));
+    }
+}
+
+// Two drums of one radius whose ellipses cross at `(0, 2, 0)` and `(0, -2, 0)`,
+// but the second stops short of both.
+#[test]
+fn a_crossing_point_outside_a_face_is_no_fault() {
+    let first = drum(2.0, 8.0, &upright([0.0, 0.0, -4.0]));
+    let across = frame([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let (a, b) = pair(&first, &drum(2.0, 8.0, &across));
+    let found = arcs_of(&a, &b, &[]);
+    assert!(
+        !matches!(
+            found,
+            Err(NewArcError::Fault(
+                BooleanFault::SingularIntersection { .. }
+            ))
+        ),
+        "{found:?}"
+    );
+}
+
+// The drum touches the plane of the face `y = 8` at `x = 9`, beside the face.
+#[test]
+fn a_touching_curve_outside_a_face_is_no_contact() {
+    let drum = drum(2.0, 4.0, &upright([9.0, 10.0, 2.0]));
+    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum);
+    let (_, found) = arcs(&a, &b);
+    assert!(found.is_empty());
+}
+
+// The first pair of faces is on one plane, in the hole of the plate. The drum
+// through the plate comes after it.
+#[test]
+fn faces_on_one_surface_do_not_end_the_search() {
+    let mut other = boxed([3.0, 3.0, -1.0], [5.0, 5.0, 2.0]);
+    let through = drum(0.5, 4.0, &upright([1.0, 1.0, -1.0]));
+    other.copy_from_with_new_ids(&through).unwrap();
+    let (a, b) = pair(&frame_plate(), &other);
+    let (_, found) = arcs(&a, &b);
+    assert_eq!(found.len(), 2);
 }

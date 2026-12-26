@@ -72,7 +72,7 @@ pub(super) fn sign_changes(ends: [f64; 2], inner: &[f64]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{extend, halve, product, sign_changes};
+    use super::{extend, halve, largest, product, sign_changes};
 
     #[test]
     fn halving_gives_the_exact_coefficients_of_each_half() {
@@ -133,6 +133,28 @@ mod tests {
         let (line, cubic) = ([2.0, 6.0], [4.0, 8.0, 0.0, 4.0]);
         assert_eq!(product(&line, &cubic), [8.0, 18.0, 24.0, 2.0, 24.0]);
         assert_eq!(product(&cubic, &line), [8.0, 18.0, 24.0, 2.0, 24.0]);
+    }
+
+    #[test]
+    fn the_largest_value_is_bounded_from_above_and_closely() {
+        // `2 t (1 - t)` is at most 0.5, though a coefficient is 1.
+        let found = largest(&[0.0, 1.0, 0.0], f64::NEG_INFINITY, 1e-9);
+        assert!((0.5..=0.5 + 1e-9).contains(&found), "{found}");
+        // An end is the largest value as it stands.
+        assert_eq!(largest(&[0.0, 1.0, 2.0], f64::NEG_INFINITY, 1e-9), 2.0);
+        assert_eq!(largest(&[-3.0], f64::NEG_INFINITY, 1e-9), -3.0);
+        // Nothing under the floor is looked into.
+        assert_eq!(largest(&[0.0, 1.0, 0.0], 1.0, 1e-9), 1.0);
+        assert_eq!(largest(&[-4.0, -1.0, -4.0], 0.0, 1e-9), 0.0);
+    }
+
+    #[test]
+    fn a_coefficient_that_is_not_a_number_is_no_bound() {
+        assert!(largest(&[0.0, f64::NAN, 0.0], 0.0, 1e-9).is_nan());
+        assert_eq!(
+            largest(&[0.0, f64::INFINITY, 0.0], 0.0, 1e-9),
+            f64::INFINITY
+        );
     }
 
     #[test]

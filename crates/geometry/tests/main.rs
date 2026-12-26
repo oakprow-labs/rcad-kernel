@@ -26,6 +26,7 @@ mod nearest_point;
 mod nearest_point_boundaries;
 mod nearest_point_round;
 mod nearest_point_round_boundaries;
+mod nearest_point_seam;
 mod normal_curvatures;
 mod range_ends;
 mod rigid;

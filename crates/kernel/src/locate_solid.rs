@@ -557,4 +557,4 @@ fn speed(curve: &dyn Curve) -> Result<Option<f64>, LocateError> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

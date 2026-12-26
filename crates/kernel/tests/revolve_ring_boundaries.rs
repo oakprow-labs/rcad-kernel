@@ -41,8 +41,8 @@ fn a_closed_spline_by_a_full_turn_and_one_ulp_either_side() {
     }
 }
 
-/// Only one closed spline by itself is turned. Splines beside one another or beside
-/// a line, and circles, are refused at the first that is no line.
+/// Clear of the axis, only one closed spline by itself is turned. Splines beside one
+/// another or beside a line, and circles, are refused at the first that is no line.
 #[test]
 fn other_curved_sides_have_no_full_turn() {
     let halves = [

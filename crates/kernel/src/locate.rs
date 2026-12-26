@@ -10,6 +10,7 @@ use geometry::{
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
 use nurbs::{NurbsCurve, NurbsSurface};
+use std::f64::consts::{PI, TAU};
 use std::fmt;
 use topology::{Body, Edge, Face, HalfEdge, Handle, LoopBoundary, TopologyError, Vertex};
 
@@ -109,19 +110,19 @@ impl From<GeometryError> for LocateError {
 /// The face must be on a [`Plane`], a [`Cylinder`], a [`Cone`], a [`Sphere`], a
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
 /// an [`Ellipse`] or a [`NurbsCurve`]; otherwise the error says which is not.
-/// A point at the centre of a circular edge is not an error, but one where an
-/// ellipse's nearest point is ambiguous is, and so is one where a spline's
-/// stays so when the spline is halved six times. A point where the surface has no single
-/// nearest point (on the axis of a cylinder, cone or sphere, at the centre of
-/// a sphere, on the circle that the tube of a torus follows, or the same on a
-/// spline surface) or whose nearest point is where a spline surface has no
-/// normal (a pole or a collapsed side) is `Outside` unless a vertex or an edge
-/// is near it, so a point at the apex of a cone or the pole of a sphere is on
-/// the face only as a vertex of it. A loop with a marker is closed straight across
-/// the collapsed side, from the end of one p-curve to the start of the next. A
-/// collapsed side without its marker may not be. A foot on the seam
-/// of a closed spline surface is given at the start of the domain, as for the
-/// analytic surfaces.
+/// A point at the centre of a circular edge is not an error, nor is one with two
+/// places of an elliptic edge as near, but one where a spline's nearest point
+/// stays ambiguous when the spline is halved six times is. A point where the
+/// surface has no single nearest point (on the axis of a cylinder, cone or
+/// sphere, at the centre of a sphere, on the circle that the tube of a torus
+/// follows, or the same on a spline surface) or whose nearest point is where a
+/// spline surface has no normal (a pole or a collapsed side) is `Outside` unless
+/// a vertex or an edge is near it, so a point at the apex of a cone or the pole
+/// of a sphere is on the face only as a vertex of it. A loop with a marker is
+/// closed straight across the collapsed side, from the end of one p-curve to the
+/// start of the next. A collapsed side without its marker may not be. A foot on
+/// the seam of a closed spline surface is given at the start of the domain, as
+/// for the analytic surfaces.
 ///
 /// Each call measures the whole boundary; for many points on one face, the
 /// cost is a pass over its edges each time.
@@ -316,45 +317,98 @@ fn near_boundary(
 
 /// The point of the curve nearest to `point`.
 ///
-/// Where every point of a circle is as near, at its centre, the start serves.
-fn foot_on(
+/// Where every point of a circle is as near, at its centre, the start serves,
+/// and where two places of an ellipse are as near, either of them.
+pub(crate) fn foot_on(
     curve: &(dyn Curve + Send + Sync),
     point: Point3,
     tolerance: Tolerance,
 ) -> Result<Point3, LocateError> {
-    let any = curve.as_any();
-    let exact = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
-        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
-    let parameter = if let Some(line) = any.downcast_ref::<Line>() {
-        line.nearest_point(point)?.parameter
-    } else if let Some(circle) = any.downcast_ref::<Circle>() {
-        match circle.nearest_point(point, tolerance) {
-            Ok(found) => found.parameter,
-            Err(GeometryError::AmbiguousNearest { .. }) => {
-                match circle.nearest_point(point, exact) {
-                    Ok(found) => found.parameter,
-                    Err(GeometryError::AmbiguousNearest { .. }) => circle.domain().start(),
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            Err(e) => return Err(e.into()),
-        }
-    } else if let Some(ellipse) = any.downcast_ref::<Ellipse>() {
-        match ellipse.nearest_point(point, tolerance) {
-            Ok(found) => found.parameter,
-            Err(GeometryError::AmbiguousNearest { .. }) => {
-                ellipse.nearest_point(point, exact)?.parameter
-            }
-            Err(e) => return Err(e.into()),
-        }
-    } else if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
+    if let Some(spline) = curve.as_any().downcast_ref::<NurbsCurve>() {
         return Ok(crate::locate_spline::foot_on_curve(
             spline, point, tolerance,
         )?);
+    }
+    Ok(curve.evaluate(parameter_on(curve, point, tolerance)?)?)
+}
+
+/// The parameter of the point of the curve nearest to `point`, as [`foot_on`]
+/// has it. Two feet of a spline at the same distance are an error here.
+pub(crate) fn parameter_on(
+    curve: &(dyn Curve + Send + Sync),
+    point: Point3,
+    tolerance: Tolerance,
+) -> Result<f64, LocateError> {
+    let any = curve.as_any();
+    let exact = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
+        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
+    if let Some(line) = any.downcast_ref::<Line>() {
+        Ok(line.nearest_point(point)?.parameter)
+    } else if let Some(circle) = any.downcast_ref::<Circle>() {
+        match circle.nearest_point(point, tolerance) {
+            Ok(found) => Ok(found.parameter),
+            Err(GeometryError::AmbiguousNearest { .. }) => {
+                match circle.nearest_point(point, exact) {
+                    Ok(found) => Ok(found.parameter),
+                    Err(GeometryError::AmbiguousNearest { .. }) => Ok(circle.domain().start()),
+                    Err(e) => Err(e.into()),
+                }
+            }
+            Err(e) => Err(e.into()),
+        }
+    } else if let Some(ellipse) = any.downcast_ref::<Ellipse>() {
+        match ellipse.nearest_point(point, tolerance) {
+            Ok(found) => Ok(found.parameter),
+            Err(GeometryError::AmbiguousNearest { .. }) => {
+                match ellipse.nearest_point(point, exact) {
+                    Ok(found) => Ok(found.parameter),
+                    Err(GeometryError::AmbiguousNearest { .. }) => either_foot(ellipse, point),
+                    Err(e) => Err(e.into()),
+                }
+            }
+            Err(e) => Err(e.into()),
+        }
+    } else if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
+        Ok(spline.nearest_point(point, tolerance)?.parameter)
     } else {
-        return Err(LocateError::UnsupportedCurve);
+        Err(LocateError::UnsupportedCurve)
+    }
+}
+
+/// The parameter of one of the two places of an ellipse that are as near to
+/// `point`, which is then in the plane that halves the ellipse along its longer
+/// axis, or on the line through its centre square to its plane.
+fn either_foot(ellipse: &Ellipse, point: Point3) -> Result<f64, LocateError> {
+    let (frame, domain) = (ellipse.frame(), ellipse.domain());
+    let (a, b) = (ellipse.x_radius(), ellipse.y_radius());
+    let from = point - frame.origin();
+    // Where the distance stops changing off the longer axis: the two places
+    // mirror each other in it.
+    let feet = if a > b {
+        let along = a * from.dot(frame.x_axis()) / ((a - b) * (a + b));
+        let u = along.clamp(-1.0, 1.0).acos();
+        [u, -u]
+    } else if b > a {
+        let along = b * from.dot(frame.y_axis()) / ((b - a) * (b + a));
+        let u = along.clamp(-1.0, 1.0).asin();
+        [u, PI - u]
+    } else {
+        // A round one, from its centre line: every point is as near.
+        return Ok(domain.start());
     };
-    Ok(curve.evaluate(parameter)?)
+    // An arc may hold one of the two, or neither.
+    let held = feet
+        .into_iter()
+        .map(|u| domain.start() + (u - domain.start()).rem_euclid(TAU))
+        .filter(|&u| u <= domain.end());
+    let mut nearest = (domain.start(), f64::INFINITY);
+    for u in held.chain([domain.start(), domain.end()]) {
+        let gap = (ellipse.evaluate(u)? - point).length();
+        if gap < nearest.1 {
+            nearest = (u, gap);
+        }
+    }
+    Ok(nearest.0)
 }
 
 /// How close a polyline keeps to its p-curve in `(u, v)`.
@@ -711,6 +765,100 @@ mod tests {
         let q = Point2::new(0.3867965223521636, 0.5345959427441909);
         assert!(!crosses_oddly(&[(a, b)], q).unwrap());
         assert!(!crosses_oddly(&[(b, a)], q).unwrap());
+    }
+
+    /// The ellipse about the origin in the plane `z = 0`, its x axis along x.
+    fn oval(x_radius: f64, y_radius: f64, from: f64, to: f64) -> Ellipse {
+        let frame = geometry::Frame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            geometry::Vector3::new(0.0, 0.0, 1.0),
+            geometry::Vector3::new(1.0, 0.0, 0.0),
+            Tolerance::default(),
+        )
+        .unwrap();
+        let domain = ParameterRange::new(from, to).unwrap();
+        Ellipse::new(frame, x_radius, y_radius, domain, Tolerance::default()).unwrap()
+    }
+
+    /// That the foot of `point` is in the domain and as near as any of a fine
+    /// sweep of it, and its parameter.
+    fn nearest_of(ellipse: &Ellipse, point: Point3) -> f64 {
+        let at = parameter_on(ellipse, point, Tolerance::default()).unwrap();
+        let domain = ellipse.domain();
+        let gap = |t: f64| (ellipse.evaluate(t).unwrap() - point).length();
+        let swept = (0..=20_000)
+            .map(|i| gap(domain.start() + domain.length() * f64::from(i) / 20_000.0))
+            .fold(f64::INFINITY, f64::min);
+        assert!(gap(at) <= swept + 1e-12, "{} {swept} {point:?}", gap(at));
+        at
+    }
+
+    /// Where two places are as near, on the longer axis between the centres of
+    /// curvature of its ends, at the centre and beside the plane of either.
+    #[test]
+    fn one_of_two_places_of_an_ellipse_that_are_as_near_is_given() {
+        let tau = std::f64::consts::TAU;
+        let beside = [
+            0.0,
+            f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE.next_up(),
+            1e-300,
+            1e-17,
+            2.0_f64.powi(-20),
+        ];
+        for (a, b) in [(5.0, 3.0), (3.0, 5.0), (5.0, 4.999_999), (4.0, 4.0)] {
+            let ellipse = oval(a, b, 0.0, tau);
+            let reach = (a * a - b * b).abs() / f64::max(a, b);
+            for share in [0.0, 0.25, -0.5, 0.999] {
+                for off in beside.into_iter().flat_map(|d| [d, -d]) {
+                    let x = share * reach;
+                    let (x, y) = if a >= b { (x, off) } else { (off, x) };
+                    nearest_of(&ellipse, Point3::new(x, y, 0.0));
+                    nearest_of(&ellipse, Point3::new(x, y, 2.0));
+                }
+            }
+        }
+    }
+
+    /// One step of `f64` inside the end of the stretch that has two places,
+    /// where for these radii rounding takes the cosine or sine of either past 1.
+    #[test]
+    fn a_place_is_given_at_the_end_of_the_stretch_that_has_two() {
+        let tau = std::f64::consts::TAU;
+        let (long, short) = (5.0_f64, 2.7);
+        let x = ((long * long - short * short) / long).next_down();
+        let on_x = Point3::new(x, 0.0, 0.0);
+        nearest_of(&oval(long, short, -1.0, 1.0), on_x);
+        nearest_of(&oval(short, long, 0.0, tau), Point3::new(0.0, x, 0.0));
+    }
+
+    /// An arc that holds only one of the two places gives it, and one that holds
+    /// neither gives the nearer of its ends.
+    #[test]
+    fn an_arc_of_an_ellipse_gives_the_place_that_it_holds() {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        for (a, b, turn) in [(5.0, 3.0, 0.0), (3.0, 5.0, FRAC_PI_2)] {
+            let on_axis = if a >= b {
+                Point3::new(1.0, 0.0, 0.0)
+            } else {
+                Point3::new(0.0, 1.0, 0.0)
+            };
+            // The two places are a little short of a quarter turn each side of
+            // the end of the longer axis.
+            for (from, to) in [
+                (turn, turn + PI),
+                (turn - PI, turn),
+                // Each way round, so that either end is the nearer.
+                (turn - 0.3, turn + 0.2),
+                (turn - 0.2, turn + 0.3),
+                (turn + 2.0, turn + 4.0),
+                (turn + TAU - 4.0, turn + TAU - 2.0),
+                (turn + PI, turn + TAU + PI - 4.0),
+            ] {
+                nearest_of(&oval(a, b, from, to), on_axis);
+                nearest_of(&oval(a, b, from, to), Point3::new(0.0, 0.0, 0.0));
+            }
+        }
     }
 
     #[test]

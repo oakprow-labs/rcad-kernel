@@ -150,15 +150,18 @@ pub enum BooleanFault {
     /// An edge lies in a face of the other operand. Lifted by P5-37.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
-    /// Two faces touch without crossing. Lifted by P5-41, P5-59 and P5-69.
+    /// Two faces, or an edge of one operand and a face of the other, touch
+    /// without crossing. Lifted by P5-41, P5-59 and P5-69.
     #[non_exhaustive]
     TangentContact { first: EntityRef, second: EntityRef },
     /// Two branches of the intersection of two faces cross. Lifted by P5-42,
     /// P5-59 and P5-69.
     #[non_exhaustive]
     SingularIntersection { first: EntityRef, second: EntityRef },
-    /// Vertices chain within tolerance, but not all of them are within it of
-    /// each other. The list is never empty. Stays.
+    /// Vertices, or points where edges meet faces, chain within tolerance, but
+    /// not all of them are within it of each other. `vertices` lists the
+    /// vertices of the operands among them, or, where there is none, the edges
+    /// and faces that the points are on. It is never empty. Stays.
     #[non_exhaustive]
     AmbiguousVertices { vertices: Vec<EntityRef> },
     /// A new entity from these operand entities (never none) would pass the

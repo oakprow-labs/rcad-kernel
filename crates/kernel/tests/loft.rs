@@ -394,7 +394,7 @@ fn side_normals(built: &LayeredBody, layers: usize) -> Vec<Vector3> {
 
 /// Saved and loaded again. The area of a full turn takes the independent measure
 /// of [`round_trip`] too long, so a body with one segment is held to its record.
-fn check_saved(built: &LayeredBody, segments: usize) {
+pub fn check_saved(built: &LayeredBody, segments: usize) {
     let (body, tolerance) = (built.body(), Tolerance::default());
     if segments > 1 {
         round_trip(body, tolerance);

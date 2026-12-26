@@ -11,6 +11,60 @@ Earlier history is in `docs/adr/` and the git log.
 
 ## Unreleased
 
+## Release 8 — 2026-12-26
+
+Version 0.8.0.
+
+- **Breaking** (#415): rcad-kernel is now licensed under AGPL-3.0-only; earlier commits and releases keep the licence they were published under. The crates name it with `license = "AGPL-3.0-only"` in place of `license-file`.
+- **Breaking** (#382): `FitError` is now `#[non_exhaustive]`, so a `match` on it outside `fit` needs a `_` arm; new `fit::pcurve_error_bound` bounds the 3D error of a p-curve.
+- **Behaviour change** (#397): `Body::validate_geometry` refuses a solid that is inside out, or whose volume cannot be told from zero, with the new `GeometricError::ShellInsideOut` and `ShellUndecided`; new `Body::signed_shell_volume`.
+- **Behaviour change** (#413, #414): `construct::sweep` checks each span at one more place, so it splits more or refuses some paths; it now sweeps long spirals that stalled before.
+- **Behaviour change** (#390): `least_squares_surface` and `approximate_surface` end a surface exactly at a grid side that is one point.
+- **Behaviour change** (#375): `intersect_curve_surface` lets an end of a curve stand for a crossing only if it is on the patch, which changes some answers.
+- **Behaviour change** (#376, #379, #383): `intersect_curve_surface` now answers for splines with a plane or a cylinder, which was `UnsupportedCurve`; new `IntersectError::BudgetExceeded`.
+- **Behaviour change** (#373, #377, #378): `face_area`, `face_volume` and the shell and body measures now split p-curves at every surface break they meet, so some wrong values returned as `Ok` are now right.
+- **Behaviour change** (#403, #410): `locate_in_face` places a point against a curved p-curve itself, and no longer returns `AmbiguousNearest` for a point with two places of an elliptic edge as near.
+- **Behaviour change** (#411): fix: `Ellipse::nearest_point` could return a far point when the query was a rounding error below angle 0.
+- #425 — a test process of the nightly mutation checks may use at most 1.5 GiB of memory, so that a mutant that allocates without end cannot take the runner down.
+- #422 — the nightly mutation checks build the lower crates optimised and share the mutants evenly, so that they are more likely to end in time.
+- #421 — `.github/CODEOWNERS` has lines of its own for the workflows and for itself.
+- #417 — P5-13, part 2: `intersect_surfaces` cuts a leaning plane with a cylinder in a circle or an ellipse.
+- #416 — P5-13, part 1: new `intersect::intersect_surfaces` for two planes, and a plane along a cylinder's axis; new `IntersectError::ToleranceNotMet`.
+- #414 — new `construct::sweep_loops` fits all loops of a profile at one row of sections.
+- #413 — P4-30: new `kernel::sweep_solid` and `sweep_sheet`, with `SweepBodyOptions`, `SweepPlacement` and `SweepError`.
+- #412 — test support: the measuring oracle no longer gives wrong answers or times out on the cases found.
+- #410 — P5-22, part 2: new vertices where edges meet faces, used inside `kernel` only.
+- #409 — P4-29, part 2: a loft may start at a point, or have a point at each end.
+- #408 — P4-29, part 1: sharp loft sections, and a point as the last section.
+- #407 — P4-26, part 1: `revolve_solid` turns spline sides all the way, with poles on the axis.
+- #406 — P5-12: p-curves of an intersection curve, used inside `intersect` only.
+- #405 — P5-22, part 1: joining the points of a boolean's new vertices, inside `kernel` only.
+- #404 — tests get a margin from the last bit of the maths library; `docs/design.md` says each shell of a solid has a positive volume.
+- #403 — P5-27: whether a point is in a solid, inside `kernel` only.
+- #402 — P4-28: new `kernel::loft_solid` and `loft_sheet`, with `LoftBodyOptions` and `LoftError`; `LoftSection::segments` and `is_sharp`.
+- #401 — S7: `fit_pcurve` needs no map on a plane or a cylinder.
+- #400 — P4-25: `revolve_solid` turns a profile clear of the axis all the way, into a ring.
+- #399 — the right answers for the hard surface cases of the fitting corpus are restated; tests and docs.
+- #398 — the nightly run repeats the test suite ten times, and the merge queue saves no build caches.
+- #396 — the right answers for the hard curve cases of the fitting corpus are restated; tests and docs.
+- #395 — P4-23: extrude profiles with holes.
+- #394 — the merge queue skips tests that the pull request already passed on the same files.
+- #393 — S7: a fitted p-curve is held inside its surface's domain.
+- #392 — S7: new `fit::fit_pcurve`, with `PcurveLimits` and `PcurveFit`.
+- #391 — tests of the flat-side limit of extrusions and of a knot's second span; a note that operations use one thread.
+- #389 — new `fit::interpolate_curve_local` and `interpolate_curve_local_2d`, curves that stay close to the lines between their points.
+- #388 — CI: the Windows tests run in three jobs.
+- #386 — P4-24, part 2: revolve profiles with an edge on the axis, part of a turn or all of it.
+- #385 — P4-24, part 1: new `kernel::revolve_solid` and `RevolveError`, for part turns.
+- #384 — P4-22: new `kernel::extrude_solid` and `extrude_sheet`, with `ExtrudeError`.
+- #381 — new `NurbsSurface::derivative_bounds`.
+- #380 — new `NurbsCurve::derivative_bounds` and `NurbsCurve2::derivative_bounds`.
+- #374 — OpenSSF Scorecard runs weekly on `main`, without publishing.
+- #372 — the decisions files move to `docs/adr/` with plain names.
+- #371 — three test gaps from release 7 are closed, and two timing tests are steadier.
+- #370 — sync of `main` (Release 7, #369) back into `gpullela/dev`; no code change.
+- #367 — CI: the macOS jobs run only for changes going into `main`.
+
 ## Release 7 — 2026-12-23
 
 Version 0.7.0.

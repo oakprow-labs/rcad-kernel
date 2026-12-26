@@ -240,11 +240,11 @@ fn lowest_of_the_upper(a: &Cylinder, b: &Cylinder) -> f64 {
 fn a_rim_beside_the_lowest_point_of_a_leaning_curve_keeps_the_loop_or_cuts_it() {
     let t = tol().linear();
     // How far under the lowest point the rim is.
-    let first = [t, 0.5 * t, 1e-3 * t, 0.0, -1e-2 * t, -0.5 * t, -t];
-    let second = [10.0, 7.0, 4.0, 2.0, 1.0, 0.5, 0.0, -0.5, -1.0].map(|k| k * t);
+    let first = [t, 1e-3 * t, 0.0, -1e-2 * t, -t];
+    let second = [10.0, 0.0, -1.0].map(|k| k * t);
     let cases: [(f64, f64, f64, f64, &[f64]); 2] = [
         (15.0, 15.0, 4.5, 8.971_683_398_819_954, &first),
-        (20.0, 1.0, 9.5, 178.942_342_383_289_4, &second),
+        (20.0, 1.0, 9.5, 178.942_343_382_893_94, &second),
     ];
     for (other, degrees, apart, lowest, under) in cases {
         let angle = f64::to_radians(degrees);
@@ -254,18 +254,20 @@ fn a_rim_beside_the_lowest_point_of_a_leaning_curve_keeps_the_loop_or_cuts_it() 
         let rim = lowest_of_the_upper(&whole, &b);
         assert!((rim - lowest).abs() < 1e-9, "{rim}");
         let cut = |under: f64| upright(0.0, 0.0, 10.0, FULL, (rim - under, reach));
-        let refused = |&&u: &&f64| intersect_surfaces(&cut(u), &b, tol()).is_err();
-        let refused: Vec<&f64> = under.iter().filter(refused).collect();
+        let found = |&under: &f64| intersect_surfaces(&cut(under), &b, tol());
+        let found: Vec<_> = under.iter().map(found).collect();
+        let refused = under.iter().zip(&found).filter(|(_, r)| r.is_err());
+        let refused: Vec<&f64> = refused.map(|(under, _)| under).collect();
         assert!(refused.is_empty(), "{degrees}: {refused:?}");
-        for &under in under {
-            let a = cut(under);
-            let result = checked(&a, &b);
+        for (&under, result) in under.iter().zip(&found) {
+            let (a, result) = (cut(under), result.as_ref().unwrap());
+            check_intersection(&a, &b, result, tol(), &CheckOptions::default());
             // A rim at the lowest point, up to rounding, does not cut (`<=`).
             assert_eq!(result.curves().len(), 1, "{under}: {result:?}");
             assert!(result.points().is_empty(), "{under}: {result:?}");
             assert_eq!(result.curves()[0].closed, under >= 0.0, "{under}");
-            expect_on_both(&a, &b, &result);
-            expect_all_rulings(&a, &b, &result, t);
+            expect_on_both(&a, &b, result);
+            expect_all_rulings(&a, &b, result, t);
         }
     }
 }

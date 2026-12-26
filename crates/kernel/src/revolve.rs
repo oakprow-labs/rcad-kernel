@@ -167,12 +167,12 @@ impl From<LayeredError> for RevolveError {
 ///
 /// Next to a line along the axis or a slanted one, which sweep a `Cylinder` or a
 /// `Cone`, the edge stays a `Circle` whose parameter is the angle. The p-curve on the
-/// spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap),
-/// with a knot of full multiplicity where its arcs meet. The fit aims at a
-/// hundredth of the linear tolerance, or 4 times the gap between the profile's two edges if that is more. If
-/// that would take too long, which it does on a radius very large against the
-/// tolerance, the fit may use up to 10 times the tolerance. If its bound is the linear
-/// tolerance or more, the edge stores the next `f64` above it.
+/// spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a
+/// knot of full multiplicity where its arcs meet. The fit aims at a hundredth of the
+/// linear tolerance, or 4 times the gap between the profile's two edges if that is
+/// more. If that would take too long, which it does on a radius very large against
+/// the tolerance, the fit may use up to 10 times the tolerance. If its bound is the
+/// linear tolerance or more, the edge stores the next `f64` above it.
 ///
 /// An outer loop of one closed spline that the profile did not cut at a crease makes
 /// a ring of one side, whose other seam is the circle of the point where it closes.
@@ -636,17 +636,24 @@ impl<'a> Turn<'a> {
         match edge {
             ProfileEdge::Line { curve: line, .. } => {
                 let mut made = revolve_line(line, origin, direction, angle, tolerance)?;
-                // A cone has its apex where the corner is judged to be on the axis. From
-                // the line as given, rounding can put that end at the linear tolerance.
+                // The corners decide where a cone has its apex. An end of the line is
+                // worked out, and rounding can put it on the other side of the limit.
                 let on_axis = self.ends_on_axis(segment);
                 if matches!(made.surface, RevolvedSurface::Cone(_)) && on_axis != [false; 2] {
                     let drawn = self.drawn_to_axis(line, on_axis)?;
                     made = revolve_line(&drawn, origin, direction, angle, tolerance)?;
                 }
+                let at_apex = [made.collapsed.v_start, made.collapsed.v_end];
                 let swept = match made.surface {
                     _ if made.deviation >= tolerance.linear() => return Ok(None),
                     RevolvedSurface::Plane(plane) => Swept::Flat(plane),
                     RevolvedSurface::Cylinder(cylinder) => Swept::Round(cylinder),
+                    RevolvedSurface::Cone(cone) if at_apex != on_axis => {
+                        match self.cone_clear_of_axis(line, &cone)? {
+                            Some(cone) => Swept::Slant(cone),
+                            None => return Ok(None),
+                        }
+                    }
                     RevolvedSurface::Cone(cone) => Swept::Slant(cone),
                     _ => return Ok(None),
                 };
@@ -662,6 +669,34 @@ impl<'a> Turn<'a> {
             }
             ProfileEdge::Circle { .. } => Ok(None),
         }
+    }
+
+    /// `cone`, which has an end of `line` for its apex though the corner there is clear
+    /// of the axis, made again through both ends of the line as they are. `None` if an
+    /// end is not on the profile's side of the axis, since a cone has no negative radius.
+    /// It can fail with what [`Cone::new`] refuses.
+    fn cone_clear_of_axis(&self, line: &Line, cone: &Cone) -> Result<Option<Cone>, GeometryError> {
+        let x = cone.frame().x_axis();
+        let [start, end] = ends(line);
+        let (foot, arm) = self.axis.arm(line.evaluate(start)?);
+        let (far_foot, far_arm) = self.axis.arm(line.evaluate(end)?);
+        let (first, last) = (arm.dot(x), far_arm.dot(x));
+        if first <= 0.0 || last <= 0.0 {
+            return Ok(None);
+        }
+        let (widening, up) = (last - first, (far_foot - foot).dot(self.axis.direction));
+        let sense = if widening * up < 0.0 { -1.0 } else { 1.0 };
+        let angle = self.range.end();
+        let (u, v) = if sense < 0.0 {
+            (ParameterRange::new(-angle, 0.0)?, -up)
+        } else {
+            (self.range, up)
+        };
+        let tolerance = self.motion.tolerance;
+        let half_angle = widening.abs().atan2(up.abs());
+        let frame = Frame::new(foot, self.axis.direction * sense, x, tolerance)?;
+        let v = ParameterRange::new(v.min(0.0), v.max(0.0))?;
+        Cone::new(frame, first, half_angle, u, v, tolerance).map(Some)
     }
 
     /// The spline of edge `segment` with each end that is on the axis put there exactly,
@@ -735,9 +770,9 @@ impl<'a> Turn<'a> {
 
     /// Refuses a wall with one end on the axis, and a corner there between two walls or
     /// flats that is on no edge along it. A spline or a cone has a pole there
-    /// instead. [`revolve_line`] already refuses a wall that starts on the axis, so
-    /// the side at fault is the wall that ends there or, without one, the edge that
-    /// starts there.
+    /// instead. A wall that starts on the axis is refused before this, for its radius or
+    /// for how far it is from its line, so the side at fault is the wall that ends there
+    /// or, without one, the edge that starts there.
     fn check_corners(&self, sweeps: &[Sweep]) -> Result<(), RevolveError> {
         for (corner, &extent) in self.radii.iter().enumerate() {
             if !self.motion.tolerance.is_zero(extent) {

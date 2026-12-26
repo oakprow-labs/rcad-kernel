@@ -1098,7 +1098,7 @@ In `crates/construct/tests`:
 In `crates/kernel/tests`:
 
 - `revolve_boundaries.rs`, `a_side_of_another_kind_is_refused`: the slanted profile is built, with its counts and volume. The circle is still refused.
-- The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the full turn is still `TouchesAxis`. The part turn, and the full turn of the tip that is clear of the axis, are built where they were `UnsupportedSide`.
+- The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the full turn is still `TouchesAxis`. The part turn, and both turns of the tip that is clear of the axis, are built where they were `UnsupportedSide`. Each body that is built has `validate()`, the geometric check, its cones, its counts and its volume by hand. The clear tip is at the linear tolerance, one ulp over and 1e-12 of it over, by a full turn and by 4 radians.
 - The same file, `errors_say_what_is_wrong`: the message of `UnsupportedSide` comes from an arc, since a slanted line has none.
 - `revolve_spline_sides.rs`, `a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis`: in one case with a loose profile the line from 1e-3 to the axis was `UnsupportedSide`. It is a cone now, and the fit of the spline's p-curve refuses the 4e-3 gap to it, as next to a cylinder.
 

@@ -498,3 +498,34 @@ fn a_cone_that_ends_across_a_gap_from_a_clear_corner_has_no_apex() {
         assert_close(slopes[1], 3.0 - near, "the line to the corner");
     }
 }
+
+/// With a coarse angular tolerance, a line with an end on the axis can be along it in
+/// the profile's plane. A wall there would miss the line by the tolerance or more.
+#[test]
+fn a_wall_with_an_end_moved_to_the_axis_is_refused() {
+    let coarse = Tolerance::new(1e-5, 1e-3).unwrap();
+    let (drop, offset) = (0.0135, 0.7e-5);
+    for sense in [1.0, -1.0] {
+        let corners = [
+            [0.0, 1e-4],
+            [0.7e-5, 0.0],
+            [1e-5, -drop],
+            [3.0, -drop / 2.0],
+        ];
+        let mut corners = corners.map(|[x, y]| [x, sense * y]);
+        if sense < 0.0 {
+            corners.reverse();
+        }
+        let given = upright().profile(&corners);
+        let direction = Vector3::new(0.0, sense * drop, 2.0 * offset);
+        let origin = Point3::new(0.0, 0.0, offset);
+        for angle in [4.0, TAU] {
+            let found = revolve_solid(&given, origin, direction, angle, coarse, IdSource::new());
+            assert!(
+                matches!(found, Err(RevolveError::UnsupportedSide { segment: 1, .. })),
+                "{sense} {angle}: {:?}",
+                found.map(|_| ())
+            );
+        }
+    }
+}

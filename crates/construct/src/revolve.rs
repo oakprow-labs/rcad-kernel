@@ -487,11 +487,15 @@ fn plane(
 /// `deviation` is then the sideways error of taking the line as exactly parallel
 /// or perpendicular: `L |d x z|`, or `L |d . z|`.
 ///
-/// A line whose ends are out of the profile's plane by different amounts is skew
-/// to the axis. What it goes sideways widens nothing: unless it is within the
-/// tolerance by its direction, `alpha` is then its angle in that plane. A skew
-/// line within the tolerance of 0 by that angle is a cylinder of the start's
-/// signed distance from the axis, with `u = 0` in the profile's plane.
+/// A line whose ends are out of the profile's plane by different amounts is skew to
+/// the axis. What it goes sideways widens nothing: unless it is within the tolerance
+/// by its direction, `alpha` is then its angle in that plane, with an end that would
+/// be a cone's apex (below) taken as on the axis. The same goes for any line with an
+/// end that is moved to the axis so. If that angle is within the tolerance of 0 the
+/// surface is a cylinder of the start's distance from the axis in the plane, or of
+/// the end's if the start is the one on the axis, with `u = 0` in the profile's
+/// plane. Its `deviation` is how far the farther-off end is from it, which with an
+/// end moved to the axis is the linear tolerance or more.
 ///
 /// Any other line is a [`Cone`]
 /// through its two ends. Its frame has the start's foot as origin, `x` towards the
@@ -510,16 +514,18 @@ fn plane(
 ///
 /// # Errors
 ///
-/// As [`revolve_spline`] for a profile of the line's two ends (the crossing is
-/// tested at the ends, which is exact for a line); then, for a cylinder or a
-/// plane, whatever building it refuses, such as a radius under the linear
-/// tolerance; for a cone, `Nurbs(KnotOutOfRange)` for a domain end further from
-/// zero than `nurbs::MAX_KNOT`, then what [`Cone::new`] refuses, such as a line
-/// that is the linear tolerance long and by rounding a little less, or a line from
-/// the axis to a radius of the linear tolerance. A cone's angle comes from the
-/// line's direction and its ends carry the rounding of their coordinates, so a
-/// line of a very small angle that ends on the axis far from the origin can be
-/// refused with `Geometry(PastApex)`.
+/// As [`revolve_spline`] for a profile of the line's two ends (the crossing is tested
+/// at the ends, which is exact for a line); then, for a cylinder or a plane, whatever
+/// building it refuses, such as a radius under the linear tolerance; for a cone,
+/// `Nurbs(KnotOutOfRange)` for a domain end further from zero than `nurbs::MAX_KNOT`,
+/// then what [`Cone::new`] refuses: `Geometry(ExtentBelowTolerance)` for a line whose
+/// part in the profile's plane is under the linear tolerance long, also if the line
+/// itself is longer by going sideways, and for a line from the axis to a radius of
+/// the linear tolerance; and `Geometry(ConeIsPlane)` for a line that an end moved to
+/// the axis turns to within the angular tolerance of a right angle, which takes a
+/// coarse one. A cone's angle comes from the line's direction and its ends carry the
+/// rounding of their coordinates, so a line of a very small angle that ends on the
+/// axis far from the origin can be refused with `Geometry(PastApex)`.
 pub fn revolve_line(
     line: &Line,
     axis_origin: Point3,
@@ -549,6 +555,9 @@ pub fn revolve_line(
     // counts is the one in the plane.
     let across = axis.z.cross(profile.x);
     let skew = d.dot(across).abs() * length > noise;
+    let at_apex = apexes(&profile, tolerance);
+    // An apex moved to the axis changes the line's angle as well.
+    let moved = (0..2).any(|k| at_apex[k] && profile.radials[k].radius > noise);
     let [first, last] = signed_radii(&profile, tolerance);
     let widening = (last - first).abs();
     let in_plane = widening.atan2((d.dot(axis.z) * length).abs());
@@ -571,8 +580,8 @@ pub fn revolve_line(
         )
     } else if (alpha - FRAC_PI_2).abs() < tolerance.angular() {
         plane(line, &profile, &axis, turn, tolerance)
-    } else if skew && tolerance.is_parallel(in_plane) {
-        let radius = profile.rho[0];
+    } else if (skew || moved) && tolerance.is_parallel(in_plane) {
+        let radius = if at_apex[0] { last } else { first };
         let off = |k: usize| {
             let arm = profile.radials[k].arm;
             (profile.rho[k] - radius).hypot(arm.dot(across))
@@ -580,9 +589,6 @@ pub fn revolve_line(
         let frame = Frame::new(start.foot, axis.z, profile.x, tolerance)?;
         cylinder(line, frame, radius, turn, off(0).max(off(1)), tolerance)
     } else {
-        // An apex moved to the axis changes the line's angle as well.
-        let at_apex = apexes(&profile, tolerance);
-        let moved = (0..2).any(|k| at_apex[k] && profile.radials[k].radius > noise);
         let half_angle = if skew || moved {
             in_plane
         } else if alpha <= FRAC_PI_2 {

@@ -430,7 +430,15 @@ fn radii_that_differ_by_the_tolerance_are_not_equal() {
                     }
                 }
             } else {
-                expect_unsupported(&a, &b, binary_tol());
+                // The thinner passes right through the wider.
+                for (first, second) in both_ways(&a, &b) {
+                    let result = solve(first, second, binary_tol());
+                    assert_eq!(result.curves().len(), 2, "{result:?}");
+                    assert!(result.points().is_empty(), "{result:?}");
+                    for curve in result.curves() {
+                        assert!(curve.closed && curve.error <= BINARY, "{curve:?}");
+                    }
+                }
             }
         }
     }
@@ -505,8 +513,9 @@ fn arcs_stay_in_both_turns_where_the_axes_only_nearly_meet() {
 
 #[test]
 fn a_pair_without_a_closed_form_is_an_error() {
-    // Skew axes, however far apart, and axes that meet with unequal radii.
-    for (other, miss) in [(2.0, 1.0), (2.0, 100.0), (1.0, 0.0)] {
+    // Axes that pass, where the thinner cylinder does not reach right through
+    // the wider.
+    for (other, miss) in [(2.0, 1.0), (1.0, 2.0), (3.0, 1.5)] {
         let (a, b) = crossed(2.0, other, FRAC_PI_3, miss);
         expect_unsupported(&a, &b, tol());
     }

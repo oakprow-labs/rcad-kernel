@@ -328,6 +328,26 @@ fn rims_a_little_apart_do_not_stretch_a_long_arc() {
 }
 
 #[test]
+fn patches_that_end_a_little_apart_meet_only_within_the_tolerance() {
+    // The wider ends below where the thinner starts, with `apart` of each curve
+    // between their rims. Halfway along that it is half as far from both, which
+    // is a touch if the whole is shorter than the tolerance.
+    let (radius, other, at) = (10.0, 15.0, 1000.0);
+    let thin = upright(at, 0.0, radius, FULL, (0.0, 100.0));
+    let (lean, aside) = (1e-6, 9.0);
+    let towards = (aside * aside + radius * radius - other * other) / (2.0 * aside);
+    for (apart, points) in [(0.8, 2), (1.6, 0), (2.4, 0)] {
+        let foot = -apart * tol().linear() - (aside - towards) * lean;
+        let wide = leaning(other, lean, at + aside, (foot - 100.0, foot));
+        for (first, second) in both_ways(&thin, &wide) {
+            let result = solve(first, second, tol());
+            let found = (result.curves().len(), result.points().len());
+            assert_eq!(found, (0, points), "{apart}: {result:?}");
+        }
+    }
+}
+
+#[test]
 fn pipes_standing_on_one_plane_with_a_slight_lean_are_solved() {
     let thin = upright(1000.0, 0.0, 10.0, FULL, (0.0, 100.0));
     for aside in 6..=22 {

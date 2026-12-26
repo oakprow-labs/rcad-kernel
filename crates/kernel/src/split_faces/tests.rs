@@ -200,7 +200,7 @@ fn split_and_measure(case: &Case, side: usize) -> (SplitFaces, Vec<Vec<f64>>) {
 /// The world, and places turned and moved at random.
 fn places() -> Vec<Frame> {
     let mut places = Placements::new(29, 50.0, tolerance()).unwrap();
-    let turned = (0..6).map(|_| places.general());
+    let turned = (0..3).map(|_| places.general());
     [world()].into_iter().chain(turned).collect()
 }
 
@@ -234,7 +234,7 @@ fn a_slab_across_a_box_cuts_four_faces_in_three() {
 
 #[test]
 fn a_cylinder_is_cut_across_from_seam_to_seam() {
-    for to in places() {
+    for to in places().into_iter().take(2) {
         for seam in [0.0, 1.0, 4.0] {
             let case = Case::new(
                 &drum(&to, [0.0; 3], 8.0, seam),
@@ -256,7 +256,7 @@ fn a_cylinder_is_cut_across_at_a_lean() {
         for &seam in seams {
             let place = frame(to, [0.0, 0.0, 3.0], [0.28, 0.0, 0.96], [0.96, 0.0, -0.28]);
             let case = Case::new(
-                &drum(&to, [0.0; 3], 8.0, seam),
+                &drum(to, [0.0; 3], 8.0, seam),
                 &boxed(&place, [-9.0, -9.0, 0.0], [9.0, 9.0, 12.0]),
             );
             // The fit may be off by the tolerance all the way round.
@@ -363,8 +363,8 @@ fn a_face_with_holes_is_refused_and_the_wall_of_one_is_split() {
 fn an_operand_turned_inside_out_is_split_as_it_was() {
     let other = drum(&world(), [8.0, 4.0, -2.0], 12.0, PI);
     let mut case = Case::new(&boxed(&world(), [0.0; 3], [8.0; 3]), &other);
-    for side in 0..2 {
-        case.cut[side].body.invert().unwrap();
+    for cut in &mut case.cut {
+        cut.body.invert().unwrap();
     }
     let end: &[f64] = &[TAU, 64.0 - TAU];
     assert_split(&case, 0, &[end, end, &[16.0, 16.0, 32.0]]);

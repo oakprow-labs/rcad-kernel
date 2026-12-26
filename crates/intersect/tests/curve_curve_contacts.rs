@@ -6,7 +6,7 @@ use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, range, tol};
 use geometry::{Curve, Ellipse, Line, Surface};
 use intersect::Contact::{self, Tangent, Transversal};
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 /// As drawn, and turned half a turn.
 const TURNS: [f64; 2] = [1.0, -1.0];
@@ -156,6 +156,26 @@ fn a_crossing_counts_only_if_both_curves_reach_it() {
         ] {
             let upright = between(turn, [0.0, -8.0], [0.0, -short]);
             one(&slanted, &upright, &floor(), contact);
+        }
+    }
+}
+
+/// The slanted segment is above the level one and stops `short` of where they
+/// cross, seen from above, at 45 degrees to it. Its end is within the tolerance
+/// of the level one, and no place of it is within it of the crossing. The
+/// longer segment is the one followed.
+#[test]
+fn a_crossing_past_the_end_of_either_curve_counts() {
+    let level = segment([-8.0, 0.0, 0.0], [8.0, 0.0, 0.0]);
+    for length in [3.0, 30.0] {
+        for (short, up, contact) in [
+            (0.65 * BINARY, 0.85 * BINARY, Transversal),
+            (JUST_UNDER, 0.7 * BINARY, Transversal),
+            (JUST_OVER, 0.7 * BINARY, Tangent),
+        ] {
+            let at = |along: f64| [along * FRAC_1_SQRT_2, along * FRAC_1_SQRT_2, up];
+            let slanted = segment(at(-short - length), at(-short));
+            one(&level, &slanted, &floor(), contact);
         }
     }
 }

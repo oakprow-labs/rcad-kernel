@@ -177,10 +177,10 @@ fn an_ellipse_that_dips_just_under_a_ring_of_another_radius_meets_it_where_it_pa
 
 #[test]
 fn ellipses_that_cross_shallowly_off_the_cylinder_meet_where_they_pass() {
-    // The second is tilted and 0.5 of the tolerance outside the cylinder. The
-    // first passes through its plane where its height above it, of one
-    // tolerance and twice that as a cosine, is zero. At the deepest it is
-    // under by less than the tolerance, but further than it from the ellipse.
+    // The second is tilted and 0.5 of the tolerance outside the cylinder. At
+    // the same angle the first is `1 + 1.9 cos` of it, times the tolerance,
+    // higher. At the deepest it is lower by less than the tolerance, but
+    // further than it from the ellipse.
     let under = cut(0.0, 0.2);
     let scale = 1.0 + 0.5 * BINARY / 8.0;
     let wide = Ellipse::new(
@@ -194,7 +194,8 @@ fn ellipses_that_cross_shallowly_off_the_cylinder_meet_where_they_pass() {
     let over = cut(BINARY, 0.2 + 2.0 * BINARY / 8.0);
     let result = solve(&over, &wide, &can(), binary());
     assert_eq!(result.points().len(), 2, "{result:?}");
-    for (p, angle) in result.points().iter().zip([2.0 * PI / 3.0, 4.0 * PI / 3.0]) {
+    let crossing = (-1.0 / 1.9_f64).acos();
+    for (p, angle) in result.points().iter().zip([crossing, TAU - crossing]) {
         assert!((p.parameter_first - angle).abs() < 0.01, "{result:?}");
         assert_eq!(p.contact, Transversal, "{result:?}");
     }

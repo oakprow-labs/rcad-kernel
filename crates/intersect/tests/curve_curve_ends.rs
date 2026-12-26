@@ -56,6 +56,23 @@ fn a_part_shorter_than_the_tolerance_on_one_curve_only_is_a_point() {
     assert_eq!(result.points().len(), 1, "{result:?}");
 }
 
+/// An arc 1.2 of the tolerance long, which is the curve followed, crosses a
+/// segment at 60 degrees and covers 0.6 of the tolerance of it.
+#[test]
+fn a_part_shorter_than_the_tolerance_on_the_other_curve_only_is_a_point() {
+    let base = segment([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    let half = 0.6 * BINARY / 8.0;
+    // At its angle pi/6 the arc heads 120 degrees from the x axis.
+    let middle = PI / 6.0;
+    let (sin, cos) = middle.sin_cos();
+    let centre = [-8.0 * cos, -8.0 * sin, 0.0];
+    let domain = (middle - half, middle + half);
+    let steep = circle(centre, [1.0, 0.0, 0.0], 8.0, domain);
+    let result = solve(&steep, &base, &floor(), binary());
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 1, "{result:?}");
+}
+
 #[test]
 fn a_point_where_two_segments_pass_end_to_end_is_at_both_ends() {
     let first = segment([0.0; 3], [5.0, 0.0, 0.0]);
@@ -384,6 +401,36 @@ fn a_part_shorter_than_the_tolerance_on_the_followed_curve_only_is_a_point() {
     let short = circle(centre, [1.0, 0.0, 0.0], larger, (-half, half));
     let whole = circle([0.0; 3], [0.0, 1.0, 0.0], radius, (0.0, TAU));
     let result = solve(&short, &whole, &floor(), binary());
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 1, "{result:?}");
+}
+
+/// The arc starts within the tolerance of the whole circle and leaves it past
+/// the circle's seam, which bounds no stretch.
+#[test]
+fn an_arc_that_leaves_a_whole_circle_past_its_seam_has_no_stretch() {
+    let whole = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0, (2.0, 2.0 + TAU));
+    let shift = [1.5 * BINARY, 0.0, 0.0];
+    let radius = 8.0 + 1e-6 * BINARY;
+    let arc = circle(shift, [1.0, 0.0, 0.0], radius, (1.7, 3.0));
+    let result = solve(&whole, &arc, &floor(), binary());
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 1, "{result:?}");
+}
+
+/// The two ends of the closed circle are 0.97 of the tolerance apart, and the
+/// places beside them on the arc, further out, 1.02 of it: the part between
+/// those is one more on the run that leaves the tolerance past the seam.
+#[test]
+fn a_seam_wider_on_the_followed_arc_than_the_tolerance_bounds_no_stretch() {
+    let radius = 20.0 * BINARY;
+    let half = 0.485 / 20.0;
+    let closed = ring(radius, half, TAU - half);
+    // It is `0.97 + 0.5 sin` of its angle, in tolerances, outside the circle.
+    let centre = [0.0, 0.5 * BINARY, 0.0];
+    let outer = radius + 0.97 * BINARY;
+    let arc = circle(centre, [1.0, 0.0, 0.0], outer, (-1.0, 1.0));
+    let result = solve(&arc, &closed, &floor(), binary());
     assert!(result.overlaps().is_empty(), "{result:?}");
     assert_eq!(result.points().len(), 1, "{result:?}");
 }

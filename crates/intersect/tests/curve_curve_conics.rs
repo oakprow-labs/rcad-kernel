@@ -327,3 +327,153 @@ fn tilted_circles_meet_where_they_are_near_though_not_where_either_is_level() {
     assert!((point.parameter_second - PI).abs() < 1e-3, "{result:?}");
     assert_eq!(point.contact, Tangent);
 }
+
+/// How far apart the seams of a whole circle are tried.
+const SEAMS: [f64; 5] = [0.0, 1.0, FRAC_PI_2, PI, -2.0];
+
+/// A circle of radius `large` about the origin and, inside it but for `bulge`
+/// at angle 0, one of radius `small`.
+struct Bulging {
+    large: f64,
+    small: f64,
+    bulge: f64,
+}
+
+/// Radii whose crossings beside a bulge of about the tolerance are a few
+/// hundredths of a radian apart or less.
+const RADII: [(f64, f64); 3] = [(8.0, 3.0), (100.0, 30.0), (5000.0, 100.0)];
+
+/// So little over the tolerance that the curves are over it apart on less than
+/// a thousandth of the way between the crossings.
+const HAIR: f64 = BINARY / (1 << 24) as f64;
+
+impl Bulging {
+    /// The large circle, whole, with its seam at `seam`.
+    fn whole(&self, seam: f64) -> Circle {
+        circle([0.0; 3], [1.0, 0.0, 0.0], self.large, (seam, seam + TAU))
+    }
+
+    fn middle(&self) -> f64 {
+        self.large - self.small + self.bulge
+    }
+
+    fn arc(&self, domain: (f64, f64)) -> Circle {
+        circle(
+            [self.middle(), 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            self.small,
+            domain,
+        )
+    }
+
+    /// The angle about the small circle's centre, from 0 to pi, where it is
+    /// `outside` the large one.
+    fn angle(&self, outside: f64) -> f64 {
+        let d = self.middle();
+        let far = self.large + outside;
+        ((far * far - d * d - self.small * self.small) / (2.0 * d * self.small)).acos()
+    }
+}
+
+#[test]
+fn a_bulge_past_the_tolerance_parts_two_crossings_wherever_the_seams_are() {
+    for ((large, small), seam) in RADII.into_iter().flat_map(|r| SEAMS.map(|s| (r, s))) {
+        for (bulge, count, contact) in [
+            (JUST_UNDER, 1, Tangent),
+            (BINARY + HAIR, 2, Transversal),
+            (JUST_OVER, 2, Transversal),
+            (1.01 * BINARY, 2, Transversal),
+            (1.2 * BINARY, 2, Transversal),
+        ] {
+            let pair = Bulging {
+                large,
+                small,
+                bulge,
+            };
+            let result = solve(
+                &pair.whole(seam),
+                &pair.arc((-2.0, TAU - 2.0)),
+                &floor(),
+                binary(),
+            );
+            assert!(result.overlaps().is_empty(), "{result:?}");
+            assert_eq!(result.points().len(), count, "{bulge} {seam} {result:?}");
+            let alike = result.points().iter().all(|p| p.contact == contact);
+            assert!(alike, "{bulge} {seam} {result:?}");
+        }
+    }
+}
+
+/// The arc starts 0.95 of the tolerance or more outside the large circle, short
+/// of the bulge, and ends 0.95 of it inside, past the second crossing.
+#[test]
+fn an_arc_over_a_bulge_past_the_tolerance_is_no_stretch() {
+    for ((large, small), seam) in RADII.into_iter().flat_map(|r| SEAMS.map(|s| (r, s))) {
+        for bulge in [
+            JUST_UNDER,
+            BINARY + HAIR,
+            JUST_OVER,
+            1.01 * BINARY,
+            1.1 * BINARY,
+            1.23 * BINARY,
+        ] {
+            let pair = Bulging {
+                large,
+                small,
+                bulge,
+            };
+            let start = -pair.angle(0.95 * BINARY);
+            let arc = pair.arc((start, pair.angle(-0.95 * BINARY)));
+            let result = solve(&pair.whole(seam), &arc, &floor(), binary());
+            let what = format!("{bulge} {seam} {result:?}");
+            if bulge < BINARY {
+                // A seam on the way cuts the stretch in two.
+                let pieces = if seam == 0.0 { 2 } else { 1 };
+                assert_eq!(result.overlaps().len(), pieces, "{what}");
+                assert!(result.points().is_empty(), "{what}");
+                continue;
+            }
+            assert!(result.overlaps().is_empty(), "{what}");
+            let mut found: Vec<_> = result.points().iter().collect();
+            found.sort_by(|p, q| p.parameter_second.total_cmp(&q.parameter_second));
+            let contacts: Vec<_> = found.iter().map(|p| p.contact).collect();
+            assert_eq!(contacts, [Tangent, Transversal], "{what}");
+            assert_eq!(found[0].parameter_second, start, "{what}");
+        }
+    }
+}
+
+/// The arc starts between the first crossing and the bulge and runs on far past
+/// the second crossing, which is a point of its own.
+#[test]
+fn a_crossing_past_a_bulge_is_not_taken_for_the_start_of_the_arc() {
+    for ((large, small), seam) in RADII.into_iter().flat_map(|r| SEAMS.map(|s| (r, s))) {
+        for bulge in [JUST_OVER, 1.001 * BINARY, 1.04 * BINARY, 1.08 * BINARY] {
+            let pair = Bulging {
+                large,
+                small,
+                bulge,
+            };
+            let crossing = pair.angle(0.0);
+            let start = -0.28 * crossing;
+            let result = solve(
+                &pair.whole(seam),
+                &pair.arc((start, 2.0)),
+                &floor(),
+                binary(),
+            );
+            let mut found: Vec<_> = result
+                .points()
+                .iter()
+                .map(|p| (p.parameter_second, p.contact))
+                .collect();
+            found.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let what = format!("{bulge} {seam} {result:?}");
+            assert!(result.overlaps().is_empty(), "{what}");
+            assert_eq!(found.len(), 2, "{what}");
+            assert_eq!(found[0], (start, Tangent), "{what}");
+            assert_eq!(found[1].1, Transversal, "{what}");
+            assert!((found[1].0 - crossing).abs() < 1e-6, "{what}");
+        }
+    }
+}

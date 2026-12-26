@@ -112,7 +112,10 @@ fn sections_that_come_near_only_where_they_are_steep_touch_there() {
 }
 
 /// As above, with the sideways offsets putting the curves no more than 1.0045
-/// of the tolerance apart, at an angle away from where the heights turn.
+/// of the tolerance apart, at an angle away from where the heights turn. A
+/// section about `c` is at height `h + slope (x - c_x)`, and at an angle whose
+/// unit vector is `u` its radius is `8 + c.u`: the angles here and below are
+/// those at which the two heights are then one.
 #[test]
 fn sections_off_the_axis_that_part_barely_over_the_tolerance_keep_two_points() {
     let (sin, cos) = 1.01915_f64.sin_cos();
@@ -126,7 +129,7 @@ fn sections_off_the_axis_that_part_barely_over_the_tolerance_keep_two_points() {
     );
     let result = solve(&first, &second, &can(), binary());
     assert_eq!(result.points().len(), 2, "{result:?}");
-    for (p, angle) in result.points().iter().zip([1.0517, 5.2315]) {
+    for (p, angle) in result.points().iter().zip([1.2462, 5.3784]) {
         assert!((p.parameter_first - angle).abs() < 0.01, "{result:?}");
     }
 }
@@ -153,7 +156,7 @@ fn sections_off_the_axis_that_part_between_the_turns_keep_two_points() {
     let long = 8.0 * slope.hypot(1.0);
     let second = Ellipse::new(f, long, 8.0, ParameterRange::FULL_TURN, tol()).unwrap();
     let result = solve(&first, &second, &can(), binary());
-    at_angles(&result, &[0.93, 5.13], Transversal, 2e-2);
+    at_angles(&result, &[0.7437, 5.0083], Transversal, 1e-2);
 }
 
 /// Two sections about centres 0.45 of the tolerance off the axis to opposite
@@ -173,7 +176,7 @@ fn sections_off_the_axis_part_where_the_offsets_put_them() {
     );
     let result = solve(&first, &second, &can(), binary());
     assert_eq!(result.points().len(), 2, "{result:?}");
-    for (p, angle) in result.points().iter().zip([1.0685, 5.2147]) {
+    for (p, angle) in result.points().iter().zip([1.3170, 5.5378]) {
         assert!((p.parameter_first - angle).abs() < 0.01, "{result:?}");
         assert_eq!(p.contact, Transversal, "{result:?}");
     }
@@ -360,5 +363,65 @@ fn the_seams_of_two_whole_curves_bound_no_stretch() {
     for (p, expected) in result.points().iter().zip([angle, TAU - angle]) {
         assert!((p.parameter_first - expected).abs() < 0.01, "{result:?}");
         assert_eq!(p.contact, Transversal, "{result:?}");
+    }
+}
+
+/// The section of the cylinder of `radius` about the z axis at heights `height`
+/// and the `rise` along x and y times those coordinates, with its normal up or
+/// down.
+fn leaning(radius: f64, height: f64, (x, y): (f64, f64), up: f64) -> Ellipse {
+    let slope = x.hypot(y);
+    let normal = [-x * up, -y * up, up];
+    let f = frame([0.0, 0.0, height], normal, [x, y, slope * slope]);
+    let long = radius * slope.hypot(1.0);
+    Ellipse::new(f, long, radius, ParameterRange::FULL_TURN, tol()).unwrap()
+}
+
+/// The first section is on the cylinder and the second is off it by a share of
+/// the tolerance. They are at one height at the angle chosen and at one other,
+/// and there they cross, however steep they are.
+#[test]
+fn steep_sections_cross_where_one_is_off_the_cylinder() {
+    let along = |slope: f64, angle: f64| (slope * angle.cos(), slope * angle.sin());
+    let up = |(x, y): (f64, f64), angle: f64| x * angle.cos() + y * angle.sin();
+    for (first, second, chosen) in [
+        (along(3.0, 0.0), along(2.0, 1.0), 1.5),
+        (along(1.2, 0.4), along(1.0, -0.9), 0.9),
+        (along(10.0, 0.0), along(5.0, 2.5), 0.9),
+        (along(10.0, 0.0), along(-10.0, 0.0), 2.6),
+        (along(100.0, 0.3), along(100.0, 1.4), 1.5),
+        (along(1000.0, 0.0), along(700.0, 0.2), 0.9),
+        (along(1000.0, 0.0), along(0.5, 2.0), 2.6),
+        (along(1000.0, 0.0), along(1000.0, 1.5), 1.5),
+    ] {
+        for (share, facing) in [
+            (0.0, -1.0),
+            (0.28, 1.0),
+            (0.72, 1.0),
+            (0.99, -1.0),
+            (-0.49, 1.0),
+            (-0.99, -1.0),
+        ] {
+            let radius = 8.0 + share * tol().linear();
+            // The heights differ by `apart` and a constant: as much at the
+            // angle chosen as at its mirror image about the angle where that
+            // turns.
+            let apart = |t: f64| 8.0 * up(first, t) - radius * up(second, t);
+            let turn = apart(FRAC_PI_2).atan2(apart(0.0));
+            let on = leaning(8.0, -apart(chosen), first, 1.0);
+            let off = leaning(radius, 0.0, second, facing);
+            let result = solve(&on, &off, &drum(8.0), tol());
+            let what = format!("{first:?} {second:?} {share} {result:?}");
+            assert!(result.overlaps().is_empty(), "{what}");
+            assert_eq!(result.points().len(), 2, "{what}");
+            for angle in [chosen, 2.0 * turn - chosen] {
+                let found = result.points().iter().find(|p| {
+                    let aside = p.point.y.atan2(p.point.x) - angle;
+                    aside.sin().abs() < 1e-4 && aside.cos() > 0.0
+                });
+                let contact = found.map(|p| p.contact);
+                assert_eq!(contact, Some(Transversal), "{angle}: {what}");
+            }
+        }
     }
 }

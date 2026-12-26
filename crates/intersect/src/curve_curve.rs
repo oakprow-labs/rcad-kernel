@@ -132,8 +132,9 @@ impl CurveCurveIntersection {
 /// counts and not its domains. Each curve is to lie in it, as
 /// [`intersect_curve_surface`] judges that.
 ///
-/// Some pairs are not solved yet, unless the two whole curves are one to within
-/// the tolerance:
+/// Some pairs are not solved yet, unless the two whole curves are taken for one:
+/// that is if a bound on how far apart they get, which can be about twice the
+/// real distance, is less than the tolerance.
 ///
 /// - two ellipses on a plane;
 /// - two ellipses on a cylinder, where one stays less than the tolerance from
@@ -163,12 +164,10 @@ impl CurveCurveIntersection {
 ///   there is one. Two crossings with the curves apart between them are two
 ///   points. Near a shallow crossing the curves stay within the tolerance for
 ///   a long way, and are one point all the same unless ends of the curves
-///   bound that part on both sides. On a cylinder two circles or ellipses cross
-///   where they are at one height at the same angle about the axis, however
-///   steep they are and however far each is off the cylinder. The places where
-///   curves that do not lie quite in the surface, or two ellipses of a cylinder,
-///   are nearest or farthest between their crossings are looked for among 64
-///   places of a turn, so two such places closer together than that can be one.
+///   bound that part on both sides. The places where curves that do not lie
+///   quite in the surface, or two ellipses of a cylinder, are nearest or
+///   farthest between their crossings are looked for among 64 places of a turn,
+///   so two such places closer together than that can be one.
 /// - A point's [`contact`](CurveCurvePoint::contact) says how the curves meet
 ///   there: [`Transversal`](Contact::Transversal) if they cross, and
 ///   [`Tangent`](Contact::Tangent) if they touch, or cross twice without
@@ -177,6 +176,14 @@ impl CurveCurveIntersection {
 ///   circle or ellipse. A crossing counts if both curves reach it, or end less
 ///   than the tolerance short of it: an arc that ends between two shallow
 ///   crossings has the one it reaches, and crosses.
+/// - Curves that are off the surface cross where they do as seen square to it,
+///   if they are less than the tolerance apart there. To cross, one curve gets
+///   from one side of the other to the other side: by a 1,024th of the tolerance
+///   or more on each, as rounding alone can put curves that touch a little past
+///   each other. On a cylinder two circles or ellipses cross where they are at
+///   one height at the same angle about the axis, however steep they are and
+///   however far each is off the cylinder. If one stays less than the tolerance
+///   from the plane of the other all the way round, they cross as on that plane.
 ///
 /// Swapping the curves swaps the parameters and gives the same result.
 ///
@@ -210,23 +217,18 @@ pub fn intersect_curve_curve(
     };
     let one = Side::of(first)?;
     let two = Side::of(second)?;
+    // Products of distances are to fit in an `f64`.
+    for number in one.key().1.into_iter().chain(two.key().1) {
+        let room = 1024.0 * number;
+        finite(room * room)?;
+    }
     for curve in [first, second] {
         let found = intersect_curve_surface(curve, on, tolerance)?;
         if !matches!(found, CurveSurfaceIntersection::LiesIn { .. }) {
-            return Err(IntersectError::CurveNotOnSurface);
+            return Err(IntersectError::CurveNotOnSurface {});
         }
     }
     // The curve whose whole line or circle the other is followed against is
-    // Products of distances are to fit in an `f64`.
-    for number in one.key().1.into_iter().chain(two.key().1) {
-        let room = 1024.0 * number;
-        finite(room * room)?;
-    }
-    // Products of distances are to fit in an `f64`.
-    for number in one.key().1.into_iter().chain(two.key().1) {
-        let room = 1024.0 * number;
-        finite(room * room)?;
-    }
     // picked by the curves alone, so that the order they come in changes
     // nothing.
     let swapped = one.comes_before(&two);

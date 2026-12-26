@@ -5223,19 +5223,21 @@ A very small curve that only touches the plane can give the error too, though a 
 
 ## New arcs: what is refused, or can be missed
 
-**What.** Four limits of `new_arcs`, the step of a boolean that cuts the curve of each pair of faces at the new vertices.
-- A vertex that is missing, as at a crossing that `new_vertices` loses, is found only where the piece that it leaves has its midpoint inside both faces (an end with no vertex) or on the boundary of one. A piece whose midpoint is outside is dropped although part of it may be inside, and a closed curve with no vertex, or with one, is judged at one point.
-- A vertex is on a curve only strictly within its tolerance, or that of an edge it is on. Where two surfaces cross at a small angle `a`, a point within `T` of both can be `T / sin a` from their curve, and the piece then ends where there is no vertex.
+**What.** Five limits of `new_arcs`, the step of a boolean that cuts the curve of each pair of faces at the new vertices.
+- A vertex that is missing, as at a crossing that `new_vertices` loses, is found where a piece that it leaves has its midpoint inside both faces, or where an odd number of arcs then ends at another vertex. A piece whose midpoint is outside is dropped although part of it may be inside; if that leaves every vertex with an even number of arcs, or the curve is closed with no vertex or one, nothing notices.
+- A piece with an end that has no vertex, and its midpoint on a boundary, is dropped as the stub that a patch leaves past its face, unless one of nine places along it is inside both faces. A real arc that is inside only between those places is dropped with it.
+- A vertex is on a curve only strictly within its tolerance, or that of an edge it is on. Where two surfaces cross at an angle `a`, a point within `T` of both can be `T / sin a` from their curve, which is more than `T` at every angle but a right one. Valid bodies are then refused. At the default tolerance this is seen with a face that passes within `T` of the seam vertex of a drum, at slopes to its cap from 1 to 89 degrees: in a sweep of faces placed within `5T` of that vertex, about a third of those that the earlier steps accept are refused here.
 - Two cylinders that `intersect_surfaces` does not solve are refused as soon as their face boxes overlap, although the faces may not meet.
 - A contact at a point alone is not looked for: an isolated point of the two surfaces is not judged.
 
-**When it matters.** The first and second, for bodies that graze each other. The third, for bodies with two cylinders side by side or crossing, until P5-15. The fourth, for two cylinders with skew axes that touch, which are refused today for the third.
+**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side or crossing, until P5-15. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
 **Options**
-1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, the second the third limit.
+1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, P5-15 the fourth limit.
 2. **Sample each piece at several points and refuse one that is partly inside.** It finds more lost vertices, but not all.
+3. **Cut a curve at a vertex that is within `T` of both surfaces, and store the distance on the arc.** It takes up the third limit. It needs a rule for the two close lines of a shallow cut, so that the vertex cuts only its own.
 
-**Cost.** Option 1 is the third option of the entry above and P5-15. Option 2 is a few lines, and a walk of both boundaries for each sample.
+**Cost.** Option 1 is the third option of the entry above and P5-15. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
 
 **Source.** P5-23 (`crates/kernel/src/new_arcs.rs`).
 

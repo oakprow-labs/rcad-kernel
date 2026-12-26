@@ -173,6 +173,11 @@ mod tests {
         // `2 t (1 - t)` is at most 0.5, though a coefficient is 1.
         let found = largest(&[0.0, 1.0, 0.0], f64::NEG_INFINITY, 1e-9);
         assert!((0.5..=0.5 + 1e-9).contains(&found), "{found}");
+        // No halving lands on the largest of `3 t^2 (1 - t)`, 4/9 at 2/3, so
+        // that a close bound takes many.
+        let found = largest(&[0.0, 0.0, 1.0, 0.0], f64::NEG_INFINITY, 1e-9);
+        let most = 4.0 / 9.0;
+        assert!((most - 1e-12..=most + 2e-9).contains(&found), "{found}");
         // An end is the largest value as it stands.
         assert_eq!(largest(&[0.0, 1.0, 2.0], f64::NEG_INFINITY, 1e-9), 2.0);
         assert_eq!(largest(&[-3.0], f64::NEG_INFINITY, 1e-9), -3.0);

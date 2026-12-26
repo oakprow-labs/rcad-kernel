@@ -1327,7 +1327,7 @@ spline whose control points make one at knots that differ only in the last few b
    bound on the rounding of a curve's own evaluation, which can be far larger than
    the coordinates suggest.
 
-**Source.** PR #PRNUM.
+**Source.** PR #424.
 
 ### A path's frames do not follow what happens inside the linear tolerance
 
@@ -1382,7 +1382,7 @@ turned about the path.
    coordinate, not only one along the tangents. Tried: it is right near the origin,
    but plane cusps from 100 mm out, right today, were then off by up to 1e-2 rad.
 
-**Source.** PR #PRNUM.
+**Source.** PR #424.
 
 ### A torus touching its axis
 

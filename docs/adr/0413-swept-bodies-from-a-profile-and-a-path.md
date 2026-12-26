@@ -60,4 +60,4 @@ Edit (2026-12-25): PR #413 adds a check between the samples. Once all three samp
 
 Edit (2026-12-25): PR #414 lifts two limits named in this file. All loops of a profile are now fitted at one row of sections, by `construct::sweep_loops`, so at each `v` every side is the same affine copy of its edge of the profile and a thin wall does not come out crossed. A smooth piece that turns a long way is now swept, the helix of 16 turns and the tight cubics among them (the Edit of the same PR in docs/adr/0248-sweep-error-is-measured-at-samples.md). The stalls of splines with uneven knots come from `PathFrames::frame_at`, whose fix is a change of its own.
 
-Edit (2026-12-26): PR #PRNUM makes the change to `PathFrames::frame_at` named under Consequences: a frame asked just past a sample is no longer turned by the rounding of a short chord (crates/construct/tests/sweep_rounding.rs).
+Edit (2026-12-26): PR #424 makes the change to `PathFrames::frame_at` named under Consequences: a frame asked just past a sample is no longer turned by the rounding of a short chord (crates/construct/tests/sweep_rounding.rs).

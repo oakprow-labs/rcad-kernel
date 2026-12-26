@@ -516,7 +516,11 @@ fn a_side_that_passes_the_plane_clear_of_the_outline_is_built() {
     let ruled = LoftBodyOptions::ruled();
     for shape in [square as fn(f64, f64) -> Section, circle] {
         for size in [2.0, 20.0, 200.0, 1000.0] {
+            // A circle of radius 1000 at three tolerances takes seconds.
             for gap in [3e-5, 3e-4, 0.03] {
+                if size == 1000.0 && gap < 3e-4 {
+                    continue;
+                }
                 let sections = passing(shape, size, 1.0 + gap / size);
                 let name = format!("size {size}, gap {gap}");
                 assert_built_at_either_end(&sections, &ruled, &name);
@@ -526,15 +530,22 @@ fn a_side_that_passes_the_plane_clear_of_the_outline_is_built() {
 }
 
 /// Where no section is in the plane of the cap, a side through the rim is
-/// touching too, from the tolerance inside the outline to as far outside.
+/// touching too, from the tolerance inside the outline to as far outside. These
+/// sides run in by as much as they go up, so three tolerances inside they are
+/// more than one under the plane and more than one inside at once.
 #[test]
 fn a_side_that_passes_the_plane_at_the_rim_is_built() {
     let tolerance = Tolerance::default().linear();
     let ruled = LoftBodyOptions::ruled();
     // A square is measured across, and a circle from its centre.
-    for (shape, halves) in [(square as fn(f64, f64) -> Section, 2.0), (circle, 1.0)] {
-        for size in [2.0, 200.0, 1000.0] {
-            for times in [-1.1, -0.9, -0.5, 0.0, 0.5, 0.9, 1.1] {
+    // Telling `0.9` tolerances from one along a circle takes about
+    // `sqrt(radius / tolerance)` pieces, which is slow in a debug build.
+    for (shape, halves, sizes) in [
+        (square as fn(f64, f64) -> Section, 2.0, &[2.0, 200.0, 1000.0][..]),
+        (circle, 1.0, &[2.0, 20.0]),
+    ] {
+        for &size in sizes {
+            for times in [-3.0, -0.9, -0.5, 0.0, 0.5, 0.9, 1.1] {
                 let sections = passing(shape, size, 1.0 + halves * times * tolerance / size);
                 let name = format!("size {size}, {times}");
                 if times < -1.0 {

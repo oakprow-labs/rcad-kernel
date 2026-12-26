@@ -328,6 +328,16 @@ fn p_curves_that_need_many_knots_leave_a_curve_near_the_exact_one() {
 }
 
 #[test]
+fn a_curve_that_cannot_be_had_close_to_the_exact_one_is_loosened() {
+    // Thin and nearly parallel: with half the tolerance to the exact curve
+    // there is no fit within the knots, so the pair is solved only by the next
+    // share, four tolerances.
+    let seams = [0.735_907_118_094_252, 5.947_200_042_998_075];
+    let off = worst_of(1.415, 1.559, 2.5e-3, 0.116_084_266_580_310_46, seams);
+    assert!(off < 4.0 * tol().linear(), "{off}");
+}
+
+#[test]
 fn radii_from_a_hundredth_of_a_millimetre_to_ten_metres() {
     for (radius, other, angle, apart, swapped) in [
         (1e-2, 5e-2, FRAC_PI_3, 0.01, true),

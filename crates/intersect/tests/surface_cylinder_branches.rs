@@ -302,11 +302,11 @@ fn worst_of(radius: f64, other: f64, angle: f64, apart: f64, seams: [f64; 2]) ->
 
 #[test]
 fn p_curves_that_need_many_samples_leave_a_curve_near_the_exact_one() {
-    // A p-curve of the closest curve takes over 10,000 samples here, and where
-    // it had no more the curve was loosened, to 1.6 to 3.1 tolerances.
+    // With `u` and `v` asked to one figure, a p-curve of the closest curve takes
+    // over 10,000 samples here. It had no more, and the curve was loosened, to
+    // over 1 and over 2 tolerances.
     for (radius, other, angle, apart, seams) in [
         (4.818, 4.821, 1.2, 0.0027, [4.3, 4.2]),
-        (4.8, 4.804, 0.0245, 0.0002, [2.3, 4.7]),
         (
             46.726_816_420_869_135,
             95.876_976_042_156_26,

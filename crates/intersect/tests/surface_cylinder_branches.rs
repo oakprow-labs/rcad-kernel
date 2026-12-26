@@ -191,6 +191,21 @@ fn skew_axes_at_any_angle_follow_the_quadratic_on_each_ruling() {
 }
 
 #[test]
+fn nearly_equal_radii_leave_a_curve_a_few_tolerances_from_the_exact_one() {
+    // The surfaces cross at a flat angle near two rulings, and the curve is
+    // held to each of them rather than to where they cross: it can slide along
+    // them there, by less than this (docs/enhancements.md).
+    for (radius, other) in [(10.0, 10.001), (100.0, 100.1)] {
+        let a = upright(0.0, 0.0, radius, FULL, (-2.0 * other, 2.0 * other));
+        let b = slanted(other, FRAC_PI_2, 0.0, 2.0 * other);
+        let result = solve(&a, &b, tol());
+        expect_two_loops(&result);
+        expect_on_both(&a, &b, &result);
+        expect_all_rulings(&a, &b, &result, 10.0 * tol().linear());
+    }
+}
+
+#[test]
 fn radii_from_a_hundredth_of_a_millimetre_to_ten_metres() {
     for (radius, other, angle, apart, swapped) in [
         (1e-2, 5e-2, FRAC_PI_3, 0.01, true),

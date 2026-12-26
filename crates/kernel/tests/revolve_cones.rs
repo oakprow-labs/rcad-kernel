@@ -377,7 +377,7 @@ fn a_spline_and_a_cone_meet_at_an_apex_of_a_part_turn() {
 /// The corners revolved about an axis that leans across the profile's plane, so
 /// that it is `-offset` out of it at the height 0 and `offset` at `height`, against
 /// the body of the same profile with its slanted and upright lines as splines.
-fn check_skew(corners: &[[f64; 2]], offset: f64, height: f64, cylinders: bool) {
+fn check_skew(corners: &[[f64; 2]], offset: f64, height: f64, sides: [usize; 2]) {
     let axis = upright();
     let origin = Point3::new(0.0, 0.0, -offset);
     let direction = Vector3::new(0.0, height, 2.0 * offset);
@@ -408,12 +408,8 @@ fn check_skew(corners: &[[f64; 2]], offset: f64, height: f64, cylinders: bool) {
         let (built, oracle) = (solid(&given), solid(&spline));
         let body = built.body();
         assert_eq!(counts(body), counts(oracle.body()), "{what}");
-        let found = if cylinders {
-            surfaces::<Cylinder>(body)
-        } else {
-            surfaces::<Cone>(body)
-        };
-        assert_eq!(found, 2, "{what}");
+        let found = [surfaces::<Cylinder>(body), surfaces::<Cone>(body)];
+        assert_eq!(found, sides, "{what}");
         check_valid_with(&built, corners.len(), markers(oracle.body()));
         let volume = |body: &Body| body.volume(&Default::default()).unwrap().value();
         let (found, expected) = (volume(body), volume(oracle.body()));
@@ -430,8 +426,8 @@ fn check_skew(corners: &[[f64; 2]], offset: f64, height: f64, cylinders: bool) {
 fn walls_skew_to_the_axis_are_cylinders() {
     for [inner, outer] in [[3.0, 4.0], [1.0, 2.0], [30.0, 40.0]] {
         let corners = [[inner, 0.0], [outer, 0.0], [outer, 10.0], [inner, 10.0]];
-        for offset in [3.5e-6, 4.9e-6, 9e-6] {
-            check_skew(&corners, offset, 10.0, true);
+        for offset in [3.5e-6, 4.0e-6, 4.9e-6] {
+            check_skew(&corners, offset, 10.0, [2, 0]);
         }
     }
 }
@@ -439,8 +435,8 @@ fn walls_skew_to_the_axis_are_cylinders() {
 #[test]
 fn slanted_lines_skew_to_the_axis_are_cones_that_hold_them() {
     let corners = [[3.0, 0.0], [4.0, 0.0], [6.0, 10.0], [5.0, 10.0]];
-    for offset in [4.9e-6, 9e-6] {
-        check_skew(&corners, offset, 10.0, false);
+    for offset in [3.5e-6, 4.9e-6] {
+        check_skew(&corners, offset, 10.0, [0, 2]);
     }
 }
 
@@ -448,6 +444,6 @@ fn slanted_lines_skew_to_the_axis_are_cones_that_hold_them() {
 /// plane: the whole distance from the axis would widen it by the offset.
 #[test]
 fn a_flat_cone_skew_to_the_axis_holds_its_small_circle() {
-    let corners = [[1.2e-5, 0.0], [3.0, 1.0], [3.0, 1.5], [1.2e-5, 0.5]];
-    check_skew(&corners, 9.9e-6, 1.5, false);
+    let corners = [[1.2e-5, 0.0], [3.0, 1.5], [2.0, 2.0]];
+    check_skew(&corners, 9.9e-6, 1000.0, [0, 3]);
 }

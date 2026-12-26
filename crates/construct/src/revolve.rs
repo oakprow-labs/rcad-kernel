@@ -289,11 +289,13 @@ pub fn revolve_spline(
 
 /// A cone through the line's two ends, with `v` along its axis from the start's
 /// foot. Its `z` is the axis or the axis reversed, whichever way the line gets
-/// farther from it. An end less than the linear tolerance from the axis (`<`) is
-/// the apex, and the cone goes through it there exactly.
+/// farther from it. An end less than the linear tolerance from the axis (`<`), or
+/// not on the profile's side of it, is the apex, and the cone goes through the
+/// axis there exactly. `half_angle` is the line's, in `[0, pi/2]`.
 fn cone(
     line: &Line,
-    ends_size: f64,
+    half_angle: f64,
+    noise: f64,
     profile: &Profile,
     axis: &Axis,
     turn: ParameterRange,
@@ -303,38 +305,28 @@ fn cone(
     // while a cone was a spline, stays refused.
     NurbsCurve::from_line(line)?;
     let [start, end] = [profile.radials[0], profile.radials[1]];
-    let on_axis = [start, end].map(|r| tolerance.is_zero(r.radius));
-    let [first, last] = [0, 1].map(|k| if on_axis[k] { 0.0 } else { profile.rho[k] });
+    let at_apex = apexes(profile, tolerance);
+    let [first, last] = signed_radii(profile, tolerance);
     let d = line.direction();
     let length = line.domain().length();
     let up = d.dot(axis.z);
     let sense = if (last - first) * up < 0.0 { -1.0 } else { 1.0 };
     let z = axis.z * sense;
-    // What is only rounding of the coordinates is nothing.
-    let noise = 16.0 * f64::EPSILON * (ends_size + (axis.origin - ORIGIN).length());
     let most = |found: [f64; 2]| {
         let over = found.into_iter().filter(|&distance| distance > noise);
         over.fold(0.0_f64, f64::max)
     };
     // How far the apex's end of the line is from the axis, and how far an end is
     // out of the profile's plane.
-    let apex = most([start, end].map(|r| {
-        if tolerance.is_zero(r.radius) {
-            r.radius
+    let apex = most([0, 1].map(|k| {
+        if at_apex[k] {
+            profile.radials[k].radius
         } else {
             0.0
         }
     }));
     let across = axis.z.cross(profile.x);
     let out_of_plane = most([start, end].map(|r| r.arm.dot(across).abs()));
-    let alpha = d.cross(axis.z).length().atan2(up);
-    let half_angle = if apex > 0.0 {
-        (last - first).abs().atan2((up * length).abs())
-    } else if alpha > FRAC_PI_2 {
-        PI - alpha
-    } else {
-        alpha
-    };
     // How far `v` goes for each unit of `t`. Next to a quarter turn the tangent of
     // the half angle is coarse, so there the radius decides: the cone holds the
     // line's radius, and its height to rounding.
@@ -364,8 +356,8 @@ fn cone(
         surface: RevolvedSurface::Cone(cone),
         map: RevolutionMap::cone(turn, line.domain().start(), rise, sense < 0.0),
         collapsed: CollapsedSides {
-            v_start: on_axis[0],
-            v_end: on_axis[1],
+            v_start: at_apex[0],
+            v_end: at_apex[1],
         },
         deviation: apex.max(out_of_plane),
     })
@@ -376,29 +368,34 @@ fn between_zero_and(end: f64) -> Result<ParameterRange, ConstructError> {
     Ok(ParameterRange::new(end.min(0.0), end.max(0.0))?)
 }
 
-/// A cylinder of the line's start's radius, with `v` along the axis from the
-/// start's foot.
+/// Which of a cone's two ends are its apex. An end can be the linear tolerance or
+/// more from the axis and still not on the profile's side of it, by being out of
+/// the profile's plane.
+fn apexes(profile: &Profile, tolerance: Tolerance) -> [bool; 2] {
+    [0, 1].map(|k| tolerance.is_zero(profile.radials[k].radius) || profile.rho[k] <= 0.0)
+}
+
+/// The ends' signed distances from the axis, 0 for an apex.
+fn signed_radii(profile: &Profile, tolerance: Tolerance) -> [f64; 2] {
+    let at_apex = apexes(profile, tolerance);
+    [0, 1].map(|k| if at_apex[k] { 0.0 } else { profile.rho[k] })
+}
+
+/// A cylinder about the axis, which is `frame`'s z, with `v` along it from the
+/// frame's origin, the foot of the line's start.
 fn cylinder(
     line: &Line,
-    profile: &Profile,
-    axis: &Axis,
+    frame: Frame,
+    radius: f64,
     turn: ParameterRange,
+    deviation: f64,
     tolerance: Tolerance,
 ) -> Result<Revolution, ConstructError> {
-    let start = profile.radials[0];
-    let rise = line.direction().dot(axis.z);
+    let rise = line.direction().dot(frame.z_axis());
     let length = line.domain().length();
-    // A start on the axis has no radial direction; the cylinder is then refused
-    // for its radius, as for any other that thin.
-    let hint = if start.radius > 0.0 {
-        start.arm
-    } else {
-        profile.x
-    };
-    let frame = Frame::new(start.foot, axis.z, hint, tolerance)?;
     let cylinder = Cylinder::new(
         frame,
-        start.radius,
+        radius,
         turn,
         between_zero_and(rise * length)?,
         tolerance,
@@ -410,7 +407,7 @@ fn cylinder(
             v_start: false,
             v_end: false,
         },
-        deviation: length * line.direction().cross(axis.z).length(),
+        deviation,
     })
 }
 
@@ -531,15 +528,64 @@ pub fn revolve_line(
     profile.check_crossing(tolerance)?;
     profile.check_extent(angle, tolerance)?;
     let d = line.direction();
-    let alpha = d.cross(axis.z).length().atan2(d.dot(axis.z));
+    let length = line.domain().length();
+    let start = profile.radials[0];
+    let sideways = d.cross(axis.z).length();
+    let alpha = sideways.atan2(d.dot(axis.z));
+    // What is only rounding of the coordinates is nothing.
+    let size = ends.iter().map(|&p| (p - ORIGIN).length());
+    let noise = 16.0 * f64::EPSILON * (size.fold(0.0, f64::max) + (axis_origin - ORIGIN).length());
+    // A line whose ends are out of the profile's plane by different amounts is
+    // skew to the axis. What it goes sideways widens nothing, so the angle that
+    // counts is the one in the plane.
+    let across = axis.z.cross(profile.x);
+    let skew = d.dot(across).abs() * length > noise;
+    let [first, last] = signed_radii(&profile, tolerance);
+    let widening = (last - first).abs();
+    let in_plane = widening.atan2((d.dot(axis.z) * length).abs());
     if tolerance.is_parallel(alpha) {
-        cylinder(line, &profile, &axis, turn, tolerance)
+        // A start on the axis has no radial direction; the cylinder is then
+        // refused for its radius, as for any other that thin.
+        let towards = if start.radius > 0.0 {
+            start.arm
+        } else {
+            profile.x
+        };
+        let frame = Frame::new(start.foot, axis.z, towards, tolerance)?;
+        cylinder(
+            line,
+            frame,
+            start.radius,
+            turn,
+            length * sideways,
+            tolerance,
+        )
     } else if (alpha - FRAC_PI_2).abs() < tolerance.angular() {
         plane(line, &profile, &axis, turn, tolerance)
+    } else if skew && tolerance.is_parallel(in_plane) {
+        let radius = profile.rho[0];
+        let off = |k: usize| {
+            let arm = profile.radials[k].arm;
+            (profile.rho[k] - radius).hypot(arm.dot(across))
+        };
+        let frame = Frame::new(start.foot, axis.z, profile.x, tolerance)?;
+        cylinder(line, frame, radius, turn, off(0).max(off(1)), tolerance)
     } else {
-        let size = ends.iter().map(|&p| (p - ORIGIN).length());
-        let size = size.fold(0.0, f64::max);
-        cone(line, size, &profile, &axis, turn, tolerance)
+        // An apex moved to the axis changes the line's angle as well.
+        let at_apex = apexes(&profile, tolerance);
+        let moved = (0..2).any(|k| at_apex[k] && profile.radials[k].radius > noise);
+        let half_angle = if skew || moved {
+            in_plane
+        } else if alpha <= FRAC_PI_2 {
+            alpha
+        } else if PI - alpha < FRAC_PI_4 {
+            // `PI - alpha` loses a small angle to rounding. The angle tolerance
+            // was judged from `alpha`, so it is not undercut.
+            sideways.atan2(-d.dot(axis.z)).max(tolerance.angular())
+        } else {
+            PI - alpha
+        };
+        cone(line, half_angle, noise, &profile, &axis, turn, tolerance)
     }
 }
 

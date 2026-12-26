@@ -935,7 +935,8 @@ impl<'a> Turn<'a> {
         let v_at = |t| -> Result<f64, GeometryError> {
             let point = line.evaluate(t)?;
             Ok(if cone.half_angle() > FRAC_PI_4 {
-                let radius = self.axis.arm(point).1.length();
+                // In the profile's plane: the line may be a little out of it.
+                let radius = self.axis.arm(point).1.dot(frame.x_axis());
                 (radius - cone.radius()) / cone.half_angle().tan()
             } else {
                 (point - frame.origin()).dot(frame.z_axis())

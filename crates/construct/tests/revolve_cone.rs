@@ -357,7 +357,7 @@ fn a_line_skew_to_the_axis_stays_within_the_deviation() {
 /// profile's plane (`<` the angular tolerance).
 #[test]
 fn a_skew_line_is_judged_by_its_angle_in_the_profiles_plane() {
-    let height = 10.0;
+    let height = 1000.0;
     let at_limit = tol().angular() * height;
     for (widening, cylinder) in [(0.0, true), (0.99, true), (1.01, false)] {
         for sense in [1.0, -1.0] {

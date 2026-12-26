@@ -319,7 +319,7 @@ pub(crate) struct Found<'a> {
 }
 
 /// `value`, or an overflow error if it is not finite.
-fn finite(value: f64) -> Result<f64, IntersectError> {
+pub(crate) fn finite(value: f64) -> Result<f64, IntersectError> {
     if value.is_finite() {
         Ok(value)
     } else {

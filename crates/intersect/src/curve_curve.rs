@@ -2,7 +2,7 @@
 
 mod carrier;
 
-use crate::curve_surface::{Conic, Shape};
+use crate::curve_surface::{Conic, Shape, finite};
 use crate::{Contact, CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use carrier::{Meeting, Shared};
 use geometry::{
@@ -186,8 +186,9 @@ impl CurveCurveIntersection {
 /// [`IntersectError::UnsupportedCurve`] if a curve is, or for a pair that is
 /// not solved, as above.
 /// [`IntersectError::CurveNotOnSurface`] if a curve is the tolerance or more
-/// from the surface somewhere. [`IntersectError::Geometry`] if a distance is
-/// too large for an `f64`, or a circle or an ellipse that bends more tightly
+/// from the surface somewhere. [`IntersectError::Geometry`] if a curve is larger
+/// or further from the origin than about 1e151 mm, where products of distances
+/// do not fit in an `f64`, or if a circle or an ellipse that bends more tightly
 /// than twice the tolerance has no single nearest point to a point near it.
 pub fn intersect_curve_curve(
     first: &dyn Curve,
@@ -216,6 +217,11 @@ pub fn intersect_curve_curve(
         }
     }
     // The curve whose whole line or circle the other is followed against is
+    // Products of distances are to fit in an `f64`.
+    for number in one.key().1.into_iter().chain(two.key().1) {
+        let room = 1024.0 * number;
+        finite(room * room)?;
+    }
     // picked by the curves alone, so that the order they come in changes
     // nothing.
     let swapped = one.comes_before(&two);

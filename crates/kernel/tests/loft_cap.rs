@@ -338,7 +338,12 @@ fn a_crossing_is_found_from_the_tolerance_inside_the_outline() {
         if refused {
             assert_refused_at_either_end(&sections, &ruled, "beside the outline");
         } else {
-            let found = build(&row(&sections), &ruled, BodyKind::Solid, Tolerance::default());
+            let found = build(
+                &row(&sections),
+                &ruled,
+                BodyKind::Solid,
+                Tolerance::default(),
+            );
             assert!(found.is_ok(), "{times}: {:?}", found.err());
         }
     }
@@ -355,16 +360,16 @@ fn a_side_that_comes_to_a_cap_and_goes_back_is_built() {
             &[[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]
                 .map(|[x, y]| p(x, y, -under * tolerance)),
         );
-        let sections = [
-            square(2.0, 0.0),
-            square(1.0, 1.0),
-            ring,
-            square(1.0, 2.0),
-        ];
+        let sections = [square(2.0, 0.0), square(1.0, 1.0), ring, square(1.0, 2.0)];
         if refused {
             assert_cap_refused(&sections, &ruled, 0, "through");
         } else {
-            let found = build(&row(&sections), &ruled, BodyKind::Solid, Tolerance::default());
+            let found = build(
+                &row(&sections),
+                &ruled,
+                BodyKind::Solid,
+                Tolerance::default(),
+            );
             assert!(found.is_ok(), "{under}: {:?}", found.err());
         }
     }
@@ -415,10 +420,10 @@ fn random_near_coincident_circles_are_refused_only_if_they_cross_a_cap() {
         .map(|terms| at(terms, v));
         let inside = rings[0].1 - (x.hypot(y) - r).abs();
         let near = dip > 0.5 * tolerance.linear() && dip < 3.0 * tolerance.linear();
-        if near || (dip > 0.0 && inside.abs() < 1e-4) {
+        if near || (dip > 0.0 && (inside - tolerance.linear()).abs() < tolerance.linear()) {
             continue;
         }
-        let crosses = dip > tolerance.linear() && inside > 0.0;
+        let crosses = dip > tolerance.linear() && inside > tolerance.linear();
         let mirrored = case % 2 == 1;
         if mirrored {
             sections.reverse();

@@ -4799,11 +4799,12 @@ A `LoftError` is one of:
   more, or bounds no area. Only for a solid: the end sections of a sheet, and any
   section between, need not be flat, and a point has no cap;
 - `CrossesCap`: a side of a solid passes through the flat cap on an end section,
-  by more than the linear tolerance to both sides of its plane, as beside two
-  nearly coincident sections. A side that passes through the plane outside the
-  cap, or comes to it, is built.
+  by more than the linear tolerance to both sides of its plane and more than that
+  inside its outline, as beside two nearly coincident sections. A side that
+  passes through the plane outside the cap or along its outline, or comes to it,
+  is built;
 - `CapUndecided`: whether a side passes through a cap was not decided, since it
-  passes through the plane along the outline.
+  passes through the plane along the outline;
 - `NoInside`: the volume is less than the area of the sides times the linear
   tolerance, as when all sections are in one plane;
 - `Layered` and `Invalid`, as for an extrusion.

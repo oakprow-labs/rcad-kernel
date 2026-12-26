@@ -330,14 +330,15 @@ impl From<TopologyError> for LoftError {
 ///   [`PLANARITY_FRACTION`](construct::PLANARITY_FRACTION) of the linear
 ///   tolerance or more out of its plane (`>=`), or if [`Profile`] refuses the
 ///   section otherwise;
-/// - [`LoftError::CrossesCap`] if a side passes through a cap: inside the cap's
-///   outline, it goes from more than the linear tolerance (`>`) on one side of
-///   the cap's plane to more than that on the other. A side that goes through
-///   the plane outside the outline, or comes to it and stays within the
+/// - [`LoftError::CrossesCap`] if the sides pass through a cap: inside the cap's
+///   outline by more than the linear tolerance (`>`), they go from more than
+///   that on one side of the cap's plane to more than that on the other, in one
+///   face or from one face to the next. A side that goes through the plane
+///   outside the outline or along it, or comes to it and stays within the
 ///   tolerance, is kept. It is decided from the control points of parts of the
-///   side, not from samples; `docs/enhancements.md` says what that can miss. The
-///   first section's cap is looked at first, then the layers and segments in
-///   order;
+///   sides, not from samples; `docs/enhancements.md` says what that can miss.
+///   The first section's cap is looked at first; `layer` and `segment` name a
+///   side where the crossing was seen;
 /// - [`LoftError::CapUndecided`] if that was not decided within the work allowed,
 ///   which takes a side that goes through the plane along the outline;
 /// - [`LoftError::Layered`] if the body has no IDs left;
@@ -628,35 +629,31 @@ fn rounding_at(surface: &NurbsSurface, crease: &SurfaceCrease, tolerance: Tolera
     CREASE_ROUNDOFFS * f64::EPSILON * reach / shortest
 }
 
-/// Refuses a side that passes through the cap on `section`.
+/// Refuses sides that pass through the cap on `section`.
 fn keeps_off(
     loft: &Loft,
     cap: &Cap,
     section: usize,
     tolerance: Tolerance,
 ) -> Result<(), LoftError> {
-    for (layer, piece) in loft.pieces().iter().enumerate() {
-        for (segment, side) in piece.surfaces.iter().enumerate() {
-            match cap.outline.crossed_by(side, tolerance)? {
-                Crossing::None => {}
-                Crossing::Found => {
-                    return Err(LoftError::CrossesCap {
-                        section,
-                        layer,
-                        segment,
-                    });
-                }
-                Crossing::Undecided => {
-                    return Err(LoftError::CapUndecided {
-                        section,
-                        layer,
-                        segment,
-                    });
-                }
-            }
-        }
+    let layers: Vec<_> = loft
+        .pieces()
+        .iter()
+        .map(|piece| piece.surfaces.as_slice())
+        .collect();
+    match cap.outline.crossed_by(&layers, tolerance)? {
+        (Crossing::None, ..) => Ok(()),
+        (Crossing::Found, layer, segment) => Err(LoftError::CrossesCap {
+            section,
+            layer,
+            segment,
+        }),
+        (Crossing::Undecided, layer, segment) => Err(LoftError::CapUndecided {
+            section,
+            layer,
+            segment,
+        }),
     }
-    Ok(())
 }
 
 /// The flat face on an end section.

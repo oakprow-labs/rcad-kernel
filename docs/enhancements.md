@@ -3829,21 +3829,21 @@ the lip and the crossing away. Both change surfaces that are good today.
 
 **Limit.** `loft_solid` refuses a side that passes through one of its own two
 caps (`CrossesCap`), and no other way a body can cross itself: side through side,
-and the sides of a swept or a revolved body, are not looked at. Of the caps, it
-can miss a side that passes through by less than about ten linear tolerances
-inside the outline, and one that passes through exactly along the joint of two
-layers, as a ruled loft does where a section lies in the plane of a cap, inside
-it, between sections on both sides. A side that passes through the plane along
-the outline itself can be refused as `CapUndecided`.
+and the sides of a swept or a revolved body, are not looked at. A side that
+passes through the plane within the linear tolerance of the outline is kept as
+touching the edge of the cap. One that passes through it along the outline can be
+refused as `CapUndecided`, as can one that runs along the outline close to one
+tolerance from it.
 
-**When it matters.** Sections that double back over an end of the loft.
+**When it matters.** Sections that double back over an end of the loft, and, for
+the other operations, any body that folds back on itself.
 
 **Options**
 
 1. **A check that a body does not cross itself,** with phase 5's intersection
-   code. Recommended: it covers all of these and the other operations.
-2. **Join the sides to their neighbours in the cap check,** which closes the case
-   of the joint only.
+   code. Recommended: it covers side through side and the other operations.
+2. **The cap check for sweeps and revolutions too,** which have flat caps of the
+   same kind. It closes their caps only.
 
 **Source.** PR that adds `LoftError::CrossesCap`.
 

@@ -171,7 +171,8 @@ impl From<LayeredError> for RevolveError {
 /// The side of a spline that reaches the axis has a pole there: one vertex, and a
 /// [marker](topology::CollapsedSideMarker) for the side of its (u, v) that is that
 /// point. A part turn can also meet the axis at a corner with no edge along it, if a
-/// spline ends there: the caps then share that vertex. The control points next to that end can be less than the linear tolerance
+/// spline ends there: the caps then share that vertex. The control points next to that
+/// end can be less than the linear tolerance
 /// from the axis (`<`) too, and then go on to it with the end. There can be at most one
 /// fewer of them than the spline's degree. A spline whose own end is the linear
 /// tolerance or more from the axis has no pole there, also if the next edge starts on
@@ -610,7 +611,8 @@ impl<'a> Turn<'a> {
 
     /// Refuses a wall with one end on the axis, and a corner there between two lines
     /// that is on no edge along it. A spline has a pole there instead. [`revolve_line`]
-    /// already refuses a wall that starts on the axis, so the side at fault is the wall that ends there or, without one, the
+    /// already refuses a wall that starts on the axis, so the side at fault is the wall
+    /// that ends there or, without one, the
     /// edge that starts there.
     fn check_corners(&self, sweeps: &[Sweep]) -> Result<(), RevolveError> {
         for (corner, &extent) in self.radii.iter().enumerate() {

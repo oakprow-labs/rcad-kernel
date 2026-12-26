@@ -633,7 +633,14 @@ impl<'a> Turn<'a> {
         }
         match edge {
             ProfileEdge::Line { curve: line, .. } => {
-                let made = revolve_line(line, origin, direction, angle, tolerance)?;
+                let mut made = revolve_line(line, origin, direction, angle, tolerance)?;
+                // A cone has its apex where the corner is judged to be on the axis. From
+                // the line as given, rounding can put that end at the linear tolerance.
+                let on_axis = self.ends_on_axis(segment);
+                if matches!(made.surface, RevolvedSurface::Cone(_)) && on_axis != [false; 2] {
+                    let drawn = self.drawn_to_axis(line, on_axis)?;
+                    made = revolve_line(&drawn, origin, direction, angle, tolerance)?;
+                }
                 let swept = match made.surface {
                     _ if made.deviation >= tolerance.linear() => return Ok(None),
                     RevolvedSurface::Plane(plane) => Swept::Flat(plane),

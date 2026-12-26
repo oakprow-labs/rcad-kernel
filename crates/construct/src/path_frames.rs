@@ -66,11 +66,12 @@ pub enum FrameRule {
 ///   tangents and chords at `a`, the probe and `b` then match. The second probe
 ///   is an irrational fraction of the step, so it cannot also land on a whole
 ///   turn. A probe that is not strictly between `a` and `b` is skipped.
-/// - A step is firm when its chord is longer than `tol.linear()` and its second
-///   mirror (see [`double_reflection`](crate::double_reflection)) is longer than
-///   0.1, of at most 2. The ends of any other step do not fix the turn between
-///   them: the chord may be only rounding, or it is all but square to the sum of
-///   the two tangents.
+/// - A step has a direction when its chord, and its chord times the length of its
+///   second mirror (see [`double_reflection`](crate::double_reflection)), are
+///   longer than `tol.linear()`. The ends of any other step do not fix the turn
+///   between them: the chord may be only rounding, or it is all but square to the
+///   sum of the two tangents. A step is firm when it has a direction and its
+///   second mirror is longer than 0.1, of at most 2.
 /// - A step is accepted when `m` is not strictly between `a` and `b`, or when it
 ///   is firm and the estimate of every probe is at most [`STEP_ERROR`]. A step
 ///   that is not firm is accepted only when the points at `b` and at both probes
@@ -80,22 +81,27 @@ pub enum FrameRule {
 ///
 /// The frame at a sample is one step from the frame at the sample before it. So
 /// is the frame at a parameter between two samples, if that step is firm. If it
-/// is not, the frame comes through another point: it is one step from the sample
-/// after it, or two from the sample before through one of the two probes between
-/// that sample and the parameter. Of these, whose steps must be firm too, it is
-/// the one with the longest second mirror, the shorter of a probe's two
-/// counting, and the first on a tie. So a frame, once given, is the same for any
-/// other parameters asked, in any order, and for a second `PathFrames` built the
-/// same way, bit for bit.
+/// is not, the frame comes by one of four ways: that step all the same, one step
+/// from the sample after it, or two from the sample before through one of the two
+/// probes between that sample and the parameter. Of those whose steps have a
+/// direction it is the one with the longest second mirror, the shorter of a
+/// probe's two counting, and the first on a tie.
+/// So a frame, once given, is the same for any other parameters asked, in any
+/// order, and for a second `PathFrames` built the same way, bit for bit.
 ///
-/// Where no such step is firm, as where the path stays within the tolerance, the
-/// step from the sample before is taken after all. A chord of at most
-/// `tol.linear()` that does not point along the sum of the two tangents, as that
-/// of a short arc does, is then only rounding: `x` takes the smallest rotation
-/// from the old tangent to the new one, or stays where the tangent is reversed.
-/// So a loop, a bend or a cusp smaller than the tolerance is not followed. Where
-/// the path is not plane there, the frames after a cusp can be off by some
-/// 1e-2 rad, and the frame where such a loop returns by radians.
+/// Where no way has a direction, as where the path stays within the tolerance,
+/// `x` takes the smallest rotation from the tangent of the sample before to the
+/// new one, or stays where the tangent is reversed. Only a chord that points
+/// along the sum of the two tangents, as that of a short arc does, is still used.
+///
+/// # What is not followed
+///
+/// The smallest rotation is right on a plane path, up to rounding. On any other,
+/// what the path does within the tolerance is not followed. After a cusp, or a
+/// bend tighter than the tolerance, every later frame is off: by some 1e-5 rad
+/// for a radius of half the tolerance, and by any angle for a bend that is all
+/// but a cusp. Where a loop smaller than the tolerance returns, the frame can be
+/// off by any angle too.
 ///
 /// # Other rules
 ///
@@ -201,13 +207,13 @@ impl<'a> PathFrames<'a> {
         tangent: Vector3,
     ) -> Result<Frame, FrameError> {
         let mirror_from = |from: &Frame| mirror_length(from, point, tangent, self.tol);
-        if mirror_from(&before) > SHORT_MIRROR {
-            return Ok(before);
+        let (mut best, mut longest) = (before, mirror_from(&before));
+        if longest > SHORT_MIRROR {
+            return Ok(best);
         }
-        let mut best = before;
-        let mut longest = SHORT_MIRROR;
-        if mirror_from(&after) > longest {
-            (best, longest) = (after, mirror_from(&after));
+        let back = mirror_from(&after);
+        if back > longest {
+            (best, longest) = (after, back);
         }
         for probe in probes(a, u) {
             let through = self.path.evaluate(probe)?;

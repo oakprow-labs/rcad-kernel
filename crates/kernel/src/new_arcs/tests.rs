@@ -758,3 +758,25 @@ fn faces_on_one_surface_do_not_end_the_search() {
     let (_, found) = arcs(&a, &b);
     assert_eq!(found.len(), 2);
 }
+
+// A face that passes 0.9T under the seam vertex of the drum, at a slope: its
+// line on the cap misses that vertex by 3T, and the middle of the piece that
+// runs past it is outside. The arc on the side is found, the one on the cap is
+// not.
+#[test]
+fn a_vertex_where_an_odd_number_of_arcs_end_is_an_error() {
+    let normal = Vector3::new(0.3, 0.1, 1.0);
+    let normal = normal * normal.length().recip();
+    let along = Vector3::new(1.0, 0.0, -0.3);
+    let along = along * along.length().recip();
+    let under = p([2.0, 0.0, 8.0]) - normal * (0.9 * T);
+    let origin = under - along * 8.0 - normal.cross(along) * 8.0;
+    let place = Frame::new(origin, normal, along, tolerance()).unwrap();
+    let other = block([16.0; 3], &place, tolerance()).unwrap().body;
+    let (a, b) = pair(&drum(2.0, 8.0, &upright([0.0; 3])), &other);
+    let found = arcs_of(&a, &b, &vertices_of(&a, &b));
+    assert!(
+        matches!(found, Err(NewArcError::OddVertex { .. })),
+        "{found:?}"
+    );
+}

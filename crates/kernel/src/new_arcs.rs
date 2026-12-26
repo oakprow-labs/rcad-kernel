@@ -69,6 +69,9 @@ pub(crate) enum NewArcError {
         second: EntityRef,
         at: Point3,
     },
+    /// An internal fault: an odd number of arcs ends at a vertex, so one is
+    /// missing. The curves where two boundaries meet close up.
+    OddVertex { at: Point3 },
     Topology(TopologyError),
     Geometry(GeometryError),
     Locate(LocateError),

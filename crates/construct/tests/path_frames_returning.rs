@@ -271,7 +271,7 @@ type Returning = (&'static str, Local, (f64, f64), f64, Vector3);
 /// or from a sample to a point half a period on.
 #[test]
 fn a_chord_square_to_the_tangents_does_not_turn_the_frame() {
-    let paths: [Returning; 3] = [
+    let paths: [Returning; 4] = [
         (
             "tilted return",
             square_local::<true>,
@@ -291,6 +291,15 @@ fn a_chord_square_to_the_tangents_does_not_turn_the_frame() {
             eight_local,
             (0.0, 3.0 * TAU),
             0.0,
+            in_plane(0.2, 0.9, 0.3),
+        ),
+        // Steps of just over two turns: half a turn on, the chords from both
+        // samples are square to the tangents.
+        (
+            "figure of eight in long steps",
+            eight_local,
+            (0.0, 8.004 * TAU),
+            0.5 * TAU,
             in_plane(0.2, 0.9, 0.3),
         ),
     ];

@@ -4755,9 +4755,9 @@ Close to the limit of what counts as equal radii and meeting axes, such a pair c
 
 **Options**
 1. **Leave it.** Recommended: every point of the ellipses is within the tolerance of both surfaces.
-2. **Give such a pair to the marching tasks** unless the radii and the axes agree to the rounding, which gives up the closed form for real imported pipes.
+2. **Give such a pair to the general solver** unless the radii and the axes agree to the rounding, which gives up the closed form for real imported pipes.
 
-**Cost.** Option 2 changes which pairs `crates/intersect/src/surfaces/cylinder_cylinder.rs` solves, and needs P5-22.
+**Cost.** Option 2 changes which pairs `crates/intersect/src/surfaces/cylinder_cylinder.rs` solves, and needs the general solver for two cylinders (P5-15).
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
 

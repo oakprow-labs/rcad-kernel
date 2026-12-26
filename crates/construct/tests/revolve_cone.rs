@@ -1,0 +1,186 @@
+//! A slanted line revolved gives a `Cone` (P4-27). Oracles: the cone equation worked
+//! out here, the line's own points turned by Rodrigues' formula in this file, and the
+//! spline surface of P4-8 for the same line.
+
+use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
+use geometry::{Cone, Curve, Line, ParameterRange, Point3, Surface, Vector3};
+use numeric::Tolerance;
+use nurbs::NurbsCurve;
+use std::f64::consts::{FRAC_PI_4, PI, TAU};
+
+fn tol() -> Tolerance {
+    Tolerance::default()
+}
+
+fn z() -> Vector3 {
+    Vector3::new(0.0, 0.0, 1.0)
+}
+
+/// The line between two points `(radius, height)` in the plane `y = 0`.
+fn line(from: [f64; 2], to: [f64; 2]) -> Line {
+    let at = |[x, height]: [f64; 2]| Point3::new(x, 0.0, height);
+    Line::between(at(from), at(to), tol()).unwrap()
+}
+
+fn turned(line: &Line, angle: f64) -> Revolution {
+    revolve_line(line, Point3::new(0.0, 0.0, 0.0), z(), angle, tol()).unwrap()
+}
+
+fn cone_of(revolution: &Revolution) -> &Cone {
+    match &revolution.surface {
+        RevolvedSurface::Cone(cone) => cone,
+        other => panic!("not a cone: {other:?}"),
+    }
+}
+
+fn spaced(line: &Line) -> impl Iterator<Item = f64> {
+    let domain = line.domain();
+    (0..=8).map(move |k| (domain.start() + domain.length() * f64::from(k) / 8.0).min(domain.end()))
+}
+
+/// Where the point of the line at `t` is after the turn by `angle` about z.
+fn swept(line: &Line, t: f64, angle: f64) -> Point3 {
+    let p = Curve::evaluate(line, t).unwrap();
+    let (sin, cos) = angle.sin_cos();
+    Point3::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos, p.z)
+}
+
+/// Widening up and down, going up and down, with and without an apex at each end.
+const LINES: [[[f64; 2]; 2]; 6] = [
+    [[1.0, 0.0], [3.0, 2.0]],
+    [[3.0, 0.0], [1.0, 2.0]],
+    [[1.0, 2.0], [3.0, 0.0]],
+    [[3.0, 2.0], [1.0, 0.0]],
+    [[0.0, 4.0], [3.0, 0.0]],
+    [[3.0, 0.0], [0.0, 4.0]],
+];
+
+#[test]
+fn a_slanted_line_turns_into_a_cone_about_the_axis() {
+    for [from, to] in LINES {
+        let line = line(from, to);
+        let half = (to[0] - from[0]).abs().atan2((to[1] - from[1]).abs());
+        let widens_up = (to[0] - from[0]) * (to[1] - from[1]) > 0.0;
+        for angle in [1.0, PI, TAU] {
+            let made = turned(&line, angle);
+            let cone = cone_of(&made);
+            let frame = cone.frame();
+            let what = format!("{from:?} {to:?} {angle}");
+            assert!((cone.half_angle() - half).abs() < 1e-15, "{what}");
+            assert!((cone.radius() - from[0]).abs() < 1e-15, "{what}");
+            assert_eq!(frame.z_axis().z, if widens_up { 1.0 } else { -1.0 }, "{what}");
+            assert!((frame.origin() - Point3::new(0.0, 0.0, from[1])).length() < 1e-15);
+            let u = if widens_up {
+                ParameterRange::new(0.0, angle)
+            } else {
+                ParameterRange::new(-angle, 0.0)
+            };
+            assert_eq!(cone.u_domain(), u.unwrap(), "{what}");
+            assert_eq!(made.collapsed.v_start, from[0] == 0.0, "{what}");
+            assert_eq!(made.collapsed.v_end, to[0] == 0.0, "{what}");
+            assert_eq!(made.deviation, 0.0, "{what}");
+            for t in spaced(&line) {
+                for k in 0..=8 {
+                    let theta = (angle * f64::from(k) / 8.0).min(angle);
+                    let (u, v) = made.map.apply(t, theta).unwrap();
+                    assert_eq!(u, if widens_up { theta } else { -theta }, "{what}");
+                    let found = cone.evaluate(u, v).unwrap();
+                    assert!((found - swept(&line, t, theta)).length() < 1e-12, "{what}");
+                    // The cone's own equation: the radius is linear in the height.
+                    let share = (found.z - from[1]) / (to[1] - from[1]);
+                    let radius = from[0] + (to[0] - from[0]) * share;
+                    assert!((found.x.hypot(found.y) - radius).abs() < 1e-12, "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_cone_is_the_point_set_of_the_spline_that_the_line_turns_into() {
+    for [from, to] in LINES {
+        let line = line(from, to);
+        let curve = NurbsCurve::from_line(&line).unwrap();
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let oracle = revolve_spline(&curve, origin, z(), TAU, tol()).unwrap();
+        let surface = oracle.surface.as_surface();
+        let made = turned(&line, TAU);
+        let cone = cone_of(&made);
+        for k in 0..=16 {
+            for t in spaced(&line) {
+                let u = surface.u_domain();
+                let u = (u.start() + u.length() * f64::from(k) / 16.0).min(u.end());
+                let p = surface.evaluate(u, t).unwrap();
+                let angle = p.y.atan2(p.x).rem_euclid(TAU);
+                let (u, v) = made.map.apply(t, angle).unwrap();
+                assert!((cone.evaluate(u, v).unwrap() - p).length() < 1e-12);
+            }
+        }
+    }
+}
+
+/// An end less than the linear tolerance from the axis is the apex (`<`). The cone
+/// then has its apex there exactly, and says how far the line's end was.
+#[test]
+fn an_end_under_the_tolerance_from_the_axis_is_the_apex() {
+    let limit = tol().linear();
+    for (near, apex) in [
+        (limit.next_down(), true),
+        (limit, false),
+        (limit.next_up(), false),
+    ] {
+        for reversed in [false, true] {
+            let mut ends = [[near, 0.0], [1.0, 1.0]];
+            if reversed {
+                ends.reverse();
+            }
+            let line = line(ends[0], ends[1]);
+            let made = turned(&line, 1.0);
+            let cone = cone_of(&made);
+            let collapsed = if reversed {
+                made.collapsed.v_end
+            } else {
+                made.collapsed.v_start
+            };
+            assert_eq!(collapsed, apex, "{near:e}");
+            assert_eq!(made.deviation, if apex { near } else { 0.0 }, "{near:e}");
+            let t = if reversed {
+                line.domain().end()
+            } else {
+                line.domain().start()
+            };
+            let (u, v) = made.map.apply(t, 0.0).unwrap();
+            let radius = cone.radius_at(v).unwrap();
+            let expected = if apex { 0.0 } else { near };
+            assert!((radius - expected).abs() < 1e-15, "{near:e}: {radius:e} {u}");
+        }
+    }
+}
+
+/// A line at the angular tolerance from the axis, or from square to it, is still a
+/// cylinder or a plane only under it (`<`).
+#[test]
+fn a_line_well_off_both_directions_is_a_cone_far_from_the_origin() {
+    let at = Point3::new(1e3, -2e3, 500.0);
+    let axis = Vector3::new(1.0, 1.0, 1.0).normalized().unwrap();
+    let side = Vector3::new(1.0, -1.0, 0.0).normalized().unwrap();
+    let from = at + side * 3.0;
+    let to = at + side * 1.0 + axis * 2.0;
+    let line = Line::between(from, to, tol()).unwrap();
+    let made = revolve_line(&line, at, axis, TAU, tol()).unwrap();
+    let cone = cone_of(&made);
+    assert!((cone.half_angle() - FRAC_PI_4).abs() < 1e-9);
+    for t in spaced(&line) {
+        let (u, v) = made.map.apply(t, 0.0).unwrap();
+        let p = Curve::evaluate(&line, t).unwrap();
+        assert!((cone.evaluate(u, v).unwrap() - p).length() < 1e-9);
+    }
+}
+
+#[test]
+fn a_slanted_line_shorter_than_the_tolerance_is_refused() {
+    let limit = tol().linear();
+    let short = line([1.0, 0.0], [1.0 + limit / 2.0, limit / 2.0]);
+    let refused = revolve_line(&short, Point3::new(0.0, 0.0, 0.0), z(), 1.0, tol());
+    assert!(matches!(refused, Err(ConstructError::Geometry(_))), "{refused:?}");
+}

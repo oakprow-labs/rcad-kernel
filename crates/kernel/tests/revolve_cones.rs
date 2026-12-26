@@ -1,0 +1,264 @@
+//! Slanted lines turned into cones (P4-27). Volumes and areas are by hand. The oracle
+//! for counts is P4-26's body of the same profile with each slanted line given as a
+//! spline of degree 1, whose surface is P4-8's.
+
+use crate::extrude::{assert_close, at, counts, line, profile};
+use crate::extrude_holes::genus;
+use crate::revolve::upright;
+use crate::revolve_boundaries::refused;
+use crate::revolve_on_axis::check_valid_with;
+use crate::revolve_poles::{assert_flux, bezier};
+use crate::revolve_ring::{assert_area, assert_volume_and_error};
+use crate::round_trip::round_trip_unmeasured;
+use construct::{Profile, ProfileCurve};
+use geometry::{Cone, Surface};
+use kernel::{LayeredBody, RevolveError};
+use numeric::Tolerance;
+use nurbs::NurbsSurface;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use topology::Body;
+
+struct Case {
+    name: &'static str,
+    corners: &'static [[f64; 2]],
+    /// The volume and the area of the full turn.
+    volume: f64,
+    area: f64,
+    cones: usize,
+    genus: usize,
+    /// The markers of a full turn.
+    poles: usize,
+}
+
+fn cases() -> Vec<Case> {
+    let case = |name, corners, volume, area, cones, poles| Case {
+        name,
+        corners,
+        volume,
+        area,
+        cones,
+        genus: 0,
+        poles,
+    };
+    let slant = 20.0_f64.sqrt();
+    vec![
+        case(
+            "cone",
+            &[[0.0, 0.0], [3.0, 0.0], [0.0, 4.0]],
+            12.0 * PI,
+            24.0 * PI,
+            1,
+            1,
+        ),
+        case(
+            "apex down",
+            &[[0.0, 0.0], [3.0, 4.0], [0.0, 4.0]],
+            12.0 * PI,
+            24.0 * PI,
+            1,
+            1,
+        ),
+        case(
+            "frustum",
+            &[[0.0, 0.0], [3.0, 0.0], [1.0, 4.0], [0.0, 4.0]],
+            52.0 * PI / 3.0,
+            10.0 * PI + 4.0 * PI * slant,
+            1,
+            0,
+        ),
+        case(
+            "two cones",
+            &[[0.0, 0.0], [3.0, 4.0], [0.0, 8.0]],
+            24.0 * PI,
+            30.0 * PI,
+            2,
+            2,
+        ),
+        case(
+            "tent",
+            &[[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 3.0]],
+            20.0 * PI / 3.0,
+            8.0 * PI + 2.0 * PI * 8.0_f64.sqrt(),
+            1,
+            1,
+        ),
+        Case {
+            genus: 1,
+            ..case(
+                "ring",
+                &[[1.0, 0.0], [3.0, 0.0], [2.0, 2.0], [1.0, 2.0]],
+                32.0 * PI / 3.0,
+                11.0 * PI + 4.0 * PI + 5.0 * PI * 5.0_f64.sqrt(),
+                1,
+                0,
+            )
+        },
+    ]
+}
+
+/// The profile of `corners` with each slanted edge as a spline of degree 1.
+fn as_splines(corners: &[[f64; 2]]) -> Profile {
+    let next = corners.iter().cycle().skip(1);
+    let edge = |(&from, &to): (&[f64; 2], &[f64; 2])| -> ProfileCurve {
+        if from[0] == to[0] || from[1] == to[1] {
+            line(at(from[0], from[1]), at(to[0], to[1]))
+        } else {
+            bezier(&[from, to])
+        }
+    };
+    let curves = corners.iter().zip(next).map(edge).collect();
+    profile(curves)
+}
+
+fn surfaces<S: Surface + 'static>(body: &Body) -> usize {
+    let faces = body.faces().iter();
+    faces
+        .filter(|(_, face)| face.surface().as_any().is::<S>())
+        .count()
+}
+
+fn markers(body: &Body) -> usize {
+    let halfedges = body.halfedges().iter();
+    halfedges
+        .filter(|(_, h)| h.collapsed_side().is_some())
+        .count()
+}
+
+/// Valid, saved and loaded, with cones for the slanted sides and the counts of the
+/// spline body of the same profile.
+fn check(corners: &[[f64; 2]], cones: usize, angle: f64, what: &str) -> LayeredBody {
+    let axis = upright();
+    let given = axis.profile(corners);
+    let built = axis.solid(&given, angle);
+    let oracle = axis.solid(&as_splines(corners), angle);
+    let body = built.body();
+    assert_eq!(counts(body), counts(oracle.body()), "{what}");
+    assert_eq!(markers(body), markers(oracle.body()), "{what}");
+    assert_eq!(surfaces::<Cone>(body), cones, "{what}");
+    assert_eq!(surfaces::<NurbsSurface>(body), 0, "{what}");
+    assert_eq!(surfaces::<NurbsSurface>(oracle.body()), cones, "{what}");
+    check_valid_with(&built, given.outer().edges().len(), markers(body));
+    let loaded = round_trip_unmeasured(body, Tolerance::default());
+    assert_eq!(surfaces::<Cone>(&loaded), cones, "{what}");
+    built
+}
+
+#[test]
+fn a_full_turn_of_slanted_lines_makes_cones() {
+    for case in cases() {
+        let built = check(case.corners, case.cones, TAU, case.name);
+        let body = built.body();
+        assert_eq!(genus(body), case.genus, "{}", case.name);
+        assert_eq!(markers(body), case.poles, "{}", case.name);
+        assert_flux(body, case.volume, case.name);
+        assert_volume_and_error(body, case.volume, case.name);
+        assert_area(body, case.area, case.name);
+    }
+}
+
+#[test]
+fn a_part_turn_of_slanted_lines_makes_cones() {
+    for case in cases() {
+        for angle in [1.0, FRAC_PI_2, 4.0] {
+            let what = format!("{} {angle}", case.name);
+            let built = check(case.corners, case.cones, angle, &what);
+            assert_flux(built.body(), case.volume * angle / TAU, &what);
+        }
+    }
+}
+
+#[test]
+fn an_axis_the_other_way_gives_the_same_cones() {
+    let axis = upright().reversed();
+    for case in cases() {
+        for angle in [2.0, TAU] {
+            let built = axis.solid(&axis.profile(case.corners), angle);
+            assert_eq!(surfaces::<Cone>(built.body()), case.cones);
+            assert_flux(built.body(), case.volume * angle / TAU, case.name);
+        }
+    }
+}
+
+/// A part turn can meet the axis at one corner of a cone: the caps share it.
+#[test]
+fn a_part_turn_meets_the_axis_at_the_apex_alone() {
+    let both: &[[f64; 2]] = &[[0.0, 0.0], [2.0, -1.0], [2.0, 1.0]];
+    let beside_flat: &[[f64; 2]] = &[[0.0, 0.0], [2.0, 0.0], [1.0, 2.0]];
+    let cases = [(both, 2, 16.0 * PI / 3.0), (beside_flat, 2, 4.0 * PI)];
+    for (corners, cones, full) in cases {
+        for angle in [1.0, 4.0] {
+            let built = check(corners, cones, angle, "apex alone");
+            assert_flux(built.body(), full * angle / TAU, "apex alone");
+        }
+        let given = upright().profile(corners);
+        let error = refused(&given, TAU);
+        assert!(matches!(error, RevolveError::TouchesAxis { .. }), "{error}");
+    }
+}
+
+#[test]
+fn a_cone_next_to_a_spline() {
+    let curves = |slant: ProfileCurve| {
+        profile(vec![
+            line(at(0.0, 0.0), at(2.0, 0.0)),
+            bezier(&[[2.0, 0.0], [3.0, 1.0], [2.0, 2.0]]),
+            slant,
+            line(at(0.0, 4.0), at(0.0, 0.0)),
+        ])
+    };
+    let given = curves(line(at(2.0, 2.0), at(0.0, 4.0)));
+    let spline = curves(bezier(&[[2.0, 2.0], [0.0, 4.0]]));
+    let axis = upright();
+    for angle in [1.0, TAU] {
+        let built = axis.solid(&given, angle);
+        let oracle = axis.solid(&spline, angle);
+        let body = built.body();
+        assert_eq!(counts(body), counts(oracle.body()));
+        assert_eq!(surfaces::<Cone>(body), 1);
+        assert_eq!(surfaces::<NurbsSurface>(body), 1);
+        check_valid_with(&built, 4, markers(oracle.body()));
+        let volume = oracle.body().volume(&Default::default()).unwrap();
+        assert_volume_and_error(body, volume.value(), "beside a spline");
+        let area = oracle.body().area(&Default::default()).unwrap();
+        assert_area(body, area.value(), "beside a spline");
+        round_trip_unmeasured(body, Tolerance::default());
+    }
+}
+
+/// A corner of a slanted line is on the axis when it is less than the linear
+/// tolerance from it (`<`).
+#[test]
+fn a_corner_of_a_cone_at_the_linear_tolerance_from_the_axis() {
+    let limit = Tolerance::default().linear();
+    let axis = upright();
+    for (near, on_axis) in [
+        (limit.next_down(), true),
+        (limit, false),
+        (limit.next_up(), false),
+    ] {
+        let given = axis.profile(&[[near, 0.0], [3.0, 1.0], [2.0, 3.0]]);
+        if on_axis {
+            let error = refused(&given, TAU);
+            assert!(matches!(error, RevolveError::TouchesAxis { corner: 0, .. }));
+        } else {
+            let built = axis.solid(&given, TAU);
+            assert_eq!(genus(built.body()), 1, "{near:e}");
+            assert_eq!(surfaces::<Cone>(built.body()), 3, "{near:e}");
+        }
+    }
+}
+
+#[test]
+fn an_apex_just_under_the_tolerance_from_the_axis_is_on_it() {
+    let near = Tolerance::default().linear().next_down();
+    let axis = upright();
+    let built = axis.solid(&axis.profile(&[[0.0, 0.0], [3.0, 0.0], [near, 4.0]]), TAU);
+    let body = built.body();
+    assert_eq!(surfaces::<Cone>(body), 1);
+    assert_eq!(markers(body), 1);
+    let apex = body.vertices().iter();
+    let apex = apex.filter(|(_, v)| v.position().y > 2.0);
+    for (_, vertex) in apex {
+        assert_close(vertex.position().x, 0.0, "apex");
+    }
+}

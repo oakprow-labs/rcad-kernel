@@ -52,3 +52,5 @@ Revisit: when curves of two cylinders are fitted (P5-15); let `run_on` in `crate
 - crates/topology/src/euler.rs (`make_edge_vertex`, `make_edge_face`, `kill_edge_face`), crates/topology/src/geometric.rs (`check_vertex_ends`, `check_corner`), crates/numeric/src/orientation.rs (`orient2d`), crates/nurbs/src/join.rs.
 - The Euler operators are after Mäntylä, An Introduction to Solid Modeling (1988), as crates/topology/src/euler.rs cites it.
 - No other kernel's code was read.
+
+Edit (2026-12-26): PR #PRNUM is the second part. A face with holes is no longer refused as such, only one that falls apart with a hole that no chain joins to the loop that is split. Arcs that split nothing are now added before those that do, and `LooseChain` also covers a single chain between two loops. One arc from a corner to itself stays an error until P5-26.

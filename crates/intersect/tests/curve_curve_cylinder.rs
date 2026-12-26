@@ -6,7 +6,7 @@ use crate::curve_curve_support::{
     binary, can, circle, cut, only_overlaps, only_points, segment, solve,
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
-use crate::fixtures::tol;
+use crate::fixtures::{frame, tol};
 use geometry::{Circle, Curve, Ellipse, Line, ParameterRange};
 use intersect::Contact::{Tangent, Transversal};
 use intersect::{IntersectError, intersect_curve_curve};
@@ -151,6 +151,35 @@ fn coplanar_circles_off_centre_cross_on_a_cylinder() {
         &result,
         &[(t, u, Transversal), (TAU - t, TAU - u, Transversal)],
     );
+}
+
+/// Two circles 0.9 of the tolerance apart in radius, one of them tilted. While
+/// that keeps to the plane of the level one, the two cross as in one plane,
+/// where their radii agree, and so nowhere. Once it leaves the plane they cross
+/// where their heights agree.
+#[test]
+fn circles_that_keep_to_one_plane_cross_where_their_radii_agree() {
+    let level = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+    for (rise, contact) in [
+        (0.95 * BINARY, Tangent),
+        (JUST_UNDER, Tangent),
+        (JUST_OVER, Transversal),
+        (1.05 * BINARY, Transversal),
+    ] {
+        let radius = 8.0 + 0.9 * BINARY;
+        let slope = rise / radius;
+        let f = frame([0.0; 3], [-slope, 0.0, 1.0], [1.0, 0.0, slope]);
+        let tilted = Circle::new(f, radius, ParameterRange::FULL_TURN, tol()).unwrap();
+        let result = solve(&level, &tilted, &can(), binary());
+        let quarter = FRAC_PI_2;
+        only_points(
+            &result,
+            &[
+                (quarter, quarter, contact),
+                (3.0 * quarter, 3.0 * quarter, contact),
+            ],
+        );
+    }
 }
 
 /// The angle where the ellipse `cut(BINARY, 1.99 * BINARY / 8.0)` passes

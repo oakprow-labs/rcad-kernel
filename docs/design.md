@@ -914,8 +914,9 @@ keeps its solver out of the core.
 
 ## Licensing
 
-The kernel is source available under the PolyForm Shield License 1.0.0, which
-is not an open source licence. It includes a patent licence from the licensor.
+The kernel is open source under the GNU Affero General Public License,
+version 3 only (`AGPL-3.0-only`). It includes a patent licence from each
+contributor.
 
 Contributors sign the CLA in CLA.md, which keeps relicensing options open;
 without one, the licence is effectively frozen by the contributor set.

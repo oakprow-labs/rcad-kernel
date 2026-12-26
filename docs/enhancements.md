@@ -3367,7 +3367,8 @@ points is two faces back to back, and it passes too.
 the order given and refuse only a loft with next to nothing inside
 (`NoInside`), so one that folds back, crosses itself, or ends on its own first
 section with the corners moved round is built, and its volume counts the parts
-that are turned the other way as negative.
+that are turned the other way as negative. The one crossing that `loft_solid` does
+refuse is of a side through one of its caps (`CrossesCap`).
 
 **When it matters.** When a caller gives sections out of order, or a sweep's
 path turns back on itself within the width of its profile.
@@ -3811,13 +3812,40 @@ crates/construct/src/loft.rs.
 
 **Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
 
-**Update (P4-33).** A turn back can go through a cap. Circles of radius 1 at
-`z = 0`, 1.01 at `z = 0.001` and 1 at `z = 2` loft to a side whose `z` falls
-about 0.0028 below the first section, and `loft_solid` builds it, as "A stack
-of layers that folds back passes every check" says it will. A ruled loft does
-not turn back
+**Update (P4-33).** A turn back can go past the end of a loft. Circles of radius
+1 at `z = 0`, 1.01 at `z = 0.001` and 1 at `z = 2` loft to a side whose `z` falls
+about 0.0028 below the first section. The radius there is over 1, so the side
+passes outside the first cap, and `loft_solid` builds it: a lip that no section
+asked for, on a solid that does not cross itself
 (`nearly_coincident_sections_fold_the_loft_through_its_cap` in
-`crates/kernel/tests/corpus_hard_inputs.rs`).
+`crates/kernel/tests/corpus_hard_inputs.rs`). With 0.99 in place of 1.01 the side
+passes through the cap, and `loft_solid` refuses it (`CrossesCap`). A ruled loft
+does not turn back.
+
+**Later.** Option 2, or another parameterization across the sections, would take
+the lip and the crossing away. Both change surfaces that are good today.
+
+### The check of a loft's caps looks at nothing else
+
+**Limit.** `loft_solid` refuses a side that passes through one of its own two
+caps (`CrossesCap`), and no other way a body can cross itself: side through side,
+and the sides of a swept or a revolved body, are not looked at. Of the caps, it
+can miss a side that passes through by less than about ten linear tolerances
+inside the outline, and one that passes through exactly along the joint of two
+layers, as a ruled loft does where a section lies in the plane of a cap, inside
+it, between sections on both sides. A side that passes through the plane along
+the outline itself can be refused as `CapUndecided`.
+
+**When it matters.** Sections that double back over an end of the loft.
+
+**Options**
+
+1. **A check that a body does not cross itself,** with phase 5's intersection
+   code. Recommended: it covers all of these and the other operations.
+2. **Join the sides to their neighbours in the cap check,** which closes the case
+   of the joint only.
+
+**Source.** PR that adds `LoftError::CrossesCap`.
 
 ### A loft meets its sections but does not keep a rational scale across `v`
 

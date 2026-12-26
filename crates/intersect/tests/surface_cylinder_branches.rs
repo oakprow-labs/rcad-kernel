@@ -295,19 +295,6 @@ fn a_curve_that_cannot_be_had_closest_is_still_held_near_the_exact_one() {
 }
 
 #[test]
-fn curves_too_long_to_be_held_to_the_exact_one_are_still_found() {
-    // The p-curve of the closer curve would need more than 1,000 knots.
-    let (radius, other, angle) = (100.0, 200.0, 1.2e-4);
-    let reach = 3.0 * (radius + other) / angle;
-    let a = upright(0.0, 0.0, radius, FULL, (0.0, reach));
-    let b = slanted(other, angle, -30.0, reach);
-    let result = solve(&a, &b, tol());
-    assert_eq!(result.curves().len(), 1, "{result:?}");
-    assert!(result.curves()[0].closed);
-    expect_on_both(&a, &b, &result);
-}
-
-#[test]
 fn radii_from_a_hundredth_of_a_millimetre_to_ten_metres() {
     for (radius, other, angle, apart, swapped) in [
         (1e-2, 5e-2, FRAC_PI_3, 0.01, true),

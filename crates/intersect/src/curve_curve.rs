@@ -420,15 +420,21 @@ fn assemble(
         overlaps.extend(stretch(walked, other, (&from, &to), tolerance)?);
     }
 
-    // Whether a candidate is on one of the stretches, and so no point.
+    // Whether a candidate is on one of the stretches, or less than the tolerance
+    // past its end on either curve, and so no point.
     let covered = |c: &Candidate| -> Result<bool, IntersectError> {
-        let at = walked.curve.evaluate(c.walked)?;
         for overlap in &overlaps {
-            let (from, to) = (overlap.range_first.start(), overlap.range_first.end());
-            let ends = [walked.curve.evaluate(from)?, walked.curve.evaluate(to)?];
-            let at_an_end = ends.iter().any(|&end| at.coincides_with(end, tolerance));
-            if at_an_end || (from..=to).contains(&c.walked) {
+            let (first, second) = (overlap.range_first, overlap.range_second);
+            if (first.start()..=first.end()).contains(&c.walked) {
                 return Ok(true);
+            }
+            for (side, range, t) in [(walked, first, c.walked), (other, second, c.other)] {
+                let at = side.curve.evaluate(t)?;
+                for end in [range.start(), range.end()] {
+                    if at.coincides_with(side.curve.evaluate(end)?, tolerance) {
+                        return Ok(true);
+                    }
+                }
             }
         }
         Ok(false)

@@ -163,9 +163,12 @@ impl CurveCurveIntersection {
 ///   there is one. Two crossings with the curves apart between them are two
 ///   points. Near a shallow crossing the curves stay within the tolerance for
 ///   a long way, and are one point all the same unless ends of the curves
-///   bound that part on both sides. Where a circle or an ellipse is nearest the
-///   other curve is looked for among 64 places of a turn, so two such places
-///   closer together than that can be one.
+///   bound that part on both sides. On a cylinder two circles or ellipses cross
+///   where they are at one height at the same angle about the axis, however
+///   steep they are and however far each is off the cylinder. The places where
+///   curves that do not lie quite in the surface, or two ellipses of a cylinder,
+///   are nearest or farthest between their crossings are looked for among 64
+///   places of a turn, so two such places closer together than that can be one.
 /// - A point's [`contact`](CurveCurvePoint::contact) says how the curves meet
 ///   there: [`Transversal`](Contact::Transversal) if they cross, and
 ///   [`Tangent`](Contact::Tangent) if they touch, or cross twice without
@@ -427,7 +430,7 @@ fn assemble(
     // Whether the walked curve stays near the other between two parameters.
     let joined = |from: f64, to: f64| -> Result<bool, IntersectError> {
         Ok(walked.short(from, to, tolerance)?
-            || (tolerance.is_zero((meeting.deviation)(from, to))
+            || ((meeting.near)(from, to)
                 && other.beside(walked.curve.evaluate(0.5 * (from + to))?, tolerance)?))
     };
     let mut clusters: Vec<Vec<Candidate>> = Vec::new();
@@ -534,7 +537,7 @@ fn between_ends(
         .map(|w| {
             let from = w[0].at.iter().copied().fold(w[0].at[0], f64::max);
             let to = w[1].at.iter().copied().fold(w[1].at[0], f64::min);
-            tolerance.is_zero((meeting.deviation)(from, to.max(from)))
+            (meeting.near)(from, to.max(from))
         })
         .collect();
     // A part that no end of an open curve separates from a part further off is

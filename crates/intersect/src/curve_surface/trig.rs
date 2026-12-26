@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 
 /// The angles, in `(turn - PI, turn + PI)` for a turn of the function's own
 /// choosing, where the sum changes sign. None if it is zero everywhere.
-pub(crate) fn zeros(a1: f64, b1: f64, a2: f64, b2: f64) -> Vec<f64> {
+pub(super) fn zeros(a1: f64, b1: f64, a2: f64, b2: f64) -> Vec<f64> {
     let sum = |t: f64| a1 * t.cos() + b1 * t.sin() + a2 * (2.0 * t).cos() + b2 * (2.0 * t).sin();
     let samples = 16;
     let mut largest = (0.0, 0.0);
@@ -75,7 +75,7 @@ fn real_roots(c: &[f64]) -> Vec<f64> {
 /// Where `f`, monotone between neighbours of `cuts`, changes sign. A cut where
 /// `f` is exactly zero has no sign and is passed over: the change, if there is
 /// one, is between the cuts on either side of it.
-pub(super) fn sign_changes(f: &impl Fn(f64) -> f64, cuts: &[f64]) -> Vec<f64> {
+pub(crate) fn sign_changes(f: &impl Fn(f64) -> f64, cuts: &[f64]) -> Vec<f64> {
     let signed: Vec<f64> = cuts.iter().copied().filter(|&t| f(t) != 0.0).collect();
     signed
         .windows(2)

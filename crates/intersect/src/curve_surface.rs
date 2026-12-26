@@ -250,6 +250,7 @@ impl Conic<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum Shape<'a> {
     Line(&'a Line),
     Conic(Conic<'a>),

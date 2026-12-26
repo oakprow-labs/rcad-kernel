@@ -278,3 +278,37 @@ pub fn crossing_local<const TENTHS: u32>(u: f64, k: usize) -> Vector3 {
     };
     in_plane(x, height * y, 0.0)
 }
+
+/// The `k`th derivative at `u` of `sin(rate * u + phase)`.
+pub fn wave(rate: f64, phase: f64, u: f64, k: usize) -> f64 {
+    let turned = std::f64::consts::FRAC_PI_2 * k as f64;
+    rate.powi(k as i32) * (rate * u + phase + turned).sin()
+}
+
+/// A spiral of so many turns on the sphere of radius 10 about the origin, over
+/// `[0, 1]`, its latitude going evenly from -0.9 to 1.
+pub fn spiral(turns: f64) -> impl Fn(f64, usize) -> Vector3 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    move |u, k| {
+        let (up, down) = (1.9 + turns * TAU, 1.9 - turns * TAU);
+        let cosine = |rate: f64| wave(rate, quarter - 0.9, u, k);
+        let sine = |rate: f64| wave(rate, -0.9, u, k);
+        v(
+            5.0 * (cosine(up) + cosine(down)),
+            5.0 * (sine(up) - sine(down)),
+            10.0 * sine(1.9),
+        )
+    }
+}
+
+/// Viviani's curve on the sphere of radius 10 about the origin, closed after two
+/// turns: `(5 + 5 cos u, 5 sin u, 10 sin(u / 2))`.
+pub fn viviani(u: f64, k: usize) -> Vector3 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let middle = if k == 0 { 5.0 } else { 0.0 };
+    v(
+        middle + 5.0 * wave(1.0, quarter, u, k),
+        5.0 * wave(1.0, 0.0, u, k),
+        10.0 * wave(0.5, 0.0, u, k),
+    )
+}

@@ -1,7 +1,7 @@
 //! Sweeps that a frame turned by a step without a direction refused as stalled.
 
 use crate::path_frames_support::{
-    Custom, DISTANCES, Local, crossing_local, helix, in_plane, place, tol, v,
+    Custom, DISTANCES, Local, crossing_local, helix, in_plane, place, tol, v, viviani,
 };
 use construct::{FrameRule, PathFrames, SweepLimits, sweep};
 use fit::FitTolerance;
@@ -45,6 +45,31 @@ fn flat_local<const TENTHS: u32>(u: f64, k: usize) -> Vector3 {
     let tilted = crossing_local::<TENTHS>(u, k);
     let axis = |x, y| tilted.dot(in_plane(x, y, 0.0));
     v(axis(1.0, 0.0), axis(0.0, 1.0), 0.0)
+}
+
+/// The path passes parameters where the chord from the last sample is square to
+/// the tangents, deep inside a step.
+#[test]
+fn a_thin_profile_sweeps_along_vivianis_curve() {
+    let limits = SweepLimits::new(FitTolerance::new(1e-3).unwrap());
+    let rule = FrameRule::RotationMinimising {
+        start: v(0.3, -1.0, 0.2),
+    };
+    let mut refused = Vec::new();
+    for distance in DISTANCES {
+        let path = Custom {
+            origin: place(distance),
+            domain: ParameterRange::new(0.0, 5.2 * TAU).unwrap(),
+            local: viviani,
+        };
+        let frames = PathFrames::new(&path, rule, tol()).unwrap();
+        let start = frames.frame_at(0.0).unwrap();
+        let circle = Circle::new(start, 0.05, ParameterRange::FULL_TURN, tol()).unwrap();
+        if let Err(error) = sweep(&[profile_of(&circle)], &path, rule, limits, tol()) {
+            refused.push((distance, error));
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
 }
 
 /// Helices of under a turn far from the origin, which were refused as stalled.

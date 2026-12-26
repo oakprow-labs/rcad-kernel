@@ -54,6 +54,7 @@ mod path_frames;
 mod path_frames_boundaries;
 mod path_frames_returning;
 mod path_frames_rounding;
+mod path_frames_sphere;
 mod path_frames_steps;
 mod profile;
 mod profile_area;

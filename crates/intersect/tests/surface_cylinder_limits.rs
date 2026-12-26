@@ -334,6 +334,15 @@ fn are_lines(result: &SurfaceIntersection, contacts: &[Contact]) {
     );
 }
 
+/// Two arcs of the one loop that cylinders with axes that lean meet in.
+fn are_fitted(result: &SurfaceIntersection) {
+    assert_eq!(result.curves().len(), 2, "{result:?}");
+    for curve in result.curves() {
+        assert!(!curve.curve.as_any().is::<Line>() && !curve.closed);
+        assert_eq!(curve.contact, Contact::Transversal);
+    }
+}
+
 #[test]
 fn the_axes_are_parallel_under_the_tolerance_and_not_at_it() {
     let a = upright(0.0, 0.0, 2.0, FULL, (-1.5, 1.5));
@@ -345,8 +354,7 @@ fn the_axes_are_parallel_under_the_tolerance_and_not_at_it() {
         let above = Tolerance::new(f64::from_bits(at.to_bits() + 1), 1e-11).unwrap();
         are_lines(&solve(first, second, above), &[Contact::Transversal; 2]);
         let exactly = Tolerance::new(at, 1e-11).unwrap();
-        let refused = intersect_surfaces(first, second, exactly);
-        assert_eq!(refused.unwrap_err(), IntersectError::UnsupportedSurface);
+        are_fitted(&solve(first, second, exactly));
     }
 }
 
@@ -356,8 +364,7 @@ fn a_lean_that_flattens_a_wide_cross_section_is_not_parallel() {
     let a = upright(0.0, 0.0, 1e4, FULL, (-0.05, 0.05));
     let b = leaning([1.2e4, 0.0, 0.0], 3e-5, [0.0, 1.0], 5e3, 0.05);
     for (first, second) in both_ways(&a, &b) {
-        let refused = intersect_surfaces(first, second, tol());
-        assert_eq!(refused.unwrap_err(), IntersectError::UnsupportedSurface);
+        are_fitted(&solve(first, second, tol()));
     }
 }
 

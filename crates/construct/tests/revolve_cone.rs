@@ -2,7 +2,7 @@
 //! out here, the line's own points turned by Rodrigues' formula in this file, and the
 //! spline surface of P4-8 for the same line.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
+use construct::{Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use geometry::{Cone, Curve, Line, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
@@ -68,7 +68,11 @@ fn a_slanted_line_turns_into_a_cone_about_the_axis() {
             let what = format!("{from:?} {to:?} {angle}");
             assert!((cone.half_angle() - half).abs() < 1e-15, "{what}");
             assert!((cone.radius() - from[0]).abs() < 1e-15, "{what}");
-            assert_eq!(frame.z_axis().z, if widens_up { 1.0 } else { -1.0 }, "{what}");
+            assert_eq!(
+                frame.z_axis().z,
+                if widens_up { 1.0 } else { -1.0 },
+                "{what}"
+            );
             assert!((frame.origin() - Point3::new(0.0, 0.0, from[1])).length() < 1e-15);
             let u = if widens_up {
                 ParameterRange::new(0.0, angle)
@@ -129,7 +133,14 @@ fn an_end_under_the_tolerance_from_the_axis_is_the_apex() {
         (limit, false),
         (limit.next_up(), false),
     ] {
-        for reversed in [false, true] {
+        // At the limit and one ulp over it, only the start is exact: the end of a
+        // line is worked out, and rounding can put it under.
+        let both: &[bool] = if near < limit {
+            &[false, true]
+        } else {
+            &[false]
+        };
+        for &reversed in both {
             let mut ends = [[near, 0.0], [1.0, 1.0]];
             if reversed {
                 ends.reverse();
@@ -143,7 +154,8 @@ fn an_end_under_the_tolerance_from_the_axis_is_the_apex() {
                 made.collapsed.v_start
             };
             assert_eq!(collapsed, apex, "{near:e}");
-            assert_eq!(made.deviation, if apex { near } else { 0.0 }, "{near:e}");
+            let off = if apex { near } else { 0.0 };
+            assert!((made.deviation - off).abs() < 1e-15, "{near:e}");
             let t = if reversed {
                 line.domain().end()
             } else {
@@ -152,7 +164,10 @@ fn an_end_under_the_tolerance_from_the_axis_is_the_apex() {
             let (u, v) = made.map.apply(t, 0.0).unwrap();
             let radius = cone.radius_at(v).unwrap();
             let expected = if apex { 0.0 } else { near };
-            assert!((radius - expected).abs() < 1e-15, "{near:e}: {radius:e} {u}");
+            assert!(
+                (radius - expected).abs() < 1e-15,
+                "{near:e}: {radius:e} {u}"
+            );
         }
     }
 }
@@ -177,10 +192,41 @@ fn a_line_well_off_both_directions_is_a_cone_far_from_the_origin() {
     }
 }
 
+/// A `Line` is at least the linear tolerance long, and the cone's own length is
+/// worked out from its height, so a line longer than that by more than rounding is
+/// a cone.
 #[test]
-fn a_slanted_line_shorter_than_the_tolerance_is_refused() {
+fn a_slanted_line_just_over_the_tolerance_long_is_a_cone() {
     let limit = tol().linear();
-    let short = line([1.0, 0.0], [1.0 + limit / 2.0, limit / 2.0]);
-    let refused = revolve_line(&short, Point3::new(0.0, 0.0, 0.0), z(), 1.0, tol());
-    assert!(matches!(refused, Err(ConstructError::Geometry(_))), "{refused:?}");
+    let from = Point3::new(1.0, 0.0, 0.0);
+    let direction = Vector3::new(1.0, 0.0, 1.0);
+    for length in [limit * (1.0 + 1e-9), 2.0 * limit] {
+        let domain = ParameterRange::new(0.0, length).unwrap();
+        let short = Line::new(from, direction, domain, tol()).unwrap();
+        cone_of(&turned(&short, 1.0));
+    }
+}
+
+/// The height of a nearly flat cone is found from its radius. From the line's own
+/// height the radius would be off by far more than rounding, since the tangent of a
+/// half angle next to a quarter turn is coarse.
+#[test]
+fn a_nearly_flat_cone_still_holds_the_lines_points() {
+    for tilt in [2e-11, 1e-9, 1e-6] {
+        for [from, to] in [[[1.0, 0.0], [1000.0, tilt]], [[1000.0, 0.0], [1.0, tilt]]] {
+            let direction = Vector3::new(to[0] - from[0], 0.0, (to[0] - from[0]) * tilt);
+            let start = Point3::new(from[0], 0.0, from[1]);
+            let domain = ParameterRange::new(0.0, 1.0).unwrap();
+            let length = direction.length();
+            let domain = ParameterRange::new(0.0, domain.end() * length).unwrap();
+            let line = Line::new(start, direction, domain, tol()).unwrap();
+            let made = turned(&line, TAU);
+            let cone = cone_of(&made);
+            for t in spaced(&line) {
+                let (u, v) = made.map.apply(t, 1.0).unwrap();
+                let found = cone.evaluate(u, v).unwrap();
+                assert!((found - swept(&line, t, 1.0)).length() < 1e-9, "{tilt:e}");
+            }
+        }
+    }
 }

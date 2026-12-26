@@ -262,3 +262,18 @@ fn an_apex_just_under_the_tolerance_from_the_axis_is_on_it() {
         assert_close(vertex.position().x, 0.0, "apex");
     }
 }
+
+/// A cone next to a plane: the angle between the line and the plane is the angular
+/// tolerance or a little more.
+#[test]
+fn a_nearly_flat_cone_makes_a_valid_solid() {
+    let axis = upright();
+    for rise in [2e-8, 1e-6, 1e-3] {
+        let given = axis.profile(&[[0.0, 0.0], [1000.0, rise], [0.0, 1.0]]);
+        for angle in [1.0, TAU] {
+            let built = axis.solid(&given, angle);
+            assert_eq!(surfaces::<Cone>(built.body()), 2, "{rise:e}");
+            check_valid_with(&built, 3, markers(built.body()));
+        }
+    }
+}

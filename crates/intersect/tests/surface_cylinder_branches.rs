@@ -246,10 +246,7 @@ fn a_rim_cuts_the_curves_of_cylinders_that_lean_a_little() {
         for aside in [6.0, 9.0, 12.0] {
             // The rims of the thinner cut, then those of the wider: its
             // heights are reached by the thinner's curves a long way up.
-            let cases = [
-                ((0.0, 100.0), (0.0, 300.0)),
-                ((-2e5, 2e5), (0.0, 100.0)),
-            ];
+            let cases = [((0.0, 100.0), (0.0, 300.0)), ((-2e5, 2e5), (0.0, 100.0))];
             for (of_thin, of_wide) in cases {
                 let thin = upright(0.0, 0.0, 5.0, FULL, of_thin);
                 let wide = leaning(10.0, lean, aside, of_wide);

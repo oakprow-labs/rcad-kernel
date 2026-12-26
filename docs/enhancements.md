@@ -4420,7 +4420,7 @@ Both ways are estimates, not proofs. A piece that leaves and comes back to the s
 
 
 **Update (P4-33).** A lofted prism 1 mm high, of a conic over a chord of 2 mm
-with a middle weight of 1e6, is one: `loft_solid` refuses it with
+with a middle weight of 1e4 or 1e6 (1e3 is built), is one: `loft_solid` refuses it with
 `ShellUndecided` (`a_conic_with_a_weight_far_from_its_ends` in
 `crates/kernel/tests/corpus_hard_inputs.rs`).
 

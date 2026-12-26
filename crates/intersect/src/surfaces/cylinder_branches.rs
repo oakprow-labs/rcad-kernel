@@ -80,8 +80,6 @@ pub(super) fn pieces(
     }
     let size = cylinder_reach(thin) + cylinder_reach(wide);
     let [short, past] = allowances(size, branch.sine, tolerance);
-    let mut exact = past;
-    exact.length = 0.0;
     let start = thin.u_domain().start();
     let breaks: Vec<f64> = branch.breaks().iter().map(|t| t - start).collect();
     let mut pieces = Vec::new();
@@ -91,13 +89,7 @@ pub(super) fn pieces(
         let near = |a: f64, b: f64| {
             tolerance.is_zero((branch.point(start + b) - branch.point(start + a)).length())
         };
-        // An arc that is not short goes past an end only by what any arc may,
-        // all the way from a break to the next, or is inside as it is.
-        let firm = |a: f64, b: f64| {
-            let middle = start + (a + b) / 2.0;
-            let all = [start + a, middle, start + b];
-            branch.holds(middle, exact) || all.iter().all(|&t| branch.holds(t, past))
-        };
+        let firm = |a, b| branch.firm(start + a, start + b, past);
         let shared = Arc::new(branch);
         let found = ranges(breaks.clone(), holds, near, firm).into_iter();
         pieces.extend(found.map(|(from, to)| Piece {
@@ -205,6 +197,16 @@ impl Branch {
             && within(up, self.wide.v_domain())
             && in_turn(&self.thin, self.out(t).0, allowance)
             && in_turn(&self.wide, round, allowance)
+    }
+
+    /// Whether an arc that is not short may run from `a` to `b`: it is inside as
+    /// it is halfway, or goes past an end only by what `past` allows at both
+    /// ends and there.
+    fn firm(&self, a: f64, b: f64, past: Allowance) -> bool {
+        let middle = a + (b - a) / 2.0;
+        let mut exact = past;
+        exact.length = 0.0;
+        self.holds(middle, exact) || [a, middle, b].iter().all(|&t| self.holds(t, past))
     }
 
     /// The angles of the thinner where a curve of either side may come to an end
@@ -441,16 +443,22 @@ mod tests {
 
     /// A radius of 1 about z and one of `s` about x, the axes meeting.
     fn branch(s: f64) -> Branch {
+        branch_between(s, (-10.0, 10.0))
+    }
+
+    /// As [`branch`], with the first cylinder between these heights.
+    fn branch_between(s: f64, of_thin: (f64, f64)) -> Branch {
         let tolerance = Tolerance::default();
         let origin = Point3::new(0.0, 0.0, 0.0);
         let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
-        let cylinder = |axis, side, radius| {
+        let cylinder = |axis, side, radius, (from, to)| {
             let frame = Frame::new(origin, axis, side, tolerance).unwrap();
-            let heights = ParameterRange::new(-10.0, 10.0).unwrap();
+            let heights = ParameterRange::new(from, to).unwrap();
             let turn = ParameterRange::FULL_TURN;
             Cylinder::new(frame, radius, turn, heights, tolerance).unwrap()
         };
-        Branch::new(&cylinder(z, x, 1.0), &cylinder(x, z, s)).unwrap()
+        let thin = cylinder(z, x, 1.0, of_thin);
+        Branch::new(&thin, &cylinder(x, z, s, (-10.0, 10.0))).unwrap()
     }
 
     #[test]
@@ -504,6 +512,22 @@ mod tests {
             (short.length, past.length),
             (rounding(10.0), rounding(10.0))
         );
+    }
+
+    #[test]
+    fn an_interval_of_a_long_arc_is_inside_as_it_is_or_at_all_it_is_judged_by() {
+        // The upper curve of radii 1 and 2 at right angles is at the height
+        // `sqrt(4 - sin^2 t)`: over 1.9 to about 0.675 from `t = 0`, and
+        // inside from there to as far short of a half turn.
+        let branch = branch_between(2.0, (0.0, 1.9));
+        let mut past = Allowance::new(0.0, 1.0, Tolerance::default());
+        past.length = 0.01;
+        // Inside halfway, so the ends do not matter.
+        assert!(branch.firm(0.6, PI - 0.6, past));
+        // Outside halfway: the excess is 0.0062 at 0.65 and 0.0187 at 0.6.
+        assert!(branch.firm(0.65, 0.65, past));
+        assert!(!branch.firm(0.6, 0.7, past));
+        assert!(!branch.firm(0.1, 0.6, past));
     }
 
     #[test]

@@ -253,13 +253,15 @@ jobs:
             *) echo "::error::cargo mutants failed with exit code $rc"; exit 1 ;;
           esac
 
-  # Reports on the Nightly CI issue (repository variable NIGHTLY_ISSUE), in
-  # comments built by this script only: the facts, no summary by a model. On a
-  # failure, or when mutants survived, it edits the one status comment (found
-  # by its hidden <!-- nightly-status --> marker, written by github-actions)
-  # instead of adding a comment each night, and reopens the issue if closed.
-  # On a fully green night whose commit has its tag it posts "green at <SHA>" and
-  # closes the issue.
+  # Reports on the Nightly CI issue, in comments built by this script only: the
+  # facts, no summary by a model. The issue is the oldest one that
+  # github-actions opened with the hidden <!-- nightly-issue --> marker, open or
+  # closed. On a failure, or when mutants survived, it creates the issue if
+  # there is none, edits the one status comment (found by its hidden
+  # <!-- nightly-status --> marker, written by github-actions) instead of adding
+  # a comment each night, and reopens the issue if closed. On a fully green
+  # night whose commit has its tag it posts "green at <SHA>" and closes the
+  # issue, if there is one and it is open.
   report:
     needs: [prepare, sweeps, repeats, mutants, tag, mark-scanned]
     if: ${{ !cancelled() && needs.prepare.outputs.skip != 'true' }}
@@ -278,7 +280,6 @@ jobs:
       - name: Comment on the Nightly CI issue
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ vars.NIGHTLY_ISSUE }}
           SHA: ${{ needs.prepare.outputs.sha }}
           SEED: ${{ needs.prepare.outputs.seed }}
           SCALE: ${{ needs.prepare.outputs.scale }}
@@ -288,10 +289,6 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -u
-          if [ -z "$ISSUE" ]; then
-            echo "::error::repository variable NIGHTLY_ISSUE is not set"; exit 1
-          fi
-          case $ISSUE in *[!0-9]*) echo "::error::NIGHTLY_ISSUE is not an issue number"; exit 1;; esac
           repo=$GITHUB_REPOSITORY
           run_url=$GITHUB_SERVER_URL/$repo/actions/runs/$RUN_ID
           out=$RUNNER_TEMP/comment.md
@@ -305,6 +302,14 @@ jobs:
           # Text from outside (PR titles, test names) goes into the comment
           # with no @mention that notifies and no backtick that ends a code span.
           esc() { sed -e "s/@/@${zws}/g" -e "s/\`/'/g"; }
+          # Sets ISSUE to the number of the nightly's issue, or to nothing.
+          find_issue() {
+            if ! found=$(gh api --paginate "repos/$repo/issues?state=all&per_page=100" \
+                  --jq '.[] | select(.user.login == "github-actions[bot]" and .pull_request == null and ((.body // "") | contains("<!-- nightly-issue -->"))) | .number'); then
+              echo "::error::could not list the issues"; exit 1
+            fi
+            ISSUE=$(printf '%s\n' "$found" | sort -n | head -1)
+          }
 
           # Every job that did not succeed or skip, and the mutants shards
           # (a shard that passed can still have surviving mutants).
@@ -347,6 +352,8 @@ jobs:
               exit 0
             fi
             echo "green at $SHA" >> "$GITHUB_STEP_SUMMARY"
+            find_issue
+            if [ -z "$ISSUE" ]; then exit 0; fi
             if ! state=$(gh issue view "$ISSUE" --repo "$repo" --json state --jq .state); then
               echo "::error::could not read issue $ISSUE"; exit 1
             fi
@@ -409,6 +416,14 @@ jobs:
           # A comment is at most 65536 characters.
           head -c 60000 "$out" > "$out.cut"; mv "$out.cut" "$out"
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
+
+          find_issue
+          if [ -z "$ISSUE" ]; then
+            text=$(printf '%s\n\n%s' "The nightly run reports here. One comment says what failed on the latest bad night. A green night closes this issue." "<!-- nightly-issue -->")
+            if ! ISSUE=$(gh api "repos/$repo/issues" -f title="Nightly CI" -f body="$text" --jq .number); then
+              echo "::error::could not create the issue"; exit 1
+            fi
+          fi
 
           # Edit the one status comment; make it the first time only. Only the
           # workflow's own comments count, so nobody else can take the marker.

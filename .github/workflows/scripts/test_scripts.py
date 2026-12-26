@@ -422,6 +422,12 @@ PASSED_ROUNDS = """\
 """
 
 
+def nightly_issue(number=7, state="open", **changes):
+    """An issue as GitHub lists it, by default the one that the report opened."""
+    return {"number": number, "state": state, "user": {"login": "github-actions[bot]"},
+            "body": "Reports.\n\n<!-- nightly-issue -->", **changes}
+
+
 class Nightly(unittest.TestCase):
     JOBS = NIGHTLY["jobs"]
     TESTS = {"sweeps", "repeats", "mutants"}
@@ -429,7 +435,6 @@ class Nightly(unittest.TestCase):
     VALUES = {
         "github.token": "t",
         "github.run_id": 7,
-        "vars.NIGHTLY_ISSUE": 1,
         "inputs.seed": "",
         "inputs.scale": "",
         "needs.prepare.outputs.sha": "",
@@ -670,9 +675,10 @@ class Nightly(unittest.TestCase):
         self.assertNotIn("::error::", done.stdout)
         self.assertEqual(self.repeats("error: could not compile\n", 101).returncode, 101)
 
-    def report(self, log, conclusion="failure", tag="nightly-mutants-scanned-1", event="schedule",
-               commit="HEAD", job="repeats"):
-        """What the report says when a job with this log ended so, on a commit with this tag."""
+    def report_step(self, log, conclusion="failure", tag="nightly-mutants-scanned-1",
+                    event="schedule", commit="HEAD", job="repeats",
+                    issues=(nightly_issue(),), lookup=0):
+        """The report when a job with this log ended so, on a commit with this tag."""
         repo = Repository(self)
         for name, mark in (("before", "nightly-good-2026-12-23"), ("now", tag)):
             repo.commit(name, name)
@@ -685,18 +691,112 @@ class Nightly(unittest.TestCase):
                     [(job, conclusion), ("prepare", "success"), ("tag", "skipped"),
                      ("report", None)])]
         (self.dir / "jobs").write_text(json.dumps({"jobs": jobs}))
-        summary = self.dir / "summary"
+        (self.dir / "issues").write_text(json.dumps(list(issues)))
+        [state] = [i["state"] for i in issues if i["number"] == 7] or ["open"]
+        summary, calls = self.dir / "summary", self.dir / "calls"
         summary.write_text("")
-        gh = f"""echo "$*" >>"{self.dir}/calls"
+        calls.write_text("")
+        gh = f"""echo "$*" >>"{calls}"
             case "$*" in
             *"/jobs?"*) jq -r "$4" "{self.dir}/jobs" ;;
             *"/logs"*) cat "{self.dir}/log" ;;
-            "issue view"*) echo OPEN ;;
+            *"/issues?"*) [ {lookup} = 0 ] || exit {lookup}; jq -r "$5" "{self.dir}/issues" ;;
+            *"/issues -f "*) echo 12 ;;
+            "issue view"*) echo {state.upper()} ;;
             esac\n"""
         done = self.step("report", {"needs.prepare.outputs.sha": sha}, tools={"gh": gh},
                          cwd=repo.path, GITHUB_EVENT_NAME=event, GITHUB_STEP_SUMMARY=str(summary))
+        return done, summary.read_text()
+
+    def report(self, log, *args, **kwargs):
+        """What the report says."""
+        done, summary = self.report_step(log, *args, **kwargs)
         self.assertEqual(done.returncode, 0, done.stderr)
-        return summary.read_text()
+        return summary
+
+    def issue_calls(self, **night):
+        """What a night does with issues, a fully green one unless said otherwise."""
+        night = {"log": [], "conclusion": "success", "tag": "nightly-good-2026-12-24", **night}
+        done, _ = self.report_step(**night)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = (self.dir / "calls").read_text().splitlines()
+        return [call for call in calls if re.search(r"^issue |/issues(\?| -f |/\d)", call)]
+
+    def assert_calls(self, calls, *starts):
+        self.assertEqual(len(calls), len(starts), calls)
+        for call, start in zip(calls, starts):
+            self.assertTrue(call.startswith(start), f"{call!r} does not start with {start!r}")
+
+    LOOKUP = f"api --paginate repos/{REPO}/issues?state=all&per_page=100 "
+    COMMENTS = f"api --paginate repos/{REPO}/issues/7/comments?per_page=100 "
+    CREATE = f"api repos/{REPO}/issues -f title=Nightly CI -f body="
+    SURVIVOR = ["SURVIVED missed crates/fit/src/lib.rs:1:1: replace f with ()"]
+    BAD_NIGHTS = (
+        {"conclusion": "failure", "tag": "nightly-mutants-scanned-1"},
+        {"conclusion": "success", "log": SURVIVOR, "job": "mutants (0/3)",
+         "tag": "nightly-good-2026-12-24"},
+    )
+
+    def test_a_green_night_without_an_issue_posts_and_creates_nothing(self):
+        self.assert_calls(self.issue_calls(issues=()), self.LOOKUP)
+
+    def test_a_green_night_closes_an_open_issue(self):
+        self.assert_calls(self.issue_calls(), self.LOOKUP, "issue view 7 ",
+                          "issue comment 7 ", "issue close 7 ")
+
+    def test_a_green_night_leaves_a_closed_issue(self):
+        calls = self.issue_calls(issues=(nightly_issue(state="closed"),))
+        self.assert_calls(calls, self.LOOKUP, "issue view 7 ")
+
+    def test_a_bad_night_without_an_issue_creates_it_and_comments(self):
+        for night in self.BAD_NIGHTS:
+            with self.subTest(night.get("job", night["conclusion"])):
+                calls = self.issue_calls(issues=(), **night)
+                created = (self.dir / "calls").read_text()
+                self.assertIn("<!-- nightly-issue -->", created)
+                calls = [call for call in calls if call.startswith(("api ", "issue "))]
+                self.assert_calls(calls, self.LOOKUP, self.CREATE,
+                                  self.COMMENTS.replace("/7/", "/12/"),
+                                  "issue comment 12 ", "issue view 12 ")
+
+    def test_a_bad_night_updates_the_issue_and_reopens_a_closed_one(self):
+        for night in self.BAD_NIGHTS:
+            for state, reopen in (("open", ()), ("closed", ("issue reopen 7 ",))):
+                with self.subTest(night.get("job", night["conclusion"]), state=state):
+                    calls = self.issue_calls(issues=(nightly_issue(state=state),), **night)
+                    self.assert_calls(calls, self.LOOKUP, self.COMMENTS, "issue comment 7 ",
+                                      "issue view 7 ", *reopen)
+
+    def test_only_the_oldest_issue_that_the_nightly_opened_is_its_own(self):
+        others = (
+            nightly_issue(number=1, user={"login": "someone"}),
+            nightly_issue(number=2, pull_request={"url": "u"}),
+            nightly_issue(number=3, body="Nightly CI"),
+            nightly_issue(number=4, body=None),
+        )
+        calls = self.issue_calls(issues=(nightly_issue(number=9), *others, nightly_issue()))
+        self.assert_calls(calls, self.LOOKUP, "issue view 7 ",
+                          "issue comment 7 ", "issue close 7 ")
+        self.assert_calls(self.issue_calls(issues=others), self.LOOKUP)
+
+    def test_a_failed_lookup_is_an_error_and_creates_no_issue(self):
+        for night in ({"conclusion": "success", "tag": "nightly-good-2026-12-24"},
+                      {"conclusion": "failure"}):
+            with self.subTest(night.get("job", night["conclusion"])):
+                done, _ = self.report_step([], lookup=1, **night)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("::error::could not list the issues", done.stdout)
+                calls = (self.dir / "calls").read_text()
+                self.assertNotIn(self.CREATE, calls)
+                self.assertNotRegex(calls, "(?m)^issue ")
+
+    def test_a_manual_run_looks_for_the_issue_only_on_a_bad_night(self):
+        self.assertEqual(self.issue_calls(event="workflow_dispatch"), [])
+        calls = self.issue_calls(event="workflow_dispatch", conclusion="failure")
+        self.assert_calls(calls, self.LOOKUP, self.COMMENTS, "issue comment 7 ", "issue view 7 ")
+
+    def test_the_report_reads_no_setting(self):
+        self.assertNotIn("vars.", str(NIGHTLY))
 
     def test_the_report_names_a_repeated_test_once_with_its_count(self):
         counted = "Failed 3 of 10 times: nurbs::main surface::ends_meet"
@@ -727,7 +827,7 @@ class Nightly(unittest.TestCase):
         calls = self.dir / "calls"
         self.assertNotIn("issue ", calls.read_text())
         self.assertNotIn("stays as it is", self.report([], "success", tag=good))
-        self.assertIn("issue close 1 ", calls.read_text())
+        self.assertIn("issue close 7 ", calls.read_text())
 
     def test_a_night_that_chose_no_commit_is_reported(self):
         comment = self.report([], commit="")

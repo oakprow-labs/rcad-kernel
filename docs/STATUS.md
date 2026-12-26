@@ -199,7 +199,7 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   `test (ubuntu-latest)` job of CI run 51878865457 on 4e24479, the head of #417.
   Its files are the same as those of the frozen commit 3636ad5, whose merge
   queue run skipped the tests for that reason.
-- Freeze checks: see the pull request into main.
+- Freeze checks for release 8: see the pull request into main.
 - Freeze checks for release 7: see the pull request into main.
 - Freeze stress test for release 6: no freeze stress test was run.
 - Freeze stress test for release 5: not run. GP approved opening the PR into `main` right after the removal in #328 (2026-12-19).

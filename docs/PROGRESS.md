@@ -94,7 +94,7 @@ Overall score: 58%.
 | Construction | Lofted and ruled bodies, with sharp sections and point ends | P4-28, P4-29 | verified | `crates/kernel/tests/loft.rs:413` |
 | Construction | Swept bodies | P4-30 | verified | `crates/kernel/tests/sweep.rs:271` |
 | Booleans | Boolean contract types: Operation, BooleanOptions, BooleanError, BooleanResult (kernel) | P5-2 | unchecked | `crates/kernel/tests/boolean_contract.rs:7` |
-| Booleans | Union, intersection and subtraction of two solids | P5-23 to P5-43, P5-72 (open) | missing | P5-23 onwards open; no operation in `crates/kernel/src/lib.rs` |
+| Booleans | Union, intersection and subtraction of two solids | P5-23 to P5-26, P5-28 to P5-30, P5-32 to P5-43, P5-72 (open) | missing | these tasks are open; no operation in `crates/kernel/src/lib.rs` |
 | Booleans | First steps of a boolean (kernel): operand checks and point in a face, and inside the crate the face pairs, new vertices and point in a solid | P5-19, P5-21, P5-22, P5-27; P5-18 (open) | partial | `crates/kernel/tests/locate.rs:103`; P5-18 open |
 | Booleans | Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges | P5-3, P5-5 to P5-7; P5-6a (open) | unchecked | `crates/topology/tests/split_edge.rs:537` |
 | Booleans | intersect crate: curve with a plane or cylinder, plane with a plane or cylinder, result types and checker | P5-11 to P5-13, P5-16, P5-17; P5-14, P5-15 (open) | partial | `crates/intersect/tests/surface_planes.rs:52`; P5-14, P5-15 open |
@@ -109,7 +109,7 @@ The largest gaps, by area. Smaller limits, each with its options, are in
 
 - **Booleans.** No union, intersection or subtraction yet: planes meet planes
   and cylinders, but two cylinders are not intersected (P5-14, P5-15) and no
-  boolean is assembled (P5-23 onwards).
+  boolean is assembled (P5-23 to P5-26, P5-28 to P5-30).
 - **Construction.** Extruded, lofted and swept bodies are built. Revolved
   bodies take only some profiles, without holes (P4-26 to P4-27). A profile
   with a hole outside its outer loop, a loft that crosses itself and a swept
@@ -119,7 +119,8 @@ The largest gaps, by area. Smaller limits, each with its options, are in
 - **Saving and loading.** Loading checks structure but not winding ("Checking
   loaded records in full"). Every JSON fixture comes from rcad's own writer.
 - **Area and volume.** Checked on planes, cylinders and spline faces; no cone,
-  sphere or torus face is checked.
+  sphere or torus face is checked. On a spline with weights far apart, a volume,
+  an area or a profile's area can be returned as `Ok` and be wrong.
 - **Fitting.** The hard-input corpus records overshoot and poor fits on very
   uneven, near-duplicate and near-cusp data.
 - **Feature tree and tessellation.** Phases 6 and 7 are not started.

@@ -103,7 +103,7 @@ below that, Missing at 0.
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
 | Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, lofted, swept and simple revolved bodies are built, the revolved ones from a profile without holes |
-| Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report, and meetings of curves and surfaces with planes and cylinders. Nothing combines bodies yet |
+| Booleans | Partial | Groundwork only: the contract types, splitting edges, two bodies in one, the change report, and where curves meet planes and cylinders, and planes meet planes and cylinders. Nothing combines bodies yet |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
 

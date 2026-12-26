@@ -107,7 +107,8 @@
   stays beside the new ones if it still passes.
 - If a test cannot stay under its name, someone who did not write the change
   checks, by planting faults, that everything it caught is still caught. A
-  dropped check, a changed answer or removed behaviour is mine to decide.
+  dropped check, removed behaviour or a changed answer that is more than a
+  plain correction is mine to decide.
 - No version number or count in a test's name.
 
 ## Protected files
@@ -176,7 +177,8 @@ description. Do not bury them in the diff.
 
 - **A new dependency.** Name it, why it's needed, and its licence.
 - **Any change to an existing test** — weakened assertion, changed expected
-  value, removed case. Explain why in docs/test-changes.md.
+  value, removed case. Explain why in docs/test-changes.md. A dropped check or a
+  changed answer waits for my yes (see "Tests that go away").
 - **`#[ignore]` or `#[should_panic]`** added to a test. A skipped test is a
   failing test with the alarm switched off.
 - **`#[allow(...)]` or `#![allow(...)]`** suppressing a lint. Say which lint

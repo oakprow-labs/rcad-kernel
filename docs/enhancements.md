@@ -5757,7 +5757,7 @@ Two more cases of the same kind were found in review:
 - Two cylinders that `intersect_surfaces` does not solve are refused as soon as their face boxes overlap, although the faces may not meet.
 - A contact at a point alone is not looked for: an isolated point of the two surfaces is not judged.
 
-**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side or crossing, until P5-15. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
+**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
 **Options**
 1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, P5-15 the fourth limit.

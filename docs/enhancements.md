@@ -2286,35 +2286,29 @@ first. It stays banded.
 
 **Source.** PR #390.
 
-### The bound on a p-curve's error knows planes, cylinders and splines only
+### A p-curve fit without a map refuses a path across a pole or apex
 
-**Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
-to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
-`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`. So does `fit_pcurve`, with a map or
-without one.
+**Limit.** `fit_pcurve` without a map takes a curve that ends at a pole of a sphere or
+at the apex of a cone, with the angle of its tangent there. A curve that passes through,
+or very close to, one may not be followed. Through one it is
+`GeometryError::AmbiguousNearest`: `u` jumps there, by half a turn at a pole, so no one
+p-curve follows it without a collapsed side between the two halves. Measured close to
+one: a circle on a sphere of radius 0.5 to 5.5 mm that passes about 1e-5 to 3e-3 mm
+from a pole often ends in `FitError::PcurveBoundNotMet` (or `ToleranceNotMet`) at a
+tolerance of 1e-6 after 5,000 to 10,000 samples.
 
-**When it matters.** When an edge on one of them has a fitted p-curve: an oblique
-ellipse on a cone, or most circles on a sphere or a torus.
+**When it matters.** An edge over a pole that is not a meridian, such as a plane
+through the pole of a ball that does not hold its axis.
 
 **Options**
 
-1. **An arm for each in `surface_bounds`**, in closed form. Recommended. A cone's
-   and a torus's depend on `v`, so take the largest over the surface's domain.
-2. **A method on `geometry::Surface`**, which a new surface could not forget. It
-   changes a public trait for one caller.
+1. **Have the caller split the edge at the pole.** Recommended: a face needs the split
+   and the marker whatever the fit does.
+2. **Return a p-curve for each half**, which is a new result type.
 
-**Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
-a test against sampled partials. A caller can then give a map. For `fit_pcurve` to work out
-`(u, v)` itself, in `crates/fit/src/pcurve_map.rs`:
+**Cost.** Option 2 changes the public result of `fit_pcurve`.
 
-- **Cone:** a few lines. The angle is about the axis, as on a cylinder, and `v` is the
-  height. At the apex there is no angle.
-- **Sphere:** `u` as on a cylinder, and `v` from the height and the distance from the axis.
-  A path that ends at a pole has no `u` there, and one across a pole jumps by half a turn.
-- **Torus:** more than that. `v` is an angle about the circle in the middle of the tube, and
-  the test that finds how far a part of the curve turns is for a straight axis.
-
-**Source.** PR #382 (task S7, slice 3), and PR #401 (task S7, slice 6).
+**Source.** Task S7, closing it.
 
 ### A p-curve fit on a spline surface needs the caller's map
 
@@ -2410,7 +2404,7 @@ An edge along the edge of the domain, or that touches it, can also be refused:
   such a map rounds by the distance from the origin. Of 3,000 sides of faces of 1 to 30 mm,
   on planes up to 10 m from it on each axis, some 2,900 are `FitError::Geometry`. With the
   exact values at the two ends it is 56 to 359, by the kind of curve and the degree.
-  Without a map, `fit_pcurve` allows for this itself on a plane and a cylinder.
+  Without a map, `fit_pcurve` allows for this itself.
 - **A path that touches the edge between the points of the check.** The error of the fit
   can put the p-curve outside there, where it is not moved, and the bound cannot be taken.
   If more samples do not mend that, it ends as `FitError::Geometry`, though the map is
@@ -4636,15 +4630,7 @@ one `ConstructError` variant.
 
 **What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off: on an area of 0.032 the result was off by 3.8e-16 with an error of 1.9e-16.
 
-The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, by bisection in a step whose ends are on opposite sides of it, and on both sides of a turn inside a step, where the coordinate goes back past the break. A turn is looked for where the derivative has different signs at the ends of the step, or is zero at one of them, but not where it is zero at both. So crossings of a break can be missed in two cases:
-
-- The coordinate turns twice within one step, which only a spline of degree 3 or more can do.
-- The coordinate is level at both ends of a step and turns once between them, which only a spline of degree 4 or more can do.
-
-When crossings are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. Both cases were measured on the surface `(x(u), v, 3)`, where `x` goes straight from 0 at `u = 0` to 0.6 at `u = 0.25`, and straight on to 1 at `u = 1`. The face is the part to the left of a side `v = t`, `t` from 0 to 1, with at most 128 points:
-
-- The cubic `u = 0.25 + 2 (t - 0.251)(t - 0.28)(t - 0.312)` crosses the break three times within one step. The area was off by 7.1e-7 and returned as `Ok` with an error of 4.2e-15.
-- The quartic `u = 0.25 + 1.5 ((t - 1/4)^2 (t - 5/16)^2 - 225/2^28)` is level at both ends of the step from 1/4 to 5/16 and crosses the break inside it at 9/32 ± 1/128. The area was off by 3.3e-9 and returned as `Ok` with an error of 3.9e-15.
+The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, by bisection in a step whose ends are on opposite sides of it, and on both sides of a turn inside a step, where the coordinate goes back past the break. A turn is looked for where the derivative has different signs at the ends of the step, or is zero at one of them, but not where it is zero at both. A `NurbsCurve2` is also searched for its crossings from its control points, which finds every change of sides however often it turns (crates/topology/src/spline_crossings.rs), except between crossings that are closer than rounding tells apart. So a crossing can be missed only where the p-curve turns twice within one step, or once in a step that is level at both ends, and is either of a type from outside the kernel, or a spline with a piece between two knots that cannot be cut out of it, for weights too far apart. The error may not show it: the first counts of points can agree with each other and all miss the part between.
 
 A p-curve that lies along a break, but that rounding puts now on one side of it and now on the other, is cut at most of the 16 steps. The result is right, and costs more. The cost can grow with the knots of the p-curve, since each piece between two of them has 16 steps of its own to be cut in. Measured for the area of a face, at targets of 1e-3 to 1e-12 with at most 128 points: spline p-curves of degree 2, 3 and 5 along a break at `u` = 0.1, 0.3 or 0.7, with 0 to 16 interior knots, equally or unevenly spaced, took 0.5 to 12.4 times the evaluations of the surface that they took before p-curves were split at `u` breaks. That is the range measured, not a limit. A straight p-curve at constant `u` is exact and is not cut.
 
@@ -4663,18 +4649,18 @@ The same can happen with no break at all, on a spline whose weights are far apar
 
 A small body needs no such weights. The first counts of points already meet the default target of 1e-6 there, and the estimate is at its weakest with so few. Measured for the area of the same full turn at a thousandth of the size, with control points (0.003, 0), (0.001, 0.002), (0.003, 0.002), (0, 0.002) and weights 1, 0.3, 10, 1: it was returned as `Ok` with 9.1180e-5 and an error of 6.2e-8, where 8.9573e-5 is right. A target of 1e-10 gave the right area. Of 1077 outlines of that size, with other inner control points and weights from 0.1 to 10, 26 had an area farther off than its error, and of 371 at a fiftieth of the size 1 had.
 
-**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 2e4 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
+**When it matters.** A p-curve type from outside the kernel, or a spline with weights too far apart to be cut, that turns as above beside a break, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 2e4 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
 
 **Options**
 1. **Keep the estimate and document it.** Recommended until a real face has one of these cases.
-2. **Find every turn of a spline p-curve,** by halving each piece until the control values of its derivative change sign at most once: the derivative changes sign no more often than they do. Complete for splines, and needs the control points of the p-curve, which `Curve2` does not give.
+2. **A method on `Curve2` that gives where a coordinate crosses a value,** so that a type from outside the kernel can answer as a spline does. A public trait changes.
 3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface. The only one of these that finds the case of weights far apart.
 4. **Split p-curves at the knots the surface's own curves give,** in the surface's `u_breaks` and `v_breaks`, with exact crossings from the intersection phase.
 5. **Do not cut a step whose ends are both within a few roundings of the break,** for the cost alone. Needs a bound on the rounding of `evaluate`, which grows with the degree of the p-curve.
 
-**Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where neither case occurs. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
+**Cost.** Option 2 is a new method on `geometry::Curve2`. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Weights far apart and small bodies were found with P4-26, part 1.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Turns that the steps do not see were fixed for splines in task M1. Weights far apart and small bodies were found with P4-26, part 1.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

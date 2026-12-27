@@ -79,6 +79,7 @@ mod transform_boundaries;
 mod two_bodies;
 mod validate;
 mod volume;
+mod volume_oracles;
 mod winding;
 mod winding_arcs;
 mod winding_marker_paths;

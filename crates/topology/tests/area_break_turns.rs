@@ -9,8 +9,9 @@
 use crate::area_u_breaks::{
     HEIGHT, Pieces, Shape, around, assert_measures, flat, measured_on, sheet, spline,
 };
-use crate::collapsed_bodies::{Pcurve, path};
+use crate::collapsed_bodies::{Pcurve, clamped, path};
 use geometry::{Circle2, ParameterRange, Point2, Vector2, Winding};
+use nurbs::NurbsCurve2;
 use std::f64::consts::FRAC_PI_2;
 use std::sync::Arc;
 
@@ -373,5 +374,267 @@ fn an_arc_with_its_furthest_point_past_a_break_has_its_area() {
         let [low, high] = [height / level, (1.0 - height) / (1.0 - level)];
         let area = low * whole + (high - low) * cap(half);
         assert_areas(&faces, &ALL, area, &format!("half an angle of {half}"));
+    }
+}
+
+/// The Bézier values of `level + p(t)` on `[0, 1]`, of any degree.
+fn bernstein(level: f64, p: &[f64]) -> Vec<f64> {
+    let degree = p.len() - 1;
+    let choose = |n: usize, k: usize| (0..k).fold(1.0, |c, i| c * (n - i) as f64 / (i + 1) as f64);
+    (0..=degree)
+        .map(|i| {
+            let share = |k| choose(i, k) / choose(degree, k);
+            level + (0..=i).map(|k| share(k) * p[k]).sum::<f64>()
+        })
+        .collect()
+}
+
+/// Three crossings in one step: the side turns twice there, and both ends of
+/// the step are on opposite sides of the break.
+#[test]
+fn a_side_that_crosses_a_break_three_times_inside_a_step_has_its_area() {
+    let roots = [0.251, 0.28, 0.312];
+    for by in [2.0, -0.5] {
+        let p = product(by, &roots);
+        for at in around(0.25) {
+            let x = Pieces::linear(&[[at, 0.6]]);
+            let area = beside(&x, &p, &roots, [0.0, 1.0]);
+            let what = format!("three crossings, by {by}, break {at}");
+            let faces = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}
+
+/// Level at both ends of the step from `1 / 4` to `5 / 16`, past the break
+/// between them.
+#[test]
+fn a_side_level_at_both_ends_of_a_step_that_crosses_a_break_inside_it_has_its_area() {
+    let under = 225.0 / 2f64.powi(28);
+    // It also crosses once on either side of the step.
+    let out = 31f64.sqrt() / 128.0;
+    let roots = [-out, -1.0 / 128.0, 1.0 / 128.0, out].map(|r| 9.0 / 32.0 + r);
+    for by in [1.5, -0.75] {
+        let mut p = product(by, &[0.25, 0.25, 0.3125, 0.3125]);
+        p[0] -= by * under;
+        for at in around(0.25) {
+            let x = Pieces::linear(&[[at, 0.6]]);
+            let area = beside(&x, &p, &roots, [0.0, 1.0]);
+            let what = format!("level ends, by {by}, break {at}");
+            let faces = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}
+
+/// Several crossings in one step, some where the step is halved and so halved
+/// again: at `9 / 32`, `17 / 64` and so on, where every value is exact.
+fn assert_areas_of_crossings(sets: &[&[f64]], factors: &[f64]) {
+    for &roots in sets {
+        for &by in factors {
+            let p = product(by, roots);
+            let x = Pieces::linear(&[[0.25, 0.6]]);
+            let area = beside(&x, &p, roots, [0.0, 1.0]);
+            let what = format!("crossings at {roots:?}, by {by}");
+            let faces = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}
+
+#[test]
+fn a_crossing_where_a_step_is_halved_is_cut_at() {
+    let sets: [&[f64]; 4] = [
+        &[0.25390625, 0.2578125, 0.26171875],
+        &[0.26, 0.28125, 0.29, 0.296875],
+        &[0.26, 0.28125, 0.296875],
+        &[0.27, 0.28125, 0.3],
+    ];
+    assert_areas_of_crossings(&sets, &[1.0, -0.5]);
+}
+
+/// The other crossings are all on one side of the halving, or both ends of the
+/// part are on one side of the break.
+#[test]
+fn a_crossing_at_an_end_of_a_halved_part_is_cut_at() {
+    let sets: [&[f64]; 4] = [
+        &[0.265625, 0.28125],
+        &[0.28125, 0.296875, 0.3],
+        &[0.25, 0.28125, 0.3125],
+        &[0.3, 0.5, 0.53],
+    ];
+    assert_areas_of_crossings(&sets, &[1.0, -0.25]);
+}
+
+/// Three and four crossings on multiples of `1 / 256` in one step.
+fn on_the_grid(count: usize, every: usize) -> Vec<Vec<f64>> {
+    let mut sets = vec![vec![]];
+    for _ in 0..count {
+        sets = sets
+            .iter()
+            .flat_map(|set: &Vec<u32>| {
+                let after = set.last().map_or(64, |&last| last + 1);
+                (after..=80).map(move |next| [set.as_slice(), &[next]].concat())
+            })
+            .collect();
+    }
+    let roots = |set: Vec<u32>| set.iter().map(|&k| f64::from(k) / 256.0).collect();
+    sets.into_iter().step_by(every).map(roots).collect()
+}
+
+#[test]
+fn a_side_with_three_crossings_on_halvings_has_its_area() {
+    let sets = on_the_grid(3, 41);
+    let sets: Vec<&[f64]> = sets.iter().map(Vec::as_slice).collect();
+    assert_areas_of_crossings(&sets, &[-0.5]);
+}
+
+#[test]
+fn a_side_with_four_crossings_on_halvings_has_its_area() {
+    let sets = on_the_grid(4, 149);
+    let sets: Vec<&[f64]> = sets.iter().map(Vec::as_slice).collect();
+    assert_areas_of_crossings(&sets, &[2.0]);
+}
+
+/// Simpson's rule, for a smooth function.
+fn simpson([from, to]: [f64; 2], f: impl Fn(f64) -> f64) -> f64 {
+    const PARTS: u32 = 20_000;
+    let step = (to - from) / f64::from(PARTS);
+    let weighted = (0..=PARTS).map(|i| {
+        let weight = match i {
+            0 | PARTS => 1.0,
+            _ if i % 2 == 1 => 4.0,
+            _ => 2.0,
+        };
+        weight * f(from + step * f64::from(i))
+    });
+    weighted.sum::<f64>() * step / 3.0
+}
+
+/// `u - 1 / 4 = p(t) / w(t)` and `v = t`, where `w = 1 + 4 t - 4 t^2`: the
+/// weights are 1, 7 / 3, 7 / 3 and 1.
+#[test]
+fn a_rational_side_that_crosses_a_break_three_times_inside_a_step_has_its_area() {
+    let weights = [1.0, 7.0 / 3.0, 7.0 / 3.0, 1.0];
+    let v = [0.0, 1.0 / 7.0, 6.0 / 7.0, 1.0];
+    let x = Pieces::linear(&[[0.25, 0.6]]);
+    for roots in [[0.251, 0.28, 0.312], [0.26, 0.28125, 0.296875]] {
+        for by in [2.0, -0.5] {
+            let p = product(by, &roots);
+            let q = bernstein(0.0, &p);
+            let u: Vec<f64> = (0..4).map(|i| 0.25 + q[i] / weights[i]).collect();
+            let points: Vec<_> = (0..4).map(|i| [u[i], v[i]]).collect();
+            let faces = left_of(&x, [points[0], points[3]], |turned| {
+                let points = points.iter().map(|&p| placed(p, turned));
+                let points = points.map(|[u, v]| Point2::new(u, v)).collect();
+                let knots = clamped(3, &[]);
+                Arc::new(NurbsCurve2::new(knots, points, weights.to_vec()).unwrap())
+            });
+            let slope = |t: f64| {
+                if value(&p, t) < 0.0 {
+                    0.6 / 0.25
+                } else {
+                    0.4 / 0.75
+                }
+            };
+            let cuts = [0.0, roots[0], roots[1], roots[2], 1.0];
+            let part = |w: &[f64]| {
+                let slope = slope((w[0] + w[1]) / 2.0);
+                let under = |t: f64| value(&p, t) / (1.0 + 4.0 * t - 4.0 * t * t);
+                simpson([w[0], w[1]], |t| 0.6 + slope * under(t))
+            };
+            let area = cuts.windows(2).map(part).sum();
+            let what = format!("rational, crossings at {roots:?}, by {by}");
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}
+
+/// A knot between two crossings, or on one, in the same step: `u - 1 / 4` is
+/// `(t - first) (t - second)` before the knot and goes on with the same value
+/// and slope after it, to cross again.
+#[test]
+fn a_side_of_two_spans_with_crossings_in_one_step_has_its_area() {
+    let x = Pieces::linear(&[[0.25, 0.6]]);
+    for [first, second, knot] in [[0.26, 0.27, 0.28125], [0.26, 0.28125, 0.28125]] {
+        let before = product(0.125, &[first, second]);
+        // `before + bend (t - knot)^2` after the knot.
+        let bend = -0.375;
+        let after = [
+            before[0] + bend * knot * knot,
+            before[1] - 2.0 * bend * knot,
+            before[2] + bend,
+        ];
+        let root = -after[1] / after[2] - second;
+        let third = if knot > second {
+            let spread = (after[1] * after[1] - 4.0 * after[2] * after[0]).sqrt();
+            (-after[1] - spread) / (2.0 * after[2])
+        } else {
+            root
+        };
+        let u = Pieces::quadratic(&[knot], |t| {
+            0.25 + value(if t < knot { &before } else { &after }, t)
+        });
+        let area = beside(&x, &before, &[first, second], [0.0, knot])
+            + beside(&x, &after, &[third], [knot, 1.0]);
+        let what = format!("crossings at {first}, {second} and {third}, knot {knot}");
+        assert_areas(&left_of_spline(&x, &[knot], &u.values), &ALL, area, &what);
+    }
+}
+
+/// How far from an end of a side, or from a crossing of another level, a
+/// crossing is put: from well above rounding to just over `1e-9` of the side.
+const NEAR: [f64; 5] = [1e-11, 1e-10, 5e-10, 9e-10, 2e-9];
+
+/// The equal steps find no crossing of three in one step, or one, so the one
+/// next to the end is the spline's own.
+#[test]
+fn a_crossing_close_to_the_start_of_a_side_is_cut_at() {
+    for eps in NEAR {
+        assert_areas_of_crossings(&[&[eps, 0.02, 0.045]], &[0.7, -0.25]);
+    }
+}
+
+#[test]
+fn a_crossing_close_to_the_end_of_a_side_is_cut_at() {
+    for eps in NEAR {
+        assert_areas_of_crossings(&[&[0.955, 0.98, 1.0 - eps]], &[0.2, -0.2]);
+    }
+}
+
+/// The side `u - 1 / 4 = p(t)`, `v = t`, on a surface with a `v` break beside
+/// one of its crossings of the `u` break.
+#[test]
+fn a_crossing_close_to_a_crossing_of_the_other_coordinate_is_cut_at() {
+    let roots = [0.251, 0.28, 0.312];
+    let x = Pieces::linear(&[[0.25, 0.6]]);
+    for eps in NEAR {
+        for (by, at) in [(2.0, 0.28 - eps), (2.0, 0.28 + eps), (-0.5, 0.28 + eps)] {
+            let p = product(by, &roots);
+            let y = Pieces::linear(&[[at, 0.7]]);
+            let area = 0.7 / at * beside(&x, &p, &roots, [0.0, at])
+                + 0.3 / (1.0 - at) * beside(&x, &p, &roots, [at, 1.0]);
+            let [plain, turned] = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            let mirrored = Pieces::linear(&[[1.0 - at, 0.3]]);
+            let faces = [(flat(&x, &y), plain.1), (flat(&mirrored, &x), turned.1)];
+            let what = format!("crossing {eps} from a break at {at}, by {by}");
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}
+
+/// One polynomial in two spans, with a knot beside one of its crossings.
+#[test]
+fn a_crossing_close_to_a_knot_of_the_side_is_cut_at() {
+    let x = Pieces::linear(&[[0.25, 0.6]]);
+    let roots = [0.1, 0.5];
+    for eps in NEAR {
+        for (by, knot) in [(0.5, 0.5 - eps), (0.5, 0.5 + eps), (-0.5, 0.5 + eps)] {
+            let p = product(by, &roots);
+            let u = Pieces::quadratic(&[knot], |t| 0.25 + value(&p, t));
+            let area = beside(&x, &p, &roots, [0.0, 1.0]);
+            let what = format!("crossing {eps} from a knot at {knot}, by {by}");
+            assert_areas(&left_of_spline(&x, &[knot], &u.values), &ALL, area, &what);
+        }
     }
 }

@@ -1,5 +1,5 @@
-//! The `(u, v)` of the points of a curve on a plane or a cylinder, for a fit that is given
-//! no map.
+//! The `(u, v)` of the points of a curve on a plane, a cylinder, a cone, a sphere or a
+//! torus, for a fit that is given no map.
 //!
 //! They are the point's coordinates in the surface's own frame. Two things need care:
 //!
@@ -7,7 +7,10 @@
 //!   do not say which way round a curve goes from one to the next. So it is cut into parts
 //!   that each span less than half a turn about the axis, all of the part and not only its
 //!   samples, and the angle is followed from one part to the next. It is then known at any
-//!   parameter, in any order.
+//!   parameter, in any order. The same goes for `u` on a cone, a sphere and a torus, and
+//!   for `v` on a torus, which is an angle about the circle in the middle of the tube.
+//! - A pole of a sphere and the apex of a cone have no `u`. A curve that ends there takes
+//!   the angle of its tangent.
 //! - A point rounds by its distance from the world origin, and the surface's domain is
 //!   exact. So a coordinate that is beside an end of the domain by no more than that is
 //!   taken to be the end.
@@ -15,8 +18,8 @@
 use crate::FitError;
 use crate::pcurve_bound::{CurveBounds, ROUNDING, SurfaceBounds, between};
 use geometry::{
-    Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point2,
-    Point3, Surface,
+    Circle, Cone, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane,
+    Point2, Point3, Sphere, Surface, Torus,
 };
 use nurbs::NurbsCurve;
 use std::f64::consts::{PI, TAU};
@@ -53,19 +56,52 @@ impl Coordinate {
     }
 }
 
-/// A part of the curve that spans less than half a turn about the axis of a cylinder, so
-/// that all of it is less than half a turn from its middle.
+/// A part of the curve that spans less than half a turn about the axis, so that all of it
+/// is less than half a turn from its middle. On a torus the same about the tube.
 struct Part {
     /// The parameter where it ends. It starts where the one before it ends.
     to: f64,
     /// The angle of its middle, with the whole turns that are in `u` there.
     angle: f64,
+    /// The same for `v` on a torus, and 0 on other surfaces.
+    tube: f64,
 }
 
-/// The map from the parameter of `curve` to `(u, v)` on a plane or a cylinder.
+/// What a surface is to the map.
+#[derive(Clone, Copy)]
+enum Shape {
+    Plane,
+    Cylinder,
+    Cone,
+    Sphere,
+    /// With its major radius.
+    Torus(f64),
+}
+
+impl Shape {
+    /// Whether the surface closes to a point on its axis, where a curve may end.
+    fn closes(self) -> bool {
+        matches!(self, Self::Cone | Self::Sphere)
+    }
+}
+
+/// A point of the curve in the surface's frame, and its angles.
+struct At {
+    point: Point3,
+    /// Where the point is from the axis. At a pole or an apex, where the curve goes.
+    across: [f64; 2],
+    angle: f64,
+    /// The angle about the tube of a torus.
+    tube: f64,
+}
+
+/// The map from the parameter of `curve` to `(u, v)` on an analytic surface.
 pub(crate) struct OwnMap<'a> {
     curve: &'a dyn Curve,
     frame: Frame,
+    shape: Shape,
+    /// How far rounding can move a point.
+    rounding: f64,
     u: Coordinate,
     v: Coordinate,
     /// Empty on a plane, which has no angle.
@@ -75,8 +111,8 @@ pub(crate) struct OwnMap<'a> {
 impl<'a> OwnMap<'a> {
     /// `c` and `s` are the bounds of `curve` and of `surface`.
     ///
-    /// Fails with [`FitError::NoParameterMap`] unless the surface is a plane or a cylinder,
-    /// and as [`cut_into_parts`](Self::cut_into_parts) does.
+    /// Fails with [`FitError::NoParameterMap`] for a spline surface, or one of a type from
+    /// outside the kernel, and as [`cut_into_parts`](Self::cut_into_parts) does.
     pub(crate) fn new(
         curve: &'a dyn Curve,
         surface: &dyn Surface,
@@ -84,39 +120,142 @@ impl<'a> OwnMap<'a> {
         s: &SurfaceBounds,
     ) -> Result<Self, FitError> {
         let any = surface.as_any();
-        let cylinder = any.downcast_ref::<Cylinder>();
-        let frame = any.downcast_ref::<Plane>().map(Plane::frame);
-        let frame = frame.or(cylinder.map(Cylinder::frame));
+        let found = if let Some(plane) = any.downcast_ref::<Plane>() {
+            Some((Shape::Plane, plane.frame()))
+        } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+            Some((Shape::Cylinder, cylinder.frame()))
+        } else if let Some(cone) = any.downcast_ref::<Cone>() {
+            Some((Shape::Cone, cone.frame()))
+        } else if let Some(sphere) = any.downcast_ref::<Sphere>() {
+            Some((Shape::Sphere, sphere.frame()))
+        } else {
+            let torus = any.downcast_ref::<Torus>();
+            torus.map(|torus| (Shape::Torus(torus.major_radius()), torus.frame()))
+        };
+        let (shape, frame) = found.ok_or(FitError::NoParameterMap)?;
         let size = c[0] + s[0][0];
         let coordinate = |domain, rate| Coordinate {
             domain,
             size: size / rate,
         };
+        // On a cone `v` is the height, though a step of it covers more on the surface.
+        let v_rate = match shape {
+            Shape::Cone => 1.0,
+            _ => s[0][1],
+        };
         let mut map = Self {
             curve,
-            frame: *frame.ok_or(FitError::NoParameterMap)?,
+            frame: *frame,
+            shape,
+            rounding: ROUNDING * size,
             u: coordinate(surface.u_domain(), s[1][0]),
-            v: coordinate(surface.v_domain(), s[0][1]),
+            v: coordinate(surface.v_domain(), v_rate),
             parts: Vec::new(),
         };
-        if cylinder.is_some() {
-            map.parts = map.cut_into_parts(ROUNDING * size)?;
+        if !matches!(shape, Shape::Plane) {
+            map.parts = map.cut_into_parts()?;
         }
         Ok(map)
     }
 
     /// The `(u, v)` of the curve's point at `t`. Fails if the curve has none.
     pub(crate) fn at(&self, t: f64) -> Result<Point2, FitError> {
-        let [x, y, z] = self.local(self.curve.evaluate(t)?);
         let part = self.parts.partition_point(|part| part.to < t);
         let (u, v) = match self.parts.get(part) {
-            Some(part) => (on_turn_of(part.angle, y.atan2(x)), z),
-            None => (x, y),
+            None => {
+                let [x, y, _] = self.local(self.curve.evaluate(t)?);
+                (x, y)
+            }
+            Some(part) => {
+                let at = self.angles(t)?;
+                let [x, y, z] = self.local(at.point);
+                let v = match self.shape {
+                    Shape::Sphere => z.atan2(x.hypot(y)),
+                    Shape::Torus(_) => on_turn_of(part.tube, at.tube),
+                    _ => z,
+                };
+                (on_turn_of(part.angle, at.angle), v)
+            }
         };
         Ok(Point2::new(self.u.held(u), self.v.held(v)))
     }
 
-    /// The parts of the curve on a cylinder, in order.
+    /// The angles of the curve's point at `t`.
+    ///
+    /// Fails with [`GeometryError::AmbiguousNearest`] if the point is on the axis, up to
+    /// rounding, unless it is a pole or apex at an end of a curve that has a tangent there
+    /// to give the angle; or if it is in the middle of the tube of a torus.
+    fn angles(&self, t: f64) -> Result<At, FitError> {
+        let point = self.curve.evaluate(t)?;
+        let ambiguous = || FitError::Geometry(GeometryError::AmbiguousNearest { point });
+        let [x, y, z] = self.local(point);
+        let mut across = [x, y];
+        if x.hypot(y) <= self.rounding {
+            let domain = self.curve.domain();
+            let away = if t == domain.start() {
+                1.0
+            } else if t == domain.end() {
+                -1.0
+            } else {
+                return Err(ambiguous());
+            };
+            if !self.shape.closes() {
+                return Err(ambiguous());
+            }
+            let along = self.curve.derivatives(t, 1)?.get(1).ok_or_else(ambiguous)?;
+            let [x, y] = [self.frame.x_axis(), self.frame.y_axis()];
+            across = [along.dot(x) * away, along.dot(y) * away];
+            if across == [0.0; 2] {
+                return Err(ambiguous());
+            }
+        }
+        let tube = match self.shape {
+            Shape::Torus(major) => {
+                let out = x.hypot(y) - major;
+                if out.hypot(z) <= self.rounding {
+                    return Err(ambiguous());
+                }
+                z.atan2(out)
+            }
+            _ => 0.0,
+        };
+        Ok(At {
+            point,
+            across,
+            angle: across[1].atan2(across[0]),
+            tube,
+        })
+    }
+
+    /// Whether `point` is less than a quarter of a turn from `middle` (`<`), about the axis
+    /// and about the tube of a torus. If so for each corner of a [hull], it is so for all
+    /// of the hull: each test is of a function that is nowhere less in a hull than at all
+    /// of its corners.
+    fn beside(&self, middle: &At, point: Point3) -> bool {
+        let [x, y] = middle.across;
+        let [px, py, pz] = self.local(point);
+        // A pole or apex may be a corner of the hull. The curve inside the part is a
+        // mean of all the corners, so it is off the axis if the others are.
+        let closes = self.shape.closes() && px.hypot(py) <= self.rounding;
+        let about_axis = closes || px * x + py * y > 0.0;
+        let about_tube = match self.shape {
+            Shape::Torus(major) => {
+                let (up, out) = middle.tube.sin_cos();
+                // The distance from the axis is between these two, of which the first is
+                // linear and the second convex.
+                let from_axis = if out >= 0.0 {
+                    (px * x + py * y) / x.hypot(y)
+                } else {
+                    px.hypot(py)
+                };
+                out * (from_axis - major) + up * pz > 0.0
+            }
+            _ => true,
+        };
+        about_axis && about_tube
+    }
+
+    /// The parts of the curve on a surface with an angle, in order.
     ///
     /// A part is one if the points whose [hull] it is in are all less than a quarter of a
     /// turn from its middle (`<`). Otherwise it is cut in two there.
@@ -126,64 +265,64 @@ impl<'a> OwnMap<'a> {
     /// [points inside each span](inside_spans) of a spline. If the path fits in the domain
     /// at all, it does there, up to a few times rounding where the weights are alike.
     ///
-    /// Fails with [`GeometryError::AmbiguousNearest`] if the curve meets the axis, up to
-    /// `rounding`, or is so fast that a part cannot be cut, since its ends are two `f64`s
-    /// next to each other.
-    fn cut_into_parts(&self, rounding: f64) -> Result<Vec<Part>, FitError> {
-        let angle_at = |t: f64| {
-            let point = self.curve.evaluate(t)?;
-            let [x, y, _] = self.local(point);
-            if x.hypot(y) <= rounding {
-                return Err(FitError::Geometry(GeometryError::AmbiguousNearest {
-                    point,
-                }));
-            }
-            Ok((point, [x, y], y.atan2(x)))
-        };
+    /// Fails as [`angles`](Self::angles) does at the ends and middles of the parts, or with
+    /// [`GeometryError::AmbiguousNearest`] if the curve is so fast that a part cannot be
+    /// cut, since its ends are two `f64`s next to each other.
+    fn cut_into_parts(&self) -> Result<Vec<Part>, FitError> {
         let mut from = self.curve.domain().start();
         // Where the parts end that are still to be looked at, the next one last.
         let mut ends = vec![self.curve.domain().end()];
 
-        let (_, _, mut angle) = angle_at(from)?;
-        let mut lowest = angle;
+        let first = self.angles(from)?;
+        let (mut angle, mut tube) = (first.angle, first.tube);
+        let mut lowest = [angle, tube];
         let mut parts = Vec::new();
         while let Some(&to) = ends.last() {
             let middle = between(from, to);
-            let (point, [x, y], middle_angle) = angle_at(middle.unwrap_or(from))?;
-            let beside_middle = |p: &Point3| {
-                let [px, py, _] = self.local(*p);
-                px * x + py * y > 0.0
-            };
-            let hull = hull(self.curve, from, to, point)?;
-            if hull.is_some_and(|hull| hull.iter().all(beside_middle)) {
-                let middle_angle = on_turn_of(angle, middle_angle);
-                angle = on_turn_of(middle_angle, angle_at(to)?.2);
-                lowest = lowest.min(middle_angle).min(angle);
+            let at = self.angles(middle.unwrap_or(from))?;
+            let hull = hull(self.curve, from, to, at.point)?;
+            if hull.is_some_and(|hull| hull.iter().all(|&p| self.beside(&at, p))) {
+                let end = self.angles(to)?;
+                let middle_angles = [on_turn_of(angle, at.angle), on_turn_of(tube, at.tube)];
+                angle = on_turn_of(middle_angles[0], end.angle);
+                tube = on_turn_of(middle_angles[1], end.tube);
+                lowest[0] = lowest[0].min(middle_angles[0]).min(angle);
+                lowest[1] = lowest[1].min(middle_angles[1]).min(tube);
                 parts.push(Part {
                     to,
-                    angle: middle_angle,
+                    angle: middle_angles[0],
+                    tube: middle_angles[1],
                 });
                 from = to;
                 ends.pop();
             } else if let Some(middle) = middle {
                 ends.push(middle);
             } else {
-                return Err(GeometryError::AmbiguousNearest { point }.into());
+                return Err(GeometryError::AmbiguousNearest { point: at.point }.into());
             }
         }
 
         if let Some(spline) = self.curve.as_any().downcast_ref::<NurbsCurve>() {
             for t in inside_spans(spline) {
-                let [x, y, _] = self.local(self.curve.evaluate(t)?);
+                let at = self.angles(t)?;
                 let part = &parts[parts.partition_point(|part| part.to < t)];
-                lowest = lowest.min(on_turn_of(part.angle, y.atan2(x)));
+                lowest[0] = lowest[0].min(on_turn_of(part.angle, at.angle));
+                lowest[1] = lowest[1].min(on_turn_of(part.tube, at.tube));
             }
         }
 
-        let start = self.u.domain.start();
-        let turns = ((start - self.u.rounding(start) - lowest) / TAU).ceil();
+        let turns = |coordinate: &Coordinate, lowest: f64| {
+            let start = coordinate.domain.start();
+            ((start - coordinate.rounding(start) - lowest) / TAU).ceil() * TAU
+        };
+        let about_axis = turns(&self.u, lowest[0]);
+        let about_tube = match self.shape {
+            Shape::Torus(_) => turns(&self.v, lowest[1]),
+            _ => 0.0,
+        };
         for part in &mut parts {
-            part.angle += turns * TAU;
+            part.angle += about_axis;
+            part.tube += about_tube;
         }
         Ok(parts)
     }
@@ -258,11 +397,11 @@ mod tests {
     use super::*;
     use crate::pcurve_bound::{curve_bounds, surface_bounds};
     use geometry::{
-        Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Point3, Vector3,
+        Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Point3, Torus, Vector3,
     };
     use numeric::Tolerance;
     use nurbs::{KnotVector, NurbsCurve};
-    use std::f64::consts::FRAC_1_SQRT_2;
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
     fn range(start: f64, end: f64) -> ParameterRange {
         ParameterRange::new(start, end).unwrap()
@@ -436,6 +575,25 @@ mod tests {
         assert_eq!([map.u.size, map.v.size], [17.0 / 8.0, 17.0]);
     }
 
+    /// On a cone `v` is the height, so its rounding is that of the point, however steep the
+    /// side is.
+    #[test]
+    fn a_height_on_a_cone_rounds_as_the_point_does() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let surface = Cone::new(frame, 2.0, 1.5, turn, range(0.0, 1.0), tolerance).unwrap();
+        let line = Line::new(Point3::new(2.0, 0.0, 0.0), up, range(0.0, 1.0), tolerance).unwrap();
+        let (c, s) = (
+            curve_bounds(&line).unwrap(),
+            surface_bounds(&surface).unwrap(),
+        );
+        let map = OwnMap::new(&line, &surface, &c, &s).unwrap();
+        assert_eq!(map.v.size, c[0] + s[0][0]);
+    }
+
     /// Three turns in the 12 quarters of a circle's spline. The angle goes on, and is the
     /// same whatever it was asked for before.
     #[test]
@@ -553,6 +711,110 @@ mod tests {
             let ellipse = Ellipse::new(frame, 1.0, 1.0, turn, tolerance).unwrap();
             let map = map_of(&ellipse).unwrap();
             assert_eq!([0.0, TAU].map(|t| map.at(t).unwrap().u), ends);
+        }
+    }
+
+    /// The map of `curve` on the torus of radii 5 and 2 about the z axis, over a
+    /// whole turn both ways.
+    fn torus_map_of(curve: &dyn Curve) -> OwnMap<'_> {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let surface = Torus::new(frame, 5.0, 2.0, turn, turn, tolerance).unwrap();
+        let (c, s) = (
+            curve_bounds(curve).unwrap(),
+            surface_bounds(&surface).unwrap(),
+        );
+        OwnMap::new(curve, &surface, &c, &s).unwrap()
+    }
+
+    /// Once round the tube, three quarters of it before `t = 0.3`, so that the
+    /// start is more than half a turn of the tube from the middle parameter. It
+    /// does not turn about the axis at all.
+    #[test]
+    fn the_tube_angle_is_followed_where_a_curve_goes_fast_round_it() {
+        let points = [
+            [7.0, 0.0],
+            [7.0, 2.0],
+            [5.0, 2.0],
+            [3.0, 2.0],
+            [3.0, 0.0],
+            [3.0, -2.0],
+            [5.0, -2.0],
+            [7.0, -2.0],
+            [7.0, 0.0],
+        ];
+        let points = points.map(|[x, z]| Point3::new(x, 0.0, z)).to_vec();
+        let weights = (0..9).map(|i| if i % 2 == 0 { 1.0 } else { FRAC_1_SQRT_2 });
+        let knots = [0.0, 0.0, 0.0, 0.1, 0.1, 0.2, 0.2, 0.3, 0.3, 1.0, 1.0, 1.0];
+        let knots = KnotVector::new(2, knots.to_vec()).unwrap();
+        let circle = NurbsCurve::new(knots, points, weights.collect()).unwrap();
+        let map = torus_map_of(&circle);
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let t = f64::from(i) / 100.0;
+            let p = circle.evaluate(t).unwrap();
+            let v = map.at(t).unwrap().v;
+            let angle = p.z.atan2(p.x - 5.0);
+            assert!((v - on_turn_of(v, angle)).abs() < 1e-9, "{t}: {v}");
+            assert!(v >= last && v - last < 0.5, "{t}: {v} after {last}");
+            last = v;
+        }
+        assert!((last - TAU).abs() < 1e-9, "{last}");
+    }
+
+    /// What makes a hull's corners speak for the whole of it: a point between two
+    /// that are beside a middle is beside it too.
+    #[test]
+    fn a_point_between_two_that_are_beside_a_part_of_a_torus_is_beside_it() {
+        let ends = [Point3::new(7.0, 0.0, 0.0), Point3::new(5.0, 0.0, 2.0)];
+        let line = Line::between(ends[0], ends[1], Tolerance::default()).unwrap();
+        let map = torus_map_of(&line);
+        let mut points = Vec::new();
+        for around in [-1.4_f64, -0.7, 0.0, 0.7, 1.4] {
+            for out in [1.0, 3.5, 5.5, 6.9] {
+                for z in [-1.5, 0.25, 1.5] {
+                    points.push(Point3::new(out * around.cos(), out * around.sin(), z));
+                }
+            }
+        }
+        for tube in [0.0, 1.2, FRAC_PI_2 + 0.4, PI, -2.0] {
+            let middle = At {
+                point: ends[0],
+                across: [1.0, 0.0],
+                angle: 0.0,
+                tube,
+            };
+            let inside: Vec<_> = points.iter().filter(|&&p| map.beside(&middle, p)).collect();
+            assert!(!inside.is_empty(), "{tube}");
+            for &&a in &inside {
+                for &&b in &inside {
+                    let between = a + (b - a) * 0.5;
+                    assert!(map.beside(&middle, between), "{tube}: {a:?} and {b:?}");
+                }
+            }
+        }
+    }
+
+    /// On the inner side of the tube a point off the meridian is further from the
+    /// axis than it is along the meridian, which puts it nearer the middle circle
+    /// or past it. At 5 from the axis it is on the circle, which is too far (`<`).
+    #[test]
+    fn a_point_off_the_meridian_on_the_inner_side_counts_by_its_distance_from_the_axis() {
+        let start = Point3::new(3.0, 0.0, 0.0);
+        let line = Line::between(start, Point3::new(4.0, 0.0, 0.0), Tolerance::default()).unwrap();
+        let map = torus_map_of(&line);
+        let middle = At {
+            point: start,
+            across: [1.0, 0.0],
+            angle: 0.0,
+            tube: PI,
+        };
+        for (y, beside) in [(0.0, true), (3.9, true), (4.0, false), (4.1, false)] {
+            let point = Point3::new(3.0, y, 0.0);
+            assert_eq!(map.beside(&middle, point), beside, "{y}");
         }
     }
 }

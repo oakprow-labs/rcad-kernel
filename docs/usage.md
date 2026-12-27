@@ -1742,10 +1742,12 @@ one are different questions.
 ### A p-curve for an edge
 
 `fit_pcurve` gives an edge's curve `C` a p-curve `p` on a surface `S`, at the same
-parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane and on a cylinder it works
-out `(u, v)` from the curve's points. First try `closed_form_pcurve`, which is exact where
-there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An ellipse cut
-obliquely from a cylinder has none:
+parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane, a cylinder, a cone, a sphere
+and a torus it works out `(u, v)` from the curve's points. A curve may end at a pole of a
+sphere or the apex of a cone, but one through either is `GeometryError::AmbiguousNearest`,
+since `u` jumps there: split it first. First try `closed_form_pcurve`, which is exact
+where there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An
+ellipse cut obliquely from a cylinder has none:
 
 ```rust
 use fit::{FitTolerance, PcurveLimits, fit_pcurve};
@@ -1785,14 +1787,14 @@ assert!(fit.bound < stored);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-On a cylinder a point gives `u` only up to whole turns. The path goes the right way round
-however fast the curve is, and it is on the lowest turn that has none of it before the
-start of the domain. A curve that meets the axis has no angle there, and the error is
-`GeometryError::AmbiguousNearest`.
+About an axis a point gives `u` only up to whole turns, and about the tube of a torus `v`
+too. The path goes the right way round however fast the curve is, and it is on the lowest
+turn that has none of it before the start of the domain. A curve that passes through the axis
+has no angle there, and the error is `GeometryError::AmbiguousNearest`.
 
 On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
 the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on
-a plane and on a cylinder too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
+the other surfaces too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
 
 `fit.bound` is a bound on the distance over the whole domain, not the largest at
 the samples, and it is measured against the curve, so a function that is off shows
@@ -1906,8 +1908,8 @@ the domain and the knots of both curves. More of them bring the bound down towar
 the largest error.
 
 The curve may be a line, a circle, an ellipse or a spline, and the surface a
-plane, a cylinder or a spline surface. Any other is `FitError::UnsupportedCurve`
-or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
+plane, a cylinder, a cone, a sphere, a torus or a spline surface. Any other is
+`FitError::UnsupportedCurve` or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
 down more slowly, so a p-curve that runs along one needs many samples.
 
 ```rust

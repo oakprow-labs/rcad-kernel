@@ -779,7 +779,7 @@ The code has one `Tolerance` passed in by the caller, and
     powers of two so the distances are exact.
   _Depends on: T2. S3b after S3a._
 
-- [ ] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
+- [x] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
   - Given a curve, a surface (both as traits) and a tolerance: a `NurbsCurve2`
     `p` with `S(p(t))` near `C(t)` at the same `t`.
   - **It returns a bound on the 3D error, not the largest sampled error.**

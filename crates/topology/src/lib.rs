@@ -22,6 +22,7 @@ mod record;
 mod sew;
 #[cfg(test)]
 mod sew_or_count;
+mod spline_crossings;
 mod split;
 mod stable_id;
 mod store;

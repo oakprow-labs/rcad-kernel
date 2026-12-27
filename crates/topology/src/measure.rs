@@ -12,8 +12,10 @@
 //! zero, and what the loop would otherwise miss at constant `u`. A seam is two
 //! sides that cancel or add as the loop says.
 
+use crate::spline_crossings::spline_crossings;
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
 use geometry::{Curve2, GeometryError, Point2, Point3, Side, Surface, Vector3};
+use nurbs::NurbsCurve2;
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -1045,8 +1047,8 @@ impl<'a> Piece<'a> {
         let mut ranges = Vec::new();
         for pair in cuts.windows(2) {
             let mut at = vec![pair[0]];
-            at.extend(crossings(pcurve, pair[0], pair[1], u_breaks, |u, _| u)?);
-            at.extend(crossings(pcurve, pair[0], pair[1], v_breaks, |_, v| v)?);
+            at.extend(crossings(pcurve, pair[0], pair[1], u_breaks, |p| p.u)?);
+            at.extend(crossings(pcurve, pair[0], pair[1], v_breaks, |p| p.v)?);
             at.push(pair[1]);
             at.sort_by(f64::total_cmp);
             ranges.extend(at.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[0], w[1])));
@@ -1071,33 +1073,36 @@ impl<'a> Piece<'a> {
 }
 
 /// The parameters in `[from, to]` where a coordinate of the p-curve, taken by
-/// `pick` from `u` and `v`, crosses one of the `breaks` or is on it. They are
+/// `pick`, crosses one of the `breaks` or is on it. They are
 /// looked for in 16 equal steps: by bisection in each whose ends are on
 /// opposite sides, at each end that is exactly on the break, and on both sides
 /// of a turn that is past the break. A turn on the break is not a crossing.
 /// Of two turns inside one step at most one is found, so crossings beside them
 /// can be missed. A p-curve on the break at every end is taken to lie along it,
 /// and is not cut. `[from, to]` has no break of the p-curve inside it.
+///
+/// A spline is also asked for its own crossings, which miss none. Each of those
+/// takes the place of what the steps found for the same break beside it.
 fn crossings(
     pcurve: &dyn Curve2,
     from: f64,
     to: f64,
     breaks: &[f64],
-    pick: impl Fn(f64, f64) -> f64,
+    pick: fn(&Point2) -> f64,
 ) -> Result<Vec<f64>> {
     const STEPS: usize = 16;
     let mut found = Vec::new();
     if breaks.is_empty() {
         return Ok(found);
     }
-    let along = |t: f64| -> Result<f64> {
-        let at = pcurve.evaluate(t)?;
-        Ok(pick(at.u, at.v))
-    };
+    let spline = pcurve.as_any().downcast_ref::<NurbsCurve2>();
+    let beside = 1e-9 * (to - from);
+    let along = |t: f64| -> Result<f64> { Ok(pick(&pcurve.evaluate(t)?)) };
     let slope = |t: f64| -> Result<f64> {
         let side = if t < to { Side::After } else { Side::Before };
         let derivatives = pcurve.derivatives_from(t, 1, side)?;
-        Ok(derivatives.get(1).map_or(0.0, |d| pick(d.u, d.v)))
+        let slope = derivatives.get(1);
+        Ok(slope.map_or(0.0, |d| pick(&Point2::new(d.u, d.v))))
     };
     let mut ends = Vec::with_capacity(STEPS + 1);
     for step in 0..STEPS {
@@ -1112,30 +1117,36 @@ fn crossings(
         turns.push(turn([a, b], [before, after], slope)?);
     }
     for &level in breaks {
-        if ends.iter().all(|&(_, at, _)| at - level == 0.0) {
-            continue;
-        }
-        let crossing = |a: f64, b: f64, fa: f64| -> Result<f64> {
-            let (lo, hi) = bisect(a, b, |t| Ok((along(t)? - level) * fa > 0.0))?;
-            Ok(0.5 * (lo + hi))
-        };
-        for (pair, turn) in ends.windows(2).zip(&turns) {
-            let [(a, fa), (b, fb)] = [pair[0], pair[1]].map(|(t, at, _)| (t, at - level));
-            if fa * fb < 0.0 {
-                found.push(crossing(a, b, fa)?);
-            } else if let Some(m) = *turn {
-                let fm = along(m)? - level;
-                if fa * fm < 0.0 {
-                    found.push(crossing(a, m, fa)?);
+        let own = spline.map(|s| spline_crossings(s, [from, to], level, pick));
+        let own = own.unwrap_or_default();
+        let before = found.len();
+        if ends.iter().any(|&(_, at, _)| at - level != 0.0) {
+            let crossing = |a: f64, b: f64, fa: f64| -> Result<f64> {
+                let (lo, hi) = bisect(a, b, |t| Ok((along(t)? - level) * fa > 0.0))?;
+                Ok(0.5 * (lo + hi))
+            };
+            for (pair, turn) in ends.windows(2).zip(&turns) {
+                let [(a, fa), (b, fb)] = [pair[0], pair[1]].map(|(t, at, _)| (t, at - level));
+                if fa * fb < 0.0 {
+                    found.push(crossing(a, b, fa)?);
+                } else if let Some(m) = *turn {
+                    let fm = along(m)? - level;
+                    if fa * fm < 0.0 {
+                        found.push(crossing(a, m, fa)?);
+                    }
+                    if fm * fb < 0.0 {
+                        found.push(crossing(m, b, fm)?);
+                    }
                 }
-                if fm * fb < 0.0 {
-                    found.push(crossing(m, b, fm)?);
+                if fb == 0.0 {
+                    found.push(b);
                 }
             }
-            if fb == 0.0 {
-                found.push(b);
-            }
         }
+        let stepped = found.split_off(before);
+        let apart = |t: &f64| own.iter().all(|o| (o - t).abs() > beside);
+        found.extend(stepped.into_iter().filter(apart));
+        found.extend(own);
     }
     Ok(found)
 }

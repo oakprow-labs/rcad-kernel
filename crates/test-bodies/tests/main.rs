@@ -13,6 +13,7 @@ mod closure;
 mod dev_only;
 mod integrals;
 mod membership;
+mod open_loops;
 mod partial_turns;
 mod placements;
 mod revolved_splines;

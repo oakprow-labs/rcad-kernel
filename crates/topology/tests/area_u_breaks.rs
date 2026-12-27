@@ -148,7 +148,7 @@ fn image(surface: &Shape, side: &Pcurve) -> NurbsCurve {
 /// The solid between `surface` and `behind`, a face on each bounded by the
 /// same edges: by `sides`, end to end, on the one, and by the second list on
 /// the other. Also returns the halfedge along the first side.
-fn between(
+pub fn between(
     (surface, sides): (&Shape, &[Pcurve]),
     (behind, theirs): (&Shape, &[Pcurve]),
 ) -> (Body, Handle<HalfEdge>) {

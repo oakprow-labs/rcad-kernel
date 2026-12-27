@@ -170,7 +170,7 @@ meets another at a single vertex.
 **Limit.** `validate()` has no check of its own that the faces of a sheet
 agree on which side is the front. It follows from twins running opposite ways
 and from each loop winding about the side its face's sense gives, so a loop
-whose winding is skipped (a NURBS p-curve) leaves
+whose winding is skipped (a p-curve of an outside type, with no record) leaves
 its face unjudged, as it does for a solid.
 
 **When it matters.** When a sheet is built from faces whose senses may be
@@ -178,8 +178,8 @@ mixed, since nothing compares them across an edge.
 
 **Options**
 
-1. Keep it so, and close the gap where the winding check grows (S8b)
-   (recommended).
+1. Keep it so (recommended): S8 judges every loop whose p-curves have records,
+   so only an outside p-curve type leaves a face unjudged.
 2. Compare normals across each edge. That is geometry, needs a tolerance, and
    fails at a crease.
 
@@ -4917,19 +4917,21 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Source.** S5.
 
-## Marker paths of other types in the winding check
+## Loops with a p-curve of an outside type are not wound
 
-**What.** S8 says the path along a collapsed side is one more piece of the loop, "of any type". `validate()` judges a loop with a marker only if the marker's p-curve is a `Line2`, as P4-19 has it. A loop whose collapsed side has an arc or spline p-curve is skipped, not judged. `validate_geometry` holds the ends of a path of any type to its neighbours. S8 stays unticked until the other types are judged.
+**What.** `validate()` skips the winding of a loop with a p-curve, an edge's or a marker's, that is not a `Line2`, `Circle2`, `Ellipse2` or `NurbsCurve2`. Such a type has no record, and `Curve2` gives no area to certify.
 
-**When it matters.** A face whose collapsed side is curved in `(u, v)`, for example a sphere or a swept cap parameterized so that the pole maps to a curve. The poles of cones and spheres are straight.
+**When it matters.** When a caller builds bodies with their own p-curve types. The kernel makes none, and such a body cannot be saved.
 
 **Options**
-1. **Add the marker's chord area to the loop's sum.** Recommended: S8's sum already takes a chord area for any piece, so a marker of any type is one more entry in it.
-2. **Leave it** until a builder makes such a path.
 
-**Cost.** Small, in `crates/topology/src/validate.rs`: the marker's p-curve goes through the same chord-area match as an edge's.
+1. **Leave it.** Recommended: no kernel operation makes one.
+2. **Refuse such a loop** with a fault of its own, which adds to the public `Fault`.
+3. **Ask `Curve2` for a bounded area,** which adds to the public trait.
 
-**Source.** S8b, PR #266; P4-19.
+**Cost.** Option 2 is small; option 3 is a method and a bound for each outside type.
+
+**Source.** S8a, S8b, S8.
 
 ## Test support
 

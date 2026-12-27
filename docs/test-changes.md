@@ -750,6 +750,22 @@ judges them, and a loop whose area cannot be computed (weights too far apart,
 or overflow) counts as too thin. GP approved this on 2026-12-15. A straight
 spur in the same place is already refused as `DegenerateLoop`.
 
+## Curved marker paths are judged (S8) — 2026-12-27
+
+Two tests in `crates/topology/tests/collapsed_side_winding.rs` (from P4-19 and
+S8b) expected a loop whose marker is not a `Line2` to be skipped. S8 asks for a
+marker path of any type, so these loops are judged now. The same shapes are
+tested, the right way round as before and reversed, which is now
+`Fault::WrongLoopWinding`. Their names stated the old answer, so they are
+renamed: `a_loop_is_skipped_if_a_marker_is_not_a_line` is
+`a_loop_is_judged_whether_its_marker_is_a_line_or_a_spline`, and
+`a_loop_of_one_arc_is_skipped_if_its_marker_is_not_a_line` is
+`a_loop_of_one_arc_is_judged_if_its_marker_is_not_a_line`. No other expected
+value changed. The owner agreed on 2026-12-27.
+`a_loop_of_one_arc_is_skipped_if_its_marker_has_no_record` is new: it keeps the
+check that a loop of one arc is skipped, for the only marker that still cannot
+be judged.
+
 ## Profiles of the sweep ordering tests are scaled down (P4-17 part 2)
 
 In `crates/construct/tests/sweep_boundaries.rs`, the fixtures `not_joined()` (its y coordinates scaled by 1/100 and moved from x = 0, the centre of the unit arc, to x = 0.5) and `offset_profile()` (scaled by 1/100) are changed. The fold check of P4-17 part 2 refuses them on their paths: their swept surfaces were degenerate or folded (`not_joined` reaches the centre of the unit arc, a ratio of exactly 1; on the other paths the ratios are 90, 1.84 and 15). Four tests failed with `SweepFolds`: `the_profile_that_is_not_joined_is_refused_on_a_smooth_path`, `a_loft_error_comes_before_the_frame_error_of_a_sample`, `a_loft_error_comes_before_the_fixed_direction_error_of_a_sample` and `frenet_at_an_inflection_that_only_a_sample_hits_is_refused_at_that_sample`. No assertion, expected parameter or ordering changed, and each test keeps its intent. Other tests using the two fixtures are unaffected.

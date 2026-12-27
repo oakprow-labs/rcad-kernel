@@ -1023,7 +1023,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
   - **Boundary:** a summed error exactly at, just under and just over the target.
   _Depends on: M1's area and volume (#249, #263)._
 
-- [ ] **S8. Winding of every loop.** _Decisions. Two PRs._
+- [x] **S8. Winding of every loop.** _Decisions. Two PRs._
   Checked in the code: `winding()` in `validate.rs` judges loops of `Line2`,
   and a single `Circle2`. It returns "can't judge" for anything else, and the
   body passes. Phase 4's caps have spline p-curves, and most faces a boolean

@@ -353,7 +353,8 @@ it depends on is done · ⏳ waits on the tasks named
 
 See the [open pull requests](https://github.com/oakprow-labs/rcad-kernel/pulls).
 Tasks with a part landed and a part still open: B7, S7 (cones, spheres and
-tori), S8 (marker paths of other types), M1 and P5-18.
+tori), S8 (marker paths of other types), M1, P5-18 and P5-36 (curve with curve,
+part 1 in).
 
 ## Changes to the API
 

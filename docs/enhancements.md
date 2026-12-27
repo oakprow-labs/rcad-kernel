@@ -5168,7 +5168,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance. Where a rim cuts an ellipse it starts sooner, once the radius difference and the miss add up to about the tolerance: the ellipse is then up to half the tolerance from a surface, and its p-curve may be held inside the rim with only the other half.
 
-The fitted curves that P5-15 adds do not take such a refused pair: cylinders of one radius with axes that meet cross, so neither passes right through the other.
+The fitted curves that P5-15 adds do not take such a refused pair: such a pair is within the tolerance of touching, which the fitted curves refuse too.
 
 **When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
 
@@ -5836,11 +5836,11 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
 **Options**
-1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, P5-15 the fourth limit.
+1. **Give the lost crossings with the point in `intersect`.** Recommended: it removes the known source of a lost vertex. P5-15 has since narrowed the fourth limit to cylinders that touch or are thinner than the tolerance.
 2. **Sample each piece at several points and refuse one that is partly inside.** It finds more lost vertices, but not all.
 3. **Cut a curve at a vertex that is within `T` of both surfaces, and store the distance on the arc.** It takes up the third limit. It needs a rule for the two close lines of a shallow cut, so that the vertex cuts only its own.
 
-**Cost.** Option 1 is the third option of the entry above and P5-15. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
+**Cost.** Option 1 is the third option of the entry above. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
 
 **Source.** P5-23 (`crates/kernel/src/new_arcs.rs`).
 

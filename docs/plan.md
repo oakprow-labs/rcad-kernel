@@ -779,7 +779,7 @@ The code has one `Tolerance` passed in by the caller, and
     powers of two so the distances are exact.
   _Depends on: T2. S3b after S3a._
 
-- [ ] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
+- [x] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
   - Given a curve, a surface (both as traits) and a tolerance: a `NurbsCurve2`
     `p` with `S(p(t))` near `C(t)` at the same `t`.
   - **It returns a bound on the 3D error, not the largest sampled error.**
@@ -959,7 +959,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
     tolerance is an error. State the limit; just under passes.
   _Depends on: G1, T1._
 
-- [ ] **M1. Volume and area.** _Decisions._
+- [x] **M1. Volume and area.** _Decisions._
   - In `topology`, over the shape traits only, per face, shell and body. A
     sheet or an open shell has an area and no volume: a typed error.
   - Breaks in curves and surfaces split the integration. Seams and markers need

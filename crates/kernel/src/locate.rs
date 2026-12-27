@@ -283,7 +283,7 @@ fn gap_squared(a: Point3, b: Point3) -> f64 {
 
 /// The vertex, else the edge, of the face that `point` is strictly within the
 /// tolerance of; of several, the nearest.
-fn near_boundary(
+pub(crate) fn near_boundary(
     body: &Body,
     boundary: &Boundary,
     point: Point3,

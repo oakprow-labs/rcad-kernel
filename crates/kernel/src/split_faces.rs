@@ -51,8 +51,9 @@ pub(crate) enum SplitFaceError {
         at: Point3,
     },
     /// The face falls apart, and nothing tells which piece one of its holes is
-    /// in: it is strictly closer than the tolerance to the new piece, or crosses
-    /// it with no vertex there, or the new piece goes round the surface.
+    /// in: the two are strictly closer than the tolerance at a corner or the middle
+    /// of an edge of either, or cross with no vertex there, or the new piece goes
+    /// round the surface.
     FaceHasHoles {
         face: EntityRef,
     },
@@ -76,7 +77,8 @@ pub(crate) enum SplitFaceError {
         found: usize,
     },
     /// The corners at the two ends of an arc are not on one piece of the face, or
-    /// it closes a curve that crosses the outer loop with no vertex there.
+    /// it closes a curve inside the face that crosses the outer loop with no vertex
+    /// there, or is as close to it as [`FaceHasHoles`](Self::FaceHasHoles) has it.
     EndsApart {
         faces: [EntityRef; 2],
     },
@@ -487,20 +489,22 @@ impl Work<'_> {
             };
             parted = self.part(arc, way, &[])?;
         }
-        if is_hole && self.cross(outer, parted.made)? {
+        // Its tolerance counts where the loops are compared.
+        self.loosen(arc, parted.halfedge)?;
+        if is_hole && self.touch(outer, parted.made)? {
             return Err(SplitFaceError::EndsApart { faces });
         }
         let inside = self.holes_in(&others, parted.made, faces[self.side])?;
         if !inside.is_empty() {
             self.rejoin(&parted)?;
             parted = self.part(arc, way, &inside)?;
+            self.loosen(arc, parted.halfedge)?;
             loops.retain(|bound| !inside.contains(bound));
         }
         loops.push(parted.made);
         loops.extend(parted.holes);
-        let halfedge = parted.halfedge;
-        self.arcs[index] = Some(halfedge);
-        self.loosen(arc, halfedge)
+        self.arcs[index] = Some(parted.halfedge);
+        Ok(())
     }
 
     /// Whether `made` is the outer loop, and `other` the hole, of the two that
@@ -654,9 +658,9 @@ fn gap(surface: &dyn Surface, a: Point2, b: Point2) -> Result<f64, GeometryError
 ///
 /// The arcs may join the holes of a face to each other and to its outer loop.
 /// Any other hole goes to the piece that it is in, and is
-/// [`FaceHasHoles`](SplitFaceError::FaceHasHoles) if a corner of it, or the
-/// middle of an edge, is strictly closer than the tolerance (`<`) to the new
-/// piece. `split` is left as it was, also where this fails.
+/// [`FaceHasHoles`](SplitFaceError::FaceHasHoles) if a corner of either, or
+/// the middle of an edge, is strictly closer than the tolerance (`<`) to the
+/// other. `split` is left as it was, also where this fails.
 pub(crate) fn split_faces(
     split: &SplitEdges,
     side: Operand,

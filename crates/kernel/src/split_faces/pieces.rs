@@ -4,7 +4,7 @@
 use super::corner::is_between;
 use super::{SplitFaceError, Work, gap, geometry_of};
 use crate::arc_edges::ArcEdge;
-use crate::locate::{Boundary, ends_of, locate_within, loops_cross, widened, winds};
+use crate::locate::{Boundary, ends_of, locate_within, loops_cross, near_boundary, widened, winds};
 use crate::{EntityRef, PointInFace, locate_in_face};
 use geometry::Point3;
 use numeric::Tolerance;
@@ -208,10 +208,8 @@ impl Work<'_> {
     }
 
     /// Whether `hole` is inside `made`, from its corners and the middles of its
-    /// edges. `None` if the two loops cross, or one of those places is strictly
-    /// closer to `made` than the tolerance, or than what the hole stores there,
-    /// or they are not all on one side, or `made` goes round the surface and so
-    /// has no inside.
+    /// edges. `None` if the two loops [`touch`](Self::touch), or those places are
+    /// not all on one side, or `made` goes round the surface and so has no inside.
     fn is_in(
         &self,
         hole: Handle<Loop>,
@@ -226,7 +224,7 @@ impl Work<'_> {
             halfedges: self.around(made)?,
             lone: Vec::new(),
         };
-        if self.cross(hole, made)? {
+        if self.touch(hole, made)? {
             return Ok(None);
         }
         let mut found = None;
@@ -244,12 +242,28 @@ impl Work<'_> {
         Ok(found)
     }
 
-    /// Whether two loops of one surface, with no vertex in common, cross.
-    pub(super) fn cross(&self, a: Handle<Loop>, b: Handle<Loop>) -> Result<bool, SplitFaceError> {
+    /// Whether two loops of one surface, with no vertex in common, cross, or a
+    /// corner of either, or the middle of an edge, is strictly closer to the
+    /// other than the tolerance (`<`), or than what either stores there.
+    pub(super) fn touch(&self, a: Handle<Loop>, b: Handle<Loop>) -> Result<bool, SplitFaceError> {
         let surface = self.surface(self.body.loops().get(a)?.face())?;
-        let loops = [self.around(a)?, self.around(b)?];
-        let loops = [&loops[0][..], &loops[1][..]];
-        Ok(loops_cross(&self.body, surface, loops, self.tolerance)?)
+        let sides = [self.around(a)?, self.around(b)?];
+        let [ones, others] = &sides;
+        if loops_cross(&self.body, surface, [ones, others], self.tolerance)? {
+            return Ok(true);
+        }
+        for (bound, halfedges) in [(a, others), (b, ones)] {
+            let boundary = Boundary {
+                halfedges: halfedges.clone(),
+                lone: Vec::new(),
+            };
+            for (point, reach) in self.places_on(bound)? {
+                if near_boundary(&self.body, &boundary, point, reach)?.is_some() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The start and the middle of each side of a loop, as points of the

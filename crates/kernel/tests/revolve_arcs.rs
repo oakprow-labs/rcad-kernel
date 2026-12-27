@@ -897,6 +897,31 @@ fn an_arc_about_a_moved_centre_keeps_its_corners() {
     }
 }
 
+/// A corner past the axis by less than the linear tolerance, and out of the plane so
+/// that it is that far or more from the axis, is past its sphere's pole. It is refused
+/// as a line is there.
+#[test]
+fn an_arc_past_its_pole_and_clear_of_the_axis_is_unsupported() {
+    let limit = Tolerance::default().linear();
+    let (past, offset) = (0.5 * limit, 0.92 * limit);
+    let top = FRAC_PI_2 + past / 5.0;
+    let up = 0.75_f64.atan();
+    let curves = outline(vec![
+        path(&[[-past, 3.0], [4.0, 3.0]]),
+        vec![bow([0.0, 0.0], 5.0, up, top)],
+        path(&[[-past, 5.0 * top.sin()], [-past, 3.0]]),
+    ]);
+    let axis = Axis {
+        origin: Point3::new(0.0, 0.0, offset),
+        ..upright()
+    };
+    let (given, ids) = (profile(curves), IdSource::new());
+    let tolerance = Tolerance::default();
+    let made = revolve_solid(&given, axis.origin, axis.direction, 2.0, tolerance, ids);
+    let refused = matches!(made, Err(RevolveError::UnsupportedSide { segment: 1, .. }));
+    assert!(refused, "{:?}", made.map(|_| ()));
+}
+
 /// A whole circle whose angle starts anywhere, so that rounding can make its turn on the
 /// torus longer than a whole one.
 #[test]

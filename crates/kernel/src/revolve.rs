@@ -173,12 +173,13 @@ impl From<LayeredError> for RevolveError {
 ///
 /// Next to a line along the axis, a slanted one or an arc, which sweep a `Cylinder`, a
 /// `Cone`, a `Sphere` or a `Torus`, the edge stays a `Circle` whose parameter is the
-/// angle. The p-curve on the spline side is then fitted to the inverse of [`AngleMap`](nurbs::AngleMap), with a
-/// knot of full multiplicity where its arcs meet. The fit aims at a hundredth of the
-/// linear tolerance, or 4 times the gap between the profile's two edges if that is
-/// more. If that would take too long, which it does on a radius very large against
-/// the tolerance, the fit may use up to 10 times the tolerance. If its bound is the
-/// linear tolerance or more, the edge stores the next `f64` above it.
+/// angle. The p-curve on the spline side is then fitted to the inverse of
+/// [`AngleMap`](nurbs::AngleMap), with a knot of full multiplicity where its arcs meet.
+/// The fit aims at a hundredth of the linear tolerance, or 4 times the gap between the
+/// profile's two edges if that is more. If that would take too long, which it does on a
+/// radius very large against the tolerance, the fit may use up to 10 times the
+/// tolerance. If its bound is the linear tolerance or more, the edge stores the next
+/// `f64` above it.
 ///
 /// An outer loop of one whole circle, or of one closed spline that the profile did not
 /// cut at a crease, makes a ring of one side, whose other seam is the circle of the point
@@ -244,9 +245,11 @@ impl From<LayeredError> for RevolveError {
 ///     `Geometry(TorusReachesAxis)` for an arc that is not about a centre on the axis
 ///     and gets to the linear tolerance from the axis or nearer (`<=`), also if only its
 ///     corner does, or whose centre is that far or farther past the axis, as for the
-///     bulged side of a barrel, which can be given as a spline, and [`RevolveError::UnsupportedSide`] for an arc that is out of the
-///     profile's plane by so much that it is off its torus, or its centre off the axis,
-///     by the linear tolerance or more;
+///     bulged side of a barrel, which can be given as a spline, and
+///     [`RevolveError::UnsupportedSide`] for an arc that is out of the profile's plane
+///     by so much that it is off its torus, or its centre off the axis, by the linear
+///     tolerance or more, or for a sphere's arc with a corner past the axis that is
+///     that far from it only by being out of the plane;
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the
 ///   distance of that end, for a line along the axis with only one end on it and
 ///   for a corner on the axis with no edge along it;
@@ -729,9 +732,9 @@ impl<'a> Turn<'a> {
         }
     }
 
-    /// The arc of edge `segment` with its sphere, or `None` if the arc's centre is the
-    /// linear tolerance or more from the axis by being out of the profile's plane. The
-    /// corners decide where there is a pole, as for a cone.
+    /// The arc of edge `segment` with its sphere, or `None` if being out of the profile's
+    /// plane puts the arc's centre the linear tolerance or more from the axis, or a
+    /// corner past a pole. The corners decide where there is a pole, as for a cone.
     ///
     /// If an end goes on to the axis or the sphere is not the circle's own, since that is
     /// about a centre a little off the axis, the arc is drawn on to the sphere, with its
@@ -761,7 +764,9 @@ impl<'a> Turn<'a> {
             }
         };
         let latitudes = [latitude(0), latitude(1)];
-        if !self.near(circle.frame().origin()) {
+        // Past a pole: a corner past the axis, out of the plane and so clear of it.
+        let past = latitudes.iter().any(|v| v.abs() > FRAC_PI_2);
+        if past || !self.near(circle.frame().origin()) {
             return Ok(None);
         }
         if on_axis == [false; 2] && sphere.radius() == circle.radius() {

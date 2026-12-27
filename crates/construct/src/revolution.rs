@@ -1,12 +1,14 @@
 use crate::ConstructError;
-use geometry::{Cylinder, ParameterRange, Plane, Surface};
+use geometry::{Cone, Cylinder, ParameterRange, Plane, Surface};
 use nurbs::{AngleMap, NurbsSurface};
 
 /// The surface a revolution made.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum RevolvedSurface {
     Plane(Plane),
     Cylinder(Cylinder),
+    Cone(Cone),
     Spline(NurbsSurface),
 }
 
@@ -16,6 +18,7 @@ impl RevolvedSurface {
         match self {
             Self::Plane(surface) => surface,
             Self::Cylinder(surface) => surface,
+            Self::Cone(surface) => surface,
             Self::Spline(surface) => surface,
         }
     }
@@ -29,8 +32,9 @@ impl RevolvedSurface {
 /// control points of such a side is that one point.
 ///
 /// A side is collapsed when its end of the profile is less than the linear
-/// tolerance from the axis. The surface is not moved onto the axis: the row at
-/// `u = 0` is still the profile.
+/// tolerance from the axis. A spline surface is not moved onto the axis: the row
+/// at `u = 0` is still the profile. A cone's apex is on the axis, and a cone also
+/// has one at an end past the axis in the profile's plane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CollapsedSides {
@@ -59,6 +63,13 @@ enum Kind {
     },
     /// `u` is the angle, `v` is `rise * (t - t_start)`.
     Cylinder { t_start: f64, rise: f64 },
+    /// `u` is the angle, or its negative for a cone whose frame is turned against
+    /// the axis. `v` is `rise * (t - t_start)`.
+    Cone {
+        t_start: f64,
+        rise: f64,
+        reversed: bool,
+    },
     /// The point at radius `rho_start + slope * (t - t_start)` and the angle,
     /// in the plane's axes.
     Plane {
@@ -73,8 +84,11 @@ enum Kind {
 ///
 /// What `(u, v)` is depends on the kind of surface. For a spline `u` is the turn
 /// spline's own parameter, not the angle (see `nurbs::AngleMap`), and `v` is
-/// the profile's parameter. For a cylinder `u` is the angle. For a plane the
-/// map is polar. So it is a function, not an affine map as in an extrusion.
+/// the profile's parameter. For a cylinder `u` is the angle. For a cone it is the
+/// angle, or its negative where the cone narrows along the axis, since a `Cone`
+/// widens along its own `z` and `u` goes counter-clockwise about that. For both,
+/// `v` is the height from the profile's start along the surface's `z`. For a plane
+/// the map is polar. So it is a function, not an affine map as in an extrusion.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RevolutionMap {
     turn: ParameterRange,
@@ -93,6 +107,17 @@ impl RevolutionMap {
         Self {
             turn,
             kind: Kind::Cylinder { t_start, rise },
+        }
+    }
+
+    pub(crate) fn cone(turn: ParameterRange, t_start: f64, rise: f64, reversed: bool) -> Self {
+        Self {
+            turn,
+            kind: Kind::Cone {
+                t_start,
+                rise,
+                reversed,
+            },
         }
     }
 
@@ -134,6 +159,11 @@ impl RevolutionMap {
                 (angles.parameter_at(angle)?, v)
             }
             Kind::Cylinder { t_start, rise } => (angle, rise * (t - t_start)),
+            Kind::Cone {
+                t_start,
+                rise,
+                reversed,
+            } => (if reversed { -angle } else { angle }, rise * (t - t_start)),
             Kind::Plane {
                 t_start,
                 rho_start,
@@ -156,6 +186,8 @@ pub struct Revolution {
     pub collapsed: CollapsedSides,
     /// The most any point of the surface can be from the true revolution, in
     /// millimetres. Zero unless a line within the angular tolerance of parallel
-    /// or perpendicular to the axis was taken as exactly so.
+    /// or perpendicular to the axis was taken as exactly so, an end of a cone's
+    /// line was less than the linear tolerance from the axis and was taken to be
+    /// its apex, or an end of a cone's line was out of the profile's plane.
     pub deviation: f64,
 }

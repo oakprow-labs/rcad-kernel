@@ -58,7 +58,9 @@ fn kind(revolution: &Revolution) -> &'static str {
     match &revolution.surface {
         RevolvedSurface::Plane(_) => "Plane",
         RevolvedSurface::Cylinder(_) => "Cylinder",
+        RevolvedSurface::Cone(_) => "Cone",
         RevolvedSurface::Spline(_) => "Spline",
+        _ => "another",
     }
 }
 
@@ -137,12 +139,12 @@ fn a_line_just_inside_the_angular_tolerance_of_the_axis_is_a_cylinder_and_at_it_
             // alpha = eps exactly: the threshold is the tolerance itself, `<`.
             assert_eq!((under, at), (next_down(angular), angular));
         }
-        for (eps, expected) in [(under, "Cylinder"), (at, "Spline"), (over, "Spline")] {
+        for (eps, expected) in [(under, "Cylinder"), (at, "Cone"), (over, "Cone")] {
             let line = nearly_along(eps, sign);
             let revolution = rev_line(&line, 1.0).unwrap();
             assert_eq!(kind(&revolution), expected, "sign {sign}, eps {eps:e}");
             assert!(!revolution.collapsed.v_start && !revolution.collapsed.v_end);
-            if expected == "Spline" {
+            if expected == "Cone" {
                 assert_eq!(revolution.deviation, 0.0);
             }
         }
@@ -198,7 +200,7 @@ fn a_line_just_inside_the_angular_tolerance_of_perpendicular_is_a_plane_and_at_i
             |a| (a - FRAC_PI_2).abs() < angular,
             |a| (a - FRAC_PI_2).abs(),
         );
-        for (eps, expected) in [(under, "Plane"), (at, "Spline"), (over, "Spline")] {
+        for (eps, expected) in [(under, "Plane"), (at, "Cone"), (over, "Cone")] {
             let line = nearly_across(eps, sign);
             let alpha = alpha_of(&line);
             let revolution = rev_line(&line, 1.0).unwrap();
@@ -209,7 +211,7 @@ fn a_line_just_inside_the_angular_tolerance_of_perpendicular_is_a_plane_and_at_i
                 (alpha - FRAC_PI_2).abs()
             );
             assert!(!revolution.collapsed.v_start && !revolution.collapsed.v_end);
-            if expected == "Spline" {
+            if expected == "Cone" {
                 assert_eq!(revolution.deviation, 0.0);
             }
         }
@@ -242,7 +244,7 @@ fn a_tilt_between_the_tolerances_of_two_values_is_judged_by_the_tolerance_given(
     // cone for the default one.
     let coarse = Tolerance::new(1e-5, 1e-3).unwrap();
     let line = nearly_along(5e-4, 1.0);
-    assert_eq!(kind(&rev_line(&line, 1.0).unwrap()), "Spline");
+    assert_eq!(kind(&rev_line(&line, 1.0).unwrap()), "Cone");
     let line = line_with(p(1.0, 0.0, 0.0), v(5e-4, 0.0, 1.0), LENGTH, coarse);
     let revolution = revolve_line(&line, origin(), z(), 1.0, coarse).unwrap();
     assert_eq!(kind(&revolution), "Cylinder");
@@ -274,12 +276,13 @@ fn a_slanted_line_collapses_an_end_closer_than_the_tolerance_and_not_one_at_it()
     ] {
         let line = line_with(p(d, 0.0, 0.0), v(1.0, 0.0, 1.0), 1.0, tolerance());
         let revolution = rev_line(&line, 1.0).unwrap();
-        assert_eq!(kind(&revolution), "Spline");
+        assert_eq!(kind(&revolution), "Cone");
         assert_eq!(
             (revolution.collapsed.v_start, revolution.collapsed.v_end),
             (collapsed, false),
             "start at {d:e}"
         );
+        assert_eq!(revolution.deviation, if collapsed { d } else { 0.0 });
     }
 }
 
@@ -574,7 +577,7 @@ fn a_cone_whose_line_runs_past_the_largest_knot_is_refused_and_one_ending_there_
         )
     };
     let revolution = to(MAX_KNOT).unwrap();
-    assert_eq!(kind(&revolution), "Spline");
+    assert_eq!(kind(&revolution), "Cone");
     assert!(revolution.collapsed.v_start && !revolution.collapsed.v_end);
     assert!(matches!(
         to(next_up(MAX_KNOT)).unwrap_err(),
@@ -643,11 +646,7 @@ fn the_map_of_a_cylinder_a_plane_and_a_cone_takes_zero_to_the_turn_and_no_more()
     let along = line_with(p(1.0, 0.0, 0.0), z(), 3.0, tolerance());
     let across = radial();
     let slanted = line_with(p(1.0, 0.0, 0.0), v(1.0, 0.0, 1.0), 3.0, tolerance());
-    for (line, expected) in [
-        (&along, "Cylinder"),
-        (&across, "Plane"),
-        (&slanted, "Spline"),
-    ] {
+    for (line, expected) in [(&along, "Cylinder"), (&across, "Plane"), (&slanted, "Cone")] {
         for turn in [1.0, PI, TAU] {
             let revolution = rev_line(line, turn).unwrap();
             assert_eq!(kind(&revolution), expected);

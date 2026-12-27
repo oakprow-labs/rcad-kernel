@@ -199,7 +199,7 @@ pub fn outlines() -> Vec<Outline> {
     ]
 }
 
-fn backwards(curves: &[ProfileCurve]) -> Vec<ProfileCurve> {
+pub fn backwards(curves: &[ProfileCurve]) -> Vec<ProfileCurve> {
     let reversed = |curve: &ProfileCurve| match curve {
         ProfileCurve::Line(curve) => {
             let [start, end] = ends(curve);
@@ -359,7 +359,7 @@ fn check_side(
 
 /// Each marker is where its side reaches the axis, goes all the way round, and starts
 /// where the halfedge before it ends.
-fn check_markers(axis: &Axis, built: &LayeredBody, what: &str) {
+pub fn check_markers(axis: &Axis, built: &LayeredBody, what: &str) {
     let body = built.body();
     for (_, halfedge) in body.halfedges().iter() {
         let Some(marker) = halfedge.collapsed_side() else {
@@ -383,7 +383,7 @@ fn check_markers(axis: &Axis, built: &LayeredBody, what: &str) {
 /// The volume by the test bodies' own measure, from a point off the axis.
 /// `measure::volume` measures from a vertex. A pole can be the only one, and from a
 /// point on the axis it takes a side for linear in the angle and does not finish.
-fn assert_flux(body: &Body, exact: f64, what: &str) {
+pub fn assert_flux(body: &Body, exact: f64, what: &str) {
     let from = Point3::new(0.3, 0.2, 0.7);
     let out = |(handle, face): (_, &Face)| {
         let sense = if face.same_sense() { 1.0 } else { -1.0 };

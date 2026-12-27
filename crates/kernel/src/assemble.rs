@@ -10,7 +10,7 @@ use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use numeric::Tolerance;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use topology::{Body, Edge, Face, HalfEdge, Handle, StableId, TopologyError, Vertex};
 
 /// The body that a boolean makes, and where the new arcs and vertices are in it.
@@ -160,18 +160,59 @@ impl<'a> Part<'a> {
     }
 }
 
+/// What is kept of the two operands, in one body.
+struct Joined {
+    body: Body,
+    /// The vertices that each operand brought. The same number can also be the ID
+    /// of a dropped vertex of the other, if the two have ID sources of their own.
+    vertices: [HashSet<StableId>; 2],
+}
+
+impl Joined {
+    fn new(parts: &[Part; 2], cuts: [&Body; 2]) -> Result<Self, TopologyError> {
+        let mut body = parts[0].only(cuts[0], Choice::Keep)?;
+        let mut vertices = [ids_of_vertices(&body)?, HashSet::new()];
+        for (rank, choice) in [
+            (0, Choice::TurnOver),
+            (1, Choice::Keep),
+            (1, Choice::TurnOver),
+        ] {
+            let part = parts[rank].only(cuts[rank], choice)?;
+            vertices[rank].extend(ids_of_vertices(&part)?);
+            // Unrelated IDs matter only where there is something of both.
+            if body.faces().is_empty() {
+                body = part;
+            } else if !part.faces().is_empty() {
+                body.copy_from(&part)?;
+            }
+        }
+        Ok(Self { body, vertices })
+    }
+
+    /// The vertex that has this ID in the operand `rank`, if it is in the body.
+    fn vertex_of(&self, rank: usize, id: StableId) -> Option<Handle<Vertex>> {
+        let kept = self.vertices[rank].contains(&id);
+        let vertex = self.body.vertices().handle(id).ok();
+        vertex.filter(|_| kept)
+    }
+}
+
+fn ids_of_vertices(body: &Body) -> Result<HashSet<StableId>, TopologyError> {
+    let vertices = body.vertices();
+    vertices.iter().map(|(v, _)| vertices.id(v)).collect()
+}
+
 /// The vertices of the operands at the new ones, as they are in the result.
 /// Those of the first operand come first.
 struct OldVertices(HashMap<Handle<Vertex>, usize>);
 
 impl OldVertices {
-    fn of(body: &Body, operands: [&Body; 2], new: &[NewVertex]) -> Result<Self, TopologyError> {
+    fn of(joined: &Joined, operands: [&Body; 2], new: &[NewVertex]) -> Result<Self, TopologyError> {
         let mut ranks = HashMap::new();
         for &(side, vertex) in new.iter().flat_map(|new| &new.old) {
             let rank = side_index(side);
             let id = operands[rank].vertices().id(vertex)?;
-            // One that is only on faces that are dropped is gone.
-            if let Ok(vertex) = body.vertices().handle(id) {
+            if let Some(vertex) = joined.vertex_of(rank, id) {
                 ranks.insert(vertex, rank);
             }
         }
@@ -285,15 +326,16 @@ impl Assembly<'_> {
         Ok(pairs)
     }
 
-    /// The vertex of `body` at each new vertex, if there is one. The boundary of
+    /// The vertex of the result at each new vertex, if there is one. The boundary of
     /// a solid comes to a point once: it is refused if two parts of it meet there
     /// and nowhere around it.
     fn vertices(
         &self,
-        body: &Body,
+        joined: &Joined,
         arcs: &[ArcEdge],
         edges: &[Option<Handle<Edge>>],
     ) -> Result<Vec<Option<Handle<Vertex>>>, AssembleError> {
+        let body = &joined.body;
         let mut found = vec![BTreeSet::new(); self.new.len()];
         for (arc, &edge) in arcs.iter().zip(edges) {
             if let (Some(places), Some(edge)) = (arc.ends, edge) {
@@ -310,7 +352,7 @@ impl Assembly<'_> {
                 match split.vertices[place] {
                     Some(vertex) => {
                         let id = split.body.vertices().id(vertex)?;
-                        if body.vertices().handle(id).is_ok() {
+                        if joined.vertex_of(rank, id).is_some() {
                             found.insert(id);
                         }
                     }
@@ -391,9 +433,10 @@ impl Assembly<'_> {
 /// two parts of the boundary that is kept meet in one point and nowhere around
 /// it, as `new` has it: at the tolerances that the operands store, not only at
 /// `tolerance`. Any other number of kept sides but none and two, or two that do
-/// not run opposite ways, is [`AssembleError::Unpaired`]. Bodies whose IDs are of
-/// two unrelated sources are mostly refused, as
-/// [`copy_from`](topology::Body::copy_from) has it.
+/// not run opposite ways, is [`AssembleError::Unpaired`]. If something of both
+/// operands is kept and their IDs are of two unrelated sources, they are mostly
+/// refused, as [`copy_from`](topology::Body::copy_from) has it. If only one of
+/// them is kept, it does not matter where the IDs are from.
 pub(crate) fn assemble(
     operands: [&Body; 2],
     splits: [&SplitFaces; 2],
@@ -417,24 +460,17 @@ pub(crate) fn assemble(
     let [first, second] = &assembly.parts;
     let (first_cut, first_free) = first.cut(&splits[0].arcs, &kept[0])?;
     let (second_cut, second_free) = second.cut(&splits[1].arcs, &kept[1])?;
-    let mut body = first.only(&first_cut, Choice::Keep)?;
-    for (part, cut, choice) in [
-        (first, &first_cut, Choice::TurnOver),
-        (second, &second_cut, Choice::Keep),
-        (second, &second_cut, Choice::TurnOver),
-    ] {
-        body.copy_from(&part.only(cut, choice)?)?;
-    }
-
-    let old = OldVertices::of(&body, operands, new)?;
+    let mut joined = Joined::new(&assembly.parts, [&first_cut, &second_cut])?;
+    let old = OldVertices::of(&joined, operands, new)?;
     let mut edges = Vec::with_capacity(arcs.len());
     for pair in first_free.into_iter().zip(second_free) {
         edges.push(match pair {
-            (Some(a), Some(b)) => Some(sew(&mut body, [a, b], &old)?),
+            (Some(a), Some(b)) => Some(sew(&mut joined.body, [a, b], &old)?),
             _ => None,
         });
     }
-    let vertices = assembly.vertices(&body, arcs, &edges)?;
+    let vertices = assembly.vertices(&joined, arcs, &edges)?;
+    let mut body = joined.body;
     for place in arcs.iter().filter_map(|arc| arc.ends).flatten() {
         if let Some(vertex) = vertices[place] {
             let own = body.vertices().get(vertex)?.tolerance();

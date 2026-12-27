@@ -539,8 +539,12 @@ fn compare_last_ids(saved: &Body, loaded: &Body) -> Result<(), String> {
     check(b >= a, || format!("last ID: {a} and {b}"))
 }
 
-/// Area and, of a solid, volume. A sheet has no volume.
+/// Area and, of a solid, volume. A sheet has no volume, and a body with no face,
+/// which the shapes have shown both to be, has nothing to measure.
 pub fn compare_measures(saved: &Body, loaded: &Body) -> Result<(), String> {
+    if saved.faces().is_empty() {
+        return Ok(());
+    }
     let agree = |a: f64, b: f64| (a - b).abs() <= MEASURE_RELATIVE * a.abs().max(1.0);
     let area = |body| measure::area(body).map_err(|e| e.to_string());
     let (a, b) = (area(saved)?, area(loaded)?);

@@ -1921,12 +1921,12 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** P5-9 on both sides, and counts.
   _Depends on: P5-9._
 
-- [ ] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
+- [x] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
   or vertices touch, with all three operations; then rotated boxes.
   **Oracle:** cells; identities of volume, area and χ; membership. Round trip.
   _Depends on: P5-10, P5-20, P5-30, P5-31._
 
-- [ ] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
+- [x] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
   an angle. The first fitted p-curves in a body.
   **Oracle:** closed-form volumes; genus. Round trip for square cuts at once.
   _Depends on: P5-32._

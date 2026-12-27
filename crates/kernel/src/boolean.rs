@@ -390,7 +390,7 @@ impl fmt::Debug for BooleanResult {
     }
 }
 
-// Nothing calls this yet; the end-to-end boolean (P5-32) does.
+// Only tests call this, until booleans are public.
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod run;
 #[cfg(test)]

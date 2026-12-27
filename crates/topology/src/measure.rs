@@ -1461,6 +1461,10 @@ impl Rule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geometry::{Cone, Cylinder, Frame, Plane, Sphere, Torus};
+    use nurbs::{KnotVector, NurbsSurface};
+    use numeric::Tolerance;
+    use std::f64::consts::TAU;
 
     fn missed(value: f64, error: f64) -> Result<Measure> {
         Err(MeasureError::ErrorNotReached(Measure::new(value, error)))
@@ -1515,6 +1519,81 @@ mod tests {
         let nothing = Measure::new(0.0, 0.0);
         let missed = MeasureError::ErrorNotReached(nothing);
         assert_eq!(with_a_sign(nothing), Err(missed));
+    }
+
+    #[test]
+    fn a_rule_kept_is_the_rule_made_afresh() {
+        let rules = Rules::new();
+        for power in 1..=10 {
+            let points = 1 << power;
+            let (kept, fresh) = (rules.of(points), Rule::new(points));
+            let bits = |values: &[f64]| values.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&kept.nodes), bits(&fresh.nodes), "{points}");
+            assert_eq!(bits(&kept.weights), bits(&fresh.weights), "{points}");
+            assert!(std::ptr::eq(kept, rules.of(points)), "{points}");
+        }
+    }
+
+    /// The breaks of the surface between the origin and `u` cut the way; one at
+    /// either end of it, or past it, does not.
+    #[test]
+    fn a_way_is_cut_at_the_breaks_strictly_inside_it() {
+        let plan = LoopPlan {
+            origin: 1.0,
+            ..LoopPlan::default()
+        };
+        let (under, over) = (1.0_f64.next_down(), 1.0_f64.next_up());
+        let (short, long) = (3.0_f64.next_down(), 3.0_f64.next_up());
+        let breaks = [under, 1.0, over, 2.0, short, 3.0, long];
+        let spans = |u| plan.spans(&breaks, u).collect::<Vec<_>>();
+        let inside = [(1.0, over), (over, 2.0), (2.0, short), (short, 3.0)];
+        assert_eq!(spans(3.0), inside);
+        assert_eq!(spans(1.0), [(1.0, 1.0)]);
+        assert_eq!(spans(over), [(1.0, over)]);
+        assert_eq!(spans(under), [(under, 1.0)]);
+        assert_eq!(spans(0.0), [(0.0, under), (under, 1.0)]);
+        assert_eq!(plan.spans(&[], 3.0).collect::<Vec<_>>(), [(1.0, 3.0)]);
+    }
+
+    /// The point that comes with the derivatives stands for the surface's own
+    /// only where the two are known to be one computation.
+    #[test]
+    fn the_five_shapes_of_geometry_give_their_point_with_their_derivatives() {
+        let tolerance = Tolerance::default();
+        let frame = Frame::new(
+            Point3::new(0.3, -7.0, 11.0),
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(3.0, 0.0, -1.0),
+            tolerance,
+        )
+        .unwrap();
+        let range = |from, to| ParameterRange::new(from, to).unwrap();
+        let (turn, v) = (range(0.0, TAU), range(0.25, 1.25));
+        let shapes: [&dyn Surface; 5] = [
+            &Plane::new(frame, v, v, tolerance).unwrap(),
+            &Cylinder::new(frame, 2.0, turn, v, tolerance).unwrap(),
+            &Cone::new(frame, 2.0, 0.3, turn, v, tolerance).unwrap(),
+            &Sphere::new(frame, 2.0, turn, v, tolerance).unwrap(),
+            &Torus::new(frame, 5.0, 2.0, turn, v, tolerance).unwrap(),
+        ];
+        for surface in shapes {
+            assert!(point_comes_with_derivatives(surface));
+            let (ud, vd) = (surface.u_domain(), surface.v_domain());
+            for step in 0..=16 {
+                let part = f64::from(step) / 16.0;
+                let u = (ud.start() + part * ud.length()).min(ud.end());
+                let v = (vd.start() + part * vd.length()).min(vd.end());
+                let with = surface.derivatives(u, v, 1).unwrap().point();
+                let own = surface.evaluate(u, v).unwrap();
+                let bits = |p: Point3| [p.x, p.y, p.z].map(f64::to_bits);
+                assert_eq!(bits(with), bits(own));
+            }
+        }
+        let knots = || KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)];
+        let points = corners.map(|(x, y)| Point3::new(x, y, 0.0)).to_vec();
+        let spline = NurbsSurface::new(knots(), knots(), points, vec![1.0; 4]).unwrap();
+        assert!(!point_comes_with_derivatives(&spline));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::f64::consts::TAU;
 
 /// The history of the four results, in the order of [`Known::counts`]: of the
 /// vertices, the edges and the faces.
-type History = [[Tally; 3]; 4];
+pub(super) type History = [[Tally; 3]; 4];
 
 /// How many points each result is asked about.
 const POINTS: usize = 12;
@@ -22,114 +22,133 @@ const POINTS: usize = 12;
 /// Where the middle of the cube of 8 is, in the units of the scene.
 const MIDDLE: [f64; 3] = [4.0, 4.0, 4.0];
 
-struct Scene {
-    known: Known,
-    history: History,
-    to: Frame,
-    scale: f64,
+pub(super) struct Scene {
+    pub(super) known: Known,
+    pub(super) history: History,
+    pub(super) to: Frame,
+    pub(super) scale: f64,
     /// Whether the round trip also compares volume and area by the independent
     /// measure of P5-9, which is slow.
-    measured: bool,
+    pub(super) measured: bool,
     /// How far the volume and the area may be off for a fitted p-curve, in the
     /// units of the model. Nothing where every p-curve is exact.
-    fit: [f64; 2],
+    pub(super) fit: [f64; 2],
 }
 
-const EXACT: [f64; 2] = [0.0; 2];
+pub(super) const EXACT: [f64; 2] = [0.0; 2];
 
 /// A fitted p-curve is within the tolerance of its edge: over the area of the
 /// face the edge bounds, for a volume, and along the edge, for an area.
-fn fit_off(cut_face: f64, cut_length: f64) -> [f64; 2] {
+pub(super) fn fit_off(cut_face: f64, cut_length: f64) -> [f64; 2] {
     [T * cut_face, T * cut_length]
 }
 
 /// What of the size of a model is nothing, in a volume or area that is the
 /// same by hand or by another result.
-const ROUNDING: f64 = 1e-9;
+pub(super) const ROUNDING: f64 = 1e-9;
 
 impl Scene {
-    /// All three operations in both orders: each the counts, volume, area,
-    /// history and points that are known, and the same after it is saved and
-    /// loaded. Then the identities.
+    /// All three operations in both orders, each as [`Scene::assert_result`]
+    /// has it, then the identities. Points are asked about in the cube of half
+    /// width 8 about the middle of the box.
     fn assert_right(&self, what: &str) {
+        self.assert_right_about(what, (MIDDLE, 8.0));
+    }
+
+    /// As [`Scene::assert_right`], with points asked about in the cube of half
+    /// width `about.1` about `about.0`, in the units of the scene.
+    pub(super) fn assert_right_about(&self, what: &str, about: ([f64; 3], f64)) {
+        let mut rng = Rng::new(what.len() as u64);
+        let found = [0, 1].map(|order| {
+            OPERATIONS.map(|operation| self.assert_result(order, operation, what, about, &mut rng))
+        });
+        self.assert_identities(found, what);
+    }
+
+    /// One operation in one order: the counts, volume, area, history and points
+    /// that are known, and the same after it is saved and loaded. The volume and
+    /// area, or nothing where the result would have a cavity.
+    pub(super) fn assert_result(
+        &self,
+        order: usize,
+        operation: Operation,
+        what: &str,
+        (about, reach): ([f64; 3], f64),
+        rng: &mut Rng,
+    ) -> Option<[f64; 2]> {
         let known = &self.known;
         let [a, b] = &known.solids;
+        let solids = if order == 0 { [a, b] } else { [b, a] };
         let [[in_first, out_first], [in_second, out_second]] = known.areas;
         let [first, second] = known.volumes;
         let size = first + second;
         let all = in_first + out_first + in_second + out_second;
-        let mut rng = Rng::new(what.len() as u64);
-        let [x, y, z] = MIDDLE.map(|x| x * self.scale);
+        let [x, y, z] = about.map(|x| x * self.scale);
         let middle =
             self.to.origin() + self.to.x_axis() * x + self.to.y_axis() * y + self.to.z_axis() * z;
-        let reach = 8.0 * self.scale;
-        let found = [[a, b], [b, a]].map(|solids| {
-            let order = usize::from(std::ptr::eq(solids[0], b));
-            OPERATIONS.map(|operation| {
-                let what = format!("{what} {order} {operation:?}");
-                let (slot, volume, area, cavity) = match (operation, order) {
-                    (Operation::Union, _) => {
-                        (0, size - known.common, out_first + out_second, false)
-                    }
-                    (Operation::Intersection, _) => (1, known.common, in_first + in_second, false),
-                    (_, 0) => {
-                        let area = out_first + in_second;
-                        (2, first - known.common, area, known.cavity[0])
-                    }
-                    (_, _) => {
-                        let area = out_second + in_first;
-                        (3, second - known.common, area, known.cavity[1])
-                    }
-                };
-                let operands = || on_one_source(solids.map(|s| &s.body), 0);
-                let [one, other] = operands();
-                let options = BooleanOptions::default().with_tolerance(tolerance());
-                let result = match run(operation, one, other, options) {
-                    Ok(result) => result,
-                    Err(RunError::Refused(error)) if cavity => {
-                        assert_eq!(*error.fault(), BooleanFault::VoidResult {}, "{what}");
-                        return None;
-                    }
-                    Err(error) => panic!("{what}: {error:?}"),
-                };
-                assert!(!cavity, "{what}: a cavity gave a body");
-                let body = result.body();
-                assert_eq!(counts(body), known.counts[slot], "{what}");
-                let measured = measures(body, size);
-                let near = |a: f64, b: f64, off: f64| (a - b).abs() <= off;
-                let [volume_off, area_off] = self.off(size, all);
-                assert!(
-                    near(measured[0], volume, volume_off),
-                    "{what}: {measured:?}"
-                );
-                assert!(near(measured[1], area, area_off), "{what}: {measured:?}");
+        let reach = reach * self.scale;
+        let what = format!("{what} {order} {operation:?}");
+        let (slot, volume, area, cavity) = match (operation, order) {
+            (Operation::Union, _) => (0, size - known.common, out_first + out_second, false),
+            (Operation::Intersection, _) => (1, known.common, in_first + in_second, false),
+            (_, 0) => {
+                let area = out_first + in_second;
+                (2, first - known.common, area, known.cavity[0])
+            }
+            (_, _) => {
+                let area = out_second + in_first;
+                (3, second - known.common, area, known.cavity[1])
+            }
+        };
+        let operands = || on_one_source(solids.map(|s| &s.body), 0);
+        let [one, other] = operands();
+        let options = BooleanOptions::default().with_tolerance(tolerance());
+        let result = match run(operation, one, other, options) {
+            Ok(result) => result,
+            Err(RunError::Refused(error)) if cavity => {
+                assert_eq!(*error.fault(), BooleanFault::VoidResult {}, "{what}");
+                return None;
+            }
+            Err(error) => panic!("{what}: {error:?}"),
+        };
+        assert!(!cavity, "{what}: a cavity gave a body");
+        let body = result.body();
+        assert_eq!(counts(body), known.counts[slot], "{what}");
+        let measured = measures(body, size);
+        let near = |a: f64, b: f64, off: f64| (a - b).abs() <= off;
+        let [volume_off, area_off] = self.off(size, all);
+        assert!(
+            near(measured[0], volume, volume_off),
+            "{what}: {measured:?} not {volume}"
+        );
+        assert!(
+            near(measured[1], area, area_off),
+            "{what}: {measured:?} not {area}"
+        );
 
-                let before = operands();
-                let inventories = before.each_ref().map(Inventory::of);
-                let report = result.report();
-                let checked = report.check(&inventories, &Inventory::of(body), 0);
-                assert_eq!(checked, Ok(()), "{what}");
-                assert_entries(&before, body, report);
-                assert_eq!(tally(report), self.history[slot], "{what}: history");
+        let before = operands();
+        let inventories = before.each_ref().map(Inventory::of);
+        let report = result.report();
+        let checked = report.check(&inventories, &Inventory::of(body), 0);
+        assert_eq!(checked, Ok(()), "{what}");
+        assert_entries(&before, body, report);
+        assert_eq!(tally(report), self.history[slot], "{what}: history");
 
-                let shapes = solids.map(|s| &s.shape);
-                let solid = locate_solid::Solid::new(body, tolerance()).unwrap();
-                let mut asked = 0;
-                while asked < POINTS {
-                    let mut off = || (2.0 * rng.unit() - 1.0) * reach;
-                    let at = middle + Vector3::new(off(), off(), off());
-                    asked += usize::from(assert_point(solid.as_ref(), operation, shapes, at));
-                }
+        let shapes = solids.map(|s| &s.shape);
+        let solid = locate_solid::Solid::new(body, tolerance()).unwrap();
+        let mut asked = 0;
+        while asked < POINTS {
+            let mut off = || (2.0 * rng.unit() - 1.0) * reach;
+            let at = middle + Vector3::new(off(), off(), off());
+            asked += usize::from(assert_point(solid.as_ref(), operation, shapes, at));
+        }
 
-                let loaded = round_trip(body, self.measured);
-                assert_eq!(counts(&loaded), known.counts[slot], "{what}: loaded");
-                let again = measures(&loaded, size);
-                assert!((again[0] - measured[0]).abs() <= ROUNDING * size, "{what}");
-                assert!((again[1] - measured[1]).abs() <= ROUNDING * all, "{what}");
-                Some(measured)
-            })
-        });
-        self.assert_identities(found, what);
+        let loaded = round_trip(body, self.measured);
+        assert_eq!(counts(&loaded), known.counts[slot], "{what}: loaded");
+        let again = measures(&loaded, size);
+        assert!((again[0] - measured[0]).abs() <= ROUNDING * size, "{what}");
+        assert!((again[1] - measured[1]).abs() <= ROUNDING * all, "{what}");
+        Some(measured)
     }
 
     /// How far a volume and an area may be from what they should be.
@@ -493,7 +512,7 @@ fn a_drum_apart_from_a_box_or_wholly_in_it() {
 }
 
 /// Each operation in both orders on a cube of 8 and `other`.
-fn each_call(
+pub(super) fn each_call(
     cube: &Solid,
     other: &Solid,
     mut check: impl FnMut(Operation, bool, Result<BooleanResult, RunError>),

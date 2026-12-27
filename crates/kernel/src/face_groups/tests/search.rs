@@ -1,0 +1,210 @@
+//! The search for a point well inside one face, on plates whose top is drawn by
+//! hand.
+
+use super::*;
+use crate::face_groups::inside::Outline;
+use geometry::{Circle, Cylinder, ParameterRange, Plane, Surface};
+use topology::Edge;
+
+/// The (u, v) of a point on a plane or a cylinder, from its frame.
+pub(super) fn place_of(surface: &(dyn Surface + Send + Sync), at: Point3) -> (f64, f64) {
+    let any = surface.as_any();
+    if let Some(plane) = any.downcast_ref::<Plane>() {
+        let frame = plane.frame();
+        let from = at - frame.origin();
+        return (from.dot(frame.x_axis()), from.dot(frame.y_axis()));
+    }
+    let frame = any.downcast_ref::<Cylinder>().unwrap().frame();
+    let from = at - frame.origin();
+    let angle = from.dot(frame.y_axis()).atan2(from.dot(frame.x_axis()));
+    let start = surface.u_domain().start();
+    let u = start + (angle - start).rem_euclid(TAU);
+    (u, from.dot(frame.z_axis()))
+}
+
+fn face_through(body: &Body, at: Point3) -> Handle<Face> {
+    let mut faces = body.faces().iter().map(|(face, _)| face);
+    faces.find(|&face| is_on(body, face, at)).unwrap()
+}
+
+fn find(body: &Body, face: Handle<Face>, from: Option<Point3>) -> Option<Point3> {
+    let outline = Outline::of(body, face, tolerance()).unwrap();
+    outline.find(from).unwrap()
+}
+
+/// The top of a box of `width` by 8 from the origin.
+fn strip(width: f64) -> (Body, Handle<Face>) {
+    let body = boxed(&world(), [0.0; 3], [width, 8.0, 8.0]).body;
+    let top = face_through(&body, p([0.5 * width, 4.0, 8.0]));
+    (body, top)
+}
+
+#[test]
+fn a_point_is_well_inside_from_sixteen_tolerances_on() {
+    let edge = 32.0 * T;
+    for (width, held) in [
+        (edge, true),
+        (edge.next_up(), true),
+        (edge.next_down(), false),
+        (0.5 * edge, false),
+        (2.0 * edge, true),
+    ] {
+        let (body, top) = strip(width);
+        let found = find(&body, top, None);
+        let middle = p([0.5 * width, 4.0, 8.0]);
+        assert_eq!(found, held.then_some(middle), "{width}");
+        if let Some(first) = found {
+            let second = find(&body, top, found).unwrap();
+            assert_eq!((second.x, second.z), (0.5 * width, 8.0));
+            assert!((second.y - first.y).abs() >= 16.0 * T);
+        }
+    }
+}
+
+#[test]
+fn a_loose_edge_or_vertex_is_kept_away_from_in_proportion() {
+    let (mut body, top) = strip(96.0 * T);
+    let edges: Vec<Handle<Edge>> = body.edges().iter().map(|(edge, _)| edge).collect();
+    for (stored, held) in [
+        (3.0 * T, true),
+        ((3.0 * T).next_up(), false),
+        ((3.0 * T).next_down(), true),
+        // Less than the tolerance of the session counts as that.
+        (0.5 * T, true),
+    ] {
+        for &edge in &edges {
+            body.set_edge_tolerance(edge, Some(stored)).unwrap();
+        }
+        assert_eq!(find(&body, top, None).is_some(), held, "{stored}");
+    }
+    // The middle of a square of 40 tolerances is 28 from its corners.
+    let mut body = boxed(&world(), [0.0; 3], [40.0 * T, 40.0 * T, 8.0]).body;
+    let top = face_through(&body, p([20.0 * T, 20.0 * T, 8.0]));
+    assert!(find(&body, top, None).is_some());
+    let corners: Vec<_> = body.vertices().iter().map(|(corner, _)| corner).collect();
+    for corner in corners {
+        body.set_vertex_tolerance(corner, Some(2.0 * T)).unwrap();
+    }
+    assert_eq!(find(&body, top, None), None);
+}
+
+fn polygon(corners: &[[f64; 2]]) -> Vec<ProfileCurve> {
+    let at = |i: usize| {
+        let [x, y] = corners[i % corners.len()];
+        p([x, y, 0.0])
+    };
+    (0..corners.len())
+        .map(|i| Line::between(at(i), at(i + 1), tolerance()).unwrap())
+        .map(ProfileCurve::Line)
+        .collect()
+}
+
+fn round([x, y]: [f64; 2], radius: f64) -> Vec<ProfileCurve> {
+    let place = frame(&world(), [x, y, 0.0], UP, RIGHT);
+    let turn = ParameterRange::FULL_TURN;
+    let circle = Circle::new(place, radius, turn, tolerance()).unwrap();
+    vec![ProfileCurve::Circle(circle)]
+}
+
+/// The top of a plate with this outline and these holes, 1 mm thick, that has
+/// `[x, y]` in it.
+fn top(
+    outline: Vec<ProfileCurve>,
+    holes: Vec<Vec<ProfileCurve>>,
+    [x, y]: [f64; 2],
+) -> (Body, Handle<Face>) {
+    let profile = Profile::new(outline, holes, tolerance().angular(), tolerance()).unwrap();
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    let body = made.body().duplicate();
+    let face = face_through(&body, p([x, y, 1.0]));
+    (body, face)
+}
+
+/// The greatest distance from the boundary, and from `other`, that a point of
+/// a fine grid over the face has.
+fn best(body: &Body, face: Handle<Face>, other: Option<Point3>) -> f64 {
+    let far = |at: &Point3| {
+        let from = other.map_or(f64::INFINITY, |other| (*at - other).length());
+        from.min(to_boundary(body, face, *at))
+    };
+    let all = samples(body, face, 24);
+    all.iter().map(far).fold(0.0, f64::max)
+}
+
+#[test]
+fn both_points_of_a_face_are_at_least_half_as_far_in_as_any() {
+    let square = || polygon(&[[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]]);
+    let bent = [
+        [0.0, 0.0],
+        [8.0, 0.0],
+        [8.0, 1.0],
+        [1.0, 1.0],
+        [1.0, 8.0],
+        [0.0, 8.0],
+    ];
+    let wedge = [[0.0, 0.0], [8.0, 0.0], [0.0, 8.0]];
+    let kite = [[0.0, 0.0], [1.0, 0.25], [8.0, 8.0], [0.25, 1.0]];
+    let grid = |i: u32| 1.5 + 2.5 * f64::from(i);
+    let nine = (0..9).map(|i| round([grid(i % 3), grid(i / 3)], 1.0));
+    for (body, face) in [
+        top(square(), vec![], [1.0, 1.0]),
+        top(polygon(&bent), vec![], [0.5, 0.5]),
+        top(polygon(&wedge), vec![], [1.0, 1.0]),
+        top(polygon(&kite), vec![], [1.0, 1.0]),
+        top(square(), vec![round([4.0, 4.0], 3.75)], [0.25, 0.25]),
+        top(square(), nine.collect(), [0.25, 0.25]),
+        top(
+            round([0.0, 0.0], 5.0),
+            vec![round([0.5, 0.0], 4.0)],
+            [-4.0, 0.0],
+        ),
+    ] {
+        let first = find(&body, face, None).unwrap();
+        assert!(is_on(&body, face, first));
+        let deep = to_boundary(&body, face, first);
+        assert!(deep >= 0.499 * best(&body, face, None), "{deep}");
+        let second = find(&body, face, Some(first)).unwrap();
+        assert!(is_on(&body, face, second));
+        let deep = to_boundary(&body, face, second).min((second - first).length());
+        assert!(deep >= 0.499 * best(&body, face, Some(first)), "{deep}");
+    }
+}
+
+/// A strip `width` wide and `length` long, up at a slope of 3 to 4.
+fn slanted(length: f64, width: f64) -> (Body, Handle<Face>) {
+    let along = [0.8 * length, 0.6 * length];
+    let across = [-0.6 * width, 0.8 * width];
+    let far = [along[0] + across[0], along[1] + across[1]];
+    let middle = far.map(|x| 0.5 * x);
+    let corners = [[0.0, 0.0], along, far, across];
+    top(polygon(&corners), vec![], middle)
+}
+
+#[test]
+fn a_thin_strip_across_the_grid_is_found_from_a_little_over_the_least_width() {
+    for (width, held) in [
+        (30.0, false),
+        (31.9, false),
+        (34.0, true),
+        (40.0, true),
+        (100.0, true),
+    ] {
+        let (body, face) = slanted(8.0, width * T);
+        let found = find(&body, face, None);
+        assert_eq!(found.is_some(), held, "{width}");
+        if let Some(found) = found {
+            assert!(is_on(&body, face, found));
+            assert!(to_boundary(&body, face, found) >= 16.0 * T);
+            assert!(find(&body, face, Some(found)).is_some());
+        }
+    }
+}
+
+// The search looks at a limited number of places: this strip is 160 tolerances
+// wide, and too long for them.
+#[test]
+fn a_very_long_strip_across_the_grid_is_given_up() {
+    let (body, face) = slanted(4000.0, 160.0 * T);
+    assert_eq!(find(&body, face, None), None);
+}

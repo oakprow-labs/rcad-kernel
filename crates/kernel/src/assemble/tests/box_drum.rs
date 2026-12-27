@@ -5,7 +5,7 @@
 //! hand.
 
 use super::drums::through;
-use super::end_to_end::round_trip;
+use super::end_to_end::{round_trip, round_trip_at};
 use super::history::{Tally, assert_entries, tally};
 use super::*;
 use crate::boolean::run::{RunError, run};
@@ -641,7 +641,7 @@ fn slanted_cuts_are_right_at_the_default_tolerance() {
                 (volume - want).abs() < off,
                 "{operation:?}: {volume} {want}"
             );
-            round_trip(result.body(), false);
+            round_trip_at(result.body(), false, options.tolerance());
         }
     }
 }

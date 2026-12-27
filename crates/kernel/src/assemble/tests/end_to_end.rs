@@ -24,13 +24,17 @@ use topology::BodyRecord;
 /// with itself, with its volume and area if `measured`. The helper of the
 /// integration tests imports its neighbours there, so it cannot be used here.
 pub(super) fn round_trip(body: &Body, measured: bool) -> Body {
+    round_trip_at(body, measured, tolerance())
+}
+
+pub(super) fn round_trip_at(body: &Body, measured: bool, tolerance: Tolerance) -> Body {
     let saved = serde_json::to_string(&body.record().unwrap()).unwrap();
     let record: BodyRecord = serde_json::from_str(&saved).unwrap();
-    let loaded = Body::from_record(&record, IdSource::new(), tolerance()).unwrap();
-    loaded.validate(tolerance()).unwrap();
-    loaded.validate_geometry(tolerance()).unwrap();
+    let loaded = Body::from_record(&record, IdSource::new(), tolerance).unwrap();
+    loaded.validate(tolerance).unwrap();
+    loaded.validate_geometry(tolerance).unwrap();
     let compare = if measured { compare } else { compare_shapes };
-    assert_eq!(compare(body, &loaded, tolerance()), Ok(()));
+    assert_eq!(compare(body, &loaded, tolerance), Ok(()));
     loaded
 }
 

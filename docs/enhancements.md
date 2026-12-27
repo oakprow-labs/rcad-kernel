@@ -1329,7 +1329,7 @@ once, for the solve and the residuals both, which is a small gain.
 **Cost.** Option 1 is state in `BandedLeastSquares` and a proof that the kept part is
 unchanged.
 
-**Source.** PR #PRNUM.
+**Source.** PR #466.
 
 ### A closed path's frames do not close
 

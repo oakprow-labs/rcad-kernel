@@ -236,10 +236,11 @@ impl Body {
     /// its edge by just less than the tolerance, and then faces that share the
     /// edge do not quite meet. A volume takes such a sliver times its distance
     /// from the origin of the model. Unions, differences and intersections of
-    /// boxes of 3 mm that nearly miss were off the volume of the exact boxes by
-    /// up to 7.5e-9 mm³ about 1 m from the origin at the default tolerance, and
-    /// by 4.6e-5 mm³ at a tolerance of 2^-10 mm, with errors of 2e-10 mm³ or
-    /// less.
+    /// boxes that nearly miss, a few mm to a few cm long, were off the volume
+    /// of the exact boxes about 1 m from the origin by about 1e-8 mm³ at the
+    /// default tolerance and 1e-4 mm³ at a tolerance of 2^-10 mm, rounded up,
+    /// with errors of 2e-10 mm³ or less. It grows with the distance from the
+    /// origin and the tolerance, and a little with the size of the boxes.
     ///
     /// Fails with [`MeasureError::ErrorNotReached`], carrying the best result,
     /// if no count of points up to [`MeasureOptions::max_points`] reaches the

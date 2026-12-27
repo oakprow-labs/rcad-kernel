@@ -1,4 +1,5 @@
 use crate::{GeometryError, Point2, Point3, Vector2, Vector3};
+use std::fmt;
 
 /// The highest derivative order any curve or surface can be asked for.
 ///
@@ -17,12 +18,57 @@ fn check_order(requested: usize) -> Result<(), GeometryError> {
     Ok(())
 }
 
+/// The derivative vectors, held in place while there are at most two, as many
+/// as a surface has to order 1 and a curve to order 2: shapes are asked for
+/// those far more often than for any higher order, and a list on the heap for
+/// each costs more than the shape does.
+#[derive(Clone)]
+enum Vectors<V> {
+    Few([V; 2], usize),
+    Many(Vec<V>),
+}
+
+impl<V: Copy> Vectors<V> {
+    /// The `len` vectors of `items`.
+    fn new(len: usize, zero: V, items: impl Iterator<Item = V>) -> Self {
+        if len > 2 {
+            let mut many = Vec::with_capacity(len);
+            many.extend(items);
+            return Self::Many(many);
+        }
+        let mut few = [zero; 2];
+        for (slot, item) in few.iter_mut().zip(items) {
+            *slot = item;
+        }
+        Self::Few(few, len)
+    }
+
+    fn as_slice(&self) -> &[V] {
+        match self {
+            Self::Few(few, len) => &few[..*len],
+            Self::Many(many) => many,
+        }
+    }
+}
+
+impl<V: Copy + PartialEq> PartialEq for Vectors<V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl<V: Copy + fmt::Debug> fmt::Debug for Vectors<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
 /// A curve's position and derivatives at one parameter value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveDerivatives {
     point: Point3,
     /// Order `k` is at index `k - 1`.
-    vectors: Vec<Vector3>,
+    vectors: Vectors<Vector3>,
 }
 
 impl CurveDerivatives {
@@ -37,7 +83,7 @@ impl CurveDerivatives {
         check_order(order)?;
         Ok(Self {
             point,
-            vectors: (1..=order).map(derivative).collect(),
+            vectors: Vectors::new(order, Vector3::ZERO, (1..=order).map(derivative)),
         })
     }
 
@@ -48,7 +94,7 @@ impl CurveDerivatives {
     /// The `k`-th derivative, or `None` if `k` is zero (see
     /// [`point`](Self::point)) or above the order that was computed.
     pub fn get(&self, k: usize) -> Option<Vector3> {
-        self.vectors.get(k.checked_sub(1)?).copied()
+        self.vectors.as_slice().get(k.checked_sub(1)?).copied()
     }
 }
 
@@ -57,7 +103,7 @@ impl CurveDerivatives {
 pub struct Curve2Derivatives {
     point: Point2,
     /// Order `k` is at index `k - 1`.
-    vectors: Vec<Vector2>,
+    vectors: Vectors<Vector2>,
 }
 
 impl Curve2Derivatives {
@@ -72,7 +118,7 @@ impl Curve2Derivatives {
         check_order(order)?;
         Ok(Self {
             point,
-            vectors: (1..=order).map(derivative).collect(),
+            vectors: Vectors::new(order, Vector2::ZERO, (1..=order).map(derivative)),
         })
     }
 
@@ -83,7 +129,7 @@ impl Curve2Derivatives {
     /// The `k`-th derivative, or `None` if `k` is zero (see
     /// [`point`](Self::point)) or above the order that was computed.
     pub fn get(&self, k: usize) -> Option<Vector2> {
-        self.vectors.get(k.checked_sub(1)?).copied()
+        self.vectors.as_slice().get(k.checked_sub(1)?).copied()
     }
 }
 
@@ -97,7 +143,7 @@ pub struct SurfaceDerivatives {
     order: usize,
     /// Grouped by total order, then ascending in `v` order: `S_u, S_v, S_uu,
     /// S_uv, S_vv, ...`
-    vectors: Vec<Vector3>,
+    vectors: Vectors<Vector3>,
 }
 
 impl SurfaceDerivatives {
@@ -112,12 +158,11 @@ impl SurfaceDerivatives {
     ) -> Result<Self, GeometryError> {
         check_order(order)?;
         // `total + 1` of each total order from 1 to `order`.
-        let mut vectors = Vec::with_capacity(order * (order + 3) / 2);
-        for total in 1..=order {
-            for j in 0..=total {
-                vectors.push(partial(total - j, j));
-            }
-        }
+        let len = order * (order + 3) / 2;
+        let partials = (1..=order)
+            .flat_map(|total| (0..=total).map(move |j| (total - j, j)))
+            .map(|(i, j)| partial(i, j));
+        let vectors = Vectors::new(len, Vector3::ZERO, partials);
         Ok(Self {
             point,
             order,
@@ -139,6 +184,6 @@ impl SurfaceDerivatives {
         }
         // Total orders 1..total occupy 2 + 3 + ... + total slots.
         let group_start = total * (total + 1) / 2 - 1;
-        self.vectors.get(group_start + j).copied()
+        self.vectors.as_slice().get(group_start + j).copied()
     }
 }

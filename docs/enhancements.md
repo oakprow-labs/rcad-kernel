@@ -2211,9 +2211,13 @@ first. It stays banded.
 ### A p-curve fit without a map refuses a path across a pole or apex
 
 **Limit.** `fit_pcurve` without a map takes a curve that ends at a pole of a sphere or
-at the apex of a cone, with the angle of its tangent there. A curve that passes through
-one is `GeometryError::AmbiguousNearest`: `u` jumps there, by half a turn at a pole, so
-no one p-curve follows it without a collapsed side between the two halves.
+at the apex of a cone, with the angle of its tangent there. A curve that passes through,
+or very close to, one may not be followed. Through one it is
+`GeometryError::AmbiguousNearest`: `u` jumps there, by half a turn at a pole, so no one
+p-curve follows it without a collapsed side between the two halves. Measured close to
+one: a circle on a sphere of radius 0.5 to 5.5 mm that passes about 1e-5 to 3e-3 mm
+from a pole often ends in `FitError::PcurveBoundNotMet` (or `ToleranceNotMet`) at a
+tolerance of 1e-6 after 5,000 to 10,000 samples.
 
 **When it matters.** An edge over a pole that is not a meridian, such as a plane
 through the pole of a ball that does not hold its axis.
@@ -4578,7 +4582,7 @@ A small body needs no such weights. The first counts of points already meet the 
 
 **Cost.** Option 2 is a new method on `geometry::Curve2`. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Turns that the steps do not see were fixed for splines when task M1 was closed. Weights far apart and small bodies were found with P4-26, part 1.
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Turns that the steps do not see were fixed for splines in task M1. Weights far apart and small bodies were found with P4-26, part 1.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified

@@ -498,7 +498,7 @@ fn a_side_with_four_crossings_on_halvings_has_its_area() {
 
 /// Simpson's rule, for a smooth function.
 fn simpson([from, to]: [f64; 2], f: impl Fn(f64) -> f64) -> f64 {
-    const PARTS: u32 = 2000;
+    const PARTS: u32 = 20_000;
     let step = (to - from) / f64::from(PARTS);
     let weighted = (0..=PARTS).map(|i| {
         let weight = match i {

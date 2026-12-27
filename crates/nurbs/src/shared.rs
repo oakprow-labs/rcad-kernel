@@ -49,6 +49,9 @@ pub(crate) trait Coords<const N: usize>: Copy {
 /// unused.
 pub(crate) type Derivatives<const N: usize> = [[f64; N]; MAX_DERIVATIVE_ORDER + 1];
 
+/// The degree up to which evaluation works in small tables.
+pub(crate) const SMALL_DEGREE: usize = 7;
+
 /// The smallest local weight, beside the largest, for which derivatives are
 /// worked out in `f64`: 2^-100. Knots reach 2^20, so a product of a scaled
 /// weight this small with 16 quotients by a span's length, and one of two
@@ -220,12 +223,12 @@ impl<P: Coords<N>, const N: usize> Core<P, N> {
 
         let largest = w[..=p].iter().fold(0.0, |a: f64, &b| a.max(b));
         if w[..=p].iter().all(|&w| w / largest >= FAST_RATIO_MIN) {
-            let out = self.derivatives_in::<f64>(u, order, span, &d, &w, largest);
+            let out = self.sized_derivatives::<f64>(u, order, span, &d, &w, largest);
             if finite(&out) {
                 return Ok(out);
             }
         }
-        let out = self.derivatives_in::<Wide>(u, order, span, &d, &w, largest);
+        let out = self.sized_derivatives::<Wide>(u, order, span, &d, &w, largest);
         if finite(&out) {
             Ok(out)
         } else {
@@ -233,9 +236,27 @@ impl<P: Coords<N>, const N: usize> Core<P, N> {
         }
     }
 
+    /// [`derivatives_in`](Self::derivatives_in) with a basis table sized by
+    /// the degree.
+    fn sized_derivatives<R: Real>(
+        &self,
+        u: f64,
+        order: usize,
+        span: usize,
+        d: &[[f64; N]; MAX_DEGREE + 1],
+        w: &[f64; MAX_DEGREE + 1],
+        largest: f64,
+    ) -> Derivatives<N> {
+        if self.knots.degree() <= SMALL_DEGREE {
+            self.derivatives_in::<R, { SMALL_DEGREE + 1 }>(u, order, span, d, w, largest)
+        } else {
+            self.derivatives_in::<R, { MAX_DEGREE + 1 }>(u, order, span, d, w, largest)
+        }
+    }
+
     /// The steps of [`derivatives`](Self::derivatives), in `R`. `d` and `w` are
     /// the points and weights that act on `span`, `largest` the largest of `w`.
-    fn derivatives_in<R: Real>(
+    fn derivatives_in<R: Real, const D: usize>(
         &self,
         u: f64,
         order: usize,
@@ -257,7 +278,7 @@ impl<P: Coords<N>, const N: usize> Core<P, N> {
             }
         }
 
-        let rows = self.knots.basis_rows::<R>(span, u);
+        let rows = self.knots.basis_rows::<R, D>(span, u);
         let top = order.min(p);
         // `A^(k)` and `W^(k)` for `k <= top`; above the degree both are 0.
         let ak = self.knots.differentiate(span, &rows, a, top);

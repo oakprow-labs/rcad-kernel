@@ -241,31 +241,45 @@ impl KnotVector {
     pub fn basis_functions(&self, u: f64) -> Result<BasisValues, NurbsError> {
         let span = self.find_span(u)?;
         let p = self.degree;
-        let rows = self.basis_rows::<f64>(span, u);
+        let row = self.recurrence::<f64>(span, u, |_, _| {});
         Ok(BasisValues {
             span,
-            values: rows[p][..=p].to_vec(),
+            values: row[..=p].to_vec(),
         })
     }
 
     /// The non-zero basis functions of every degree up to this one at `u`,
-    /// in `span`: `rows[q][j]` is `N[span - q + j, q](u)`. Built by the
-    /// recurrence in The NURBS Book (algorithm A2.2), keeping each degree.
+    /// in `span`: `rows[q][j]` is `N[span - q + j, q](u)`. There are `D` rows,
+    /// and `D` must be above the degree.
     ///
     /// `span` must be a non-empty span whose closure holds `u`.
-    pub(crate) fn basis_rows<R: Real>(
+    pub(crate) fn basis_rows<R: Real, const D: usize>(
         &self,
         span: usize,
         u: f64,
-    ) -> [[R; MAX_DEGREE + 1]; MAX_DEGREE + 1] {
-        let p = self.degree;
-        let mut rows = [[R::ZERO; MAX_DEGREE + 1]; MAX_DEGREE + 1];
+    ) -> [[R; MAX_DEGREE + 1]; D] {
+        let mut rows = [[R::ZERO; MAX_DEGREE + 1]; D];
+        rows[0][0] = R::of(1.0);
+        self.recurrence::<R>(span, u, |j, row| rows[j] = *row);
+        rows
+    }
+
+    /// The basis functions of this degree at `u`, in `span`, by the recurrence
+    /// in The NURBS Book (algorithm A2.2). `each` sees those of every degree
+    /// from 1 up on the way.
+    ///
+    /// `span` must be a non-empty span whose closure holds `u`.
+    fn recurrence<R: Real>(
+        &self,
+        span: usize,
+        u: f64,
+        mut each: impl FnMut(usize, &[R; MAX_DEGREE + 1]),
+    ) -> [R; MAX_DEGREE + 1] {
         let mut n = [R::ZERO; MAX_DEGREE + 1];
         let mut left = [0.0; MAX_DEGREE + 1];
         let mut right = [0.0; MAX_DEGREE + 1];
         n[0] = R::of(1.0);
-        rows[0] = n;
-        for j in 1..=p {
+        for j in 1..=self.degree {
             left[j] = u - self.knots[span + 1 - j];
             right[j] = self.knots[span + j] - u;
             let mut saved = R::ZERO;
@@ -277,9 +291,9 @@ impl KnotVector {
                 saved = R::of(left[j - r]).mul(temp);
             }
             n[j] = saved;
-            rows[j] = n;
+            each(j, &n);
         }
-        rows
+        n
     }
 
     /// The derivatives of order `0..=top` of the polynomial spline with the
@@ -292,11 +306,11 @@ impl KnotVector {
     /// The control points of each derivative are differences of those of the
     /// one before (The NURBS Book, ch. 3), summed with the basis functions of
     /// the lower degree.
-    pub(crate) fn differentiate<R: Real, const M: usize>(
+    pub(crate) fn differentiate<R: Real, const M: usize, const D: usize>(
         &self,
         span: usize,
-        rows: &[[R; MAX_DEGREE + 1]; MAX_DEGREE + 1],
-        mut a: [[R; M]; MAX_DEGREE + 1],
+        rows: &[[R; MAX_DEGREE + 1]],
+        mut a: [[R; M]; D],
         top: usize,
     ) -> [[R; M]; MAX_DERIVATIVE_ORDER + 1] {
         let t = &self.knots;

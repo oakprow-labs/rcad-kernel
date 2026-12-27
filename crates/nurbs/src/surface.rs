@@ -1,7 +1,7 @@
 use crate::curve::control_box;
 use crate::deboor::{self, Weight};
 use crate::insert::{self, Polygon};
-use crate::shared::{EvalError, FAST_RATIO_MIN, check_points};
+use crate::shared::{EvalError, FAST_RATIO_MIN, SMALL_DEGREE, check_points};
 use crate::wide::{Real, Wide};
 use crate::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsError};
 use geometry::{
@@ -16,7 +16,10 @@ const ORDERS: usize = MAX_DERIVATIVE_ORDER + 1;
 
 /// `[i][j]` is the partial taken `i` times in `u` and `j` times in `v`. Those
 /// above the order asked for, and `[0][0]`, are not used.
-type Partials = [[[f64; 3]; ORDERS]; ORDERS];
+type Partials<const O: usize> = [[[f64; 3]; O]; O];
+
+/// Orders below this are worked out in small tables.
+const SMALL_ORDERS: usize = 3;
 
 /// `[n][k]` is `n` over `k`, exact in an `f64`.
 pub(crate) const BINOMIAL: [[f64; ORDERS]; ORDERS] = {
@@ -297,7 +300,22 @@ impl NurbsSurface {
         // The point is the same from every side, and is always the one
         // `point_at` gives, bit for bit.
         let point = self.point(u, v)?;
-        let partials = self.partials((u, v), order, (u_side, v_side))?;
+        let at = (u, v);
+        let sides = (u_side, v_side);
+        if order < SMALL_ORDERS && self.u_degree().max(self.v_degree()) <= SMALL_DEGREE {
+            let partials = self.partials::<SMALL_ORDERS, { SMALL_DEGREE + 1 }>(at, order, sides)?;
+            Self::packed(point, order, &partials)
+        } else {
+            let partials = self.partials::<ORDERS, { MAX_DEGREE + 1 }>(at, order, sides)?;
+            Self::packed(point, order, &partials)
+        }
+    }
+
+    fn packed<const O: usize>(
+        point: Point3,
+        order: usize,
+        partials: &Partials<O>,
+    ) -> Result<SurfaceDerivatives, GeometryError> {
         SurfaceDerivatives::from_fn(point, order, |i, j| {
             let [x, y, z] = partials[i][j];
             Vector3::new(x, y, z)
@@ -305,37 +323,37 @@ impl NurbsSurface {
     }
 
     /// The partials of total order `1..=order` at `(u, v)`. `order` is at most
-    /// [`MAX_DERIVATIVE_ORDER`].
+    /// [`MAX_DERIVATIVE_ORDER`] and below `O`. `D` is above both degrees.
     ///
     /// Where the weights are further apart than [`FAST_RATIO_MIN`], or an
     /// `f64` overflows on the way, the steps are taken in [`Wide`] numbers.
     /// That bound suits a surface as it does a curve: a partial of total order
     /// 16 is divided by a knot interval at most 16 times.
-    fn partials(
+    fn partials<const O: usize, const D: usize>(
         &self,
         (u, v): (f64, f64),
         order: usize,
         (u_side, v_side): (Side, Side),
-    ) -> Result<Partials, EvalError> {
+    ) -> Result<Partials<O>, EvalError> {
         if order == 0 {
-            return Ok([[[0.0; 3]; ORDERS]; ORDERS]);
+            return Ok([[[0.0; 3]; O]; O]);
         }
         let spans = (
             self.u_knots.span_from(u, u_side)?,
             self.v_knots.span_from(v, v_side)?,
         );
-        let finite = |out: &Partials| {
+        let finite = |out: &Partials<O>| {
             (0..=order).all(|i| out[i][..=order - i].iter().flatten().all(|c| c.is_finite()))
         };
         let weights = || self.local_weights(spans).flatten();
         let largest = weights().fold(0.0, |a: f64, &b| a.max(b));
         if weights().all(|&w| w / largest >= FAST_RATIO_MIN) {
-            let out = self.partials_in::<f64>((u, v), order, spans, largest);
+            let out = self.partials_in::<f64, O, D>((u, v), order, spans, largest);
             if finite(&out) {
                 return Ok(out);
             }
         }
-        let out = self.partials_in::<Wide>((u, v), order, spans, largest);
+        let out = self.partials_in::<Wide, O, D>((u, v), order, spans, largest);
         if finite(&out) {
             Ok(out)
         } else {
@@ -359,16 +377,16 @@ impl NurbsSurface {
     /// with the largest share of the result, `N_i M_j w_ij`, so that the terms
     /// that remain are small. On a side whose control points are all equal it
     /// is their common point, and every partial along the side is exactly 0.
-    fn partials_in<R: Real>(
+    fn partials_in<R: Real, const O: usize, const D: usize>(
         &self,
         (u, v): (f64, f64),
         order: usize,
         spans: (usize, usize),
         largest: f64,
-    ) -> Partials {
+    ) -> Partials<O> {
         let (p, q) = (self.u_degree(), self.v_degree());
-        let u_rows = self.u_knots.basis_rows::<R>(spans.0, u);
-        let v_rows = self.v_knots.basis_rows::<R>(spans.1, v);
+        let u_rows = self.u_knots.basis_rows::<R, D>(spans.0, u);
+        let v_rows = self.v_knots.basis_rows::<R, D>(spans.1, v);
         let weight = |index: usize| R::of(self.weights[index]).div(R::of(largest));
 
         let mut base = self.points[self.local_row(spans, 0)];
@@ -388,10 +406,10 @@ impl NurbsSurface {
         // `across[j][i]` is the `j`-th derivative in `v` of local row `i`, as
         // `[w (P - base), w]`. Above a degree, derivatives are 0.
         let (u_top, v_top) = (order.min(p), order.min(q));
-        let mut across = [[[R::ZERO; 4]; MAX_DEGREE + 1]; ORDERS];
+        let mut across = [[[R::ZERO; 4]; D]; O];
         for i in 0..=p {
             let first = self.local_row(spans, i);
-            let mut row = [[R::ZERO; 4]; MAX_DEGREE + 1];
+            let mut row = [[R::ZERO; 4]; D];
             for j in 0..=q {
                 let w = weight(first + j);
                 let c = self.points[first + j];
@@ -404,16 +422,20 @@ impl NurbsSurface {
             }
         }
         // `h[j][i]` is `[A, W]` taken `i` times in `u` and `j` times in `v`.
-        let mut h = [[[R::ZERO; 4]; ORDERS]; ORDERS];
+        let mut h = [[[R::ZERO; 4]; O]; O];
         for j in 0..=v_top {
             let top = u_top.min(order - j);
-            h[j] = self.u_knots.differentiate(spans.0, &u_rows, across[j], top);
+            // Every order from `O` up is above `top`, and left at 0.
+            let along = self.u_knots.differentiate(spans.0, &u_rows, across[j], top);
+            for (to, from) in h[j].iter_mut().zip(along) {
+                *to = [from[0], from[1], from[2], from[3]];
+            }
         }
 
         let w0 = h[0][0][3];
         // `s[0][0]` is the moved point.
-        let mut s = [[[R::ZERO; 3]; ORDERS]; ORDERS];
-        let mut out = [[[0.0; 3]; ORDERS]; ORDERS];
+        let mut s = [[[R::ZERO; 3]; O]; O];
+        let mut out = [[[0.0; 3]; O]; O];
         for k in 0..=order {
             for l in 0..=order - k {
                 let [x, y, z, _] = h[l][k];

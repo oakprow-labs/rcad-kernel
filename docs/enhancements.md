@@ -598,8 +598,8 @@ real p-curve and expect it kept on a side that has no face.
 - The kinds of `RunError::Failed`, which have no `BooleanFault`:
   - `Choose::Groups::NoInsidePoint`: a piece cut off has a mean width under 32 tolerances (pairs 1225, 3292, 3808), as "Groups of faces" has it.
   - `NewArcs::UnsupportedPair`, with `SingularIntersection`: two walls touch at a point (pairs 1845, 2533), as "Two cylinders through `run`" has it.
-  - `NewArcs::EndWithoutVertex`: a wall that is off parallel to the axis of a cylinder by less than the tolerance over its height is met in a straight line, and a vertex on a rim is 1.3 tolerances from the end of that line (pair 85).
-  - `NewArcs::MidpointOnBoundary`, `NewArcs::OddVertex` and `SplitFaces::OffPatch`: a corner of one operand is 0.6 to 1.1 tolerances from a surface of the other (chains 177, 244 and 226). The last of these gives bodies with some maths libraries, so no test pins it.
+  - `NewArcs::EndWithoutVertex`: a wall that is off parallel to the axis of a cylinder by less than the tolerance over its height is met in a straight line, and a vertex on a rim is 1.3 tolerances from the end of that line (pair 85). Chains 600, 648 and 690 are refused in the same way; their cause was not looked into.
+  - `NewArcs::MidpointOnBoundary`, `NewArcs::OddVertex` and `SplitFaces::OffPatch`: a corner of one operand is 0.6 to 1.1 tolerances from a surface of the other (chains 177, 244 and 226, pair 5479). The last of these gives bodies with some maths libraries, so no test pins it.
 
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 

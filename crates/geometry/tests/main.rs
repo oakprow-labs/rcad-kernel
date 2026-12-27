@@ -17,6 +17,7 @@ mod closed_form_pcurve_torus;
 mod closed_form_pcurve_torus_boundaries;
 mod curvature_boundary;
 mod curve_part;
+mod derivative_storage;
 mod moved_curve_boundaries;
 mod moved_curves;
 mod moved_sphere_torus;

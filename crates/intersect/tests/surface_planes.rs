@@ -228,8 +228,11 @@ fn a_surface_that_is_not_covered_yet_is_an_error() {
     let f = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let round = cylinder(f, 2.0, ParameterRange::FULL_TURN, WIDE);
     let ball = Sphere::new(f, 2.0, ParameterRange::FULL_TURN, range(-1.0, 1.0), tol()).unwrap();
+    // Its axis crosses the other's, and its radius differs.
+    let f = frame([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let across = cylinder(f, 1.0, ParameterRange::FULL_TURN, WIDE);
     let pairs: [(&dyn Surface, &dyn Surface); 3] =
-        [(&flat, &ball), (&ball, &flat), (&round, &round)];
+        [(&flat, &ball), (&ball, &flat), (&round, &across)];
     for (first, second) in pairs {
         assert_eq!(
             intersect_surfaces(first, second, tol()).unwrap_err(),

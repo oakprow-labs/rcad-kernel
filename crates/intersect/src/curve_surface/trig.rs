@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 
 /// The angles, in `(turn - PI, turn + PI)` for a turn of the function's own
 /// choosing, where the sum changes sign. None if it is zero everywhere.
-pub(super) fn zeros(a1: f64, b1: f64, a2: f64, b2: f64) -> Vec<f64> {
+pub(crate) fn zeros(a1: f64, b1: f64, a2: f64, b2: f64) -> Vec<f64> {
     let sum = |t: f64| a1 * t.cos() + b1 * t.sin() + a2 * (2.0 * t).cos() + b2 * (2.0 * t).sin();
     let samples = 16;
     let mut largest = (0.0, 0.0);

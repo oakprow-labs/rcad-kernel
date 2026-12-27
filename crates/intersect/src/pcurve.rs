@@ -180,11 +180,11 @@ fn along(domain: ParameterRange, steps: u32) -> impl Iterator<Item = f64> {
     })
 }
 
-/// How far an ellipse goes past the ends of the patch's heights, by more than
-/// a fit takes for the end itself; 0 for any other curve.
-fn past_heights(curve: &dyn Curve, patch: &Cylinder) -> f64 {
+/// How far an ellipse goes past the ends of the patch's heights, 0 for any
+/// other curve, and how much of that rounding alone accounts for.
+fn past_heights(curve: &dyn Curve, patch: &Cylinder) -> (f64, f64) {
     let Some(ellipse) = curve.as_any().downcast_ref::<Ellipse>() else {
-        return 0.0;
+        return (0.0, 0.0);
     };
     let (frame, base, heights) = (ellipse.frame(), patch.frame(), patch.v_domain());
     let axis = base.z_axis();
@@ -207,11 +207,7 @@ fn past_heights(curve: &dyn Curve, patch: &Cylinder) -> f64 {
         + (base.origin() - origin).length()
         + ellipse.x_radius().max(ellipse.y_radius())
         + heights.start().abs().max(heights.end().abs());
-    if past > ROUNDING / 4.0 * size {
-        past
-    } else {
-        0.0
-    }
+    (past, ROUNDING / 4.0 * size)
 }
 
 /// The fit for a curve that goes `past` the patch's heights: it is made on a
@@ -319,12 +315,16 @@ pub(crate) fn intersection_pcurve(
     let fit = match carrier {
         Carrier::Plane(plane) => fit_pcurve(curve, plane, None, limits)?,
         Carrier::Cylinder(patch) => {
-            let past = past_heights(curve, patch);
-            if past > 0.0 {
+            let (past, rounding) = past_heights(curve, patch);
+            if past > rounding {
                 return held_fit(curve, patch, past, tolerance);
             }
             let wide = stand_in(curve, patch, tolerance)?;
-            fit_pcurve(curve, &wide, None, limits)?
+            match fit_pcurve(curve, &wide, None, limits) {
+                // The fit can take less for the rim itself than that.
+                Err(_) if past > 0.0 => return held_fit(curve, patch, past, tolerance),
+                fit => fit?,
+            }
         }
     };
     Ok(Pcurve {

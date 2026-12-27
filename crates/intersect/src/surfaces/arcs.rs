@@ -2,7 +2,7 @@
 //! its parameter.
 
 use crate::curve_surface::shift_into;
-use geometry::ParameterRange;
+use geometry::{Cylinder, ParameterRange, Surface, Vector3};
 use std::f64::consts::{PI, TAU};
 
 /// A coordinate of a conic, `mean + cos * cos t + sin * sin t`, and the range
@@ -110,32 +110,72 @@ impl Wave {
     }
 }
 
-/// The cylinder's `u` domain, for a conic whose point at `t` is at the angle
-/// `phase + t`.
+/// A cylinder's `u` domain, for a conic whose point at `t` is at the angle
+/// `phase + sense * t` about the conic's centre, with `sense` 1 or -1. The
+/// centre may be a little off the cylinder's axis, and the radius that of
+/// the conic seen along it, a little off the cylinder's.
 pub(super) struct Turn {
-    pub(super) domain: ParameterRange,
-    pub(super) phase: f64,
+    domain: ParameterRange,
+    phase: f64,
+    sense: f64,
+    /// From the axis to the centre, along the frame's x and y axes, over the
+    /// radius of the circle.
+    off: (f64, f64),
 }
 
 impl Turn {
+    /// For a conic that is seen along the cylinder's axis as the circle of
+    /// this `radius` whose points at the parameters 0 and a quarter turn are
+    /// out along `x` and `y` from its centre, which is `off` from the axis in
+    /// the cross-section.
+    pub(super) fn new(
+        cylinder: &Cylinder,
+        [x, y]: [Vector3; 2],
+        radius: f64,
+        off: Vector3,
+    ) -> Self {
+        let frame = cylinder.frame();
+        Self {
+            domain: cylinder.u_domain(),
+            phase: x.dot(frame.y_axis()).atan2(x.dot(frame.x_axis())),
+            sense: x.cross(y).dot(frame.z_axis()).signum(),
+            off: (
+                off.dot(frame.x_axis()) / radius,
+                off.dot(frame.y_axis()) / radius,
+            ),
+        }
+    }
+
+    /// How far the centre is from the line out of the axis at `angle`, over
+    /// the circle's radius.
+    fn across(&self, angle: f64) -> f64 {
+        self.off.1 * angle.cos() - self.off.0 * angle.sin()
+    }
+
     fn holds(&self, t: f64) -> bool {
-        shift_into(self.phase + t, self.domain).is_some()
+        // The angle about the centre, and how far off it that about the axis
+        // is: nothing for a centre on the axis.
+        let angle = self.phase + self.sense * t;
+        let along = self.off.0 * angle.cos() + self.off.1 * angle.sin();
+        let about_axis = angle + self.across(angle).atan2(1.0 + along);
+        shift_into(about_axis, self.domain).is_some()
     }
 
     fn breaks(&self, out: &mut Vec<f64>) {
         if self.domain.length() < TAU {
-            out.extend([self.domain.start(), self.domain.end()].map(|end| end - self.phase));
+            let ends = [self.domain.start(), self.domain.end()];
+            out.extend(ends.map(|end| (end - self.across(end).asin() - self.phase) * self.sense));
         }
     }
 }
 
-/// The ranges of the parameter where the conic is in every range and in the
+/// The ranges of the parameter where the conic is in every range and in every
 /// turn, up to rounding: each starts in `[0, TAU]` and is at most a turn
 /// long. One of no length is a single point. `short` says whether the conic
 /// moves by less than the tolerance from one parameter to another.
 pub(super) fn inside(
     waves: &[Wave],
-    turn: &Turn,
+    turns: &[Turn],
     slack: Slack,
     short: impl Fn(f64, f64) -> bool,
 ) -> Vec<(f64, f64)> {
@@ -144,12 +184,16 @@ pub(super) fn inside(
         .iter()
         .map(|wave| wave.cut(slack, &mut breaks))
         .collect();
-    turn.breaks(&mut breaks);
+    for turn in turns {
+        turn.breaks(&mut breaks);
+    }
     for t in &mut breaks {
         *t = t.rem_euclid(TAU);
     }
     breaks.sort_by(f64::total_cmp);
-    let holds = |t: f64, short| turn.holds(t) && cuts.iter().all(|cut| cut.holds(t, short));
+    let holds = |t: f64, short| {
+        turns.iter().all(|turn| turn.holds(t)) && cuts.iter().all(|cut| cut.holds(t, short))
+    };
     let count = breaks.len();
     if count == 0 {
         return if holds(0.0, false) {

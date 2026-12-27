@@ -19,7 +19,7 @@ here, and run as doctests of `kernel` instead.
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, or a `Plane` and a `Cylinder`, meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
+| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or two `Cylinder`s with a closed form meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
 | `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
@@ -1290,8 +1290,10 @@ surfaces as the patches their domains cover, and returns a
 or `Found` with curves, each with its p-curve on both surfaces and its error,
 and isolated points.
 
-It is solved for two planes, and for a plane with a cylinder. Two cylinders
-are `IntersectError::UnsupportedSurface`, never an empty result.
+It is solved for two planes, for a plane with a cylinder, and for the pairs
+of cylinders that have a closed form: one surface, parallel axes, and equal
+radii with axes that meet. Every other pair of cylinders is
+`IntersectError::UnsupportedSurface`, never an empty result.
 
 Every rule is a distance against the linear tolerance `T`:
 
@@ -1326,6 +1328,51 @@ plane it is exact. An ellipse so long that its points round by `T` or more is
 `IntersectError::ToleranceNotMet`. A cylinder shorter than `T` with a plane
 under 45 degrees from its axis, and a circle or an ellipse on a cylinder of
 radius less than `T`, are `IntersectError::UnsupportedSurface`.
+
+Two cylinders are judged in this order:
+
+- they are one surface if either patch is everywhere less than `T` from the
+  other's carrier, and the result is `Coincident`. Its facing is that of the
+  normals, which point away from the axes: `Same` for one axis, and
+  `Opposite` for a patch along the outside of the other cylinder;
+- their axes are parallel if they are less than 45 degrees apart and
+  `s (h + s d) < T`, with `s` the sine of the angle between them, `h` the
+  height of the shorter patch and `d` the larger diameter. With `g` the gap
+  between the two circles of the cross-section: nothing if `g >= T`, one
+  touching line if `|g| < T`, and two lines if `g <= -T`. A touch that still
+  cuts goes by the rules of a plane along the axis, above;
+- otherwise, if the radii differ by less than `T`, are `T` or more, and the
+  axes, taken as lines, pass less than `T` from each other, two ellipses with
+  the mean radius `r`, in the two planes that halve the angle between the
+  axes. With `a` that angle their radii are `r / sin(a / 2)` and `r`, and
+  `r / cos(a / 2)` and `r`. The two points where they cross are points of
+  kind `Crossing` where two curves of the result go through them;
+- any other pair is `IntersectError::UnsupportedSurface`.
+
+Radii that differ by less than `T` are one radius here. Circles of one radius
+that are not outside each other are nearest where they cross, and neither side
+of the offset between them is the nearer one. So where they cut by less than
+`T`, and by more than the distances round by, the result is the lines of the
+cut that are inside both patches. If neither is, there is a `Tangent` line on
+each side of the offset where that line is inside both and the surfaces are
+less than `T` apart. Towards the axis of the larger radius they are the
+distance of the axes and the difference of the radii apart, which has to be
+less than `T`; on the other side they always are that near. A very shallow cut
+of a thin pair is the exception: where both of its lines are less than `T` from
+the `Tangent` line on the side away from the axis of the larger radius, that
+line is the result, if it is inside both patches.
+
+Where one cylinder of a different radius is inside the other, the lines that a
+touching line stands for can be much further from it than for a plane: with
+radii `r` and `s`, up to about `sqrt(2 r s T / |r - s|)` to each side, and at
+most about the smaller radius. With `T` of 1e-5 mm that is 0.4 mm for radii of
+10 and 9.99 mm, and 141 mm for radii of 10000 and 9999.9 mm, each still one
+`Tangent` line.
+
+The ellipses of two cylinders are up to about half the sum of the radius
+difference and the miss from a surface. Once that sum is about `T`, a rim that
+cuts an ellipse can leave its p-curve half of `T`, which is then not enough,
+and the pair is `IntersectError::ToleranceNotMet`.
 
 A curve is cut to the part inside both patches, up to rounding, so that a line
 can be outside one by up to twice `T` at the most, and a circle or an ellipse

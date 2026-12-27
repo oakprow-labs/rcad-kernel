@@ -1026,7 +1026,8 @@ assertion was weakened or removed.
 
 ## The tests of a box and a drum share the helpers of the assembly tests (P5-33) — 2026-12-27
 
-In `crates/kernel/src/assemble/tests/history.rs`, the part of `assert_history` that reads a report is now `assert_entries`, so that the report of `run` can be read the same way. It asserts what it did. `tally` and `Tally` there, and the `round_trip` function in `end_to_end.rs`, are visible to the new module. No test, assertion or expected value changed.
+In `crates/kernel/src/assemble/tests/history.rs`, the part of `assert_history` that reads a report is now `assert_entries`, so that the report of `run` can be read the same way. It asserts what it did. `tally` and `Tally` there, and the `round_trip` function in `end_to_end.rs`, are visible to the new module. No test, assertion or expected value changed. `round_trip` now calls a new `round_trip_at`, which takes the tolerance; its
+own callers still use the test tolerance.
 
 ## The round trip and the assembly tests take what boxes end to end need (P5-32) — 2026-12-27
 

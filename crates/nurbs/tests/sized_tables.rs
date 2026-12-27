@@ -98,7 +98,13 @@ fn surface(p: usize, q: usize, lightest: f64) -> NurbsSurface {
         .map(|i| Point3::new(scattered(i), scattered(i + 300), scattered(i + 600)))
         .collect();
     let weights = (0..count)
-        .map(|i| if i % 5 == 0 { lightest } else { 0.5 + scattered(i) })
+        .map(|i| {
+            if i % 5 == 0 {
+                lightest
+            } else {
+                0.5 + scattered(i)
+            }
+        })
         .collect();
     NurbsSurface::new(u, v, points, weights).unwrap()
 }

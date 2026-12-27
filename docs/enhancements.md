@@ -170,8 +170,7 @@ meets another at a single vertex.
 **Limit.** `validate()` has no check of its own that the faces of a sheet
 agree on which side is the front. It follows from twins running opposite ways
 and from each loop winding about the side its face's sense gives, so a loop
-whose winding is skipped (a p-curve of an outside
-type, with no record) leaves
+whose winding is skipped (a p-curve of an outside type, with no record) leaves
 its face unjudged, as it does for a solid.
 
 **When it matters.** When a sheet is built from faces whose senses may be
@@ -179,8 +178,8 @@ mixed, since nothing compares them across an edge.
 
 **Options**
 
-1. Keep it so, and close the gap where the winding check grows (S8b)
-   (recommended).
+1. Keep it so (recommended): S8 judges every loop whose p-curves have records,
+   so only an outside p-curve type leaves a face unjudged.
 2. Compare normals across each edge. That is geometry, needs a tolerance, and
    fails at a crease.
 

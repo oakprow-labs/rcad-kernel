@@ -228,3 +228,22 @@ fn random_pairs_agree_with_the_solids() {
     let [made, refused] = sweep(0..40);
     assert!(made >= 25, "{made} made, {refused} refused");
 }
+
+// The history is told from the edge that stays.
+#[test]
+fn the_edge_of_an_arc_is_that_of_the_first_operand() {
+    for [a, b] in pairs() {
+        for solids in [[&a, &b], [&b, &a]] {
+            let case = Case::new(solids);
+            let split = &case.splits[0];
+            for operation in OPERATIONS {
+                let made = case.make(operation).unwrap();
+                for (&arc, edge) in split.arcs.iter().zip(&made.arcs) {
+                    let arc = split.body.halfedges().get(arc).unwrap().edge();
+                    let want = split.body.edges().id(arc).unwrap();
+                    assert_eq!(made.body.edges().id(edge.unwrap()).unwrap(), want);
+                }
+            }
+        }
+    }
+}

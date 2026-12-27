@@ -422,3 +422,164 @@ fn a_vertex_of_two_covers_the_ends_of_the_edges_of_both() {
         }
     }
 }
+
+/// Something of a body that is off its place by tolerances that are stored: the
+/// vertex at `from` is moved by `shift`.
+struct Loose {
+    from: Point3,
+    shift: Vector3,
+    vertex: Option<f64>,
+    edges: Option<f64>,
+}
+
+fn loosened(body: &Body, loose: &Loose) -> Body {
+    let mut record = body.record().unwrap();
+    let mut there = record.vertices.iter_mut();
+    let vertex = there.find(|v| (v.position - loose.from).length() < T);
+    let vertex = vertex.unwrap();
+    vertex.position = vertex.position + loose.shift;
+    vertex.tolerance = loose.vertex;
+    for edge in &mut record.edges {
+        edge.tolerance = loose.edges;
+    }
+    let body = Body::from_record(&record, IdSource::new(), tolerance()).unwrap();
+    body.validate_geometry(tolerance()).unwrap();
+    body
+}
+
+/// The cube of 8, and a box whose corner is `gap` off the top, out of the cube if
+/// it `rises` and else in it, and loosened there: the vertex is `shift` farther
+/// off.
+fn resting(rises: bool, [gap, shift]: [f64; 2], [vertex, edges]: [Option<f64>; 2]) -> [Body; 2] {
+    let up = if rises { 1.0 } else { -1.0 };
+    let from = [3.0, 5.0, 8.0 + up * gap];
+    let place = on_its_corner(&world(), from, rises);
+    let loose = Loose {
+        from: p(from),
+        shift: Vector3::new(0.0, 0.0, up * shift),
+        vertex,
+        edges,
+    };
+    let other = boxed(&place, [0.0; 3], [1.0, 2.0, 3.0]).body;
+    let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
+    [cube, loosened(&other, &loose)]
+}
+
+/// That the two touch in one point: the result that would come to it twice is
+/// refused, and the others are made.
+fn assert_rests([cube, other]: [&Body; 2], rises: bool, what: &str) {
+    for order in [0, 1] {
+        let mut pair = [cube, other];
+        pair.rotate_left(order);
+        let case = Case::build(on_one_source(pair, 0), None).unwrap();
+        assert!(case.arcs.is_empty());
+        assert_eq!(case.vertices.len(), 1, "{what}");
+        for operation in OPERATIONS {
+            let refused = match operation {
+                Operation::Union => rises,
+                Operation::Intersection => false,
+                Operation::Subtraction => !rises && order == 0,
+            };
+            let made = case.make(operation);
+            if refused {
+                let names = not_manifold(made);
+                assert_eq!(names.len(), 2, "{what}");
+                let face = face_at(&case.bodies[order], p([3.0, 5.0, 8.0]));
+                assert_eq!(names[order], face, "{what}");
+            } else {
+                assert_sound(&case, &made.unwrap(), false);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loose_vertex_whose_edges_end_on_a_face_rests_on_it() {
+    for rises in [true, false] {
+        for off in [T - 1e-9, T, T + 1e-9, 2.5 * T, 4.0 * T - 1e-9] {
+            for shift in [off, -off] {
+                let [cube, other] = resting(rises, [0.0, shift], [Some(4.0 * T), None]);
+                assert_rests([&cube, &other], rises, &format!("{rises} {}", shift / T));
+            }
+        }
+    }
+}
+
+#[test]
+fn loose_edges_that_end_near_a_face_rest_on_it() {
+    for rises in [true, false] {
+        for gap in [T - 1e-9, T, T + 1e-9, 2.5 * T, 4.0 * T - 1e-9] {
+            // The edges alone may store what covers the gap.
+            for vertex in [None, Some(4.0 * T)] {
+                let [cube, other] = resting(rises, [gap, 0.0], [vertex, Some(4.0 * T)]);
+                assert_rests([&cube, &other], rises, &format!("{rises} {}", gap / T));
+            }
+        }
+        // Past what is stored the two are apart, or one is in the other.
+        let gap = 4.0 * T + 1e-9;
+        let stored = [Some(4.0 * T); 2];
+        let [cube, other] = resting(rises, [gap, 0.0], stored);
+        let case = Case::build(on_one_source([&cube, &other], 0), None).unwrap();
+        assert!(case.vertices.is_empty());
+        let operation = if rises {
+            Operation::Union
+        } else {
+            Operation::Subtraction
+        };
+        let made = case.make(operation).unwrap();
+        assert_sound(&case, &made, !rises);
+        assert_eq!(counts(&made.body), both(BOX, BOX));
+    }
+}
+
+// The vertex is then farther from the face than any one stored tolerance.
+#[test]
+fn a_loose_vertex_of_loose_edges_rests_on_a_face_that_only_both_reach() {
+    for rises in [true, false] {
+        for shift in [T, T + 1e-9, 3.0 * T, 4.0 * T - 1e-9] {
+            let [cube, other] = resting(rises, [3.0 * T, shift], [Some(4.0 * T); 2]);
+            assert_rests([&cube, &other], rises, &format!("{rises} {}", shift / T));
+        }
+    }
+}
+
+// The pit of the test above, whose point is off the top of the slab.
+#[test]
+fn a_loose_point_on_a_face_in_pieces_is_judged_by_the_piece_it_is_on() {
+    let block = boxed(&world(), [0.0; 3], [8.0; 3]);
+    let at = p([4.0, 4.5, 6.0]);
+    let cutter = boxed(
+        &on_its_corner(&world(), [4.0, 4.5, 6.0], true),
+        [0.0; 3],
+        [5.0; 3],
+    );
+    let pitted = Case::new([&block, &cutter]).make(Operation::Subtraction);
+    let pitted = pitted.unwrap().body;
+    let stored = Some(4.0 * T);
+    for (gap, shift, edges) in [
+        (0.0, T, None),
+        (0.0, 3.0 * T, None),
+        (0.0, -3.0 * T, None),
+        (3.0 * T, 0.0, stored),
+        (3.0 * T, 3.0 * T, stored),
+    ] {
+        let loose = Loose {
+            from: at,
+            shift: Vector3::new(0.0, 0.0, shift),
+            vertex: stored,
+            edges,
+        };
+        let pitted = loosened(&pitted, &loose);
+        let slab = boxed(&world(), [-3.0, -3.0, 3.0], [11.0, 11.0, 6.0 - gap]).body;
+        for pair in [[&pitted, &slab], [&slab, &pitted]] {
+            let case = Case::build(on_one_source(pair, 0), None).unwrap();
+            for operation in [Operation::Union, Operation::Intersection] {
+                assert_sound(&case, &case.make(operation).unwrap(), false);
+            }
+        }
+        let case = Case::build(on_one_source([&pitted, &slab], 0), None).unwrap();
+        let names = not_manifold(case.make(Operation::Subtraction));
+        let face = face_at(&case.bodies[1], at + Vector3::new(0.0, 0.0, -gap));
+        assert_eq!(names, [vertex_at(&case.bodies[0], at + loose.shift), face]);
+    }
+}

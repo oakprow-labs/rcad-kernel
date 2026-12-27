@@ -50,7 +50,7 @@ parametric feature history, then speed.
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the sphere, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, and a check that a solid faces outward. In progress: one-sided sheet fixtures, p-curves fitted at their edge's parameter, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
 | ✅ | Extruded, revolved, lofted and swept bodies: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids from a profile without holes, by a part turn or a full one, with plane, cylinder, cone, sphere, torus and spline sides, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies, with a test that saves and loads a body from every operation | Phase 4 |
-| 🚧 | Booleans: union, intersection and subtraction. No public boolean exists yet. Done so far: where curves meet planes and cylinders, and where planes and cylinders meet each other; inside the `kernel` crate, the steps that find, cut, classify and assemble the faces of a result; and an independent measure of a body for tests | Phase 5 |
+| 🚧 | Booleans: union, intersection and subtraction. No public boolean exists yet. Done so far: where curves meet planes and cylinders, and where planes and cylinders meet each other, except for some cylinders that only touch; inside the `kernel` crate, the steps that find, cut, classify and assemble the faces of a result; and an independent measure of a body for tests | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -104,7 +104,7 @@ below that, Missing at 0.
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
 | Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, revolved, lofted and swept bodies are built, the revolved ones from a profile without holes |
-| Booleans | Partial | No public boolean exists yet. Curves meet planes and cylinders, and planes and cylinders meet each other; the steps up to assembling a result are inside `kernel` |
+| Booleans | Partial | No public boolean exists yet. Curves meet planes and cylinders, and planes and cylinders meet each other, except for some cylinders that only touch; the steps up to assembling a result are inside `kernel` |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
 
@@ -206,7 +206,7 @@ flowchart LR
     topology["<b>topology</b><br/>Body, Euler operators<br/>validate(), saving"]
     nurbs["<b>nurbs</b> 🚧<br/>KnotVector, NurbsCurve, NurbsSurface<br/>knot insertion, splitting<br/>lines and circles as splines<br/>p-curves: NurbsCurve2"]
     fit["<b>fit</b> 🚧<br/>interpolation, least squares<br/>approximation to a tolerance<br/>bound between points<br/>shared knots for lofts<br/>surfaces from point grids<br/>Parameterization"]
-    construct["<b>construct</b> 🚧<br/>extruded and revolved surfaces<br/>planar profiles<br/>frames along a path"]
+    construct["<b>construct</b><br/>extruded and revolved surfaces<br/>lofted and swept surfaces<br/>planar profiles<br/>frames along a path"]
     kernel["<b>kernel</b> 🚧<br/>change report<br/>layered, extruded, revolved,<br/>lofted and swept bodies"]
     intersect["<b>intersect</b> 🚧<br/>curves with planes and cylinders<br/>planes with planes and cylinders<br/>cylinders with cylinders<br/>curves with curves"]
     checks["<b>shape-checks</b><br/>test support, never published"]
@@ -239,10 +239,10 @@ joins two crates, a direct one is left out.
 | [`records`](crates/records) | The saved form of each curve, surface and p-curve, spline curves included |
 | [`nurbs`](crates/nurbs) 🚧 | Knot vectors, and NURBS curves, surfaces and p-curves with de Boor evaluation, derivatives and knot insertion. Splitting, reversing, joining and restarting of curves, knot removal within a bound, and finding and cutting curves and surfaces at their creases. Splitting a surface at a `u` or `v`. The curves of a surface at constant `u` or `v`. Lines and circles as splines, with the map to the circle's angle |
 | [`fit`](crates/fit) 🚧 | Fitting splines to points: curves through every point, and least-squares curves on given knots, with the parameters, solver and checks they use. Curves fitted to a tolerance, with knots added where they are needed. A bound on a curve's distance from the chords between its data points. Several curves on one knot vector, for lofts. Surfaces from a grid of points, on given knots or to a tolerance. P-curves fitted at their edge's parameter, with a bound on the 3D error, on planes, cylinders and splines |
-| [`construct`](crates/construct) 🚧 | Surfaces from curves. A line, circle or spline pushed along a direction gives a plane, a cylinder or a spline surface, with the map from the profile's parameter and distance to the surface's `(u, v)`. A line, circle or spline turned about an axis, up to a full turn, gives a surface of revolution. Frames along a path, rotation-minimising or Frenet, from samples fixed by the path and the tolerance. Planar profiles: an outer loop and holes in one plane, each curve with its p-curve, turned the right way round |
+| [`construct`](crates/construct) | Surfaces from curves. A line, circle or spline pushed along a direction gives a plane, a cylinder or a spline surface, with the map from the profile's parameter and distance to the surface's `(u, v)`. A line, circle or spline turned about an axis, up to a full turn, gives a surface of revolution. Frames along a path, rotation-minimising or Frenet, from samples fixed by the path and the tolerance. Planar profiles: an outer loop and holes in one plane, each curve with its p-curve, turned the right way round |
 | [`shape-checks`](crates/shape-checks) | Test support: checks that a curve or surface keeps its contract. Used by other crates' tests |
 | [`test-bodies`](crates/test-bodies) | Test support: small solids with known counts, area and volume, and an independent measure of a body. Used by other crates' tests |
-| [`intersect`](crates/intersect) 🚧 | Where a line, circle, ellipse or spline meets a plane or a cylinder, where two planes, a plane and a cylinder, or two cylinders meet, and where two curves on one plane or cylinder meet |
+| [`intersect`](crates/intersect) 🚧 | Where a line, circle, ellipse or spline meets a plane or a cylinder, where two planes, a plane and a cylinder, or two cylinders meet (some that only touch are refused), and where two curves on one plane or cylinder meet |
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
 | [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, lofts and sweeps profiles into solids and sheets, and builds layered solids and sheets from rings of given geometry. The sides of a turned profile are planes, cylinders, cones, spheres, tori and splines. It has the change report that each operation returns, with its checker and a join of two steps. It also has the check of a boolean's two operands and whether a point is in a face; the other boolean steps are not public yet |
 
@@ -267,9 +267,9 @@ Phases 1 to 4 are done (✅). Phase 4 builds surfaces from
 curves (including lofts and sweeps), planar profiles, path frames, the operator
 that makes a hole through a solid, and extruded, revolved, lofted and swept
 bodies. The shared tracks are in progress (🚧). Phase 5 has started (🚧): curves
-meet planes and cylinders, planes and cylinders meet each other, and the steps
-of a boolean up to assembling a result are inside `kernel`; no public boolean
-exists yet.
+meet planes and cylinders, planes and cylinders meet each other, except for some
+cylinders that only touch, and the steps of a boolean up to assembling a result
+are inside `kernel`; no public boolean exists yet.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing

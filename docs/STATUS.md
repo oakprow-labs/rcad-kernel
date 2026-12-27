@@ -103,7 +103,8 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   point is in a face (P5-18), the part of a curve (P5-3), nearest points (P5-4),
   splitting an edge, two bodies in one and sewing (P5-5 to P5-7), parent records
   (P5-6a), and in `intersect` a curve with a plane or a cylinder (P5-16, P5-17),
-  planes and cylinders with each other (P5-13 to P5-15), their p-curves (P5-12),
+  planes and cylinders with each other, except for some cylinders that only touch
+  (P5-13 to P5-15), their p-curves (P5-12),
   the types that hold those results (P5-11), and curve with curve on one plane or
   cylinder (P5-36, part 1). Inside `kernel`, not yet public: which
   faces can meet (P5-21), new vertices and arcs (P5-22, P5-23), splitting edges

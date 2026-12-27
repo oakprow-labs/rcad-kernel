@@ -5,7 +5,7 @@ use super::{AssembleError, Assembled, names_at, side_index};
 use crate::arc_edges::ArcEdge;
 use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
-use crate::{BooleanRole, EntityRef, Entry, Inventory, Kind, Report};
+use crate::{BooleanRole, EntityRef, Entry, Inventory, Kind, Report, ReportError};
 use std::collections::{BTreeMap, BTreeSet};
 use topology::{Body, Edge, Entity, Handle, StableId, TopologyError, Vertex};
 
@@ -120,6 +120,31 @@ fn pieces_of(
     Ok(pieces)
 }
 
+/// That splitting gave nothing new a number that the other operand has, before it
+/// was split or after. The result names its entities by number alone, so such a
+/// piece could be told as one of the other operand.
+fn check_new_ids(operands: &[Inventory; 2], splits: [&Body; 2]) -> Result<(), AssembleError> {
+    let new = [0, 1].map(|rank: usize| -> Vec<_> {
+        let split = Inventory::of(splits[rank]);
+        let is_new = |of: &EntityRef| !operands[rank].contains(*of);
+        split.iter().filter(is_new).collect()
+    });
+    let find = |new: &[EntityRef], taken: BTreeSet<StableId>| {
+        let mut new = new.iter().copied();
+        new.find(|entity| taken.contains(&entity.id))
+    };
+    for (new, other) in new.iter().zip([&operands[1], &operands[0]]) {
+        if let Some(entity) = find(new, other.iter().map(|of| of.id).collect()) {
+            let error = ReportError::NewEntityReusesId { entity };
+            return Err(AssembleError::History(error));
+        }
+    }
+    match find(&new[0], new[1].iter().map(|of| of.id).collect()) {
+        Some(entity) => Err(AssembleError::SharedNewId { entity }),
+        None => Ok(()),
+    }
+}
+
 /// Writes into `made` what its new entities are from, and accounts for it: one
 /// entry for each vertex, edge and face of the result, and one fate for each of
 /// the operands'. The other arguments are those that `made` was
@@ -133,8 +158,10 @@ fn pieces_of(
 /// # Errors
 ///
 /// [`AssembleError::History`] if the operands have an ID in common, or if an ID that
-/// was given to something new is also in one of them. That needs operands with IDs
-/// of two unrelated sources.
+/// was given to something new is also in one of them.
+/// [`AssembleError::SharedNewId`] if splitting gave one ID to something new of
+/// each, in the result or not. All of these need operands with IDs of two
+/// unrelated sources.
 pub(crate) fn record_history(
     made: Assembled,
     operands: [&Body; 2],
@@ -178,5 +205,6 @@ pub(crate) fn record_history(
     report
         .check(&operands, &result, 0)
         .map_err(AssembleError::History)?;
+    check_new_ids(&operands, splits.map(|split| &split.body))?;
     Ok((made, report))
 }

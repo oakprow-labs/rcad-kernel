@@ -64,3 +64,5 @@ Revisit: when solids may have cavities (V1, P5-48); nothing changes here, only w
 - crates/topology/src/boundary.rs (`remove_faces`), crates/topology/src/cut.rs (`cut_edge`), crates/topology/src/sew.rs (`sew_edges`), crates/topology/src/two_bodies.rs (`copy_from`), crates/kernel/src/new_vertices.rs (`describe`), crates/kernel/src/new_vertices/merge.rs (`position`, `covering`).
 - Tests: crates/kernel/src/assemble/tests.rs and crates/kernel/src/assemble/tests/.
 - No other kernel was consulted.
+
+Edit (2026-12-27): the second part of P5-29 renames the entry of docs/enhancements.md that "Consequences" names to "Putting a boolean's result together: touching points, cavities, IDs, roles and copies".

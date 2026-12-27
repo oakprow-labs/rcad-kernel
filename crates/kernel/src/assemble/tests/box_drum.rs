@@ -121,11 +121,7 @@ impl Scene {
                     asked += usize::from(assert_point(solid.as_ref(), operation, shapes, at));
                 }
 
-                let loaded = if self.measured {
-                    round_trip::round_trip(body, tolerance())
-                } else {
-                    round_trip::round_trip_unmeasured(body, tolerance())
-                };
+                let loaded = round_trip(body, self.measured);
                 assert_eq!(counts(&loaded), known.counts[slot], "{what}: loaded");
                 let again = measures(&loaded, size);
                 assert!((again[0] - measured[0]).abs() <= ROUNDING * size, "{what}");
@@ -645,7 +641,7 @@ fn slanted_cuts_are_right_at_the_default_tolerance() {
                 (volume - want).abs() < off,
                 "{operation:?}: {volume} {want}"
             );
-            round_trip::round_trip_unmeasured(result.body(), options.tolerance());
+            round_trip(result.body(), false);
         }
     }
 }

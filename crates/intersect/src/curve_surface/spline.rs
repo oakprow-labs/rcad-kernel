@@ -101,6 +101,7 @@ fn meet(mut height: Height, closed: bool) -> Result<Found<'static>, IntersectErr
     Ok(Found {
         deviation: Box::new(deviation),
         roots,
+        turning: Vec::new(),
     })
 }
 

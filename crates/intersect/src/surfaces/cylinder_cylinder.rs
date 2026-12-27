@@ -1,14 +1,18 @@
 //! Two cylinders. One surface; parallel axes: two lines, a touching line or
-//! nothing; equal radii with axes that meet: two ellipses. No other pair is
-//! solved.
+//! nothing; equal radii with axes that meet: two ellipses. Every other pair is
+//! for `cylinder_branches`.
 
 use super::Piece;
 use super::clip::{Allowance, Span, cylinder_reach, in_turn, rounding, touching_or_crossing};
+use super::cylinder_branches;
 use super::plane_cylinder::Conic;
 use crate::curve_surface::{finite, shift_into, trig};
 use crate::{Contact, Facing, IntersectError};
 use geometry::{Cylinder, Frame, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
+
+/// The pieces of a pair and the points where they cross.
+type Found = (Vec<Piece>, Vec<Point3>);
 
 /// How the normals lie and how far the patches are apart if the two count as
 /// one surface.
@@ -131,8 +135,11 @@ pub(super) fn pieces(
     };
     if parallel(a, b, tolerance) {
         Ok((lines(a, b, tolerance)?, Vec::new()))
+    } else if let Some(found) = ellipses(a, b, tolerance)? {
+        Ok(found)
     } else {
-        ellipses(a, b, tolerance)
+        // `order` puts the smaller radius first.
+        Ok((cylinder_branches::pieces(a, b, tolerance)?, Vec::new()))
     }
 }
 
@@ -217,6 +224,11 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
     } else {
         (0.0, 0.0)
     };
+    // Circles that cross have lines, which an overflow here would lose.
+    if gap < 0.0 {
+        finite(across)?;
+        finite(half)?;
+    }
     // Where the line halfway between the circles, at their nearest, is. Of one
     // inside the other the first is inside, since `order` puts the smaller
     // radius first.
@@ -282,12 +294,12 @@ fn lines(a: &Cylinder, b: &Cylinder, tolerance: Tolerance) -> Result<Vec<Piece>,
 }
 
 /// The two ellipses of cylinders of one radius whose axes meet, and the two
-/// points where they cross.
+/// points where they cross, or `None` for a pair that is not so.
 fn ellipses(
     a: &Cylinder,
     b: &Cylinder,
     tolerance: Tolerance,
-) -> Result<(Vec<Piece>, Vec<Point3>), IntersectError> {
+) -> Result<Option<Found>, IntersectError> {
     let (one, two) = (a.frame(), b.frame());
     let (axis, other) = (one.z_axis(), two.z_axis());
     let normal = axis.cross(other);
@@ -296,8 +308,10 @@ fn ellipses(
     // How far the two axes, as lines, pass from each other.
     let miss = between.dot(normal) / square.sqrt();
     let equal = tolerance.is_zero(a.radius() - b.radius());
-    let thin = tolerance.is_zero(a.radius().min(b.radius()));
-    if !equal || thin || !tolerance.is_zero(miss) {
+    if !equal || !tolerance.is_zero(miss) {
+        return Ok(None);
+    }
+    if tolerance.is_zero(a.radius().min(b.radius())) {
         return Err(IntersectError::UnsupportedSurface);
     }
     // Halfway between the nearest points of the two axes.
@@ -338,5 +352,5 @@ fn ellipses(
         pieces.extend(found);
     }
     let crossings = [radius, -radius].map(|out| centre + side * out);
-    Ok((pieces, crossings.to_vec()))
+    Ok(Some((pieces, crossings.to_vec())))
 }

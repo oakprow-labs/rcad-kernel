@@ -1,7 +1,8 @@
 use crate::frames::{
-    FrameError, angle_between_units, double_reflection, fixed_direction_frame, frenet_frame,
+    FrameError, angle_between_units, carry, double_reflection, fixed_direction_frame, frenet_frame,
+    mirror_length,
 };
-use geometry::{Curve, Frame, GeometryError, Vector3};
+use geometry::{Curve, Frame, GeometryError, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::break_angle;
 
@@ -65,17 +66,55 @@ pub enum FrameRule {
 ///   tangents and chords at `a`, the probe and `b` then match. The second probe
 ///   is an irrational fraction of the step, so it cannot also land on a whole
 ///   turn. A probe that is not strictly between `a` and `b` is skipped.
-/// - A step is accepted when the chord from `a` to `b` is at most
-///   `tol.linear()`, when `m` is not strictly between `a` and `b`, or when the
-///   estimate of every probe is at most [`STEP_ERROR`]. Otherwise it is
-///   halved at `m`, depth first, left first.
+/// - A step has a direction when its chord, and its chord times the length of its
+///   second mirror (see [`double_reflection`](crate::double_reflection)), are
+///   longer than `tol.linear()`. The ends of any other step do not fix the turn
+///   between them: the chord may be only rounding, or it is all but square to the
+///   sum of the two tangents. A step is firm when it has a direction and its
+///   second mirror is longer than 0.1, of at most 2.
+/// - A step is accepted when `m` is not strictly between `a` and `b`, or when it
+///   is firm and the estimate of every probe is at most [`STEP_ERROR`]. A step
+///   that is not firm is accepted only when the points at `b` and at both probes
+///   are within `tol.linear()` of the point at `a`. Otherwise the step is halved
+///   at `m`, depth first, left first.
 /// - There are at most [`MAX_STEPS`] steps.
 ///
-/// The frame at a sample is one double-reflection step from the frame at the
-/// sample before it. The frame at a parameter between two samples is one step
-/// from the frame at the sample before it, so a frame, once given, is the same
-/// for any other parameters asked, in any order, and for a second `PathFrames`
-/// built the same way, bit for bit.
+/// The frame at a sample is one step from the frame at the sample before it. So
+/// is the frame at a parameter between two samples, if that step is firm. If it
+/// is not, the frame comes by one of four ways: that step all the same, one step
+/// from the sample after it, or two from the sample before through one of the two
+/// probes between that sample and the parameter. Of those whose steps have a
+/// direction it is the one with the longest second mirror, the shorter of a
+/// probe's two counting, and the first on a tie.
+/// So a frame, once given, is the same for any other parameters asked, in any
+/// order, and for a second `PathFrames` built the same way, bit for bit.
+///
+/// Where no way has a direction, as where the path stays within the tolerance,
+/// `x` takes the smallest rotation from the tangent of the sample before to the
+/// new one, or stays where the tangent is reversed: where the sum of the two is at
+/// most `tol.angular()` long. A chord is still used there only if it points along
+/// that sum, as that of a short arc does, and the tangents are at most 0.1 apart
+/// or it is longer than 1000 times the rounding of the largest coordinate.
+///
+/// # What is not followed
+///
+/// The smallest rotation is right on a plane path, so the frames of one are right
+/// after a cusp, or a bend tighter than the tolerance, too. That is up to
+/// rounding, which after such a bend was up to 5e-4 rad 10 m from the origin and
+/// 1.2e-3 rad at 1 km, with these exceptions:
+///
+/// - Where the tangent is reversed from one sample to the next within the
+///   tolerance, `x` stays and does not turn half round in the plane. Where it is
+///   reversed but for rounding, `x` can end on either side.
+/// - Where a spline goes round a corner between knots a few ulps apart, the chords
+///   are only rounding. Each step there between tangents at most 0.1 apart can
+///   turn `x` by up to 0.01 rad, and every later frame with it.
+///
+/// On any other path, what it does within the tolerance is not followed. After a
+/// cusp, or a bend tighter than the tolerance, every later frame is off: by some
+/// 1e-5 rad for a radius of half the tolerance, and by any angle for a bend that is
+/// all but a cusp. Where a loop smaller than the tolerance returns, the frame can
+/// be off by any angle too.
 ///
 /// # Other rules
 ///
@@ -152,8 +191,10 @@ impl<'a> PathFrames<'a> {
                 {
                     return Ok(frame);
                 }
-                let Some(&(_, before)) = after.checked_sub(1).and_then(|k| self.frames.get(k))
-                else {
+                let (Some(before), Some(after)) = (
+                    after.checked_sub(1).and_then(|k| self.frames.get(k)),
+                    self.frames.get(after),
+                ) else {
                     return Err(GeometryError::ParameterOutOfDomain {
                         parameter: u,
                         domain,
@@ -162,9 +203,41 @@ impl<'a> PathFrames<'a> {
                 };
                 let point = self.path.evaluate(u)?;
                 let tangent = self.path.tangent(u, self.tol)?;
-                double_reflection(&before, point, tangent, self.tol)
+                let from = self.carried_from(before, after, u, point, tangent)?;
+                carry(&from, point, tangent, self.tol)
             }
         }
+    }
+
+    /// The frame that the one at `u`, between the samples `before` and `after`,
+    /// is one step from. See [`PathFrames`].
+    fn carried_from(
+        &self,
+        &(a, before): &(f64, Frame),
+        &(_, after): &(f64, Frame),
+        u: f64,
+        point: Point3,
+        tangent: Vector3,
+    ) -> Result<Frame, FrameError> {
+        let mirror_from = |from: &Frame| mirror_length(from, point, tangent, self.tol);
+        let (mut best, mut longest) = (before, mirror_from(&before));
+        if longest > SHORT_MIRROR {
+            return Ok(best);
+        }
+        let back = mirror_from(&after);
+        if back > longest {
+            (best, longest) = (after, back);
+        }
+        for probe in probes(a, u) {
+            let through = self.path.evaluate(probe)?;
+            let along = self.path.tangent(probe, self.tol)?;
+            let frame = double_reflection(&before, through, along, self.tol)?;
+            let shorter = mirror_length(&before, through, along, self.tol).min(mirror_from(&frame));
+            if shorter > longest {
+                (best, longest) = (frame, shorter);
+            }
+        }
+        Ok(best)
     }
 
     /// The parameters of the rotation-minimising samples, ascending, with the
@@ -203,6 +276,16 @@ fn smallest_axis(tangent: Vector3) -> Vector3 {
 /// cannot both lie a whole number of periods of a periodic path from `a`.
 const SECOND_PROBE: f64 = 0.381_966_011_250_105_1;
 
+/// The parameters between `a` and `b` at which a step is looked into.
+fn probes(a: f64, b: f64) -> [f64; 2] {
+    [0.5 * a + 0.5 * b, a + (b - a) * SECOND_PROBE]
+}
+
+/// The longest second mirror (`<=`) of a step that is not firm. That of an
+/// ordinary step has a length near 2, so rounding turns the frame of a firm step
+/// at most twenty times as far as that of an ordinary one.
+const SHORT_MIRROR: f64 = 0.1;
+
 /// Whether the step from `a` to `b` is accepted as one. See [`PathFrames`].
 fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool, FrameError> {
     let middle = 0.5 * a + 0.5 * b;
@@ -210,12 +293,16 @@ fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool,
     let point_a = path.evaluate(a)?;
     let point_b = path.evaluate(b)?;
     let tangent_b = path.tangent(b, tol)?;
-    if (point_b - point_a).length() <= tol.linear() || !(a < middle && middle < b) {
+    if !(a < middle && middle < b) {
         return Ok(true);
     }
     let reference = Frame::new(point_a, tangent_a, smallest_axis(tangent_a), tol)?;
+    if mirror_length(&reference, point_b, tangent_b, tol) <= SHORT_MIRROR {
+        let parameters = probes(a, b).into_iter().chain([b]);
+        return stays_at(path, point_a, parameters, tol);
+    }
     let one = double_reflection(&reference, point_b, tangent_b, tol)?;
-    for probe in [middle, a + (b - a) * SECOND_PROBE] {
+    for probe in probes(a, b) {
         if !(a < probe && probe < b) {
             continue;
         }
@@ -224,6 +311,22 @@ fn accept_step(path: &dyn Curve, a: f64, b: f64, tol: Tolerance) -> Result<bool,
         let part = double_reflection(&reference, point, tangent, tol)?;
         let two = double_reflection(&part, point_b, tangent_b, tol)?;
         if angle_between_units(one.x_axis(), two.x_axis()) > STEP_ERROR {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the path at every one of `parameters` is within `tol.linear()` of
+/// `point`.
+fn stays_at(
+    path: &dyn Curve,
+    point: Point3,
+    parameters: impl Iterator<Item = f64>,
+    tol: Tolerance,
+) -> Result<bool, FrameError> {
+    for u in parameters {
+        if (path.evaluate(u)? - point).length() > tol.linear() {
             return Ok(false);
         }
     }
@@ -266,8 +369,7 @@ fn sample_parameters(path: &dyn Curve, tol: Tolerance) -> Result<Vec<f64>, Frame
     Ok(parameters)
 }
 
-/// The frame at each sample, each one double-reflection step from the one
-/// before.
+/// The frame at each sample, each one step from the one before.
 fn carried_frames(
     path: &dyn Curve,
     start: Vector3,
@@ -287,7 +389,7 @@ fn carried_frames(
     let mut frames = Vec::with_capacity(parameters.len());
     frames.push((first, frame));
     for &u in parameters.iter().skip(1) {
-        frame = double_reflection(&frame, path.evaluate(u)?, path.tangent(u, tol)?, tol)?;
+        frame = carry(&frame, path.evaluate(u)?, path.tangent(u, tol)?, tol)?;
         frames.push((u, frame));
     }
     Ok(frames)

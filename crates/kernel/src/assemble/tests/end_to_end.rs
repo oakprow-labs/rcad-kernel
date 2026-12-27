@@ -17,10 +17,22 @@ use super::*;
 use crate::boolean::run::{RunError, run};
 use crate::{BooleanFault, BooleanOptions, BooleanResult, Inventory};
 use test_bodies::cells::Cells;
+use test_bodies::same::{compare, compare_shapes};
+use topology::BodyRecord;
 
-// The round trip of P5-31, which is among the integration tests.
-#[path = "../../../tests/round_trip.rs"]
-pub(super) mod round_trip;
+/// The round trip of P5-31: `body` saved as JSON, loaded, checked and compared
+/// with itself, with its volume and area if `measured`. The helper of the
+/// integration tests imports its neighbours there, so it cannot be used here.
+pub(super) fn round_trip(body: &Body, measured: bool) -> Body {
+    let saved = serde_json::to_string(&body.record().unwrap()).unwrap();
+    let record: BodyRecord = serde_json::from_str(&saved).unwrap();
+    let loaded = Body::from_record(&record, IdSource::new(), tolerance()).unwrap();
+    loaded.validate(tolerance()).unwrap();
+    loaded.validate_geometry(tolerance()).unwrap();
+    let compare = if measured { compare } else { compare_shapes };
+    assert_eq!(compare(body, &loaded, tolerance()), Ok(()));
+    loaded
+}
 
 /// The 13 ways an interval can be related to the one from `LOW` to `HIGH`.
 const RELATIONS: [[i32; 2]; 13] = [
@@ -179,11 +191,7 @@ impl Pair<'_> {
         let checked = result.report().check(&before, &Inventory::of(body), 0);
         assert_eq!(checked, Ok(()), "{what}");
         self.assert_points(body, operation, rng);
-        let loaded = if rng.below(MEASURED) == 0 {
-            round_trip::round_trip(body, tolerance())
-        } else {
-            round_trip::round_trip_unmeasured(body, tolerance())
-        };
+        let loaded = round_trip(body, rng.below(MEASURED) == 0);
         assert_totals(totals(&loaded, self.placed.scale), found, what);
         found
     }

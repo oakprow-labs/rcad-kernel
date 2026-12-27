@@ -170,9 +170,8 @@ impl Turn {
 }
 
 /// The ranges of the parameter where the conic is in every range and in every
-/// turn, up to rounding: each starts in `[0, TAU]` and is at most a turn
-/// long. One of no length is a single point. `short` says whether the conic
-/// moves by less than the tolerance from one parameter to another.
+/// turn, up to rounding, as [`ranges`] gives them. `short` says whether the
+/// conic moves by less than the tolerance from one parameter to another.
 pub(super) fn inside(
     waves: &[Wave],
     turns: &[Turn],
@@ -187,13 +186,28 @@ pub(super) fn inside(
     for turn in turns {
         turn.breaks(&mut breaks);
     }
+    let holds = |t: f64, short| {
+        turns.iter().all(|turn| turn.holds(t)) && cuts.iter().all(|cut| cut.holds(t, short))
+    };
+    ranges(breaks, holds, short, |_, _| true)
+}
+
+/// The ranges of a parameter that goes round in a turn where a curve `holds`,
+/// given every `break` where that may change: each starts in `[0, TAU]` and is
+/// at most a turn long. One of no length is a single point. `holds` is asked
+/// whether what it is asked about is `short`. In a run of intervals between
+/// breaks that hold, one that is not `firm` holds only as a short one, and does
+/// not lengthen those that are.
+pub(super) fn ranges(
+    mut breaks: Vec<f64>,
+    holds: impl Fn(f64, bool) -> bool,
+    short: impl Fn(f64, f64) -> bool,
+    firm: impl Fn(f64, f64) -> bool,
+) -> Vec<(f64, f64)> {
     for t in &mut breaks {
         *t = t.rem_euclid(TAU);
     }
     breaks.sort_by(f64::total_cmp);
-    let holds = |t: f64, short| {
-        turns.iter().all(|turn| turn.holds(t)) && cuts.iter().all(|cut| cut.holds(t, short))
-    };
     let count = breaks.len();
     if count == 0 {
         return if holds(0.0, false) {
@@ -210,14 +224,37 @@ pub(super) fn inside(
             breaks[i - count] + TAU
         }
     };
+    let brief = |i: usize| {
+        let (from, to) = (at(i), at(i + 1));
+        let middle = (from + to) / 2.0;
+        short(from, middle) && short(middle, to)
+    };
     // Whether the conic is inside all the way from a break to the next.
+    let held: Vec<bool> = (0..count)
+        .map(|i| holds((at(i) + at(i + 1)) / 2.0, brief(i)))
+        .collect();
+    // The run of such intervals that `i` is in.
+    let run = |i: usize| {
+        let back = (1..count)
+            .take_while(|&k| held[(i + count - k) % count])
+            .count();
+        let first = (i + count - back) % count;
+        let length = (0..count)
+            .take_while(|&k| held[(first + k) % count])
+            .count();
+        first..first + length
+    };
+    let sound = |i: usize| firm(at(i), at(i + 1));
+    // Whether the interval from a break to the next is part of a range: what is
+    // firm, and in a run with nothing firm what holds at both its ends too.
     let after: Vec<bool> = (0..count)
         .map(|i| {
-            let (from, to) = (at(i), at(i + 1));
-            let middle = (from + to) / 2.0;
-            holds(middle, short(from, middle) && short(middle, to))
+            held[i]
+                && (sound(i) || !run(i).any(sound) && holds(at(i), true) && holds(at(i + 1), true))
         })
         .collect();
+    // Whether a range stands for what holds in the interval `i`.
+    let covered = |i: usize| held[i] && run(i).any(|j| after[j % count]);
     if after.iter().all(|&inside| inside) {
         return vec![(0.0, TAU)];
     }
@@ -230,7 +267,9 @@ pub(super) fn inside(
         while after[end % count] {
             end += 1;
         }
-        if end > start || holds(at(start), true) {
+        // A break with no range to either side may still be a point.
+        let alone = !covered((start + count - 1) % count) && !covered(start);
+        if end > start || (alone && holds(at(start), true)) {
             ranges.push((at(start), at(end)));
         }
     }

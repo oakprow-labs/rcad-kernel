@@ -25,7 +25,7 @@ fn last_of(body: &Body) -> u64 {
 }
 
 /// The body with the numbers that follow `base`.
-fn numbered_after(body: &Body, base: u64) -> Body {
+pub(super) fn numbered_after(body: &Body, base: u64) -> Body {
     let ids = IdSource::new();
     let mut before = Body::new(ids.clone());
     before.copy_from_with_new_ids(body).unwrap();

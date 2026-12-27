@@ -175,6 +175,10 @@ pub(crate) struct Solid<'a> {
     around: Extent,
 }
 
+/// The faces that a ray crosses, each with whether it goes out there.
+#[cfg(test)]
+pub(crate) type Seen = Vec<(Handle<Face>, bool)>;
+
 /// A place where a ray crosses a face.
 struct Crossing {
     parameter: f64,
@@ -351,6 +355,34 @@ impl<'a> Solid<'a> {
         } else {
             PointInSolid::Outside
         }))
+    }
+
+    /// The faces that a ray from `start` crosses, in order, each with whether it
+    /// goes out there, or `None` if the ray is in doubt.
+    #[cfg(test)]
+    pub(crate) fn seen_from(
+        &self,
+        start: Point3,
+        direction: Vector3,
+    ) -> Result<Option<Seen>, PointInSolidError> {
+        let bounds = self.around.union(Extent::of_point(start, self.tolerance)?);
+        let clear = (bounds.bounds.max() - bounds.bounds.min()).length()
+            + CLEARANCE * self.tolerance.linear();
+        let both_ways = ParameterRange::new(-2.0 * clear, 2.0 * clear)?;
+        let line = Line::new(start, direction, both_ways, self.tolerance)?;
+        let mut seen = Vec::new();
+        for &(face, extent) in &self.faces {
+            if !extent.is_reached_by(start, line.direction()) {
+                continue;
+            }
+            let Some(found) = self.crossings(face, &line, clear)? else {
+                return Ok(None);
+            };
+            seen.extend(found.into_iter().map(|crossing| (face, crossing)));
+        }
+        seen.sort_by(|a, b| a.1.parameter.total_cmp(&b.1.parameter));
+        let seen = seen.into_iter();
+        Ok(Some(seen.map(|(face, at)| (face, at.outwards)).collect()))
     }
 
     /// Where the line crosses the face ahead of its origin, or `None` if that is

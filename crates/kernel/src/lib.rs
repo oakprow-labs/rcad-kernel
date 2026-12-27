@@ -289,8 +289,6 @@ extern crate self as kernel;
 // `split_faces` takes.
 #[cfg_attr(not(test), expect(dead_code))]
 mod arc_edges;
-// Nothing calls this yet; the check of the result (P5-30) does.
-#[cfg_attr(not(test), expect(dead_code))]
 mod assemble;
 mod boolean;
 mod cap_crossing;

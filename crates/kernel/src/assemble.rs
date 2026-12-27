@@ -1,7 +1,7 @@
 //! Putting the faces that a boolean keeps of its two operands together into one
 //! body.
 
-mod history;
+pub(crate) mod history;
 
 use crate::arc_edges::ArcEdge;
 use crate::face_groups::choose::{Choice, ChosenGroup};

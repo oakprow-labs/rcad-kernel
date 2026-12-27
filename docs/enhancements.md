@@ -516,7 +516,7 @@ real p-curve and expect it kept on a side that has no face.
 ## Putting a boolean's result together: touching points, cavities, IDs and copies
 
 **What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, has five limits.
-- A result whose boundary comes to one point twice is `NonManifoldResult`: two bodies that rest on each other at a corner, or two parts of one body that a cut leaves joined at a point. That includes a corner that goes past a face, or stops short of it, by less than the tolerance.
+- A result whose boundary comes to one point twice is `NonManifoldResult`: two bodies that rest on each other at a corner, or two parts of one body that a cut leaves joined at a point. That includes a corner whose edges go past a face, or stop short of it, by less than the tolerance, or than what those edges store if that is more. The vertex itself can be farther off, by what it stores. If only the vertex is within what it stores of the face, and no edge is, the two count as apart, as `new_vertices` has it. Of a face that was split, every piece within reach of the point counts, the sum of its own tolerance and that of its edges. So a result can be refused where a loose corner rests on a dropped piece that near to a kept one.
 - Where the operands only touch at a point of an edge and one of them is kept, the edge stays cut in two there. The body is right, but it has a vertex that it does not need, and the two halves have new IDs.
 - A cavity comes back as a shell that is inside out. `validate_geometry` refuses it; `VoidResult` is P5-30's to give.
 - Operands with IDs from two unrelated sources are mostly refused, with `IdNotFresh` or `SharedId`, as `copy_from` has it. `check_operands` lets them through.

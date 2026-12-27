@@ -824,7 +824,7 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
-`revolve_solid` also refuses a full turn of a spline with a control point less than
+`revolve_solid` also refuses a turn of a spline with a control point less than
 the linear tolerance from the axis (`<`), on either side of it, with
 `RevolveError::Side` and that distance. Only the ones that go on to the axis with an
 end of the spline, at a pole, can be that near. So no side comes nearer to the axis
@@ -958,7 +958,7 @@ of lines along the axis and square to it.
 
 **Options**
 
-1. **Part turns, through the layered builder.** Recommended, with P4-26 or once a
+1. **Part turns, through the layered builder.** Recommended once a
    caller asks. `Motion::with_hole` in `crates/kernel/src/moved_profile.rs`
    already adds a hole to any stack of one layer. What is left is in
    `crates/kernel/src/revolve.rs`: the corners of each hole need their own radii,
@@ -1051,6 +1051,13 @@ profile. A spline that ends that far off is refused with `RevolveError::TouchesA
 or with `RevolveError::Side` if the edge on the axis is in two pieces, or with
 `RevolveError::UnsupportedSide` if neither end of that edge is on the axis any more, as
 on a ball whose spline is off at both ends.
+
+A part turn of a spline that ends that far off, with a line that starts on the axis
+across the gap, is refused too, but the error does not name the gap. It names a line:
+`ProfileOnAxis` for the line along the axis, `ExtentBelowTolerance` or
+`InvalidDirection` for a line square to it, `UnsupportedSide`, or
+`RevolveError::Invalid`. A turn so small that the corner comes back to where it was is
+`CapsTooClose`.
 
 **When it matters.** For a profile that was made with a looser tolerance than it is
 turned with. With one tolerance for both, the end moves by less than twice that.
@@ -4058,8 +4065,7 @@ that its edge has no length.
 point, closed solids included. `loft_solid` and `loft_sheet` take a point as a
 `LoftSection::point` at an end, and refuse a section of splines that stays at one
 point, as option 1 says, with `LoftError::ShortSegment`. Revolved bodies with
-spline sides and poles are P4-26, partly built: a full turn takes them, a part
-turn does not. A valid result of `build_layered` does not show that no
+spline sides and poles are P4-26, which builds them for full and part turns. A valid result of `build_layered` does not show that no
 inner section was a point. `Circle` and `Line` refuse to be that small, so it takes
 a spline.
 

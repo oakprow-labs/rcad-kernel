@@ -3,6 +3,8 @@
 use crate::extrude::{at, counts, disc, parabola, polygon, profile};
 use crate::revolve::{Axis, upright, washer};
 use crate::revolve_on_axis::{rod, two_arms};
+use crate::revolve_ring::assert_volume_and_error;
+use crate::revolve_spline_sides::check_part;
 use construct::{ConstructError, Profile, ProfileCurve, revolve_line};
 use geometry::{Cylinder, GeometryError, Line, ParameterRange, Point3, RigidTransform, Vector3};
 use kernel::{LayeredBody, RevolveError, revolve_solid};
@@ -656,15 +658,21 @@ fn a_plane_as_far_from_the_axis_as_the_linear_tolerance() {
     assert_eq!(refused(&profile(polygon(&flat)), 1.0), not_in_plane);
 }
 
-/// In a part turn only lines along the axis or across it have a side that is built.
+/// In a part turn lines along the axis or across it, and splines, have a side that is
+/// built.
 #[test]
 fn a_side_of_another_kind_is_refused() {
     let slanted = upright().profile(&[[1.0, 0.0], [3.0, 0.0], [2.0, 2.0], [1.0, 2.0]]);
     assert_unsupported(&refused(&slanted, 1.0), 1);
 
+    // A spline side is built. The washer's moment is 4 x 2 = 8, and the parabola adds
+    // an area of 2/3 x 2 x 1/2 = 2/3 whose centre is 3.2 from the axis.
     let mut bulged = upright().outline(&washer().corners);
     bulged[1] = parabola([at(3.0, 0.0), at(4.0, 1.0), at(3.0, 2.0)]);
-    assert_unsupported(&refused(&profile(bulged), 1.0), 1);
+    let bulged = profile(bulged);
+    let built = check_part(&upright(), &bulged, 1.0, "bulged");
+    assert_eq!(counts(built.body()), [8, 12, 6, 6, 1]);
+    assert_volume_and_error(built.body(), 152.0 / 15.0, "bulged");
 
     // A circle, before any look at the axis and the angle.
     assert_unsupported(&refused(&profile(disc().curves), 0.0), 0);

@@ -67,3 +67,5 @@ Lines are as of a23dce6.
 - crates/kernel/src/revolve.rs:395 (the end of a spline, in `Turn::new`), 472 (`Turn::on_axis`), 491 (`Turn::runs_outward`), 505 (`Turn::by_spline`), 513 (`Turn::edges_off_axis`), 582 (`Turn::spline_drawn_to_axis`), 640 (`Turn::check_walls`), 652 (`Turn::poles`) and 681 (`Turn::still`); crates/kernel/src/poles.rs:56 (`add_poles`) and 97 (`build_between_poles`).
 - Tests: crates/kernel/tests/revolve_poles.rs and crates/kernel/tests/revolve_poles_boundaries.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-26): PR #435 builds the rest of P4-26. Part turns take spline sides and poles, and a profile of several edges clear of the axis takes splines all the way, so those are no longer `UnsupportedSide`. The three tests that asserted it now ask for the bodies (docs/test-changes.md).

@@ -10,9 +10,10 @@
 
 use super::box_drum::{EXACT, History, ROUNDING, Scene, each_call, fit_off};
 use super::*;
-use crate::BooleanFault;
+use crate::boolean::run::run;
 use crate::boolean::run::{Failure, RunError};
 use crate::new_arcs::NewArcError;
+use crate::{BooleanFault, BooleanOptions};
 use intersect::IntersectError;
 use std::f64::consts::TAU;
 
@@ -547,6 +548,42 @@ fn fault(error: &RunError) -> Option<&BooleanFault> {
     }
 }
 
+// The middle of a rim on a wall is as near to the whole of the rim, or nearly, so
+// no one point of the rim is nearest to it.
+#[test]
+fn the_middle_of_each_rim_is_placed() {
+    for which in 0..3 {
+        let at = place(which);
+        let other = across(&at, 0.0, [-6.0, 12.0]);
+        for operation in OPERATIONS {
+            let [one, two] = on_one_source([&first(&at.to, at.scale).body, &other.body], 0);
+            let options = BooleanOptions::default().with_tolerance(tolerance());
+            let result = run(operation, one, two, options).unwrap();
+            let solid = locate_solid::Solid::new(result.body(), tolerance());
+            let solid = solid.unwrap().unwrap();
+            // On the wall of the first, then on that of the second.
+            let [on_first, on_second] = [[RADIUS, 0.0, 5.0], [0.0, 0.0, 3.5]].map(|q| {
+                let [x, y, z] = q.map(|c| c * at.scale);
+                let to = at.to;
+                let q = to.origin() + to.x_axis() * x + to.y_axis() * y + to.z_axis() * z;
+                solid.locate(q).unwrap()
+            });
+            let on = |place| matches!(place, PointInSolid::OnFace(_));
+            match operation {
+                Operation::Union => {
+                    assert_eq!(on_first, PointInSolid::Inside);
+                    assert_eq!(on_second, PointInSolid::Inside);
+                }
+                Operation::Intersection => assert!(on(on_first) && on(on_second)),
+                Operation::Subtraction => {
+                    assert_eq!(on_first, PointInSolid::Outside);
+                    assert!(on(on_second));
+                }
+            }
+        }
+    }
+}
+
 // Two cylinders of one radius that cross have branches that cross (P5-42).
 #[test]
 fn equal_radii_that_cross_are_refused() {
@@ -625,37 +662,55 @@ fn drums_with_faces_on_one_surface_are_refused() {
 
 // Parallel walls a gap apart, or that much into each other, from outside and from
 // inside. Strictly under the tolerance they touch. Over it the result is right,
-// or, where a vertex of one is that near the other, the gap is in the guard band.
-// At exactly the tolerance the last bit of a turned placement decides, so those
-// are along the axes only.
+// but for walls that overlap from outside by hardly more, where a vertex of one
+// is in the guard band. At exactly the tolerance the last bit of a sine decides
+// between the two, so there a body need only be right if there is one.
 #[test]
 fn parallel_walls_near_each_other_touch_under_the_tolerance() {
-    for (turn, to) in near(1.0).into_iter().enumerate() {
+    for to in near(1.0) {
         let at = Place { to, scale: 1.0 };
         for (apart, r) in [(5.0, 2.0), (1.5, 1.5)] {
-            let inner = apart < RADIUS;
+            let outside = apart > RADIUS;
             for gap in [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0] {
                 let other = along(&at, [apart + gap * T, 0.0, 3.0], [r, HEIGHT], 3.0);
                 assert_refused(&at, &other, &format!("{gap}"), |error| {
                     matches!(fault(error), Some(BooleanFault::TangentContact { .. }))
                 });
             }
-            let at_it: &[f64] = match (turn, inner) {
-                (0, false) => &[1.0],
-                (0, true) => &[1.0, -1.0],
-                _ => &[],
-            };
-            let over = [2.0, -2.0, 99.0, -99.0, 100.0, -100.0, 101.0, -101.0];
-            for &gap in at_it.iter().chain(&over) {
-                assert_near(&at, apart + gap * T, r, gap);
+            for gap in [1.0, -1.0] {
+                assert_near(&at, apart + gap * T, r, |error| match error {
+                    RunError::Refused(_) => matches!(
+                        fault(error),
+                        Some(
+                            BooleanFault::TangentContact { .. }
+                                | BooleanFault::GuardBandViolation { .. }
+                        )
+                    ),
+                    RunError::Failed { failure, .. } => matches!(
+                        **failure,
+                        Failure::NewArcs(NewArcError::EndWithoutVertex { .. })
+                    ),
+                });
+            }
+            let over = [65.0 / 64.0, 2.0, 99.0, 100.0, 101.0];
+            for gap in over.into_iter().flat_map(|gap| [gap, -gap]) {
+                if outside && gap == -65.0 / 64.0 {
+                    let other = along(&at, [apart + gap * T, 0.0, 3.0], [r, HEIGHT], 3.0);
+                    assert_refused(&at, &other, "guard band", |error| {
+                        matches!(fault(error), Some(BooleanFault::GuardBandViolation { .. }))
+                    });
+                } else {
+                    assert_near(&at, apart + gap * T, r, |_| false);
+                }
             }
         }
     }
 }
 
 /// A drum of radius `r` and height 10 from 3 up, `apart` from the axis of the
-/// first: all operations in both orders have the volume of the lens form.
-fn assert_near(at: &Place, apart: f64, r: f64, gap: f64) {
+/// first: all operations in both orders have the volume of the lens form, or an
+/// error that `refused` takes.
+fn assert_near(at: &Place, apart: f64, r: f64, refused: impl Fn(&RunError) -> bool) {
     let other = along(at, [apart, 0.0, 3.0], [r, HEIGHT], 3.0);
     // What the two discs share: all of the smaller, the lens, or nothing.
     let disc = if apart + r <= RADIUS {
@@ -670,8 +725,11 @@ fn assert_near(at: &Place, apart: f64, r: f64, gap: f64) {
     let [first_one, second] = [RADIUS, r].map(|r| PI * r * r * HEIGHT);
     let common = 7.0 * disc;
     each_call(&first(&at.to, 1.0), &other, |operation, swapped, found| {
-        let what = format!("{apart} {gap} {operation:?} {swapped}");
-        let result = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
+        let what = format!("{apart} {operation:?} {swapped}");
+        let result = match found {
+            Ok(result) => result,
+            Err(error) => return assert!(refused(&error), "{what}: {error:?}"),
+        };
         let want = match (operation, swapped) {
             (Operation::Union, _) => first_one + second - common,
             (Operation::Intersection, _) => common,

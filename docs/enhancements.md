@@ -574,7 +574,7 @@ real p-curve and expect it kept on a side that has no face.
 - Cylinders of one radius that cross are `SingularIntersection` (P5-42).
 - Walls that cross and touch at one point, from inside or outside, give no result: the failure holds the error of `intersect_surfaces`, and no `BooleanFault` (P5-41).
 - Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-37 to P5-39).
-- At exactly the tolerance, the last bit of a turned placement decides between the result and a typed error, `TangentContact` or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`).
+- At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error, `TangentContact` or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
 - With radii of 3 and 1.5 m, fitted curves take about 6 s for each operation in a debug build (see "Wide cylinders with fitted curves are slow").
 

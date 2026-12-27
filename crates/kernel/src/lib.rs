@@ -309,6 +309,9 @@ mod poles;
 mod report;
 mod revolve;
 mod ring;
+// Nothing calls this yet; the boolean that splits faces (P5-25) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod split_edges;
 mod sweep;
 
 pub use boolean::{

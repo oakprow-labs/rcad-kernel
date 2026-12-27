@@ -49,7 +49,7 @@ parametric feature history, then speed.
 | ✅ | Exact orientation, vertex coincidence and loop winding | Phase 2 |
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the sphere, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, and a check that a solid faces outward. In progress: one-sided sheet fixtures, p-curves fitted at their edge's parameter, area and volume of faces, shells and bodies, and the winding of every loop | Shared tracks |
-| 🚧 | Extruded, revolved, lofted and swept bodies. Done so far: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids from a profile without holes, by a part turn or a full one, with plane, cylinder, cone, sphere, torus and spline sides, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies. Still to do: the test that takes every operation through saving and loading | Phase 4 |
+| ✅ | Extruded, revolved, lofted and swept bodies: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids from a profile without holes, by a part turn or a full one, with plane, cylinder, cone, sphere, torus and spline sides, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies, with a test that saves and loads a body from every operation | Phase 4 |
 | 🚧 | Booleans: union, intersection and subtraction. No public boolean exists yet. Done so far: where curves meet planes and cylinders, and where planes and cylinders meet each other; inside the `kernel` crate, the steps that find, cut, classify and assemble the faces of a result; and an independent measure of a body for tests | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
@@ -257,20 +257,19 @@ flowchart LR
     p1 --> shared["Shared tracks<br/>tolerance, topology, geometry 🚧"]
     shared --> p4
     p2 --> p5["Phase 5<br/>Booleans 🚧"]
-    p3 --> p4["Phase 4<br/>lofts, sweeps 🚧"]
+    p3 --> p4["Phase 4<br/>lofts, sweeps ✅"]
     p4 --> p5
     p5 --> p6["Phase 6<br/>feature tree"]
     p6 --> p7["Phase 7<br/>tessellation"]
 ```
 
-Phases 1, 2 and 3 are done (✅). Phase 4 and the shared
-tracks are in progress (🚧): phase 4 builds surfaces from curves (including
-lofts and sweeps), planar profiles, path frames, the operator that makes a hole
-through a solid, and extruded, revolved, lofted and swept bodies; its test of
-every operation through saving and loading is still to do. Phase 5
-has started (🚧): curves meet planes and cylinders, planes and cylinders meet
-each other, and the steps of a boolean up to assembling a result are inside
-`kernel`; no public boolean exists yet.
+Phases 1 to 4 are done (✅). Phase 4 builds surfaces from
+curves (including lofts and sweeps), planar profiles, path frames, the operator
+that makes a hole through a solid, and extruded, revolved, lofted and swept
+bodies. The shared tracks are in progress (🚧). Phase 5 has started (🚧): curves
+meet planes and cylinders, planes and cylinders meet each other, and the steps
+of a boolean up to assembling a result are inside `kernel`; no public boolean
+exists yet.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing

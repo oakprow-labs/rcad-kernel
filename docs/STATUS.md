@@ -61,7 +61,7 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   cylinder is missing), and the winding of every loop (S8: lines, arcs, ellipses
   and splines are judged; curved marker paths are not). Task by task in
   [Progress](#progress)
-- [ ] Phase 4, construction operations: 32 of 33 tasks done. Curves: lines and
+- [x] Phase 4, construction operations: 33 of 33 tasks done. Curves: lines and
   circles as splines (P4-1), reverse, join and move the start (P4-2), knot
   removal (P4-3), degree elevation (P4-4), creases of curves and surfaces
   (P4-5). Surfaces: extrusion (P4-7), revolution of a line, a circle or a
@@ -93,8 +93,8 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   body can have spline sides and poles (P4-26), a spline side next to a
   cylinder, cone, sphere or torus (P4-26a), and cones, spheres and tori as its
   sides (P4-27); its profile cannot have holes. Hard inputs and the validation
-  case are tested (P4-33). Left: every operation through saving and loading
-  (P4-32). Task by task in [Progress](#progress); how to use each is in
+  case are tested (P4-33), and a body from every operation is saved, loaded and
+  compared (P4-32). Task by task in [Progress](#progress); how to use each is in
   [usage.md](usage.md)
 - [ ] Phase 5, boolean operations: 29 of 44 tasks done for the first version.
   No public boolean exists yet: nothing a caller can use unites, subtracts or
@@ -193,7 +193,7 @@ public boolean exists yet.
 | P5-43 | A larger tolerance, asked for | ⏳ waits on P5-39 |
 | P5-72 | Audit of comparisons | ⏳ waits on P5-35, P5-40, P5-42, P5-43 |
 
-### Phase 4, task by task: 32 of 33 done
+### Phase 4, task by task: 33 of 33 done
 
 | Task | | State |
 |---|---|---|
@@ -228,7 +228,7 @@ public boolean exists yet.
 | P4-28 | Lofted and ruled bodies | ✅ done |
 | P4-29 | Lofted bodies with sharp sections and point ends | ✅ done |
 | P4-30 | Swept bodies | ✅ done |
-| P4-32 | Acceptance: every operation through saving and loading | 🔜 ready |
+| P4-32 | Acceptance: every operation through saving and loading | ✅ done |
 | P4-33 | Hard inputs, and the validation case | ✅ done |
 
 ### Shared tracks, task by task: 22 of 26 done

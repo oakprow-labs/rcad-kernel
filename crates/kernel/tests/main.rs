@@ -4,7 +4,9 @@
 //! links far faster. A new file under `tests/` must be declared here, or it
 //! does not run: CI checks that every file is.
 
+mod boolean;
 mod boolean_contract;
+mod boolean_refusals;
 mod corpus_hard_inputs;
 mod extrude;
 mod extrude_boundaries;

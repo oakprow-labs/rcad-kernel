@@ -391,6 +391,8 @@ impl fmt::Debug for BooleanResult {
 }
 
 // Only tests call this, until booleans are public.
+#[cfg(test)]
+mod mapping_tests;
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod run;
 #[cfg(test)]

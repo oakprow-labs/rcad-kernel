@@ -1281,9 +1281,10 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let late = within(Duration::from_millis(200), || {
+        let late = within(Duration::from_secs(3600), || {
             check_time()?;
-            std::thread::sleep(Duration::from_millis(400));
+            // The time runs out here, just after a look.
+            DEADLINE.set(Some(Instant::now()));
             for rule in 1..RULES_PER_LOOK {
                 assert_eq!(check_time(), Ok(()), "{rule}");
             }

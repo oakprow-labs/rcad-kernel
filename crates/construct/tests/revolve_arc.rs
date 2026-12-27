@@ -3,7 +3,7 @@
 //! own points turned by Rodrigues' formula in this file, and the spline surface of
 //! P4-8 for the same arc.
 
-use construct::{ConstructError, Revolution, revolve_circle, revolve_spline};
+use construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_spline};
 use geometry::{
     Circle, Curve, Frame, GeometryError, ParameterRange, Point3, Sphere, Surface, Torus, Vector3,
 };
@@ -235,6 +235,27 @@ fn a_centre_as_far_past_the_axis_as_the_linear_tolerance() {
     }
 }
 
+/// A bulged side, 3 from the axis at its ends and 4 at its belly, about a centre 1 past
+/// the axis. The error's distance is that of the whole tube, not of the arc. The spline
+/// of the same arc is turned.
+#[test]
+fn a_barrel_about_a_centre_past_the_axis_is_refused_however_far_the_arc_is() {
+    let up = 0.8_f64.acos();
+    let barrel = arc([-1.0, 0.0], 5.0, -up, up);
+    let error = turn(&barrel, TAU).unwrap_err();
+    let ConstructError::Geometry(GeometryError::TorusReachesAxis { distance }) = error else {
+        panic!("{error:?}");
+    };
+    assert!((distance + 4.0).abs() < 1e-14, "{distance}");
+    let spline = NurbsCurve::from_circle(&barrel).unwrap();
+    let made = revolve_spline(&spline, ORIGIN, Z, TAU, tol()).unwrap();
+    assert!(matches!(made.surface, RevolvedSurface::Spline(_)));
+    for t in spaced(spline.domain(), 8) {
+        let p = spline.evaluate(t).unwrap();
+        assert!((p.x + 1.0).hypot(p.z) - 5.0 < 1e-14 && p.x > 3.0 - 1e-14);
+    }
+}
+
 #[track_caller]
 fn assert_reaches_axis(error: &ConstructError) {
     let reaches = matches!(
@@ -326,6 +347,25 @@ fn an_end_as_far_from_the_axis_as_the_linear_tolerance() {
     let past = arc([0.0, 0.0], radius, 0.0, short(-limit() * (1.0 + 1e-6)));
     let error = turn(&past, 1.0).unwrap_err();
     assert_eq!(error, ConstructError::ProfileCrossesAxis);
+}
+
+/// An end a little past the axis is the linear tolerance or more from it by being out of
+/// the profile's plane as well. It goes on to the pole all the same.
+#[test]
+fn an_end_past_the_axis_and_out_of_the_plane_goes_on_to_the_pole() {
+    let (radius, past, out) = (2.0, 0.5 * limit(), 0.9 * limit());
+    let lean = Vector3::new(0.0, out / radius, 1.0).normalized().unwrap();
+    let x = Vector3::new(1.0, 0.0, 0.0);
+    let frame = Frame::new(ORIGIN, x.cross(lean), x, tol()).unwrap();
+    let domain = ParameterRange::new(0.0, (-past / radius).acos()).unwrap();
+    let circle = Circle::new(frame, radius, domain, tol()).unwrap();
+    let end = circle.evaluate(domain.end()).unwrap();
+    assert!(end.x < 0.0 && end.x.hypot(end.y) > limit(), "{end:?}");
+    let made = turn(&circle, 1.0).unwrap();
+    assert!(!made.collapsed.v_start && made.collapsed.v_end);
+    assert_eq!(sphere_of(&made).v_domain().end(), FRAC_PI_2);
+    let off = miss(&circle, &made, ORIGIN, Z, 1.0);
+    assert!(off <= 1.1 * made.deviation, "{off:e} {:e}", made.deviation);
 }
 
 /// A tube as wide as the ring, or wider, on the outer part is a torus. One that gets

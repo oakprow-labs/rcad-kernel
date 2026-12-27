@@ -493,7 +493,8 @@ fn a_half_circle_about_a_centre_beside_the_axis() {
 }
 
 /// An arc about a centre off the axis can't make a ball. At the linear tolerance and
-/// over it, the ends that go on to the axis make its torus reach it.
+/// over it, the ends that go on to the axis make its torus reach it. By a full turn the
+/// gap between the arc's end and the wall is found first: one of the two is on the axis.
 #[test]
 fn a_half_circle_with_its_centre_at_the_tolerance_or_more_from_the_axis_is_no_ball() {
     let limit = Tolerance::default().linear();
@@ -502,8 +503,15 @@ fn a_half_circle_with_its_centre_at_the_tolerance_or_more_from_the_axis_is_no_ba
         let back = straight([centre / 2.0, 2.0], [centre / 2.0, -2.0]);
         let curves = vec![half, back];
         for angle in [2.0, TAU] {
-            let built = revolve(&profile(curves.clone()), angle, Tolerance::default());
-            assert!(built.is_err(), "{centre:e} {angle}");
+            let error = refused(&profile(curves.clone()), angle);
+            if angle == TAU && centre > 0.0 {
+                assert!(
+                    matches!(error, RevolveError::TouchesAxis { .. }),
+                    "{error:?}"
+                );
+            } else {
+                assert_reaches_axis(&error, 0);
+            }
         }
     }
 }
@@ -621,6 +629,65 @@ fn a_tube_that_reaches_its_inner_part_is_refused() {
     check_valid_with(&built, 2, 2);
 }
 
+/// A barrel bulged about a centre past the axis is refused though it is 3 from the axis
+/// or more. Given as a spline it is built.
+#[test]
+fn a_barrel_about_a_centre_past_the_axis_is_built_only_as_a_spline() {
+    let up = 0.8_f64.acos();
+    let curves = outline(vec![
+        vec![bow([-1.0, 0.0], 5.0, -up, up)],
+        path(&[[3.0, 3.0], [0.0, 3.0], [0.0, -3.0], [3.0, -3.0]]),
+    ]);
+    // The integral of (sqrt(25 - y^2) - 1)^2 over the height.
+    let volume = PI * (138.0 - 24.0 - 50.0 * 0.6_f64.asin());
+    for angle in [1.0, TAU] {
+        assert_reaches_axis(&refused(&profile(curves.clone()), angle), 0);
+        let built = upright().solid(&as_splines(&curves), angle);
+        check_valid_with(&built, 4, 0);
+        assert_volume_and_error(built.body(), volume * angle / TAU, "barrel");
+    }
+}
+
+/// A very small arc tilted out of the plane by less than the linear tolerance is also
+/// narrower than its torus, and with that it can be off it by the tolerance.
+#[test]
+fn a_small_tilted_arc_that_is_off_its_torus_by_the_linear_tolerance() {
+    let tilt = 0.6_f64;
+    let normal = Vector3::new(0.0, tilt.sin(), tilt.cos());
+    let x = Vector3::new(1.0, 0.0, 0.0);
+    // How far off its torus the arc is, in linear tolerances. It is 0.955 of that out of
+    // the plane.
+    for (off, built) in [(1.0 - 1e-3, true), (1.0 + 1e-3, false), (1.03, false)] {
+        let radius = off * Tolerance::default().linear() / (2.0 * (tilt / 2.0).sin());
+        let frame = Frame::new(at(1.0, 0.0), normal, x, Tolerance::default()).unwrap();
+        // Just over half the circle, for a corner of its control polygon in the middle.
+        let half = FRAC_PI_2 + 1e-3;
+        let domain = ParameterRange::new(-half, half).unwrap();
+        let round = Circle::new(frame, radius, domain, Tolerance::default()).unwrap();
+        let [low, high] = [-half, half].map(|t| round.evaluate(t).unwrap());
+        // A slab as wide as the arc, with a point for its inner end.
+        let inwards = |point: Point3| point - x * 1e-3;
+        let tip = at(0.998, 0.0);
+        let curves = vec![
+            ProfileCurve::Circle(round),
+            line(high, inwards(high)),
+            line(inwards(high), tip),
+            line(tip, inwards(low)),
+            line(inwards(low), low),
+        ];
+        let made = revolve(&profile(curves), 1.0, Tolerance::default());
+        if built {
+            let made = made.unwrap();
+            assert_eq!(surfaces::<Torus>(made.body()), 1);
+            check_valid_with(&made, 5, 0);
+        } else {
+            let error = made.unwrap_err();
+            let unsupported = matches!(error, RevolveError::UnsupportedSide { segment: 0, .. });
+            assert!(unsupported, "{off}: {error:?}");
+        }
+    }
+}
+
 /// A tube's end that rounds clear of the axis, with its corner on it, reaches the axis.
 #[test]
 fn a_tube_with_its_corner_on_the_axis_is_refused_wherever_the_arc_rounds_to() {
@@ -679,6 +746,18 @@ fn a_circle_across_the_axis_is_refused() {
     assert_eq!(error, crosses);
 }
 
+/// Wherever a whole circle starts, its point nearest the axis is found. No start is past
+/// the axis itself.
+#[test]
+fn a_circle_across_the_axis_is_refused_wherever_it_starts() {
+    for quarter in 0..4 {
+        let start = 1.3 + f64::from(quarter) * FRAC_PI_2;
+        let round = profile(vec![bow([0.5, 0.0], 1.0, start, start + TAU)]);
+        let crosses = RevolveError::Construct(ConstructError::ProfileCrossesAxis);
+        assert_eq!(refused(&round, 1.0), crosses, "{start}");
+    }
+}
+
 /// An arc that bows out past its ends counts with all of it: for the farthest point,
 /// for the side of the axis and for whether it is on the axis.
 #[test]
@@ -714,7 +793,7 @@ fn the_bow_of_an_arc_counts_and_not_only_its_ends() {
             assert_eq!(counts(built.body()), [2, 3, 3, 3, 1]);
             assert_volume_and_error(built.body(), 18.0 * PI, "an arc on the axis");
         } else {
-            assert!(built.is_err());
+            assert_eq!(built.unwrap_err(), crosses);
         }
     }
 }
@@ -922,7 +1001,9 @@ fn an_arc_that_ends_across_a_gap_from_the_axis() {
             check_valid_with(&built, 3, 1);
             assert_volume_and_error(built.body(), 16.0 * PI / 3.0, "across a gap");
         } else {
-            assert!(built.is_err(), "{near:e}");
+            let error = built.unwrap_err();
+            let touches = matches!(error, RevolveError::TouchesAxis { corner: 0, .. });
+            assert!(touches, "{near:e}: {error:?}");
         }
     }
 }

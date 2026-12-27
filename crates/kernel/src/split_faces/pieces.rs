@@ -208,9 +208,10 @@ impl Work<'_> {
     }
 
     /// Whether `hole` is inside `made`, from its corners and the middles of its
-    /// edges. `None` if the two loops cross, if one of them is strictly closer than the tolerance to
-    /// `made`, or that the hole stores there, if they are not all on one side,
-    /// or if `made` goes round the surface and has no inside.
+    /// edges. `None` if the two loops cross, or one of those places is strictly
+    /// closer to `made` than the tolerance, or than what the hole stores there,
+    /// or they are not all on one side, or `made` goes round the surface and so
+    /// has no inside.
     fn is_in(
         &self,
         hole: Handle<Loop>,

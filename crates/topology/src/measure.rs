@@ -12,8 +12,10 @@
 //! zero, and what the loop would otherwise miss at constant `u`. A seam is two
 //! sides that cancel or add as the loop says.
 
+use crate::spline_crossings::spline_crossings;
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
 use geometry::{Curve2, GeometryError, Point2, Point3, Side, Surface, Vector3};
+use nurbs::NurbsCurve2;
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -1048,6 +1050,8 @@ impl<'a> Piece<'a> {
             at.extend(crossings(pcurve, pair[0], pair[1], u_breaks, |u, _| u)?);
             at.extend(crossings(pcurve, pair[0], pair[1], v_breaks, |_, v| v)?);
             at.push(pair[1]);
+            add_spline_crossings(&mut at, pcurve, [pair[0], pair[1]], u_breaks, |p| p.u);
+            add_spline_crossings(&mut at, pcurve, [pair[0], pair[1]], v_breaks, |p| p.v);
             at.sort_by(f64::total_cmp);
             ranges.extend(at.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[0], w[1])));
         }
@@ -1067,6 +1071,28 @@ impl<'a> Piece<'a> {
             domain.end()
         };
         Ok(self.pcurve.evaluate(at)?)
+    }
+}
+
+/// Adds the crossings of a spline that the equal steps of [`crossings`] miss,
+/// those that are not beside one already in `at`.
+fn add_spline_crossings(
+    at: &mut Vec<f64>,
+    pcurve: &(dyn Curve2 + Send + Sync),
+    [from, to]: [f64; 2],
+    breaks: &[f64],
+    pick: fn(&Point2) -> f64,
+) {
+    let Some(spline) = pcurve.as_any().downcast_ref::<NurbsCurve2>() else {
+        return;
+    };
+    let beside = 1e-9 * (to - from);
+    for &level in breaks {
+        for t in spline_crossings(spline, [from, to], level, pick) {
+            if at.iter().all(|&other| (other - t).abs() > beside) {
+                at.push(t);
+            }
+        }
     }
 }
 

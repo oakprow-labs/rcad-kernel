@@ -23,10 +23,10 @@ The mutation checks run in twelve jobs, each with its limit of 300 minutes.
 
 ## Consequences
 
-- GitHub runs the schedule with the workflow file on `main`, so the limit counts from the next release on. Until then the suite has to finish ten rounds in 45 minutes.
+- GitHub runs the schedule with the workflow file on `main`, so the limit and the twelve jobs count from the next release on. Until then the suite has to finish ten rounds in 45 minutes.
 - nextest stops a test that hangs after 10 minutes in each round. If one hangs in every round, the job still ends in time, with the count, as long as the test starts within the first minute and a half or so of a round. If it starts later, the job can reach its limit first and end without the count.
   Revisit: if a round comes near 10 minutes; split the rounds over two jobs. Cheap.
-- With twelve jobs, a night leaves room for about eight others at the same time, so checks of pull requests can wait while it runs.
+- With twelve jobs, a night leaves room for about eight others at the same time, and for fewer while its sweeps and rounds run, so checks of pull requests can wait while it runs.
   Revisit: if that gets in the way; use fewer jobs once a night covers one day's work. Cheap.
 - The number of jobs was not tried on a full backlog before this was written.
   Revisit: if a job takes over 250 minutes; add jobs. Cheap.

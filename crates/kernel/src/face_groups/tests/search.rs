@@ -88,6 +88,30 @@ fn a_loose_edge_or_vertex_is_kept_away_from_in_proportion() {
     assert_eq!(find(&body, top, None), None);
 }
 
+// The point across from the seam is a diameter away from it.
+#[test]
+fn a_wall_is_measured_in_space() {
+    for (radius, height, held) in [
+        (4.0, 32.0 * T, true),
+        (4.0, (32.0 * T).next_down(), false),
+        (7.99 * T, 8.0, false),
+        (8.01 * T, 8.0, true),
+        (0.01, 8.0, true),
+        (900.0, 8.0, true),
+    ] {
+        let body = drum(&world(), [0.0; 3], [radius, height], 1.0).body;
+        let mut faces = body.faces().iter();
+        let wall = faces.find(|(_, face)| face.surface().as_any().is::<Cylinder>());
+        let wall = wall.unwrap().0;
+        let found = find(&body, wall, None);
+        assert_eq!(found.is_some(), held, "{radius} {height}");
+        if let Some(found) = found {
+            assert!(is_on(&body, wall, found));
+            assert!(to_boundary(&body, wall, found) >= 16.0 * T * (1.0 - 1e-9));
+        }
+    }
+}
+
 fn polygon(corners: &[[f64; 2]]) -> Vec<ProfileCurve> {
     let at = |i: usize| {
         let [x, y] = corners[i % corners.len()];
@@ -202,9 +226,13 @@ fn a_thin_strip_across_the_grid_is_found_from_a_little_over_the_least_width() {
 }
 
 // The search looks at a limited number of places: this strip is 160 tolerances
-// wide, and too long for them.
+// wide, goes up and down once, and is too long for them.
 #[test]
 fn a_very_long_strip_across_the_grid_is_given_up() {
-    let (body, face) = slanted(4000.0, 160.0 * T);
+    let high = 0.2;
+    let ways = [[0.0, 0.0], [1300.0, 1500.0], [4000.0, 0.0]];
+    let back = [[4000.0, high], [1300.0, 1500.0 + high], [0.0, high]];
+    let corners = [ways, back].concat();
+    let (body, face) = top(polygon(&corners), vec![], [650.0, 750.0 + 0.5 * high]);
     assert_eq!(find(&body, face, None), None);
 }

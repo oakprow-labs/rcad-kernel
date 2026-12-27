@@ -5,15 +5,16 @@
 //! sizes and the placement of that solid alone.
 
 use super::*;
+use crate::Operand;
 use crate::arc_edges::{ArcEdge, arc_edges};
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::{NewVertex, new_vertices};
 use crate::split_edges::{SplitEdges, split_edges};
 use crate::split_faces::split_faces;
-use crate::{Operand, revolve_solid};
 use construct::{Profile, ProfileCurve};
-use geometry::{Frame, Line, Point2, Vector3};
-use std::f64::consts::{PI, TAU};
+use geometry::{Frame, Line, ParameterRange, Point2, Sphere, Vector3};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::Arc;
 use test_bodies::membership::{Membership, Primitive};
 use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder};
@@ -484,32 +485,43 @@ fn an_arc_with_one_group_on_both_sides_is_an_error() {
     }
 }
 
-/// The second box is over a corner of the first by `over` on each axis, so the
-/// faces inside are squares of that size.
-fn corner(over: f64) -> Case {
-    let first = boxed(&world(), [0.0; 3], [8.0; 3]);
-    let second = boxed(&world(), [8.0 - over; 3], [12.0; 3]);
-    Case::new([&first, &second])
+/// A body with no arcs.
+fn whole(body: &Body) -> SplitFaces {
+    SplitFaces {
+        body: body.duplicate(),
+        vertices: Vec::new(),
+        arcs: Vec::new(),
+    }
 }
 
 #[test]
 fn a_group_of_small_faces_needs_one_that_reaches_well_inside() {
-    let groups = |over: f64| face_groups(&corner(over).split(0), tolerance());
     // The middle of a square of 32 tolerances is 16 from its sides.
-    for over in [32.0 * T, (8.0 - 32.0 * T).next_down(), 40.0 * T] {
-        let over = if over > 1.0 { 8.0 - over } else { over };
-        assert_eq!(groups(over).unwrap().len(), 2, "{over}");
-    }
-    let under = 8.0 - (8.0 - 32.0 * T).next_up();
-    for over in [under, 24.0 * T] {
-        let case = corner(over);
-        let found = refused(&case.split(0));
+    let edge = 32.0 * T;
+    for (size, held) in [
+        (edge, true),
+        (edge.next_up(), true),
+        (edge.next_down(), false),
+        (10.0 * T, false),
+    ] {
+        let split = whole(&boxed(&world(), [0.0; 3], [size; 3]).body);
+        if held {
+            let groups = face_groups(&split, tolerance()).unwrap();
+            assert_eq!((groups.len(), groups[0].faces.len()), (1, 6));
+            let [one, two] = groups[0].inside;
+            assert_ne!(one.face, two.face);
+            continue;
+        }
+        let found = refused(&split);
         let FaceGroupError::NoInsidePoint { faces, found } = found else {
             panic!("{found:?}");
         };
-        assert_eq!((faces.len(), found), (3, 0));
-        let body = &case.bodies[0];
-        assert!(faces.iter().all(|f| body.faces().handle(f.id).is_ok()));
+        assert_eq!((faces.len(), found), (6, 0), "{size}");
+        assert!(
+            faces
+                .iter()
+                .all(|f| split.body.faces().handle(f.id).is_ok())
+        );
     }
 }
 
@@ -519,6 +531,34 @@ fn pin(radius: f64) -> Case {
     let first = boxed(&world(), [0.0; 3], [8.0; 3]);
     let second = drum(&world(), [4.0, 4.0, 4.0], [radius, 8.0], 1.0);
     Case::new([&first, &second])
+}
+
+// A box that an earlier operation cut from another has parents too.
+#[test]
+fn a_face_with_no_arc_is_named_by_its_own_id() {
+    let mut body = boxed(&world(), [0.0; 3], [10.0 * T; 3]).body;
+    let faces: Vec<_> = body.faces().iter().map(|(face, _)| face).collect();
+    let ids: Vec<_> = faces.iter().map(|&f| body.faces().id(f).unwrap()).collect();
+    for &face in &faces {
+        body.set_parents(Entity::Face(face), &ids[..1]).unwrap();
+    }
+    let found = refused(&whole(&body));
+    let FaceGroupError::NoInsidePoint { faces, .. } = found else {
+        panic!("{found:?}");
+    };
+    let mut want: Vec<_> = ids.into_iter().map(EntityRef::face).collect();
+    want.sort_unstable();
+    assert_eq!(faces, want);
+}
+
+#[test]
+fn each_shell_that_no_arc_is_on_is_a_group() {
+    let mut body = boxed(&world(), [0.0; 3], [8.0; 3]).body;
+    let other = drum(&world(), [20.0, 0.0, 0.0], [2.0, 8.0], 1.0).body;
+    body.copy_from_with_new_ids(&other).unwrap();
+    let groups = face_groups(&whole(&body), tolerance()).unwrap();
+    let sizes: Vec<_> = groups.iter().map(|group| group.faces.len()).collect();
+    assert_eq!(sizes, [6, 3]);
 }
 
 #[test]
@@ -537,35 +577,20 @@ fn a_group_of_one_face_needs_room_for_two_points() {
             panic!("{found:?}");
         };
         assert_eq!((faces.len(), found), (1, held));
-    }
-}
-
-/// A cone with its tip cut off, as the one body.
-fn cone() -> SplitFaces {
-    let corners = [[0.0, 0.0], [3.0, 0.0], [2.0, 2.0], [0.0, 2.0]].map(|[x, z]| p([x, 0.0, z]));
-    let outline = (0..4)
-        .map(|i| Line::between(corners[i], corners[(i + 1) % 4], tolerance()).unwrap())
-        .map(ProfileCurve::Line)
-        .collect();
-    let profile = Profile::new(outline, vec![], tolerance().angular(), tolerance()).unwrap();
-    let (origin, up) = (p([0.0; 3]), Vector3::new(0.0, 0.0, 1.0));
-    let turn = TAU;
-    let made = revolve_solid(&profile, origin, up, turn, tolerance(), IdSource::new()).unwrap();
-    SplitFaces {
-        body: made.body().duplicate(),
-        vertices: Vec::new(),
-        arcs: Vec::new(),
+        // The face that was split, not the piece.
+        assert!(case.bodies[0].faces().handle(faces[0].id).is_ok());
     }
 }
 
 #[test]
 fn a_face_on_another_surface_is_an_error_that_names_it() {
-    let split = cone();
-    let faces = split.body.faces();
-    let curved = faces
-        .iter()
-        .find(|(_, face)| face.surface().as_any().is::<geometry::Cone>());
-    let face = EntityRef::face(faces.id(curved.unwrap().0).unwrap());
+    let mut body = boxed(&world(), [0.0; 3], [8.0; 3]).body;
+    let up = ParameterRange::new(-FRAC_PI_2, FRAC_PI_2).unwrap();
+    let ball = Sphere::new(world(), 1.0, ParameterRange::FULL_TURN, up, tolerance()).unwrap();
+    let bound = body.make_vertex_face_shell(p([1.0, 0.0, 0.0]), Arc::new(ball));
+    let face = body.loops().get(bound.unwrap()).unwrap().face();
+    let face = EntityRef::face(body.faces().id(face).unwrap());
     let want = BooleanFault::UnsupportedSurface { face };
-    assert_eq!(refused(&split), FaceGroupError::Fault(want));
+    let found = face_groups(&whole(&body), tolerance());
+    assert_eq!(found, Err(FaceGroupError::Fault(want)));
 }

@@ -412,7 +412,8 @@ fn small_and_large_solids_keep_the_same() {
     }
 }
 
-// Up to 100 m from the origin, and none within the guard band.
+// Up to 100 m from the origin. The seed is one where no pair is within the
+// guard band, which would be refused.
 #[test]
 fn boxes_turned_at_random_far_away_keep_what_the_solids_say() {
     let mut random = Placements::new(9, 50.0, tolerance()).unwrap();

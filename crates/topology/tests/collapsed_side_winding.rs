@@ -164,19 +164,15 @@ fn spline(a: [f64; 2], b: [f64; 2]) -> Pcurve {
 }
 
 #[test]
-fn a_loop_is_skipped_if_a_marker_is_not_a_line() {
+fn a_loop_is_judged_whether_its_marker_is_a_line_or_a_spline() {
     let (from, to) = ([0.0, 0.0], [TAU, 0.0]);
-    for (pcurve, judged) in [(path(from, to), true), (spline(from, to), false)] {
+    for pcurve in [path(from, to), spline(from, to)] {
         let mut body = cone();
         let h = marked(&body)[0];
         mark(&mut body, h, pcurve, false);
         assert_eq!(body.validate(tol()), Ok(()));
         flip_sense(&mut body, h);
-        let expected = if judged {
-            fault_at(&body, h, Fault::WrongLoopWinding)
-        } else {
-            Ok(())
-        };
+        let expected = fault_at(&body, h, Fault::WrongLoopWinding);
         assert_eq!(body.validate(tol()), expected);
     }
 }
@@ -263,10 +259,15 @@ fn a_marked_arc_is_not_taken_for_a_full_turn() {
 }
 
 #[test]
-fn a_loop_of_one_arc_is_skipped_if_its_marker_is_not_a_line() {
+fn a_loop_of_one_arc_is_judged_if_its_marker_is_not_a_line() {
     for arc in arcs(PI) {
-        let (mut body, with) = arc_and_chord(&arc, spline);
-        flip_sense(&mut body, with);
+        let (body, with) = arc_and_chord(&arc, spline);
         assert_eq!(body.validate(tol()), Ok(()));
+        for h in [with, twin(&body, with)] {
+            let mut body = body.duplicate();
+            flip_sense(&mut body, h);
+            let expected = fault_at(&body, h, Fault::WrongLoopWinding);
+            assert_eq!(body.validate(tol()), expected);
+        }
     }
 }

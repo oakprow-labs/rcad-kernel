@@ -293,6 +293,9 @@ mod boolean;
 mod cap_crossing;
 mod check;
 mod extrude;
+// Nothing calls this yet; the choice of the faces to keep (P5-28) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod face_groups;
 // Nothing calls this yet; new vertices (P5-22) do.
 #[cfg_attr(not(test), expect(dead_code))]
 mod face_pairs;

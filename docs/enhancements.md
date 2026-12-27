@@ -568,6 +568,26 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-33.
 
+## Two cylinders through `run`: what is refused, and slow large ones
+
+**What.** Limits of `run` for two cylinders, which the tests of P5-34 pin (`crates/kernel/src/assemble/tests/cylinders.rs`), for drums of radius 3 and 2 or less at a unit of 1 mm.
+- Cylinders of one radius that cross are `SingularIntersection` (P5-42).
+- Walls that cross and touch at one point, from inside or outside, give no result: the failure holds the error of `intersect_surfaces`, and no `BooleanFault` (P5-41).
+- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-37 to P5-39).
+- At exactly the tolerance, the last bit of a turned placement decides between the result and a typed error, `TangentContact` or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`).
+- Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
+- With radii of 3 and 1.5 m, fitted curves take about 6 s for each operation in a debug build (see "Wide cylinders with fitted curves are slow").
+
+**When it matters.** The second, for a caller that tells faults apart. The fourth, for a part drawn with a gap of just the tolerance.
+
+**Options**
+1. **Leave them to the tasks named.** Recommended.
+2. **Report the second as `TangentContact` now,** which needs the two kinds of singular point told apart in `crates/intersect`.
+
+**Cost.** Option 2 is a change to what `IntersectError` says, a public type.
+
+**Source.** P5-34.
+
 ## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
 
 **What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, and `record_history`, which says where each entity of it is from, have six limits.

@@ -1931,7 +1931,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** closed-form volumes; genus. Round trip for square cuts at once.
   _Depends on: P5-32._
 
-- [ ] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
+- [x] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
   **Oracle:** lens; the one-variable integral; identities. Round trip for splines.
   _Depends on: P5-33._
 

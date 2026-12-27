@@ -4175,12 +4175,16 @@ or a volume by the straight segment from each p-curve's end to the next one's
 start. A step of more than half a domain round a surface that closes on itself
 goes round the surface. The error still does not cover p-curves that are off
 their edges by less than the tolerance, so that faces do not quite meet. A
-volume takes what is between them times its distance from the origin: for boxes
-a few mm to a few cm long that nearly miss, about 1e-8 mm³ about 1 m out at the
-default tolerance and 1e-4 mm³ at a tolerance of 2^-10 mm, rounded up, with
-errors of 2e-10 mm³ or less. It grows with the distance from the origin and the
-tolerance, and a little with the size of the boxes. Measure near the origin
-where that matters.
+volume takes what is between them times its distance from the origin. For two
+boxes of 1.5 to 36 mm sides that nearly miss, a vertex or an edge of one near a
+face or an edge of the other, the largest differences found from the volume of
+the exact boxes were, about 1 m out, 2e-8 mm³ at the default tolerance and
+1.5e-4 mm³ at a tolerance of 2^-10 mm, and within 8 mm of the origin 5e-10 and
+5e-6 mm³. These are the largest of random samples and not bounds. About 1 m out
+the errors returned were up to 7e-10 mm³ for sides of 1.5 to 6 mm and 2.3e-8 mm³
+for sides of 9 to 36 mm. It grows with the distance from the origin and, faster
+than in proportion, with the tolerance. Measure near the origin where that
+matters.
 `signed_shell_volume` does not add the segments.
 
 ### Volume

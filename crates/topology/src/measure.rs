@@ -235,12 +235,16 @@ impl Body {
     /// What is left is not in the [error](Measure::error): a p-curve may be off
     /// its edge by just less than the tolerance, and then faces that share the
     /// edge do not quite meet. A volume takes such a sliver times its distance
-    /// from the origin of the model. Unions, differences and intersections of
-    /// boxes that nearly miss, a few mm to a few cm long, were off the volume
-    /// of the exact boxes about 1 m from the origin by about 1e-8 mm³ at the
-    /// default tolerance and 1e-4 mm³ at a tolerance of 2^-10 mm, rounded up,
-    /// with errors of 2e-10 mm³ or less. It grows with the distance from the
-    /// origin and the tolerance, and a little with the size of the boxes.
+    /// from the origin of the model. For unions, differences and intersections
+    /// of two boxes of 1.5 to 36 mm sides that nearly miss, a vertex or an
+    /// edge of one near a face or an edge of the other, the largest differences
+    /// found from the volume of the exact boxes were, about 1 m from the
+    /// origin, 2e-8 mm³ at the default tolerance and 1.5e-4 mm³ at a tolerance
+    /// of 2^-10 mm, and within 8 mm of it 5e-10 and 5e-6 mm³. These are the
+    /// largest of random samples and not bounds. About 1 m out the errors
+    /// returned were up to 7e-10 mm³ for sides of 1.5 to 6 mm and 2.3e-8 mm³
+    /// for sides of 9 to 36 mm. It grows with the distance from the origin and,
+    /// faster than in proportion, with the tolerance.
     ///
     /// Fails with [`MeasureError::ErrorNotReached`], carrying the best result,
     /// if no count of points up to [`MeasureOptions::max_points`] reaches the

@@ -4762,9 +4762,18 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Limit.** `area`, `volume` and the measures of a face and a shell integrate over each face as its p-curves bound it. A loop whose p-curves do not meet in (u, v) is closed by the straight segment from each one's end to the next one's start, which until M1 was left out. A p-curve may still be off its edge by just less than the edge's tolerance, and then two faces that share the edge do not meet in space. The volume takes what is between them times its distance from the origin of the model. The returned error has no term for it, and neither does `test_bodies::measure`, which agrees with `topology`.
 
-Measured on unions, intersections and differences of two boxes, the first of 3 mm, through the boolean, against the volume of the exact boxes, at the origin (within 8 mm) and 1 m away. Edges skew to each other passing under half a tolerance apart: at the default tolerance up to 1.0e-10 mm³ at the origin and 7.5e-9 at 1 m; at a tolerance of 2^-10 mm up to 5.8e-7 and 4.6e-5. The reported errors were 2.2e-12 mm³ or less at the origin and 1.8e-10 or less at 1 m. These are the largest of one sample and not bounds. A second sweep, of other placements, found 5.3e-5 mm³ at 2^-10 and 1 m, and with boxes ten times as large 2.6e-10 and 4.7e-9 mm³ at the default tolerance (origin, 1 m) and 6.5e-5 at 2^-10 and 1 m. Before the loops were closed the same sweep, on fewer placements, was off by up to 3.8e-5 and 5.6e-3 mm³ at the default tolerance, and 2.4e-3 and 0.31 at 2^-10. The boolean refused all these edges from half a tolerance to 1.2 tolerances. Boxes with parallel edges that miss by one tolerance or just over were within the error at the origin. The polyhedron through the result's vertices differs from the exact boxes by more, up to 1.4e-5 mm³ and 6.8e-4 mm³: a body is only placed to within its tolerance.
+Measured on unions, intersections and differences of two random boxes through the boolean, against the volume of the exact boxes, with a vertex or an edge of one near a face or an edge of the other, or a face of each nearly flush, apart or overlapping by nothing to 1.3 tolerances. The boxes had sides of 1.5 to 6 mm or of 9 to 36 mm and were placed within 8 mm of the origin or 1 m from it. The largest differences, in mm³:
 
-**Rounding at 1 m.** The same sweep found values about 1 m out off by up to 2.6e-10 mm³ and past their error by up to 2.2e-10, also where the boxes meet exactly, and as much before this change. That is the evaluation bound of "Volume far from the origin loses accuracy".
+| Tolerance, distance | Sides 1.5 to 6 mm | Sides 9 to 36 mm | Before the loops were closed |
+|---|---|---|---|
+| 1e-5, origin | 1.2e-10 | 5.0e-10 | 2.3e-3 |
+| 1e-5, 1 m | 1.4e-8 | 1.5e-8 | 7.8e-2 |
+| 2^-10, origin | 9.1e-7 | 4.6e-6 | 0.19 |
+| 2^-10, 1 m | 1.2e-4 | 1.2e-4 | 7.0 |
+
+These are the largest of one sample of about 65000 results and not bounds; another sample found 1.7e-8 and 1.4e-4 mm³ at 1 m. Bodies came back at every gap, and the largest differences were mostly from half a tolerance to one. The errors returned were up to 7e-12 mm³ at the origin and 7e-10 at 1 m for the smaller boxes, and 1.2e-9 and 2.3e-8 for the larger.
+
+**Where the boxes meet exactly** the same sample found values off by more than their error too: within 8 mm of the origin by up to 3.2e-8 mm³ at 2^-10, and 1 m out, at either tolerance, by up to 3.7e-10 mm³ for the smaller boxes and 2.1e-9 for the larger, past the error by up to 2.8e-10 and 5.3e-10. Part of what is left far out is the evaluation bound of "Volume far from the origin loses accuracy".
 
 **When it matters.** A tight target on a body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance.
 

@@ -69,4 +69,4 @@ Lines are as of bd3fcc8.
 - Tests: crates/kernel/src/locate_solid/tests.rs and its folder; crates/kernel/tests/locate_curved.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-27): PR #PRNUM. The boxes are no longer measured for each question. A boolean makes one `Solid` for each operand and asks it about both points of every group of faces of the other (`Solid::locate`). `locate_in_solid` is the same thing for one point alone, and only tests call it.
+Edit (2026-12-27): PR #447. The boxes are no longer measured for each question. A boolean makes one `Solid` for each operand and asks it about both points of every group of faces of the other (`Solid::locate`). `locate_in_solid` is the same thing for one point alone, and only tests call it.

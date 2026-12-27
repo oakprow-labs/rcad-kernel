@@ -590,6 +590,27 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-34.
 
+## Random pairs and chains: what `run` refuses, and a near miss that measures wrong
+
+**What.** Limits of `run` and of the measures, met by the random pairs and the chains of P5-35 (`crates/kernel/src/assemble/tests/random.rs` and `chains.rs`, at a tolerance of 2^-10 mm; a seed names the case).
+- A corner of one box 0.056 tolerances from a face of another (seed 2650, not in the committed set) gives six bodies that pass every check, but the p-curves at one corner of each are 0.074 tolerances apart. `Body::volume` ignores that gap (see "A loop that does not close in (u, v) is measured as given"), so volumes that should add up are 8.4e-4 mm³ apart, on solids of 73 and 117 mm³.
+- At a unit of 0.125 mm, where the solids are 0.25 to 0.75 mm, most calls are `GuardBandViolation`: the guard band is 0.098 mm.
+- The kinds of `RunError::Failed`, which have no `BooleanFault`:
+  - `Choose::Groups::NoInsidePoint`: a piece cut off has a mean width under 32 tolerances (pairs 1225, 3292, 3808), as "Groups of faces" has it.
+  - `NewArcs::UnsupportedPair`, with `SingularIntersection`: two walls touch at a point (pairs 1845, 2533), as "Two cylinders through `run`" has it.
+  - `NewArcs::EndWithoutVertex`: a wall that is off parallel to the axis of a cylinder by less than the tolerance over its height is met in a straight line, and a vertex on a rim is 1.3 tolerances from the end of that line (pair 85). Chains 600, 648 and 690 are refused in the same way; their cause was not looked into.
+  - `NewArcs::MidpointOnBoundary`, `NewArcs::OddVertex` and `SplitFaces::OffPatch`: a corner of one operand is 0.6 to 1.1 tolerances from a surface of the other (chains 177, 244 and 226, pair 5479). The last of these gives bodies with some maths libraries, so no test pins it.
+
+**When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
+
+**Options**
+1. **Leave the refusals to the tasks for touching operands** (P5-37, P5-41), and the measure to its own fix. Recommended.
+2. **Hold faces and vertices apart by the guard band,** as vertices are, so that the near misses are `GuardBandViolation`.
+
+**Cost.** Option 2 is a change to `new_vertices`, and it refuses cases that give right bodies today.
+
+**Source.** P5-35.
+
 ## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
 
 **What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, and `record_history`, which says where each entity of it is from, have six limits.

@@ -22,6 +22,7 @@ use topology::{Face, HalfEdge, IdSource, Loop, LoopBoundary, MeasureOptions};
 
 mod box_drum;
 mod boxes;
+mod chains;
 mod checked;
 mod cylinders;
 mod drums;
@@ -31,6 +32,8 @@ mod refused;
 mod same;
 mod touching;
 mod unrelated_ids;
+
+mod random;
 
 const T: f64 = 1.0 / 1024.0;
 

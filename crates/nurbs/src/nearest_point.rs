@@ -42,7 +42,8 @@ impl NurbsCurve {
     /// A curve whose two ends are within the linear tolerance of each other is
     /// closed, and its seam is treated as a knot: the start of the domain is a
     /// candidate only if the distance also rises after it and does not rise
-    /// into the end.
+    /// into the end. Where that leaves no candidate, which only an open curve
+    /// about as short as the tolerance can, the two ends are the candidates.
     ///
     /// The candidates are every local minimum of the distance on each knot
     /// span, found by sampling the sign of the derivative of the squared
@@ -123,6 +124,12 @@ impl NurbsCurve {
             if falls_in && rises_out {
                 feet.push(self.foot(u, p)?);
             }
+        }
+        // Ends within the tolerance also make a short open curve closed, and it
+        // may then fall or rise all along.
+        if feet.is_empty() {
+            feet.push(self.foot(distinct[0], p)?);
+            feet.push(self.foot(distinct[last], p)?);
         }
         let best = feet
             .iter()

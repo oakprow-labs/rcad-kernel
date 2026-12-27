@@ -1935,7 +1935,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** lens; the one-variable integral; identities. Round trip for splines.
   _Depends on: P5-33._
 
-- [ ] **P5-35. Random pairs, and chains.** Seeded placements; chains of ten booleans,
+- [x] **P5-35. Random pairs, and chains.** Seeded placements; chains of ten booleans,
   in which tolerances stay under the limit or the call fails cleanly;
   `A − (B ∪ C)` against `(A − B) − C`.
   **Oracle:** identities and membership.

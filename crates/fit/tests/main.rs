@@ -23,6 +23,7 @@ mod pcurve_boundaries;
 mod pcurve_domain_edge;
 mod pcurve_fit;
 mod pcurve_fit_boundaries;
+mod pcurve_later_shapes;
 mod pcurve_rounding;
 mod pcurve_without_a_map;
 mod sag_bound;

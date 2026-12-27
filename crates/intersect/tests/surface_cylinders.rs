@@ -97,6 +97,15 @@ fn parallel_axes_of_radii_too_large_to_square_are_a_typed_error() {
             assert_eq!(found.unwrap_err(), overflow, "{radius:e}");
         }
     }
+    // A thin one across the surface of one so large.
+    let a = upright(0.0, 0.0, 1.4e154, FULL, (-1.0, 1.0));
+    let b = upright(1.4e154, 0.0, 1e150, FULL, (-1.0, 1.0));
+    for (first, second) in both_ways(&a, &b) {
+        assert_eq!(
+            intersect_surfaces(first, second, tol()).unwrap_err(),
+            overflow
+        );
+    }
 }
 
 #[test]
@@ -299,17 +308,11 @@ fn a_tilt_is_judged_over_the_height_of_the_patches() {
         for (to_x, to_y) in [(1.0, 0.0), (0.0, 1.0)] {
             let b = leaning(angle, to_x, to_y, height * share);
             for (first, second) in both_ways(&a, &b) {
-                let result = intersect_surfaces(first, second, tol());
-                match result {
-                    Ok(found) if parallel || to_x == 1.0 => {
-                        assert_eq!(found.curves().len(), 2, "{share}: {found:?}");
-                        for curve in found.curves() {
-                            assert_eq!(curve.curve.as_any().is::<Line>(), parallel);
-                            assert!(curve.error <= tol().linear());
-                        }
-                    }
-                    Err(IntersectError::UnsupportedSurface) if !parallel && to_x == 0.0 => {}
-                    other => panic!("{share} {to_x}: {other:?}"),
+                let found = solve(first, second, tol());
+                assert_eq!(found.curves().len(), 2, "{share}: {found:?}");
+                for curve in found.curves() {
+                    assert_eq!(curve.curve.as_any().is::<Line>(), parallel);
+                    assert!(curve.error <= tol().linear());
                 }
             }
         }
@@ -487,7 +490,14 @@ fn axes_that_miss_by_the_tolerance_do_not_meet() {
                     }
                 }
             } else {
-                expect_unsupported(&a, &b, binary_tol());
+                // One loop, which nearly crosses itself.
+                for (first, second) in both_ways(&a, &b) {
+                    let result = solve(first, second, binary_tol());
+                    assert_eq!(result.curves().len(), 1, "{result:?}");
+                    assert!(result.points().is_empty(), "{result:?}");
+                    let curve = &result.curves()[0];
+                    assert!(curve.closed && curve.error <= BINARY, "{curve:?}");
+                }
             }
         }
     }
@@ -534,10 +544,24 @@ fn arcs_stay_in_both_turns_where_the_axes_only_nearly_meet() {
 #[test]
 fn a_pair_without_a_closed_form_is_an_error() {
     // Axes that pass, where the thinner cylinder does not reach right through
-    // the wider.
-    for (other, miss) in [(2.0, 1.0), (1.0, 2.0), (3.0, 1.5)] {
+    // the wider: one loop, and an error where the two touch.
+    for (other, miss, touch) in [
+        (2.0, 1.0, None),
+        (1.0, 2.0, None),
+        (3.0, 1.5, None),
+        (3.0, 1.0, Some(-2.0)),
+        (1.0, 3.0, Some(2.0)),
+    ] {
         let (a, b) = crossed(2.0, other, FRAC_PI_3, miss);
-        expect_unsupported(&a, &b, tol());
+        for (first, second) in both_ways(&a, &b) {
+            match (intersect_surfaces(first, second, tol()), touch) {
+                (Ok(result), None) => assert_eq!(result.curves().len(), 1, "{result:?}"),
+                (Err(IntersectError::SingularIntersection { point: at, .. }), Some(y)) => {
+                    assert!((at - point([0.0, y, 0.0])).length() < 1e-12, "{at:?}");
+                }
+                (other, _) => panic!("{miss}: {other:?}"),
+            }
+        }
     }
     let (a, b) = crossed(0.5 * BINARY, 0.5 * BINARY, FRAC_PI_3, 0.0);
     expect_unsupported(&a, &b, binary_tol());

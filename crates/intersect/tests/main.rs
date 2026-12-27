@@ -40,6 +40,7 @@ mod result_types;
 mod surface_common;
 mod surface_cylinder_branches;
 mod surface_cylinder_limits;
+mod surface_cylinder_loops;
 mod surface_cylinder_sweeps;
 mod surface_cylinders;
 mod surface_moved_patches;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::{Entry, Inventory};
 use topology::{BodyRecord, IdSource, StableId};
 
 const BOX: &str = include_str!("../../../topology/examples/data/box.json");
@@ -208,8 +209,19 @@ fn the_error_prints_its_fault_and_hands_back_the_operands() {
 fn the_result_hands_back_its_body() {
     let body = load_box();
     let faces = body.faces().len();
-    let result = BooleanResult::new(body);
+    let result = BooleanResult::new(body, Report::new());
     assert_eq!(result.body().faces().len(), faces);
     assert!(format!("{result:?}").contains(&format!("{faces} faces")));
     assert_eq!(result.into_body().faces().len(), faces);
+}
+
+#[test]
+fn the_result_brings_its_report() {
+    let body = load_box();
+    let mut report = Report::new();
+    for entity in Inventory::of(&body).iter() {
+        report.set(entity, Entry::Kept);
+    }
+    let result = BooleanResult::new(body, report.clone());
+    assert_eq!(*result.report(), report);
 }

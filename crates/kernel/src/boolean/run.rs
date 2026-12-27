@@ -1,0 +1,183 @@
+//! A boolean from two operands to a checked result (docs/plan.md P5-30).
+//!
+//! [`run`] takes the steps of P5-21 to P5-29 in turn, and [`checked`] gives
+//! back nothing that has not passed every check.
+
+use super::{
+    BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, Operation, counts,
+};
+use crate::arc_edges::arc_edges;
+use crate::assemble::history::record_history;
+use crate::assemble::{AssembleError, Assembled, assemble};
+use crate::face_groups::FaceGroupError;
+use crate::face_groups::choose::{ChooseError, choose_groups};
+use crate::new_arcs::{NewArcError, new_arcs};
+use crate::new_vertices::{NewVertexError, new_vertices};
+use crate::split_edges::{SplitError, split_edges};
+use crate::split_faces::{SplitFaceError, SplitFaces, split_faces};
+use crate::{Operand, Report, check_operands};
+use numeric::Tolerance;
+use std::fmt;
+use topology::{Body, GeometricError, MeasureError};
+
+/// A boolean that gave no result. Both operands come back as they were given.
+pub(crate) enum RunError {
+    /// The fault is one that the boolean reports.
+    Refused(BooleanError),
+    /// [`BooleanFault`] has no variant for this.
+    Failed {
+        failure: Box<Failure>,
+        operands: Box<(Body, Body)>,
+    },
+}
+
+impl fmt::Debug for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(error) => error.fmt(f),
+            Self::Failed { failure, operands } => write!(
+                f,
+                "Failed {{ failure: {failure:?}, first: {}, second: {} }}",
+                counts(&operands.0),
+                counts(&operands.1)
+            ),
+        }
+    }
+}
+
+/// Why there is no result, without the operands.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Why {
+    Fault(BooleanFault),
+    Failed(Failure),
+}
+
+/// What no [`BooleanFault`] names: a step that could not do its work, or a
+/// result that does not pass. Handles in these may be of bodies that are not
+/// kept.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Failure {
+    NewVertices(NewVertexError),
+    NewArcs(NewArcError),
+    SplitEdges(SplitError),
+    /// Also the edges of the arcs, which have the same error.
+    SplitFaces(SplitFaceError),
+    Choose(ChooseError),
+    Assemble(AssembleError),
+    /// The result is not a sound body.
+    Invalid(GeometricError),
+    /// Which way out a shell of the result is cannot be told.
+    Undecided(MeasureError),
+}
+
+/// A step's error is the boolean's fault where it holds one.
+macro_rules! from_step {
+    ($($error:ident => $failure:ident: $($fault:pat_param)|+ => $found:ident),* $(,)?) => {$(
+        impl From<$error> for Why {
+            fn from(e: $error) -> Self {
+                match e {
+                    $($fault)|+ => Self::Fault($found),
+                    e => Self::Failed(Failure::$failure(e)),
+                }
+            }
+        }
+    )*};
+}
+
+from_step!(
+    NewVertexError => NewVertices: NewVertexError::Fault(fault) => fault,
+    NewArcError => NewArcs: NewArcError::Fault(fault) => fault,
+    SplitFaceError => SplitFaces: SplitFaceError::Fault(fault) => fault,
+    ChooseError => Choose: ChooseError::Groups(FaceGroupError::Fault(fault)) => fault,
+    AssembleError => Assemble: AssembleError::Fault(fault) => fault,
+);
+
+impl From<SplitError> for Why {
+    fn from(e: SplitError) -> Self {
+        Self::Failed(Failure::SplitEdges(e))
+    }
+}
+
+/// What a result that `validate_geometry` refuses is to the boolean. A shell that
+/// is inside out is the wall of a cavity.
+pub(crate) fn refusal(error: GeometricError) -> Why {
+    match error {
+        GeometricError::ShellInsideOut { .. } => Why::Fault(BooleanFault::VoidResult {}),
+        GeometricError::ShellUndecided { error, .. } => Why::Failed(Failure::Undecided(error)),
+        error => Why::Failed(Failure::Invalid(error)),
+    }
+}
+
+/// The result that [`record_history`] tells of, if it passes
+/// [`validate_geometry`](Body::validate_geometry) at `tolerance`. That runs
+/// [`validate`](Body::validate) first, then compares the shapes, and only then
+/// asks each shell for the sign of its volume, which means nothing for a body
+/// that fails before. An empty body passes. `first` and `second` are only
+/// handed back.
+pub(crate) fn checked(
+    (made, report): (Assembled, Report<BooleanRole>),
+    first: Body,
+    second: Body,
+    tolerance: Tolerance,
+) -> Result<BooleanResult, RunError> {
+    match made.body.validate_geometry(tolerance) {
+        Ok(()) => Ok(BooleanResult::new(made.body, report)),
+        Err(error) => Err(gave_none(refusal(error), first, second)),
+    }
+}
+
+fn gave_none(why: Why, first: Body, second: Body) -> RunError {
+    match why {
+        Why::Fault(fault) => RunError::Refused(BooleanError::new(fault, first, second)),
+        Why::Failed(failure) => RunError::Failed {
+            failure: Box::new(failure),
+            operands: Box::new((first, second)),
+        },
+    }
+}
+
+/// The steps between the check of the operands and that of the result.
+fn steps(
+    operation: Operation,
+    operands: [&Body; 2],
+    tolerance: Tolerance,
+) -> Result<(Assembled, Report<BooleanRole>), Why> {
+    let [first, second] = operands;
+    let new = new_vertices(first, second, tolerance)?;
+    let arcs = new_arcs(first, second, &new, tolerance)?;
+    let arcs = arc_edges(first, second, &arcs, tolerance)?;
+    let split = |body, side| -> Result<SplitFaces, Why> {
+        let cut = split_edges(body, side, &new, tolerance)?;
+        Ok(split_faces(&cut, side, &arcs, &new, tolerance)?)
+    };
+    let [a, b] = [
+        split(first, Operand::First)?,
+        split(second, Operand::Second)?,
+    ];
+    let splits = [&a, &b];
+    let chosen = choose_groups(operation, operands, splits, tolerance)?;
+    let chosen = [&chosen[0][..], &chosen[1][..]];
+    let made = assemble(operands, splits, chosen, &arcs, &new, tolerance)?;
+    Ok(record_history(made, operands, splits, &arcs, &new)?)
+}
+
+/// The boolean `operation` of two bodies: [`check_operands`], the steps, and
+/// [`checked`].
+///
+/// # Errors
+///
+/// [`RunError`], with both operands. They are only read, though the source of
+/// their IDs may have given some out.
+pub(crate) fn run(
+    operation: Operation,
+    first: Body,
+    second: Body,
+    options: BooleanOptions,
+) -> Result<BooleanResult, RunError> {
+    let (first, second) = check_operands(first, second, options).map_err(RunError::Refused)?;
+    let tolerance = options.tolerance();
+    match steps(operation, [&first, &second], tolerance) {
+        Ok(made) => checked(made, first, second, tolerance),
+        Err(why) => Err(gave_none(why, first, second)),
+    }
+}

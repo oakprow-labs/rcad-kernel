@@ -149,7 +149,7 @@ fn a_body_on_an_analytic_sphere_is_saved_and_comes_back() {
 }
 
 /// A p-curve of a type that has no record.
-struct Unrecorded;
+pub struct Unrecorded;
 
 impl Curve2 for Unrecorded {
     fn as_any(&self) -> &dyn Any {

@@ -874,6 +874,14 @@ The plane along the axis still expects the error for those rings, so the name st
 
 `a_surface_that_is_not_covered_yet_is_an_error` in `crates/intersect/tests/surface_planes.rs` expected `UnsupportedSurface` for a cylinder with itself, as a pair that no task had solved yet. It is one surface, and P5-14 returns `Coincident` for it, so the pair is replaced by two cylinders whose axes cross and whose radii differ, which P5-15 takes. The other two pairs and the expected error are the same.
 
+## Two cylinders where one passes right through the other are solved (P5-15, part 1) — 2026-12-26
+
+P5-14 refused every pair of cylinders with no closed form. Part 1 of P5-15 solves those that are apart and those where every ruling of the thinner reaches the tolerance or more into the wider, so three tests change. The names of the tests are the same.
+
+- `a_pair_without_a_closed_form_is_an_error` (`crates/intersect/tests/surface_cylinders.rs`): two of its three skew or unequal pairs are now solved, one as `Empty` and one as two curves. They are replaced by two pairs where the thinner only dips into the wider, which are still `UnsupportedSurface`. The third pair and the thin pair are the same.
+- `radii_that_differ_by_the_tolerance_are_not_equal` (same file): where the radii differ by the tolerance or more, it expected `UnsupportedSurface`, and now expects two closed curves and no crossing points. The expectations below the tolerance are the same.
+- `a_surface_that_is_not_covered_yet_is_an_error` (`crates/intersect/tests/surface_planes.rs`): the crossing cylinder of radius 1 is moved 2 along y, so that it only dips into the other, which is still `UnsupportedSurface`.
+
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.
@@ -1229,3 +1237,13 @@ search for the issue with issue 7, so
 `test_only_a_night_whose_commit_has_the_tag_closes_the_issue` expects
 `issue close 7` instead of `issue close 1`. No assertion was weakened or removed.
 New tests cover the search for the issue and its creation.
+
+## Crossing drums have their curves fitted — 2026-12-27
+
+`drums_that_cross_and_need_a_fitted_curve_are_an_unsupported_pair`
+(`crates/kernel/src/new_arcs/tests.rs`, from P5-23) used drums of radius 2 and 1
+whose axes cross. P5-15 fits the curves of that pair, so it is no longer refused.
+The test keeps its name and its checks, and its thin drum now has a radius of
+half the tolerance, on which no curve is fitted. It is made at a finer tolerance,
+since a drum thinner than its tolerance cannot be made. The old pair has a new
+test beside it, `drums_that_cross_have_three_arcs_on_one_side_and_one_on_the_other`.

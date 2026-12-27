@@ -5229,6 +5229,8 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance. Where a rim cuts an ellipse it starts sooner, once the radius difference and the miss add up to about the tolerance: the ellipse is then up to half the tolerance from a surface, and its p-curve may be held inside the rim with only the other half.
 
+The fitted curves that P5-15 adds do not take such a refused pair: cylinders of one radius with axes that meet cross, so neither passes right through the other.
+
 **When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
 
 **Options**
@@ -5238,6 +5240,45 @@ Close to the limit of what counts as equal radii and meeting axes, such a pair c
 **Cost.** Option 2 changes which pairs `crates/intersect/src/surfaces/cylinder_cylinder.rs` solves, and needs the general solver for two cylinders (P5-15).
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## A fitted curve of two cylinders can be far from the exact curve where the surfaces cross flatly
+
+**What.** `intersect_surfaces` holds a fitted curve of two cylinders within a quarter of the linear tolerance `T` of each surface all the way along. Where the surfaces cross at a flat angle, that alone lets a point slide far along them from the exact curve. So the curve is also compared with the exact point halfway between samples, and sampled more closely until it is at most `T / 2` from it there, plus the rounding of the shapes over the sine of the angle between the axes. That is a check at points, not a bound. Where such a curve or its p-curves need more knots or samples than are allowed, `4 T` is asked for, and if that fails too, only the distance to the surfaces is kept. Nothing in the result says which it was.
+
+Measured at the default tolerance on whole cylinders with random seams, as the largest distance from a point of the exact curve to the result:
+
+| Pairs | Thinner radius | Radii apart by | Axes apart by | Worst | Over `T` |
+|---|---|---|---|---|---|
+| 60, most barely inside | 80 to 400 mm | 0.01 to 5% | 0.01 to 0.1 rad | 0.54 `T` | 0 |
+| 60 | 80 to 400 mm | 0.01 to 5% | 0.01 to 0.03 rad | 0.53 `T` | 0 |
+| 60 | 80 to 400 mm | 0.01 to 5% | 0.03 to 0.5 rad | 0.50 `T` | 0 |
+| 150 | 2 to 80 mm | 0.01 to 5% | 0.01 rad to a right angle | 0.50 `T` | 0 |
+| 200, all barely inside | 0.5 to 80 mm | 1 to 300% | 0.01 rad to a right angle | 0.50 `T` | 0 |
+| 200 | 0.5 to 80 mm | 1 to 300% | 0.1 rad to a right angle | 0.50 `T` | 0 |
+| 60 | 100 mm to 1 m | 0.01 to 300% | 0.1 rad to a right angle | 0.50 `T` | 0 |
+| 40 | 400 mm to 3 m | 0.01 to 5% | 0.01 to 0.3 rad | 0.79 `T` | 0 |
+| 84 | 1 and 2 m | 0.1 to 300% | 0.6 rad and a right angle | 0.49 `T` | 0 |
+| 84 | 5 and 10 m | 0.1 to 300% | 0.6 rad and a right angle | 3.3 `T` | 3 |
+| 100 | 1 to 600 mm | 0.1 to 300% | 1e-4 to 1e-2 rad | 37 `T` (0.4 um) | 27 |
+
+"Barely inside" is 1 to 100 `T` at the nearest ruling. In all but the 3 wide pairs and one of the nearly parallel ones of this table the curve was held at the first step. What is left in the nearly parallel pairs is mostly the rounding: it is `64 eps` times the size of the patches over the sine of the angle, and cylinders at 1e-4 rad have to be thousands of times longer than wide for the curves to be whole. None of the 27 has axes 3e-3 rad or more apart.
+
+Other sets found more. Of 40 more nearly parallel pairs, 11 were over `T`, the worst 46 `T`. Thin pairs can miss the first step where rounding is small: the knots and samples allowed run out at about the same place for the closer and the looser fit. Radii of 1.415 and 1.559 mm with axes 2.5e-3 rad apart have been held to `4 T`, 1.8 `T` off, and of 80 pairs with radii of 0.2 to 2.5 mm and axes 1e-3 to 1e-2 rad apart 2 were, the worst 2.3 `T` off.
+
+All of this is at the default tolerance. Of 60 pairs with radii of 0.5 to 50 mm and tolerances of 1e-8 to 1e-6 mm, 5 were over `T`: four by up to 3.8 `T`, and one, radii of 44.466 and 48.219 mm at 1.893 rad with `T` of 3.7e-8 mm, by 176 `T`, held only to the surfaces. A second set of 40 such pairs had none over `T`.
+
+Moving both cylinders fits the curves anew. Of 300 moved pairs with axes 0.01 rad or more apart, all moved with their curves to within 0.5 `T`. Of 56 nearly parallel ones, all but one did to within 0.3 `T`, and one curve moved by 3.3 `T`, where the rounding was over that.
+
+**When it matters.** When the booleans of P5-22 and after find the edge that two faces share by its place, or compare a curve with one found another way, for long pipes of nearly one direction, pipes metres wide with nearly one radius, or at a tolerance finer than the default.
+
+**Options**
+1. **Leave it.** Recommended: every point is within the curve's stated error of both surfaces, and where it is far from the exact curve the shapes are only that accurate.
+2. **Bound the distance to the exact curve itself,** such as with a certificate of the marching tasks.
+3. **Say in the result how closely a curve was held.** It is a new public name.
+
+**Cost.** Option 2 needs the marching tasks. Option 3 is a field of the result.
+
+**Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`).
 
 ## Two cylinders that are almost one surface have poorly placed lines
 
@@ -5275,6 +5316,78 @@ As for planes, a pair that is one surface only where both patches reach, and nei
 **Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/cylinder_cylinder.rs` and a test.
 
 **Source.** P5-14 (`crates/intersect/src/surfaces/cylinder_cylinder.rs`).
+
+## A rim that grazes a curve of two nearly parallel cylinders can still be refused
+
+**What.** Where a rim or the end of a turn passes a fitted curve of two cylinders at its highest or lowest point, the curve may go past the rim by as much as it is off the exact one, and its p-curve, which is held inside, has only the rest of the tolerance `T`. A curve may be off by `T / 2` and a rounding, `64 eps` times the size of the patches over the sine of the angle between the axes. Where that rounding is about `T` or more there may be no room left, and the pair is `ToleranceNotMet`. Measured with rims from 2 `T` below to 1 `T` above the lowest point of the upper curve, for radii of 1 to 40 mm and the other patch long enough for whole curves:
+
+| Angle between the axes | Refused |
+|---|---|
+| 15 degrees | 0 of 100 |
+| 5, 2, 1 and 0.1 degrees | 0 of 60 each |
+| 1e-4 to 3.5e-4 rad (0.006 to 0.02 degrees) | 4 of 70 |
+
+**When it matters.** When a pipe hundreds of metres long is cut to length just where another one's edge on it turns back.
+
+**Options**
+1. **Leave it.** Recommended: the error is typed, and the place is known no better than that.
+2. **Cut the curve a little inside the rim,** so that its p-curve needs no holding.
+
+**Cost.** Option 2 is a change to how arcs are cut in `crates/intersect/src/surfaces/cylinder_branches.rs`.
+
+**Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `held_fit` in `crates/intersect/src/pcurve.rs`).
+
+## Wide cylinders that barely pass one through the other are refused
+
+**What.** Where the thinner of two cylinders is some metres in radius and only a few tolerances inside the wider on its farthest ruling, a p-curve of a fitted curve needs more than the 10,000 samples that `fit_pcurve` allows, and the pair is `ToleranceNotMet`, after about half a minute in a release build. Measured at the default tolerance:
+
+| Pairs | Refused |
+|---|---|
+| 40, thinner radius 1 to 10 m, the wider 1.001 to 4 times that, axes 0.3 rad to a right angle, 1 to 5 `T` inside | 9: none of 22 under 6 m, 3 of 9 from 6 to 8 m, 6 of 9 from 8 to 10 m |
+| 80, the same ranges | 20: none of 39 under 4 m, 2 of 17 from 4 to 6 m, 9 of 14 from 6 to 8 m, 9 of 10 from 8 to 10 m |
+| 60, thinner radius 2 to 10 m, 1 to 100 `T` inside | 6 |
+
+The smallest refused radius was 4943 mm. One such pair: radii 9000 and 12000 mm, axes at right angles and 2999.99998 mm apart, heights -40000 to 40000. For it, asking again with 20,000 or 40,000 samples, or with 1,000 or 2,000 knots, did not help, and took up to three minutes.
+
+**When it matters.** When a large pipe or tank is joined with one that it only just fits inside.
+
+**Options**
+1. **Fit `u` and `v` as lengths from the start,** and see how many samples these p-curves then take. Recommended: it is also the first option for the time (below). Not tried.
+2. **Make these p-curves here from the known `(u, v)`** of each curve, and bound them with `pcurve_error_bound`.
+3. **A tighter bound for a p-curve,** so that fewer samples are needed.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests. The others are more.
+
+**Source.** P5-15, part 1 (`fitted` in `crates/intersect/src/pcurve.rs`, `crates/fit/src/pcurve_fit.rs`).
+
+## Wide cylinders with fitted curves are slow
+
+**What.** Where one cylinder passes right through another, the two curves are fitted, and then each p-curve is fitted to the curve. `fit_pcurve` asks `u`, in radians, and `v`, in millimetres, to one figure, set by `u`, and only where that runs out of knots fits each as the length it covers. Where it runs out of samples instead, `intersection_pcurve` asks again with only the knots it had, so that it goes on to the lengths. So such a pair first spends a fit that fails, and a p-curve of hundreds of knots or more then takes seconds to bound. In a release build, with 5 pairs at a time on a shared machine:
+
+| Pairs | Half take under | The slowest |
+|---|---|---|
+| 200, thinner radius 0.5 to 80 mm, axes 0.1 rad or more apart | 0.4 s | 6 s |
+| 60, 100 mm to 1 m, axes 0.1 rad or more apart | 6 s | 19 s |
+| 42 of 1 m, the wider 1.001 to 4 times that | 7 s | 13 s |
+| 42 of 2 m, the same | 17 s | 33 s |
+| 42 of 5 m, the same | 19 s | 47 s |
+| 42 of 10 m, the same | 25 s | 71 s |
+| 60, 80 to 400 mm, radii within 5%, axes 0.01 to 0.1 rad apart | 17 s | 32 s |
+| 40, 400 mm to 3 m, radii within 5%, axes 0.01 to 0.3 rad apart | 28 s | 88 s |
+| 100 nearly parallel, 1 to 600 mm, axes 1e-4 to 1e-2 rad apart | 12 s | 115 s |
+
+None of them is refused; pairs that barely pass one through the other can be (above). With the 1,000 knots that `fit_pcurve` allows by itself and no second request, 5 of the 100 nearly parallel ones were, and curves of the last three kinds of pair were often held so loosely that points were tens to thousands of `T` from the exact curve.
+
+**When it matters.** When a part of a metre or more is drilled or joined with another of its size, in the booleans of P5-22 and after.
+
+**Options**
+1. **Fit `u` and `v` as lengths from the start in `fit_pcurve`,** and on a stall as well as for want of knots. Recommended: it saves the fit that fails and takes fewer knots, and the second request in `intersection_pcurve` is then not needed. It changes the figure that five of the tests of `fit` pin, so it is a change of its own.
+2. **Make these p-curves here from the known `(u, v)`** of each curve, and bound them with `pcurve_error_bound`.
+3. **A tighter bound for a p-curve**, which is where most of the time goes.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests.
+
+**Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `fitted` in `crates/intersect/src/pcurve.rs`, `crates/fit/src/pcurve_fit.rs`).
 
 ## The cylinder for a fit across the seam is chosen from samples
 
@@ -5742,7 +5855,7 @@ Two more cases of the same kind were found in review:
 - Two cylinders that `intersect_surfaces` does not solve are refused as soon as their face boxes overlap, although the faces may not meet.
 - A contact at a point alone is not looked for: an isolated point of the two surfaces is not judged.
 
-**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side or crossing, until P5-15. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
+**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
 **Options**
 1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, P5-15 the fourth limit.

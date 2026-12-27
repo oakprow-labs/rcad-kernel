@@ -19,7 +19,7 @@ here, and run as doctests of `kernel` instead.
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or two `Cylinder`s with a closed form meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
+| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or, for the pairs it covers, two `Cylinder`s meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
 | `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
@@ -1290,10 +1290,11 @@ surfaces as the patches their domains cover, and returns a
 or `Found` with curves, each with its p-curve on both surfaces and its error,
 and isolated points.
 
-It is solved for two planes, for a plane with a cylinder, and for the pairs
-of cylinders that have a closed form: one surface, parallel axes, and equal
-radii with axes that meet. Every other pair of cylinders is
-`IntersectError::UnsupportedSurface`, never an empty result.
+It is solved for two planes, for a plane with a cylinder, and for two
+cylinders that have a closed form (one surface, parallel axes, or equal radii
+with axes that meet), are apart, or have the thinner passing right through the
+wider. Every other pair of cylinders is `IntersectError::UnsupportedSurface`,
+never an empty result.
 
 Every rule is a distance against the linear tolerance `T`:
 
@@ -1347,7 +1348,68 @@ Two cylinders are judged in this order:
   axes. With `a` that angle their radii are `r / sin(a / 2)` and `r`, and
   `r / cos(a / 2)` and `r`. The two points where they cross are points of
   kind `Crossing` where two curves of the result go through them;
-- any other pair is `IntersectError::UnsupportedSurface`.
+- any other pair, with radii `r <= s` and `h` the distance of the axes taken
+  as lines: nothing if `h - r - s >= T`; two closed curves if
+  `h + r - s <= -T`, so that every ruling of the thinner cylinder reaches `T`
+  or more into the wider; and `IntersectError::UnsupportedSurface` in between,
+  or if `r < T`.
+
+Those two curves are where the rulings of the thinner cylinder enter the wider
+and where they leave it. Neither has a closed form, so each is a cubic
+`NurbsCurve` fitted over the angle on the thinner cylinder. Before its p-curves
+are made, a curve is within `T / 4` of both surfaces all the way along, not
+only where it was sampled: the squared distance of a Bezier piece from an axis
+is a polynomial, and its Bernstein coefficients bound it.
+
+That `T / 4` is a distance to each surface, and where the two cross at a flat
+angle a point near both can still be far along them from the exact curve. So the
+curve is also held to at most `T / 2` from the exact one halfway between its
+samples, plus the rounding of the shapes over the sine of the angle between the
+axes. Where that takes more knots or samples than are allowed, it is held to
+`4 T`, and as a last step only to the surfaces. The result does not say which.
+
+Measured at the default tolerance, on whole cylinders of random radii, angles,
+offsets and seams, the largest distance from a point of the exact curve was
+
+- under `T` in all of 830 pairs with the axes 0.01 radians or more apart and
+  thinner radii of 0.5 mm to 3 m, radii that nearly agree included;
+- `3.3 T` in 168 pairs with thinner radii of 1 to 10 m, over `T` in 3 of them,
+  all with radii of 5 or 10 m that are within 1% of each other;
+- `46 T` with axes 1e-4 to 1e-2 radians apart: in one set of 100 such pairs
+  27 were over `T`, the worst `37 T`, and in another of 40 pairs 11 were, the
+  worst `46 T`. There the rounding is most of it, since the cylinders have to be
+  long for the curves to be whole. Thin pairs, about 1 mm in radius, can also be
+  held only to `4 T`, and have been `2.3 T` off.
+
+These figures are for the default tolerance. Of 60 pairs with radii of 0.5 to
+50 mm and tolerances of 1e-8 to 1e-6 mm, 5 were over `T`, one of them by
+`176 T`, held only to the surfaces; a second set of 40 had none over `T`.
+
+Moving both cylinders moves the curves with them: to within `0.5 T` in 300 pairs
+with axes 0.01 radians or more apart, and in 56 pairs closer to parallel to within
+`0.3 T` but for one, which moved by `3.3 T`.
+
+So do not look for the curves of nearly parallel cylinders, of two pipes some
+metres wide with nearly one radius, or those made at a tolerance finer than the
+default, by their place to within `T`.
+
+Where no such curve or p-curve can be had, the pair is
+`IntersectError::ToleranceNotMet`. That happens to wide pairs that barely pass
+one through the other, with a thinner radius from about 5 m and the thinner only
+a few `T` inside the wider: the p-curves need more samples than are allowed. Of
+40 random pairs with thinner radii of 1 to 10 m, 1 to 5 `T` inside, 9 were
+refused, none under 6 m; another such set of 80 had 20 refused, from 4.9 m. For
+example radii of 9000 and 12000 mm at a right angle, the axes 2999.99998 mm
+apart, are refused after about half a minute. It also happens where a rim or
+the end of a turn passes a curve at its highest or lowest point and that rounding
+over the sine is about `T` or more: 4 of 70 such rims with axes 1e-4 to 3.5e-4
+radians apart, and none of 340 with axes 0.1 to 15 degrees apart.
+
+Wide pairs, nearly parallel ones and those with nearly one radius are slow. In a
+release build most pairs of a few millimetres take under a second. Half of those
+with thinner radii of 1 to 10 m take 7 to 24 s, and the slowest took 71 s. Nearly
+parallel ones take 11 s and up to 114 s, and radii of 80 to 400 mm within 5% of
+each other 16 s and up to 31 s.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side
@@ -1375,9 +1437,15 @@ cuts an ellipse can leave its p-curve half of `T`, which is then not enough,
 and the pair is `IntersectError::ToleranceNotMet`.
 
 A curve is cut to the part inside both patches, up to rounding, so that a line
-can be outside one by up to twice `T` at the most, and a circle or an ellipse
-by up to `T`. A part shorter than `T` is an isolated point. A curve whose ends
+can be outside one by up to twice `T` at the most, and any other curve by up
+to `T`. A part shorter than `T` is an isolated point. A curve whose ends
 are less than `T` apart is closed.
+
+On a fitted curve of two cylinders, a stretch further than `T / 2` outside the
+patches is not added to one that is inside them or nearer. Where two rims cut a
+curve a little apart, as on two pipes that stand on one plane with a slight
+lean, the two are not run together. On its own, within `T`, such a stretch is
+still reported, as a short curve or as points.
 
 An arc ends at the edge of the patch itself. A conic that passes an edge by
 rounding alone is not cut there, and one that stops that little short of it
@@ -1714,6 +1782,10 @@ are two exceptions to the second. The bound of a p-curve that is already exact i
 8 times what is allowed for rounding, or less. And the bound can be far above the
 error where it comes down slowly, as it does along a join of the surface, and at a
 corner or a jump in the curve's speed if the tolerance is tight.
+
+`u` and `v` are fitted to one figure. Where that runs out of knots, as on a wide
+cylinder, where a radian is far longer than a millimetre, each is fitted as the
+length it covers on the surface.
 
 `PcurveLimits::new` allows a cubic with up to 1,000 interior knots, fitted to up to
 10,000 samples. `with_degree`, `with_max_interior_knots` and `with_max_samples`

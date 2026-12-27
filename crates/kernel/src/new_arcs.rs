@@ -2,7 +2,7 @@
 //! meets a face of the other, cut at the new vertices.
 
 use crate::face_pairs::{FacePairError, faces_that_can_meet};
-use crate::locate::{parameter_on, widened};
+use crate::locate::{foot_on, parameter_on, widened};
 use crate::new_vertices::NewVertex;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use geometry::{GeometryError, Point3};
@@ -204,7 +204,20 @@ impl Pair<'_> {
                 let body = self.bodies[usize::from(at.side == Operand::Second)];
                 reach = widened(reach, body.edges().get(at.edge)?.tolerance())?;
             }
-            let parameter = parameter_on(curve.curve.as_ref(), vertex.position, tolerance)?;
+            let parameter = match parameter_on(curve.curve.as_ref(), vertex.position, tolerance) {
+                // A vertex of the other curve of the pair can be as near to two
+                // places of this one.
+                Err(LocateError::Geometry(GeometryError::AmbiguousNearest { .. }))
+                    if !near(
+                        vertex.position,
+                        foot_on(curve.curve.as_ref(), vertex.position, tolerance)?,
+                        reach,
+                    )? =>
+                {
+                    continue;
+                }
+                found => found?,
+            };
             let foot = curve.curve.evaluate(parameter)?;
             if !near(vertex.position, foot, reach)? {
                 continue;

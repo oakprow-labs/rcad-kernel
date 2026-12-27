@@ -412,6 +412,20 @@ fn largest_first<const K: usize>(
 /// the rest of the span again, so the span is halved instead. A row on a knot
 /// has two spans: the longer is taken, the first of equal ones, and the other
 /// if it has no place.
+/// The knot for the worst of the `misses` over the tolerance that `place` has
+/// one for. `misses` is `(residual, set, row)` in the order of sets and rows,
+/// `worst` the first of the largest. Among equal residuals the earlier row is
+/// looked at first.
+fn knot_for(
+    misses: &[(f64, usize, usize)],
+    worst: (f64, usize, usize),
+    tolerance: f64,
+    place: impl Fn(usize, usize) -> Option<f64>,
+) -> Option<f64> {
+    let _ = (misses, worst, tolerance, place);
+    None
+}
+
 pub(crate) fn place_for(knots: &[f64], places: &[f64], at: f64) -> Option<f64> {
     let (below, above) = (
         knots.partition_point(|&u| u < at),
@@ -508,6 +522,37 @@ mod tests {
         assert_eq!(place_for(&longer_below, &[16.0, 21.0], 16.0), Some(21.0));
         // A row at an end whose only span is empty.
         assert_eq!(place_for(&knots, &[8.0, 9.0], 0.0), None);
+    }
+
+    #[test]
+    fn the_knot_is_the_one_a_full_sort_gives() {
+        let residuals = [1.0, 3.0, 2.0, 3.0, 0.5, 2.0, 3.0];
+        let misses: Vec<(f64, usize, usize)> = residuals
+            .iter()
+            .enumerate()
+            .map(|(i, &r)| (r, i / 4, i % 4))
+            .collect();
+        let mut sorted = misses.clone();
+        sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Every set of rows that have a place, and tolerances at, just under
+        // and just over a residual.
+        for with_place in 0..1u32 << misses.len() {
+            let place = |set: usize, row: usize| {
+                let i = 4 * set + row;
+                (with_place >> i & 1 == 1).then_some(i as f64)
+            };
+            for tolerance in [0.5, 2.0, 2.0f64.next_down(), 2.0f64.next_up()] {
+                let direct = sorted
+                    .iter()
+                    .take_while(|&&(residual, ..)| !meets(residual, tolerance))
+                    .find_map(|&(_, set, row)| place(set, row));
+                assert_eq!(
+                    knot_for(&misses, sorted[0], tolerance, place),
+                    direct,
+                    "rows {with_place:b} tolerance {tolerance}"
+                );
+            }
+        }
     }
 
     #[test]

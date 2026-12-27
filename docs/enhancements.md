@@ -473,6 +473,27 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-25 and P5-26 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
 
+## Groups of faces: thin and small ones are refused, and the search for a point in one is limited
+
+**What.** `face_groups`, the step of a boolean that finds the connected groups of faces of an operand and two points well inside each, refuses a group with `NoInsidePoint` where it does not find them.
+- A point has to be 16 tolerances (`>=`) from every edge and vertex of its face, or 16 of those that the edge or the vertex stores. A strip under 32 tolerances wide has no such point, nor has one under 320 if its edges store the most that they may, which is over the 100 tolerances that features have to be apart. One larger face in the group is enough, as a second point can be on the same face.
+- A face alone in its group needs room for two points 16 tolerances apart: a disc of 32 tolerances in radius has it, and one of 20 does not.
+- The search looks at 4096 places of a face at most. A strip that is over about a thousand times as long as it is wide, and not along `u` or `v`, may be given up although it has such a point.
+- Only planes and cylinders are searched. A face on another surface is `UnsupportedSurface`, as it is in the steps before.
+- Every face of a group is measured to find the largest, though two points are enough.
+
+**When it matters.** The first and the third, for a boolean that leaves nothing but slivers on one side, such as a cut that takes a skin off a large body at a slant. The last, for a body with thousands of faces.
+
+**Options**
+1. **Leave it.** Recommended: it is an error that names the faces, and a group of the size of a real feature has a larger face.
+2. **Start the search from the middles of chords across the face** as well as from the middle of its box. It finds a point of any long strip at once.
+3. **Ask for less from a loose edge**, for example its own tolerance and 16 of the session's.
+4. **Stop at the first two faces that are large enough**, for the last.
+
+**Cost.** Each is a few lines in `crates/kernel/src/face_groups/inside.rs` or `crates/kernel/src/face_groups.rs`.
+
+**Source.** P5-28 (`crates/kernel/src/face_groups.rs`, `crates/kernel/src/face_groups/inside.rs`).
+
 ### The geometric validity check samples
 
 **Limit.** `validate_geometry` compares the surface at each p-curve with the

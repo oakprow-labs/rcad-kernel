@@ -1282,6 +1282,108 @@ points to hide it.
 
 **Source.** PR #182, task P4-16 part 2.
 
+### Rounding in a point turns a path's frame a little
+
+**Limit.** `PathFrames` uses a step's chord and second mirror while the chord, and
+the product of the two, are longer than the linear tolerance. An end that is off
+by a distance turns the frame by up to four times that distance over the product.
+Rounding in a point grows with the size of the coordinates, to about 1e-10 mm at
+1 km, so a step at the limit is good to some 4e-5 rad there. Just past a sample
+that does not matter, as the tangents are all but the same. Where a path passes a
+sample's point at an angle, 9e-8 rad was measured at 10 m. With a tolerance under
+the rounding a step can turn the frame by any angle.
+
+A shorter chord is still used where it lies along the sum of the two tangents, if
+these are at most 0.1 apart or it is longer than 1000 times the rounding of the
+largest coordinate (2.2e-7 mm at 1 km). That leaves two errors, on plane paths too:
+
+- After a bend tighter than the tolerance, or a cusp, the frames carry the rounding
+  of such chords. Of 400 random plane bends and 400 plane cusps at each place, the
+  worst was off by 3e-10 rad at the origin, 9e-6 at 100 mm, 5e-4 at 10 m and
+  1.2e-3 at 1 km.
+- Between knots a few ulps apart a spline can go round a corner in less than the
+  rounding of its points. Each step there between tangents at most 0.1 apart can
+  then turn the frame by up to 0.01 rad, and every later frame with it. Of some
+  7400 random plane splines of degree 2 and as many of degree 3 at each place, the
+  worst was 1.5e-2 rad off, not counting any that turns straight back (the entry
+  below). Corners of 45 to 120 degrees between legs of the same length are taken in
+  larger steps, and were right to 1e-4 rad. Before, all of these were up to 3 rad
+  off.
+
+**When it matters.** Where a path passes a sample's point the error is far below
+what a sweep's fit asks. A tolerance under the rounding is not within the dynamic
+range of docs/design.md, where rounding stays far under the tolerance. The bends
+take a feature under 1e-5 mm, where any real profile folds. The corners take a
+spline whose control points make one at knots that differ only in the last few bits.
+
+**Options**
+
+1. **Leave it.** Recommended until such a spline is met in use.
+2. Ask the longer chord of every step, however close the tangents. Tried: the
+   corners were then right to 1e-4 rad and the bends up to twice as good. At 1 km
+   the frames of 117 of 400 helices moved, by up to 7e-6 rad, and one plane curve
+   and one plane spline of 400 each had a frame go from under 1e-6 rad off to over.
+3. Compare the product with the rounding of the largest coordinate. It needs a
+   bound on the rounding of a curve's own evaluation, which can be far larger than
+   the coordinates suggest.
+
+**Source.** PR #424.
+
+### A path's frames do not follow what happens inside the linear tolerance
+
+**Limit.** Where a path loops, bends or turns back within the linear tolerance,
+`PathFrames` has no step whose ends fix the turn, and takes the smallest rotation
+between the tangents. On a plane path that is right but for the rounding of the
+entry above, unless the tangent is reversed from one sample to the next. `x` stays
+there, where in the plane it would turn half round; it can end on either side where
+the tangent is reversed but for rounding. On any other path, every frame after a
+cusp or after a bend tighter than the tolerance is off, by any angle where the bend
+is all but a cusp. On the path (10 u^2, s u, 10 u^3) over [-1, 1.1], whose bend at
+0 has the radius s^2 / 20, the frames after it are off as follows, the same from
+the origin to 1 km from it. Before, all of these took the plain double reflection.
+
+| s | Radius in mm | Off by, in rad | Before |
+|---|---|---|---|
+| 1e-2 | 5e-6 | 7.9e-6 | 7.9e-6 |
+| 3e-3 | 4.5e-7 | 8.7e-4 | 8.7e-4 |
+| 1e-3 | 5e-8 | 1.1e-2 | 3.5e-3 |
+| 1e-4 | 5e-10 | 0.11 | 0.038 |
+| 1e-5 | 5e-12 | 1.0 | 0.38 |
+| 1e-6 | 5e-14 | 2.8 | 2.2 |
+
+Of 2000 random bends of radius 1e-14 to 1e-5 mm, 1002 left the frames off by over
+0.1 rad (936 before); 449 were more than three times worse than before, and 239
+more than three times better. After a cusp on a sphere the frames of 1600 random
+paths, 400 at each place, were off by up to 0.94 rad, the most where the path goes
+back almost along itself: 27 were off by over 0.04 rad and 12 by over 0.1 rad.
+Before it was 148 and 90, but none at the origin or 100 mm from it, and 109 of the
+paths had a frame that was right, to 1e-7 rad (1e-6 from 10 m out), and is now off.
+A later run in the review of this change, of random cusps of the same kind from
+other seeds, found worse: up to 2.39 rad at the origin and 2.06 rad at 10 m, with
+one path at the origin going from 1.2e-3 rad before to 1.36 rad. Of its 4000 cusps
+at the origin 45 were off by over 0.04 rad and 16 by over 0.1 rad, where before
+none was over 0.04.
+The frame where a loop smaller than the tolerance returns can be off by any angle.
+
+**When it matters.** A path with a cusp or a feature under 1e-5 mm. A profile of
+any real size folds there, whatever its frames are; but the sections after it are
+turned about the path.
+
+**Options**
+
+1. **Leave it.** Recommended: no sweep of a real profile goes round such a bend.
+2. Halve the steps inside the tolerance too, while one smallest rotation differs
+   from two. The tangents alone say how the frame turns, so this would follow such
+   bends. Not tried: it must stop where the rounding of the tangents takes over, or
+   it turns the frames after a plane cusp, which are right today.
+3. Step across a cusp from samples farther off on both sides, whose chord is
+   longer than its rounding. It needs an estimate of its own for the error.
+4. Trust every short chord that is far longer than the rounding of the largest
+   coordinate, not only one along the tangents. Tried: it is right near the origin,
+   but plane cusps from 100 mm out, right today, were then off by up to 1e-2 rad.
+
+**Source.** PR #424.
+
 ### A torus touching its axis
 
 **Limit.** `Torus::new` refuses a torus whose smallest distance from the axis
@@ -3044,35 +3146,6 @@ and it can change the last bit of a frame for chords near 1e154, so the
 bit-for-bit tests would need a case at that size, not a changed value.
 
 **Source.** Freeze stress test on 1a180ef (finding FB-1), PR #193.
-
-### A rotation-minimising frame just past a sample can be turned
-
-**Limit.** `PathFrames::frame_at` reflects the frame of the last sample in the
-chord to the point asked for. A parameter one to four ulps past a sample has a
-chord that is zero or rounding noise, and the frame's x can then be turned by any
-angle. On a helix of radius 10 and 0.7 of a turn, of 256 such parameters none is
-off by more than 1e-3 at the origin, 114 are at 100 mm and 228 at 1 km.
-
-**When it matters.** A sweep asks for frames at fractions of its spans, which can
-fall that close to a sample. Away from the origin, from 100 mm on, this refuses
-plain sweeps, as `Stalled` or as `SweepFolds` with a false ratio. At 10 m and at
-1 km, 9 of 600 random helices of under a turn stalled. In another run of 1500, 6
-stalled and 4 were `SweepFolds` with ratios of 1.01 to 1.23 where the true ones
-are 0.68 to 0.89, each from a frame 1.2 to 3.0 rad off. None was at the origin,
-and no wrong body has been seen. A fix is being made in a change of its own.
-Splines of several spans with uneven knots stall from it at the origin too: 159
-of 3000 random cubics of four spans, and none with the fix tried.
-
-**Options**
-
-1. **Where the chord from the sample is within the linear tolerance, carry x over
-   by making it square to the new tangent.** Recommended: a few lines in
-   `crates/construct/src/path_frames.rs`, with a test a kilometre from the origin.
-   Tried on the 600 helices, it left none refused at any of the three places.
-2. Take the sample's frame for a parameter within a few ulps of it. It leaves the
-   noise of a slightly longer chord.
-
-**Source.** PR #182 (P4-16 part 2); found in the review of P4-30.
 
 ### A full-turn circle of a very large radius is refused as a gap
 

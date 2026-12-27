@@ -1070,6 +1070,13 @@ The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` a
 
 `every_revolved_solid_is_the_right_way_out` in `crates/kernel/tests/right_way_out.rs` now also turns the sections clear of the axis all the way, and the closed splines of `revolve_ring.rs`, so rings are inverted and checked too. Cases are added only.
 
+## The round trip holds bodies to PR #89's rule (P4-32) — 2026-12-27
+
+The comparison that `round_trip` and `round_trip_unmeasured` make moved from `crates/kernel/tests/round_trip.rs` to `test_bodies::same`, so that other crates' tests can use it. No test or expected value changed. What every test that calls them now checks is different:
+
+- Stricter: vertex positions, splines of edges and faces, and markers of collapsed sides are compared bit for bit; other curves, surfaces and p-curves within 1e-12 of the largest length in the body (at least 1 mm), where the linear tolerance was allowed before. The kind of each shape, the domains of curves, surfaces and p-curves, the number of each kind of entity and that no ID is free to be given out again are compared too. `moved_geometry_is_reported_by_each_sampled_check` passes unchanged, but its two cylinders differ in their domains, so for surfaces it no longer shows that points are sampled; `a_moved_plane_with_the_same_domain_is_told_apart` and `an_analytic_shape_of_another_radius_is_told_apart` in `crates/test-bodies/tests/same.rs` do.
+- Looser, for one case: two spline p-curves may be less than the import tolerance apart, ten times the linear tolerance, since they may have been fitted (docs/plan.md, P4-32). The limit was the linear tolerance.
+
 ## The revolution tests' helpers take spline sides and poles (P4-26, part 1) — 2026-12-24
 
 No expected value of an earlier test changes. These helpers in `crates/kernel/tests/` do, so that `revolve_poles.rs` and `revolve_poles_boundaries.rs` can share them:

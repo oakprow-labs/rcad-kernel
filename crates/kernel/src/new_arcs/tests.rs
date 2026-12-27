@@ -451,9 +451,12 @@ fn refused(a: &Body, b: &Body) -> NewArcError {
 
 #[test]
 fn drums_that_cross_and_need_a_fitted_curve_are_an_unsupported_pair() {
+    // No curve is fitted on a cylinder thinner than the tolerance, so the thin
+    // drum is made at a finer one.
+    let finer = Tolerance::new(T / 16.0, 1e-11).unwrap();
     let thick = drum(2.0, 8.0, &upright([0.0, 0.0, -4.0]));
-    let across = frame([-4.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-    let found = refused(&thick, &drum(1.0, 8.0, &across));
+    let thin = cylinder(T / 2.0, 8.0, &across(), finer).unwrap().body;
+    let found = refused(&thick, &thin);
     assert!(
         matches!(
             found,
@@ -464,6 +467,110 @@ fn drums_that_cross_and_need_a_fitted_curve_are_an_unsupported_pair() {
         ),
         "{found:?}"
     );
+}
+
+/// The frame of a drum along +x from `x = -4`, with its seam towards +y.
+fn across() -> Frame {
+    frame([-4.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+}
+
+/// The point of an arc's curve or of one of its p-curves is asked for past the
+/// end of a closed curve by a whole length less.
+fn within(arc: &NewArc, t: f64) -> f64 {
+    let domain = arc.curve.curve.domain();
+    if t > domain.end() {
+        t - domain.length()
+    } else {
+        t
+    }
+}
+
+// The drum of radius 2 about z and the drum of radius 1 about x meet where
+// x^2 + y^2 = 4 and y^2 + z^2 = 1: two loops, one at each sign of x, each once
+// round the thin drum. The seam of the thick one, at y = 0 and x = 2, cuts the
+// loop at x > 0 at z = 1 and z = -1. The seam of the thin one, at y = 1 and
+// z = 0, cuts both loops at x^2 = 3. So the loop at x > 0 is three open arcs
+// and the one at x < 0 is one arc from a vertex round to it.
+#[test]
+fn drums_that_cross_have_three_arcs_on_one_side_and_one_on_the_other() {
+    let thick = drum(2.0, 8.0, &upright([0.0, 0.0, -4.0]));
+    let thin = drum(1.0, 8.0, &across());
+    let side = 3.0f64.sqrt();
+    let corners = [
+        [2.0, 0.0, 1.0],
+        [2.0, 0.0, -1.0],
+        [side, 1.0, 0.0],
+        [-side, 1.0, 0.0],
+    ];
+    // The angles about x, from y towards z, that the arcs at x > 0 run between.
+    let quarter = PI / 2.0;
+    let wanted = [(0.0, quarter), (quarter, 3.0 * quarter), (-quarter, 0.0)];
+    let out = |at: Point3| [at.x.hypot(at.y) - 2.0, at.y.hypot(at.z) - 1.0];
+
+    for (first, second) in [(&thick, &thin), (&thin, &thick)] {
+        let (a, b) = pair(first, second);
+        let (vertices, arcs) = arcs(&a, &b);
+        assert_eq!(vertices.len(), 4);
+        for corner in corners {
+            let found = vertices
+                .iter()
+                .filter(|v| (v.position - p(corner)).length() < T);
+            assert_eq!(found.count(), 1, "{corner:?}");
+        }
+        assert_eq!(arcs.len(), 4);
+        assert_ends_are_vertices(&vertices, &arcs);
+
+        let mut spans = Vec::new();
+        for arc in &arcs {
+            let error = arc.curve.error;
+            assert!(error < T, "{error}");
+            let surfaces = [(&a, arc.faces[0]), (&b, arc.faces[1])]
+                .map(|(body, face)| body.faces().get(face).unwrap().surface());
+            let pcurves = [&arc.curve.pcurve_first, &arc.curve.pcurve_second];
+            let mut turned = 0.0;
+            let mut last: Option<f64> = None;
+            let mut positive = None;
+            for k in 0..=64 {
+                let t = arc.from + (arc.to - arc.from) * f64::from(k) / 64.0;
+                let at = arc.point(t).unwrap();
+                for off in out(at) {
+                    assert!(off.abs() <= error + 1e-12, "{off} {error}");
+                }
+                for (surface, pcurve) in surfaces.iter().zip(pcurves) {
+                    let uv = pcurve.evaluate(within(arc, t)).unwrap();
+                    let on = surface.evaluate(uv.u.rem_euclid(TAU), uv.v).unwrap();
+                    assert!((on - at).length() <= error + 1e-12, "{at:?} {on:?}");
+                }
+                assert_eq!(*positive.get_or_insert(at.x > 0.0), at.x > 0.0);
+                let angle = at.z.atan2(at.y);
+                if let Some(before) = last {
+                    turned += (angle - before + PI).rem_euclid(TAU) - PI;
+                }
+                last = Some(angle);
+            }
+            let ends = arc.ends.unwrap();
+            let closed = ends[0] == ends[1];
+            let start = arc.point(arc.from).unwrap();
+            let start = start.z.atan2(start.y);
+            let (low, high) = (start.min(start + turned), start.max(start + turned));
+            spans.push((positive.unwrap(), closed, low, high));
+        }
+
+        let near = |a: f64, b: f64| ((a - b + PI).rem_euclid(TAU) - PI).abs() < 2.0 * T;
+        let behind: Vec<_> = spans.iter().filter(|s| !s.0).collect();
+        assert_eq!(behind.len(), 1, "{spans:?}");
+        assert!(behind[0].1, "{spans:?}");
+        assert!(
+            (behind[0].3 - behind[0].2 - TAU).abs() < 2.0 * T,
+            "{spans:?}"
+        );
+        for (from, to) in wanted {
+            let found = spans.iter().filter(|&&(positive, closed, low, high)| {
+                positive && !closed && near(low, from) && (high - low - (to - from)).abs() < 2.0 * T
+            });
+            assert_eq!(found.count(), 1, "{from} {to} {spans:?}");
+        }
+    }
 }
 
 #[test]

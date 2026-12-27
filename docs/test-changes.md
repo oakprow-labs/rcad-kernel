@@ -1186,3 +1186,13 @@ search for the issue with issue 7, so
 `test_only_a_night_whose_commit_has_the_tag_closes_the_issue` expects
 `issue close 7` instead of `issue close 1`. No assertion was weakened or removed.
 New tests cover the search for the issue and its creation.
+
+## Crossing drums have their curves fitted — 2026-12-27
+
+`drums_that_cross_and_need_a_fitted_curve_are_an_unsupported_pair`
+(`crates/kernel/src/new_arcs/tests.rs`, from P5-23) used drums of radius 2 and 1
+whose axes cross. P5-15 fits the curves of that pair, so it is no longer refused.
+The test keeps its name and its checks, and its thin drum now has a radius of
+half the tolerance, on which no curve is fitted. It is made at a finer tolerance,
+since a drum thinner than its tolerance cannot be made. The old pair has a new
+test beside it, `drums_that_cross_have_three_arcs_on_one_side_and_one_on_the_other`.

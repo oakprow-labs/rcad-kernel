@@ -145,7 +145,7 @@ fn a_closed_side_sewn_to_an_open_one_joins_all_four_ends() {
 
 /// A square bar of half height 3 along x, with an edge on top, from -`half` to
 /// `half`, whose axis is at `z`; or one along y.
-fn ridge(along_y: bool, half: f64, z: f64) -> Solid {
+pub(super) fn ridge(along_y: bool, half: f64, z: f64) -> Solid {
     let s = 0.5_f64.sqrt();
     let (origin, axis) = if along_y {
         ([0.0, -half, z], [0.0, 1.0, 0.0])
@@ -332,7 +332,7 @@ fn an_edge_on_a_face_an_edge_and_a_corner_agrees_with_the_solids() {
 
 /// A turn for a cube of 3 with a corner on that of the cube of 8 where no result
 /// touches itself.
-fn whole_turn() -> Frame {
+pub(super) fn whole_turn() -> Frame {
     let cube = boxed(&world(), [0.0; 3], [8.0; 3]).shape;
     let is_whole = |way: &Frame| {
         let shape = on_the_corner(way, 0.0).shape;
@@ -347,7 +347,7 @@ fn whole_turn() -> Frame {
 }
 
 /// A cube of 3 turned that way, with a corner `off` over that of the cube of 8.
-fn on_the_corner(way: &Frame, off: f64) -> Solid {
+pub(super) fn on_the_corner(way: &Frame, off: f64) -> Solid {
     let at = p([8.0, 8.0, 8.0 + off]);
     let place = Frame::new(at, way.z_axis(), way.x_axis(), tolerance()).unwrap();
     boxed(&place, [0.0; 3], [3.0; 3])

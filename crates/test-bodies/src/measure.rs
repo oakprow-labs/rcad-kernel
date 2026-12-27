@@ -1028,7 +1028,7 @@ pub fn contains(body: &Body, from: &Point3) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{cylinder, world};
+    use crate::{cylinder, half_cylinder, world};
     use geometry::Frame;
     use numeric::Tolerance;
     use std::f64::consts::{FRAC_PI_2, PI};
@@ -1161,6 +1161,57 @@ mod tests {
         // From (1002, 0, 0) the farthest is (998, 0, 3).
         let wanted = 4.0 * f64::EPSILON * 1002.0 / 5.0;
         assert!((found - wanted).abs() <= 1e-12 * wanted, "{found}");
+    }
+
+    /// A pass over the places of the one before gives, bit for bit, what a
+    /// pass of its own gives, and asks no surface again.
+    #[test]
+    fn a_second_coarse_pass_takes_the_places_of_the_first() {
+        let drum = cylinder(2.0, 3.0, &world(), Tolerance::default()).unwrap();
+        let half = half_cylinder(5.0, 2.0, &world(), Tolerance::default()).unwrap();
+        let p = |_: Point3, n: Vector3| n.length();
+        let q = |at: Point3, n: Vector3| (at - Point3::new(1.0, 2.0, 3.0)).dot(n);
+        for body in [drum.body, cylinder_at_1000(), half.body] {
+            let faces = all_faces(&body, |_| 1.0);
+            let places = Places::default();
+            let kept = Rule {
+                places: Some(&places),
+                ..EXACT_RULE
+            };
+            size_of(&body, &faces, &p, kept).unwrap();
+            let seen = places.seen.borrow().len();
+            assert!(seen > 0);
+            places.again();
+            let replayed = size_of(&body, &faces, &q, kept).unwrap();
+            let own = size_of(&body, &faces, &q, EXACT_RULE).unwrap();
+            assert_eq!(replayed.to_bits(), own.to_bits());
+            assert_eq!(places.seen.borrow().len(), seen);
+            assert_eq!(places.next.get(), Some(seen));
+        }
+    }
+
+    /// The clock is read before the first rule and then once in every
+    /// [`RULES_PER_LOOK`].
+    #[test]
+    fn a_time_that_runs_out_is_seen_within_the_rules_between_two_looks() {
+        let none = within(Duration::ZERO, check_time);
+        assert_eq!(none, Err(OracleError::TimedOut));
+        within(Duration::from_secs(3600), || {
+            for _ in 0..3 * RULES_PER_LOOK {
+                check_time()?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let late = within(Duration::from_millis(20), || {
+            check_time()?;
+            std::thread::sleep(Duration::from_millis(40));
+            for rule in 1..RULES_PER_LOOK {
+                assert_eq!(check_time(), Ok(()), "{rule}");
+            }
+            check_time()
+        });
+        assert_eq!(late, Err(OracleError::TimedOut));
     }
 
     /// The area turned onto three axes is three times the area.

@@ -613,7 +613,14 @@ mod tests {
                     assert!(most <= bound * (1.0 + 4.0 * f64::EPSILON), "{what}");
                     // A cone is straight in `v`, so those partials are zero.
                     let none = most < 1e-9;
-                    assert!(if none { bound == 0.0 } else { bound <= 2.0 * most }, "{what}");
+                    assert!(
+                        if none {
+                            bound == 0.0
+                        } else {
+                            bound <= 2.0 * most
+                        },
+                        "{what}"
+                    );
                 }
             }
         }

@@ -31,8 +31,7 @@ pub(crate) fn spline_crossings(
     for pair in ends.windows(2) {
         // A part that cannot be cut out, for weights too far apart, is left to
         // the steps that look for breaks along every p-curve.
-        let part =
-            ParameterRange::new(pair[0], pair[1]).map(|range| spline.restrict(range));
+        let part = ParameterRange::new(pair[0], pair[1]).map(|range| spline.restrict(range));
         let Ok(Ok(part)) = part else { continue };
         let points = part.control_points().iter().zip(part.weights());
         let values: Vec<f64> = points.map(|(p, w)| w * (pick(p) - level)).collect();

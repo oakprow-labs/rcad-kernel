@@ -60,7 +60,10 @@ fn assert_follows(
             let t = domain.start() + domain.length() * f64::from(i) / 50.0;
             let (found, exact) = (fit.curve.point_at(t).unwrap(), path(t));
             let off = (found.u - exact.u).abs().max((found.v - exact.v).abs());
-            assert!(off <= near * request, "{what} at {t}: {found:?}, not {exact:?}");
+            assert!(
+                off <= near * request,
+                "{what} at {t}: {found:?}, not {exact:?}"
+            );
         }
     }
 }
@@ -169,7 +172,12 @@ fn a_path_that_ends_at_a_pole_of_a_sphere_takes_the_angle_it_leaves_with() {
         let circle = on_sphere(0.6, 0.6, domain);
         let surface = sphere(range(-2.0, 2.0));
         let fit = fit(&circle, &surface, 1e-6).unwrap();
-        assert_promise("pole", 1e-6, &fit, true_error(&circle, &surface, &fit.curve));
+        assert_promise(
+            "pole",
+            1e-6,
+            &fit,
+            true_error(&circle, &surface, &fit.curve),
+        );
         let end = fit.curve.point_at(at).unwrap();
         assert!((end.u - u).abs() < 1e-6, "{end:?}");
         assert!((end.v - FRAC_PI_2).abs() < 1e-6, "{end:?}");
@@ -279,7 +287,10 @@ fn the_bound_of_a_p_curve_that_is_off_holds_the_true_error() {
         let bound = pcurve_error_bound(curve, surface, &off, &samples).unwrap();
         let error = true_error(curve, surface, &off);
         assert!(error > 1e-3, "{i}: {error:e}");
-        assert!(error <= bound && bound <= 1.01 * error, "{i}: {error:e}, {bound:e}");
+        assert!(
+            error <= bound && bound <= 1.01 * error,
+            "{i}: {error:e}, {bound:e}"
+        );
         assert!(bound <= PI, "{i}: {bound:e}");
     }
 }

@@ -4,8 +4,9 @@
 
 use crate::collapsed_bodies::{line2, sound_bodies, tol, twin};
 use geometry::{
-    Circle, Circle2, Curve, Curve2, Curve2Derivatives, Cylinder, Ellipse, Ellipse2, Frame, GeometryError,
-    Line, ParameterRange, Plane, Point2, Point3, RigidTransform, Vector2, Vector3, Winding,
+    Circle, Circle2, Curve, Curve2, Curve2Derivatives, Cylinder, Ellipse, Ellipse2, Frame,
+    GeometryError, Line, ParameterRange, Plane, Point2, Point3, RigidTransform, Vector2, Vector3,
+    Winding,
 };
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};

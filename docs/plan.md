@@ -1573,7 +1573,7 @@ holds.
 
 ### End of the phase
 
-- [ ] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
+- [x] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
   without this._
   - Save, load and compare a body from each of: extrude (box, cylinder, spline
     profile, with a hole), revolve (part turn, washer, sphere, cone, domed

@@ -882,6 +882,20 @@ P5-14 refused every pair of cylinders with no closed form. Part 1 of P5-15 solve
 - `radii_that_differ_by_the_tolerance_are_not_equal` (same file): where the radii differ by the tolerance or more, it expected `UnsupportedSurface`, and now expects two closed curves and no crossing points. The expectations below the tolerance are the same.
 - `a_surface_that_is_not_covered_yet_is_an_error` (`crates/intersect/tests/surface_planes.rs`): the crossing cylinder of radius 1 is moved 2 along y, so that it only dips into the other, which is still `UnsupportedSurface`.
 
+## Two cylinders where only some rulings meet the other are solved (P5-15, part 2) — 2026-12-26
+
+Part 1 of P5-15 left `UnsupportedSurface` for two cylinders where only some rulings of the thinner meet the wider, and for those that touch. Part 2 gives one curve for the first and the new `SingularIntersection` for the second, so seven tests change what they expect. Their names are the same, and so are their shapes unless it says otherwise.
+
+- `cylinders_the_tolerance_or_more_apart_do_not_meet` (`crates/intersect/tests/surface_cylinder_branches.rs`): just under the tolerance apart, it expected `UnsupportedSurface`, and now expects `SingularIntersection`.
+- `a_tilt_is_judged_over_the_height_of_the_patches` (`crates/intersect/tests/surface_cylinders.rs`): where the tilt is over the limit and the axes pass 2 mm apart, it expected `UnsupportedSurface`, and now expects two curves that are not lines, as where the axes meet.
+- `axes_that_miss_by_the_tolerance_do_not_meet` (same file): with one radius and axes that miss by the tolerance or more, it expected `UnsupportedSurface`, and now expects one closed curve and no crossings.
+- `a_pair_without_a_closed_form_is_an_error` (same file): its three pairs with radii over the tolerance expected `UnsupportedSurface`, and now expect one curve. Two pairs that touch are added, which expect `SingularIntersection` and where it is. The pair thinner than the tolerance still expects `UnsupportedSurface`. So the name now holds only for the pairs that touch or are thin.
+- `the_axes_are_parallel_under_the_tolerance_and_not_at_it` (`crates/intersect/tests/surface_cylinder_limits.rs`): at the limit it expected `UnsupportedSurface`, and now expects two arcs that are not lines.
+- `a_lean_that_flattens_a_wide_cross_section_is_not_parallel` (same file): it expected `UnsupportedSurface`, and now expects `Empty`. The lean moves the two patches, 0.1 mm high, past each other where the circles cross, 4 m from the plane of the axes. Taken as parallel they would give two lines.
+- `a_surface_that_is_not_covered_yet_is_an_error` (`crates/intersect/tests/surface_planes.rs`): its pair of cylinders is solved, and is replaced by the cylinder with the sphere, which is still `UnsupportedSurface`. The new `crates/intersect/tests/surface_cylinder_loops.rs` has pairs of that kind.
+
+`parallel_axes_of_radii_too_large_to_square_are_a_typed_error` (`crates/intersect/tests/surface_cylinders.rs`) gains one pair, of very different radii. No expectation in it changed. Five helpers of `surface_cylinder_branches.rs` are now `pub`.
+
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.
@@ -995,6 +1009,32 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 
 `a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
 
+## A boolean's result is made with its report (P5-29, part 2) — 2026-12-27
+
+`BooleanResult::new` takes the change report too, so `the_result_hands_back_its_body` in `crates/kernel/src/boolean/tests.rs` passes an empty one. Its assertions are the same.
+
+In `crates/kernel/src/assemble/tests.rs`, `assert_sound` also checks the history of each result, with `assert_history`. What it checked before is as it was. `Sites`, its `of`, `pairs`, `ridge`, `whole_turn` and `on_the_corner` can be used by the tests beside theirs now.
+
+## What the assembly tests make is also put through the check (P5-30) — 2026-12-27
+
+`Case::make` in `crates/kernel/src/assemble/tests.rs` now hands every body that it
+assembles, with its history, to the check before returning: it must pass, with
+rays from outside agreeing, or be `VoidResult` where a shell of it is inside out.
+Where the history is refused there is nothing to hand over. `numbered_after` in
+`assemble/tests/unrelated_ids.rs` is now seen by the other test modules. No
+assertion was weakened or removed.
+
+## The tests of a box and a drum share the helpers of the assembly tests (P5-33) — 2026-12-27
+
+In `crates/kernel/src/assemble/tests/history.rs`, the part of `assert_history` that reads a report is now `assert_entries`, so that the report of `run` can be read the same way. It asserts what it did. `tally` and `Tally` there, and the `round_trip` function in `end_to_end.rs`, are visible to the new module. No test, assertion or expected value changed. `round_trip` now calls a new `round_trip_at`, which takes the tolerance; its
+own callers still use the test tolerance.
+
+## The round trip and the assembly tests take what boxes end to end need (P5-32) — 2026-12-27
+
+`compare_measures` in `test_bodies::same`, which `round_trip` in `crates/kernel/tests/round_trip.rs` calls, compares no volume or area where the body has no face. It failed there before, as the measure of P5-9 refuses a body with no vertex, and the intersection of two boxes apart is one. The counts are still compared, and they show that the loaded body is empty too. `an_empty_body_survives_the_round_trip` is new.
+
+In `crates/kernel/src/assemble/tests.rs`, what `assert_membership` asks at one point is now `assert_point`, for the new tests to use. It asserts what it did. `assert_checked` asserts one thing more: that the result has the report it was given.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
@@ -1049,6 +1089,13 @@ In `crates/kernel/tests/round_trip.rs`, `round_trip` is now `round_trip_unmeasur
 The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also turns its first rectangle all the way, for a ring with 4 faces and a volume of 16 pi. The quarter turn and the cylinder are as they were.
 
 `every_revolved_solid_is_the_right_way_out` in `crates/kernel/tests/right_way_out.rs` now also turns the sections clear of the axis all the way, and the closed splines of `revolve_ring.rs`, so rings are inverted and checked too. Cases are added only.
+
+## The round trip holds bodies to PR #89's rule (P4-32) — 2026-12-27
+
+The comparison that `round_trip` and `round_trip_unmeasured` make moved from `crates/kernel/tests/round_trip.rs` to `test_bodies::same`, so that other crates' tests can use it. No test or expected value changed. What every test that calls them now checks is different:
+
+- Stricter: vertex positions, splines of edges and faces, and markers of collapsed sides are compared bit for bit; other curves, surfaces and p-curves within 1e-12 of the largest length in the body (at least 1 mm), where the linear tolerance was allowed before. The kind of each shape, the domains of curves, surfaces and p-curves, the number of each kind of entity and that no ID is free to be given out again are compared too. `moved_geometry_is_reported_by_each_sampled_check` passes unchanged, but its two cylinders differ in their domains, so for surfaces it no longer shows that points are sampled; `a_moved_plane_with_the_same_domain_is_told_apart` and `an_analytic_shape_of_another_radius_is_told_apart` in `crates/test-bodies/tests/same.rs` do.
+- Looser, for one case: two spline p-curves may be less than the import tolerance apart, ten times the linear tolerance, since they may have been fitted (docs/plan.md, P4-32). The limit was the linear tolerance.
 
 ## The revolution tests' helpers take spline sides and poles (P4-26, part 1) — 2026-12-24
 

@@ -513,6 +513,84 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-28 (`crates/kernel/src/face_groups/choose.rs`).
 
+## The check before a boolean returns: what it does not tell
+
+**What.** `checked`, the last step of a boolean, gives a result only if it passes `validate_geometry`. It has five limits.
+- `BooleanFault` has no variant for a step that cannot do its work, for a result that is not a sound body, or for a shell whose way out is not known. `run` gives each as a crate-private `Failure` with both operands. Two bodies with IDs from unrelated sources are one way to such a step.
+- Every shell that is inside out is called the wall of a cavity, `VoidResult`. It does not look at where the shells are, so a fault of an earlier step that turned a whole lump inside out would be called the same.
+- Shells are judged in the order they are stored, and the first that does not pass is told. A result with a cavity and with a shell of unknown way out can be told as either.
+- A result with next to no thickness, or with a spline whose weights are far apart, can be refused though it is good, as "A good solid can be undecided if a spline has weights far apart" has it for `validate_geometry`.
+- It does not find faces that cross each other, or shells that do. `validate_geometry` does not.
+
+**When it matters.** The first, as soon as a boolean is public: its caller has to be told something. The second and the last, only where an earlier step is wrong.
+
+**Options**
+1. **Give the public error a variant for what the kernel could not do,** when a boolean is made public. Recommended: it is one variant of a `#[non_exhaustive]` enum, and it is a new public name, so it is the owner's to choose.
+2. **Judge every shell by itself** and tell a cavity first. A few lines, and each volume is worked out twice where a result is refused.
+3. **Ask whether a shell that is inside out is inside another** before it is called a cavity. That is P5-47's ground.
+
+**Cost.** Options 1 and 2 are small, in `crates/kernel/src/boolean/run.rs`.
+
+**Source.** P5-30 (`crates/kernel/src/boolean/run.rs`).
+
+## Boxes end to end: what the tests leave out
+
+**What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits, and one of `run` itself showed in their review.
+- Every one of the 1267 pairs in which the boxes touch is refused, as `EdgeOnFace`, for all three operations in both orders: none of those 7602 calls gives a body. P5-37 and P5-38 take them.
+- The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
+- They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
+- Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
+- Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` with a name. It is a typed refusal that hands the operands back, not a wrong body.
+
+**When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The last, for a caller that wants to say what is wrong; P5-37 takes faces that near. The others, only if a fault hides where the tests do not look.
+
+**Options**
+1. **Leave it.** Recommended: P5-35 takes random pairs, and P5-40 all 2197 with their answers.
+2. **Measure every loaded body,** once the measure is fast enough, or in the release run of CI only.
+
+**Cost.** Option 2 is one constant, `MEASURED`, and some minutes of test time in a debug build.
+
+**Source.** P5-32.
+
+## A box and a drum: flush faces, and near misses
+
+**What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).
+- A drum flush with a face of a box is refused, as `EdgeOnFace`, for all three operations: a boss that stands on the face, a hole exactly as deep as the box, and a blind hole that starts at the face. Today such a feature is made by a drum that goes into or past the face, which for a boss or a blind hole gives the same body.
+- A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance it is `TangentContact`.
+
+**When it matters.** The first, for any feature drawn from the face it is on, until P5-37 and P5-38 land. The second, only where the boolean is to refuse every near miss inside the guard band.
+
+**Options**
+1. **Leave it to P5-37 and P5-38,** which take touching and coincident faces. Recommended.
+2. **Have a feature start its tool past the face** it is drawn on, when features are built.
+
+**Cost.** None now for option 1. Option 2 is in the code that will build features.
+
+**Source.** P5-33.
+
+## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
+
+**What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, and `record_history`, which says where each entity of it is from, have six limits.
+- A result whose boundary comes to one point twice is `NonManifoldResult`: two bodies that rest on each other at a corner, or two parts of one body that a cut leaves joined at a point. That includes a corner whose edges go past a face, or stop short of it, by less than the tolerance, or than what those edges store if that is more. The vertex itself can be farther off, by what it stores. If only the vertex is within what it stores of the face, and no edge is, the two count as apart, as `new_vertices` has it. Of a face that was split, every piece within reach of the point counts, the sum of its own tolerance and that of its edges. So a result can be refused where a loose corner rests on a dropped piece that near to a kept one.
+- Where the operands only touch at a point of an edge and one of them is kept, the edge stays cut in two there. The body is right, but it has a vertex that it does not need, and the two halves have new IDs. The report calls them two pieces of the edge, and the vertex made.
+- A cavity comes out of these steps as a shell that is inside out. They do not refuse it; the check before returning gives `VoidResult` for it (see above).
+- Operands with IDs from two unrelated sources are mostly refused, with `IdNotFresh`, as `copy_from` has it, where something of both is kept. If only one of them is kept, or nothing, the body is made, and its history is refused if a number is in both operands, if a new entity got one that an operand has, or if splitting gave one to something new of each (`ReportError::SharedOperandId`, `NewEntityReusesId` and `AssembleError::SharedNewId`). The last is what two bodies of one saved model give that are loaded each on its own and are both split. It is refused also where one of the two is not in the result. `check_operands` refuses a number that names a vertex, an edge or a face of both, and lets the rest through. What a refusal names is an ID in its own operand, and there the same number can name something in the other too.
+- Two edges or two vertices that are made from the same entities have the same entry in the report: the two lines where a plane goes down into a cylinder, or the two points where an edge goes through one. So have two pieces of one face. The report does not say which is which.
+- Each operand is copied once to cut it open and once for each way that its faces are used, turned over or not, also where few of its faces change. For each arc the cut can walk all faces of a shell.
+
+**When it matters.** The second, for a feature that names an edge that another body only rested on. The fourth, for bodies loaded each with a source of its own. The fifth, for a feature tree that has to find one of the two again after the operands move. The sixth, for a small hole in a body of thousands of faces.
+
+**Options**
+1. **Leave it.** Recommended: the first is a result that a solid cannot have, the third is refused by the check before returning, and the fourth is an error with a name. The fifth needs the rule for names of the feature tree, which is not written yet.
+2. **Join the two halves of such an edge again** before the body is given back, with `join_edges_kill_vertex`. The edge has a new ID even so, unless the cut is not made at all.
+3. **Refuse operands from unrelated sources in `check_operands`,** before any work.
+4. **Work on one copy,** and take the dropped faces out of it before it is cut, where no vertex has more than two arcs.
+5. **Number the parts that have the same sources** in `BooleanRole`: vertices along the edge that goes through the face, and arcs by an order that does not depend on that of the operands.
+
+**Cost.** Option 2 is a few lines in `crates/kernel/src/assemble.rs`, option 3 a new cause in a public enum. Option 4 needs both ways to be tested. Option 5 is a field in a crate-private enum, and a rule for the order of arcs that stays the same when the operands move a little.
+
+**Source.** P5-29 (`crates/kernel/src/assemble.rs` and `assemble/history.rs`).
+
 ### The geometric validity check samples
 
 **Limit.** `validate_geometry` compares the surface at each p-curve with the
@@ -5215,7 +5293,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance. Where a rim cuts an ellipse it starts sooner, once the radius difference and the miss add up to about the tolerance: the ellipse is then up to half the tolerance from a surface, and its p-curve may be held inside the rim with only the other half.
 
-The fitted curves that P5-15 adds do not take such a refused pair: cylinders of one radius with axes that meet cross, so neither passes right through the other.
+The fitted curves that P5-15 adds do not take such a refused pair: such a pair is within the tolerance of touching, which the fitted curves refuse too.
 
 **When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
 
@@ -5374,6 +5452,45 @@ None of them is refused; pairs that barely pass one through the other can be (ab
 **Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests.
 
 **Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `fitted` in `crates/intersect/src/pcurve.rs`, `crates/fit/src/pcurve_fit.rs`).
+
+## One curve of two wide cylinders that is almost two is slow and can be over the tolerance off
+
+**What.** Where only some rulings of the thinner of two cylinders meet the wider, they meet in one closed curve. If the farthest ruling is only a few tolerances `T` outside the wider, the curve almost runs into itself, and it and its p-curves need many samples. Measured on whole cylinders with random seams at the default tolerance, the wider 1.001 to 4 times the thinner, in a release build with 4 pairs at a time on a shared machine:
+
+| Pairs | Thinner radius | Axes apart by | Refused | Worst distance to the exact curve | Over `T` | Half take under | The slowest |
+|---|---|---|---|---|---|---|---|
+| 50, any offset | 0.5 to 80 mm | 0.1 rad to a right angle | 0 | 0.50 `T` | 0 | 0.2 s | 3 s |
+| 40, almost two curves | 0.5 to 80 mm | 0.1 rad to a right angle | 0 | 0.48 `T` | 0 | 1.2 s | 7 s |
+| 25, almost apart | 0.5 to 80 mm | 0.1 rad to a right angle | 0 | 0.14 `T` | 0 | 0.1 s | 0.1 s |
+| 25, any offset | 100 mm to 10 m | 0.3 rad to a right angle | 0 | 0.46 `T` | 0 | 5 s | 40 s |
+| 20, almost two curves | 100 mm to 10 m | 0.3 rad to a right angle | 0 | 3.2 `T` | 2 | 22 s | 112 s |
+| 30, any offset | 1 to 100 mm | 1e-4 to 1e-2 rad | 0 | 0.49 `T` | 0 | 5 s | 33 s |
+
+"Almost" is 1 to 100 `T` from it. All 190 had one curve, measured within `T / 4` of both surfaces. The two over `T` have radii of 2859 and 3200 mm (1.7 `T`) and of 7784 and 8151 mm (3.2 `T`). None is refused, but only 20 wide pairs that are almost two were tried, and wide pairs with two curves that barely pass one through the other can be (above).
+
+**When it matters.** When a large pipe or tank is cut by another of nearly its size, in the booleans of P5-22 and after.
+
+**Options**
+1. **Fit `u` and `v` as lengths from the start,** as for two curves (above). Recommended: one change for both.
+2. **Leave it.**
+
+**Cost.** That of the entry above.
+
+**Source.** P5-15, part 2 (`crates/intersect/src/surfaces/cylinder_branches.rs`).
+
+## Two cylinders that touch outside their patches are refused
+
+**What.** Two cylinders with neither parallel axes nor ellipses that touch, or are less than the tolerance from it, are `SingularIntersection`. That is judged on the whole cylinders. So a pair is also refused where the touch is outside the patches, though they then meet in nothing, or in arcs whose number is known. The error's `point` lets a caller see that. For axes close to parallel the distance of the axes rounds by more than the tolerance, and `64 eps` times the reach of the patches over the sine of the angle takes its place: about 8.5 tolerances, or 9e-5 mm, for patches that end 300 m out with axes 1e-4 rad apart. Pairs between the tolerance and that from a touch were solved before, with a count of curves that rounding could turn.
+
+**When it matters.** When half a cylinder is met by a pipe that would only touch the missing half, or two short pipes point past each other.
+
+**Options**
+1. **Solve what is inside the patches,** when the part of the surfaces nearer than the tolerance to each other about the touch is outside one of them. Recommended when P5-22 meets such a pair: `Empty` for a touch from outside, and the arcs of either course for one from inside.
+2. **Leave it to the caller,** who has the point.
+
+**Cost.** Option 1 is a bound on that part from the two radii and the angle, in `crates/intersect/src/surfaces/cylinder_branches.rs`, with tests of its edge.
+
+**Source.** P5-15, part 2 (`touch` in `crates/intersect/src/surfaces/cylinder_branches.rs`).
 
 ## The cylinder for a fit across the seam is chosen from samples
 
@@ -5844,11 +5961,11 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
 **Options**
-1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, P5-15 the fourth limit.
+1. **Give the lost crossings with the point in `intersect`.** Recommended: it removes the known source of a lost vertex. P5-15 has since narrowed the fourth limit to cylinders that touch or are thinner than the tolerance.
 2. **Sample each piece at several points and refuse one that is partly inside.** It finds more lost vertices, but not all.
 3. **Cut a curve at a vertex that is within `T` of both surfaces, and store the distance on the arc.** It takes up the third limit. It needs a rule for the two close lines of a shallow cut, so that the vertex cuts only its own.
 
-**Cost.** Option 1 is the third option of the entry above and P5-15. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
+**Cost.** Option 1 is the third option of the entry above. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
 
 **Source.** P5-23 (`crates/kernel/src/new_arcs.rs`).
 

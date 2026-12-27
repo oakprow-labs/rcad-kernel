@@ -1586,7 +1586,7 @@ holds.
   - The round-trip comparison is a test helper that phase 5 will use too.
     _Depends on: P4-22 to P4-30._
 
-- [ ] **P4-33. Hard inputs, and the validation case.**
+- [x] **P4-33. Hard inputs, and the validation case.**
   - design.md's case: a loft through spline sections, meeting a neighbour with
     G2, with a region of high curvature and an end that collapses. At least one
     section is fitted from dense points with task 32, as design.md asks.

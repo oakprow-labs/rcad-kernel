@@ -2404,7 +2404,7 @@ An edge along the edge of the domain, or that touches it, can also be refused:
   such a map rounds by the distance from the origin. Of 3,000 sides of faces of 1 to 30 mm,
   on planes up to 10 m from it on each axis, some 2,900 are `FitError::Geometry`. With the
   exact values at the two ends it is 56 to 359, by the kind of curve and the degree.
-  Without a map, `fit_pcurve` allows for this itself on a plane and a cylinder.
+  Without a map, `fit_pcurve` allows for this itself.
 - **A path that touches the edge between the points of the check.** The error of the fit
   can put the p-curve outside there, where it is not moved, and the bound cannot be taken.
   If more samples do not mend that, it ends as `FitError::Geometry`, though the map is

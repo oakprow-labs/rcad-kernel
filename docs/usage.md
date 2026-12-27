@@ -4144,7 +4144,7 @@ assert_eq!(body.record()?, record);
 mm², as a `Measure`: `value()` and `error()`, the most the exact area can be
 from it. The area is an integral on the exact surfaces, not a sum over a mesh:
 Green's theorem turns the integral of `|S_u × S_v|` over a face's region in
-`(u, v)` into one along its loops, taken as they are. A seam needs no special
+`(u, v)` into one along its loops. A seam needs no special
 case. A side collapsed to a point is followed along the path of its marker
 (`set_collapsed_side`). At constant `v`, as at the pole of a sphere or the apex
 of a cone, the path adds nothing and the result is the same without a marker. At

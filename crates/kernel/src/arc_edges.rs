@@ -10,7 +10,7 @@ use geometry::{
 };
 use intersect::IntersectionCurve;
 use numeric::{Tolerance, coincident};
-use nurbs::NurbsCurve2;
+use nurbs::{NurbsCurve, NurbsCurve2};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use topology::{Body, Face, Handle};
@@ -247,15 +247,21 @@ fn run_on(
     tolerance: Tolerance,
 ) -> Result<Option<(Shapes, f64)>, SplitFaceError> {
     let any = whole.curve.as_any();
+    let mut worst: f64 = 0.0;
     let curve: SharedCurve = if let Some(c) = any.downcast_ref::<Circle>() {
         Arc::new(Circle::new(*c.frame(), c.radius(), range, tolerance)?)
     } else if let Some(e) = any.downcast_ref::<Ellipse>() {
         let (x, y) = (e.x_radius(), e.y_radius());
         Arc::new(Ellipse::new(*e.frame(), x, y, range, tolerance)?)
+    } else if let Some(spline) = any.downcast_ref::<NurbsCurve>().filter(|_| whole.closed) {
+        let Some((joined, gap)) = curve_across_end(spline, range, tolerance)? else {
+            return Ok(None);
+        };
+        worst = gap;
+        Arc::new(joined)
     } else {
         return Ok(None);
     };
-    let mut worst: f64 = 0.0;
     let mut longer = |pcurve: &SharedPcurve, surface| -> Result<_, SplitFaceError> {
         let any = pcurve.as_any();
         let made: SharedPcurve = if let Some(l) = any.downcast_ref::<Line2>() {
@@ -286,6 +292,29 @@ fn run_on(
     }
     let pcurves = [first, second];
     Ok(Some((Shapes { curve, pcurves }, worst)))
+}
+
+/// As [`across_end`], for the curve in space: the parts may be strictly
+/// closer than the tolerance, and no further.
+fn curve_across_end(
+    spline: &NurbsCurve,
+    range: ParameterRange,
+    tolerance: Tolerance,
+) -> Result<Option<(NurbsCurve, f64)>, SplitFaceError> {
+    let domain = spline.domain();
+    if (domain.length() - TAU).abs() > TURN_SLACK {
+        return Ok(None);
+    }
+    let later = domain.start() + (range.end() - domain.end());
+    let before = spline.restrict(ParameterRange::new(range.start(), domain.end())?)?;
+    let after = spline.restrict(ParameterRange::new(domain.start(), later)?)?;
+    let end = before.control_points()[before.control_points().len() - 1];
+    let gap = (after.control_points()[0] - end).length();
+    if gap >= tolerance.linear() {
+        return Ok(None);
+    }
+    let joined = before.join(&after, tolerance)?;
+    Ok((joined.domain() == range).then_some((joined, gap)))
 }
 
 /// The part of a closed spline from `range`'s start to the end of its domain,

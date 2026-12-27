@@ -363,8 +363,6 @@ pub struct BooleanResult {
 }
 
 impl BooleanResult {
-    // Nothing returns this yet; the first boolean does.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn new(body: Body, report: Report<BooleanRole>) -> Self {
         Self { body, report }
     }
@@ -392,6 +390,8 @@ impl fmt::Debug for BooleanResult {
     }
 }
 
+// Nothing calls this yet; the end-to-end boolean (P5-32) does.
+#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;

@@ -982,6 +982,12 @@ Where the history is refused there is nothing to hand over. `numbered_after` in
 `assemble/tests/unrelated_ids.rs` is now seen by the other test modules. No
 assertion was weakened or removed.
 
+## The round trip and the assembly tests take what boxes end to end need (P5-32) — 2026-12-27
+
+`round_trip` in `crates/kernel/tests/round_trip.rs` compares no volume or area where the body has no face. It failed there before, as the measure of P5-9 refuses a body with no vertex, and the intersection of two boxes apart is one. The counts are still compared, and they show that the loaded body is empty too. `an_empty_body_survives_the_round_trip` is new.
+
+In `crates/kernel/src/assemble/tests.rs`, what `assert_membership` asks at one point is now `assert_point`, for the new tests to use. It asserts what it did. `assert_checked` asserts one thing more: that the result has the report it was given.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.

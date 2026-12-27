@@ -533,6 +533,24 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-30 (`crates/kernel/src/boolean/run.rs`).
 
+## Boxes end to end: what the tests leave out
+
+**What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits.
+- Every one of the 1267 pairs in which the boxes touch is refused, as `EdgeOnFace`, for all three operations: none of those 7602 calls gives a body. P5-37 and P5-38 take them.
+- The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
+- They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
+- Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them.
+
+**When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The others, only if a fault hides where the tests do not look.
+
+**Options**
+1. **Leave it.** Recommended: P5-35 takes random pairs, and P5-40 all 2197 with their answers.
+2. **Measure every loaded body,** once the measure is fast enough, or in the release run of CI only.
+
+**Cost.** Option 2 is one constant, `MEASURED`, and some minutes of test time in a debug build.
+
+**Source.** P5-32.
+
 ## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
 
 **What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, and `record_history`, which says where each entity of it is from, have six limits.

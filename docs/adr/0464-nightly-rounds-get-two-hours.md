@@ -19,7 +19,7 @@ The limit of the `repeats` job is 120 minutes. After the build that leaves more 
 ## Consequences
 
 - GitHub runs the schedule with the workflow file on `main`, so the limit counts from the next release on. Until then the suite has to finish ten rounds in 45 minutes.
-- A test that hangs is stopped after 10 minutes in each round, so one that hangs in every round still ends the job at its limit, without the count of its failures.
+- nextest stops a test that hangs after 10 minutes in each round. If one hangs in every round, the job still ends in time, with the count, as long as the test starts within the first minute and a half or so of a round. If it starts later, the job can reach its limit first and end without the count.
   Revisit: if a round comes near 10 minutes; split the rounds over two jobs. Cheap.
 
 Sources: [run 52095480556](https://github.com/oakprow-labs/rcad-kernel/actions/runs/52095480556); GitHub Docs, [workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) (`timeout-minutes`, default 360).

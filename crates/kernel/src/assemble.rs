@@ -5,11 +5,12 @@ use crate::arc_edges::ArcEdge;
 use crate::face_groups::choose::{Choice, ChosenGroup};
 use crate::face_groups::{Pieces, face_of};
 use crate::face_pairs::faces_by_id;
+use crate::locate::widened;
 use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use numeric::Tolerance;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use topology::{Body, Edge, Face, HalfEdge, Handle, StableId, TopologyError, Vertex};
 
 /// The body that a boolean makes, and where the new arcs and vertices are in it.
@@ -329,17 +330,51 @@ impl Assembly<'_> {
 
     /// Whether `new`, which is no vertex of the operand `rank`, is on a face of it
     /// that is kept. It is then on no arc, or it would be one.
+    ///
+    /// The faces that `new` lists tell, as it can be farther from them than the
+    /// tolerance. Only of a face that was split is the piece looked for, and any
+    /// piece that the point may be on counts.
     fn keeps_face_at(&self, rank: usize, new: &NewVertex) -> Result<bool, AssembleError> {
         let part = &self.parts[rank];
         let body = part.pieces.body;
+        let mut listed = BTreeSet::new();
+        for &(side, face) in &new.faces {
+            if side_index(side) == rank {
+                listed.insert(EntityRef::face(self.operands[rank].faces().id(face)?));
+            }
+        }
+        let mut pieces: BTreeMap<EntityRef, Vec<Handle<Face>>> = BTreeMap::new();
         for face in faces_by_id(body) {
-            if part.choice(face)? != Choice::Drop
-                && locate_in_face(body, face, new.position, self.tolerance)? != PointInFace::Outside
-            {
-                return Ok(true);
+            let name = part.pieces.name(face)?;
+            if listed.contains(&name) {
+                pieces.entry(name).or_default().push(face);
+            }
+        }
+        let reach = self.reach_to_faces(new)?;
+        for pieces in pieces.values() {
+            for &piece in pieces {
+                if part.choice(piece)? != Choice::Drop
+                    && (pieces.len() == 1
+                        || locate_in_face(body, piece, new.position, reach)?
+                            != PointInFace::Outside)
+                {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
+    }
+
+    /// What `new` is strictly closer than to each face that it lists: its own
+    /// tolerance to where an edge meets the face, and that of the edge from there.
+    fn reach_to_faces(&self, new: &NewVertex) -> Result<Tolerance, AssembleError> {
+        let mut widest = self.tolerance;
+        for at in &new.edges {
+            let edge = self.operands[side_index(at.side)].edges().get(at.edge)?;
+            widest = widened(widest, edge.tolerance())?;
+        }
+        let own = widened(widest, new.tolerance)?;
+        Ok(widened(own, Some(own.linear() + widest.linear()))?)
     }
 }
 
@@ -365,9 +400,10 @@ impl Assembly<'_> {
 ///
 /// [`BooleanFault::NonManifoldResult`] if four kept sides meet along an arc, or if
 /// two parts of the boundary that is kept meet in one point and nowhere around
-/// it. Any other number of kept sides but none and two, or two that do not run
-/// opposite ways, is [`AssembleError::Unpaired`]. Bodies whose IDs are of two
-/// unrelated sources are mostly refused, as
+/// it, as `new` has it: at the tolerances that the operands store, not only at
+/// `tolerance`. Any other number of kept sides but none and two, or two that do
+/// not run opposite ways, is [`AssembleError::Unpaired`]. Bodies whose IDs are of
+/// two unrelated sources are mostly refused, as
 /// [`copy_from`](topology::Body::copy_from) has it.
 pub(crate) fn assemble(
     operands: [&Body; 2],

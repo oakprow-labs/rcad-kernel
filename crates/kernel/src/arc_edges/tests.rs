@@ -215,6 +215,43 @@ fn a_gap_of_the_tolerance_in_a_closed_p_curve_is_not_joined() {
     assert_eq!(joined([T, 0.0]), None);
 }
 
+/// [`square`] in space, in the plane `z = 0`.
+fn square_in_space(gap: f64) -> NurbsCurve {
+    let flat = square(gap);
+    let points = flat.control_points().iter();
+    let points = points.map(|p| Point3::new(p.u, p.v, 0.0)).collect();
+    NurbsCurve::new(flat.knots().clone(), points, flat.weights().to_vec()).unwrap()
+}
+
+// The fitted curve of two cylinders is a closed spline, and an arc of it can run
+// past where it starts.
+#[test]
+fn a_closed_spline_in_space_is_run_on_with_a_gap_under_the_tolerance_only() {
+    let any = ParameterRange::new(-9.0, 9.0).unwrap();
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = geometry::Plane::new(place, any, any, tolerance()).unwrap();
+    let range = ParameterRange::new(2.5, TAU + 1.5).unwrap();
+    let joined = |gap: f64, closed: bool| {
+        let [first, second] = [0.0; 2].map(|gap| Arc::new(square(gap)));
+        let curve = Arc::new(square_in_space(gap));
+        let whole = IntersectionCurve::new(curve, first, second, 0.0, closed);
+        let found = run_on(&whole, range, [&plane, &plane], tolerance()).unwrap();
+        found.map(|(shapes, gap)| (shapes.curve, gap))
+    };
+    for gap in [0.0, T.next_down()] {
+        let (curve, found) = joined(gap, true).unwrap();
+        assert_eq!(curve.domain(), range);
+        assert_eq!(found, gap);
+        let whole = square_in_space(gap);
+        for (t, want) in [(2.5, 2.5), (TAU, TAU), (TAU + 1.0, 1.0), (TAU + 1.5, 1.5)] {
+            let off = curve.evaluate(t).unwrap() - whole.evaluate(want).unwrap();
+            assert!(off.length() <= 2.0 * gap + 1e-12, "{t}");
+        }
+    }
+    assert!(joined(T, true).is_none());
+    assert!(joined(0.0, false).is_none());
+}
+
 /// An arc from `from` to `to` on a circle round the end of the drum, whose
 /// parameter starts at `start`. Its p-curves have an `error` and a `gap`.
 fn round_the_end(start: f64, [from, to]: [f64; 2], error: f64, gap: f64) -> ArcEdge {

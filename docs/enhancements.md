@@ -549,7 +549,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **Cost.** Option 2 is in the step of each case. Option 3 is small, in `crates/kernel/src/boolean.rs`. Option 4 is in each step that locates a point.
 
-**Source.** PR #PRNUM.
+**Source.** PR #465.
 
 ## Boxes end to end: what the tests leave out
 

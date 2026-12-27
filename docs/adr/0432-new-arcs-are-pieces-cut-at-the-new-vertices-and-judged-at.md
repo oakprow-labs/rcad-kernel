@@ -51,4 +51,4 @@ Revisit: when the public boolean is wired; map the unsolved pair to a `BooleanFa
 - crates/kernel/src/new_arcs.rs.
 - No other kernel's code was read.
 
-Edit (2026-12-27): PR #PRNUM makes the boolean public. The unsolved pair of faces is now `BooleanFault::UnsupportedPair`, a variant of its own, in `kernel::boolean`.
+Edit (2026-12-27): PR #465 makes the boolean public. The unsolved pair of faces is now `BooleanFault::UnsupportedPair`, a variant of its own, in `kernel::boolean`.

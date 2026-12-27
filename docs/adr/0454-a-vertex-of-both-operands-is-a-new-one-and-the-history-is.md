@@ -56,4 +56,4 @@ Revisit: the refusal of numbers that coincide, if callers often load operands on
 - Tests: crates/kernel/src/assemble/tests/history.rs and unrelated_ids.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-27): PR #PRNUM makes the boolean public. `BooleanRole` is public, its variants written `IntersectionEdge {}` and `IntersectionVertex {}` so that a number can be added, and `BooleanResult::report` gives the report.
+Edit (2026-12-27): PR #465 makes the boolean public. `BooleanRole` is public, its variants written `IntersectionEdge {}` and `IntersectionVertex {}` so that a number can be added, and `BooleanResult::report` gives the report.

@@ -96,7 +96,7 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   case are tested (P4-33), and a body from every operation is saved, loaded and
   compared (P4-32). Task by task in [Progress](#progress); how to use each is in
   [usage.md](usage.md)
-- [ ] Phase 5, boolean operations: 29 of 44 tasks done for the first version.
+- [ ] Phase 5, boolean operations: 30 of 44 tasks done for the first version.
   No public boolean exists yet: nothing a caller can use unites, subtracts or
   intersects two solids. Public so far: the types of a boolean's options, result
   and errors in `kernel` (P5-2), the check of both operands (P5-19), whether a
@@ -109,7 +109,8 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   cylinder (P5-36, part 1). Inside `kernel`, not yet public: which
   faces can meet (P5-21), new vertices and arcs (P5-22, P5-23), splitting edges
   and faces (P5-24 to P5-26), whether a point is in a solid (P5-27), and choosing
-  and assembling the faces of the result, with its history (P5-28, P5-29). In
+  and assembling the faces of the result, with its history (P5-28, P5-29), and
+  checking it before it is returned (P5-30). In
   test support: a checker of intersection results (P5-11), a measure of a body,
   the oracles, a corpus of hard cases and a
   save and load round trip (P5-9, P5-10, P5-20, P5-31). In progress: whether a
@@ -122,12 +123,12 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
 ## Progress
 
 <!-- progress:start: one row per task in plan.md; a PR that ticks a box updates its row and every row that waited on it -->
-### Phase 5, task by task: 29 of 44 done
+### Phase 5, task by task: 30 of 44 done
 
 The first boolean of two solids is every row from P5-1 to P5-32: stages 0 and 1,
 and stage 2 as far as P5-32, which runs union, intersection and subtraction on
 boxes that don't touch at a face, edge or corner. Still unticked on that path:
-P5-18, P5-30 and P5-32 below, and S7, M1 and S8 under the shared tracks. No
+P5-18 and P5-32 below, and S7, M1 and S8 under the shared tracks. No
 public boolean exists yet.
 
 #### Stage 0: groundwork
@@ -173,9 +174,9 @@ public boolean exists yet.
 | P5-27 | Is a point in a solid? | ✅ done |
 | P5-28 | Classify and select the faces | ✅ done |
 | P5-29 | Assemble the result, with history | ✅ done |
-| P5-30 | The check before returning | ⏳ waits on S8 |
+| P5-30 | The check before returning | ✅ done |
 | P5-31 | Save and load round trip, for tests | ✅ done |
-| P5-32 | Boxes, end to end | ⏳ waits on P5-30 |
+| P5-32 | Boxes, end to end | 🔜 ready |
 | P5-33 | Box and cylinder | ⏳ waits on P5-32 |
 | P5-34 | Two cylinders | ⏳ waits on P5-33 |
 | P5-35 | Random pairs, and chains | ⏳ waits on P5-34 |
@@ -352,7 +353,7 @@ it depends on is done · ⏳ waits on the tasks named
 
 See the [open pull requests](https://github.com/oakprow-labs/rcad-kernel/pulls).
 Tasks with a part landed and a part still open: B7, S7 (cones, spheres and
-tori), S8 (marker paths of other types), G6, M1, P4-26, P5-6a and P5-18.
+tori), S8 (marker paths of other types), M1 and P5-18.
 
 ## Changes to the API
 

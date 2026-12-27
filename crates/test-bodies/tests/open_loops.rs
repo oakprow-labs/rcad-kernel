@@ -163,3 +163,19 @@ fn a_step_of_a_turn_round_a_torus_is_no_gap_and_what_is_left_of_it_is() {
         assert_near(area(&torus, &sides), exact, &format!("gap {gap}"));
     }
 }
+
+#[test]
+fn the_missing_side_of_a_collapsed_end_is_closed() {
+    // The triangle (u, v (1 - u)), whose side u = 1 is one point.
+    let points = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 0.0]];
+    let points = points.map(|[x, y]| Point3::new(x, y, 0.0));
+    let knots = || KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+    let surface = NurbsSurface::new(knots(), knots(), points.to_vec(), vec![1.0; 4]);
+    let sides = [
+        [[0.0, 0.0], [1.0, 0.0]],
+        [[1.0, 1.0], [0.0, 1.0]],
+        [[0.0, 1.0], [0.0, 0.0]],
+    ];
+    let surface: Shape = Arc::new(surface.unwrap());
+    assert_near(area(&surface, &sides), 0.5, "collapsed");
+}

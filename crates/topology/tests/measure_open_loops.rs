@@ -165,6 +165,16 @@ fn a_gap_at_the_turn_of_a_closed_surface_is_closed_across_it() {
 }
 
 #[test]
+fn a_gap_of_a_1024th_of_the_surface_or_so_is_closed_as_closely() {
+    // A step this short is integrated with two points.
+    let short = TAU / 1024.0;
+    for gap in [short.next_down(), short, short.next_up()] {
+        let sides = [path([1.0, gap], [2.0, PI]), path([2.0, PI], [1.0, TAU])];
+        assert_wound(&sides, wound_area(gap));
+    }
+}
+
+#[test]
 fn a_spline_side_that_stops_short_is_closed() {
     let mut sides = polygon(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
     sides[1] = spline(1, &[], &[[1.0, 0.0], [1.0, 1.0 - GAP]]);
@@ -199,4 +209,29 @@ fn the_sign_of_a_shell_is_still_taken_along_the_p_curves_as_given() {
         Err(other) => panic!("{other:?}"),
     };
     assert!((measured.value().abs() - 0.25).abs() < 1e-9, "{measured:?}");
+}
+
+#[test]
+fn the_missing_side_of_a_collapsed_end_is_closed_though_its_points_are_one() {
+    // The triangle (u, v (1 - u)), whose side u = 1 is one point. The loop
+    // steps the whole of v there, and the surface is not closed round in v.
+    let points = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 0.0]];
+    let points = points.map(|[x, y]| Point3::new(x, y, HEIGHT));
+    let surface = NurbsSurface::new(
+        clamped(1, &[]),
+        clamped(1, &[]),
+        points.to_vec(),
+        vec![1.0; 4],
+    );
+    let sides = open_polygon(&[
+        &[[0.0, 0.0], [1.0, 0.0]],
+        &[[1.0, 1.0], [0.0, 1.0], [0.0, 0.0]],
+    ]);
+    let (body, _) = sheet(&(Arc::new(surface.unwrap()) as Shape), &sides);
+    let (face, _) = body.faces().iter().next().unwrap();
+    let measured = body.face_area(face, &options(1e-12)).unwrap();
+    assert!(
+        (measured.value() - 0.5).abs() <= measured.error(),
+        "{measured:?}"
+    );
 }

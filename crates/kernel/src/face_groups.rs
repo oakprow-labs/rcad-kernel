@@ -90,12 +90,7 @@ pub(crate) fn face_groups(
     split: &SplitFaces,
     tolerance: Tolerance,
 ) -> Result<Vec<FaceGroup>, FaceGroupError> {
-    let body = &split.body;
-    let edges = split.arcs.iter().map(|&arc| edge_of(body, arc));
-    let pieces = Pieces {
-        body,
-        arcs: edges.collect::<Result<_, _>>()?,
-    };
+    let pieces = Pieces::of(split)?;
     let groups = pieces.connected()?;
     pieces.check_sides(&groups, &split.arcs)?;
     let mut found = Vec::new();
@@ -122,7 +117,20 @@ struct Pieces<'a> {
     arcs: HashSet<Handle<Edge>>,
 }
 
-impl Pieces<'_> {
+impl<'a> Pieces<'a> {
+    fn of(split: &'a SplitFaces) -> Result<Self, TopologyError> {
+        let body = &split.body;
+        let arcs = split.arcs.iter().map(|&arc| edge_of(body, arc));
+        let arcs = arcs.collect::<Result<_, _>>()?;
+        Ok(Self { body, arcs })
+    }
+
+    /// The faces on the two sides of an arc.
+    fn beside(&self, arc: Handle<HalfEdge>) -> Result<[Handle<Face>; 2], TopologyError> {
+        let twin = self.body.halfedges().get(arc)?.twin();
+        Ok([face_of(self.body, arc)?, face_of(self.body, twin)?])
+    }
+
     /// The groups of faces, each in the order of their IDs, and in the order of
     /// their first.
     fn connected(&self) -> Result<Vec<Vec<Handle<Face>>>, TopologyError> {
@@ -165,9 +173,8 @@ impl Pieces<'_> {
             group_of.extend(faces.iter().map(|&face| (face, index)));
         }
         for &arc in arcs {
-            let twin = self.body.halfedges().get(arc)?.twin();
-            let face = face_of(self.body, arc)?;
-            if group_of.get(&face) == group_of.get(&face_of(self.body, twin)?) {
+            let [face, beyond] = self.beside(arc)?;
+            if group_of.get(&face) == group_of.get(&beyond) {
                 let face = self.name(face)?;
                 return Err(FaceGroupError::OneSided { face });
             }

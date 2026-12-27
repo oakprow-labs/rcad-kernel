@@ -292,7 +292,7 @@ mod arc_edges;
 mod boolean;
 mod check;
 mod extrude;
-// Nothing calls this yet; the choice of the faces to keep (P5-28) does.
+// Nothing calls this yet; the assembly of the result (P5-29) does.
 #[cfg_attr(not(test), expect(dead_code))]
 mod face_groups;
 // Nothing calls this yet; new vertices (P5-22) do.
@@ -301,8 +301,6 @@ mod face_pairs;
 mod join;
 mod layered;
 mod locate;
-// Nothing calls this yet; the choice of the faces to keep (P5-28) does.
-#[cfg_attr(not(test), expect(dead_code))]
 mod locate_solid;
 mod locate_spline;
 mod loft;

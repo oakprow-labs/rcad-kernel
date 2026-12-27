@@ -145,6 +145,8 @@ const DIRECTIONS: [[f64; 3]; 24] = [
 /// of them was stopped by a face that is on neither a plane nor a cylinder. Such
 /// a face is no obstacle to a ray that misses its box, nor to a point that is
 /// on a face.
+// Only tests ask about one point alone; a boolean keeps the `Solid`.
+#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn locate_in_solid(
     body: &Body,
     point: Point3,

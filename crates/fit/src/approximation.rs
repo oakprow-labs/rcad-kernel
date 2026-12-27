@@ -1,10 +1,13 @@
+use crate::least_squares::solve_keeping_basis;
 use crate::least_squares::{
     check_derivative_count, check_point_count, curve_from_rows, curve_from_rows_2d, point_row,
     point_row_2d, point_rows, point_rows_2d, row_condition, vector_rows, vector_rows_2d,
 };
-use crate::{EndCondition, FitError, FitTolerance, least_squares_control_points};
+#[cfg(doc)]
+use crate::least_squares_control_points;
+use crate::{EndCondition, FitError, FitTolerance};
 use geometry::{Point2, Point3, Vector2, Vector3};
-use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
+use nurbs::{BasisValues, KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
 use std::fmt;
 
 /// When an approximation is good enough, and how many knots it may use.
@@ -252,9 +255,9 @@ pub(crate) fn refine<const K: usize>(
     let tolerance = limits.tolerance.distance();
     let mut interior = first_interior_knots(degree, sets, &places, limits.max_interior_knots)?;
     let mut knots = clamped(degree, first, last, &interior)?;
-    let mut control_points = fit_all(&knots, sets)?;
+    let (mut control_points, mut basis) = fit_all(&knots, sets)?;
     loop {
-        let misses = misses(&knots, sets, &control_points)?;
+        let misses = misses(&knots, sets, &control_points, &basis)?;
         // The first of the largest.
         let worst = misses.iter().copied().min_by(|a, b| b.0.total_cmp(&a.0));
         let worst = worst.ok_or(FitError::NoCurves)?;
@@ -284,7 +287,7 @@ pub(crate) fn refine<const K: usize>(
         let mut more = interior.clone();
         more.insert(more.partition_point(|&u| u < knot), knot);
         let more_knots = clamped(degree, first, last, &more)?;
-        control_points = fit_all(&more_knots, sets).map_err(|error| match error {
+        (control_points, basis) = fit_all(&more_knots, sets).map_err(|error| match error {
             FitError::SchoenbergWhitney { basis } => stop(StopReason::SchoenbergWhitney { basis }),
             FitError::RankDeficient { ratio, column } => {
                 stop(StopReason::RankDeficient { ratio, column })
@@ -371,13 +374,20 @@ pub(crate) fn clamped(
     Ok(KnotVector::new(degree, knots)?)
 }
 
+/// The control points of each set, and the basis values that each fit kept.
+type Fitted<const K: usize> = (Vec<Vec<[f64; K]>>, Vec<Vec<BasisValues>>);
+
 fn fit_all<const K: usize>(
     knots: &KnotVector,
     sets: &[RowSet<'_, K>],
-) -> Result<Vec<Vec<[f64; K]>>, FitError> {
-    sets.iter()
-        .map(|s| least_squares_control_points(knots, s.parameters, s.rows, s.start, s.end))
-        .collect()
+) -> Result<Fitted<K>, FitError> {
+    let fit = |s: &RowSet<'_, K>| {
+        let mut kept = Vec::new();
+        let control = solve_keeping_basis(knots, s.parameters, s.rows, s.start, s.end, &mut kept)?;
+        Ok((control, kept))
+    };
+    let fitted: Result<Vec<_>, FitError> = sets.iter().map(fit).collect();
+    Ok(fitted?.into_iter().unzip())
 }
 
 /// The residual, set and index of every row, in the order of sets and rows.
@@ -385,11 +395,19 @@ fn misses<const K: usize>(
     knots: &KnotVector,
     sets: &[RowSet<'_, K>],
     control_points: &[Vec<[f64; K]>],
+    kept: &[Vec<BasisValues>],
 ) -> Result<Vec<(f64, usize, usize)>, FitError> {
     let mut all = Vec::new();
-    for (s, (set, control)) in sets.iter().zip(control_points).enumerate() {
+    for (s, ((set, control), kept)) in sets.iter().zip(control_points).zip(kept).enumerate() {
         for (i, (&t, row)) in set.parameters.iter().zip(set.rows).enumerate() {
-            let basis = knots.basis_functions(t)?;
+            let fresh;
+            let basis = match kept.get(i) {
+                Some(basis) => basis,
+                None => {
+                    fresh = knots.basis_functions(t)?;
+                    &fresh
+                }
+            };
             let mut miss = [0.0; K];
             for (b, c) in basis.values.iter().zip(&control[basis.first()..]) {
                 for k in 0..K {
@@ -489,7 +507,6 @@ pub(crate) fn norm<const K: usize>(v: [f64; K]) -> Result<f64, FitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nurbs::BasisValues;
 
     #[test]
     fn the_tolerance_is_met_at_and_under_not_over() {

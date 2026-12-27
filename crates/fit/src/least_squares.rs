@@ -1,7 +1,7 @@
 use crate::schoenberg_whitney::check_columns;
 use crate::{BandedLeastSquares, FitError};
 use geometry::{Point2, Point3, Vector2, Vector3};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use nurbs::{BasisValues, KnotVector, NurbsCurve, NurbsCurve2};
 
 /// What a fit must do at one end of the knots' domain.
 ///
@@ -96,6 +96,20 @@ pub fn least_squares_control_points<const K: usize>(
     start: EndCondition<'_, [f64; K]>,
     end: EndCondition<'_, [f64; K]>,
 ) -> Result<Vec<[f64; K]>, FitError> {
+    solve_keeping_basis(knots, parameters, rows, start, end, &mut Vec::new())
+}
+
+/// [`least_squares_control_points`], which also leaves in `kept` the basis
+/// values at each parameter, in order, for a caller that needs them again. It
+/// leaves none where the end conditions determine every control point.
+pub(crate) fn solve_keeping_basis<const K: usize>(
+    knots: &KnotVector,
+    parameters: &[f64],
+    rows: &[[f64; K]],
+    start: EndCondition<'_, [f64; K]>,
+    end: EndCondition<'_, [f64; K]>,
+    kept: &mut Vec<BasisValues>,
+) -> Result<Vec<[f64; K]>, FitError> {
     check_counts(knots, parameters.len(), rows.len(), &start, &end)?;
     if let Some(index) = rows.iter().position(|row| !is_finite(row)) {
         return Err(FitError::NonFinitePoint { index });
@@ -133,8 +147,10 @@ pub fn least_squares_control_points<const K: usize>(
     let origin = start.fixed().map_or(rows[0], |(position, _)| position);
     let bandwidth = (knots.degree() + 1).min(hi - lo);
     let mut system = BandedLeastSquares::<K>::new(hi - lo, bandwidth)?;
+    kept.reserve(parameters.len());
     for (&t, row) in parameters.iter().zip(rows) {
-        let basis = knots.basis_functions(t)?;
+        kept.push(knots.basis_functions(t)?);
+        let basis = &kept[kept.len() - 1];
         let first = basis.first();
         let from = first.max(lo);
         let to = (first + basis.values.len()).min(hi);

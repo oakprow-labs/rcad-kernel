@@ -763,6 +763,53 @@ mod tests {
         assert_eq!(speed(&cylinder), 1.0);
     }
 
+    const SIDES: u32 = 256;
+
+    /// A closed polygon of [`SIDES`] sides about the origin, as a spline of
+    /// degree 1, with the side that starts at the corner `flat` drawn in by
+    /// `by` from the circle of radius 1 through the other corners.
+    fn polygon(flat: u32, by: f64) -> NurbsCurve {
+        let mut knots = vec![0.0];
+        knots.extend((0..=SIDES).map(f64::from));
+        knots.push(f64::from(SIDES));
+        let points = (0..=SIDES)
+            .map(|i| {
+                let at = f64::from(i % SIDES) / f64::from(SIDES) * std::f64::consts::TAU;
+                let radius = if i == flat || i == flat + 1 {
+                    1.0 - by
+                } else {
+                    1.0
+                };
+                Point3::new(radius * at.cos(), radius * at.sin(), 0.0)
+            })
+            .collect::<Vec<_>>();
+        let weights = vec![1.0; points.len()];
+        NurbsCurve::new(nurbs::KnotVector::new(1, knots).unwrap(), points, weights).unwrap()
+    }
+
+    #[test]
+    fn a_tie_of_a_spline_is_broken_by_the_exact_distance() {
+        let tolerance = Tolerance::default();
+        let by = 0.5 * tolerance.linear();
+        let centre = Point3::new(0.0, 0.0, 0.0);
+        let half_side = std::f64::consts::PI / f64::from(SIDES);
+        for flat in [3, 70, 130, 200, 252] {
+            let curve = polygon(flat, by);
+            let tie = crate::locate_spline::foot_on_curve(&curve, centre, tolerance);
+            assert!(
+                matches!(tie, Err(GeometryError::AmbiguousNearest { .. })),
+                "side {flat} is not a tie: {tie:?}"
+            );
+            let foot = foot_on(&curve, centre, tolerance).unwrap();
+            let found = (foot - centre).length();
+            let expected = (1.0 - by) * half_side.cos();
+            assert!(
+                (found - expected).abs() < 1e-3 * by,
+                "side {flat}: {found} is not {expected}"
+            );
+        }
+    }
+
     #[test]
     fn a_straight_p_curve_is_one_segment() {
         let line = geometry::Line2::new(

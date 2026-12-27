@@ -145,8 +145,9 @@ impl Body {
     }
 
     /// Replaces the IDs `entity` came from; an empty list clears them. The
-    /// list is kept as given and nothing is checked, so it may name the entity
-    /// itself, which [`validate`](Self::validate) then refuses. No operator
+    /// list is kept as given, in order, with repeats and of any length, and
+    /// nothing is checked, so it may name the entity itself, which
+    /// [`validate`](Self::validate) then refuses. No operator of `Body`
     /// sets parents: the caller that knows where an entity came from does. The
     /// list goes when the entity is removed, stays with it through
     /// [`renew_id`](Self::renew_id), and is copied with it by

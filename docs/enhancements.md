@@ -4745,6 +4745,23 @@ A piece with a knot inside it can likely also stop halving too early.
 
 **Source.** P5-6 (`crates/topology/src/two_bodies.rs`, `Body::copy_from`).
 
+## Parent records go one step back and are bare numbers
+
+**What.** Two limits of the parents an entity names.
+- A list holds what the entity came from last. A piece of a split edge or face names the entity that was split, not that entity's parents, and an operator that removes an entity drops its list. Once the entity is gone, nothing in the body says what it came from.
+- A parent is a number with no source. An ID that the body's source did not give out, or has not given out yet, can later name an unrelated entity: `copy_from` from an unrelated source keeps the lists as they are, and `from_record` does not advance the source past the parents.
+
+**When it matters.** The first, for a feature tree that follows a face back through several operations. The second, for a caller that mixes bodies from unrelated sources, or sets an ID of its own making.
+
+**Options**
+1. **Leave them.** Recommended: each operation's report says what became what, so a feature tree that keeps the reports can follow them back, and a model shares one ID source.
+2. **Keep the lists of removed entities**, for the first. The record then grows with every operation, and needs a rule for dropping them.
+3. **Advance the source past every parent on loading and copying**, for the second. It changes which IDs a loaded body gives out next.
+
+**Cost.** Option 2 is a second list in `BodyRecord`, a format change. Option 3 is a few lines in `from_record` and `copy_from`.
+
+**Source.** P5-6a (`crates/topology/src/store.rs`, `record.rs`, `two_bodies.rs`).
+
 ## The result checker sees only what its sign grid sees
 
 **What.** The checker for intersection results (`crates/intersect/tests/support/mod.rs`) finds a missing branch from a sign change of the second surface's signed distance along the edges of a grid over the first surface, and a missing touch from grid nodes within the tolerance of the second surface. A touch that falls between nodes, with no sign change, is not seen, and neither is a loop of the result smaller than a cell. Where the tolerance is large against the surfaces, the band of nodes within it around a tangent line is wider than a cell, and the contact rule then asks less of the result than it should.

@@ -575,6 +575,25 @@ mod tests {
         assert_eq!([map.u.size, map.v.size], [17.0 / 8.0, 17.0]);
     }
 
+    /// On a cone `v` is the height, so its rounding is that of the point, however steep the
+    /// side is.
+    #[test]
+    fn a_height_on_a_cone_rounds_as_the_point_does() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let surface = Cone::new(frame, 2.0, 1.5, turn, range(0.0, 1.0), tolerance).unwrap();
+        let line = Line::new(Point3::new(2.0, 0.0, 0.0), up, range(0.0, 1.0), tolerance).unwrap();
+        let (c, s) = (
+            curve_bounds(&line).unwrap(),
+            surface_bounds(&surface).unwrap(),
+        );
+        let map = OwnMap::new(&line, &surface, &c, &s).unwrap();
+        assert_eq!(map.v.size, c[0] + s[0][0]);
+    }
+
     /// Three turns in the 12 quarters of a circle's spline. The angle goes on, and is the
     /// same whatever it was asked for before.
     #[test]

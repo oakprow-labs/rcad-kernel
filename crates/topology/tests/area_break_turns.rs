@@ -622,3 +622,19 @@ fn a_crossing_close_to_a_crossing_of_the_other_coordinate_is_cut_at() {
         }
     }
 }
+
+/// One polynomial in two spans, with a knot beside one of its crossings.
+#[test]
+fn a_crossing_close_to_a_knot_of_the_side_is_cut_at() {
+    let x = Pieces::linear(&[[0.25, 0.6]]);
+    let roots = [0.1, 0.5];
+    for eps in NEAR {
+        for (by, knot) in [(0.5, 0.5 - eps), (0.5, 0.5 + eps), (-0.5, 0.5 + eps)] {
+            let p = product(by, &roots);
+            let u = Pieces::quadratic(&[knot], |t| 0.25 + value(&p, t));
+            let area = beside(&x, &p, &roots, [0.0, 1.0]);
+            let what = format!("crossing {eps} from a knot at {knot}, by {by}");
+            assert_areas(&left_of_spline(&x, &[knot], &u.values), &ALL, area, &what);
+        }
+    }
+}

@@ -581,3 +581,44 @@ fn a_side_of_two_spans_with_crossings_in_one_step_has_its_area() {
         assert_areas(&left_of_spline(&x, &[knot], &u.values), &ALL, area, &what);
     }
 }
+
+/// How far from an end of a side, or from a crossing of another level, a
+/// crossing is put: from well above rounding to just over `1e-9` of the side.
+const NEAR: [f64; 5] = [1e-11, 1e-10, 5e-10, 9e-10, 2e-9];
+
+/// The equal steps find no crossing of three in one step, or one, so the one
+/// next to the end is the spline's own.
+#[test]
+fn a_crossing_close_to_the_start_of_a_side_is_cut_at() {
+    for eps in NEAR {
+        assert_areas_of_crossings(&[&[eps, 0.02, 0.045]], &[0.7, -0.25]);
+    }
+}
+
+#[test]
+fn a_crossing_close_to_the_end_of_a_side_is_cut_at() {
+    for eps in NEAR {
+        assert_areas_of_crossings(&[&[0.955, 0.98, 1.0 - eps]], &[0.2, -0.2]);
+    }
+}
+
+/// The side `u - 1 / 4 = p(t)`, `v = t`, on a surface with a `v` break beside
+/// one of its crossings of the `u` break.
+#[test]
+fn a_crossing_close_to_a_crossing_of_the_other_coordinate_is_cut_at() {
+    let roots = [0.251, 0.28, 0.312];
+    let x = Pieces::linear(&[[0.25, 0.6]]);
+    for eps in NEAR {
+        for (by, at) in [(2.0, 0.28 - eps), (2.0, 0.28 + eps), (-0.5, 0.28 + eps)] {
+            let p = product(by, &roots);
+            let y = Pieces::linear(&[[at, 0.7]]);
+            let area = 0.7 / at * beside(&x, &p, &roots, [0.0, at])
+                + 0.3 / (1.0 - at) * beside(&x, &p, &roots, [at, 1.0]);
+            let [plain, turned] = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            let mirrored = Pieces::linear(&[[1.0 - at, 0.3]]);
+            let faces = [(flat(&x, &y), plain.1), (flat(&mirrored, &x), turned.1)];
+            let what = format!("crossing {eps} from a break at {at}, by {by}");
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}

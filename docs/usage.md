@@ -5292,7 +5292,7 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 ## Booleans
 
-**Not supported yet**, each a typed error: flush or coincident faces (so a box
+**Not supported yet**, each a typed error: faces on one surface that touch or overlap (so a box
 on a box, or a boss standing on a face), an edge in a face, tangent contact,
 equal cylinders that cross, a sheet, a cavity in an operand or in the result,
 and any face that is on neither a plane nor a cylinder, even one far from the

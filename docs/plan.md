@@ -1941,6 +1941,14 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** identities and membership.
   _Depends on: P5-34._
 
+- [x] **P5-74. The boolean is public.** `kernel::boolean`, the report of its result,
+  and a public fault for every failure of a step.
+  **Oracle:** closed-form volumes of boxes and a drilled plate; the report's checker;
+  every refusal hands both operands back unchanged. **Boundary:** a gap of 100
+  tolerances is refused, one just over is accepted.
+  **Decision:** the public names, and the fault for each private failure.
+  _Depends on: P5-35._
+
 ### Stage 3: touching and coincident
 
 - [ ] **P5-36. Curve with curve.** On a shared plane or cylinder: crossings, touches

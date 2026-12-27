@@ -534,12 +534,12 @@ real p-curve and expect it kept on a side that has no face.
 
 ## The public boolean: what its errors do not tell
 
-**What.** Four limits of the errors of `kernel::boolean`.
+**What.** Three limits of the errors of `kernel::boolean`.
 - `Unsolved` is told both for a near miss at the tolerance and for a fault of the kernel. A caller cannot tell which.
 - Its `at` is empty where the failed step names no entity, and leaves out what splitting made, which is of neither operand.
 - An edge on a curve type of the caller's own is not solved. Where the step that intersects it with a face meets it, that is `UnsupportedPair` with both names. Where another step meets it first, placing a point on a face that it bounds, it is `Unsolved` with no names. So with such a body the fault and the names can depend on which operand it is: a box with such a diagonal on a face has it named where it is the first operand of a union with another box, and not where it is the second.
 
-**When it matters.** The first, for a caller that would repair its input. The second, for one that marks the place in a drawing. The last two, for one that writes its own curve types.
+**When it matters.** The first, for a caller that would repair its input. The second, for one that marks the place in a drawing. The last, for one that writes its own curve types.
 
 **Options**
 1. **Leave them.** Recommended: each needs the step that fails to say more.

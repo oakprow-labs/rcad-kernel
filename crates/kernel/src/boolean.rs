@@ -421,9 +421,10 @@ pub(crate) fn counts(body: &Body) -> String {
 ///
 /// # Not supported yet
 ///
-/// These are a typed error: flush or coincident faces, an edge in a face,
-/// tangent contact, equal cylinders that cross, a sheet, a cavity, and any face
-/// that is on neither a plane nor a cylinder, even one far from the other body.
+/// These are a typed error: faces on one surface that touch or overlap, an edge
+/// in a face, tangent contact, equal cylinders that cross, a sheet, a cavity,
+/// and any face that is on neither a plane nor a cylinder, even one far from the
+/// other body.
 /// Nor is an edge on a curve type of the caller's own: a call with one may be
 /// refused. A later version may give a body for the same call. Which fault a
 /// case gives, and the order of the checks, are not promised.

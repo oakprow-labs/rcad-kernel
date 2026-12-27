@@ -179,3 +179,109 @@ fn the_missing_side_of_a_collapsed_end_is_closed() {
     let surface: Shape = Arc::new(surface.unwrap());
     assert_near(area(&surface, &sides), 0.5, "collapsed");
 }
+
+#[test]
+fn a_slanting_join_across_a_v_break_is_cut_there() {
+    // (u, y(v)), where y has slope 1/2 up to v = 1/2 and 3/2 after it.
+    let points = [0.0, 1.0].map(|u| [(0.0, 0.0), (0.25, 0.5), (1.0, 1.0)].map(|(y, _)| (u, y)));
+    let points: Vec<_> = points
+        .concat()
+        .iter()
+        .map(|&(u, y)| Point3::new(u, y, 0.0))
+        .collect();
+    let knots = |inside: &[f64]| {
+        let all = [&[0.0, 0.0], inside, &[1.0, 1.0]].concat();
+        KnotVector::new(1, all).unwrap()
+    };
+    let weights = vec![1.0; points.len()];
+    let surface = NurbsSurface::new(knots(&[]), knots(&[0.5]), points, weights);
+    let surface: Shape = Arc::new(surface.unwrap());
+    for top in [0.5001, 0.9] {
+        let sides = [
+            [[0.0, 0.0], [0.5, 0.0]],
+            [[1.0, top], [1.0, 1.0]],
+            [[1.0, 1.0], [0.0, 1.0]],
+            [[0.0, 1.0], [0.0, 0.0]],
+        ];
+        let over = top - 0.5;
+        let below = 0.0625 + 0.25 * over + 0.75 * over * over;
+        assert_near(
+            area(&surface, &sides),
+            1.0 - 0.5 * below / top,
+            &format!("{top}"),
+        );
+    }
+}
+
+/// The corners of the section of a tube, whose four sides differ in length.
+const SECTION: [[f64; 2]; 5] = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.5], [0.0, 0.0]];
+
+/// A tube of height 1, closed round in `u`, a side of `SECTION` in each quarter.
+fn tube() -> Shape {
+    let points: Vec<_> = SECTION
+        .iter()
+        .flat_map(|&[x, y]| [Point3::new(x, y, 0.0), Point3::new(x, y, 1.0)])
+        .collect();
+    let knots = |inside: &[f64]| {
+        let all = [&[0.0, 0.0], inside, &[1.0, 1.0]].concat();
+        KnotVector::new(1, all).unwrap()
+    };
+    let weights = vec![1.0; points.len()];
+    let surface = NurbsSurface::new(knots(&[0.25, 0.5, 0.75]), knots(&[]), points, weights);
+    Arc::new(surface.unwrap())
+}
+
+/// The mean over `[a, b]` of the area of the tube from `u = 0` to `u`, which
+/// goes on round it past the domain: by the midpoints of fine steps, which are
+/// exact where the area is linear, between its bends.
+fn mean_area(a: f64, b: f64) -> f64 {
+    let length = |k: usize| {
+        let (p, q) = (SECTION[k], SECTION[k + 1]);
+        (q[0] - p[0]).hypot(q[1] - p[1])
+    };
+    let area = |u: f64| -> f64 {
+        let along = 4.0 * u;
+        (-8..8)
+            .map(|k: i32| {
+                let part = (along.min(f64::from(k + 1)) - f64::from(k)).max(0.0);
+                let before = (f64::from(k + 1) - along.max(f64::from(k))).max(0.0);
+                let side = length(k.rem_euclid(4) as usize);
+                if k >= 0 { part * side } else { -before * side }
+            })
+            .sum()
+    };
+    let (low, high) = (a.min(b), a.max(b));
+    let mut cuts = vec![low, high];
+    cuts.extend(
+        (-8..8)
+            .map(|k| f64::from(k) / 4.0)
+            .filter(|&c| c > low && c < high),
+    );
+    cuts.sort_by(f64::total_cmp);
+    let parts = cuts.windows(2);
+    let sum: f64 = parts
+        .map(|w| (w[1] - w[0]) * area((w[0] + w[1]) / 2.0))
+        .sum();
+    sum / (high - low)
+}
+
+#[test]
+fn a_join_across_the_seam_is_integrated_round_the_surface() {
+    for to in [0.125, 0.3125, 0.3749, 1e-4, 0.8751 - 0.75] {
+        let sides = [[[0.25, 0.0], [0.875, 0.0]], [[to, 0.5], [0.25, 0.0]]];
+        let exact = 0.5 * (mean_area(0.875, to + 1.0) - mean_area(to, 0.25));
+        assert_near(area(&tube(), &sides), exact, &format!("to {to}"));
+    }
+}
+
+#[test]
+fn a_step_of_half_a_turn_is_taken_as_it_is_and_a_longer_one_the_other_way() {
+    let half = 0.5_f64;
+    for step in [0.375, half, half.next_up()] {
+        let to = 0.25 + step;
+        let sides = [[[0.125, 0.0], [0.25, 0.0]], [[to, 0.5], [0.125, 0.0]]];
+        let end = if step <= half { to } else { to - 1.0 };
+        let exact = 0.5 * (mean_area(0.25, end) - mean_area(to, 0.125));
+        assert_near(area(&tube(), &sides), exact, &format!("step {step}"));
+    }
+}

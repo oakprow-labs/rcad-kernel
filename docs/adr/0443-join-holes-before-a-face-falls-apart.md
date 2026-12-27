@@ -43,4 +43,4 @@ Revisit: when P5-26 places holes; let `close` in `crates/kernel/src/split_faces.
 
 (Already in the branch: a paragraph "Edit (2026-12-26): PR #443 ..." at the end of docs/adr/0442-split-faces-along-open-chains.md. The PR script fills in the number.)
 
-Edit (2026-12-26): PR #PRNUM places the holes that no chain joins, as the `Revisit` line has it. `FaceHasHoles` is left for a hole whose side is not certain. The bound of the signed areas now also has what the gaps between p-curves at the corners can change, so a curve about as thin as those is `SidesUnclear`.
+Edit (2026-12-26): PR #445 places the holes that no chain joins, as the `Revisit` line has it. `FaceHasHoles` is left for a hole whose side is not certain. The bound of the signed areas now also has what the gaps between p-curves at the corners can change, so a curve about as thin as those is `SidesUnclear`.

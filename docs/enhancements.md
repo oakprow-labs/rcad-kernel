@@ -436,10 +436,10 @@ real p-curve and expect it kept on a side that has no face.
 **What.** Four limits of `split_edges`, which cuts the edges of one operand of a boolean at its new vertices.
 - Two cuts of one edge strictly within the tolerance of each other make one vertex, at the position and with the stored tolerance of the one with the lower parameter. It may not cover the other's position. `new_vertices` joins such points before this step, so it does not give them.
 - A vertex is taken to be at an end of an edge only where it is within the tolerance of the end vertex. An edge that leaves its own end and comes back to it within the tolerance is refused there (`ThroughEnd`), and not cut into a loop at that vertex.
-- The body is not run through `validate` or the geometric check after the cuts, and the errors of this step are the crate's own, not a `BooleanFault`.
+- The body is not run through `validate` or the geometric check after the cuts, and the errors of this step are the crate's own, not a `BooleanFault`: `kernel::boolean` tells them as `Unsolved`, and checks its result with `validate_geometry`.
 - Whether a cut is at an end does not count the edge's own stored tolerance. On an edge that stores more than its end vertices, a position beside an end, off it by their tolerance or more and within the edge's, is cut and not taken as the end. The call then fails where the piece would be too short, with a wrapped `GeometryError`: `InvalidParameterRange` for a cut at the end's parameter, `ExtentBelowTolerance` for one that would leave a piece shorter than the tolerance. The operand is unchanged.
 
-**When it matters.** The first, for a caller that makes new vertices without joining them. The second, for an operand with an edge that touches its own end. The third, when the public boolean is wired: it must map these errors and check what it built. The fourth, for an operand with loose edges between tighter vertices.
+**When it matters.** The first, for a caller that makes new vertices without joining them. The second, for an operand with an edge that touches its own end. The third, for a caller of the public boolean that wants to know what went wrong. The fourth, for an operand with loose edges between tighter vertices.
 
 **Options**
 1. **Leave them.** Recommended: the joining of P5-22 rules out the first, the second is an operand that touches itself, and P5-29 checks the result of a boolean as a whole.
@@ -534,19 +534,20 @@ real p-curve and expect it kept on a side that has no face.
 
 ## The public boolean: what its errors do not tell
 
-**What.** Three limits of the errors of `kernel::boolean`.
+**What.** Four limits of the errors of `kernel::boolean`.
 - `Unsolved` is told both for a near miss at the tolerance and for a fault of the kernel. A caller cannot tell which.
 - Its `at` is empty where the failed step names no entity, and leaves out what splitting made, which is of neither operand.
-- That an edge and a face are of kinds the intersector is not solved for is told as `UnsupportedPair`. No public call reaches it today, since every face must be a plane or a cylinder and every curve that a body can be saved with is solved, so only the mapping is tested and not the step that names the two.
+- An edge on a curve type of the caller's own is not solved. Where the step that intersects it with a face meets it, that is `UnsupportedPair` with both names. Where another step meets it first, placing a point on a face that it bounds, it is `Unsolved` with no names. So with such a body the fault and the names can depend on which operand it is: a box with such a diagonal on a face has it named where it is the first operand of a union with another box, and not where it is the second.
 
-**When it matters.** The first, for a caller that would repair its input. The second, for one that marks the place in a drawing.
+**When it matters.** The first, for a caller that would repair its input. The second, for one that marks the place in a drawing. The last two, for one that writes its own curve types.
 
 **Options**
 1. **Leave them.** Recommended: each needs the step that fails to say more.
 2. **Give each near miss a fault of its own,** as P5-37 to P5-43 take the cases.
 3. **Name the operand entity that a piece is of.** The split steps know it.
+4. **Tell an unsupported curve as `UnsupportedPair` from every step that meets it,** with the edge or face that the step holds.
 
-**Cost.** Option 2 is in the step of each case. Option 3 is small, in `crates/kernel/src/boolean.rs`.
+**Cost.** Option 2 is in the step of each case. Option 3 is small, in `crates/kernel/src/boolean.rs`. Option 4 is in each step that locates a point.
 
 **Source.** PR #PRNUM.
 
@@ -557,7 +558,7 @@ real p-curve and expect it kept on a side that has no face.
 - The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
 - They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
 - Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
-- Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` with a name. It is a typed refusal that hands the operands back, not a wrong body.
+- Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` of that step's own; `kernel::boolean` tells either as `Unsolved`. It is a typed refusal that hands the operands back, not a wrong body.
 
 **When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The last, for a caller that wants to say what is wrong; P5-37 takes faces that near. The others, only if a fault hides where the tests do not look.
 

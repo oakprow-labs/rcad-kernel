@@ -84,6 +84,7 @@ impl From<IntersectError> for NewVertexError {
         }
     }
 }
+
 impl From<FacePairError> for NewVertexError {
     fn from(e: FacePairError) -> Self {
         match e {

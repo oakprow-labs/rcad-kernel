@@ -5296,7 +5296,8 @@ assert_eq!(pipe.body().faces().len(), 4);
 on a box, or a boss standing on a face), an edge in a face, tangent contact,
 equal cylinders that cross, a sheet, a cavity in an operand or in the result,
 and any face that is on neither a plane nor a cylinder, even one far from the
-other body. A later version may give a body for the same call.
+other body. Nor is an edge on a curve type of the caller's own: a call with one
+may be refused. A later version may give a body for the same call.
 
 `boolean(first, second, operation, options)` makes the `Operation::Union`,
 `Intersection` or `Subtraction` of two solids. `first` is the target and

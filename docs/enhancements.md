@@ -526,7 +526,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The second, for a feature that names an edge that another body only rested on. The fourth, for bodies loaded each with a source of its own. The fifth, for a feature tree that has to find one of the two again after the operands move. The sixth, for a small hole in a body of thousands of faces.
 
 **Options**
-1. **Leave it.** Recommended: the first is a result that a solid cannot have, and the third and the fourth are errors with a name. The fifth needs the rule for names of the feature tree, which is not written yet.
+1. **Leave it.** Recommended: the first is a result that a solid cannot have, the third is refused by P5-30, and the fourth is an error with a name. The fifth needs the rule for names of the feature tree, which is not written yet.
 2. **Join the two halves of such an edge again** before the body is given back, with `join_edges_kill_vertex`. The edge has a new ID even so, unless the cut is not made at all.
 3. **Refuse operands from unrelated sources in `check_operands`,** before any work.
 4. **Work on one copy,** and take the dropped faces out of it before it is cut, where no vertex has more than two arcs.

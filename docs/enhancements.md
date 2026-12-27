@@ -4897,6 +4897,8 @@ Measured on unions, intersections and differences of two random boxes through th
 
 These are the largest of one sample of about 65000 results and not bounds; another sample found 1.7e-8 and 1.4e-4 mm³ at 1 m. Bodies came back at every gap, and the largest differences were mostly from half a tolerance to one. The errors returned were up to 7e-12 mm³ at the origin and 7e-10 at 1 m for the smaller boxes, and 1.2e-9 and 2.3e-8 for the larger.
 
+Areas are off too: for intersections of two boxes at general angles the largest differences found in samples, not a bound, were about 2e-8 mm² at a tolerance of 1e-5 and 6e-5 mm² at 2^-10, against returned errors of about 2e-12 mm². The samples leave out boxes tilted against each other by about a tolerance over their size, where the boolean itself drops slivers within tolerance.
+
 **Where the boxes meet exactly** the same sample found values off by more than their error too: within 8 mm of the origin by up to 3.2e-8 mm³ at 2^-10, and 1 m out, at either tolerance, by up to 3.7e-10 mm³ for the smaller boxes and 2.1e-9 for the larger, past the error by up to 2.8e-10 and 5.3e-10. Part of what is left far out is the evaluation bound of "Volume far from the origin loses accuracy".
 
 **When it matters.** A tight target on a body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance.

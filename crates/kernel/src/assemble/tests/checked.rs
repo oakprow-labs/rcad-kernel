@@ -8,10 +8,16 @@ use super::same::pairs;
 use super::unrelated_ids::numbered_after;
 use super::*;
 use crate::boolean::run::{Failure, RunError, Why, checked, refusal, run};
+use crate::face_groups::FaceGroupError;
+use crate::face_groups::choose::ChooseError;
+use crate::new_arcs::NewArcError;
+use crate::split_faces::SplitFaceError;
 use crate::{BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Report};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use topology::{Entity, Fault, GeometricError, Misfit, MisfitKind, ValidationError};
+
+mod unevaluable;
 
 fn options() -> BooleanOptions {
     BooleanOptions::default().with_tolerance(tolerance())
@@ -361,6 +367,43 @@ fn a_body_that_validate_refuses_is_refused_with_its_fault() {
         }
     });
     assert_eq!(structure(body), Fault::DegenerateLoop);
+
+    assert_eq!(structure(there_and_back(&cube())), Fault::LoopTooThin);
+
+    // Too fast to evaluate at the end of its range.
+    let body = edited(&cube(), |record| {
+        for side in sides_of_first_face(record) {
+            let line = &mut record["halfedges"][side]["pcurve"];
+            line["velocity"] = serde_json::json!({"u": 1.7e308, "v": 0.0});
+        }
+    });
+    assert_eq!(structure(body), Fault::NonFinitePosition);
+}
+
+/// The body with the loop of its first face running over one half circle and
+/// back, side by side, so that it encloses nothing.
+fn there_and_back(body: &Body) -> Body {
+    edited(body, |record| {
+        for (i, side) in sides_of_first_face(record).into_iter().enumerate() {
+            let id = record["halfedges"][side]["id"].clone();
+            let edges = record["edges"].as_array().unwrap();
+            let along = edges.iter().any(|edge| edge["halfedge"] == id);
+            // Over the top either way: from the right anticlockwise, or from
+            // the left clockwise.
+            let (from, winding) = if (i % 2 == 0) == along {
+                (2.0, "CounterClockwise")
+            } else {
+                (-2.0, "Clockwise")
+            };
+            record["halfedges"][side]["pcurve"] = serde_json::json!({
+                "kind": "Circle2",
+                "centre": {"u": 4.0, "v": 4.0},
+                "start": {"u": from, "v": 0.0},
+                "winding": winding,
+                "domain": {"start": 0.0, "end": PI},
+            });
+        }
+    })
 }
 
 /// The body with its record changed by hand, and loaded again.
@@ -473,9 +516,9 @@ fn shapes_that_do_not_fit_are_refused_with_their_misfit() {
     assert_eq!(collapsed, MisfitKind::CollapsedSideOffVertex);
 }
 
-// What breaks the links of a body cannot be made outside `topology`, and a
-// record of it does not load; a shape that cannot be evaluated neither. The
-// check tells them by the error alone, so the error is made by hand.
+// Faults in the links of a body have no damaged body here: a record that has one
+// does not load, and the operators of `topology` are there to keep the links
+// whole. So each error is also made by hand.
 #[test]
 fn every_error_of_the_checks_but_those_of_the_way_out_is_an_invalid_result() {
     use Fault::*;
@@ -513,6 +556,54 @@ fn every_error_of_the_checks_but_those_of_the_way_out_is_an_invalid_result() {
     });
     for error in structure.into_iter().chain([unevaluable]) {
         assert_eq!(refusal(error), Why::Failed(Failure::Invalid(error)));
+    }
+}
+
+#[test]
+fn the_steps_and_the_check_work_at_the_tolerance_of_the_options() {
+    // A small box whose top is half a tolerance under that of the big one, which
+    // at a finer tolerance is clear of it and leaves a cavity.
+    let big = cube();
+    let subtracted = |gap: f64| {
+        let small = boxed(&world(), [3.0; 3], [5.0, 5.0, 8.0 - gap]).body;
+        let operands = on_one_source([&big, &small], 0);
+        let [first, second] = operands.each_ref().map(Body::duplicate);
+        why(
+            run(Operation::Subtraction, first, second, options()),
+            &operands,
+        )
+    };
+    assert_eq!(subtracted(2.0 * T), Why::Fault(BooleanFault::VoidResult {}));
+    let found = subtracted(0.5 * T);
+    assert!(
+        matches!(found, Why::Fault(ref fault) if *fault != BooleanFault::VoidResult {}),
+        "{found:?}"
+    );
+
+    // An operand that is sound only at the tolerance asked for, whose faces are
+    // all kept as they are.
+    let loose = edited(&big, |record| {
+        let side = sides_of_first_face(record)[0];
+        shifted(&mut record["halfedges"][side]["pcurve"], 0.5 * T);
+    });
+    assert!(loose.validate_geometry(Tolerance::default()).is_err());
+    let apart = boxed(&world(), [9.0; 3], [11.0; 3]).body;
+    let [first, second] = on_one_source([&loose, &apart], 0);
+    let result = run(Operation::Union, first, second, options()).unwrap();
+    assert_eq!(result.body().shells().len(), 2);
+}
+
+// No two solids are known that bring each of these out of its step.
+#[test]
+fn a_fault_of_a_step_is_the_fault_of_the_boolean() {
+    let fault = BooleanFault::VoidResult {};
+    let told = [
+        Why::from(NewArcError::Fault(fault.clone())),
+        Why::from(SplitFaceError::Fault(fault.clone())),
+        Why::from(ChooseError::Groups(FaceGroupError::Fault(fault.clone()))),
+    ];
+    for found in told {
+        assert_eq!(found, Why::Fault(fault.clone()));
     }
 }
 

@@ -810,6 +810,41 @@ mod tests {
         }
     }
 
+    // Two sides face the centre, one nearer by half the tolerance, each in its
+    // own half of the parameters.
+    #[test]
+    fn halving_a_tied_spline_keeps_the_nearer_half() {
+        let tolerance = Tolerance::default();
+        let near = 1.0 - 0.5 * tolerance.linear();
+        let knots = vec![0.0, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.0];
+        for (left, right) in [(1.0, near), (near, 1.0)] {
+            let points = [
+                (-left, -0.5),
+                (-left, 0.5),
+                (-left, 2.0),
+                (right, 2.0),
+                (right, 0.5),
+                (right, -0.5),
+            ]
+            .map(|(x, y)| Point3::new(x, y, 0.0));
+            let knots = nurbs::KnotVector::new(1, knots.clone()).unwrap();
+            let curve = NurbsCurve::new(knots, points.to_vec(), vec![1.0; 6]).unwrap();
+            let centre = Point3::new(0.0, 0.0, 0.0);
+            let tie = curve.nearest_point(centre, tolerance);
+            assert!(
+                matches!(tie, Err(GeometryError::AmbiguousNearest { .. })),
+                "not a tie: {tie:?}"
+            );
+            let foot = crate::locate_spline::foot_on_curve(&curve, centre, tolerance).unwrap();
+            let expected = if right < left { right } else { -left };
+            assert!(
+                (foot.x - expected).abs() < 1e-3 * tolerance.linear(),
+                "{} is not {expected}",
+                foot.x
+            );
+        }
+    }
+
     #[test]
     fn a_straight_p_curve_is_one_segment() {
         let line = geometry::Line2::new(

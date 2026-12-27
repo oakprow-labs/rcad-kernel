@@ -12,6 +12,7 @@ use super::box_drum::{EXACT, History, ROUNDING, Scene, each_call, fit_off};
 use super::*;
 use crate::boolean::run::run;
 use crate::boolean::run::{Failure, RunError};
+use crate::face_groups::choose::ChooseError;
 use crate::new_arcs::NewArcError;
 use crate::{BooleanFault, BooleanOptions};
 use intersect::IntersectError;
@@ -625,6 +626,29 @@ fn crossing_walls_that_touch_are_refused() {
                 )
             });
         }
+    }
+}
+
+// Walls that cross and overlap from outside by hardly more than the tolerance:
+// no step can tell the sliver from a touch (P5-41).
+#[test]
+fn crossing_walls_hardly_into_each_other_are_refused() {
+    for to in near(1.0) {
+        let at = Place { to, scale: 1.0 };
+        let other = across(&at, 4.5 - 1.1 * T, [-6.0, 12.0]);
+        assert_refused(&at, &other, "sliver", |error| {
+            let RunError::Failed { failure, .. } = error else {
+                return false;
+            };
+            matches!(
+                **failure,
+                Failure::Choose(ChooseError::OnOther { .. })
+                    | Failure::NewArcs(NewArcError::UnsupportedPair {
+                        error: IntersectError::SingularIntersection { .. },
+                        ..
+                    })
+            )
+        });
     }
 }
 

@@ -34,7 +34,7 @@ fn face_at(body: &Body, at: Point3) -> EntityRef {
 }
 
 /// A frame whose three axes all rise at one slope, or all fall.
-fn on_its_corner(to: &Frame, at: [f64; 3], rises: bool) -> Frame {
+pub(super) fn on_its_corner(to: &Frame, at: [f64; 3], rises: bool) -> Frame {
     let up = if rises { 1.0 } else { -1.0 } / 3.0_f64.sqrt();
     let (a, b) = (6.0_f64.sqrt().recip(), up.signum() / 2.0_f64.sqrt());
     frame(to, at, [-a, -b, up], [2.0 * a, 0.0, up])
@@ -581,6 +581,69 @@ fn a_loose_point_on_a_face_in_pieces_is_judged_by_the_piece_it_is_on() {
         let names = not_manifold(case.make(Operation::Subtraction));
         let face = face_at(&case.bodies[1], at + Vector3::new(0.0, 0.0, -gap));
         assert_eq!(names, [vertex_at(&case.bodies[0], at + loose.shift), face]);
+    }
+}
+
+/// A block round the origin, 6 up to the lowest point of its top. The top is three
+/// planes that rise from there by 0.06, and has no other vertex near. The vertex
+/// there stores ten tolerances.
+fn dished() -> Body {
+    let mut above: Option<Body> = None;
+    for (i, turn) in [0.0, 2.0 * PI / 3.0, 4.0 * PI / 3.0]
+        .into_iter()
+        .enumerate()
+    {
+        let (sin, cos) = f64::sin_cos(turn);
+        let up = [-0.06 * cos, -0.06 * sin, 1.0];
+        let place = frame(&world(), [0.0, 0.0, 6.0], up, RIGHT);
+        let wide = 9.0 + 4.0 * i as f64;
+        let part = boxed(&place, [-wide, -wide, 0.0], [wide, wide, wide]).body;
+        above = Some(match above {
+            None => part,
+            Some(above) => combined([&above, &part], Operation::Intersection),
+        });
+    }
+    let block = boxed(&world(), [-4.5, -3.5, 0.0], [3.5, 4.5, 8.0]).body;
+    let loose = Loose {
+        from: p([0.0, 0.0, 6.0]),
+        shift: Vector3::new(0.0, 0.0, 0.0),
+        vertex: Some(10.0 * T),
+        edges: None,
+    };
+    loosened(
+        &combined([&block, &above.unwrap()], Operation::Subtraction),
+        &loose,
+    )
+}
+
+fn combined(pair: [&Body; 2], operation: Operation) -> Body {
+    let case = Case::build(on_one_source(pair, 0), None).unwrap();
+    case.make(operation).unwrap().body
+}
+
+// A small box is over the lowest point of the dish, by more than the vertex there
+// stores and less than that and the tolerance of its edges together. Its underside
+// is kept. The top of the slab, which the point is on, is not.
+#[test]
+fn a_kept_face_in_reach_that_the_point_is_not_on_does_not_count() {
+    let dish = dished();
+    let volume = measures(&dish, 400.0)[0];
+    let mut slab = boxed(&world(), [-8.0, -7.0, 3.0], [10.0, 11.0, 6.0]).body;
+    let (half, low) = (80.0 * T, 6.0 + 10.5 * T);
+    let small = boxed(&world(), [-half, -half, low], [half, half, low + 1.0]).body;
+    slab.copy_from_with_new_ids(&small).unwrap();
+
+    let want = volume + 3.0 * (18.0 * 18.0 - 64.0) + 4.0 * half * half;
+    for pair in [[&dish, &slab], [&slab, &dish]] {
+        let case = Case::build(on_one_source(pair, 0), None).unwrap();
+        let rests = |new: &&NewVertex| (new.position - p([0.0, 0.0, 6.0])).length() < T;
+        let listed = &case.vertices.iter().find(rests).unwrap().faces;
+        // The three of the dish and one of the slab.
+        assert_eq!(listed.len(), 4);
+        let made = case.make(Operation::Union).unwrap();
+        assert_sound(&case, &made, false);
+        assert_eq!(made.body.shells().len(), 2);
+        assert!((measures(&made.body, 1000.0)[0] - want).abs() < 1e-4);
     }
 }
 

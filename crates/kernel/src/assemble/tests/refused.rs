@@ -161,3 +161,60 @@ fn operands_whose_ids_do_not_fit_together_are_an_error_where_both_are_kept() {
         );
     }
 }
+
+/// The error of a body whose IDs mean something else in the other.
+fn assert_ids_clash(found: Result<Assembled, AssembleError>, what: &str) {
+    let found = error(found);
+    let AssembleError::Locate(LocateError::Topology(TopologyError::IdNotFresh { .. })) = found
+    else {
+        panic!("{what}: {found:?}");
+    };
+}
+
+/// Makes everything of the cube of 8 and `other`, which has the volume `size`,
+/// touches the cube at most in a point and is all in it or all out of it. Each has
+/// an ID source of its own, so that one number can name a vertex of both.
+fn assert_own_sources(other: impl Fn() -> Body, size: f64, within: bool) {
+    for order in [0, 1] {
+        let mut pair = [boxed(&world(), [0.0; 3], [8.0; 3]).body, other()];
+        pair.rotate_left(order);
+        let case = Case::build(pair, None).unwrap();
+        assert!(case.arcs.is_empty());
+        for operation in OPERATIONS {
+            let what = format!("{within} {order} {operation:?}");
+            let volume = match (operation, within, order) {
+                (Operation::Union, true, _) | (Operation::Subtraction, false, 0) => 512.0,
+                (Operation::Intersection, true, _) | (Operation::Subtraction, false, _) => size,
+                (Operation::Intersection, false, _) | (Operation::Subtraction, true, 1) => 0.0,
+                (Operation::Union, false, _) | (Operation::Subtraction, true, _) => {
+                    assert_ids_clash(case.make(operation), &what);
+                    continue;
+                }
+            };
+            let made = case.make(operation);
+            let made = made.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert_sound(&case, &made, false);
+            let want = if volume == 0.0 { NOTHING } else { BOX };
+            assert_eq!(counts(&made.body), want, "{what}");
+            let found = measures(&made.body, 520.0)[0];
+            assert!((found - volume).abs() < 1e-5, "{what}: {found}");
+        }
+    }
+}
+
+#[test]
+fn a_corner_on_a_face_is_judged_by_what_is_kept_if_each_operand_has_its_own_ids() {
+    for rises in [true, false] {
+        let place = touching::on_its_corner(&world(), [3.0, 5.0, 8.0], rises);
+        let other = || boxed(&place, [0.0; 3], [1.0, 2.0, 3.0]).body;
+        assert_own_sources(other, 6.0, !rises);
+    }
+}
+
+#[test]
+fn what_one_operand_alone_gives_needs_no_ids_that_fit_the_other() {
+    for (low, within) in [([3.0; 3], true), ([9.0; 3], false)] {
+        let high = low.map(|x| x + 2.0);
+        assert_own_sources(|| boxed(&world(), low, high).body, 8.0, within);
+    }
+}

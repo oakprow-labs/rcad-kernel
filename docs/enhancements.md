@@ -899,6 +899,49 @@ refused.
 
 **Source.** PR #385, task P4-24 part 1. The rule is P4-8's (PR #185).
 
+### Revolutions: a line of a very small angle far from the origin is refused
+
+**Limit.** `revolve_line` takes a cone's angle from the line's direction, while
+its ends carry the rounding of their coordinates. At a very small angle the two
+can put the apex more than the linear tolerance apart, and the line is refused
+with `Geometry(PastApex)`. The spline surface that P4-8 gave did not refuse it.
+
+**When it matters.** For lines nearly along the axis, ending on it, far from the
+origin. It takes a small angle and a distance, not a great length. With a random
+tilted axis within 100 m of the origin along each coordinate and 40,000 lines
+ending on the axis, the refused were 16,312 at 500 mm and 5e-8 rad, and 18,958
+at 2.3 m and 1.3e-8 rad.
+
+**Options**
+
+1. **Take the angle from the two radii when an end is the apex,** so that the
+   cone goes through both ends. Recommended: it is a small change, and it needs a
+   rule for a quotient that falls under the angular tolerance.
+2. **Build near the origin and move the body,** with `Body::transform`.
+
+**Cost.** Option 1 is a few lines in `cone`
+(`crates/construct/src/revolve.rs`), with its boundary tests.
+
+**Source.** Task P4-27 part 1.
+
+### Revolutions: a plane can miss a line by more than its deviation
+
+**Limit.** For a line square to the axis whose ends are out of the profile's
+plane by different amounts, `revolve_line` gives a `Plane` whose `deviation`
+counts only the line's rise along the axis. The plane can be off the true
+revolution by what an end is out of the profile's plane, under the linear
+tolerance.
+
+**When it matters.** For a caller that adds up `deviation` to bound an error.
+
+**Options**
+
+1. **Report the larger of the two,** as a cone does. Recommended: it is a few
+   lines in `plane` (`crates/construct/src/revolve.rs`), with a test.
+2. **Say in the docs that a plane's `deviation` is along the axis only.**
+
+**Source.** Task P4-27 part 1. The plane is P4-8's (PR #185).
+
 ### Revolutions: a very short edge square to the axis is built
 
 **Limit.** `revolve_solid` refuses an edge along the axis that is shorter than the
@@ -953,8 +996,7 @@ P4-23, whose text in docs/plan.md is about extrusions only, and no other task ha
 them.
 
 **When it matters.** For a part turn with a channel through it, such as a bend of a
-rectangular pipe. While the sides can only be planes and cylinders, that is a hole
-of lines along the axis and square to it.
+rectangular pipe. That is a hole of lines along the axis and square to it.
 
 **Options**
 
@@ -4499,6 +4541,8 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 **Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the shell's distance from the origin and its length. Blocks, from a wide plate to a needle, are undecided when they are thinner than 2 to 64 roundings (`2^-53`) of the two added up: at most 7e-12 mm at 1 m and 7e-9 mm at 1 km. Solids between two bicubic patches need up to 260 of them. One kind of face needs more. If the lines of constant `u` and those of constant `v` both run nearly along a long thin face, its two derivatives are nearly parallel, and their cross product loses most of its digits. In needles whose height leans along them by half their length, that began at about 2e-9 of the length: at the default tolerance, a needle 1e-5 mm thick and over 5 m long. The more they lean, the sooner. `volume`, `shell_volume` and `face_volume` are as they were.
 
 **Update (P4-25).** The blocks above do not stand for thin rings and part turns with a large radius that are far from the origin: these are undecided much sooner. Measured with `revolve_solid` at the default tolerance, about an axis through the origin, by a full turn and by 6.2 radians, which gave the same verdicts. Sections are radial width by height, in mm. Refused at radius 1 m and 10 m up the axis: 0.0001 x 0.00003 and 0.00003 x 0.0001 (for the first, a volume of 1.9e-5 mm3 with an error of 4.7e-5). Refused at radius 10 m and 1 m up: the same two. Refused at radius 10 m and 10 m up: those two, 0.0001 x 0.0001, 0.001 x 0.00003 and 0.00003 x 0.001. None of these five sections was refused at radius 1 or 100 mm up to 10 m up the axis, at radius 1 m up to 1 m up, or at radius 10 m at the origin. The cause has not been established. **When it matters:** for a very thin washer or shim of a large radius, placed far from the origin. **Options:** find which term of the error grows, and tighten it (recommended); or leave it, since the refusal is safe and the caller can build nearer to the origin. **Source.** P4-25.
+
+**Update (P4-27 part 1).** `volume` can be off by far more than the error it reports for a small revolved body far from the origin whose axis is a little out of the profile's plane, or leans across it, by less than the linear tolerance. The body is valid, but its cones and cylinders miss the caps by up to that much, and the gap counts times the distance from the origin. Measured at (1000, 1000, 1000) mm with an axis 2e-6 mm out of the plane at one end and 2e-6 mm the other way at the other, turned 4 radians: a section about 1 mm across was 1.2e-3 mm3 off with walls (0.07 %) and 6.6e-4 with slanted sides. One about 0.1 mm across was 6.6 % and 5.2 % off. The reported errors were 3e-8 mm3 or less. By a full turn the largest was 1.2e-5 of the volume, and at the origin none was over 4e-10 of it. This is new with cones: before, such a leaning wall or slanted line was refused, and given as a spline of degree 1 it has a side that meets the caps, which was within 7e-9 of the volume. **When it matters:** for parts of about 1 mm or less, 1 m or more from the origin. **Options:** option 1 above, a reference point near the body (recommended), or build near the origin and measure before moving. **Source.** P4-27 part 1.
 
 
 ## Slack p-curves can turn the sign of a thin ring

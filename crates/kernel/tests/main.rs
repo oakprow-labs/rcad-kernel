@@ -31,6 +31,7 @@ mod report_check;
 mod report_join;
 mod revolve;
 mod revolve_boundaries;
+mod revolve_cones;
 mod revolve_on_axis;
 mod revolve_poles;
 mod revolve_poles_boundaries;

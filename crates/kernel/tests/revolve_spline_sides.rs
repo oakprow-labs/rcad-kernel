@@ -4,9 +4,7 @@
 use crate::extrude::{assert_at, at, counts, ends, get, line, placed, profile};
 use crate::extrude_holes::genus;
 use crate::revolve::{Axis, upright};
-use crate::revolve_boundaries::{
-    assert_touches, assert_unsupported, construct_error, refused, revolve,
-};
+use crate::revolve_boundaries::{assert_touches, construct_error, refused, revolve};
 use crate::revolve_on_axis::{check_valid_with, face_named, named};
 use crate::revolve_poles::{assert_flux, backwards, bezier, check_markers, outlines, sphere};
 use crate::revolve_rims::{assert_rims, cylinder_radii};
@@ -15,6 +13,7 @@ use crate::revolve_ring::{
 };
 use crate::round_trip::round_trip_unmeasured;
 use construct::{ConstructError, Profile, ProfileCurve, ProfileEdge};
+use fit::FitError;
 use geometry::{GeometryError, ParameterRange, RigidTransform};
 use kernel::{Kind, LayeredBody, LayeredRole, RevolveError};
 use numeric::Tolerance;
@@ -591,7 +590,16 @@ fn a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis() {
         // A profile made with a looser tolerance has wider gaps.
         on_axis(refused(&made(gapped_dome(5e-3, 0.0), loose), angle));
         let error = refused(&made(gapped_dome(5e-3, 1e-3), loose), angle);
-        assert_unsupported(&error, 2);
+        // The line is a cone, and the gap to it is more than an edge may hold.
+        let too_far = matches!(
+            error,
+            RevolveError::Side {
+                segment: 1,
+                error: ConstructError::Fit(FitError::PcurveBoundNotMet { .. }),
+                ..
+            }
+        );
+        assert!(too_far, "{error:?}");
         let error = refused(&made(square(5e-3, 0.0), loose), angle);
         let no_circle = matches!(
             error,

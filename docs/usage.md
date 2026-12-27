@@ -2183,14 +2183,22 @@ clockwise turn is a turn about the reversed direction.
 A line whose angle to the axis is within the angular tolerance of 0 or pi
 (`<`) gives a `Cylinder`, where `u` is the angle and `v` runs along the axis
 from the foot of the line's start on the axis. A line within the angular tolerance of a
-right angle (`<`) gives a `Plane`, whose domain holds the swept sector widened
-by the linear tolerance, as import widens one, and whose map is polar: the
-`(u, v)` of a point are its coordinates in the plane's axes. Any other line, a
-circle and a spline give a `NurbsSurface` of degree 2 in `u`, where `u` goes
-round the axis and `v` along the profile, and `u` is the parameter of the spline
-`NurbsCurve::from_circle` makes of a circle over `[0, angle]`, not the angle (see
-`AngleMap`), and `v` is the profile's own parameter. For a circle that is the
-parameter of its spline, and `AngleMap::from_circle` gives it from the angle.
+right angle (`<`) gives a `Plane`, whose domain holds the swept sector widened by the
+linear tolerance, as import widens one, and whose map is polar: the `(u, v)` of a
+point are its coordinates in the plane's axes. Any other line gives a `Cone` through
+its two ends. Its `z` is the axis, or the axis reversed where the line gets farther
+from the axis that way, since a `Cone` widens along its `z`. `u` is the angle, or its
+negative when `z` is reversed, and `v` runs along that `z` from the foot of the line's
+start. A line whose ends are out of the profile's plane by different amounts is skew
+to the axis: what it goes sideways widens nothing, so unless it is within the
+tolerance of along or square to the axis by its direction, its angle is the one in
+that plane, which can make it a `Cylinder` too. An end that would be a cone's apex
+(below) counts as on the axis for that angle. A circle and a spline give a
+`NurbsSurface` of degree 2 in `u`, where `u` goes round the axis and `v` along the
+profile, and `u` is the parameter of the spline `NurbsCurve::from_circle` makes of a
+circle over `[0, angle]`, not the angle (see `AngleMap`), and `v` is the profile's own
+parameter. For a circle that is the parameter of its spline, and
+`AngleMap::from_circle` gives it from the angle.
 The row of the net at `u = 0` is the profile's control points, bit for bit. A
 full turn closes to rounding.
 
@@ -2201,9 +2209,12 @@ for an angle outside `[0, turn]` (both ends are inside), and for a circle, whose
 checked: the surface refuses a `v` outside its domain when it is evaluated.
 `collapsed` says which ends of the profile, less than the linear tolerance from
 the axis, make a side of the surface a single point: a cone's apex, or the poles
-of a sphere. A cylinder and a plane have none. The surface is not moved onto the axis. For a line within the
-angular tolerance of parallel or perpendicular, `deviation` is the most a point
-can be off the true revolution.
+of a sphere. A cone also has its apex at an end that is past the axis in the
+profile's plane, though out of that plane by enough to be further from it. A cylinder
+and a plane have none. A spline surface is not moved onto the axis, but a cone's apex
+is on it exactly. For a line within the angular tolerance of parallel or
+perpendicular, and for an end of a cone's line that is put on the axis or is out of
+the profile's plane, `deviation` is the most a point can be off the true revolution.
 
 The checks run in this order. The axis direction must not be zero or non-finite
 (`Geometry(InvalidDirection)`) and the origin must be finite
@@ -2242,7 +2253,7 @@ assert!((point - Point3::new(0.0, 2.0, 2.5)).length() < 1e-12);
 // A slanted line from the axis is a cone, and its apex side is collapsed.
 let slant = Line::between(origin, Point3::new(3.0, 0.0, 4.0), tolerance)?;
 let cone = revolve_line(&slant, origin, z, PI, tolerance)?;
-assert!(matches!(cone.surface, RevolvedSurface::Spline(_)));
+assert!(matches!(cone.surface, RevolvedSurface::Cone(_)));
 assert!(cone.collapsed.v_start && !cone.collapsed.v_end);
 
 // A half circle about a centre on the axis is a sphere, collapsed at both
@@ -4664,28 +4675,29 @@ and gives a solid, as a `LayeredBody`. The angle is in radians, and the turn is
 anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
-The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. It can also have splines, which sweep a
-`NurbsSurface`. A spline can be next to another, to a line square to the axis or to
-one along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
-line given as a spline is not.
+The profile is made of lines along the axis, which sweep a `Cylinder`, lines
+square to it, which sweep a `Plane`, and slanted lines, which sweep a `Cone`. It
+can also have splines, which sweep a `NurbsSurface`. A spline can be next to
+another or to any such line. Circles and holes are errors for now; a circle given
+as a spline is not.
 
-A part turn has two caps: one on the profile's plane, and one on that plane turned
-by the angle. Each corner of the profile goes round on a `Circle` whose parameter
-is the angle, or on a spline between a spline side and another or a plane (below). A full turn has no caps. Its cylinders have their seam where the
-profile was, and so do the sides of its splines. Its planes have no seam. A corner
-at the end of a spline goes round on a spline as well, unless it meets a line along the
-axis. That spline's parameter is the `u` of the side's surface and not the angle, so
-every p-curve on both of its sides is exact.
+A part turn has two caps: one on the profile's plane, and one on that plane turned by
+the angle. Each corner of the profile goes round on a `Circle` whose parameter is the
+angle, or on a spline between a spline side and another or a plane (below). A full
+turn has no caps. Its cylinders have their seam where the profile was, and so do the
+sides of its splines. Its planes have no seam. A corner at the end of a spline goes
+round on a spline as well, unless it meets a line along the axis or a slanted one.
+That spline's parameter is the `u` of the side's surface and not the angle, so every
+p-curve on both of its sides is exact.
 
-Where a spline meets a line along the axis, the corner stays on a `Circle`, and the
-side of the line stays an exact `Cylinder`. The p-curve of the circle on the spline
-side is fitted, at the angle, with a knot where the arcs of the circle's spline meet.
-The fit aims at a hundredth of the linear tolerance, or at 4 times the gap between the
-spline and the line if that is more. If that would take too long, which it does on a
-radius very large against the tolerance, it may use up to 10 times the tolerance. If
-its bound on the distance is the linear tolerance or more, the edge stores it (the next
-`f64` above the bound).
+Where a spline meets a line along the axis or a slanted one, the corner stays on a
+`Circle`, and the side of the line stays an exact `Cylinder` or `Cone`. The p-curve of
+the circle on the spline side is fitted, at the angle, with a knot where the arcs of
+the circle's spline meet. The fit aims at a hundredth of the linear tolerance, or at 4
+times the gap between the spline and the line if that is more. If that would take too
+long, which it does on a radius very large against the tolerance, it may use up to 10
+times the tolerance. If its bound on the distance is the linear tolerance or more, the
+edge stores it (the next `f64` above the bound).
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A closed
@@ -4699,6 +4711,9 @@ An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
 full turn it is gone, and a plane that reaches the axis is a disc with one edge.
 The profile need not be exact there: the solid has such an edge on the axis itself.
+
+A cone that reaches the axis has its apex there, with a pole as described below for a
+spline. An end of its line less than the linear tolerance from the axis goes on to it.
 
 Where a spline side reaches the axis next to such an edge it has a pole: one vertex,
 with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that point.
@@ -4719,7 +4734,8 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
-  a circle or a slanted line;
+  a circle, or a line within the angular tolerance of along or square to the axis that
+  is too long to be taken as exactly so;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts;

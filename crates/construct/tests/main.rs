@@ -64,6 +64,7 @@ mod profile_limits;
 mod profile_orientation;
 mod revolve_boundaries;
 mod revolve_circle;
+mod revolve_cone;
 mod revolve_line;
 mod revolve_line_boundaries;
 mod revolve_spline;

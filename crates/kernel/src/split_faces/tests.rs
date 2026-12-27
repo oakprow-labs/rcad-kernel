@@ -242,6 +242,22 @@ fn a_slab_across_a_box_cuts_four_faces_in_three() {
     }
 }
 
+// `pieces` asks for parents that are the split face's ID alone.
+#[test]
+fn a_piece_of_a_face_with_parents_names_only_that_face() {
+    let mut case = Case::new(
+        &boxed(&world(), [0.0; 3], [8.0; 3]),
+        &boxed(&world(), [-1.0, 3.0, -1.0], [9.0, 5.0, 9.0]),
+    );
+    let body = &mut case.cut[0].body;
+    let faces: Vec<_> = body.faces().iter().map(|(face, _)| face).collect();
+    for face in faces {
+        let older = StableId::new(900_000).unwrap();
+        body.set_parents(Entity::Face(face), &[older]).unwrap();
+    }
+    assert_split(&case, 0, &[&[16.0, 24.0, 24.0][..]; 4]);
+}
+
 #[test]
 fn a_cylinder_is_cut_across_from_seam_to_seam() {
     for to in places().into_iter().take(2) {

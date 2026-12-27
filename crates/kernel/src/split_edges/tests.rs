@@ -157,6 +157,28 @@ fn line_of(body: &Body) -> Handle<Edge> {
 }
 
 #[test]
+fn a_piece_names_the_edge_that_was_cut_and_not_what_that_edge_came_from() {
+    let mut body = cube([0.0; 3]);
+    let edge = line_of(&body);
+    let [older, other] = [900, 901].map(|n| StableId::new(n).unwrap());
+    let elsewhere = edges(&body).into_iter().find(|&e| e != edge).unwrap();
+    body.set_parents(Entity::Edge(edge), &[older]).unwrap();
+    body.set_parents(Entity::Edge(elsewhere), &[other]).unwrap();
+    let parent = body.edges().id(edge).unwrap();
+
+    let cut = split(&body, &[part_way(&body, edge, 0.5)]);
+
+    let mut found: Vec<_> = (cut.body.edges().iter())
+        .map(|(h, _)| cut.body.parents(Entity::Edge(h)).unwrap().to_vec())
+        .filter(|parents| !parents.is_empty())
+        .collect();
+    found.sort();
+    let mut want = vec![vec![parent], vec![parent], vec![other]];
+    want.sort();
+    assert_eq!(found, want);
+}
+
+#[test]
 fn a_cut_gives_two_pieces_on_the_edges_own_parameter() {
     let body = cube([0.0; 3]);
     for edge in edges(&body) {

@@ -3,7 +3,7 @@
 use super::FaceGroupError;
 use crate::locate::{Region, boundary_of, foot_on, widened};
 use crate::{BooleanFault, EntityRef, LocateError};
-use geometry::{Curve, Cylinder, GeometryError, Plane, Point2, Point3, Surface};
+use geometry::{Curve, Cylinder, Plane, Point2, Point3, Surface};
 use numeric::Tolerance;
 use topology::{Body, Face, Handle};
 
@@ -111,25 +111,10 @@ impl<'a> Outline<'a> {
             least = least.min((at - vertex).length() / reach);
         }
         for &(curve, reach) in &self.edges {
-            let foot = self.foot(curve, at)?;
+            let foot = foot_on(curve, at, self.tolerance)?;
             least = least.min((at - foot).length() / reach);
         }
         Ok(least)
-    }
-
-    /// The foot of `at` on `curve`. A fitted curve round a hole has many feet
-    /// within the tolerance of one distance from the middle of the hole, which
-    /// [`foot_on`] does not choose between. Only the distance counts here, so
-    /// the nearest is taken.
-    fn foot(&self, curve: &(dyn Curve + Send + Sync), at: Point3) -> Result<Point3, LocateError> {
-        match foot_on(curve, at, self.tolerance) {
-            Err(LocateError::Geometry(GeometryError::AmbiguousNearest { .. })) => {
-                let exact = Tolerance::new(f64::MIN_POSITIVE, self.tolerance.angular())
-                    .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
-                foot_on(curve, at, exact)
-            }
-            found => found,
-        }
     }
 
     /// A point that is at least [`WELL_INSIDE`] tolerances from the boundary, and

@@ -328,18 +328,31 @@ pub(crate) fn near_boundary(
 /// The point of the curve nearest to `point`.
 ///
 /// Where every point of a circle is as near, at its centre, the start serves,
-/// and where two places of an ellipse are as near, either of them.
+/// and where two places of an ellipse are as near, either of them. Feet of a
+/// spline that are within the tolerance of one distance, such as all those of a
+/// fitted rim from its middle, are told apart by their exact distances.
 pub(crate) fn foot_on(
     curve: &(dyn Curve + Send + Sync),
     point: Point3,
     tolerance: Tolerance,
 ) -> Result<Point3, LocateError> {
     if let Some(spline) = curve.as_any().downcast_ref::<NurbsCurve>() {
-        return Ok(crate::locate_spline::foot_on_curve(
-            spline, point, tolerance,
-        )?);
+        return match crate::locate_spline::foot_on_curve(spline, point, tolerance) {
+            Err(GeometryError::AmbiguousNearest { .. }) => {
+                let exact = exactly(tolerance)?;
+                Ok(crate::locate_spline::foot_on_curve(spline, point, exact)?)
+            }
+            found => Ok(found?),
+        };
     }
     Ok(curve.evaluate(parameter_on(curve, point, tolerance)?)?)
+}
+
+/// `tolerance` with almost no length, at which only feet at exactly one
+/// distance are a tie.
+fn exactly(tolerance: Tolerance) -> Result<Tolerance, LocateError> {
+    Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
+        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))
 }
 
 /// The parameter of the point of the curve nearest to `point`, as [`foot_on`]
@@ -350,8 +363,7 @@ pub(crate) fn parameter_on(
     tolerance: Tolerance,
 ) -> Result<f64, LocateError> {
     let any = curve.as_any();
-    let exact = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
-        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
+    let exact = exactly(tolerance)?;
     if let Some(line) = any.downcast_ref::<Line>() {
         Ok(line.nearest_point(point)?.parameter)
     } else if let Some(circle) = any.downcast_ref::<Circle>() {

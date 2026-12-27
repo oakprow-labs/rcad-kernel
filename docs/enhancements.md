@@ -552,6 +552,22 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-32.
 
+## A box and a drum: flush faces, and near misses
+
+**What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).
+- A drum flush with a face of a box is refused, as `EdgeOnFace`, for all three operations: a boss that stands on the face, a hole exactly as deep as the box, and a blind hole that starts at the face. Today such a feature is made by a drum that goes into or past the face, which for a boss or a blind hole gives the same body.
+- A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance it is `TangentContact`.
+
+**When it matters.** The first, for any feature drawn from the face it is on, until P5-37 and P5-38 land. The second, only where the boolean is to refuse every near miss inside the guard band.
+
+**Options**
+1. **Leave it to P5-37 and P5-38,** which take touching and coincident faces. Recommended.
+2. **Have a feature start its tool past the face** it is drawn on, when features are built.
+
+**Cost.** None now for option 1. Option 2 is in the code that will build features.
+
+**Source.** P5-33.
+
 ## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
 
 **What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, and `record_history`, which says where each entity of it is from, have six limits.

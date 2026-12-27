@@ -1926,7 +1926,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** cells; identities of volume, area and χ; membership. Round trip.
   _Depends on: P5-10, P5-20, P5-30, P5-31._
 
-- [ ] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
+- [x] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
   an angle. The first fitted p-curves in a body.
   **Oracle:** closed-form volumes; genus. Round trip for square cuts at once.
   _Depends on: P5-32._

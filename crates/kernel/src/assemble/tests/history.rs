@@ -192,13 +192,18 @@ pub(super) fn assert_history(case: &Case, made: &Assembled) {
     assert_eq!(counts(body), counts(&made.body));
     assert_eq!(recorded.arcs, made.arcs);
     assert_eq!(recorded.vertices, made.vertices);
+    assert_entries(operands, body, &report);
+}
+
+/// The part of [`assert_history`] that reads a report.
+pub(super) fn assert_entries(operands: &[Body; 2], body: &Body, report: &Report<BooleanRole>) {
     let inventories = operands.each_ref().map(Inventory::of);
     report.check(&inventories, &Inventory::of(body), 0).unwrap();
     for (entity, entry) in report.entries() {
         match entity.kind {
             Kind::Vertex => assert_vertex(operands, body, entity, entry),
             Kind::Edge => assert_edge(operands, body, entity, entry),
-            Kind::Face => assert_face(operands, body, (entity, entry), &report),
+            Kind::Face => assert_face(operands, body, (entity, entry), report),
         }
         let mut named = parents(body, entity);
         if *entry == Entry::Kept {
@@ -227,9 +232,9 @@ fn first_shared(operands: &[Body; 2]) -> EntityRef {
 
 /// Entries of one kind: kept, pieces, merged and made. Then how many entities of
 /// that kind of the operands are removed.
-type Tally = [usize; 5];
+pub(super) type Tally = [usize; 5];
 
-fn tally(report: &Report<BooleanRole>) -> [Tally; 3] {
+pub(super) fn tally(report: &Report<BooleanRole>) -> [Tally; 3] {
     let mut tally = [[0; 5]; 3];
     let kind = |entity: EntityRef| match entity.kind {
         Kind::Vertex => 0,

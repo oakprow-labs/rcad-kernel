@@ -1024,6 +1024,11 @@ Where the history is refused there is nothing to hand over. `numbered_after` in
 `assemble/tests/unrelated_ids.rs` is now seen by the other test modules. No
 assertion was weakened or removed.
 
+## The tests of a box and a drum share the helpers of the assembly tests (P5-33) — 2026-12-27
+
+In `crates/kernel/src/assemble/tests/history.rs`, the part of `assert_history` that reads a report is now `assert_entries`, so that the report of `run` can be read the same way. It asserts what it did. `tally` and `Tally` there, and the `round_trip` function in `end_to_end.rs`, are visible to the new module. No test, assertion or expected value changed. `round_trip` now calls a new `round_trip_at`, which takes the tolerance; its
+own callers still use the test tolerance.
+
 ## The round trip and the assembly tests take what boxes end to end need (P5-32) — 2026-12-27
 
 `compare_measures` in `test_bodies::same`, which `round_trip` in `crates/kernel/tests/round_trip.rs` calls, compares no volume or area where the body has no face. It failed there before, as the measure of P5-9 refuses a body with no vertex, and the intersection of two boxes apart is one. The counts are still compared, and they show that the loaded body is empty too. `an_empty_body_survives_the_round_trip` is new.

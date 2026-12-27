@@ -2,8 +2,9 @@
 //! docs/adr for PR #89, with what phase 4 adds: the same entities under the
 //! same stable IDs, with the same links, parents, tolerances, kind and face
 //! senses; vertex positions, splines of edges and faces, and markers of
-//! collapsed sides bit for bit; other curves and surfaces within rounding; and
-//! p-curves as paths on their surface.
+//! collapsed sides bit for bit; other curves, surfaces and p-curves within
+//! rounding; and spline p-curves, which may have been fitted, as paths on their
+//! surface within the import tolerance.
 //!
 //! Each check fails with the first difference it finds.
 
@@ -15,11 +16,6 @@ use std::fmt::Debug;
 use std::mem::discriminant;
 use topology::{Body, BodyKind, Entities, Entity, Face, HalfEdge, Handle, LoopBoundary};
 
-/// How far apart, in mm, the paths of two spline p-curves may be (`<`): the
-/// tolerance that the retired STEP import read files at. A spline p-curve may
-/// have been fitted.
-pub const IMPORT_TOLERANCE_MM: f64 = 1e-4;
-
 /// How far apart two points of analytic geometry may be, relative to their
 /// distance from the origin and no less than this in mm: loading rebuilds
 /// these shapes, which can move their last bits.
@@ -28,7 +24,9 @@ const SAMPLES: u32 = 4;
 const MEASURE_RELATIVE: f64 = 1e-9;
 
 /// The first way in which `loaded` differs from `saved`, with their volume and
-/// area. `tolerance` is how far apart the paths of analytic p-curves may be.
+/// area. `tolerance` is the one the bodies were built with: the paths of two
+/// spline p-curves may be less than [`Tolerance::max_entity_linear`] of it apart
+/// (`<`), which at the default is the 1e-4 mm that files are imported at.
 pub fn compare(saved: &Body, loaded: &Body, tolerance: Tolerance) -> Result<(), String> {
     compare_shapes(saved, loaded, tolerance)?;
     compare_measures(saved, loaded)
@@ -144,19 +142,22 @@ fn clamped(surface: &dyn Surface, p: Point2) -> (f64, f64) {
     (p.u.clamp(u.start(), u.end()), p.v.clamp(v.start(), v.end()))
 }
 
-/// How far apart on the surface two (u, v) points are. What is outside the
-/// domain, where the surface cannot be evaluated, counts by the surface's
-/// derivatives at its edge.
-fn apart(a: &dyn Surface, b: &dyn Surface, p: Point2, q: Point2) -> Result<f64, String> {
+/// The points of the surfaces at two (u, v) points. What is outside the domain,
+/// where a surface cannot be evaluated, moves the second point by its
+/// derivatives at the edge.
+fn on_surfaces(
+    a: &dyn Surface,
+    b: &dyn Surface,
+    p: Point2,
+    q: Point2,
+) -> Result<(Point3, Point3), String> {
     let ((pu, pv), (qu, qv)) = (clamped(a, p), clamped(b, q));
     let at = a.evaluate(pu, pv).map_err(|e| e.to_string())?;
     let there = b.derivatives(qu, qv, 1).map_err(|e| e.to_string())?;
-    let beyond = |u: f64, v: f64| {
-        let along = |i, j| there.get(i, j).ok_or("no first derivative");
-        Ok::<_, &str>(along(1, 0)? * u + along(0, 1)? * v)
-    };
-    let outside = beyond((p.u - pu) - (q.u - qu), (p.v - pv) - (q.v - qv))?;
-    Ok((at - there.point() + outside).length())
+    let along = |i, j| there.get(i, j).ok_or("no first derivative");
+    let beyond =
+        along(1, 0)? * ((q.u - qu) - (p.u - pu)) + along(0, 1)? * ((q.v - qv) - (p.v - pv));
+    Ok((at, there.point() + beyond))
 }
 
 /// The fractions of its domain at which to sample a spline p-curve: several in
@@ -187,11 +188,8 @@ fn compare_paths(
         return Ok(false);
     }
     let fitted = matches!(first, Curve2Record::NurbsCurve2 { .. });
-    let limit = if fitted {
-        IMPORT_TOLERANCE_MM
-    } else {
-        tolerance.linear()
-    };
+    let import = Tolerance::new(tolerance.max_entity_linear(), tolerance.angular())
+        .map_err(|e| e.to_string())?;
     let at = |pcurve: &dyn Curve2, fraction: f64| {
         let range = pcurve.domain();
         let t = if fraction >= 1.0 {
@@ -205,7 +203,13 @@ fn compare_paths(
         .chain(spans(&first))
         .chain(spans(&second));
     for fraction in fractions {
-        if apart(a, b, at(p, fraction)?, at(q, fraction)?)? >= limit {
+        let (here, there) = on_surfaces(a, b, at(p, fraction)?, at(q, fraction)?)?;
+        let same = if fitted {
+            close(here, there, import)
+        } else {
+            rounded(&[here], &[there])
+        };
+        if !same {
             return Ok(false);
         }
     }

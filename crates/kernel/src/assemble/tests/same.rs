@@ -14,10 +14,10 @@ type Shape = Vec<Vec<Outline>>;
 
 /// Places that vertices and middles of edges are at.
 #[derive(Default)]
-struct Sites(Vec<Point3>);
+pub(super) struct Sites(Vec<Point3>);
 
 impl Sites {
-    fn of(&mut self, at: Point3) -> usize {
+    pub(super) fn of(&mut self, at: Point3) -> usize {
         let near = |site: &Point3| (*site - at).length() < 4.0 * T;
         if let Some(found) = self.0.iter().position(near) {
             return found;
@@ -84,7 +84,7 @@ fn turned_over((sense, loops): &Outline) -> Outline {
 }
 
 /// Pairs that have holes, seams, several lumps, a cavity and four arcs at once.
-fn pairs() -> Vec<[Solid; 2]> {
+pub(super) fn pairs() -> Vec<[Solid; 2]> {
     let to = near(1.0).swap_remove(1);
     let cube = || boxed(&to, [0.0; 3], [8.0; 3]);
     let lean = frame(&to, [0.0, 0.0, 3.0], [0.28, 0.0, 0.96], [0.96, 0.0, -0.28]);

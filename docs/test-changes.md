@@ -1009,6 +1009,12 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 
 `a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
 
+## A boolean's result is made with its report (P5-29, part 2) — 2026-12-27
+
+`BooleanResult::new` takes the change report too, so `the_result_hands_back_its_body` in `crates/kernel/src/boolean/tests.rs` passes an empty one. Its assertions are the same.
+
+In `crates/kernel/src/assemble/tests.rs`, `assert_sound` also checks the history of each result, with `assert_history`. What it checked before is as it was. `Sites`, its `of`, `pairs`, `ridge`, `whole_turn` and `on_the_corner` can be used by the tests beside theirs now.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.

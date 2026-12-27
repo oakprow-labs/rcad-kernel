@@ -1,6 +1,8 @@
 //! Putting the faces that a boolean keeps of its two operands together into one
 //! body.
 
+mod history;
+
 use crate::arc_edges::ArcEdge;
 use crate::face_groups::choose::{Choice, ChosenGroup};
 use crate::face_groups::{Pieces, face_of};
@@ -8,7 +10,9 @@ use crate::face_pairs::faces_by_id;
 use crate::locate::widened;
 use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
-use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
+use crate::{
+    BooleanFault, EntityRef, LocateError, Operand, PointInFace, ReportError, locate_in_face,
+};
 use numeric::Tolerance;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use topology::{Body, Edge, Face, HalfEdge, Handle, StableId, TopologyError, Vertex};
@@ -37,6 +41,12 @@ pub(crate) enum AssembleError {
     /// These two faces share an edge that is no arc, and not the same is to be
     /// done with both.
     Torn { faces: [EntityRef; 2] },
+    /// The entities do not each have one origin or one fate: an ID that is in one
+    /// operand is also in the other, or was given to something new.
+    History(ReportError),
+    /// Splitting gave the ID of this entity to something new of each operand, so
+    /// the two have unrelated ID sources.
+    SharedNewId { entity: EntityRef },
     /// A face could not be measured, or the two operands do not fit into one
     /// body.
     Locate(LocateError),
@@ -421,7 +431,8 @@ impl Assembly<'_> {
 /// out. The two sides that are left along each arc, one of each operand, are then
 /// sewn together. What is kept whole keeps its ID. Where vertices of both
 /// operands become one, that of the first operand stays, with a tolerance that
-/// covers all that ends there.
+/// covers all that ends there. [`record_history`](history::record_history) then
+/// gives it an ID of its own.
 ///
 /// The result has a shell for each connected part of its boundary, and none if
 /// nothing is kept. A cavity is a shell that is inside out, and is not refused

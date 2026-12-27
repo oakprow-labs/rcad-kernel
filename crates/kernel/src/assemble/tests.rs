@@ -22,9 +22,11 @@ use topology::{Face, HalfEdge, IdSource, Loop, LoopBoundary, MeasureOptions};
 
 mod boxes;
 mod drums;
+mod history;
 mod refused;
 mod same;
 mod touching;
+mod unrelated_ids;
 
 const T: f64 = 1.0 / 1024.0;
 
@@ -200,8 +202,9 @@ fn counts(body: &Body) -> Counts {
 }
 
 /// That `made` is sound: closed, passed by both checks, and with each arc and
-/// each vertex where it is said to be. A cavity is a shell that is inside out,
-/// which the check of the geometry refuses until solids may have one.
+/// each vertex where it is said to be, and with a full history. A cavity is a
+/// shell that is inside out, which the check of the geometry refuses until solids
+/// may have one.
 fn assert_sound(case: &Case, made: &Assembled, cavity: bool) {
     let body = &made.body;
     body.validate(tolerance()).unwrap();
@@ -230,7 +233,8 @@ fn assert_sound(case: &Case, made: &Assembled, cavity: bool) {
         if let Some(vertex) = made.vertices[place] {
             let at = body.vertices().get(vertex).unwrap().position();
             assert!((at - new.position).length() < T);
-            // A vertex that an operand had, and that is on an arc, stays that vertex.
+            // A vertex that an operand had, and that is on an arc, stays that vertex
+            // until the history is told.
             let on_arc = |arc: &ArcEdge| arc.ends.is_some_and(|ends| ends.contains(&place));
             if let Some(&(side, old)) = new.old.first()
                 && case.arcs.iter().any(on_arc)
@@ -241,6 +245,7 @@ fn assert_sound(case: &Case, made: &Assembled, cavity: bool) {
             }
         }
     }
+    history::assert_history(case, made);
 }
 
 /// The volume and the area of a body whose operands together have `size`.

@@ -1723,12 +1723,12 @@ one are different questions.
 ### A p-curve for an edge
 
 `fit_pcurve` gives an edge's curve `C` a p-curve `p` on a surface `S`, at the same
-parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane, a cylinder, a cone, a
-sphere and a torus it works out `(u, v)` from the curve's points. A curve may end at a
-pole of a sphere or the apex of a cone, but one through either is
-`GeometryError::AmbiguousNearest`, since `u` jumps there: split it first. First try `closed_form_pcurve`, which is exact where
-there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An ellipse cut
-obliquely from a cylinder has none:
+parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane, a cylinder, a cone, a sphere
+and a torus it works out `(u, v)` from the curve's points. A curve may end at a pole of a
+sphere or the apex of a cone, but one through either is `GeometryError::AmbiguousNearest`,
+since `u` jumps there: split it first. First try `closed_form_pcurve`, which is exact
+where there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An
+ellipse cut obliquely from a cylinder has none:
 
 ```rust
 use fit::{FitTolerance, PcurveLimits, fit_pcurve};

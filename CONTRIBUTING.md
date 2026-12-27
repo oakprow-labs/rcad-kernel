@@ -8,6 +8,18 @@ requests from anyone else will be closed without review.
 Every contributor other than the project owner must agree to the
 [Contributor License Agreement](CLA.md) before a contribution can be merged.
 
+## Reporting a bug or asking for a feature
+
+Open a [GitHub issue](https://github.com/oakprow-labs/rcad-kernel/issues). For
+a bug, say what you did, what you expected and what happened, and include the
+commit you tested and, if you can, a small input or test that reproduces it.
+For a feature, say what you want to do and cannot do today.
+
+Do not report a security problem in an issue. Report it privately, as
+[SECURITY.md](SECURITY.md) says.
+
+## Working on the code
+
 The rules for working in the repository, for people and for coding agents, are
 in [CLAUDE.md](CLAUDE.md), which [AGENTS.md](AGENTS.md) points to. How the
 README is laid out is in [docs/readme-guide.md](docs/readme-guide.md). Progress
@@ -27,6 +39,9 @@ Without [cargo-nextest](https://nexte.st), `cargo test --all-features
 --workspace` runs the same tests. Each crate's integration tests are one test
 binary built from `tests/main.rs`: declare a new test file there with `mod`,
 or it does not run, and CI fails.
+
+The rules for writing tests are in the "Tests" section of
+[CLAUDE.md](CLAUDE.md#tests).
 
 Work is picked from [docs/plan.md](docs/plan.md), and design choices are
 recorded in [docs/adr/](docs/adr/) (one file per PR). Dependencies must be under

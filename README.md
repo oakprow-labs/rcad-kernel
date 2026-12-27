@@ -8,6 +8,7 @@
 [![Licence: AGPL-3.0-only](https://img.shields.io/badge/licence-AGPL--3.0--only-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)
 ![Status: experimental](https://img.shields.io/badge/status-experimental-red.svg)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18856/badge)](https://www.bestpractices.dev/projects/18856)
 
 [Usage guide](docs/usage.md) · [Status](docs/STATUS.md) · [Progress](docs/PROGRESS.md) · [Live progress](https://github.com/oakprow-labs/rcad-kernel/blob/gpullela/dev/docs/STATUS.md#progress) · [Plan](docs/plan.md) · [Design](docs/design.md) · [Decisions](docs/adr/)
 
@@ -311,6 +312,10 @@ rules and the like. Its results stay on GitHub, with the run.
 ## Contributing and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md).
+
+Bugs and feature requests go to
+[GitHub issues](https://github.com/oakprow-labs/rcad-kernel/issues), and
+security problems are reported as [SECURITY.md](SECURITY.md) says.
 
 rcad is open source under the
 [GNU Affero General Public License, version 3 only](LICENSE)

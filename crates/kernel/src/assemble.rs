@@ -10,7 +10,7 @@ use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use numeric::Tolerance;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use topology::{Body, Edge, Face, HalfEdge, Handle, StableId, TopologyError, Vertex};
 
 /// The body that a boolean makes, and where the new arcs and vertices are in it.
@@ -331,9 +331,8 @@ impl Assembly<'_> {
     /// Whether `new`, which is no vertex of the operand `rank`, is on a face of it
     /// that is kept. It is then on no arc, or it would be one.
     ///
-    /// The faces that `new` lists tell, as it can be farther from them than the
-    /// tolerance. Only of a face that was split is the piece looked for, and any
-    /// piece that the point may be on counts.
+    /// Only the faces that `new` lists count, and of one that was split every piece
+    /// that is within reach.
     fn keeps_face_at(&self, rank: usize, new: &NewVertex) -> Result<bool, AssembleError> {
         let part = &self.parts[rank];
         let body = part.pieces.body;
@@ -343,23 +342,13 @@ impl Assembly<'_> {
                 listed.insert(EntityRef::face(self.operands[rank].faces().id(face)?));
             }
         }
-        let mut pieces: BTreeMap<EntityRef, Vec<Handle<Face>>> = BTreeMap::new();
-        for face in faces_by_id(body) {
-            let name = part.pieces.name(face)?;
-            if listed.contains(&name) {
-                pieces.entry(name).or_default().push(face);
-            }
-        }
         let reach = self.reach_to_faces(new)?;
-        for pieces in pieces.values() {
-            for &piece in pieces {
-                if part.choice(piece)? != Choice::Drop
-                    && (pieces.len() == 1
-                        || locate_in_face(body, piece, new.position, reach)?
-                            != PointInFace::Outside)
-                {
-                    return Ok(true);
-                }
+        for face in faces_by_id(body) {
+            if listed.contains(&part.pieces.name(face)?)
+                && part.choice(face)? != Choice::Drop
+                && locate_in_face(body, face, new.position, reach)? != PointInFace::Outside
+            {
+                return Ok(true);
             }
         }
         Ok(false)

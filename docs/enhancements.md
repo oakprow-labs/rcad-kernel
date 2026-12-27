@@ -5250,7 +5250,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 Close to the limit of what counts as equal radii and meeting axes, such a pair can be refused instead: with the radius difference and the miss both within a hundredth of the tolerance of it, 4 of 40 random pairs with radii of 0.1 to 10 mm and angles of 1e-4 to 3e-2 rad were `ToleranceNotMet`, because the p-curve's bound goes over the tolerance. Where a rim cuts an ellipse it starts sooner, once the radius difference and the miss add up to about the tolerance: the ellipse is then up to half the tolerance from a surface, and its p-curve may be held inside the rim with only the other half.
 
-The fitted curves that P5-15 adds do not take such a refused pair: cylinders of one radius with axes that meet cross, so neither passes right through the other.
+The fitted curves that P5-15 adds do not take such a refused pair: such a pair is within the tolerance of touching, which the fitted curves refuse too.
 
 **When it matters.** When P5-22 and P5-28 look for the edge that two nearly equal pipes share at a slight bend, and match it to their other faces.
 
@@ -5409,6 +5409,45 @@ None of them is refused; pairs that barely pass one through the other can be (ab
 **Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs` and new numbers in its tests.
 
 **Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `fitted` in `crates/intersect/src/pcurve.rs`, `crates/fit/src/pcurve_fit.rs`).
+
+## One curve of two wide cylinders that is almost two is slow and can be over the tolerance off
+
+**What.** Where only some rulings of the thinner of two cylinders meet the wider, they meet in one closed curve. If the farthest ruling is only a few tolerances `T` outside the wider, the curve almost runs into itself, and it and its p-curves need many samples. Measured on whole cylinders with random seams at the default tolerance, the wider 1.001 to 4 times the thinner, in a release build with 4 pairs at a time on a shared machine:
+
+| Pairs | Thinner radius | Axes apart by | Refused | Worst distance to the exact curve | Over `T` | Half take under | The slowest |
+|---|---|---|---|---|---|---|---|
+| 50, any offset | 0.5 to 80 mm | 0.1 rad to a right angle | 0 | 0.50 `T` | 0 | 0.2 s | 3 s |
+| 40, almost two curves | 0.5 to 80 mm | 0.1 rad to a right angle | 0 | 0.48 `T` | 0 | 1.2 s | 7 s |
+| 25, almost apart | 0.5 to 80 mm | 0.1 rad to a right angle | 0 | 0.14 `T` | 0 | 0.1 s | 0.1 s |
+| 25, any offset | 100 mm to 10 m | 0.3 rad to a right angle | 0 | 0.46 `T` | 0 | 5 s | 40 s |
+| 20, almost two curves | 100 mm to 10 m | 0.3 rad to a right angle | 0 | 3.2 `T` | 2 | 22 s | 112 s |
+| 30, any offset | 1 to 100 mm | 1e-4 to 1e-2 rad | 0 | 0.49 `T` | 0 | 5 s | 33 s |
+
+"Almost" is 1 to 100 `T` from it. All 190 had one curve, measured within `T / 4` of both surfaces. The two over `T` have radii of 2859 and 3200 mm (1.7 `T`) and of 7784 and 8151 mm (3.2 `T`). None is refused, but only 20 wide pairs that are almost two were tried, and wide pairs with two curves that barely pass one through the other can be (above).
+
+**When it matters.** When a large pipe or tank is cut by another of nearly its size, in the booleans of P5-22 and after.
+
+**Options**
+1. **Fit `u` and `v` as lengths from the start,** as for two curves (above). Recommended: one change for both.
+2. **Leave it.**
+
+**Cost.** That of the entry above.
+
+**Source.** P5-15, part 2 (`crates/intersect/src/surfaces/cylinder_branches.rs`).
+
+## Two cylinders that touch outside their patches are refused
+
+**What.** Two cylinders with neither parallel axes nor ellipses that touch, or are less than the tolerance from it, are `SingularIntersection`. That is judged on the whole cylinders. So a pair is also refused where the touch is outside the patches, though they then meet in nothing, or in arcs whose number is known. The error's `point` lets a caller see that. For axes close to parallel the distance of the axes rounds by more than the tolerance, and `64 eps` times the reach of the patches over the sine of the angle takes its place: about 8.5 tolerances, or 9e-5 mm, for patches that end 300 m out with axes 1e-4 rad apart. Pairs between the tolerance and that from a touch were solved before, with a count of curves that rounding could turn.
+
+**When it matters.** When half a cylinder is met by a pipe that would only touch the missing half, or two short pipes point past each other.
+
+**Options**
+1. **Solve what is inside the patches,** when the part of the surfaces nearer than the tolerance to each other about the touch is outside one of them. Recommended when P5-22 meets such a pair: `Empty` for a touch from outside, and the arcs of either course for one from inside.
+2. **Leave it to the caller,** who has the point.
+
+**Cost.** Option 1 is a bound on that part from the two radii and the angle, in `crates/intersect/src/surfaces/cylinder_branches.rs`, with tests of its edge.
+
+**Source.** P5-15, part 2 (`touch` in `crates/intersect/src/surfaces/cylinder_branches.rs`).
 
 ## The cylinder for a fit across the seam is chosen from samples
 
@@ -5879,11 +5918,11 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
 **Options**
-1. **Give the lost crossings with the point in `intersect`, and take P5-15 as planned.** Recommended: the first removes the known source of a lost vertex, P5-15 the fourth limit.
+1. **Give the lost crossings with the point in `intersect`.** Recommended: it removes the known source of a lost vertex. P5-15 has since narrowed the fourth limit to cylinders that touch or are thinner than the tolerance.
 2. **Sample each piece at several points and refuse one that is partly inside.** It finds more lost vertices, but not all.
 3. **Cut a curve at a vertex that is within `T` of both surfaces, and store the distance on the arc.** It takes up the third limit. It needs a rule for the two close lines of a shallow cut, so that the vertex cuts only its own.
 
-**Cost.** Option 1 is the third option of the entry above and P5-15. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
+**Cost.** Option 1 is the third option of the entry above. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
 
 **Source.** P5-23 (`crates/kernel/src/new_arcs.rs`).
 

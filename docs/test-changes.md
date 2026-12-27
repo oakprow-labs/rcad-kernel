@@ -882,6 +882,20 @@ P5-14 refused every pair of cylinders with no closed form. Part 1 of P5-15 solve
 - `radii_that_differ_by_the_tolerance_are_not_equal` (same file): where the radii differ by the tolerance or more, it expected `UnsupportedSurface`, and now expects two closed curves and no crossing points. The expectations below the tolerance are the same.
 - `a_surface_that_is_not_covered_yet_is_an_error` (`crates/intersect/tests/surface_planes.rs`): the crossing cylinder of radius 1 is moved 2 along y, so that it only dips into the other, which is still `UnsupportedSurface`.
 
+## Two cylinders where only some rulings meet the other are solved (P5-15, part 2) — 2026-12-26
+
+Part 1 of P5-15 left `UnsupportedSurface` for two cylinders where only some rulings of the thinner meet the wider, and for those that touch. Part 2 gives one curve for the first and the new `SingularIntersection` for the second, so seven tests change what they expect. Their names are the same, and so are their shapes unless it says otherwise.
+
+- `cylinders_the_tolerance_or_more_apart_do_not_meet` (`crates/intersect/tests/surface_cylinder_branches.rs`): just under the tolerance apart, it expected `UnsupportedSurface`, and now expects `SingularIntersection`.
+- `a_tilt_is_judged_over_the_height_of_the_patches` (`crates/intersect/tests/surface_cylinders.rs`): where the tilt is over the limit and the axes pass 2 mm apart, it expected `UnsupportedSurface`, and now expects two curves that are not lines, as where the axes meet.
+- `axes_that_miss_by_the_tolerance_do_not_meet` (same file): with one radius and axes that miss by the tolerance or more, it expected `UnsupportedSurface`, and now expects one closed curve and no crossings.
+- `a_pair_without_a_closed_form_is_an_error` (same file): its three pairs with radii over the tolerance expected `UnsupportedSurface`, and now expect one curve. Two pairs that touch are added, which expect `SingularIntersection` and where it is. The pair thinner than the tolerance still expects `UnsupportedSurface`. So the name now holds only for the pairs that touch or are thin.
+- `the_axes_are_parallel_under_the_tolerance_and_not_at_it` (`crates/intersect/tests/surface_cylinder_limits.rs`): at the limit it expected `UnsupportedSurface`, and now expects two arcs that are not lines.
+- `a_lean_that_flattens_a_wide_cross_section_is_not_parallel` (same file): it expected `UnsupportedSurface`, and now expects `Empty`. The lean moves the two patches, 0.1 mm high, past each other where the circles cross, 4 m from the plane of the axes. Taken as parallel they would give two lines.
+- `a_surface_that_is_not_covered_yet_is_an_error` (`crates/intersect/tests/surface_planes.rs`): its pair of cylinders is solved, and is replaced by the cylinder with the sphere, which is still `UnsupportedSurface`. The new `crates/intersect/tests/surface_cylinder_loops.rs` has pairs of that kind.
+
+`parallel_axes_of_radii_too_large_to_square_are_a_typed_error` (`crates/intersect/tests/surface_cylinders.rs`) gains one pair, of very different radii. No expectation in it changed. Five helpers of `surface_cylinder_branches.rs` are now `pub`.
+
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.

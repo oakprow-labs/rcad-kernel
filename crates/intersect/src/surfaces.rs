@@ -26,10 +26,9 @@ use std::sync::Arc;
 ///
 /// Solved in closed form for two [`Plane`]s, for a [`Plane`] with a
 /// [`Cylinder`], and for two cylinders that are one surface, whose axes are
-/// parallel, or whose radii are equal and whose axes meet. Of the other pairs
-/// of cylinders, those apart and those where the thinner passes right through
-/// the wider are solved, the curves of the latter fitted. The rest are
-/// [`IntersectError::UnsupportedSurface`].
+/// parallel, or whose radii are equal and whose axes meet. The curves of any
+/// other two cylinders are fitted, and those that touch, or nearly do, are
+/// [`IntersectError::SingularIntersection`].
 ///
 /// `tol` is the linear tolerance. Every rule is a distance:
 ///
@@ -134,13 +133,20 @@ use std::sync::Arc;
 ///   [crossing](crate::PointKind::Crossing) if two curves of the result go
 ///   through it. They are cut to the patches as the ellipse of a plane is.
 /// - Every other pair, with `r <= s` the radii and `h` the distance of the
-///   axes, taken as lines: they miss if `h - r - s >= tol`, and if
-///   `h + r - s <= -tol`, so that every ruling of the thinner reaches `tol`
-///   or more into the wider, they meet in two
+///   axes, taken as lines: they miss if `h - r - s >= d`, where `d` is `tol`,
+///   or `64 eps * size` over the sine of the angle between the axes if that is
+///   more, which is what `h` may round by. If `h + r - s <= -d`, so that every
+///   ruling of the thinner reaches `d` or more into the wider, they meet in two
 ///   [`Transversal`](Contact::Transversal) curves, one where the rulings of
-///   the thinner enter the wider and one where they leave it. Each is a cubic
-///   [`NurbsCurve`](nurbs::NurbsCurve) whose parameter is the angle on the
-///   thinner cylinder. Before the p-curves, it is within `tol / 4` of both
+///   the thinner enter the wider and one where they leave it, whose parameter is
+///   the angle on the thinner cylinder. If `h + r - s >= d` and
+///   `h - r - s <= -d`, only some rulings do, and they meet in one such curve,
+///   which turns back at the first and the last of them. Its angle on the thinner
+///   is `middle + half cos t` for the parameter `t`. In between they touch or
+///   nearly do, and how many curves there are is not decided.
+///
+///   Each curve is a cubic [`NurbsCurve`](nurbs::NurbsCurve). Before the
+///   p-curves, it is within `tol / 4` of both
 ///   carriers all the way along, which the Bernstein coefficients of its
 ///   squared distance from each axis show. It is cut to the patches up to the
 ///   rounding that an ellipse is, at angles found from the rims and the ends of
@@ -155,10 +161,12 @@ use std::sync::Arc;
 ///   `tol / 2` from the exact one (`<=`) halfway between its samples, plus
 ///   `64 eps * size` over the sine of the angle between the axes. Where that
 ///   takes more knots or samples than are allowed it is held to `4 tol`, and
-///   as a last step to the carriers alone. Of 830 pairs of whole cylinders with
+///   as a last step to the carriers alone. Of 830 pairs with two curves, with
 ///   axes 1e-2 radians or more apart and thinner radii of up to 3 m, none was
 ///   more than `tol` from the exact curve at any point, and with 5 and 10 m it
-///   has been `3.3 tol`. With axes closer to parallel it has been `46 tol`:
+///   has been `3.3 tol`. Of 160 pairs with one curve 2 were, by up to `3.2 tol`,
+///   with thinner radii of 3 and 8 m and almost two curves. With axes closer to
+///   parallel it has been `46 tol`:
 ///   mostly by rounding, as `size` is that of the patches, which are then long,
 ///   and thin pairs, about 1 mm in radius, can also need `4 tol`.
 ///
@@ -177,10 +185,12 @@ use std::sync::Arc;
 ///
 /// [`IntersectError::UnsupportedSurface`] for a cylinder shorter than `tol`
 /// with a plane less than 45 degrees from its axis, for a circle, an ellipse
-/// or a fitted curve on a cylinder of radius less than `tol`, and for two
-/// cylinders that are not one surface, whose axes are not parallel, that have
-/// no ellipses and are neither `tol` or more apart nor with every ruling of
-/// the thinner `tol` or more inside the wider.
+/// or a fitted curve on a cylinder of radius less than `tol`.
+/// [`IntersectError::SingularIntersection`] for two cylinders with neither
+/// parallel axes nor ellipses that touch, or are nearer to it than the distance
+/// `d` above, from outside or with the thinner against the inside of the wider.
+/// The carriers are judged, so it is also returned where they touch outside the
+/// patches.
 /// [`IntersectError::Geometry`] if a distance, or a product of two such as the
 /// square of a radius, is too large for an `f64`.
 /// [`IntersectError::ToleranceNotMet`] if a curve or its p-curve cannot be

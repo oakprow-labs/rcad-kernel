@@ -1789,8 +1789,8 @@ assert!(fit.bound < stored);
 
 About an axis a point gives `u` only up to whole turns, and about the tube of a torus `v`
 too. The path goes the right way round however fast the curve is, and it is on the lowest
-turn that has none of it before the start of the domain. A curve that meets the axis has
-no angle there, and the error is `GeometryError::AmbiguousNearest`.
+turn that has none of it before the start of the domain. A curve that passes through the axis
+has no angle there, and the error is `GeometryError::AmbiguousNearest`.
 
 On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
 the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on

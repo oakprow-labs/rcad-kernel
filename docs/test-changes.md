@@ -375,6 +375,18 @@ now `[-1.0, 1.0]` and the middle value `0.0`, an outer patch that stays off the
 axis. The assertions are the same, and the refusal of a torus that reaches its
 axis is pinned by its own tests.
 
+## A body on a sphere is now saved (G6 part 2) — 2026-12-25
+
+`a_body_on_an_analytic_sphere_is_still_not_saved` in
+`crates/topology/tests/collapsed_side_records.rs` expected
+`TopologyError::NoGeometryRecord` for the three bodies on a `Sphere`. G6 part 2
+adds `SurfaceRecord::Sphere`, so that expectation can no longer hold. The test
+is now `a_body_on_an_analytic_sphere_is_saved_and_comes_back`: every sound body
+is saved, and loads back with its markers and a clean `validate` and
+`validate_geometry`, which is stronger than the old assertion. A body on a
+surface with no record is still refused, by `a_path_without_a_record_cannot_be_saved`
+in the same file and the `Unrecorded` tests in `crates/topology/tests/records.rs`.
+
 ## Path frames at the step limit — 2026-12-13
 
 In `crates/construct/tests/path_frames_boundaries.rs`, the comment in
@@ -967,6 +979,14 @@ Part 1 built a point at the last section only, and `loft_solid` and `loft_sheet`
 
 The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`, `ending_at`, `built`, `markers`, `area`, `assert_area` and `free_edges`. `check_point` and `check_uprights` are the same checks, in terms of `check_valid`, `check_apex`, `check_runs_to` and `check_no_cap`, which the new file calls with the start. Nothing else in that file changed.
 
+## The note on the loft that dips below its first cap is corrected — 2026-12-26
+
+`loft_solid` refuses a side that passes through a cap now. The comment on `nearly_coincident_sections_fold_the_loft_through_its_cap` in `crates/kernel/tests/corpus_hard_inputs.rs` said that its side passes through the flat cap, and that building it is wrong. It does not: the radius is over 1 wherever `z` is under 0, so the side passes through the plane of the cap outside the cap. Only the comment changed. The name, the sections, every assertion and every expected value are the same, the solid is still built, and the name says more than is true. `crates/kernel/tests/loft_cap.rs` has the case with the middle circle narrower, which is refused.
+
+## The unit test of a wall along the outline of a cap has a new budget — 2026-12-26
+
+`a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
@@ -1006,6 +1026,27 @@ No expected value of an earlier test changes. These helpers in `crates/kernel/te
 - `revolve_on_axis.rs`: `check_valid` is now `check_valid_with` with no poles. With some, that many halfedges have to have a marker. `named` and `face_named` are `pub`.
 
 The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also makes a ball from half a circle. What it had is as it was.
+
+## Spline sides are built in part turns and in rings (P4-26) — 2026-12-26
+
+Three tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for profiles that P4-26 builds now. They keep their names, and each profile and angle stays as a case. A body that is built is checked with `validate()`, the geometric check, its counts, and its volume by Pappus's theorem (`check_part` and `check_ring` of `revolve_spline_sides.rs`, which are `pub` now).
+
+- `a_side_of_another_kind_is_refused` (`revolve_boundaries.rs`): the washer with a bulging outer wall, turned 1 radian, has 8 vertices, 12 edges, 6 faces and a volume of 152/15. The slanted line and the circle are refused as before.
+- `a_closed_spline_by_a_full_turn_and_one_ulp_either_side` (`revolve_ring_boundaries.rs`): half a turn is built, with 2 vertices, 3 edges and 3 faces. One ulp less than `TAU` is `CapsTooClose`, one ulp more is `ExceedsFullTurn`, and 0 and NaN are `InvalidAngle`.
+- `other_curved_sides_have_no_full_turn` (same file): the lens of two parabolas, the washer with a bulging wall and the closed spline with a crease are rings now, with volumes of `16 TAU`, `152/15 TAU` and `16 TAU`. The circle is refused as before. The name now holds for the circle only.
+
+`backwards` and `check_markers` in `revolve_poles.rs` and `assert_flux` there are `pub`, for `revolve_spline_sides.rs`.
+
+## A spline side next to a cylinder is built (P4-26a) — 2026-12-26
+
+Six tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for a spline next to a cylinder, which is built now. They keep their names, and each profile and angle stays as a case. Where a name says "refused" it is no longer true of these profiles. The other assertions are as before. **Provisional until the owner agrees.**
+
+- `a_spline_beside_a_cylinder_is_refused` (`revolve_poles_boundaries.rs`): the bullet and the turned-over cup are built, with 3 vertices, 4 edges and 3 faces, a fitted rim, and a volume of `15.6 TAU`. The shouldered case is as before.
+- `a_spline_beside_a_cylinder_is_refused_in_a_part_turn_and_in_a_ring` (`revolve_spline_sides.rs`): both are built, pass the geometric check, and have their counts, genus, two fitted rims and volume.
+- `a_profile_end_as_far_from_the_axis_as_the_linear_tolerance` (`revolve_poles_boundaries.rs`): at the tolerance and one ulp over, a ring with a cylinder of that radius is built. Its counts, radius and rims are checked.
+- `a_part_turn_of_a_profile_end_as_far_from_the_axis_as_the_linear_tolerance` (`revolve_spline_sides.rs`): the same for a part turn, with the geometric check.
+- `a_profile_end_near_a_tilted_axis` (`revolve_poles_boundaries.rs`): the end just over the tolerance, on 50 tilted axes, is built. The geometric check, counts, radius, rims and the named side are checked.
+- `a_short_edge_on_the_axis_beside_the_sides_of_splines` (`revolve_poles_boundaries.rs`): with a wall beside the spline, the sides are built, so the edge on the axis just under the tolerance is now what is refused: `Side` with `ExtentBelowTolerance` of that length, at its own position, 4.
 
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
@@ -1111,3 +1152,13 @@ The first now also checks which line has the largest miss, and that the surface 
 - `s4_thirteen_knots_each_way_go_through_every_point`: a budget of 12 and of 13.
 
 Some of these tests share new helpers for the misses, the limits, the interior knots and the grid of case S3, with the same input as before. The only other existing test that changed is `keeping_a_pole_can_take_another_knot`, listed above with case S2.
+
+## The nightly report finds its own issue — 2026-12-26
+
+The report job no longer reads the variable `NIGHTLY_ISSUE`, so the tests of
+`.github/workflows/scripts/test_scripts.py` that run it changed. The value
+`vars.NIGHTLY_ISSUE` is gone from them. Their made-up `gh` now answers the
+search for the issue with issue 7, so
+`test_only_a_night_whose_commit_has_the_tag_closes_the_issue` expects
+`issue close 7` instead of `issue close 1`. No assertion was weakened or removed.
+New tests cover the search for the issue and its creation.

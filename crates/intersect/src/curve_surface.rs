@@ -2,8 +2,8 @@
 
 mod bernstein;
 mod carrier;
-mod cylinder;
-mod plane;
+pub(crate) mod cylinder;
+pub(crate) mod plane;
 mod spline;
 pub(crate) mod trig;
 
@@ -207,14 +207,19 @@ pub fn intersect_curve_surface(
     if let Some(plane) = any.downcast_ref::<Plane>() {
         let found = match &shape {
             Shape::Line(line) => plane::line(line, plane)?,
-            Shape::Conic(conic) => plane::conic(conic, plane, tolerance)?,
+            Shape::Conic(conic) => {
+                let frame = plane.frame();
+                plane::conic(conic, frame.origin(), frame.z_axis(), tolerance)?
+            }
             Shape::Spline(spline) => spline::plane(spline, period.is_some(), plane, tolerance)?,
         };
         finish(curve, period, tolerance, found, |p| plane.nearest_point(p))
     } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
         let found = match &shape {
             Shape::Line(line) => cylinder::line(line, cylinder, tolerance)?,
-            Shape::Conic(conic) => cylinder::conic(conic, cylinder, tolerance)?,
+            Shape::Conic(conic) => {
+                cylinder::conic(conic, cylinder.frame(), cylinder.radius(), tolerance)?
+            }
             Shape::Spline(spline) => {
                 spline::cylinder(spline, period.is_some(), cylinder, tolerance)?
             }
@@ -228,30 +233,32 @@ pub fn intersect_curve_surface(
 }
 
 /// A circle or an ellipse: the radii along the frame's x and y axes.
-struct Conic<'a> {
-    frame: &'a Frame,
-    x_radius: f64,
-    y_radius: f64,
-    domain: ParameterRange,
+#[derive(Clone, Copy)]
+pub(crate) struct Conic<'a> {
+    pub frame: &'a Frame,
+    pub x_radius: f64,
+    pub y_radius: f64,
+    pub domain: ParameterRange,
 }
 
 impl Conic<'_> {
     /// Whether the two ends are one point: a whole turn, or an arc that falls
     /// short of one by less than the tolerance.
-    fn is_closed(&self, tolerance: Tolerance) -> bool {
+    pub fn is_closed(&self, tolerance: Tolerance) -> bool {
         let ((s1, c1), (s2, c2)) = (self.domain.start().sin_cos(), self.domain.end().sin_cos());
         tolerance.is_zero((self.x_radius * (c2 - c1)).hypot(self.y_radius * (s2 - s1)))
     }
 }
 
-enum Shape<'a> {
+#[derive(Clone, Copy)]
+pub(crate) enum Shape<'a> {
     Line(&'a Line),
     Conic(Conic<'a>),
     Spline(&'a NurbsCurve),
 }
 
 impl<'a> Shape<'a> {
-    fn of(curve: &'a dyn Curve) -> Option<Self> {
+    pub fn of(curve: &'a dyn Curve) -> Option<Self> {
         let any = curve.as_any();
         if let Some(line) = any.downcast_ref::<Line>() {
             Some(Self::Line(line))
@@ -291,21 +298,24 @@ impl<'a> Shape<'a> {
 }
 
 /// A parameter of the curve where it meets the carrier.
-struct Root {
-    parameter: f64,
-    contact: Contact,
+pub(crate) struct Root {
+    pub parameter: f64,
+    pub contact: Contact,
 }
 
 /// What a solver finds out about a curve and a carrier, before the surface's
 /// patch and the ends of the curve are considered.
-struct Found<'a> {
+pub(crate) struct Found<'a> {
     /// The largest distance from the carrier of the curve between two
     /// parameters, the first not after the second. They may be out of the
     /// domain of a closed curve.
-    deviation: Box<dyn Fn(f64, f64) -> f64 + 'a>,
+    pub deviation: Box<dyn Fn(f64, f64) -> f64 + 'a>,
     /// The roots, and the point of nearest approach if it is a touch, all in
     /// the curve's domain.
-    roots: Vec<Root>,
+    pub roots: Vec<Root>,
+    /// Where in a turn the distance of a circle or an ellipse from the carrier
+    /// turns back; empty for any other curve.
+    pub turning: Vec<f64>,
 }
 
 /// `value`, or an overflow error if it is not finite.
@@ -348,8 +358,14 @@ fn shift_between(angle: f64, start: f64, end: f64) -> Option<f64> {
 /// The largest distance from the carrier, between two parameters, of a conic
 /// that is `gap` outside it and turns back at the angles in `turning`, each
 /// with the gap there. Measuring those points again at another turn could put
-/// one within the tolerance here and not in the solver, or the reverse.
-fn farthest(gap: impl Fn(f64) -> f64, turning: &[(f64, f64)], from: f64, to: f64) -> f64 {
+/// one within the tolerance here and not in the solver, or the reverse. The
+/// distance from another curve is found the same way.
+pub(crate) fn farthest(
+    gap: impl Fn(f64) -> f64,
+    turning: &[(f64, f64)],
+    from: f64,
+    to: f64,
+) -> f64 {
     let between = |a: f64, b: f64| {
         let inside = move |&&(t, _): &&(f64, f64)| shift_between(t, a, b).is_some();
         turning.iter().filter(inside).map(|&(_, g)| g.abs())
@@ -376,6 +392,7 @@ fn finish(
     let Found {
         deviation,
         mut roots,
+        ..
     } = found;
     let whole = deviation(domain.start(), domain.end());
     if tolerance.is_zero(whole) {

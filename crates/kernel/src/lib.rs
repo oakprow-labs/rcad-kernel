@@ -289,6 +289,7 @@ extern crate self as kernel;
 #[cfg_attr(not(test), expect(dead_code))]
 mod arc_edges;
 mod boolean;
+mod cap_crossing;
 mod check;
 mod extrude;
 // Nothing calls this yet; new vertices (P5-22) do.
@@ -314,6 +315,7 @@ mod operands;
 mod poles;
 mod report;
 mod revolve;
+mod rim;
 mod ring;
 // Nothing calls this yet; the boolean that splits faces (P5-25) does.
 #[cfg_attr(not(test), expect(dead_code))]

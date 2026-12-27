@@ -77,13 +77,13 @@ impl Motion {
     }
 
     /// The solid between `caps`, the profile's plane and where it ends up, one
-    /// layer high. `upright` gives the path of a corner of the profile, or `None`
-    /// if it stays where it is.
+    /// layer high. `upright` gives the path of a corner of the profile, from its
+    /// position in the loop and where it is, or `None` if it stays where it is.
     pub fn solid(
         &self,
         [start, end]: [LayeredSurface; 2],
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+        upright: impl Fn(usize, Point3) -> Result<Option<SharedCurve>, GeometryError>,
     ) -> Result<LayeredGeometry, GeometryError> {
         let (feet, sides, heads) = self.rings_and_sides(segments, upright)?;
         Ok(LayeredGeometry::solid(feet, start, sides, heads, end))
@@ -93,7 +93,7 @@ impl Motion {
     pub fn sheet(
         &self,
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+        upright: impl Fn(usize, Point3) -> Result<Option<SharedCurve>, GeometryError>,
     ) -> Result<LayeredGeometry, GeometryError> {
         let (feet, sides, heads) = self.rings_and_sides(segments, upright)?;
         Ok(LayeredGeometry::sheet(feet, sides, heads))
@@ -105,7 +105,7 @@ impl Motion {
         &self,
         geometry: LayeredGeometry,
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+        upright: impl Fn(usize, Point3) -> Result<Option<SharedCurve>, GeometryError>,
     ) -> Result<LayeredGeometry, GeometryError> {
         let (feet, sides, heads) = self.rings_and_sides(segments, upright)?;
         Ok(geometry.with_hole(feet, vec![(sides, heads)]))
@@ -126,13 +126,13 @@ impl Motion {
     fn rings_and_sides(
         &self,
         segments: &[Segment],
-        upright: impl Fn(Point3) -> Result<Option<SharedCurve>, GeometryError>,
+        upright: impl Fn(usize, Point3) -> Result<Option<SharedCurve>, GeometryError>,
     ) -> Result<(LayeredRing, LayeredSides, LayeredRing), GeometryError> {
         let (mut feet, mut near_edges) = (Vec::new(), Vec::new());
         let (mut heads, mut far_edges) = (Vec::new(), Vec::new());
         let (mut uprights, mut sides) = (Vec::new(), Vec::new());
         let before = segments.last().into_iter().chain(segments);
-        for (before, segment) in before.zip(segments) {
+        for (corner, (before, segment)) in before.zip(segments).enumerate() {
             let near = &segment.curves[0];
             let foot = near.evaluate(near.domain().start())?;
             feet.push(foot);
@@ -145,7 +145,7 @@ impl Motion {
             far_edges.push(segment.far());
             uprights.push(EdgeGeometry {
                 // For a corner that stays where it is any curve will do.
-                curve: upright(foot)?.unwrap_or_else(|| near.clone()),
+                curve: upright(corner, foot)?.unwrap_or_else(|| near.clone()),
                 along: before.uprights[1].clone(),
                 against: segment.uprights[0].clone(),
             });

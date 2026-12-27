@@ -20,7 +20,7 @@ use test_bodies::cells::Cells;
 
 // The round trip of P5-31, which is among the integration tests.
 #[path = "../../../tests/round_trip.rs"]
-mod round_trip;
+pub(super) mod round_trip;
 
 /// The 13 ways an interval can be related to the one from `LOW` to `HIGH`.
 const RELATIONS: [[i32; 2]; 13] = [

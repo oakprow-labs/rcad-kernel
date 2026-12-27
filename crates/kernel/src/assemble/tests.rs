@@ -20,6 +20,7 @@ use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder, world};
 use topology::{Face, HalfEdge, IdSource, Loop, LoopBoundary, MeasureOptions};
 
+mod box_drum;
 mod boxes;
 mod checked;
 mod drums;

@@ -28,11 +28,12 @@ mod cylinders;
 mod drums;
 mod end_to_end;
 mod history;
-mod random;
 mod refused;
 mod same;
 mod touching;
 mod unrelated_ids;
+
+mod random;
 
 const T: f64 = 1.0 / 1024.0;
 

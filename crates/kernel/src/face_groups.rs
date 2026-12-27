@@ -105,20 +105,23 @@ fn edge_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<Handle<Edge>, Topo
     Ok(body.halfedges().get(halfedge)?.edge())
 }
 
-fn face_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<Handle<Face>, TopologyError> {
+pub(crate) fn face_of(
+    body: &Body,
+    halfedge: Handle<HalfEdge>,
+) -> Result<Handle<Face>, TopologyError> {
     let bound = body.halfedges().get(halfedge)?.parent_loop();
     let bound = bound.ok_or(TopologyError::FreeHalfEdge)?;
     Ok(body.loops().get(bound)?.face())
 }
 
 /// A body, and those of its edges that are arcs.
-struct Pieces<'a> {
-    body: &'a Body,
-    arcs: HashSet<Handle<Edge>>,
+pub(crate) struct Pieces<'a> {
+    pub(crate) body: &'a Body,
+    pub(crate) arcs: HashSet<Handle<Edge>>,
 }
 
 impl<'a> Pieces<'a> {
-    fn of(split: &'a SplitFaces) -> Result<Self, TopologyError> {
+    pub(crate) fn of(split: &'a SplitFaces) -> Result<Self, TopologyError> {
         let body = &split.body;
         let arcs = split.arcs.iter().map(|&arc| edge_of(body, arc));
         let arcs = arcs.collect::<Result<_, _>>()?;
@@ -126,7 +129,7 @@ impl<'a> Pieces<'a> {
     }
 
     /// The faces on the two sides of an arc.
-    fn beside(&self, arc: Handle<HalfEdge>) -> Result<[Handle<Face>; 2], TopologyError> {
+    pub(crate) fn beside(&self, arc: Handle<HalfEdge>) -> Result<[Handle<Face>; 2], TopologyError> {
         let twin = self.body.halfedges().get(arc)?.twin();
         Ok([face_of(self.body, arc)?, face_of(self.body, twin)?])
     }
@@ -184,7 +187,7 @@ impl<'a> Pieces<'a> {
 
     /// The face of the operand that `face` is, or is a piece of. A piece has an
     /// arc beside it; any other face may have parents from an earlier operation.
-    fn name(&self, face: Handle<Face>) -> Result<EntityRef, TopologyError> {
+    pub(crate) fn name(&self, face: Handle<Face>) -> Result<EntityRef, TopologyError> {
         let mut id = self.body.faces().id(face)?;
         for halfedge in boundary_of(self.body, face)?.halfedges {
             if self.arcs.contains(&edge_of(self.body, halfedge)?) {

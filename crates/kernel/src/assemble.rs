@@ -2,13 +2,15 @@
 //! body.
 
 use crate::arc_edges::ArcEdge;
-use crate::face_groups::choose::ChosenGroup;
+use crate::face_groups::choose::{Choice, ChosenGroup};
+use crate::face_groups::{Pieces, face_of};
+use crate::face_pairs::faces_by_id;
 use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
-use crate::{BooleanFault, EntityRef, LocateError, Operand};
+use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use numeric::Tolerance;
-use std::collections::HashMap;
-use topology::{Body, Edge, HalfEdge, Handle, StableId, TopologyError, Vertex};
+use std::collections::{BTreeSet, HashMap};
+use topology::{Body, Edge, Face, HalfEdge, Handle, StableId, TopologyError, Vertex};
 
 /// The body that a boolean makes, and where the new arcs and vertices are in it.
 pub(crate) struct Assembled {
@@ -51,9 +53,142 @@ impl From<LocateError> for AssembleError {
     }
 }
 
+/// An operand whose faces were split, and what is done with each face.
+struct Part<'a> {
+    pieces: Pieces<'a>,
+    choices: HashMap<Handle<Face>, Choice>,
+}
+
+/// The side of an arc on a face that is kept.
+#[derive(Clone, Copy)]
+struct KeptSide {
+    halfedge: Handle<HalfEdge>,
+    /// Whether it runs the way the arc's curve does in the result.
+    along: bool,
+}
+
+impl<'a> Part<'a> {
+    fn new(split: &'a SplitFaces, groups: &[ChosenGroup]) -> Result<Self, AssembleError> {
+        let pieces = Pieces::of(split)?;
+        let mut choices = HashMap::new();
+        for chosen in groups {
+            choices.extend(chosen.group.faces.iter().map(|&f| (f, chosen.choice)));
+        }
+        let part = Self { pieces, choices };
+        part.check_choices()?;
+        Ok(part)
+    }
+
+    /// That each face has a choice, and faces that are not parted by an arc have
+    /// one choice.
+    fn check_choices(&self) -> Result<(), AssembleError> {
+        let body = self.pieces.body;
+        for face in faces_by_id(body) {
+            self.choice(face)?;
+        }
+        for (handle, halfedge) in body.halfedges().iter() {
+            if self.pieces.arcs.contains(&halfedge.edge()) {
+                continue;
+            }
+            let faces = [face_of(body, handle)?, face_of(body, halfedge.twin())?];
+            if self.choice(faces[0])? != self.choice(faces[1])? {
+                let faces = [self.pieces.name(faces[0])?, self.pieces.name(faces[1])?];
+                return Err(AssembleError::Torn { faces });
+            }
+        }
+        Ok(())
+    }
+
+    fn choice(&self, face: Handle<Face>) -> Result<Choice, AssembleError> {
+        match self.choices.get(&face) {
+            Some(&choice) => Ok(choice),
+            None => Err(AssembleError::NoChoice {
+                face: self.pieces.name(face)?,
+            }),
+        }
+    }
+
+    /// The sides of `arc`, the halfedge that runs along its curve, that are kept.
+    fn kept_sides(&self, arc: Handle<HalfEdge>) -> Result<Vec<KeptSide>, AssembleError> {
+        let twin = self.pieces.body.halfedges().get(arc)?.twin();
+        let faces = self.pieces.beside(arc)?;
+        let mut kept = Vec::new();
+        for ((halfedge, along), face) in [(arc, true), (twin, false)].into_iter().zip(faces) {
+            let along = match self.choice(face)? {
+                Choice::Keep => along,
+                Choice::TurnOver => !along,
+                Choice::Drop => continue,
+            };
+            kept.push(KeptSide { halfedge, along });
+        }
+        Ok(kept)
+    }
+
+    /// The operand cut open along all of `arcs`, so that no two groups share an
+    /// edge or a vertex, and the ID of the free halfedge beside each side in
+    /// `kept`.
+    fn cut(
+        &self,
+        arcs: &[Handle<HalfEdge>],
+        kept: &[Option<KeptSide>],
+    ) -> Result<(Body, Vec<Option<StableId>>), TopologyError> {
+        let mut body = self.pieces.body.duplicate();
+        let mut free = Vec::with_capacity(arcs.len());
+        for (&arc, kept) in arcs.iter().zip(kept) {
+            // What is on this side of the cut keeps the edge and its vertices.
+            let halfedge = kept.map_or(arc, |side| side.halfedge);
+            body.cut_edge(halfedge)?;
+            let twin = body.halfedges().get(halfedge)?.twin();
+            let twin = body.halfedges().id(twin)?;
+            free.push(kept.map(|_| twin));
+        }
+        Ok((body, free))
+    }
+
+    /// The faces of `cut` with this choice, on their own.
+    fn only(&self, cut: &Body, choice: Choice) -> Result<Body, TopologyError> {
+        let mut body = cut.duplicate();
+        let others: Vec<_> = (self.choices.iter())
+            .filter_map(|(&face, &of)| (of != choice).then_some(face))
+            .collect();
+        body.remove_faces(&others)?;
+        if choice == Choice::TurnOver {
+            body.invert()?;
+        }
+        Ok(body)
+    }
+}
+
 /// The vertices of the operands at the new ones, as they are in the result.
 /// Those of the first operand come first.
 struct OldVertices(HashMap<Handle<Vertex>, usize>);
+
+impl OldVertices {
+    fn of(body: &Body, operands: [&Body; 2], new: &[NewVertex]) -> Result<Self, TopologyError> {
+        let mut ranks = HashMap::new();
+        for &(side, vertex) in new.iter().flat_map(|new| &new.old) {
+            let rank = side_index(side);
+            let id = operands[rank].vertices().id(vertex)?;
+            // One that is only on faces that are dropped is gone.
+            if let Ok(vertex) = body.vertices().handle(id) {
+                ranks.insert(vertex, rank);
+            }
+        }
+        Ok(Self(ranks))
+    }
+
+    /// The one that stays when these become one vertex: that of the first
+    /// operand, else that of the second, else the first of them.
+    fn survivor(&self, first: Handle<Vertex>, others: &[Handle<Vertex>]) -> Handle<Vertex> {
+        let rank = |vertex: &Handle<Vertex>| self.0.get(vertex).copied().unwrap_or(2);
+        let least = |a, b| if rank(&b) < rank(&a) { b } else { a };
+        others.iter().copied().fold(first, least)
+    }
+}
+
+fn side_index(side: Operand) -> usize {
+    usize::from(side == Operand::Second)
+}
 
 /// The vertices that a halfedge starts and ends at.
 fn ends_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<[Handle<Vertex>; 2], TopologyError> {
@@ -64,11 +199,148 @@ fn ends_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<[Handle<Vertex>; 2
 
 /// Sews the free halfedges with these IDs together. The edge is that of the first.
 fn sew(
-    _body: &mut Body,
-    _pair: [StableId; 2],
-    _old: &OldVertices,
+    body: &mut Body,
+    pair: [StableId; 2],
+    old: &OldVertices,
 ) -> Result<Handle<Edge>, TopologyError> {
-    Err(TopologyError::NotFreeHalfEdge)
+    let [keep, gone] = [
+        body.halfedges().handle(pair[0])?,
+        body.halfedges().handle(pair[1])?,
+    ];
+    let [start, end] = ends_of(body, keep)?;
+    let [other_end, other_start] = ends_of(body, gone)?;
+    let survivors = if start == end || other_start == other_end {
+        [old.survivor(start, &[end, other_start, other_end]); 2]
+    } else {
+        [
+            old.survivor(start, &[other_start]),
+            old.survivor(end, &[other_end]),
+        ]
+    };
+    let sewn = body.sew_edges(keep, gone, survivors, None)?;
+    Ok(body.halfedges().get(sewn)?.edge())
+}
+
+/// What a refusal names at a new vertex: for each operand its vertex there, else
+/// the edges through it, else its faces.
+fn names_at(operands: [&Body; 2], new: &NewVertex) -> Result<Vec<EntityRef>, TopologyError> {
+    let mut names = Vec::new();
+    for (rank, body) in operands.into_iter().enumerate() {
+        let on = |side: Operand| side_index(side) == rank;
+        let mut found = Vec::new();
+        for &(_, vertex) in new.old.iter().filter(|(side, _)| on(*side)) {
+            found.push(EntityRef::vertex(body.vertices().id(vertex)?));
+        }
+        if found.is_empty() {
+            for at in new.edges.iter().filter(|at| on(at.side)) {
+                found.push(EntityRef::edge(body.edges().id(at.edge)?));
+            }
+        }
+        if found.is_empty() {
+            for &(_, face) in new.faces.iter().filter(|(side, _)| on(*side)) {
+                found.push(EntityRef::face(body.faces().id(face)?));
+            }
+        }
+        names.extend(found);
+    }
+    Ok(names)
+}
+
+/// The two operands, and what is to be made of them.
+struct Assembly<'a> {
+    operands: [&'a Body; 2],
+    splits: [&'a SplitFaces; 2],
+    parts: [Part<'a>; 2],
+    new: &'a [NewVertex],
+    tolerance: Tolerance,
+}
+
+impl Assembly<'_> {
+    /// For each operand, the side of each arc that is kept: of both or of none.
+    fn pairs(&self, arcs: &[ArcEdge]) -> Result<[Vec<Option<KeptSide>>; 2], AssembleError> {
+        let mut pairs = [Vec::new(), Vec::new()];
+        let [first, second] = self.splits.map(|split| &split.arcs);
+        for ((arc, &a), &b) in arcs.iter().zip(first).zip(second) {
+            let a = self.parts[0].kept_sides(a)?;
+            let b = self.parts[1].kept_sides(b)?;
+            let (a, b) = match (&a[..], &b[..]) {
+                ([], []) => (None, None),
+                (&[a], &[b]) if a.along != b.along => (Some(a), Some(b)),
+                ([_, _], [_, _]) => {
+                    let at = arc.names.to_vec();
+                    let fault = BooleanFault::NonManifoldResult { at };
+                    return Err(AssembleError::Fault(fault));
+                }
+                _ => {
+                    return Err(AssembleError::Unpaired {
+                        faces: arc.names,
+                        kept: a.len() + b.len(),
+                    });
+                }
+            };
+            pairs[0].push(a);
+            pairs[1].push(b);
+        }
+        Ok(pairs)
+    }
+
+    /// The vertex of `body` at each new vertex, if there is one. The boundary of
+    /// a solid comes to a point once: it is refused if two parts of it meet there
+    /// and nowhere around it.
+    fn vertices(
+        &self,
+        body: &Body,
+        arcs: &[ArcEdge],
+        edges: &[Option<Handle<Edge>>],
+    ) -> Result<Vec<Option<Handle<Vertex>>>, AssembleError> {
+        let mut found = vec![BTreeSet::new(); self.new.len()];
+        for (arc, &edge) in arcs.iter().zip(edges) {
+            if let (Some(places), Some(edge)) = (arc.ends, edge) {
+                let ends = ends_of(body, body.edges().get(edge)?.halfedge())?;
+                for (place, end) in places.into_iter().zip(ends) {
+                    found[place].insert(body.vertices().id(end)?);
+                }
+            }
+        }
+        let mut vertices = Vec::with_capacity(self.new.len());
+        for (place, (new, mut found)) in self.new.iter().zip(found).enumerate() {
+            let mut inside_a_face = false;
+            for (rank, split) in self.splits.into_iter().enumerate() {
+                match split.vertices[place] {
+                    Some(vertex) => {
+                        let id = split.body.vertices().id(vertex)?;
+                        if body.vertices().handle(id).is_ok() {
+                            found.insert(id);
+                        }
+                    }
+                    None => inside_a_face |= self.keeps_face_at(rank, new)?,
+                }
+            }
+            if found.len() + usize::from(inside_a_face) > 1 {
+                let at = names_at(self.operands, new)?;
+                let fault = BooleanFault::NonManifoldResult { at };
+                return Err(AssembleError::Fault(fault));
+            }
+            let vertex = found.first().map(|&id| body.vertices().handle(id));
+            vertices.push(vertex.transpose()?);
+        }
+        Ok(vertices)
+    }
+
+    /// Whether `new`, which is no vertex of the operand `rank`, is on a face of it
+    /// that is kept. It is then on no arc, or it would be one.
+    fn keeps_face_at(&self, rank: usize, new: &NewVertex) -> Result<bool, AssembleError> {
+        let part = &self.parts[rank];
+        let body = part.pieces.body;
+        for face in faces_by_id(body) {
+            if part.choice(face)? != Choice::Drop
+                && locate_in_face(body, face, new.position, self.tolerance)? != PointInFace::Outside
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// The body whose boundary is the faces that `chosen` keeps of the two operands,
@@ -99,16 +371,56 @@ fn sew(
 /// [`copy_from`](topology::Body::copy_from) has it.
 pub(crate) fn assemble(
     operands: [&Body; 2],
-    _splits: [&SplitFaces; 2],
-    _chosen: [&[ChosenGroup]; 2],
+    splits: [&SplitFaces; 2],
+    chosen: [&[ChosenGroup]; 2],
     arcs: &[ArcEdge],
     new: &[NewVertex],
-    _tolerance: Tolerance,
+    tolerance: Tolerance,
 ) -> Result<Assembled, AssembleError> {
+    let parts = [
+        Part::new(splits[0], chosen[0])?,
+        Part::new(splits[1], chosen[1])?,
+    ];
+    let assembly = Assembly {
+        operands,
+        splits,
+        parts,
+        new,
+        tolerance,
+    };
+    let kept = assembly.pairs(arcs)?;
+    let [first, second] = &assembly.parts;
+    let (first_cut, first_free) = first.cut(&splits[0].arcs, &kept[0])?;
+    let (second_cut, second_free) = second.cut(&splits[1].arcs, &kept[1])?;
+    let mut body = first.only(&first_cut, Choice::Keep)?;
+    for (part, cut, choice) in [
+        (first, &first_cut, Choice::TurnOver),
+        (second, &second_cut, Choice::Keep),
+        (second, &second_cut, Choice::TurnOver),
+    ] {
+        body.copy_from(&part.only(cut, choice)?)?;
+    }
+
+    let old = OldVertices::of(&body, operands, new)?;
+    let mut edges = Vec::with_capacity(arcs.len());
+    for pair in first_free.into_iter().zip(second_free) {
+        edges.push(match pair {
+            (Some(a), Some(b)) => Some(sew(&mut body, [a, b], &old)?),
+            _ => None,
+        });
+    }
+    let vertices = assembly.vertices(&body, arcs, &edges)?;
+    for place in arcs.iter().filter_map(|arc| arc.ends).flatten() {
+        if let Some(vertex) = vertices[place] {
+            let own = body.vertices().get(vertex)?.tolerance();
+            let tolerance = own.into_iter().chain(new[place].tolerance);
+            body.set_vertex_tolerance(vertex, tolerance.reduce(f64::max))?;
+        }
+    }
     Ok(Assembled {
-        body: operands[0].duplicate(),
-        arcs: vec![None; arcs.len()],
-        vertices: vec![None; new.len()],
+        body,
+        arcs: edges,
+        vertices,
     })
 }
 

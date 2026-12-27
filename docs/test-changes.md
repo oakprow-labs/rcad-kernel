@@ -992,7 +992,7 @@ In `crates/kernel/src/split_faces/tests.rs`:
 
 In `crates/kernel/src/split_faces/tests/holes.rs`:
 
-- `a_hole_that_is_on_no_chain_of_the_pieces_is_an_error`: each chain now passes a hole at half the tolerance. Holes clear of such chains are in `a_hole_on_each_side_of_a_cut_stays_on_its_side`, `a_hole_beside_a_chain_from_another_hole_back_to_it` and `a_hole_with_a_chain_of_its_own_goes_with_it`, the last with the old chains.
+- `a_hole_that_is_on_no_chain_of_the_pieces_is_an_error`: each chain now passes a hole at half the tolerance. The four old drawings on two holes, with their areas, are `holes_beside_each_kind_of_chain_stay_where_they_are`, and the old one on one hole is `a_hole_with_a_chain_of_its_own_goes_with_it`, both in `split_faces/tests/holes/placed.rs`.
 - `a_plane_through_two_holes_cuts_the_ends_in_two`: the second plane misses the first hole by two tolerances, and the rim stores three. The old input, x = 10, is `a_plane_through_one_hole_leaves_the_other_on_its_side`.
 - `chains_along_a_grid_give_the_pieces_that_counting_squares_gives`: the drawings are the same. Those that gave `NotOnBoundary` or `HasHoles` are now compared with the areas that counting squares gives, as the others were. Each of the three kinds must still come up ten times.
 

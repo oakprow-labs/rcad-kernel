@@ -80,6 +80,32 @@ fn a_hole_beside_a_chain_from_another_hole_back_to_it() {
     split_many_ways(&outside, &round, &pairs, &[piece, 59.0 - piece]);
 }
 
+// A cut past both holes, one from the first hole to the outer loop, one from the
+// second back to it, and the last two at once.
+#[test]
+fn holes_beside_each_kind_of_chain_stay_where_they_are() {
+    let body = pierced(&TWO);
+    let past = [[0.0, 6.0], [8.0, 6.0]];
+    split_many_ways(&body, &past, &[[0, 1]], &[16.0, 40.0]);
+    let at = [
+        [0.0, 4.0],
+        [1.0, 4.0],
+        [2.0, 5.0],
+        [2.0, 8.0],
+        [5.0, 4.0],
+        [4.0, 4.0],
+        [4.0, 2.0],
+        [6.0, 2.0],
+        [6.0, 3.0],
+    ];
+    let first = [[0, 1], [2, 3]];
+    let second = [[4, 5], [5, 6], [6, 7], [7, 8]];
+    split_many_ways(&body, &at, &first, &[7.0, 49.0]);
+    split_many_ways(&body, &at, &second, &[3.0, 53.0]);
+    let both = [&first[..], &second].concat();
+    split_many_ways(&body, &at, &both, &[3.0, 7.0, 46.0]);
+}
+
 // What is left of a hole that has a chain of its own is a hole like any other.
 #[test]
 fn a_hole_with_a_chain_of_its_own_goes_with_it() {

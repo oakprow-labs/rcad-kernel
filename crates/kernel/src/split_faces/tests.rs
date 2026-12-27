@@ -11,7 +11,8 @@ use crate::new_vertices::{EdgeAt, new_vertices};
 use crate::split_edges::split_edges;
 use crate::{PointInFace, locate_in_face};
 use construct::{Profile, ProfileCurve};
-use geometry::{Circle, Curve, Frame, Line, ParameterRange, Vector3, closed_form_pcurve};
+use geometry::{Circle, Curve, Frame, Line, ParameterRange, Plane, Vector3, closed_form_pcurve};
+use nurbs::{KnotVector, NurbsCurve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::placements::Placements;
@@ -136,6 +137,14 @@ fn pieces(before: &Body, after: &SplitFaces, arcs: usize) -> Vec<Vec<f64>> {
     }
     assert_eq!(upright.validate_geometry(tolerance()), Ok(()));
     assert_eq!(after.arcs.len(), arcs);
+    // No edge but the arcs is left, and none is lost.
+    assert_eq!(body.edges().len(), before.edges().len() + arcs);
+    for (edge, _) in before.edges().iter() {
+        assert!(body.edges().get(edge).is_ok());
+    }
+    for (vertex, _) in before.vertices().iter() {
+        assert!(body.vertices().get(vertex).is_ok());
+    }
     let mut found: Vec<Vec<f64>> = Vec::new();
     let mut faces = 0;
     for (old, _) in before.faces().iter() {
@@ -323,10 +332,30 @@ fn holed() -> Body {
     made.body().duplicate()
 }
 
+/// Stores this tolerance on every edge round a hole.
+fn loosen_rims(body: &mut Body, stored: f64) {
+    let halfedges = body.halfedges().iter();
+    let edges: Vec<_> = halfedges
+        .filter(|(_, halfedge)| {
+            let bound = halfedge.parent_loop().unwrap();
+            let face = body.loops().get(bound).unwrap().face();
+            body.faces().get(face).unwrap().outer_loop() != bound
+        })
+        .map(|(_, halfedge)| halfedge.edge())
+        .collect();
+    assert!(!edges.is_empty());
+    for edge in edges {
+        body.set_edge_tolerance(edge, Some(stored)).unwrap();
+    }
+}
+
 #[test]
 fn a_face_with_holes_is_refused_and_the_wall_of_one_is_split() {
-    // This plane misses the hole, so no chain joins it to the outer loop.
-    let case = Case::new(&holed(), &boxed(&world(), [-1.0, 7.0, -1.0], [9.0; 3]));
+    // This plane misses the hole, so no chain joins it to the outer loop, and
+    // by less than its rim stores, so nothing tells which side it is on.
+    let near = boxed(&world(), [6.0 + 2.0 * T, -1.0, -1.0], [9.0; 3]);
+    let mut case = Case::new(&holed(), &near);
+    loosen_rims(&mut case.cut[0].body, 3.0 * T);
     let before = record(&case.cut[0].body);
     let refused = case.split(0).map(|_| ()).unwrap_err();
     let SplitFaceError::FaceHasHoles { face } = refused else {
@@ -642,6 +671,9 @@ fn chains_that_part_no_face_are_errors() {
     );
     let triangle = [[2.0, 2.0], [4.0, 2.0], [3.0, 4.0]];
     let mut inside = Drawn::lines(&triangle, &[[0, 1], [1, 2], [2, 0]]);
+    assert_areas(&[inside.areas()], &[&[2.0, 62.0]]);
+    // An open line that is said to be closed, beside the triangle and alone.
+    inside.edges[2].ends = None;
     let found = inside.refused();
     assert!(
         matches!(found, SplitFaceError::NotOnBoundary { .. }),
@@ -678,6 +710,25 @@ fn chains_that_cross_with_no_vertex_are_an_error() {
     );
 }
 
+/// Makes the arc `index` a spline of one piece with these control points.
+fn bend(drawn: &mut Drawn, index: usize, points: &[[f64; 2]]) {
+    let edge = &mut drawn.edges[index];
+    let face = drawn.cut.body.faces().get(edge.faces[0]).unwrap();
+    let plane = face.surface().as_any().downcast_ref::<Plane>().unwrap();
+    let frame = *plane.frame();
+    let degree = points.len() - 1;
+    let knots = [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat();
+    let knots = KnotVector::new(degree, knots).unwrap();
+    let weights = vec![1.0; points.len()];
+    let space: Vec<_> = points.iter().map(|&[x, y]| p([x, y, 8.0])).collect();
+    let flat = space.iter().map(|&at| at - frame.origin());
+    let flat = flat.map(|at| Point2::new(at.dot(frame.x_axis()), at.dot(frame.y_axis())));
+    let on = NurbsCurve2::new(knots.clone(), flat.collect(), weights.clone()).unwrap();
+    let on: Arc<dyn geometry::Curve2 + Send + Sync> = Arc::new(on);
+    edge.curve = Arc::new(NurbsCurve::new(knots, space, weights).unwrap());
+    edge.pcurves = [on.clone(), on];
+}
+
 #[test]
 fn a_closed_curve_from_one_corner_is_an_error() {
     let at = [[0.0, 0.0], [8.0, 0.0], [4.0, 4.0]];
@@ -688,6 +739,12 @@ fn a_closed_curve_from_one_corner_is_an_error() {
     let mut round = round.edges.into_iter().next().unwrap();
     (round.faces, round.names) = (drawn.edges[0].faces, drawn.edges[0].names);
     drawn.edges.push(round);
+    assert_areas(&[drawn.areas()], &[&[PI, 16.0, 48.0 - PI]]);
+    // A curve whose two ends leave the vertex in one direction.
+    let points = [4.0, 6.0, 6.0, 7.0, 6.0, 4.0].into_iter();
+    let points = points.zip([4.0, 4.0, 2.0, 6.0, 4.0, 4.0]);
+    let points: Vec<_> = points.map(|(y, x)| [x, y]).collect();
+    bend(&mut drawn, 2, &points);
     let found = drawn.refused();
     assert!(
         matches!(found, SplitFaceError::ClosedAtCorner { .. }),

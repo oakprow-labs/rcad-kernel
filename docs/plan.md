@@ -1872,7 +1872,7 @@ Coincident, tangent and singular cases return their errors here.
   face. Boundary: directions exactly the angular tolerance apart.
   _Depends on: P5-6, P5-23, P5-24._
 
-- [ ] **P5-26. Split faces along closed curves, and place the holes.** A curve
+- [x] **P5-26. Split faces along closed curves, and place the holes.** A curve
   inside a face is made with a temporary edge, a closed MEF and KEMH. A hole goes to
   the piece that contains it, by PR #22's join, split and cut.
   **Oracle:** areas. Tests: a disc in a square; nested curves; a hole on each side of

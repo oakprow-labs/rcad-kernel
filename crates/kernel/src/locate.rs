@@ -135,12 +135,22 @@ pub fn locate_in_face(
     if !point.is_finite() {
         return Err(LocateError::NonFinitePoint);
     }
-    let face_entity = body.faces().get(face)?;
-    let boundary = boundary_of(body, face)?;
-    if let Some(found) = near_boundary(body, &boundary, point, tolerance)? {
+    let surface = body.faces().get(face)?.surface();
+    locate_within(body, surface, &boundary_of(body, face)?, point, tolerance)
+}
+
+/// Where a finite point is with respect to the part of `surface` that
+/// `boundary` bounds, as [`locate_in_face`] has it.
+pub(crate) fn locate_within(
+    body: &Body,
+    surface: &(dyn Surface + Send + Sync),
+    boundary: &Boundary,
+    point: Point3,
+    tolerance: Tolerance,
+) -> Result<PointInFace, LocateError> {
+    if let Some(found) = near_boundary(body, boundary, point, tolerance)? {
         return Ok(found);
     }
-    let surface = face_entity.surface();
     let Some((u, v, speed)) = foot_on_surface(surface, point, tolerance)? else {
         return Ok(PointInFace::Outside);
     };
@@ -273,7 +283,7 @@ fn gap_squared(a: Point3, b: Point3) -> f64 {
 
 /// The vertex, else the edge, of the face that `point` is strictly within the
 /// tolerance of; of several, the nearest.
-fn near_boundary(
+pub(crate) fn near_boundary(
     body: &Body,
     boundary: &Boundary,
     point: Point3,
@@ -515,7 +525,7 @@ pub(crate) fn ends_of(
 /// turn round the surface, and not a gap at a corner: it is then longer than
 /// half the domain in `u` or `v`. Such a loop is not closed in `(u, v)`, and a
 /// step back across the face would undo its crossings.
-fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
+pub(crate) fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
     2.0 * (b.u - a.u).abs() > surface.u_domain().length()
         || 2.0 * (b.v - a.v).abs() > surface.v_domain().length()
 }
@@ -609,6 +619,55 @@ fn crosses_oddly(segments: &[(Point2, Point2)], q: Point2) -> Result<bool, Locat
         }
     }
     Ok(odd)
+}
+
+/// Whether two loops of a face cross or touch in `(u, v)`, each as a polyline
+/// that is within half the tolerance of its p-curves. Between two straight
+/// pieces that is exact. `true` as well where the surface has no single nearest
+/// point at the start of the first, and `false` if either has no edges.
+pub(crate) fn loops_cross(
+    body: &Body,
+    surface: &(dyn Surface + Send + Sync),
+    loops: [&[Handle<HalfEdge>]; 2],
+    tolerance: Tolerance,
+) -> Result<bool, LocateError> {
+    let [Some(&first), Some(_)] = loops.map(<[_]>::first) else {
+        return Ok(false);
+    };
+    let (start, _) = ends_of(body, first)?;
+    let start = surface.evaluate(start.u, start.v)?;
+    let Some((_, _, speed)) = foot_on_surface(surface, start, tolerance)? else {
+        return Ok(true);
+    };
+    let fineness = Fineness::from(uv_deviation(tolerance, speed));
+    let ones = segments_of(body, surface, loops[0], fineness)?;
+    let others = segments_of(body, surface, loops[1], fineness)?;
+    for &one in &ones {
+        for &other in &others {
+            if segments_meet(one, other)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Whether two segments have a point in common.
+fn segments_meet((a, b): (Point2, Point2), (c, d): (Point2, Point2)) -> Result<bool, LocateError> {
+    let apart = |a: f64, b: f64, c: f64, d: f64| a.max(b) < c.min(d) || c.max(d) < a.min(b);
+    if apart(a.u, b.u, c.u, d.u) || apart(a.v, b.v, c.v, d.v) {
+        return Ok(false);
+    }
+    // Whether both ends of the other segment are on one side of the line p q.
+    let on_one_side = |p: Point2, q: Point2, r: Point2, s: Point2| {
+        let side = |x: Point2| {
+            orient2d([p.u, p.v], [q.u, q.v], [x.u, x.v])
+                .ok_or(LocateError::Geometry(GeometryError::Overflow))
+        };
+        let (r, s) = (side(r)?, side(s)?);
+        Ok::<_, LocateError>(r == s && r != Sign::Zero)
+    };
+    Ok(!on_one_side(a, b, c, d)? && !on_one_side(c, d, a, b)?)
 }
 
 #[cfg(test)]
@@ -886,5 +945,35 @@ mod tests {
         assert!(!crosses_oddly(&sides, Point2::new(-1.0, 0.0)).unwrap());
         assert!(!crosses_oddly(&sides, Point2::new(-1.0, 2.0)).unwrap());
         assert!(crosses_oddly(&sides, Point2::new(1.0, 1.0)).unwrap());
+    }
+
+    #[test]
+    fn segments_meet_if_they_have_a_point_in_common() {
+        let at = |[a, b, c, d]: [f64; 4]| (Point2::new(a, b), Point2::new(c, d));
+        let one = [0.0, 0.0, 4.0, 4.0];
+        let up = 2.0_f64.next_up();
+        for (other, want) in [
+            ([0.0, 4.0, 4.0, 0.0], true),
+            // An end on the other, just short of it, and at its end.
+            ([4.0, 0.0, 2.0, 2.0], true),
+            ([4.0, 0.0, up, 2.0], false),
+            ([4.0, 4.0, 5.0, 0.0], true),
+            ([4.0_f64.next_up(), 4.0, 5.0, 0.0], false),
+            // On one line: a part in common, an end, and nothing.
+            ([2.0, 2.0, 6.0, 6.0], true),
+            ([4.0, 4.0, 6.0, 6.0], true),
+            ([5.0, 5.0, 6.0, 6.0], false),
+            // Beside it, with its box across that of the other.
+            ([1.0, 0.0, 4.0, 3.0], false),
+        ] {
+            let [a, b, c, d] = other;
+            for other in [other, [c, d, a, b]] {
+                assert_eq!(segments_meet(at(one), at(other)), Ok(want), "{other:?}");
+                assert_eq!(segments_meet(at(other), at(one)), Ok(want), "{other:?}");
+            }
+        }
+        // Boxes that only share a side.
+        let (flat, across) = ([0.0, 2.0, 4.0, 2.0], [2.0, 2.0, 2.0, 5.0]);
+        assert_eq!(segments_meet(at(flat), at(across)), Ok(true));
     }
 }

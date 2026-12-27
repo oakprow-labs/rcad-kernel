@@ -999,6 +999,23 @@ A face with holes was refused with `FaceHasHoles`. The second part of P5-25 spli
 
 Two helpers of the same file changed for the new tests, with no case or expected value changed. `Drawn::on`, which `Drawn::new` now calls, draws on a face of any body. `on_cube` takes the parameter of a point on an edge from `parameter_on`, not from its distance to the start, so that it also serves a round edge.
 
+## Holes that no chain touches are placed, and closed curves are split (P5-26) — 2026-12-26
+
+These inputs were refused with `FaceHasHoles`, `NotOnBoundary` or `ClosedAtCorner`, and are split now. Every test keeps its name and its assertions. The half that asks for a refusal gets an input that is still refused, and the old input is a case with its new answer.
+
+In `crates/kernel/src/split_faces/tests.rs`:
+
+- `a_face_with_holes_is_refused_and_the_wall_of_one_is_split`: the plane that misses the hole does so by two tolerances now, and the rim of the hole stores three. The old input, y = 7, is in `a_plane_that_misses_a_hole_leaves_it_on_its_side` (`split_faces/tests/holes/placed.rs`).
+- `chains_that_part_no_face_are_errors`: the triangle inside the face gives areas of 2 and 62. `NotOnBoundary` is asked of the triangle with one side that is said to be closed and is not, and, as before, of such a line alone.
+- `a_closed_curve_from_one_corner_is_an_error`: the circle from the tip of the triangle gives areas of pi, 16 and 48 - pi. `ClosedAtCorner` is asked of a spline there whose two ends leave in one direction.
+- `pieces`, which every split goes through, also checks that there are as many edges as before and the arcs, and that no old edge or vertex is lost. Checks are added only.
+
+In `crates/kernel/src/split_faces/tests/holes.rs`:
+
+- `a_hole_that_is_on_no_chain_of_the_pieces_is_an_error`: each chain now passes a hole at half the tolerance. The four old drawings on two holes, with their areas, are `holes_beside_each_kind_of_chain_stay_where_they_are`, and the old one on one hole is `a_hole_with_a_chain_of_its_own_goes_with_it`, both in `split_faces/tests/holes/placed.rs`.
+- `a_plane_through_two_holes_cuts_the_ends_in_two`: the second plane misses the first hole by two tolerances, and the rim stores three. The old input, x = 10, is `a_plane_through_one_hole_leaves_the_other_on_its_side`.
+- `chains_along_a_grid_give_the_pieces_that_counting_squares_gives`: the drawings are the same. Those that gave `NotOnBoundary` or `HasHoles` are now compared with the areas that counting squares gives, as the others were. Each of the three kinds must still come up ten times.
+
 ## A test of a point that is not finite says that it has a neighbour (P5-22, part 2) — 2026-12-25
 
 `a_point_that_is_not_finite_is_reported_before_any_fault_is_judged` in `crates/kernel/src/new_vertices/tests.rs` is now `a_point_that_is_not_finite_beside_another_is_reported_before_any_fault_is_judged`. The old name said more than the test shows: the error comes first only because the point has a neighbour to be compared with. A point on its own is reported when its vertex is made, after the chains are judged. Only the name changed.

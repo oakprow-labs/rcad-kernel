@@ -9,6 +9,7 @@ use crate::revolve_boundaries::{
 };
 use crate::revolve_on_axis::{check_valid_with, face_named, named};
 use crate::revolve_poles::{assert_flux, backwards, bezier, check_markers, outlines, sphere};
+use crate::revolve_rims::{assert_rims, cylinder_radii};
 use crate::revolve_ring::{
     assert_area, assert_volume_and_error, closed_splines, swept_area, teardrop,
 };
@@ -414,7 +415,7 @@ fn round_side(near: f64) -> Profile {
 }
 
 /// In a part turn too an end `<` the linear tolerance from the axis is a pole. At the
-/// tolerance the edge beside it sweeps a cylinder, which a spline cannot meet yet.
+/// tolerance the edge beside it sweeps a cylinder.
 #[test]
 fn a_part_turn_of_a_profile_end_as_far_from_the_axis_as_the_linear_tolerance() {
     let limit = Tolerance::default().linear();
@@ -427,7 +428,13 @@ fn a_part_turn_of_a_profile_end_as_far_from_the_axis_as_the_linear_tolerance() {
         }
     }
     for near in [limit, limit.next_up()] {
-        assert_unsupported(&refused(&round_side(near), 2.0), 0);
+        // Built since P4-26a, with a thin cylinder beside the spline side.
+        let built = revolve(&round_side(near), 2.0, Tolerance::default()).unwrap();
+        let checked = built.body().validate_geometry(Tolerance::default());
+        checked.unwrap();
+        assert_eq!(counts(built.body()), [4, 6, 4, 4, 1], "{near}");
+        assert_eq!(cylinder_radii(built.body()), [near]);
+        assert_rims(built.body(), 2.0, 2, 2.0, "thin wall");
     }
     let crosses = construct_error(ConstructError::ProfileCrossesAxis);
     assert_eq!(refused(&round_side(-limit), 2.0), crosses);
@@ -471,7 +478,7 @@ fn a_part_turn_of_splines_at_the_ends_of_its_range() {
     }
 }
 
-/// Until P4-26a, on a part turn as on a full one.
+/// Refused until P4-26a, on a part turn as on a full one.
 #[test]
 fn a_spline_beside_a_cylinder_is_refused_in_a_part_turn_and_in_a_ring() {
     let beside = profile(vec![
@@ -480,8 +487,19 @@ fn a_spline_beside_a_cylinder_is_refused_in_a_part_turn_and_in_a_ring() {
         bezier(&[[3.0, 2.0], [2.0, 3.0], [1.0, 2.0]]),
         segment([1.0, 2.0], [1.0, 0.0]),
     ]);
-    for angle in [1.0, TAU] {
-        assert_unsupported(&refused(&beside, angle), 2);
+    // The rectangle's 8, and the parabola's area of 2/3 about x = 2.
+    let moment = 8.0 + 4.0 / 3.0;
+    for (angle, expected) in [(1.0, [8, 12, 6, 6, 1]), (TAU, [4, 7, 4, 5, 1])] {
+        let built = upright().solid(&beside, angle);
+        let what = format!("beside {angle}");
+        assert_eq!(counts(built.body()), expected, "{what}");
+        assert_eq!(genus(built.body()), usize::from(angle == TAU), "{what}");
+        built
+            .body()
+            .validate_geometry(Tolerance::default())
+            .unwrap();
+        assert_rims(built.body(), angle, 2, 3.0, &what);
+        assert_flux(built.body(), angle * moment, &what);
     }
 }
 

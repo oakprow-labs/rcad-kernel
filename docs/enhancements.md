@@ -1081,6 +1081,29 @@ the bound. It refuses profiles that are built now.
 
 **Source.** The review of P4-26, part 1. The rule for lines is from PR #386.
 
+### A rim next to a cylinder is slow or loose on a very large radius
+
+**What.** `revolve_solid` fits the p-curve of a spline side next to a cylinder to a
+hundredth of the linear tolerance. The bound of `fit_pcurve` comes down with the square of
+the distance between its points, so a radius that is very large against the tolerance needs
+thousands of them, and the time grows steeply with the knots of the p-curve. The aim is
+therefore given up after 600 knots an arc. The fit is then made again within 10 times the
+tolerance, and the edge stores the bound if it is the tolerance or more. In a release build,
+one run each of full turns with two parabolic domes at 28 radii from 1 to 4.9e5, at the
+default tolerance, the slowest took 13 s (at 2.75e5), and from 1.1e5 one of the two stored
+up to 10 times the tolerance. The cost follows the radius over the tolerance, so a radius of
+5 at a tolerance of 1e-10 stores about 9 times the tolerance too. A spline with more control
+points was not timed.
+
+**When it matters.** For bodies of tens of metres and more, turned far round, and for very
+fine tolerances.
+
+**Options.** (1, recommended) A bound in `fit` that lets the derivatives of `S(p(t))` and
+`C(t)` cancel on this shape, which would need far fewer points. (2) Aim at a share of the
+tolerance that grows with the radius. (3) Write the arcs of the circle as separate edges.
+
+**Source.** P4-26a.
+
 ### A closed path's frames do not close
 
 **Limit.** The rotation-minimising frames of a closed path come back to the start

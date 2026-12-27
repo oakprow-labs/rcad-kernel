@@ -69,3 +69,5 @@ Lines are as of a23dce6.
 - No other kernel was consulted.
 
 Edit (2026-12-26): PR #435 builds the rest of P4-26. Part turns take spline sides and poles, and a profile of several edges clear of the axis takes splines all the way, so those are no longer `UnsupportedSide`. The three tests that asserted it now ask for the bodies (docs/test-changes.md).
+
+Edit (2026-12-26): PR #436 builds P4-26a. A spline next to a line along the axis is no longer `UnsupportedSide`, and `Turn::check_walls` is removed, which closes the first Revisit line above.

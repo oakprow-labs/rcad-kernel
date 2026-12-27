@@ -312,6 +312,7 @@ mod operands;
 mod poles;
 mod report;
 mod revolve;
+mod rim;
 mod ring;
 // Nothing calls this yet; the boolean that splits faces (P5-25) does.
 #[cfg_attr(not(test), expect(dead_code))]

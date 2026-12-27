@@ -797,4 +797,24 @@ mod tests {
             }
         }
     }
+
+    /// On the inner side of the tube a point off the meridian is further from the
+    /// axis than it is along the meridian, which puts it nearer the middle circle
+    /// or past it. At 5 from the axis it is on the circle, which is too far (`<`).
+    #[test]
+    fn a_point_off_the_meridian_on_the_inner_side_counts_by_its_distance_from_the_axis() {
+        let start = Point3::new(3.0, 0.0, 0.0);
+        let line = Line::between(start, Point3::new(4.0, 0.0, 0.0), Tolerance::default()).unwrap();
+        let map = torus_map_of(&line);
+        let middle = At {
+            point: start,
+            across: [1.0, 0.0],
+            angle: 0.0,
+            tube: PI,
+        };
+        for (y, beside) in [(0.0, true), (3.9, true), (4.0, false), (4.1, false)] {
+            let point = Point3::new(3.0, y, 0.0);
+            assert_eq!(map.beside(&middle, point), beside, "{y}");
+        }
+    }
 }

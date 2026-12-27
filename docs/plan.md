@@ -1893,7 +1893,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** membership for every group; the whole table, entry by entry.
   _Depends on: P5-26, P5-27._
 
-- [ ] **P5-29. Assemble, with history.** _Decision._ P5-1's method. Each arc must have
+- [x] **P5-29. Assemble, with history.** _Decision._ P5-1's method. Each arc must have
   no kept sides or exactly two, running opposite ways; four is `NonManifoldResult`.
   Empty and several-shell results. Pieces record their parents (P5-6a), and the
   result carries P6-1's account by stable ID: kept, moved,

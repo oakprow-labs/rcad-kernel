@@ -959,7 +959,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
     tolerance is an error. State the limit; just under passes.
   _Depends on: G1, T1._
 
-- [x] **M1. Volume and area.** _Decisions._
+- [ ] **M1. Volume and area.** _Decisions._
   - In `topology`, over the shape traits only, per face, shell and body. A
     sheet or an open shell has an area and no volume: a typed error.
   - Breaks in curves and surfaces split the integration. Seams and markers need

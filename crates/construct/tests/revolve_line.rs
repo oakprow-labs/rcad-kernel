@@ -1,12 +1,11 @@
 //! A line revolved gives a `Cylinder` when it is parallel to the axis, a
-//! `Plane` when it is perpendicular to it, and a cone (a spline surface)
-//! otherwise. Oracles: Rodrigues' rotation written in this file, the cone
-//! equation, the swept sector's bounding box worked out here, and the line's
-//! own points.
+//! `Plane` when it is perpendicular to it, and a `Cone` otherwise. Oracles:
+//! Rodrigues' rotation written in this file, the cone equation, the swept
+//! sector's bounding box worked out here, and the line's own points.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line};
+use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use geometry::{
-    Circle, Curve, Frame, GeometryError, Line, ParameterRange, Point3, Surface, Vector3,
+    Circle, Cone, Curve, Frame, GeometryError, Line, ParameterRange, Point3, Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve};
@@ -368,7 +367,16 @@ fn kind_of(rev: &Revolution) -> Kind {
     match rev.surface {
         RevolvedSurface::Cylinder(_) => Kind::Cylinder,
         RevolvedSurface::Plane(_) => Kind::Plane,
-        RevolvedSurface::Spline(_) => Kind::Cone,
+        RevolvedSurface::Cone(_) => Kind::Cone,
+        ref other => panic!("a line turned into {other:?}"),
+    }
+}
+
+#[track_caller]
+fn cone_of(rev: &Revolution) -> &Cone {
+    match &rev.surface {
+        RevolvedSurface::Cone(cone) => cone,
+        other => panic!("expected a Cone, got {other:?}"),
     }
 }
 
@@ -735,11 +743,11 @@ fn a_cone_satisfies_the_cone_equation_and_collapses_only_at_the_apex() {
                     case.name
                 );
                 assert_eq!(rev.deviation, 0.0);
-                let RevolvedSurface::Spline(surface) = &rev.surface else {
-                    panic!("{}: expected a spline surface", case.name);
-                };
-                for u in spaced(0.0, angle, 30) {
-                    for v in spaced(t0, t1, 30) {
+                let surface = cone_of(&rev);
+                let (u_range, v_range) = (surface.u_domain(), surface.v_domain());
+                assert_near(u_range.length(), angle, 1e-15, case.name);
+                for u in spaced(u_range.start(), u_range.end(), 30) {
+                    for v in spaced(v_range.start(), v_range.end(), 30) {
                         let p = pt(surface.evaluate(u, v).unwrap());
                         let (a, h) = radial_of(p, &w);
                         assert_near(
@@ -763,10 +771,15 @@ fn a_cone_is_the_turn_spline_by_the_line_spline_with_v_the_lines_parameter() {
         let w = world(&pl, 0.0);
         let along = NurbsCurve::from_line(&line).unwrap();
         for angle in ANGLES {
-            let rev = revolve(&line, &w, angle);
+            // The spline surface of the same line is the oracle: the cone is
+            // the same points.
+            let rev =
+                revolve_spline(&along, point(w.origin), vector(w.direction), angle, tol()).unwrap();
             let RevolvedSurface::Spline(surface) = &rev.surface else {
                 panic!("expected a spline surface");
             };
+            let made = revolve(&line, &w, angle);
+            let size = size_of(&line, &w);
             let turn = turn_spline(angle);
             assert_eq!(
                 bits_of(surface.u_knots().as_slice()),
@@ -790,6 +803,14 @@ fn a_cone_is_the_turn_spline_by_the_line_spline_with_v_the_lines_parameter() {
                     assert_eq!(
                         rev.map.apply(t, theta).unwrap(),
                         (map.parameter_at(theta).unwrap(), t)
+                    );
+                    let there = surface.evaluate(map.parameter_at(theta).unwrap(), t);
+                    let what = "the cone and the spline";
+                    assert_close(
+                        at(&made, t, theta),
+                        pt(there.unwrap()),
+                        1e-11 * (1.0 + size),
+                        what,
                     );
                 }
             }

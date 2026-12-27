@@ -5,7 +5,9 @@
 //! built. It does not judge one that does not fit, as it does not judge
 //! winding: `validate_geometry` does.
 
-use crate::collapsed_bodies::{cone, flip, marked, path, sound_bodies, spline_sphere, tol};
+use crate::collapsed_bodies::{
+    cone, dome, flip, half_ball, marked, path, sound_bodies, sphere, spline_sphere, tol,
+};
 use geometry::{Curve2, Curve2Derivatives, GeometryError, ParameterRange, Point2, Vector2};
 use records::{Curve2Record, CurveRecord, RangeRecord, RecordError};
 use std::any::Any;
@@ -17,8 +19,14 @@ use topology::{
 };
 
 /// The marked bodies whose surfaces all have records.
-fn saved_bodies() -> [(&'static str, Body); 2] {
-    [("cone", cone()), ("spline sphere", spline_sphere())]
+fn saved_bodies() -> [(&'static str, Body); 5] {
+    [
+        ("cone", cone()),
+        ("spline sphere", spline_sphere()),
+        ("sphere", sphere()),
+        ("half ball", half_ball()),
+        ("dome", dome()),
+    ]
 }
 
 fn load(record: &BodyRecord) -> Result<Body, LoadError> {
@@ -131,13 +139,12 @@ fn a_body_with_no_marker_has_none_in_its_record() {
     assert!(marked(&load(&record).unwrap()).is_empty());
 }
 
-// An analytic sphere has no record, so neither has a body on one.
+// An analytic sphere has a record since G6 part 2, so a body on one is saved.
 #[test]
-fn a_body_on_an_analytic_sphere_is_still_not_saved() {
+fn a_body_on_an_analytic_sphere_is_saved_and_comes_back() {
     for (name, body) in sound_bodies() {
-        let sphere = ["sphere", "half ball", "dome"].contains(&name);
-        let expected = sphere.then_some(TopologyError::NoGeometryRecord);
-        assert_eq!(body.record().err(), expected, "{name}");
+        let record = body.record().unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_comes_back(name, &body, &record);
     }
 }
 

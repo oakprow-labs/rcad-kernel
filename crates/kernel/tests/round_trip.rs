@@ -333,8 +333,12 @@ fn compare_shells(saved: &Body, loaded: &Body) -> Result<(), String> {
     Ok(())
 }
 
-/// A sheet has no volume.
+/// A sheet has no volume, and a body with no face, which the shapes have shown
+/// both to be, has nothing to measure.
 fn compare_measures(saved: &Body, loaded: &Body) -> Result<(), String> {
+    if saved.faces().is_empty() {
+        return Ok(());
+    }
     let agree = |a: f64, b: f64| (a - b).abs() <= MEASURE_RELATIVE * a.abs().max(1.0);
     let area = |body| measure::area(body).map_err(|e| e.to_string());
     let (a, b) = (area(saved)?, area(loaded)?);

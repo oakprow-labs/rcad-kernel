@@ -23,6 +23,7 @@ use topology::{Face, HalfEdge, IdSource, Loop, LoopBoundary, MeasureOptions};
 mod boxes;
 mod checked;
 mod drums;
+mod end_to_end;
 mod history;
 mod refused;
 mod same;

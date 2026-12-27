@@ -246,7 +246,7 @@ impl Body {
     /// for sides of 9 to 36 mm. It grows with the distance from the origin and,
     /// faster than in proportion, with the tolerance. Areas are off too: for
     /// intersections of two boxes at general angles the largest differences
-    /// found in samples, not a bound, were about 2e-8 mm² at a tolerance of
+    /// found in samples, not a bound, were about 4e-8 mm² at a tolerance of
     /// 1e-5 mm and 6e-5 mm² at 2^-10 mm, against returned errors of about
     /// 2e-12 mm². The samples leave out boxes tilted against each other by
     /// about a tolerance over their size, where the boolean itself drops

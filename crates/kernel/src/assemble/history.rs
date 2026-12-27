@@ -1,0 +1,182 @@
+//! Where each entity of a boolean's result is from, and what became of each entity
+//! of the operands.
+
+use super::{AssembleError, Assembled, names_at, side_index};
+use crate::arc_edges::ArcEdge;
+use crate::new_vertices::NewVertex;
+use crate::split_faces::SplitFaces;
+use crate::{BooleanRole, EntityRef, Entry, Inventory, Kind, Report};
+use std::collections::{BTreeMap, BTreeSet};
+use topology::{Body, Edge, Entity, Handle, StableId, TopologyError, Vertex};
+
+/// The result, and the report on it so far.
+struct History {
+    made: Assembled,
+    report: Report<BooleanRole>,
+}
+
+impl History {
+    /// Says that `entity` is new, and what of the operands it is made from.
+    fn set_made(
+        &mut self,
+        entity: Entity,
+        name: EntityRef,
+        role: BooleanRole,
+        from: &[EntityRef],
+    ) -> Result<(), TopologyError> {
+        self.made.body.set_parents(entity, &ids(from))?;
+        let entry = Entry::Made {
+            role,
+            from: from.iter().copied().collect(),
+            request: BTreeSet::new(),
+        };
+        self.report.set(name, entry);
+        Ok(())
+    }
+
+    /// The edge of an arc is made from the arc's two faces, not from the pieces of
+    /// them beside it. So is the one vertex of an arc that is not at a new vertex.
+    fn tell_arc(&mut self, arc: &ArcEdge, edge: Handle<Edge>) -> Result<(), TopologyError> {
+        let body = &self.made.body;
+        let name = EntityRef::edge(body.edges().id(edge)?);
+        let start = body.edges().get(edge)?.halfedge();
+        let start = body.halfedges().get(start)?.origin();
+        let role = BooleanRole::IntersectionEdge;
+        self.set_made(Entity::Edge(edge), name, role, &arc.names)?;
+        if arc.ends.is_none() {
+            self.tell_new_vertex(start, &arc.names)?;
+        }
+        Ok(())
+    }
+
+    fn tell_new_vertex(
+        &mut self,
+        vertex: Handle<Vertex>,
+        from: &[EntityRef],
+    ) -> Result<(), TopologyError> {
+        let name = EntityRef::vertex(self.made.body.vertices().id(vertex)?);
+        let role = BooleanRole::IntersectionVertex;
+        self.set_made(Entity::Vertex(vertex), name, role, from)
+    }
+
+    /// The vertex at `new` is one of an operand if only one had a vertex there. If
+    /// both had and it is `sewn`, on an arc, it is both of them and neither.
+    fn tell_vertex(
+        &mut self,
+        operands: [&Body; 2],
+        new: &NewVertex,
+        vertex: Handle<Vertex>,
+        sewn: bool,
+    ) -> Result<(), TopologyError> {
+        let olds: Vec<_> = (new.old.iter())
+            .map(|&(side, old)| operands[side_index(side)].vertices().id(old))
+            .map(|id| id.map(EntityRef::vertex))
+            .collect::<Result<_, _>>()?;
+        if sewn && olds.len() > 1 {
+            let id = self.made.body.renew_id(Entity::Vertex(vertex))?;
+            (self.made.body).set_parents(Entity::Vertex(vertex), &ids(&olds))?;
+            let entry = Entry::Merged(olds.into_iter().collect());
+            self.report.set(EntityRef::vertex(id), entry);
+            return Ok(());
+        }
+        let name = EntityRef::vertex(self.made.body.vertices().id(vertex)?);
+        if olds.contains(&name) {
+            self.report.set(name, Entry::Kept);
+            Ok(())
+        } else {
+            self.tell_new_vertex(vertex, &names_at(operands, new)?)
+        }
+    }
+}
+
+fn ids(entities: &[EntityRef]) -> Vec<StableId> {
+    entities.iter().map(|entity| entity.id).collect()
+}
+
+/// The pieces that an operand's edges and faces were split into, each with what it
+/// is a piece of.
+fn pieces_of(
+    operand: &Body,
+    split: &Body,
+) -> Result<BTreeMap<EntityRef, EntityRef>, TopologyError> {
+    let had = Inventory::of(operand);
+    let mut pieces = BTreeMap::new();
+    let edges = split.edges().iter().map(|(edge, _)| Entity::Edge(edge));
+    let faces = split.faces().iter().map(|(face, _)| Entity::Face(face));
+    for entity in edges.chain(faces) {
+        let (kind, id) = match entity {
+            Entity::Edge(edge) => (Kind::Edge, split.edges().id(edge)?),
+            Entity::Face(face) => (Kind::Face, split.faces().id(face)?),
+            _ => continue,
+        };
+        // What was not split can have parents too, of an operation before.
+        let piece = EntityRef { kind, id };
+        if !had.contains(piece)
+            && let Some(&id) = split.parents(entity)?.first()
+        {
+            pieces.insert(piece, EntityRef { kind, id });
+        }
+    }
+    Ok(pieces)
+}
+
+/// Writes into `made` what its new entities are from, and accounts for it: one
+/// entry for each vertex, edge and face of the result, and one fate for each of
+/// the operands'. The other arguments are those that `made` was
+/// [assembled](super::assemble) from.
+///
+/// A vertex that is one of each operand is a third one, with a new ID and both as
+/// its parents. What is kept whole has its ID and its parents as before, also if it
+/// is turned over. An edge that was cut is in pieces, also where the other operand
+/// only touches it.
+///
+/// # Errors
+///
+/// [`AssembleError::History`] if the operands have an ID in common, or if an ID that
+/// was given to something new is also in one of them. That needs operands with IDs
+/// of two unrelated sources.
+pub(crate) fn record_history(
+    made: Assembled,
+    operands: [&Body; 2],
+    splits: [&SplitFaces; 2],
+    arcs: &[ArcEdge],
+    new: &[NewVertex],
+) -> Result<(Assembled, Report<BooleanRole>), AssembleError> {
+    let (edges, vertices) = (made.arcs.clone(), made.vertices.clone());
+    let report = Report::new();
+    let mut history = History { made, report };
+    let mut sewn = BTreeSet::new();
+    for (arc, edge) in arcs.iter().zip(edges) {
+        if let Some(edge) = edge {
+            history.tell_arc(arc, edge)?;
+            sewn.extend(arc.ends.into_iter().flatten());
+        }
+    }
+    for (place, (new, vertex)) in new.iter().zip(vertices).enumerate() {
+        if let Some(vertex) = vertex {
+            history.tell_vertex(operands, new, vertex, sewn.contains(&place))?;
+        }
+    }
+
+    let History { made, mut report } = history;
+    let result = Inventory::of(&made.body);
+    let mut pieces = pieces_of(operands[0], &splits[0].body)?;
+    pieces.extend(pieces_of(operands[1], &splits[1].body)?);
+    for entity in result.iter() {
+        if report.entry(entity).is_none() {
+            let of = pieces.get(&entity).copied();
+            report.set(entity, of.map_or(Entry::Kept, Entry::Piece));
+        }
+    }
+    let operands = operands.map(Inventory::of);
+    let fates = report.fates();
+    for entity in operands.iter().flat_map(Inventory::iter) {
+        if !fates.contains_key(&entity) {
+            report.mark_removed(entity);
+        }
+    }
+    report
+        .check(&operands, &result, 0)
+        .map_err(AssembleError::History)?;
+    Ok((made, report))
+}

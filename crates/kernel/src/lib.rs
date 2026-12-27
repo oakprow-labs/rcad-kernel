@@ -329,6 +329,7 @@ mod split_edges;
 mod split_faces;
 mod sweep;
 
+pub(crate) use boolean::BooleanRole;
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
     Operation,

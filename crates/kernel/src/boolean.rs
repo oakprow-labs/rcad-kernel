@@ -6,7 +6,7 @@
 //! model to a refusal.
 
 use crate::check::name;
-use crate::report::EntityRef;
+use crate::report::{EntityRef, Report};
 use numeric::Tolerance;
 use std::fmt;
 use topology::{Body, GeometricError};
@@ -341,17 +341,38 @@ pub(crate) fn counts(body: &Body) -> String {
     )
 }
 
-/// The body a boolean made. Its change report joins it in P5-29.
+/// What a boolean made that is of neither operand, in its change report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum BooleanRole {
+    /// An edge where a face of the first operand and a face of the second cross.
+    /// It is made from these two.
+    IntersectionEdge,
+    /// A vertex where the boundaries of both operands meet. It is made from what
+    /// each has there: its vertex, else the edges through the point, else the face.
+    /// On a closed intersection edge that no edge of an operand meets, it is made
+    /// from the two faces.
+    IntersectionVertex,
+}
+
+/// The body a boolean made, with its change report. The report has no public
+/// accessor yet.
 #[non_exhaustive]
 pub struct BooleanResult {
     body: Body,
+    report: Report<BooleanRole>,
 }
 
 impl BooleanResult {
     // Nothing returns this yet; the first boolean does.
     #[cfg_attr(not(test), expect(dead_code))]
-    pub(crate) fn new(body: Body) -> Self {
-        Self { body }
+    pub(crate) fn new(body: Body, report: Report<BooleanRole>) -> Self {
+        Self { body, report }
+    }
+
+    /// Where everything in the result is from.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(crate) fn report(&self) -> &Report<BooleanRole> {
+        &self.report
     }
 
     /// The result.

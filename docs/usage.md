@@ -4698,7 +4698,8 @@ A `RevolveError` is one of:
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
   a line within the angular tolerance of along or square to the axis that is too long to
-  be taken as exactly so, or an arc as far as that out of the profile's plane;
+  be taken as exactly so, an arc as far as that out of the profile's plane, or an arc
+  of a sphere with an end past the axis that is out of the plane and clear of the axis;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
   across it. For a spline its control points are what counts, and for an arc the points

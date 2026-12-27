@@ -42,7 +42,8 @@ pub enum RevolveError {
     /// of a line within the angular tolerance of along or square to the axis that would
     /// put a point of the side off by the linear tolerance or more, as would a slanted
     /// line with an end past the axis in the profile's plane and further from it than
-    /// that, or an arc that is off its sphere or torus by as much.
+    /// that, or an arc that is off its sphere or torus by as much. So is an arc of a
+    /// sphere with an end past the axis that is as far from it, out of the plane.
     #[non_exhaustive]
     UnsupportedSide { segment: usize },
     /// The angle is a full turn and the profile is clear of the axis, which makes

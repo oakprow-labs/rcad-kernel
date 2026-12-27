@@ -762,6 +762,9 @@ renamed: `a_loop_is_skipped_if_a_marker_is_not_a_line` is
 `a_loop_of_one_arc_is_skipped_if_its_marker_is_not_a_line` is
 `a_loop_of_one_arc_is_judged_if_its_marker_is_not_a_line`. No other expected
 value changed. The owner agreed on 2026-12-27.
+`a_loop_of_one_arc_is_skipped_if_its_marker_has_no_record` is new: it keeps the
+check that a loop of one arc is skipped, for the only marker that still cannot
+be judged.
 
 ## Profiles of the sweep ordering tests are scaled down (P4-17 part 2)
 

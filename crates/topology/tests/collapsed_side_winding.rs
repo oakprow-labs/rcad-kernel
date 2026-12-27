@@ -22,6 +22,7 @@ use crate::collapsed_bodies::{
     H, Pcurve, cone, face, flip, flip_all, half_ball, line2, mark, marked, next, path,
     sound_bodies, sphere, tol, twin, unmark_all,
 };
+use crate::collapsed_side_records::Unrecorded;
 use geometry::{
     Circle, Circle2, Ellipse2, ParameterRange, Plane, Point2, Point3, Vector2, Winding,
 };
@@ -269,5 +270,15 @@ fn a_loop_of_one_arc_is_judged_if_its_marker_is_not_a_line() {
             let expected = fault_at(&body, h, Fault::WrongLoopWinding);
             assert_eq!(body.validate(tol()), expected);
         }
+    }
+}
+
+#[test]
+fn a_loop_of_one_arc_is_skipped_if_its_marker_has_no_record() {
+    for arc in arcs(PI) {
+        let (mut body, with) = arc_and_chord(&arc, |_, _| Arc::new(Unrecorded));
+        assert_eq!(body.validate(tol()), Ok(()));
+        flip_sense(&mut body, with);
+        assert_eq!(body.validate(tol()), Ok(()));
     }
 }

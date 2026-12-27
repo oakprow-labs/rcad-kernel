@@ -50,6 +50,7 @@ mod growth;
 mod invert;
 mod invert_free;
 mod invert_operators;
+mod measure_open_loops;
 mod mixed_coincidence;
 mod mixed_coincidence_boundaries;
 mod nurbs_records;

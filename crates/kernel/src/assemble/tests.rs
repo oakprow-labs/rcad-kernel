@@ -28,6 +28,7 @@ mod cylinders;
 mod drums;
 mod end_to_end;
 mod history;
+mod near_miss;
 mod refused;
 mod same;
 mod touching;

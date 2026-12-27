@@ -4752,6 +4752,8 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 
 **Update (P4-27 part 2).** Spheres and tori have the same limit. For a very small body the error can be larger than the volume, which can then have the wrong sign: a ball of radius 0.01 mm at (1000, 1000, 1000) mm, turned 4 radians, has 2.7e-6 mm3, and with the axis 6e-6 mm out of the plane gave 7.2e-5 mm3 to one side and -6.7e-5 to the other, with a reported error of 9e-12. By a part turn an axis that is only shifted out of the profile's plane, and does not lean, shows it too, for every section but one of lines along the axis and square to it that is clear of the axis. For that section only a leaning axis can. Measured on sections about 1 mm across, built at (1000, 1000, 1000) mm about a tilted axis against the same at the origin, turned 4 radians, about one direction of the axis. With the axis shifted by 2e-6 mm: under 1e-11 of the volume for a square ring clear of the axis, 5.5e-7 for slanted sides clear of it, 9.3e-6 for a whole tube, 2.2e-6 for half a tube, 6.6e-5 for half a ball, and 5.6e-5 for a square with a side on the axis, whose sides are planes and a cylinder, so that this is not new with cones. It grows with the shift, 2.6e-4 for half a ball at 8e-6 mm, and depends strongly on the direction of the axis. Over 200 random directions at a shift of 2e-6 mm it was up to about 0.5 % for half a ball 1 mm across (median 0.24 %) and 0.12 % for one 2 mm across, and at 8e-6 mm up to 2 % for the smaller one. With the axis not shifted, all sections about that first direction were under 2e-11, and by a full turn all of them were within the reported error. Over the 200 directions half a ball 1 mm across was up to 6.4e-10 off with no shift, and by a full turn 16 of the 200 were outside the reported error, the worst listed 7.0e-9 mm3 off against 1.3e-9 (about 3e-8 of the volume). The reported errors by a part turn were 4e-7 mm3 or less. **When it matters** and **options** as above. **Source.** P4-27 part 2.
 
+**Update (M1).** Option 2 was looked at again, for the slivers between p-curves that are off their edges. It cannot be had without changing an expected value: `a_shells_target_is_shared_equally_between_its_faces` and the tests of a whole that misses its target, in crates/topology/tests/volume.rs, take a shell's value and error to be exactly the sum of its faces'.
+
 
 ## Slack p-curves can turn the sign of a thin ring
 
@@ -4764,7 +4766,7 @@ A convex shell keeps its sign whatever the slack. The volume is measured about o
 **Options**
 
 1. **Add what is between each p-curve and its edge.** The strip between the two is a row of thin quadrilaterals between the samples that check 4 already takes, and closes the shell. Its part of the volume can be added, or its size added to the error. Recommended once a boolean gives fitted edges (P5-30).
-2. **A term in the error of every measure,** as option 1 of "A loop that does not close in (u, v) is measured as given". That is a decision about all public measures.
+2. **A term in the error of every measure,** as option 2 of "The error of a measure does not cover p-curves that are off their edges". That is a decision about all public measures.
 3. **Leave it.**
 
 **Cost.** Option 1 is a sum over the halfedges of a shell in crates/topology/src/measure.rs, with no change to the API.
@@ -4899,27 +4901,38 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Source.** Release-4 stress run (finding VA-1), recorded in PR #271; size and the far-origin case from the rerun on the freeze commit 7469308 (#275). Cause found and the builders fixed in M1a (issue #279).
 
 
-## A loop that does not close in (u, v) is measured as given
+## The error of a measure does not cover p-curves that are off their edges
 
-**Decision for GP, through the review panel:** it changes what the error of a public result means, or what `validate()` refuses.
+**Decision for GP:** whether the error of a public result is to cover this changes what it means.
 
-**Limit.** `face_area` and `face_volume` integrate round the p-curves of a face's loops as they are. If one p-curve ends a little away from where the next one starts, the result is the integral round that open path: it differs from the area of the face by about the gap times the width of the face there, and the returned error has no term for it. `validate()` checks each p-curve against its 3D curve and vertices, within the tolerance, but does not compare one p-curve's end with the next one's start (crates/topology/src/validate.rs).
+**Limit.** `area`, `volume` and the measures of a face and a shell integrate over each face as its p-curves bound it. A loop whose p-curves do not meet in (u, v) is closed by the straight segment from each one's end to the next one's start, which until M1 was left out. A p-curve may still be off its edge by just less than the edge's tolerance, and then two faces that share the edge do not meet in space. The volume takes what is between them times its distance from the origin of the model. The returned error has no term for it, and neither does `test_bodies::measure`, which agrees with `topology`.
 
-**When it matters.** A body whose p-curves were made separately and each fits within the tolerance. The test bodies had a gap of about ulp(|origin|), which is how this was found (M1a, issue #279).
+Measured on unions, intersections and differences of two random boxes through the boolean, against the volume of the exact boxes, with a vertex or an edge of one near a face or an edge of the other, or a face of each nearly flush, apart or overlapping by nothing to 1.3 tolerances. The boxes had sides of 1.5 to 6 mm or of 9 to 36 mm and were placed within 8 mm of the origin or 1 m from it. The largest differences, in mm³:
+
+| Tolerance, distance | Sides 1.5 to 6 mm | Sides 9 to 36 mm | Before the loops were closed |
+|---|---|---|---|
+| 1e-5, origin | 1.2e-10 | 5.0e-10 | 2.3e-3 |
+| 1e-5, 1 m | 1.4e-8 | 1.5e-8 | 7.8e-2 |
+| 2^-10, origin | 9.1e-7 | 4.6e-6 | 0.19 |
+| 2^-10, 1 m | 1.2e-4 | 1.2e-4 | 7.0 |
+
+These are the largest of one sample of about 65000 results and not bounds; another sample found 1.7e-8 and 1.4e-4 mm³ at 1 m. Many placements are refused, but bodies came back at every size of gap, and the largest differences were mostly from half a tolerance to one. The errors returned were up to 7e-12 mm³ at the origin and 7e-10 at 1 m for the smaller boxes, and 1.2e-9 and 2.3e-8 for the larger.
+
+Areas are off too: for intersections of two boxes at general angles the largest differences found in samples, not a bound, were about 4e-8 mm² at a tolerance of 1e-5 and 6e-5 mm² at 2^-10, against returned errors of about 2e-12 mm². The samples leave out boxes tilted against each other by about a tolerance over their size, where the boolean itself drops slivers within tolerance.
+
+**Where the boxes meet exactly** the same sample found values off by more than their error too: within 8 mm of the origin by up to 3.2e-8 mm³ at 2^-10, and 1 m out, at either tolerance, by up to 3.7e-10 mm³ for the smaller boxes and 2.1e-9 for the larger, past the error by up to 2.8e-10 and 5.3e-10. Part of what is left far out is the evaluation bound of "Volume far from the origin loses accuracy".
+
+**When it matters.** A tight target on a body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance.
 
 **Options**
-1. **A closure term in the error:** `face_measure` adds, for each join, the gap times a bound of the integrand along it. Recommended for now: the error then stays true for any body that validates, at the cost of an error that cannot go under the gap's share.
-2. **Refuse the body in `validate()`** when a join is open by more than a tolerance in parameter space. Needs a new fault and a rule for what a parameter-space tolerance is on each surface.
-3. **Close the loops on import,** snapping each p-curve's end to the next one's start, and leave the measure as it is.
-4. **Document it:** the error is for the loop as given.
+1. **Measure each shell about a point near it,** so that a sliver counts times the size of the body and not its distance from the origin. Recommended. It breaks `shell_volume` being the exact sum of `face_volume`, which tests hold it to, or needs the point in `MeasureOptions` (option 1 of "Volume far from the origin loses accuracy").
+2. **A term in the error:** for each edge, a bound of what is between its two p-curves. The error then stays true, and cannot go under that share, so tight targets fail for such bodies.
+3. **Add what is between each p-curve and its edge to the value,** as option 1 of "Slack p-curves can turn the sign of a thin ring".
+4. **Leave it as it is.**
 
-**Cost.** Option 1 is a pass over the joins in `face_measure` and a term in the bound; tests with exact expected errors stay as they are for closed loops. Option 2 is a new `Fault` variant, public. Option 3 is in the importer only.
+**Cost.** Options 1 and 2 change public results; option 1 may add to `MeasureOptions`. Option 3 is a pass over the halfedges.
 
-**Source.** M1a (issue #279), found while tracing finding VA-1 of the release-4 stress run.
-
-**Update (S3b).** `Body::validate_geometry` now compares each p-curve's end with the next one's start, scaled to millimetres by the surface's speed, and refuses a join at or over the tolerance (`MisfitKind::PcurvesApart`). That is option 2's check in the geometric level rather than in `validate()`, with the scaling in place of a parameter-space tolerance. Joins open by less than the tolerance still pass, so the measure's error still has no term for them, and this decision stays open.
-
-**Update (S9).** `validate_geometry` now takes the sign of each shell's volume, so what such p-curves add matters for a thin wall. See "Slack p-curves can turn the sign of a thin ring".
+**Source.** M1a (issue #279), and the change that closed the loops.
 
 
 ## Nearest point on an ellipse can miss a pair of stationary points near a cusp
@@ -5033,9 +5046,9 @@ A piece with a knot inside it can likely also stop halving too early.
 
 ### The measuring oracle does not read collapsed-side markers (test-bodies `measure`)
 
-**What.** `test_bodies::measure` integrates along the halfedges of a loop only. `area` and `volume` take `F` from the start of the surface's `u` domain, so a path at constant `v`, or at that start, adds nothing and they are right without it. A side collapsed at any other constant `u` is missed: a flat face of area 2/3 collapsed at both ends of `u` measured 0. `solid_angle` near a surface integrates along rays from the nearest point instead, and there a path at constant `v` counts too: from `(0.05, 0.02, 0.97)`, inside the unit sphere near its pole, it gave 9.07 where 4π is right.
+**What.** `test_bodies::measure` integrates along the p-curves of a loop and along the straight step from each one's end to the next one's start, which stands in for a marker's path. A step of more than half a turn of a surface that closes on itself is taken as no gap, so there the path is missed: from `(0.05, 0.02, 0.97)`, inside the unit sphere near its pole, `solid_angle` gave 9.07 where 4π is right, as it integrates along rays from the nearest point, where a path at constant `v` counts too. `area` and `volume` miss such a path only at a constant `u` of a surface closed round in `v`.
 
-**When it matters.** A test that uses the oracle on a body with such a side, or on a sphere or a cone near its pole or apex.
+**When it matters.** A test that uses the oracle on a sphere or a cone near its pole or apex, or on a full turn whose profile runs along `u`.
 
 **Options**
 1. **Add each marker's path as one more side** where the loop's p-curves are gathered, as `Body::face_area` does. Recommended, before a test relies on it there.

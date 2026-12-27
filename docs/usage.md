@@ -4144,12 +4144,15 @@ assert_eq!(body.record()?, record);
 mm², as a `Measure`: `value()` and `error()`, the most the exact area can be
 from it. The area is an integral on the exact surfaces, not a sum over a mesh:
 Green's theorem turns the integral of `|S_u × S_v|` over a face's region in
-`(u, v)` into one along its loops, taken as they are. A seam needs no special
+`(u, v)` into one along its loops. A seam needs no special
 case. A side collapsed to a point is followed along the path of its marker
 (`set_collapsed_side`). At constant `v`, as at the pole of a sphere or the apex
 of a cone, the path adds nothing and the result is the same without a marker. At
-constant `u` the marker is needed: without it the result can be wrong and the
-error does not show it. A sheet or an open shell has an area. A face whose loops
+constant `u` the step left by a missing marker is closed like any other (below),
+but not one of more than half a turn of a surface that closes on itself in `v`,
+which is taken as no gap: there the marker is needed, and without it the result
+can be wrong and the error does not show it. A sheet or an open shell has an
+area. A face whose loops
 wind the other way for its sense has a negative one.
 
 On a surface with breaks, such as a spline's knot lines, each p-curve is cut
@@ -4184,6 +4187,29 @@ let area = made.body.area(&MeasureOptions::default().with_error(1e-9))?;
 assert!((area.value() - 22.0).abs() <= area.error());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+A loop whose p-curves do not quite meet in `(u, v)`, as a boolean of bodies
+that miss each other by under a tolerance can leave one, is closed for an area
+or a volume by the straight segment from each p-curve's end to the next one's
+start. A step of more than half a domain round a surface that closes on itself
+goes round the surface. The error still does not cover p-curves that are off
+their edges by less than the tolerance, so that faces do not quite meet. A
+volume takes what is between them times its distance from the origin. For two
+boxes of 1.5 to 36 mm sides that nearly miss, a vertex or an edge of one near a
+face or an edge of the other, the largest differences found from the volume of
+the exact boxes were, about 1 m out, 2e-8 mm³ at the default tolerance and
+1.5e-4 mm³ at a tolerance of 2^-10 mm, and within 8 mm of the origin 5e-10 and
+5e-6 mm³. These are the largest of random samples and not bounds. About 1 m out
+the errors returned were up to 7e-10 mm³ for sides of 1.5 to 6 mm and 2.3e-8 mm³
+for sides of 9 to 36 mm. It grows with the distance from the origin and, faster
+than in proportion, with the tolerance. Measure near the origin where that
+matters. Areas are off too: for intersections of two boxes at general angles
+the largest differences found in samples, not a bound, were about 4e-8 mm² at a
+tolerance of 1e-5 mm and 6e-5 mm² at 2^-10 mm, against returned errors of about
+2e-12 mm². The samples leave out boxes tilted against each other by about a
+tolerance over their size, where the boolean itself drops slivers within
+tolerance.
+`signed_shell_volume` does not add the segments.
 
 ### Volume
 

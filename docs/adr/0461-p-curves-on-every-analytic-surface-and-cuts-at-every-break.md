@@ -31,3 +31,5 @@ Closing task S7, and all of M1 but loops that do not close in (u, v). The bound 
 - docs/plan.md, S7, S8, M1 and G4.
 - The variation diminishing property of Bernstein polynomials (G. Farin, Curves and Surfaces for CAGD).
 - crates/fit/src/pcurve_map.rs, crates/fit/src/pcurve_bound.rs, crates/topology/src/spline_crossings.rs.
+
+Edit (2026-12-27): PR #467 closes loops that are open in (u, v), the limit this entry gives for leaving M1 unticked. M1 is still unticked: the returned error does not cover p-curves that are off their edges.

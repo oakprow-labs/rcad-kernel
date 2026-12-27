@@ -1003,8 +1003,8 @@ Phase 4 doesn't wait for these. Phase 5 does.
     is. An inverted body has the same area. Each builder's loops close in
     (u, v) at every distance: exactly between straight p-curves, within
     rounding of a circle's sine and cosine at an arc.
-  - What stays open is a kernel question, in enhancements.md: "A loop that does
-    not close in (u, v) is measured as given".
+  - What stays open is a kernel question, in enhancements.md: "The error of a
+    measure does not cover p-curves that are off their edges".
   _Depends on: M1's area and volume (#249, #263)._
 
 - [x] **M1b. A shell or body meets its whole target.** _Must fix (GP,

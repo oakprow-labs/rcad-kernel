@@ -58,10 +58,11 @@ const LOOKS: [f64; 2] = [0.2, 0.8];
 /// no farther apart than this part of the way from one to the middle.
 const CLOSED_ROUND: f64 = 1.0 / 1024.0;
 
-/// A step across that is at most this part of the `v` domain is integrated
-/// with two points, which are exact to the fifth power of its length. Most are
-/// the rounding in the ends of p-curves, and are not worth more.
-const SHORT_STEP: f64 = 1.0 / 1024.0;
+/// A step across that is at most this part of the domain, in `u` and in `v`, is
+/// the rounding in the ends of p-curves, and is integrated with two points. The
+/// error estimate cannot see what they miss, so a longer step takes the rule of
+/// the sides.
+const ROUNDING_STEP: f64 = 1.0 / (1 << 30) as f64;
 
 /// The origin of the model, which every public volume is measured about but a
 /// shell's sign.
@@ -983,8 +984,14 @@ impl LoopPlan<'_> {
         }
         let two = (!self.joins.is_empty()).then(|| Rule::new(2));
         for join in &self.joins {
-            let short = join.step.v.abs() <= SHORT_STEP * surface.v_domain().length();
-            let across = two.as_ref().filter(|_| short).unwrap_or(rule);
+            let tiny =
+                |step: f64, domain: ParameterRange| step.abs() <= ROUNDING_STEP * domain.length();
+            let rounding =
+                tiny(join.step.u, surface.u_domain()) && tiny(join.step.v, surface.v_domain());
+            let across = two.as_ref().filter(|_| rounding).unwrap_or(rule);
+            // Where the surface breaks along the way of an inner integral,
+            // which ends outside the domain if the step goes round.
+            let round_breaks = levels(surface.u_domain(), &u_breaks, join.turn.u);
             for &(from, to) in &join.ranges {
                 let part = across.integrate(from, to, |t| {
                     let at = join.at(t);
@@ -996,7 +1003,7 @@ impl LoopPlan<'_> {
                         let (s, v) = clamp(surface, s, v);
                         on(s, v)
                     };
-                    let inner = self.inner(&u_breaks, rule, along, at.u)?;
+                    let inner = self.inner(&round_breaks, rule, along, at.u)?;
                     let mut sum = T::default();
                     sum.add(inner, join.step.v);
                     Ok(sum)
@@ -1195,14 +1202,9 @@ fn joins(surface: &dyn Surface, pieces: &[Piece<'_>]) -> Result<Vec<Join>> {
             (&u_breaks, ud, from.u, step.u, turn.u),
             (&v_breaks, vd, from.v, step.v, turn.v),
         ] {
-            // The ends of the domain too, which are a turn apart.
-            let levels = [domain.start(), domain.end()]
-                .into_iter()
-                .chain(breaks.iter().copied());
-            for level in levels {
-                let at = [level - turn, level, level + turn].map(|level| (level - start) / step);
-                cuts.extend(at.into_iter().filter(|&t| t > 0.0 && t < 1.0));
-            }
+            let at = levels(domain, breaks, turn).into_iter();
+            let at = at.map(|level| (level - start) / step);
+            cuts.extend(at.filter(|&t| t > 0.0 && t < 1.0));
         }
         cuts.sort_by(f64::total_cmp);
         let parts = cuts.windows(2).filter(|w| w[1] > w[0]);
@@ -1215,6 +1217,17 @@ fn joins(surface: &dyn Surface, pieces: &[Piece<'_>]) -> Result<Vec<Join>> {
         });
     }
     Ok(joins)
+}
+
+/// The ends of the `domain` and the breaks, in order, and each a `turn` to
+/// either side.
+fn levels(domain: ParameterRange, breaks: &[f64], turn: f64) -> Vec<f64> {
+    let ends = [domain.start(), domain.end()];
+    let all = ends.into_iter().chain(breaks.iter().copied());
+    let mut found: Vec<f64> = all.flat_map(|x| [x - turn, x, x + turn]).collect();
+    found.sort_by(f64::total_cmp);
+    found.dedup();
+    found
 }
 
 fn middle(domain: ParameterRange) -> f64 {

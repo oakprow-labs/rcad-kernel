@@ -463,16 +463,30 @@ fn back(x: f64, range: ParameterRange, turn: Option<f64>) -> f64 {
     }
 }
 
-/// Adds a step across, cut where it crosses a break of the surface, at which
+/// The ends of a domain and the breaks in it, where the surface may bend, and
+/// each of them a turn to either side of a surface that closes on itself.
+fn bends(range: ParameterRange, breaks: Vec<f64>, turn: Option<f64>) -> Vec<f64> {
+    let turn = turn.unwrap_or(0.0);
+    let inside = [range.start(), range.end()].into_iter().chain(breaks);
+    let mut found: Vec<f64> = inside.flat_map(|b| [b - turn, b, b + turn]).collect();
+    found.sort_by(f64::total_cmp);
+    found.dedup();
+    found
+}
+
+/// Adds a step across, cut where it crosses a bend of the surface, at which
 /// the integral along `u` bends.
 fn cut_across(
     surface: &(dyn Surface + Send + Sync),
+    turn: [Option<f64>; 2],
     from: Point2,
     by: (f64, f64),
     found: &mut Vec<Stretch<'_>>,
 ) {
-    let u = surface.u_breaks().into_iter().map(|b| (b - from.u) / by.0);
-    let v = surface.v_breaks().into_iter().map(|b| (b - from.v) / by.1);
+    let u = bends(surface.u_domain(), surface.u_breaks(), turn[0]);
+    let v = bends(surface.v_domain(), surface.v_breaks(), turn[1]);
+    let u = u.into_iter().map(|b| (b - from.u) / by.0);
+    let v = v.into_iter().map(|b| (b - from.v) / by.1);
     let mut cuts: Vec<f64> = u.chain(v).filter(|&t| t > 0.0 && t < 1.0).collect();
     cuts.extend([0.0, 1.0]);
     cuts.sort_by(f64::total_cmp);
@@ -529,7 +543,7 @@ fn stretches<'a>(
                 }
             }
             if by != [0.0, 0.0] {
-                cut_across(surface, from, (by[0], by[1]), &mut found);
+                cut_across(surface, turn, from, (by[0], by[1]), &mut found);
             }
         }
     }
@@ -677,8 +691,8 @@ fn round_loops(
 ) -> Result<f64> {
     let surface = body.faces().get(face)?.surface();
     let (us, vs) = (surface.u_domain(), surface.v_domain());
-    let breaks = surface.u_breaks();
     let turn = turns(surface)?;
+    let breaks = bends(us, surface.u_breaks(), turn[0]);
     let sides = stretches(body, face, turn)?;
     let foot = match rule.from {
         Some(from) => nearest(surface, &from)?,
@@ -718,11 +732,17 @@ fn round_loops(
         type Piece<'a> = (f64, f64, Box<dyn FnMut(f64) -> Result<f64> + 'a>);
         let mut pieces: Vec<Piece<'_>> = Vec::new();
         match &foot {
-            // Cut at the surface's breaks, where the integrand can jump: a
+            // Cut where the surface bends, where the integrand can jump: a
             // jump beside the end of a range is missed by both estimates.
             None => {
+                let (low, high) = (us.start().min(pu), us.start().max(pu));
+                let mut stops = breaks.clone();
+                stops.retain(|&b| b > low && b < high);
+                if pu < us.start() {
+                    stops.reverse();
+                }
                 let mut from = us.start();
-                for to in breaks.iter().copied().filter(|&b| b < pu).chain([pu]) {
+                for to in stops.into_iter().chain([pu]) {
                     pieces.push((from, to, Box::new(|u| value(u, pv))));
                     from = to;
                 }

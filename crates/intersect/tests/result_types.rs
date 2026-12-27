@@ -3,8 +3,8 @@
 
 use geometry::{Line, Line2, ParameterRange, Point2, Point3, Vector2, Vector3};
 use intersect::{
-    Contact, CurveParameter, Facing, IntersectionCurve, IntersectionPoint, PointKind,
-    SurfaceIntersection,
+    Contact, CurveParameter, CurveSurfaceIntersection, Facing, IntersectError, IntersectionCurve,
+    IntersectionPoint, PointKind, SurfaceIntersection,
 };
 use numeric::Tolerance;
 use std::sync::Arc;
@@ -39,6 +39,16 @@ fn crossing_point() -> IntersectionPoint {
         Point2::new(2.0, 0.0),
         vec![CurveParameter::new(0, 2.0), CurveParameter::new(1, 0.5)],
     )
+}
+
+/// Compiles only for a type that threads can hand over and share.
+fn crosses_threads<T: Send + Sync>() {}
+
+#[test]
+fn results_cross_threads() {
+    crosses_threads::<SurfaceIntersection>();
+    crosses_threads::<CurveSurfaceIntersection>();
+    crosses_threads::<IntersectError>();
 }
 
 #[test]

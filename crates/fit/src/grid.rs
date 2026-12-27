@@ -211,7 +211,10 @@ pub(crate) fn check_grid_count(
 /// Every line along `v` is fitted first, then every column of the result along
 /// `u`. The matrix of the whole problem is the Kronecker product of the two
 /// directions' matrices, so this is the exact minimiser. No boundary is fixed:
-/// the corners of the surface are near the grid's and not on them.
+/// the corners of the surface are near the grid's and not on them. That holds
+/// for a side of equal rows too, which need not be a point: it can be the level
+/// edge of a height field. [`least_squares_surface`] keeps a side that is one
+/// point.
 ///
 /// The parameters of each direction are non-decreasing and in its knots'
 /// domain, both ends included. The first and last need not be the domain's
@@ -239,38 +242,126 @@ pub fn least_squares_surface_control_points<const K: usize>(
     v_parameters: &[f64],
     rows: &[[f64; K]],
 ) -> Result<Vec<[f64; K]>, FitError> {
-    let (mu, mv) = (u_parameters.len(), v_parameters.len());
-    check_grid_count(mu, mv, rows.len())?;
-    if let Some(index) = rows.iter().position(|r| r.iter().any(|x| !x.is_finite())) {
-        return Err(FitError::NonFinitePoint { index });
+    check_grid_count(u_parameters.len(), v_parameters.len(), rows.len())?;
+    check_finite(rows)?;
+    fit_net(
+        [u_knots, v_knots],
+        [u_parameters, v_parameters],
+        rows,
+        &HeldSides::default(),
+    )
+}
+
+pub(crate) fn check_finite<const K: usize>(rows: &[[f64; K]]) -> Result<(), FitError> {
+    match rows.iter().position(|r| r.iter().any(|x| !x.is_finite())) {
+        Some(index) => Err(FitError::NonFinitePoint { index }),
+        None => Ok(()),
     }
+}
+
+/// How far a point of a side may be from the first one, in each coordinate, as
+/// a share of the largest coordinate of the grid, for the side to be one point:
+/// at most this. Rounding spreads the pole of a sphere that was turned and moved
+/// by less, unless numbers on the way were about ten times that coordinate or
+/// more.
+const ONE_POINT_SPREAD: f64 = 16.0 * f64::EPSILON;
+
+/// The point that every control point of a side is held at, for the sides at
+/// the start and the end of `u` and of `v`. `None` is a free side.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HeldSides<const K: usize> {
+    u: [Option<[f64; K]>; 2],
+    v: [Option<[f64; K]>; 2],
+}
+
+impl<const K: usize> Default for HeldSides<K> {
+    fn default() -> Self {
+        Self {
+            u: [None; 2],
+            v: [None; 2],
+        }
+    }
+}
+
+impl<const K: usize> HeldSides<K> {
+    /// The sides of a grid of finite points that are one point to rounding.
+    /// `domains` holds the ends of each direction's domain. Only the lines
+    /// whose parameter is exactly an end are on that side, and a side without
+    /// one is free.
+    pub(crate) fn of_points(
+        domains: [[f64; 2]; 2],
+        [u_parameters, v_parameters]: [&[f64]; 2],
+        points: &[[f64; K]],
+    ) -> Self {
+        let size = points.iter().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
+        let spread = ONE_POINT_SPREAD * size;
+        let mv = v_parameters.len();
+        let u = domains[0].map(|end| {
+            let on_side = |&(q, _): &(usize, _)| u_parameters[q / mv] == end;
+            one_point(points.iter().enumerate().filter(on_side), spread)
+        });
+        let v = domains[1].map(|end| {
+            let on_side = |&(q, _): &(usize, _)| v_parameters[q % mv] == end;
+            one_point(points.iter().enumerate().filter(on_side), spread)
+        });
+        // Sides that meet share a corner of the grid, so all of them are one
+        // point. One set of bits for it gives each corner of the net one value.
+        match u[0].or(u[1]) {
+            Some(point) if v != [None; 2] => Self {
+                u: u.map(|side| side.map(|_| point)),
+                v: v.map(|side| side.map(|_| point)),
+            },
+            _ => Self { u, v },
+        }
+    }
+}
+
+/// The first point, if there is one and no other is further from it than
+/// `spread` in a coordinate.
+fn one_point<'a, const K: usize>(
+    points: impl Iterator<Item = (usize, &'a [f64; K])>,
+    spread: f64,
+) -> Option<[f64; K]> {
+    let mut points = points.map(|(_, p)| p);
+    let first = points.next()?;
+    points
+        .all(|p| p.iter().zip(first).all(|(x, y)| (x - y).abs() <= spread))
+        .then_some(*first)
+}
+
+/// The net of [`least_squares_surface_control_points`], but with the control
+/// points of the held sides given. The number of rows and that they are finite
+/// is for the caller to check.
+///
+/// The held control points move to the right-hand side. What is left has the
+/// Kronecker product of the two directions' free columns as its matrix, so two
+/// passes still give the exact minimiser.
+pub(crate) fn fit_net<const K: usize>(
+    [u_knots, v_knots]: [&KnotVector; 2],
+    [u_parameters, v_parameters]: [&[f64]; 2],
+    rows: &[[f64; K]],
+    held: &HeldSides<K>,
+) -> Result<Vec<[f64; K]>, FitError> {
+    let (mu, mv) = (u_parameters.len(), v_parameters.len());
     let (nu, nv) = (u_knots.control_point_count(), v_knots.control_point_count());
+    // A held side has a line at the end of the domain, where only its own basis
+    // function is non-zero. So all the functions pass if the free ones do.
     check_columns(u_knots, u_parameters, 0..nu).map_err(|e| in_grid(Direction::U, e))?;
     check_columns(v_knots, v_parameters, 0..nv).map_err(|e| in_grid(Direction::V, e))?;
 
+    let [u_start, u_end] = held.u.map(end_condition);
+    let [v_start, v_end] = held.v.map(end_condition);
     let mut across = vec![[0.0; K]; mu * nv];
     for (k, line) in rows.chunks(mv).enumerate() {
-        let control = least_squares_control_points(
-            v_knots,
-            v_parameters,
-            line,
-            EndCondition::Free,
-            EndCondition::Free,
-        )
-        .map_err(|e| in_grid(Direction::V, e))?;
+        let control = least_squares_control_points(v_knots, v_parameters, line, v_start, v_end)
+            .map_err(|e| in_grid(Direction::V, e))?;
         across[k * nv..(k + 1) * nv].copy_from_slice(&control);
     }
     let mut net = vec![[0.0; K]; nu * nv];
     for j in 0..nv {
         let column: Vec<[f64; K]> = (0..mu).map(|k| across[k * nv + j]).collect();
-        let control = least_squares_control_points(
-            u_knots,
-            u_parameters,
-            &column,
-            EndCondition::Free,
-            EndCondition::Free,
-        )
-        .map_err(|e| in_grid(Direction::U, e))?;
+        let control = least_squares_control_points(u_knots, u_parameters, &column, u_start, u_end)
+            .map_err(|e| in_grid(Direction::U, e))?;
         for (i, c) in control.into_iter().enumerate() {
             net[i * nv + j] = c;
         }
@@ -278,9 +369,49 @@ pub fn least_squares_surface_control_points<const K: usize>(
     Ok(net)
 }
 
-/// The surface of [`least_squares_surface_control_points`] for points in
-/// model space, with weights all 1. Its errors are those, with
-/// [`FitError::Nurbs`] for any the surface itself refuses.
+fn end_condition<const K: usize>(held: Option<[f64; K]>) -> EndCondition<'static, [f64; K]> {
+    match held {
+        None => EndCondition::Free,
+        Some(position) => EndCondition::Fixed {
+            position,
+            derivatives: &[],
+        },
+    }
+}
+
+/// The surface on exactly `u_knots` and `v_knots`, with weights all 1, that is
+/// nearest to a grid of points in the sense of
+/// [`least_squares_surface_control_points`], but for a side of the grid that is
+/// one point, such as a pole: the surface keeps it.
+///
+/// Every control point of such a side is that point, bit for bit, and the
+/// others are the exact minimiser for it. A side is at one end of one
+/// direction's domain. It is one point if every point on the lines whose
+/// parameter is exactly that end differs from the first of them by at most
+/// `16 * f64::EPSILON` times the largest absolute coordinate of the grid, in
+/// each coordinate. A side with no line at the end of the domain is free, as is
+/// every other boundary. Where sides that are held meet, all of them are the
+/// first point of the one at the start of `u`, or else at its end.
+///
+/// Holding a side can make the largest distance to a point larger than that of
+/// the free fit. It does not make the surface smooth there: the normal is
+/// undefined on the side, and beside it changes along the side. At the tip of a
+/// cone that is the shape's own change. At the pole of a sphere it is an error
+/// of the fit. Knots in the direction that runs into the side can make that
+/// error smaller, but where the points have noise they can make it larger.
+///
+/// A surface that misses the points is not an error, and is not reported. On few
+/// knots, or with parameters that do not suit the data, the nearest one can be
+/// far off. [`approximate_surface`](crate::approximate_surface) holds a tolerance
+/// at every point, and says how large the largest miss is and where.
+///
+/// The errors are those of [`least_squares_surface_control_points`], in that
+/// order, with [`FitError::Nurbs`] for any the surface itself refuses. The same
+/// parameters pass its check for
+/// [`SchoenbergWhitney`](ParameterFault::SchoenbergWhitney). The one for
+/// [`RankDeficient`](ParameterFault::RankDeficient) looks at the free control
+/// points alone, so parameters very near its limit can pass here and not there,
+/// or the other way about.
 pub fn least_squares_surface(
     u_knots: KnotVector,
     v_knots: KnotVector,
@@ -288,13 +419,13 @@ pub fn least_squares_surface(
     v_parameters: &[f64],
     points: &[Point3],
 ) -> Result<NurbsSurface, FitError> {
-    let net = least_squares_surface_control_points(
-        &u_knots,
-        &v_knots,
-        u_parameters,
-        v_parameters,
-        &point_rows(points),
-    )?;
+    let rows = point_rows(points);
+    check_grid_count(u_parameters.len(), v_parameters.len(), rows.len())?;
+    check_finite(&rows)?;
+    let parameters = [u_parameters, v_parameters];
+    let domains = [&u_knots, &v_knots].map(|k| [k.domain().start(), k.domain().end()]);
+    let held = HeldSides::of_points(domains, parameters, &rows);
+    let net = fit_net([&u_knots, &v_knots], parameters, &rows, &held)?;
     surface_from_rows(u_knots, v_knots, &net)
 }
 

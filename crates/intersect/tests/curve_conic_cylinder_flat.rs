@@ -34,7 +34,7 @@ fn level_ellipse(
 }
 
 /// The centre of curvature of the ellipse `(a cos t, b sin t)` at `t`.
-fn centre_of_curvature(a: f64, b: f64, t: f64) -> [f64; 2] {
+pub fn centre_of_curvature(a: f64, b: f64, t: f64) -> [f64; 2] {
     let e = a * a - b * b;
     [e / a * t.cos().powi(3), -e / b * t.sin().powi(3)]
 }
@@ -245,6 +245,48 @@ fn dips_that_share_a_band_are_one_touch_at_the_deepest() {
 }
 
 #[test]
+fn a_touch_from_inside_is_where_the_curve_is_nearest_the_cylinder() {
+    // With `s = -sin t` the squared distance from the axis is
+    // `(c + a s)^2 + b^2 (1 - s^2)`, largest at `s = a c / (b^2 - a^2)`, just
+    // either side of a quarter turn back. There the gap is about -1e-7. At the
+    // quarter turn itself it dips to -6e-7, within the tolerance too.
+    let (a, dip) = (0.5, 6e-7);
+    let b = f64::sqrt(a * 1.001);
+    let c = 1.0 - a - dip;
+    let ellipse = level_ellipse([c, 0.0], [0.0, 1.0], (b, a), domain(-PI, PI));
+    let result = solve(&ellipse, &cylinder_of(1.0), tol());
+    assert_eq!(contacts(&result), [Tangent], "{result:?}");
+    let off = (a * c / (b * b - a * a)).acos();
+    assert!(off > 0.06, "{off}");
+    let at = result.points()[0].parameter;
+    let error = ((at + 0.5 * PI).abs() - off).abs();
+    assert!(error < 1e-6, "{at} for {off} either side");
+}
+
+#[test]
+fn peaks_that_share_a_band_are_one_touch_at_the_highest() {
+    // `dips_that_share_a_band_are_one_touch_at_the_deepest` from inside: the
+    // distance is `radius - (0.5 - cos t + p sin t + cos 2t)` tolerances. The
+    // higher peak is past the cylinder, and farther from it than the other.
+    let (linear, radius) = (tol().linear(), 5.0);
+    let radii = (radius - 1.5 * linear, radius + 0.5 * linear);
+    let cylinder = cylinder_of(radius);
+    for p in [0.3, -0.3] {
+        let centre = [linear, -p * linear];
+        let ellipse = level_ellipse(centre, [1.0, 0.0], radii, domain(-PI, PI));
+        let result = solve(&ellipse, &cylinder, tol());
+        assert_eq!(contacts(&result), [Tangent], "{p}: {result:?}");
+        let height = |t: f64| t.cos() - p * t.sin() - (2.0 * t).cos();
+        let highest = (-3000..=3000)
+            .map(|i| f64::from(i) * 1e-3)
+            .max_by(|a, b| height(*a).total_cmp(&height(*b)))
+            .unwrap();
+        let at = result.points()[0].parameter;
+        assert!((at - highest).abs() < 2e-3, "{p}: {at} for {highest}");
+    }
+}
+
+#[test]
 fn an_arc_that_starts_in_an_osculating_band_crosses_only_if_the_crossing_is_after_its_start() {
     let (a, b, t) = (3.0, 1.0, 0.8);
     let at = centre_of_curvature(a, b, t).map(|x| x * (1.0 - 1e-6));
@@ -284,7 +326,7 @@ fn a_whole_ellipse_that_starts_in_an_osculating_band_keeps_its_crossing_at_the_s
 }
 
 /// A random rigid placement: where the frame's x, y and z axes go.
-fn placement(random: &mut Stream) -> Frame {
+pub fn placement(random: &mut Stream) -> Frame {
     loop {
         let origin = Point3::new(0.0, 0.0, 0.0) + random.vector() * 20.0;
         if let Ok(f) = Frame::new(origin, random.vector(), random.vector(), tol()) {
@@ -296,7 +338,7 @@ fn placement(random: &mut Stream) -> Frame {
 /// The ellipse `(a cos t, b sin t)`, tilted about its x axis so that it has
 /// those semi-axes as seen along the z axis of `f`, from `start`, and the
 /// cylinder of `radius` parallel to that axis about `(at[0], at[1])`.
-fn placed_pair(
+pub fn placed_pair(
     f: &Frame,
     (a, b): (f64, f64),
     (tilt, start): (f64, f64),
@@ -315,7 +357,7 @@ fn placed_pair(
 
 /// Zero for half the calls, else up to `10^-3` with a random exponent down to
 /// `10^-16`, of either sign.
-fn nudge(random: &mut Stream) -> f64 {
+pub fn nudge(random: &mut Stream) -> f64 {
     if random.next() > 0.0 {
         return 0.0;
     }

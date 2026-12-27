@@ -327,7 +327,9 @@ must also fit together:
 - each vertex is at the end of each of its edges' curves;
 - each p-curve, mapped through its face's surface, follows its edge's curve at
   the same parameter;
-- each p-curve lies in its surface's domain, and has its edge's domain.
+- each p-curve lies in its surface's domain, and has its edge's domain;
+- each shell of a solid has a positive volume, larger than the error of
+  measuring it (until voids are modelled).
 
 Distances are judged strictly (`<`) at the larger tolerance of the entities
 compared. The level is separate because it evaluates geometry along every
@@ -350,7 +352,7 @@ Two different notions of "exact" apply, and they must not be conflated:
   B-rep classification. When tessellation needs one, it goes in `numeric` beside
   the others.) After phase 2, no `f64` comparison decides topology:
   - orientation and vertex coincidence are exact;
-  - every other comparison is listed in `docs/decisions/` as tolerant modeling,
+  - every other comparison is listed in `docs/adr/` as tolerant modeling,
     with its reason.
 - **Vertex coincidence** — whether two points are closer than the linear
   tolerance. This is a distance against a tolerance, not a sign, but it can
@@ -477,7 +479,7 @@ Required machinery:
 
 Choices for phase 3. Each is expensive to reverse, because saved data or many
 callers depend on it. The tasks that make them record the rejected
-alternatives in `docs/decisions/`:
+alternatives in `docs/adr/`:
 
 - **Storage.**
   - Control points and weights are kept as a pair, never pre-multiplied, so
@@ -682,7 +684,7 @@ way, and keep what the requested operation calls for.
 stored coordinates, as in phase 2. Whether a point lies on a surface, how
 closely a curve follows two surfaces, and whether a piece lies on the other
 boundary are tolerant. An exact sign there would only report the rounding of
-the stored coordinates. Every tolerant comparison is listed in `docs/decisions/`
+the stored coordinates. Every tolerant comparison is listed in `docs/adr/`
 with its reason.
 
 Of the three common industry approaches — this, BSP-tree CSG, and
@@ -912,8 +914,9 @@ keeps its solver out of the core.
 
 ## Licensing
 
-The kernel is source available under the PolyForm Shield License 1.0.0, which
-is not an open source licence. It includes a patent licence from the licensor.
+The kernel is open source under the GNU Affero General Public License,
+version 3 only (`AGPL-3.0-only`). It includes a patent licence from each
+contributor.
 
 Contributors sign the CLA in CLA.md, which keeps relicensing options open;
 without one, the licence is effectively frozen by the contributor set.
@@ -972,7 +975,7 @@ archived link surviving; confirm what's current when actually looked up.
 
 **How to use the kernel implementations listed here.** Read them for design
 rationale — why an author chose a structure, what they found didn't work,
-what an issue thread concluded. Record the reasoning in `docs/decisions/`
+what an issue thread concluded. Record the reasoning in `docs/adr/`
 in your own words, with attribution. Do not copy code, and do not paste
 comments verbatim (a comment is authored prose, same as the code around it).
 The ideas are free; the text is not.

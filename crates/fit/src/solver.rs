@@ -4,6 +4,11 @@ use crate::FitError;
 /// [`BandedLeastSquares::solve`]. A ratio strictly below it is
 /// [`FitError::RankDeficient`] (naming the first column among tied smallest
 /// diagonals); a ratio exactly at it is accepted.
+///
+/// Just over it the answer is accepted, but the rounding of the data can move a
+/// coefficient far. One example is a spline of degree 2 with a knot at 1/2 and
+/// data at 0, 1/2, `1/2 + 4e-13` and 1, whose ratio is 1.1e-12. There one unit in
+/// the last place of a value of 3 comes to about 3e-4 in a coefficient.
 pub const RANK_RATIO_MIN: f64 = 1e-12;
 
 /// A banded linear least-squares problem `min |A x - b|`, solved by Givens

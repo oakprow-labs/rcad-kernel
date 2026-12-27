@@ -205,6 +205,15 @@ pub fn interpolate_control_points<const K: usize>(
 /// The curve of this degree through `points` at `parameters`, with the given
 /// derivatives at its ends and weights all 1.
 ///
+/// It is smooth: its first `degree - 1` derivatives are continuous, and at degree
+/// 3 so is its curvature, unless it stops. Between two points it can bulge or
+/// turn back, and leave the range of the points, above all where the spacing is
+/// uneven or the points turn sharply.
+/// [`curve_sag_bound`](crate::curve_sag_bound) bounds how far it is from the
+/// straight lines between them.
+/// [`interpolate_curve_local`](crate::interpolate_curve_local) stays within a
+/// quarter of each gap from them, but its curvature jumps at the points.
+///
 /// Fails with [`FitError::PointCountMismatch`] if there is not one point for
 /// each parameter, then as [`interpolation_knots`], which makes the knots,
 /// then as [`interpolate_control_points`].

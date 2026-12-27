@@ -226,6 +226,8 @@ fn two_sided(
     let closing = edges.pop().unwrap();
     let mut body = Body::new(IdSource::new());
     let bound = body.make_vertex_face_shell(corners[0], surface).unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(topology::BodyKind::Sheet);
     let back = body.loops().get(bound).unwrap().face();
     let mut at = Corner::LoneVertex(bound);
     let mut first = None;

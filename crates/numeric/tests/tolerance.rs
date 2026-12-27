@@ -12,7 +12,7 @@
 //!   — rejects non-positive or non-finite values (negative, zero, NaN, or
 //!   infinite) for either field. `ToleranceError` is local to `numeric`
 //!   rather than a shared kernel-wide error type — see
-//!   docs/decisions/before-initial-commit-2.md: this is the first fallible API in the codebase, too early to
+//!   docs/adr/before-initial-commit-2.md: this is the first fallible API in the codebase, too early to
 //!   guess the shape a shared type would need.
 //! - `Tolerance::default()` — Parasolid-matching defaults: `1e-5` mm linear,
 //!   `1e-11` rad angular, equivalent to `Tolerance::new(1e-5, 1e-11)`.
@@ -24,7 +24,7 @@
 //!   angle in radians between two directions, assumed already in `[-PI,
 //!   PI]` — e.g. an `atan2` result — with no wraparound normalization) is
 //!   within angular tolerance of 0 *or* of π. Antiparallel directions count
-//!   as parallel — see docs/decisions/before-initial-commit-2.md.
+//!   as parallel — see docs/adr/before-initial-commit-2.md.
 //!
 //! All three comparisons are strict (`<`, not `<=`): a value exactly at the
 //! tolerance is documented as "coincident below" the threshold, so exactly
@@ -235,7 +235,7 @@ mod is_parallel {
     }
 
     // Antiparallel: a direction and its reverse (angle == PI) count as
-    // parallel too. docs/decisions/before-initial-commit-2.md — for CAD purposes a line and
+    // parallel too. docs/adr/before-initial-commit-2.md — for CAD purposes a line and
     // its reversed direction are the same line. Parasolid's angular
     // precision is the source of the tolerance value; the antiparallel
     // decision itself is ours.

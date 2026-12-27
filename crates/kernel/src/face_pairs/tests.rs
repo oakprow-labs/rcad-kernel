@@ -90,6 +90,58 @@ fn boxes_exactly_the_tolerance_apart_can_meet_on_every_axis_and_side() {
 }
 
 #[test]
+fn a_ray_reaches_a_box_at_most_the_tolerance_beside_it() {
+    let start = Point3::new(0.0, 0.0, 0.0);
+    let ways = [[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]];
+    for (axis, way) in ways.into_iter().enumerate() {
+        for sign in [1.0, -1.0] {
+            let along = Vector3::new(way[0], way[1], way[2]) * sign;
+            for (gap, reached) in [
+                (0.0, true),
+                (T.next_down(), true),
+                (T, true),
+                (T.next_up(), false),
+            ] {
+                // Ahead of the ray, and the gap off it on the next axis.
+                let (mut low, mut high) = ([-1.0; 3], [1.0; 3]);
+                (low[axis], high[axis]) = (8.0, 9.0);
+                if sign < 0.0 {
+                    (low[axis], high[axis]) = (-9.0, -8.0);
+                }
+                let beside = (axis + 1) % 3;
+                (low[beside], high[beside]) = (gap, gap + 1.0);
+                let ahead = extent(low, high, T);
+                assert_eq!(ahead.is_reached_by(start, along), reached, "{gap:e}");
+                (low[beside], high[beside]) = (-gap - 1.0, -gap);
+                let ahead = extent(low, high, T);
+                assert_eq!(ahead.is_reached_by(start, along), reached, "{gap:e}");
+                // Behind it, the ray only starts near.
+                assert!(!ahead.is_reached_by(start, along * -1.0));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_slanted_ray_reaches_a_box_through_all_three_slabs_at_once() {
+    let unit = extent([0.0; 3], [1.0; 3], T);
+    let from = Point3::new(-1.0, 0.5, 0.5);
+    for (rise, reached) in [
+        (0.0, true),
+        (0.5, true),
+        (0.5 + 2.0 * T, false),
+        (4.0, false),
+    ] {
+        for sign in [1.0, -1.0] {
+            let along = Vector3::new(1.0, 0.25, sign * rise);
+            assert_eq!(unit.is_reached_by(from, along), reached, "{rise}");
+        }
+    }
+    let within = Point3::new(0.5, 0.5, 0.5);
+    assert!(unit.is_reached_by(within, Vector3::new(-1.0, 2.0, -3.0)));
+}
+
+#[test]
 fn two_boxes_are_judged_at_the_larger_tolerance_not_the_sum() {
     let tight = extent([-1.0; 3], [0.0; 3], T);
     for (gap, expected) in [(4.0 * T, true), ((4.0 * T).next_up(), false)] {
@@ -345,4 +397,8 @@ fn a_face_on_another_surface_is_refused_by_name_in_either_body() {
     let refused = Err(FacePairError::UnsupportedSurface(named));
     assert_eq!(faces_that_can_meet(&round, &cube(), tolerance()), refused);
     assert_eq!(faces_that_can_meet(&cube(), &round, tolerance()), refused);
+    // A ray only has to miss it, so its box is that of the whole sphere.
+    let whole = extent_on_any_surface(&round, face, tolerance()).unwrap();
+    assert!(whole.bounds.contains(Point3::new(0.0, 0.0, -4.0)));
+    assert!(whole.bounds.contains(Point3::new(-4.0, 0.0, 0.0)));
 }

@@ -1,0 +1,65 @@
+name: Scorecard
+
+# OpenSSF Scorecard (https://github.com/ossf/scorecard) rates how the
+# repository is run: branch rules, pinned actions, token permissions and so on.
+#
+# It rates the default branch (main) and stops with an error on any other ref.
+# GitHub runs a schedule, or offers a manual run, only once this file is on
+# main.
+#
+# Nothing is published to scorecard.dev and there is no badge. The findings are
+# kept as a run artifact and as code scanning alerts, and the action also
+# prints them in the job log. On a public repository anyone signed in to GitHub
+# can read the log and the artifact; the alerts need write access.
+#
+# No secret or personal access token: GITHUB_TOKEN reads the public data and
+# the rulesets. Classic branch protection would need an admin token for some
+# settings; main is protected by a ruleset instead.
+#
+# Actions are pinned to full commit SHAs. scorecard-action itself runs a
+# container named by its version tag, which the SHA does not pin.
+on:
+  schedule:
+    - cron: '47 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+# This job uses no cache, so it gets no access to the ones CI restores.
+cache-mode: none
+
+concurrency:
+  group: scorecard
+  cancel-in-progress: false
+
+jobs:
+  scorecard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: false
+
+      - name: Keep the results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-results
+          path: results.sarif
+          if-no-files-found: error
+          retention-days: 30
+
+      # After the artifact, so a refused upload still leaves the results.
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results.sarif

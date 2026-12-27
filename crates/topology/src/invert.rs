@@ -24,8 +24,10 @@ impl Body {
     ///
     /// Only the whole body can be inverted: one face alone would no longer
     /// pair with its neighbours. An inverted solid describes the space outside
-    /// it, and still passes [`validate`](Self::validate), which does not say
-    /// which side is outside; it is not a result a feature should return.
+    /// it, and is not a result a feature should return. It still passes
+    /// [`validate`](Self::validate), which does not say which side is outside;
+    /// [`validate_geometry`](Self::validate_geometry) refuses it with
+    /// [`GeometricError::ShellInsideOut`](crate::GeometricError::ShellInsideOut).
     /// Flipping senses with [`set_face_sense`](Self::set_face_sense) alone
     /// does not do this: it leaves the loops as they were, and
     /// [`validate`](Self::validate) reports them as wound the wrong way.

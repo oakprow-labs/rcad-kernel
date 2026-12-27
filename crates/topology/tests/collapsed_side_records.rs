@@ -12,7 +12,7 @@ use std::any::Any;
 use std::sync::Arc;
 use test_bodies::{block, world};
 use topology::{
-    Body, BodyRecord, CollapsedSideMarker, CollapsedSideRecord, Fault, GeometricError,
+    Body, BodyKind, BodyRecord, CollapsedSideMarker, CollapsedSideRecord, Fault, GeometricError,
     HalfEdgeRecord, IdSource, LoadError, MisfitKind, StableId, TopologyError,
 };
 
@@ -72,6 +72,13 @@ fn assert_comes_back(name: &str, body: &Body, record: &BodyRecord) {
     assert_eq!(loaded.validate_geometry(tol()), Ok(()), "{name}");
 }
 
+/// Inverts the body and makes it a sheet, since a solid would be refused as
+/// inside out (S9).
+fn turn(body: &mut Body) {
+    body.invert().unwrap();
+    body.set_kind(BodyKind::Sheet);
+}
+
 #[test]
 fn a_spline_sphere_is_a_sound_marked_body() {
     let mut body = spline_sphere();
@@ -93,7 +100,7 @@ fn a_marked_body_survives_saving_and_loading() {
         for way in ["as built", "inverted", "inverted twice"] {
             let record = body.record().unwrap();
             assert_comes_back(&format!("{name}, {way}"), &body, &record);
-            body.invert().unwrap();
+            turn(&mut body);
         }
     }
 }
@@ -284,7 +291,7 @@ mod json {
                 let read: BodyRecord = serde_json::from_str(&text).unwrap();
                 assert_eq!(read, body.record().unwrap(), "{name}, {way}");
                 assert_comes_back(&format!("{name}, {way}"), &body, &read);
-                body.invert().unwrap();
+                turn(&mut body);
             }
         }
     }

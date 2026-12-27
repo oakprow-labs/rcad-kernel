@@ -138,8 +138,8 @@ fn each_side_keeps_the_sense_given_for_it() {
     }
 }
 
-/// Stacking downwards turns the whole solid inside out: only the sign of the
-/// volume shows it.
+/// Stacking downwards turns the whole solid inside out, as the sign of the
+/// volume shows.
 #[test]
 fn a_stack_downwards_is_inside_out() {
     let built = build_and_check(&straight(rectangle(), &[0.0, -5.0, -7.0]));

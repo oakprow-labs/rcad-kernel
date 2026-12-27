@@ -231,7 +231,7 @@ fn a_root_at_the_seam_of_a_whole_ellipse_is_one_point_at_the_start() {
 
 /// A circle of radius `rho` in the plane z = 0 whose centre is `c` from the
 /// axis of the cylinders of this section, along x.
-fn offset_circle(c: f64, rho: f64, at: [f64; 3], d: ParameterRange, tol: Tolerance) -> Circle {
+pub fn offset_circle(c: f64, rho: f64, at: [f64; 3], d: ParameterRange, tol: Tolerance) -> Circle {
     let centre = [at[0] + c, at[1], at[2]];
     let f = frame(centre, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     Circle::new(f, rho, d, tol).unwrap()
@@ -246,7 +246,7 @@ pub fn axis_cylinder(at: [f64; 3], radius: f64) -> Cylinder {
 /// cylinder of radius `radius`: its distance from the axis is least, `m`,
 /// where `t = PI`, and greatest, `c + rho`, where `t = 0`; and
 /// `d^2 = c^2 + rho^2 + 2 c rho cos t`.
-fn half_angle(from: f64, to: f64, c: f64, rho: f64) -> f64 {
+pub fn half_angle(from: f64, to: f64, c: f64, rho: f64) -> f64 {
     2.0 * ((to - from) * (to + from) / (4.0 * c * rho)).sqrt().asin()
 }
 

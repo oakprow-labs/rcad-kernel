@@ -19,7 +19,7 @@ const ORDERS: usize = MAX_DERIVATIVE_ORDER + 1;
 type Partials = [[[f64; 3]; ORDERS]; ORDERS];
 
 /// `[n][k]` is `n` over `k`, exact in an `f64`.
-const BINOMIAL: [[f64; ORDERS]; ORDERS] = {
+pub(crate) const BINOMIAL: [[f64; ORDERS]; ORDERS] = {
     let mut table = [[0.0; ORDERS]; ORDERS];
     let mut n = 0;
     while n < ORDERS {

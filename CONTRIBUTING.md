@@ -29,7 +29,7 @@ binary built from `tests/main.rs`: declare a new test file there with `mod`,
 or it does not run, and CI fails.
 
 Work is picked from [docs/plan.md](docs/plan.md), and design choices are
-recorded in [docs/decisions/](docs/decisions/) (one file per PR). Dependencies must be under
+recorded in [docs/adr/](docs/adr/) (one file per PR). Dependencies must be under
 a licence that `deny.toml` allows, and the kernel aims to have almost none.
 
 ## Proof in pull requests

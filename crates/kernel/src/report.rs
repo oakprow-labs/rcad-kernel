@@ -122,6 +122,11 @@ impl<R> Report<R> {
         self.entries.insert(entity, entry)
     }
 
+    /// Forgets the entry of every entity that `keep` says no to.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(EntityRef) -> bool) {
+        self.entries.retain(|&entity, _| keep(entity));
+    }
+
     /// Says that an **operand** entity is gone from the result. This is the
     /// only way to give an entity the fate [`Fate::Removed`], so that
     /// forgetting one is an error. Returns `false` if it was already marked.

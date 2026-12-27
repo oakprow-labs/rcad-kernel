@@ -7,8 +7,11 @@ use geometry::{Point2, Point3};
 ///
 /// `a = 0` counts every step the same (uniform), `a = 1/2` is centripetal
 /// (Lee, 1989), and `a = 1` is chord length. Smaller exponents shorten long
-/// steps relative to short ones, which keeps a fit from overshooting where
-/// the spacing is uneven. The default is centripetal.
+/// steps relative to short ones. The default is centripetal.
+///
+/// No exponent keeps the curve of [`interpolate_curve`](crate::interpolate_curve)
+/// between its points where the spacing is uneven. With centripetal parameters it
+/// nearly stops at two points that are very close together.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Parameterization {
     exponent: f64,

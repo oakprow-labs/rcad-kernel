@@ -6,7 +6,7 @@ covers it. An item becomes a task only when the owner adds it to
 [plan.md](plan.md), and one that changes the design needs a
 [design.md](design.md) change first.
 
-The [decisions log](decisions/) records why each choice was made, and its
+The [decisions log](adr/) records why each choice was made, and its
 `Revisit:` lines say what would change it. This file collects the
 improvements in one place, with the options weighed against each other.
 
@@ -126,7 +126,8 @@ solids that must be inverted alone, cannot be repaired by it.
 
 **When it matters.** When import repair finds one shell of a body wound the
 wrong way round, for example a hollow solid whose inner void shell comes in
-facing outward.
+facing outward. `validate_geometry` names a shell that faces inward (S9), and
+`signed_shell_volume` gives the sign of each.
 
 **Options**
 
@@ -398,15 +399,16 @@ import repair sews a seam of many edges.
 ### No test body has a hole right through it
 
 **Limit.** `test-bodies` builds a block with a blind hole, not a through hole.
-Every Euler operator but one keeps a shell's genus, and a through hole has
-genus 1.
+Tests of `kernel` get a solid of any genus from `extrude_solid` (P4-23). Tests of
+the crates below it cannot use that, since `kernel` is above them.
 
-**When it matters.** When a test needs a solid of genus 1 built by operators.
+**When it matters.** When a test of `topology` or `intersect` needs a solid of
+genus 1, or a test of `kernel` needs one that `extrude_solid` did not make.
 
-**Option.** The genus operator now exists (`kill_face_make_handle`, P4-20), so
-the body can be built. P4-23 takes it up.
+**Option.** The genus operator exists (`kill_face_make_handle`, P4-20), so
+`test-bodies` can build one as it builds the blind hole, with one more step.
 
-**Source.** Task S2.
+**Source.** Task S2, and P4-23.
 
 ### A free side of a split edge still takes a p-curve
 
@@ -717,16 +719,39 @@ in parameter space has.
 
 ### Extrusions: thin results and the plane's `v`
 
-**Limit.** `construct` refuses a spline whose control points, seen along the
-direction, lie within the linear tolerance of a line, but a profile flat to a
-width just above the tolerance is accepted and gives a thin surface. A line
-pushed obliquely gives a plane whose `v` is the perpendicular share of the
-push, not the distance, so callers use the returned `ParameterMap`. A
-cylinder with a direction within the angular tolerance of its axis is a
-cylinder, with the sideways error returned as `deviation`.
+**Limit.** `construct` refuses a spline that is not itself straight if its control
+points, seen along the direction, are all less than the linear tolerance from the
+line through the first control point and the one farthest from it. A straight
+spline is refused if they are all that close to the first one, so when it is
+pushed along itself. A profile flat to a width just above the tolerance is
+accepted and gives a thin surface. A line pushed obliquely gives a plane whose `v`
+is the perpendicular share of the push, not the distance, so callers use the
+returned `ParameterMap`. A cylinder with a direction within the angular tolerance
+of its axis is a cylinder, with the sideways error returned as `deviation`.
+
+An extruded body (P4-22) meets the same rule for every curved side, circles and
+arcs included. The side is refused if the curve's control points, seen along the
+push, are all less than the linear tolerance from the line through the first
+control point and the one farthest from it. At a low angle to the profile's plane
+that happens to any curve: what counts is its bend times the sine of the angle.
+The error is `ExtrudeError::Side` with `DirectionInProfilePlane`, though the
+vector is not in the plane and the caps can be many tolerances apart. A disc
+of radius 2 mm pushed 1 m sideways needs a height of 0.00125 to 0.0028 mm,
+depending on the direction.
+
+A side given as a straight spline is refused in the same way if the push is
+almost along it. A 4 by 3 mm rectangle with such a spline as its bottom edge,
+pushed 1 m along that edge, needs a height of 0.0025 mm.
+
+A side made from a `Line` has no such limit. A 4 by 3 mm rectangle of lines pushed
+1 km along its longer side and 1e-5 mm up is accepted as a valid solid, with two
+walls 4e-11 mm apart, since `validate_geometry` does not look for walls that close.
 
 **When it matters.** A thin surface reaches `validate()`, which sees it. Code
-that assumes `v` is the distance for a plane is wrong for oblique pushes.
+that assumes `v` is the distance for a plane is wrong for oblique pushes. A
+profile with a curved side cannot be extruded at a very low angle, and one with
+an almost straight spline not at a moderate one either. Nor can one with a
+straight spline that the push almost follows. A `Line` in the spline's place can.
 
 **Options**
 
@@ -736,7 +761,9 @@ that assumes `v` is the distance for a plane is wrong for oblique pushes.
 
 **Cost.** Small for option 2, now that P4-9 has the plane.
 
-**Source.** P4-7 design, 2026-12-13.
+**Source.** P4-7 design, 2026-12-13. The refused sides: P4-22, `a_side_that_cannot_be_made`,
+`a_straight_side_pushed_along_itself_at_the_linear_tolerance` and
+`a_circle_pushed_at_a_low_angle` in `crates/kernel/tests/extrude_boundaries.rs`.
 
 ### Cone: bounding box, and the normal near the apex
 
@@ -779,6 +806,13 @@ itself may stay on one side: a control polygon reaches beyond its curve. A
 circle or a line is tested exactly, on the arc or at its ends, so a circle is
 accepted where its own spline, given to `revolve_spline`, is refused.
 
+`revolve_solid` also refuses a full turn of a spline with a control point less than
+the linear tolerance from the axis (`<`), on either side of it, with
+`RevolveError::Side` and that distance. Only the ones that go on to the axis with an
+end of the spline, at a pole, can be that near. So no side comes nearer to the axis
+than the tolerance between its ends, but a curve that is clear of the axis is refused
+if its control polygon is not.
+
 **When it matters.** A curve that runs close to the axis, within about its own
 bulge, such as a fitted arc that nearly touches it.
 
@@ -791,7 +825,8 @@ bulge, such as a fitted arc that nearly touches it.
 
 **Cost.** Small for option 2 in `Profile::check_crossing`, plus the cap's rule.
 
-**Source.** PR #184, task P4-8 part 1.
+**Source.** PR #184, task P4-8 part 1. The ring's limit is from P4-25, and the same one
+beside a pole from P4-26.
 
 ### Revolutions: a profile that runs along the axis
 
@@ -801,7 +836,10 @@ it, is not reported: the surface is a single line there, and
 `ConstructError::ProfileOnAxis` is for a profile wholly on the axis.
 
 **When it matters.** A spline with a stretch on the axis reaches
-`validate()`, which sees a face with a degenerate stretch.
+`validate()`, which sees a face with a degenerate stretch. `validate_geometry` does not
+refuse one: it passed a body whose side was a line for the last piece of its spline.
+`revolve_solid` refuses such a spline itself, with `RevolveError::Side`, so only a
+caller that builds a body from `revolve_spline` can meet this.
 
 **Options**
 
@@ -812,7 +850,211 @@ it, is not reported: the surface is a single line there, and
 
 **Cost.** Small for option 2: a scan of the radii already found in `Profile::new`.
 
-**Source.** PR #185, task P4-8 part 2.
+**Source.** PR #185, task P4-8 part 2. The body that passed was found with P4-26.
+
+### Revolutions: a short line far from the origin is not along the axis
+
+**Limit.** `revolve_line` takes a line as along the axis, or square to it, if its
+angle is within the angular tolerance, `1e-11` rad by default. The corners of a
+line made with `Line::between` are rounded to about `1e-10` mm at 1 km from the
+origin, which alone turns a line of a few millimetres by more than that. Its side
+is then a spline and not a `Cylinder` or a `Plane`, and `revolve_solid` refuses
+it with `RevolveError::UnsupportedSide`.
+
+**When it matters.** For small features far from the origin about an axis that is
+not one of the model's. With the default tolerance and 200 random placements, a
+2 mm square ring section made from its corners was refused 173 times with
+coordinates up to 1 km, and never up to 100 m. At ten times the size it was never
+refused.
+
+**Options**
+
+1. **Build near the origin and move the body,** with `Body::transform`, or give
+   the line its exact direction with `Line::new`. Recommended: it needs nothing
+   new, and both keep the exact surface.
+2. **Judge by `deviation` alone,** well inside the linear tolerance, for a line
+   whose corners can be no better than their rounding. It changes the kind of
+   surface that P4-8 gives, so it needs a decision.
+
+**Cost.** Option 2 is a second condition in `revolve_line`
+(`crates/construct/src/revolve.rs`), with its boundary tests.
+
+**Source.** PR #385, task P4-24 part 1. The rule is P4-8's (PR #185).
+
+### Revolutions: a very short edge square to the axis is built
+
+**Limit.** `revolve_solid` refuses an edge along the axis that is shorter than the
+linear tolerance, because `Cylinder::new` does. One square to the axis is built,
+because `revolve_line` widens its `Plane` by the tolerance on each side, so
+`Plane::new` never sees how short it is. The body then has corners closer together
+than the tolerance, and `validate_geometry` accepts it: a step of 1e-8 mm was
+built at the default tolerance of 1e-5 mm.
+
+**When it matters.** Only for lines made with a finer tolerance than the
+revolution's, and then for later steps that take such corners for one point.
+
+**Options**
+
+1. **Refuse it as a wall is,** with `RevolveError::Side` and
+   `Geometry(ExtentBelowTolerance)`. Recommended, and before a release carries
+   `revolve_solid`: refusing more later breaks callers.
+2. **Leave it,** and make lines with the tolerance that they are used with.
+
+**Cost.** Option 1 is a check of each line's length in
+`crates/kernel/src/revolve.rs`, with its boundary tests.
+
+**Source.** PR #385, task P4-24 part 1.
+
+### No revolved sheet
+
+**Limit.** `revolve_solid` has no counterpart of `extrude_sheet`: the sides of a
+revolution without its caps, or a curve that is not closed turned into a sheet.
+No task in docs/plan.md asks for one.
+
+**When it matters.** When a caller wants an open surface of revolution as a body.
+
+**Options**
+
+1. **A `revolve_sheet` for a part turn,** the sides without the caps.
+   Recommended when a caller asks: `Motion::sheet` in
+   `crates/kernel/src/moved_profile.rs` already does it for extrusions, so it is
+   a few lines and its tests.
+2. **Leave it to the caller,** who can take the caps off with
+   `Body::remove_faces`, but then has to mend the report.
+
+**Cost.** Small for a part turn. A full turn of a closed profile has no caps, so
+there is nothing to leave out.
+
+**Source.** PR #385, task P4-24 part 1.
+
+### No revolved profile with holes
+
+**Limit.** `revolve_solid` refuses a profile with holes (`RevolveError::Holes`).
+`extrude_solid` makes a tunnel of each. PR #385 left the holes of a revolution to
+P4-23, whose text in docs/plan.md is about extrusions only, and no other task has
+them.
+
+**When it matters.** For a part turn with a channel through it, such as a bend of a
+rectangular pipe. While the sides can only be planes and cylinders, that is a hole
+of lines along the axis and square to it.
+
+**Options**
+
+1. **Part turns, through the layered builder.** Recommended, with P4-26 or once a
+   caller asks. `Motion::with_hole` in `crates/kernel/src/moved_profile.rs`
+   already adds a hole to any stack of one layer. What is left is in
+   `crates/kernel/src/revolve.rs`: the corners of each hole need their own radii,
+   and one near the axis has to be refused.
+2. **Full turns as well.** Each hole is then a cavity in the shape of a ring, which
+   is a second shell of genus 1. That waits for the same things as "A full turn
+   that encloses a cavity" below.
+
+**Cost.** Option 1 breaks no caller: a part turn that was refused is built.
+
+**Source.** P4-23.
+
+### A full turn that encloses a cavity
+
+**Limit.** `revolve_solid` refuses a full turn of a profile that leaves the axis
+and comes back to it more than once (`RevolveError::Cavity`). What is between two
+of its edges on the axis would be a cavity: a second shell, facing inward. A part
+turn of the same profile is built, since the cavity is open at its caps.
+
+**When it matters.** For a hollow part drawn as one profile, such as a closed
+bottle.
+
+**Options**
+
+1. **Subtract the inside,** once booleans can leave a cavity. The first ones refuse
+   that as well, as `VoidResult`, until P5-48 in docs/drafts/phase-5.md.
+   Recommended: it needs nothing new here, and a cavity drawn on its own is easier
+   to change.
+2. **Build one shell for each stretch off the axis,** all in one body. Each is a
+   stack as now, but `build_layered` starts a new body every time, so it needs a
+   way to add to one.
+
+**Cost.** Option 2 is a second entry point to `build_layered`
+(`crates/kernel/src/layered.rs`), and a check that the shells do not meet.
+
+**Source.** PR #386, task P4-24 part 2.
+
+### A line along the axis with one end on it
+
+**Limit.** An edge is on the axis if both its ends are less than the linear
+tolerance from it. A line along the axis with one end just inside that and the
+other at it or just outside is refused by `revolve_solid`, as
+`RevolveError::Side` on a part turn, or `RevolveError::CapsTooClose` on a small
+one. A full turn gives `RevolveError::TouchesAxis`, or `RevolveError::Side` if an
+edge on the axis meets the end that is on it.
+
+An edge drawn within rounding of the linear tolerance from the axis can be built
+or refused, as rounding decides, about any axis. On a full turn it is then a solid
+without a hole or a ring with a very thin one. A refusal is one of the errors above,
+`RevolveError::Cavity` on a full turn or, past the axis, `ProfileCrossesAxis`, in
+`RevolveError::Side` or in `RevolveError::Construct`.
+
+A near edge can also be past the axis and off the plane of the rest of the profile,
+each by less than the linear tolerance, and still be at least the tolerance from the
+axis: 0.8 of it each way, for example. Then it is neither on the axis nor found to
+cross it. No body is made, but the error is `RevolveError::Invalid` with
+`WrongLoopWinding`, which does not name the cause. A part turn, such as 1 radian,
+gives the same error, so this is from P4-24 and not only for rings. Refusing a corner
+that is past the axis and not on it with `ProfileCrossesAxis`, in `Turn::new`, would
+name it.
+
+**When it matters.** For a profile whose edge was meant to be on the axis and is
+off by just the linear tolerance, `1e-5` mm by default. That is an input error
+more often than a shape.
+
+**Options**
+
+1. **Refuse it.** Recommended: the error names the edge, and the caller can put it
+   on the axis.
+2. **Take the whole edge as on the axis.** Its far end then moves by the linear
+   tolerance or more, and so do the edges that meet it, so the body is no longer
+   within the tolerance of the profile.
+
+**Cost.** Option 2 is a second limit in `Turn::ends_on_axis`
+(`crates/kernel/src/revolve.rs`), and a stored tolerance on the vertices moved.
+
+**Source.** PR #386, task P4-24 part 2. The edge past the axis and off its plane was
+found with P4-25.
+
+### The end of a line can be moved to the axis from farther off than the tolerance
+
+**Limit.** `revolve_solid` judges a corner of the profile by where the next edge
+starts. If that is on the axis, a line that ends there, square to the axis or along it,
+is taken to end on the axis with it, also when its own end is the linear tolerance or
+more away, across a gap. A line square to the axis is moved there. A line along the
+axis is on it, so it sweeps nothing, and its end becomes the pole beside a spline that
+starts there. A profile made with a tolerance of 1e-2 and turned with 1e-5 had such an
+end moved by 5e-3, and `validate_geometry` passed the body, since it does not see the
+profile. A spline that ends that far off is refused with `RevolveError::TouchesAxis`,
+or with `RevolveError::Side` if the edge on the axis is in two pieces, or with
+`RevolveError::UnsupportedSide` if neither end of that edge is on the axis any more, as
+on a ball whose spline is off at both ends.
+
+**When it matters.** For a profile that was made with a looser tolerance than it is
+turned with. With one tolerance for both, the end moves by less than twice that.
+
+**Options**
+
+1. **Refuse an end that is off by the tolerance and more than rounding.** Recommended.
+   It needs a bound on the rounding of the end of a `Line`, which is worked out from
+   its start: 3 mm out, the end of a line to a corner one ulp under the tolerance came
+   out at the tolerance or over it.
+2. **Take the farther of the two ends without a bound,** as for a spline, whose last
+   control point is exact. Tried: it refuses lines one ulp under the tolerance that are
+   built now, in three tests of the limit in
+   `crates/kernel/tests/revolve_boundaries.rs`.
+3. **Check in `revolve_solid` that a profile's gaps are within the tolerance it is
+   given.** That finds gaps away from the axis too, which are `RevolveError::Invalid`
+   now.
+
+**Cost.** Option 1 is a few lines in `Turn::new` (`crates/kernel/src/revolve.rs`) and
+the bound. It refuses profiles that are built now.
+
+**Source.** The review of P4-26, part 1. The rule for lines is from PR #386.
 
 ### A closed path's frames do not close
 
@@ -829,13 +1071,17 @@ pipe), when the end section must meet the first.
    frames stay close to rotation-minimising and meet at the join.
 2. Leave it to the caller, who turns the end section.
 
-**Source.** PR #182, task P4-16 part 2.
+**Source.** PR #182, task P4-16 part 2. `sweep_solid` and `sweep_sheet` refuse a
+closed path (`SweepError::ClosedPath`, P4-30).
 
 ### A sweep's error is measured at samples, not proved between them
 
-**Limit.** `sweep` measures its error at three parameters in every span. Between
-them the loft may stray further, and nothing bounds it. A Frenet frame or a fixed
-direction that fails between two samples is not seen either.
+**Limit.** `sweep` measures its error at three parameters in every span, and
+looks at a fourth, `(3 - sqrt 5) / 2` of it, before it accepts, where twice the
+tolerance passes. That finds a path that repeats between the three, such as a
+helix of 16 turns. Between the four the loft may stray further, and nothing bounds
+it. A Frenet frame or a fixed direction that fails between two of them is not seen
+either.
 
 **When it matters.** A path with a feature narrower than a span's quarter, such as
 a tight bend, that the three samples step over.
@@ -849,12 +1095,129 @@ a tight bend, that the three samples step over.
 
 **Source.** PR #248, task P4-17 part 1.
 
+### A path of very uneven speed can be refused as stalled
+
+**Limit.** A sweep waits for more sections only over a span that is too coarse to
+judge, going by the turn of the path or its frame, the way the path bends and the
+check between the samples. A parameter that runs very unevenly earns no wait of
+its own, whether or not the path turns. A line of two poles 10 mm apart with
+weights 1 and 1000, or a quarter-turn conic of radius 10 with weights 1, 40, 1
+(30 for the 40 is swept), is refused as `Stalled` at 10 sections, and the
+message, that more sections would not reduce the error, can then be wrong: the
+same line with 32 knot spans is swept.
+
+**When it matters.** A rational path with weights some tens to one.
+
+**Options**
+
+1. **Give the path more knots.** Recommended: it costs the library nothing.
+2. Count a span as too coarse also while the parameter speed changes a lot over
+   it.
+
+**Source.** The follow-up to P4-30 that sweeps long spirals; P4-17 part 1
+(PR #248) did the same.
+
+### A tilted profile is not swept
+
+**Limit.** `sweep_solid` and `sweep_sheet` refuse a profile that is not square to
+the path at its start (`SweepError::NotSquare`). Only for a square one is the fold
+test of `sweep`, the offset toward the centre of curvature against the radius,
+the test of whether the body folds.
+
+**When it matters.** A mitred end, or a profile drawn in a model plane at a path
+that leaves it at an angle.
+
+**Options**
+
+1. **A fold test for any profile plane,** from the frames' rate of turn `w`: with
+   the plane's normal `m` and the tangent `T`, a point `d` off the path folds
+   where `d . (w x m) / (T . m)` reaches the path's speed. Recommended; it lifts a
+   refusal and breaks nobody. `PathFrames` would have to give `w`.
+2. Leave it. The caller projects the profile onto the normal plane.
+
+**Source.** P4-30.
+
+### A swept body that meets itself away from a bend is not found
+
+**Limit.** The fold test is local. A helix whose turns are closer than the profile
+is wide, or a path that crosses itself, gives a body whose sides cross, which
+`validate_geometry` does not look for. Nor is a profile that only just clears the
+centre of curvature told from one that pinches there, unless a corner ends where
+it started. The loops of a profile share their sections, so a hole stays inside
+the outside at each `v` however thin the wall: a wall can cross only where the
+sweep folds or meets itself in one of these ways, or where the sweep tolerance is
+so coarse beside the profile that the surfaces flatten it.
+
+**When it matters.** A tightly wound spring.
+
+**Options**
+
+1. **Test the faces against each other once surface intersection is in
+   (phase 5).** Recommended: one test serves lofts and sweeps.
+2. Leave it to the caller.
+
+**Source.** P4-30.
+
+### A path that turns back is looked for at samples
+
+**Limit.** A swept body refuses a path that stops and turns back between its
+breaks by comparing tangents at 256 equal steps of each smooth piece, so a path
+that goes out and comes back within one step is missed there, and is left to the
+sweep's fold and error checks. A swept surface (P4-17) does not look at all: it
+refuses such a path as one that does not reach its tolerance, and with a
+tolerance as coarse as the profile it can accept it.
+
+**When it matters.** A path traced or digitised with a stutter in it.
+
+**Options**
+
+1. **Let `PathFrames` find the turns, from the zeros of the derivative of a
+   spline.** Recommended: exact for splines, and one test serves surfaces and
+   bodies.
+2. More steps, at the cost of every sweep.
+
+**Source.** P4-30.
+
+### A sweep along a line or an arc gives spline sides
+
+**Limit.** Every side of a swept body is a `NurbsSurface` fitted to the
+tolerance, also where `extrude_solid` or `revolve_solid` would give an exact
+`Plane` or `Cylinder`.
+
+**When it matters.** A boolean on such a body takes the general path, and a pipe
+with a straight run does not know it has a cylinder.
+
+**Options**
+
+1. **Leave it to the caller,** who extrudes or revolves. Recommended for now.
+2. See a straight or circular path with a frame that does not turn, and build it
+   exactly. It changes the kind of surface a caller gets, so it is a change in
+   behaviour.
+
+**Source.** P4-30.
+
 ### A sweep refits every section on every pass
 
 **Limit.** `sweep` adds one section per pass and refits and measures the whole
-loft, so a long path that needs many sections costs time quadratic in them.
+loft, so a long path that needs many sections costs time quadratic in them. A
+helix of radius 10 in one piece takes 1537 sections and 7 s in a release build
+for 40 turns at 1e-4 mm, 2562 sections and 20 s for 4 turns at 1e-9 mm, and
+12292 sections and 9 minutes for 4 turns at 1e-12 mm. At 40 turns a tolerance
+ten times tighter took up to twice the sections, so four times the time. Such
+spirals used to be refused at once, as `Stalled`. A tolerance of at most 256
+epsilons of the largest coordinate is under the rounding and is still refused
+early; one a little above it can take thousands of sections to meet or to give
+up on.
+
+A tolerance that can never be met can take seconds to minutes to refuse, growing
+with about the square of the path's length. A line with a ripple of 1e-4 mm, 100
+rad/mm, its points noisy by 1e-6 mm and swept to 1e-7 mm, is `Stalled` in a
+release build after 29 s over 10 mm (3086 sections), 88 s over 20 mm (5166) and
+253 s over 30 mm (8629); over 10 mm it used to stop at 14. The figures depend on
+the noise: another sample over 10 mm took 2126 sections and 14 s.
 
 **When it matters.** A helix of many turns at a tight tolerance.
+`SweepLimits::with_max_added_sections` bounds the time.
 
 **Options**
 
@@ -1358,8 +1721,37 @@ walks with centripetal parameters and degree 2, 3 or 5, none was refused.
 
 1. **Fit by least squares** with fewer control points. `approximate_curve` (task 32) chooses them, but it fits to a tolerance and does not interpolate.
 2. **Refine the solution** once, with the residual in higher precision.
+3. **Use `interpolate_curve_local`** where a jump in curvature at the points is allowed. It solves no system, so it is never refused for this.
 
 **Source.** Task 31.
+
+### The local curve's curvature jumps at each point, and it does not close smoothly
+
+**Limit.** `interpolate_curve_local` has a continuous tangent only. On smooth, evenly spaced points its error falls by about 8 for each doubling of the points, and that of `interpolate_curve` by 16 or more: with 128 steps along a sine it is 5.3e-6 against 4.6e-8. Points that come back to where they started get no special treatment, so the curve has a kink there. A tangent follows a short step beside a long one, so moving a point of a very short step a little can turn the curve a lot.
+
+**When it matters.** Where a surface is made from the curve and its curvature shows, or for a closed loop of uneven points.
+
+**Options**
+
+1. **Leave it,** and use `interpolate_curve` where smoothness counts. Recommended.
+2. **A version for closed loops,** which takes the tangent at the join from the points on both sides of it. Cheap, but it is another pair of public functions.
+3. **Degree 5 pieces** with a second derivative at each point, for continuous curvature. The quarter would have to be proved again.
+4. **Centripetal parameters.** They keep the same quarter without the limit at sharp turns, and a long piece beside a very short step bends far less. But on uneven points of a smooth curve the error then falls by about 4 for each doubling, not 8.
+
+**Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
+
+### Two points a hair apart bend a curve
+
+**Limit.** A curve through two points that are very close together follows the direction from one to the other, or nearly stops there. With the second point to one side of the first, `interpolate_curve_local` bends by a quarter of the step before it, and `interpolate_curve` with chord-length parameters by more. With centripetal ones it hardly bends, but it nearly stops, at a speed like the square root of the gap. Between steps of 1 and 1.4, with the second point along the way, its slowest speed is 1.92 times that root at a gap of 1e-3 and 1.81 times at 1e-9. With the second point straight to one side it is 1.23 times at 1e-9, and in some directions far less. On half a unit circle in 16 steps, with a second point 1e-5 from the middle one, the local curve is off by up to 3.1e-2 and the centripetal one by up to 4.6e-3. Both are off by less than 4.7e-5 once the two points are merged. Nothing reports it, short of equal points or parameters too close together for the solver.
+
+**When it matters.** For measured or imported points, where the direction between two that close is noise.
+
+**Options**
+
+1. **The caller merges points closer than the model's tolerance** before the fit. Recommended: `fit` does not know that tolerance.
+2. **An option that drops near repeats** and returns the indices of the points it kept, since the parameters belong to those.
+
+**Source.** PR #396, case C2 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### An end with a derivative but no position
 
@@ -1404,11 +1796,11 @@ first. It stays banded.
 
 **Options**
 
-1. **Leave it.** Recommended.
+1. **Fit each side of a corner and join them,** with the corner as a fixed end of both and `NurbsCurve::join`. It needs no change here, and the corner is exact. Recommended. The time for thousands of rows stays as it is.
 2. **Insert a knot in every span over the tolerance at once.** Fewer passes, at the cost of more knots.
-3. **Repeat a knot** at a corner that is found, which needs a rule for finding one.
+3. **Repeat a knot** at a corner that is found, which needs a rule for finding one. It would also move the fits of p-curves.
 
-**Source.** PR #130.
+**Source.** PR #130, and case C3 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
 ### One tolerance for all points
 
@@ -1448,7 +1840,7 @@ first. It stays banded.
 
 ### A fitted surface has free boundaries
 
-**Limit.** `least_squares_surface` fixes no corner, edge or tangent. The surface is near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
+**Limit.** `least_squares_surface` fixes no corner, edge or tangent, except a side of the grid that is one point, which it keeps. The surface is otherwise near the grid's boundary and not on it, so two surfaces fitted to grids that share a line of points do not share an edge.
 
 **When it matters.** When a fitted surface has to meet another face, or pass through its corners.
 
@@ -1462,7 +1854,7 @@ first. It stays banded.
 
 ### Surface approximation makes two fits for each knot
 
-**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Where two choices tie exactly, rounding decides between them.
+**Limit.** Each step fits the whole surface twice, with one more knot in `u` and one more in `v`, and keeps one. A diagonal ridge to 1e-3 at degree 3, about 17 interior knots each way, takes 0.25 s for 101 by 101 points and 1.7 s for 201 by 201. The choice looks one knot ahead, so the knots are not the fewest possible, and a feature that runs diagonally takes many knots in both directions. The largest residual can rise with a knot, and a stop reports the last fit. Asking again with the reported `achieved` as the tolerance finds an earlier fit that is as near, if there is one. Of 24,000 random grids that stopped, 46% then took fewer knots, 49.5% gave the same fit and 4.5% stopped again. Those were all met by asking up to three more times, at up to 5.5 times the first `achieved`. Where two choices tie exactly, rounding decides between them.
 
 **When it matters.** For grids of hundreds of points each way that need many knots.
 
@@ -1471,8 +1863,9 @@ first. It stays banded.
 1. **Leave it.** Recommended.
 2. **Keep one direction's factorisation** while the other is tried, since only one changes.
 3. **Add several knots in a step.** Fewer passes, at the cost of more knots.
+4. **Report the best fit of all steps** at a stop, not the last. It changes what `achieved` means, and the curve functions would need it too.
 
-**Source.** PR #139.
+**Source.** PR #139, and PR #399 for asking again.
 
 ### No bound on a fitted surface between the grid points
 
@@ -1486,29 +1879,473 @@ first. It stays banded.
 
 ### Parameters from distances can fit badly
 
-**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does.
+**Limit.** Parameters are worked out from the distances between points, and know nothing of the shape. Where the spacing is very uneven the fit can be poor with no warning. Data that is exactly a quadratic surface, with 25 lines spaced geometrically, is missed by 0.065 with centripetal parameters and fitted exactly with its own. A fit on given knots does not report a miss; `approximate_surface` does. It meets 1e-6 at every point of this data, with 10 knots by centripetal parameters and 6 by chord length, but with uniform ones it stops at 1.13e-6. Between the grid lines the surface is off by 1.1e-3 and 6.7e-3 in `z`.
 
 **When it matters.** For data with strongly uneven spacing whose own parameters are not known.
 
 **Options**
 
-1. **Leave it.** A caller who knows the parameters gives them. Recommended.
-2. **Correct the parameters** by projecting each point on the fit and fitting again (Hoschek, 1988), at the cost of several fits.
+1. **Leave it.** A caller who knows the parameters gives them, and one who does not asks for a tolerance. Recommended.
+2. **Correct the parameters.** Move each point's parameter to the nearest place on the fit, and fit again (Hoschek, 1988). On a grid a whole line shares one parameter. We tried two versions of our own that move one parameter for each line and hold the ends, on this data without knots, from centripetal parameters. Moving each line to its nearest place and fitting again took 325 rounds to reach 1e-6. Moving the parameters and the control points together, by Gauss-Newton, took 5 steps to reach 1e-12, but the first two steps put parameters out of order.
 
-**Source.** PR #140, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #140 and PR #399, case S1 of `crates/fit/tests/corpus_hard_inputs.rs`.
 
-### A fitted surface does not keep a pole
+### Two grid lines a hair apart
 
-**Limit.** Where one side of a grid is one point, the fit leaves the control points of that side a little apart. On three quarters of a cap they differ by 1.8e-3, the surface misses the data by 0.036, and it runs just past the pole, so the normal there is defined and points into the sphere.
+**Limit.** Two lines of a grid a very small `gap` apart can hardly determine a surface of degree 2 or more. Take lines at 0, 1/2, `1/2 + gap` and 1, at degree 2 with a knot at 1/2. An error in a value on the two near lines is then divided by `4 * gap` in a control point. At the smallest gap that is accepted there, about 3.5e-13, one unit in the last place of a value of 3 comes to 3e-4, and nothing reports it. Closer lines are refused as `RankDeficient`. How far an error goes depends on the other lines: with one more at 1/4 it is multiplied by only about 1.25, however small the gap.
 
-**When it matters.** For any grid with a pole or a tip, once a face is built on the surface.
+`approximate_surface` holds its tolerance at the points, and does not see what the surface does between them:
+
+- **The two lines disagree.** The surface climbs from one to the other within the gap, and swings out on both sides. On those four lines a `step` between the two puts a control point at about `step / (4 * gap)`, and the surface reaches half of that. A step of 1e-3 at a gap of 1e-6 gives 125, for points between 0 and 1, and no error. Only where the fit's own rounding is over the tolerance does it stop: for 1e-9, at gaps under about 3.5e-11.
+- **They agree.** Most fits are good, but not all. We tried 100,000 random grids with evenly spaced lines and 100,000 with lines at random places, at least 0.01 apart. Each had 5 to 10 lines from 0 to 1 with whole-number heights from 0 to 3, a second line of the same height 1e-6 after one of them, and a tolerance of 1e-9. All were met with one line instead of the two. With both and even spacing, 2.7% stopped at degree 2, since no line over the tolerance had a place beside it for another knot. At degree 3 only one grid stopped, but 0.26% got a control point more than 1,000 times as large. Uneven lines do worse at degree 3: 0.23% stopped and 2.7% swung that far. At degree 2 fewer of them stopped, 1.2%. At degree 3 the rank check can also stop the fit at gaps near 1e-7 to 1e-6, far above the 3.5e-13 of the example at degree 2: the six lines in the corpus swing at 3e-7 and stop at 2e-7.
+- **Degree 1 in both directions** has neither trouble, if enough knots are allowed. A knot then has a line of its own, and a point with knots at its lines and at the lines beside them is met exactly.
+
+**When it matters.** For grids put together from two pieces that both have the shared line, or from measurements.
 
 **Options**
 
-1. **Leave it** until phase 4 decides how a collapsed side is represented. Recommended.
-2. **Hold the side at the point** when all its points are equal, which is a fixed boundary.
+1. **The caller merges the two lines** before the fit. Recommended: `fit` does not know which gap is still real.
+2. **A higher limit,** which refuses more grids that are fitted well today. It does not help where `approximate_surface` stops for want of a place.
+3. **Report the size of the error** with the result, from an estimate of the condition number ("A rank check that can miss ill-conditioning"), or the distance between the points ("No bound on a fitted surface between the grid points"). Either would show the swing.
+4. **Give a fit that has no place left a knot at the nearest free one,** even if the line there is near enough. In the case that the corpus records, one more knot makes the fit exact. It changes only fits that stop today, and does nothing about the swing.
 
-**Source.** PR #140, case S2 of `crates/fit/tests/corpus_hard_inputs.rs`.
+**Source.** PR #399, the S3 cases of `crates/fit/tests/corpus_hard_inputs.rs`.
+
+### A fitted surface is not smooth at its pole
+
+**Limit.** `least_squares_surface` and `approximate_surface` keep a side of the grid that is one point, but not its tangent plane. Beside the pole the normal differs from one place along the side to the next. On three quarters of a hemisphere, 33 by 17 points at degree 3, it tilts from the axis by up to 1.50 degrees with no knots at all. With three or more knots in longitude that is 1.36 with no knot in latitude, 0.40 with one and 0.035 with three, so it is the knots in latitude that matter. That is for points on the sphere. With noise of up to 1e-3 in each coordinate of every point but the pole, and seven knots in longitude, knots in latitude no longer help. Over 6000 samples the median is 1.7 degrees with none, 1.7 with one and 4.0 with three, and one sample in twenty is over 2.4, 3.5 and 8.4. Beside the tip of a cone the normal turns with the cone, which is right.
+
+**When it matters.** Where the normal beside a pole is used as it is: shading, an offset, or a fillet that runs over the pole.
+
+**Options**
+
+1. **Leave it.** For points without noise, a tighter tolerance makes the tilt smaller. With noise the tolerance should stay well above it. Over 60,000 samples made in the same way, `approximate_surface` gives a median of 0.8 degrees at 5e-3 and 1.8 at 2e-3. At 2e-3 one sample in twenty is over 4.4 and about one in a thousand over 30, and in rare cases the normal beside the pole points into the sphere. Recommended.
+2. **Hold the next row of control points in one plane** through the pole. That makes the tangent plane continuous there, and Speleers and Toshniwal (2020), https://arxiv.org/abs/2012.03229, build smooth splines at such a point. The plane is an unknown of the fit, which then no longer splits into the two directions.
+
+**Source.** PR #390.
+
+### A pole spread by more than rounding is not held
+
+**Limit.** A side of a grid is held as one point only if its points differ from the first by at most 16 EPSILON times the largest coordinate of the grid. A pole that was measured, read from a file with few digits, or worked out from numbers ten or more times as large as the grid's own coordinates, as when it was moved far out and back, can be spread by more. The fit is then free there, as it is at any side, and the normal at the pole can point inwards.
+
+**When it matters.** For grids that do not come straight from a formula.
+
+**Options**
+
+1. **The caller sets the points of the side to one point** before the fit. It knows the side is a pole and how good its data is. Recommended.
+2. **A helper that does so for every side within the model's linear tolerance,** which would have to live in a crate that knows that tolerance.
+
+**Source.** PR #390.
+
+### The bound on a p-curve's error knows planes, cylinders and splines only
+
+**Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
+to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
+`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`. So does `fit_pcurve`, with a map or
+without one.
+
+**When it matters.** When an edge on one of them has a fitted p-curve: an oblique
+ellipse on a cone, or most circles on a sphere or a torus.
+
+**Options**
+
+1. **An arm for each in `surface_bounds`**, in closed form. Recommended. A cone's
+   and a torus's depend on `v`, so take the largest over the surface's domain.
+2. **A method on `geometry::Surface`**, which a new surface could not forget. It
+   changes a public trait for one caller.
+
+**Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
+a test against sampled partials. A caller can then give a map. For `fit_pcurve` to work out
+`(u, v)` itself, in `crates/fit/src/pcurve_map.rs`:
+
+- **Cone:** a few lines. The angle is about the axis, as on a cylinder, and `v` is the
+  height. At the apex there is no angle.
+- **Sphere:** `u` as on a cylinder, and `v` from the height and the distance from the axis.
+  A path that ends at a pole has no `u` there, and one across a pole jumps by half a turn.
+- **Torus:** more than that. `v` is an angle about the circle in the middle of the tube, and
+  the test that finds how far a part of the curve turns is for a straight axis.
+
+**Source.** PR #382 (task S7, slice 3), and PR #401 (task S7, slice 6).
+
+### A p-curve fit on a spline surface needs the caller's map
+
+**Limit.** `fit_pcurve` without a map is `FitError::NoParameterMap` on a `NurbsSurface`.
+
+**When it matters.** An edge on a spline surface whose `(u, v)` nobody knows, such as a
+curve from a file that has no p-curve. An intersection, a loft or a revolution has the
+values from how it was made.
+
+**Options**
+
+1. **The caller makes a map from `NurbsSurface::nearest_point`.** Recommended until
+   something needs more. It takes the place of a map as it is, and a wrong foot shows in the
+   bound.
+2. **Do that inside `fit_pcurve`.** The nearest point can jump: over a seam, beside a crease
+   and where two feet are as near. So it needs a search that follows the curve, and has to
+   say what it does at a jump.
+
+**Cost.** Option 2 is a task of its own.
+
+**Source.** PR #401 (task S7, slice 6).
+
+### The bound on a p-curve's error is of first order beside a break of the surface
+
+**Limit.** On an interval whose `(u, v)` box holds a break of the surface, the
+bound adds `h/2` times a bound on `|e'|`, whose terms are added and not
+cancelled. Halving the interval only halves that. For an edge 10 mm long,
+meeting 1e-5 mm along a break takes about a million samples. The
+box is padded for how far the p-curve can stray, so an interval near a break can
+count as beside it.
+
+`fit_pcurve` adds at most 65,536 points to the samples of a fit. Along a join it
+runs out of them, and its bound is then not within twice the error, as it is
+elsewhere: for an exact p-curve along a profile about 5 mm long it is 1.4e-4 mm. To
+meet less than that it needs more samples than its default limit.
+
+**When it matters.** An edge that runs along a join of a revolved or lofted
+spline surface. One that only crosses a join pays for a few intervals.
+
+**Options**
+
+1. **Use the smoothness that the surface has there.** Recommended when an edge
+   needs it. Along a line of constant `u` or `v` at a break the partials along
+   the break are the same on both sides, and a p-curve that stays on it needs
+   no others.
+2. **Bounds from each side in turn**, for a surface that is smooth on both: the
+   larger of the two, with the term for the jump added.
+3. **Split the p-curve where it crosses**, which needs its roots against the
+   break.
+
+**Cost.** Option 1 is a case in `ErrorBound::interval`.
+
+**Source.** PR #382 (task S7, slice 3), and PR #392 (task S7, slice 4).
+
+### A p-curve is checked against the surface's domain only at the samples
+
+**Limit.** `pcurve_error_bound` refuses a p-curve that is outside the surface's
+domain at a sample. Between two samples it may leave, and the bound then speaks
+of a surface that is not there.
+
+**When it matters.** An edge along the boundary of its surface's domain.
+
+**Options**
+
+1. **Check the control points** of the p-curve against the domain, which holds
+   the whole curve since the weights are positive. Recommended, as a fast answer
+   for most: a p-curve can stay inside though a control point does not, so only
+   a failure needs the samples.
+2. **Leave it to the geometric check** of the body, which samples too.
+
+**Cost.** Option 1 is a few lines, and a decision on what to return when neither
+answers.
+
+**Source.** Task S7, slice 3.
+
+### A fitted p-curve is held inside its surface's domain only where the check samples it
+
+**Limit.** A p-curve that `fit_pcurve` returns is inside the surface's domain at every
+point where the geometric check of a body evaluates it. Between those, it can be outside
+where the edge meets the edge of the domain:
+
+- by a few ulps, very close to an end that is on the edge, since the first and the last
+  control point are the map's;
+- by a part of the error of the fit, where the path only touches the edge;
+- by more, if the map is outside there itself.
+
+An edge along the edge of the domain, or that touches it, can also be refused:
+
+- **An end of the map that is outside**, even by one ulp, is `FitError::Geometry`. So is a
+  straight p-curve of degree 1 that rounds outside if it may have no knot.
+- **A caller's map that works out `(u, v)` from points in space, far from the world
+  origin.** Rounding is taken to be up to 64 EPSILON of the size of the `(u, v)` domain, but
+  such a map rounds by the distance from the origin. Of 3,000 sides of faces of 1 to 30 mm,
+  on planes up to 10 m from it on each axis, some 2,900 are `FitError::Geometry`. With the
+  exact values at the two ends it is 56 to 359, by the kind of curve and the degree.
+  Without a map, `fit_pcurve` allows for this itself on a plane and a cylinder.
+- **A path that touches the edge between the points of the check.** The error of the fit
+  can put the p-curve outside there, where it is not moved, and the bound cannot be taken.
+  If more samples do not mend that, it ends as `FitError::Geometry`, though the map is
+  inside everywhere. Option 3 mends it. This is rare: 23 of 40,000 exact maps of splines
+  on a plane that is just the box of their path, at a request of 1e-4 of its size, and
+  none at 1e-2.
+- **A break of the curve very close to an end that is on the edge.** The check takes
+  points between the two, where the p-curve hardly moves with its control points. So the
+  control points must move far to make up for one ulp, and the bound goes up by that. It
+  can be over the tolerance, which is `FitError::PcurveBoundNotMet`.
+
+The last was measured on straight edges of about 1 m along an edge at 500 mm to 1500 mm,
+200 for each entry, for a request of 1e-6 mm:
+
+| Break, from the start | Refused, degree 3 | Refused, degree 25 | Largest bound of the others, degree 3 | Degree 25 |
+| --- | --- | --- | --- | --- |
+| 0.1 mm | none | none | 3.2e-8 mm | 1.3e-7 mm |
+| 0.01 mm | none | none | 3.3e-7 mm | 9.2e-7 mm |
+| 0.001 mm | 18 | 65 | 9.5e-7 mm | 1e-6 mm |
+| 0.0001 mm | 141 | 195 | 9.6e-7 mm | 1.6e-8 mm |
+
+**When it matters.** A caller's map from points in space, for a small face far from the
+world origin. A path that touches the edge of a domain. A curve with a sliver of a span at
+its end, along the edge of a domain. Also other code that evaluates a p-curve
+between the points of the check, and takes one ulp outside for an error.
+
+**Options**
+
+1. **Fit on a surface whose domain goes on a little past the path.** Recommended, and
+   up to the caller: the domains of a plane and a cylinder can be made longer. Those
+   of a spline surface cannot.
+2. **Give the map's exact value along the edge**, where the caller knows that the edge is
+   on it. That is for the second of the refusals, on any surface.
+3. **Hold the p-curve inside at its farthest points too**, which are where its derivative
+   in `u` or in `v` is 0. That is for a path that touches the edge between the points of
+   the check.
+4. **Keep the result of de Boor's step between the two values it blends.** Nothing would
+   then round past the edge along it, for any spline, with a break close to an end or
+   not. It changes the last bits of many points, for every caller.
+
+**Cost.** Options 1 and 2 are none here. Option 3 needs the roots of those derivatives in
+`checked_at`, `crates/fit/src/pcurve_fit.rs`.
+
+**Source.** PR #393 (task S7, slice 5), and PR #401 (task S7, slice 6).
+
+### The maths library can decide which knots a fit gets
+
+**Limit.** The solver of the least-squares fits uses `f64::hypot`, and maths libraries
+differ in its last bit: on CI, Linux and Windows use two formulas for it. With few
+samples for each knot, the errors at two samples can be equal but for rounding, and the
+larger one decides where the next knot goes. So on another platform a fit can get other
+knots, or need other samples. If the map of `fit_pcurve` goes past the edge of the
+domain, one platform can return a p-curve that is inside at every point of the check, and
+another an error. Both are right.
+
+This is how often it happened for oblique ellipses on a cylinder of radius 10 mm, at
+degrees 2 to 7 and requests of 1e-2 to 1e-4 mm, with three ways to work out `hypot`:
+
+| Map | Ellipses | Other knots or samples | A p-curve or an error |
+| --- | --- | --- | --- |
+| Inside the domain | 375 | 17 | none |
+| Past its edge, by up to 1e-3 mm | 1,126 | 22 | 7 of these |
+
+**When it matters.** A model that is worked out again on another platform, or a test that
+compares fits between them.
+
+**Options**
+
+1. **A length of our own in the solver**, from `*`, `+` and `sqrt` only, scaled so that it
+   does not overflow. Recommended: a fit to equal points then has equal bits on every
+   platform. The sines in a map and in a circle still differ there.
+2. **Take errors within a small share of the largest as equal**, and the first of them.
+   The knots then seldom depend on a last bit, but the control points still do.
+
+**Cost.** Option 1 is a few lines in `add_row`, `crates/fit/src/solver.rs`, and changes the
+last bits of every fit. Option 2 is a few in `largest_first`,
+`crates/fit/src/approximation.rs`, and changes the knots of some. Neither changes what
+`fit_pcurve` promises.
+
+**Source.** PR #393 (task S7, slice 5).
+
+### A p-curve fit starts again from scratch in each round
+
+**Limit.** `fit_pcurve` fits the map to all the samples again in each round, and
+each fit starts with no interior knots and adds them one at a time. The slowest of
+6,000 random fits took under a minute in a release build, and 14 took over 10 seconds.
+Nearly all of those are flat splines with corners, for tolerances of 1e-8 to 3e-7 of
+their size, with 4,000 to 10,000 samples.
+
+**When it matters.** A tight request on a long curve, or on one that is not smooth.
+
+**Options**
+
+1. **Start from the knots of the last round.** Recommended. A knot that a round
+   with fewer samples needed is needed again.
+2. **Add several knots at a time** in `approximate_curve_2d`, one for each span that
+   is over.
+3. **Fit only the intervals that changed**, which needs the pieces to be joined.
+
+**Cost.** Option 1 needs a way to give `approximate_curve_2d` its first knots.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A p-curve fit needs many samples where the edge or its map is not smooth
+
+**Limit.** The p-curve has no repeated knots, so where the curve or the map has a
+break, such as a corner or a jump in speed, it can follow it only with knots that are
+very close together. For a tight tolerance that ends in an error, in one of two ways:
+
+- **The points of the bound run out**, and the error is
+  `FitError::PcurveBoundNotMet`. The bound uses one limit on the fourth derivative
+  for the whole domain, and knots that close together make it huge. The bound in the
+  error can then be far over the true error.
+- **The fit stalls** for want of samples beside the break. `fit_pcurve` then cuts
+  every interval in two, not only those beside it. After a few times that is more
+  samples than are allowed, and the error is `FitError::ToleranceNotMet`.
+
+This is how far the default limits go for a level circle of radius 10 mm on its
+cylinder, written as a spline of two arcs of 1.5 radians, the second one slower:
+
+| Slower by | Tightest request met | Samples | Refused |
+|---|---|---|---|
+| 1 | 1e-7 mm | 161 | nothing down to 1e-7 mm |
+| 1.25 | 1e-6 mm | 190 | 1e-7 mm |
+| 2 | 1e-5 mm | 545 | 1e-6 mm |
+| 4 | 1e-4 mm | 209 | 1e-5 mm |
+| 10 | 1e-4 mm | 191 | 1e-5 mm |
+
+With 100,000 samples allowed, only one of those four refusals was met.
+
+These are the shares of random cubic fits that were met, by the request over the size
+of the shape. No edge or map in them was off (the next entry is about those). The arcs
+span 0.3 to 1.6 radians each. The speed of each, its angle for a unit of the parameter,
+was drawn between 1 and 10, or 1 and 100, evenly in its logarithm. So the speeds of two
+neighbours differ by up to that factor.
+
+| Edge | Speeds | 1e-4 to 1e-3 | 1e-5 to 1e-4 | 1e-6 to 1e-5 | 1e-8 to 1e-6 |
+|---|---|---|---|---|---|
+| 1 to 4 arcs on a cylinder, with corners or jumps in speed | to 10 | 86 of 86 | 92 of 92 | 81 of 92 | 81 of 196 |
+| The same | to 100 | 83 of 83 | 83 of 91 | 52 of 90 | 69 of 191 |
+| Circle on a revolved spline, uneven arcs | to 10 | 73 of 73 | 72 of 72 | 48 of 49 | 45 of 114 |
+| The same | to 100 | 66 of 66 | 52 of 59 | 33 of 64 | 42 of 134 |
+| Circle on a revolved spline, 1 to 4 even arcs | the same | 63 of 63 | 48 of 48 | 70 of 70 | 125 of 125 |
+| Flat spline of 1 to 4 pieces, with corners | knot spans to 100 | 61 of 61 | 73 of 75 | 61 of 63 | 117 of 127 |
+| Ellipse on a cylinder, which is smooth | | 68 of 68 | 46 of 46 | 80 of 80 | 122 of 122 |
+
+A higher degree does worse. Of 1,031 fits of degree 4 to 10 to the shapes with corners,
+jumps in speed or uneven arcs, 717 ended in `FitError::ToleranceNotMet`.
+
+**When it matters.** A tight tolerance on an edge with a corner or a jump in speed, or
+on a revolved spline with uneven arcs. An edge whose speed is the same on both sides
+of each join does far better.
+
+**Options**
+
+1. **Repeat the knot at each break** of the curve, and let the caller name those of
+   the map. Recommended: the pieces on both sides are smooth, and a few knots each
+   are enough. It mends both.
+2. **A limit on the fourth derivative for each span of the p-curve**, not one for the
+   whole domain. The points then go where the knots are close together. It mends the
+   first, and brings down the bounds of `pcurve_error_bound` too.
+3. **Cut only the intervals beside the samples that the fit missed.** It helps with
+   the second. `FitError` does not say which those are.
+
+**Cost.** Option 1 needs `approximate_curve_2d` to start from given knots, as the
+entry above does, and a setter on `PcurveLimits` for the breaks of the map. Option 2
+is in `crates/fit/src/pcurve_bound.rs`, and nothing public changes but the values.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A tolerance less than twice the distance that an edge is off is hard for a p-curve fit
+
+**Limit.** `fit_pcurve` brings the bound for a p-curve down only to twice the largest
+error found. So a p-curve whose error is within the tolerance, but over half of it, is
+not always accepted. It gets more samples instead, where the bound is over the tolerance.
+An edge that is itself off its surface by over half the tolerance is always in that case,
+and so is one whose map is, since no sample brings that distance down.
+
+A smooth one mostly just takes more samples. For the ellipse that a plane at 45 degrees cuts from
+a cylinder of radius 10 mm, with tolerances from 1e-3 to 1e-6 mm, that is 34 to 515 where
+the edge or the map is off by 0.5 to 0.95 of the tolerance, and up to 1,365 at 0.99. At
+0.999 the edge is still met, and the map is refused. Where there are breaks, more of the
+fits are refused than of those that are not off. These are shares of random cubic fits:
+
+| Edge or map off by | Ellipses, and circles on even arcs | With corners, jumps in speed or uneven arcs, for tolerances over 1e-6 of the size |
+|---|---|---|
+| nothing | 622 of 622 | 1,016 of 1,116 |
+| up to half the tolerance | 237 of 237 | 335 of 385 |
+| 0.5 to 0.9 of it | 167 of 173 | 206 of 328 |
+| 0.9 to 1 of it | 40 of 41 | 40 of 89 |
+
+It can also happen to an edge that is not off, if the error of a fit falls between half
+the tolerance and all of it: a circle over 5.5 radians on a revolved cone took 2,079
+samples at 1e-7 mm.
+
+**When it matters.** An edge from an intersection, which is normally off its surfaces by a
+share of its tolerance.
+
+**Options**
+
+1. **Go on cutting intervals for the bound until it meets the tolerance**, where the error
+   found does. Recommended: it takes points, not samples. In a trial it met 114 more of
+   6,000 random fits and lost none, and took 313 samples for the circle above. The bound of a
+   p-curve would then depend on the tolerance asked for, which it does not now.
+2. **Ask for more than twice the distance that the edge is off**, where the caller knows
+   it.
+
+**Cost.** Option 1 is a few lines beside `cut_until_close`. Nothing public changes but the
+values.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### A p-curve fit aims at one distance for both coordinates
+
+**Limit.** `fit_pcurve` fits `(u, v)` to within the tolerance over 4 times a bound
+on `|S_u| + |S_v|`, in both. On a cylinder of radius 1000 mm a unit of `u` is
+1000 mm and one of `v` is 1 mm, so `v` is fitted about 1000 times closer than it has
+to be.
+
+**When it matters.** Where the coordinate in which the surface moves slowly is the
+one that is hard to fit, as `v` is for a steep cut through a large cylinder.
+
+**Options**
+
+1. **Fit `(|S_u| u, |S_v| v)`**, with the bounds for the two lengths, and divide the
+   control points after. Recommended: fewer knots for the same bound.
+2. **Fit in space** instead, with the derivatives of the surface at each sample. It
+   is the exact measure, and no longer a plain curve fit.
+
+**Cost.** Option 1 is a few lines in `crates/fit/src/pcurve_fit.rs`. The ends would
+have to be kept bit for bit.
+
+**Source.** PR #392 (task S7, slice 4).
+
+### The bound on a p-curve's error could use the slopes at the samples
+
+**Limit.** Between two samples `pcurve_error_bound` adds `h^4/64` times a bound on
+the fourth derivative of the error, from the error and its second derivative at
+the ends. The first derivatives are worked out too and not used.
+
+**When it matters.** Where many samples are taken only to bring that term down:
+a tight request on a long edge.
+
+**Options**
+
+1. **A cubic through the ends and slopes**, with `h^4/384`. Recommended if it is
+   measured to matter: the same samples and order of bounds, and about 1.6 times
+   fewer intervals. The largest value of a cubic in space has to be bounded.
+2. **A quintic**, with `h^6/46080`. It needs bounds of order 6.
+
+**Cost.** Either replaces the formula that plan.md states for S7, `h^2/8` times a
+bound on the second derivative.
+
+**Source.** Task S7, slice 3.
+
+### Uneven weights raise the allowance for rounding in a p-curve's bound
+
+**Limit.** Beside a knot, a spline with uneven weights rounds by more, in proportion
+to the ratio of the largest weight to the smallest (see "Points at extreme weights,
+parameters and coordinates"). `pcurve_error_bound` allows for it, so its bound cannot
+be small if the weights are far apart. For a bicubic patch of 100 mm by 100 mm that
+is about 4e-10 mm at a ratio of 1e3, and 4e-7 mm at 1e6. The whole domain pays for
+it, though only about the last 1/ratio of a span rounds by that much.
+
+**When it matters.** A fit to 1e-5 mm on such a patch, with a ratio over 1e7. A
+quarter circle has a ratio of 1.41.
+
+**Options**
+
+1. **Form both shares of de Boor's `f64` step from their own differences**, as its
+   wide step does. Recommended if it comes to matter, since it removes the cause
+   for every caller, and the ratio can then leave the allowance. As tried, the
+   rounding no longer went with the weights: it was under 2e-15 where it had been
+   4e-13. It changes the last bits of ordinary points. The two shares can also add
+   up to just over 1, which overflows for weights at `f64::MAX`: two tests of
+   `nurbs` fail until that is handled.
+2. **Take the ratio over the weights that act on a span**, not over all of them.
+   It helps where only a part of the spline has uneven weights.
+
+**Cost.** Option 1 is a few lines in `crates/nurbs/src/deboor.rs`, and a look at
+every result that is compared to the bit. Option 2 is an allowance for each
+interval in `crates/fit/src/pcurve_bound.rs`.
+
+**Source.** Task S7, slice 3.
 
 ## NURBS
 
@@ -1535,6 +2372,99 @@ searches, which phase 3 does not yet do.
 **Cost.** Option 1 is a few lines over task 26's splitting.
 
 **Source.** PR #88 (task 25).
+
+### Derivative bounds can be low at subnormal coordinates
+
+**Limit.** With control points at coordinates in the subnormal range (about
+1e-317), the weighted points are rounded there, and `derivative_bounds` can be
+below the true maximum by more than the rounding its documentation allows: by
+0.16% on one line of degree 1.
+
+**When it matters.** Not for any model: such coordinates are far below every
+tolerance.
+
+**Options**
+
+1. **Say so in the documentation of `derivative_bounds`.** Recommended.
+2. **Scale the points up before bounding them.**
+
+**Cost.** Option 1 is a sentence. Option 2 is a pass in
+`crates/nurbs/src/bounds.rs`, with tests.
+
+**Source.** PR #380 and #381; found by the release 8 stress test.
+
+### Derivative bounds are loose with uneven weights
+
+**Limit.** `derivative_bounds` gives one bound for the whole curve, dividing by
+its smallest weight once for each order. With equal weights that is close to the
+largest derivative. With uneven weights it is not, and it gets worse with the
+order. The table gives the largest bound over the pieces, divided by the largest
+sampled derivative of the whole curve, for orders 1, 2, 3 and 4:
+
+| Curve | Whole curve | Span by span | Quarters of a span |
+| --- | --- | --- | --- |
+| a circle, in four arcs | 2.0, 3.5, 5.9, 10 | 1.8, 3.3, 5.5, 9.5 | 1.1, 1.9, 2.6, 3.8 |
+| random cubics, weights 0.5 to 2, geometric mean | 2.5, 4.7, 9.5, 18 | 1.6, 2.5, 4.2, 6.9 | 1.1, 1.4, 1.9, 2.6 |
+| random cubics, weights 0.2 to 5, geometric mean | 4.9, 16, 52, 167 | 2.2, 4.7, 10, 22 | 1.1, 1.5, 2.1, 3.0 |
+
+Each random row is 10,000 cubics of five equal spans, with control points uniform
+in a cube and weights uniform between the two limits. A few curves are far worse
+than the rest, so the arithmetic mean is much larger: 119 instead of 18 at order
+4 for the whole curve and weights 0.5 to 2.
+
+A curve with one tight turn has the same trouble with equal weights: every span
+pays for the tightest.
+
+On a surface, `derivative_bounds` does the same for the whole of it, and two
+parameters make it looser. The table gives the bound divided by the largest
+sampled partial, as a geometric mean over the partials of total order 1, 2, 3
+and 4 that are not 0:
+
+| Surface | Whole surface |
+| --- | --- |
+| an octant of a sphere, one patch | 2.7, 6.2, 16, 44 |
+| random bicubics in a cube, equal weights | 1.15, 1.10, 1.07, 1.00 |
+| the same, weights 0.5 to 2 | 3.3, 7.2, 17, 40 |
+| random bicubics near a grid, equal weights | 1.10, 1.09, 1.07, 1.00 |
+| the same, weights 0.5 to 2 | 6.3, 16, 38, 89 |
+
+Each random row is 4,000 bicubics of 3 by 3 equal spans, with weights uniform
+between the two limits. In a cube, the control points are uniform in it. Near a
+grid, each coordinate of point `(i, j)` is uniform within 0.5 of `(i, j, 0)`. The
+arithmetic means are larger: 129 instead of 40 and 287 instead of 89 at order 4.
+
+A mixed partial that is 0 can have a bound that is not: `S_uv` of a cylinder is
+0, and on a quarter of one of radius 1 and height 2 its bound is 4.
+
+Weights far apart give `NurbsError::Overflow`, on a surface sooner than on a
+curve: entry `[4][4]` grows as the eighth power of their ratio, and if it does
+not fit in an `f64` the whole table is refused, also where the entries of total
+order 4 or less would fit.
+
+**When it matters.** When a caller chooses a step from a bound, as the p-curve
+fit, `fit_pcurve`, does: a loose bound costs samples, never correctness. The
+p-curves it fits have equal weights. The surfaces it fits them on may not, such as a
+revolved spline. If one span is far shorter than the others as well, `fit_pcurve`
+can run out of points: on a patch of 250 mm with uneven weights and a span of 0.16%
+of the domain, the bound of an exact p-curve stopped at 0.47 mm.
+
+**Options**
+
+1. **Bounds over a range**, from the control points that act on it. Recommended:
+   the caller asks for the interval it is working on. Until then a caller can
+   `restrict` the curve to the range and bound that, which is how the last two
+   columns of the curve table were measured.
+2. **Split inside a span** as well, until halving a piece no longer improves the
+   bound. Tighter, and slower.
+3. **A method on a surface that takes a total order** and works out no entry
+   above it. For the overflow only.
+
+**Cost.** Option 1 is a range of control points, or a part of the net, in
+`crates/nurbs/src/bounds.rs`, and a second method on each type. Option 3 is one
+more method on `NurbsSurface`.
+
+**Source.** PR #380 (task S7, slice 1), PR #381 (task S7, slice 2), and PR #392
+(task S7, slice 4).
 
 ### Breaks at removable knots
 
@@ -1594,7 +2524,7 @@ it does not use the polar-form route.
    `insert.rs` moved into a shared helper, and its 31 tests were checked against
    exact fractions from two unrelated routes. It changes the route the plan
    names, so the plan's P4-4 entry needs the owner's edit. The rejection of
-   it for now is in docs/decisions/ under the P4-4 pull request.
+   it for now is in docs/adr/ under the P4-4 pull request.
 2. **Do nothing; the caller reads the bound.** Today's behaviour, and enough
    while no caller raises curves above about degree 8.
 
@@ -1637,9 +2567,9 @@ double-double arithmetic.
 
 **Limit.** `point_at` can be wrong, without an error, in three corners:
 - **Beside a knot, with uneven weights.** The place of `u` in its span is
-  rounded, as if `u` moved by under an ulp. With weights in a ratio R that shows
-  as an error of about R * 4e-17 of the control points' spread, in the last
-  1e-12 or so of a span: 4e-14 for a ratio of 1e3, 4e-5 for 1e12.
+  rounded, as if `u` moved by an ulp or so. With weights in a ratio R that shows
+  as an error of up to about R * 3e-16 of the control points' spread for each
+  degree, in the last 1/R or so of a span: 3e-13 for a ratio of 1e3, 3e-4 for 1e12.
 - **At a subnormal distance from a knot.** The place can round to 0, so with
   weights such as 1e-100 and 1e300 the curve jumps from one control point to
   the next at `u` = 5e-324.
@@ -1661,7 +2591,7 @@ range.
 3. **Keep the place in the span, and the blend, as wide numbers** on the slow
    path, which fixes the other two there.
 
-**Source.** Stress test of 28f4e6a.
+**Source.** Stress test of 28f4e6a, and task S7, slice 3, for the size of the first.
 
 ### Derivatives where one weight dominates
 
@@ -1943,7 +2873,7 @@ use to a loft.
 
 **Options**
 
-1. **Cap the degree P4-10 elevates to**, and record the cap in the PR's file in `docs/decisions/`.
+1. **Cap the degree P4-10 elevates to**, and record the cap in the PR's file in `docs/adr/`.
    Recommended while no task needs a higher degree.
 2. **Use a better-conditioned removal formulation**, for example one that
    solves for the removed control points from the nearer side of the knot, so
@@ -1961,7 +2891,11 @@ P4-4).
 in one plane. It does not check that a loop avoids crossing itself, that the
 holes avoid the outer loop and each other, or that each hole lies inside the
 outer loop. Such a profile is accepted, and its signed area, orientation and
-every later step that relies on a simple region are then wrong.
+every later step that relies on a simple region are then wrong. `extrude_solid`
+and `extrude_sheet` build a body from it that crosses itself, and
+`validate_geometry` does not look for that. Only a hole that leaves the box round
+the outer loop is refused, as `ExtrudeError::Invalid`, and only for a solid. The
+box is larger than the loop where the loop has arcs or splines (next entry).
 
 **When it matters.** As soon as a profile comes from imported or sketched
 curves, rather than from a caller who built them to be simple.
@@ -1976,7 +2910,30 @@ curves, rather than from a caller who built them to be simple.
 2. **Leave it to the caller.** Cheapest; a bad profile is found only when a
    boolean fails.
 
-**Source.** PR #183, task P4-9 part 1 (the plan says it is not checked).
+**Source.** PR #183, task P4-9 part 1 (the plan says it is not checked), and
+P4-23 for the bodies.
+
+### A hole past an outer loop with arcs can be accepted
+
+**Limit.** The cap takes each arc's whole circle, and each spline's control
+points, so it can be far larger than the outer loop, above all for a nearly
+straight arc. A hole outside the loop but on that cap gives a solid that passes
+`validate_geometry`. With an outer square of side 10 whose bottom side is an arc
+of sagitta 0.1, `extrude_solid` accepts a hole of radius 2 centred at (20, 5).
+
+**When it matters.** For a profile with holes from imported or sketched curves.
+
+**Options**
+
+1. **The pairwise test of the entry above,** which finds every hole outside the
+   outer loop. Recommended.
+2. **A box of the arc itself instead of its whole circle.** It narrows the gap
+   but does not close it: the box round a loop is not the loop.
+
+**Cost.** Option 2 is a change to `cap` in `crates/kernel/src/moved_profile.rs`,
+with tests.
+
+**Source.** PR #395; found by the release 8 stress test.
 
 ### Planarity is tested at control points
 
@@ -2088,6 +3045,35 @@ bit-for-bit tests would need a case at that size, not a changed value.
 
 **Source.** Freeze stress test on 1a180ef (finding FB-1), PR #193.
 
+### A rotation-minimising frame just past a sample can be turned
+
+**Limit.** `PathFrames::frame_at` reflects the frame of the last sample in the
+chord to the point asked for. A parameter one to four ulps past a sample has a
+chord that is zero or rounding noise, and the frame's x can then be turned by any
+angle. On a helix of radius 10 and 0.7 of a turn, of 256 such parameters none is
+off by more than 1e-3 at the origin, 114 are at 100 mm and 228 at 1 km.
+
+**When it matters.** A sweep asks for frames at fractions of its spans, which can
+fall that close to a sample. Away from the origin, from 100 mm on, this refuses
+plain sweeps, as `Stalled` or as `SweepFolds` with a false ratio. At 10 m and at
+1 km, 9 of 600 random helices of under a turn stalled. In another run of 1500, 6
+stalled and 4 were `SweepFolds` with ratios of 1.01 to 1.23 where the true ones
+are 0.68 to 0.89, each from a frame 1.2 to 3.0 rad off. None was at the origin,
+and no wrong body has been seen. A fix is being made in a change of its own.
+Splines of several spans with uneven knots stall from it at the origin too: 159
+of 3000 random cubics of four spans, and none with the fix tried.
+
+**Options**
+
+1. **Where the chord from the sample is within the linear tolerance, carry x over
+   by making it square to the new tangent.** Recommended: a few lines in
+   `crates/construct/src/path_frames.rs`, with a test a kilometre from the origin.
+   Tried on the 600 helices, it left none refused at any of the three places.
+2. Take the sample's frame for a parameter within a few ulps of it. It leaves the
+   noise of a slightly longer chord.
+
+**Source.** PR #182 (P4-16 part 2); found in the review of P4-30.
+
 ### A full-turn circle of a very large radius is refused as a gap
 
 **Limit.** A full-turn circle in a profile ends at `sin(TAU) * radius`, about
@@ -2177,7 +3163,9 @@ meant to be apart.
 **Options**
 
 1. **Leave it to the checks in P4-13 and P4-28** that sections are apart.
-   Recommended: those tasks hold the tolerance and the context.
+   Recommended: those tasks hold the tolerance and the context. `loft_sections`
+   refuses such sections (`SectionsTooClose`), and `loft_solid` a corner that two
+   of them share (`CornersMeet`).
 2. **Refuse in `ruled_surface`**, with a new `ConstructError` variant. The variant
    breaks no caller, since `ConstructError` is `#[non_exhaustive]`.
 
@@ -2375,6 +3363,12 @@ The volume can still be positive: here it is 3 times the outline's area. In
 the same way, a sheet on a ring of two straight edges between the same two
 points is two faces back to back, and it passes too.
 
+`loft_solid` and `loft_sheet` do not find it either. They take the sections in
+the order given and refuse only a loft with next to nothing inside
+(`NoInside`), so one that folds back, crosses itself, or ends on its own first
+section with the corners moved round is built, and its volume counts the parts
+that are turned the other way as negative.
+
 **When it matters.** When a caller gives sections out of order, or a sweep's
 path turns back on itself within the width of its profile.
 
@@ -2395,6 +3389,41 @@ Option 2 is a task of its own.
 to look at (`a_sheet_that_folds_back_passes_the_checks` in
 `crates/kernel/tests/layered_sheet.rs`).
 
+### Only the crate itself can give a layered body holes
+
+**Limit.** `LayeredGeometry::with_hole` is private to `kernel`. A caller of
+`build_layered` outside it cannot make a body with a tunnel, though `extrude_solid`
+does. A list of the wrong length in a hole is a `LayeredError::WrongCount` that
+does not say which hole.
+
+**When it matters.** When a caller builds its own rings and wants holes in them. No
+task asks for it: P4-30, which sweeps profiles with holes, is inside the crate.
+
+**Option.** Make `with_hole` public, with a public type for the rings and sides of a
+hole or a list of layers as it takes now, and give `WrongCount` and
+`TooFewSegments` a field for the hole. Both variants are `#[non_exhaustive]`, so
+all of that adds to the API and breaks nobody.
+
+**Source.** P4-23.
+
+### Only the crate itself can end a layered body at a point
+
+**Limit.** `LayeredRing::apex` is private to `kernel`. A caller of `build_layered`
+outside it cannot start or end a stack at a point, though `loft_solid` and
+`loft_sheet` do. The ring has no edges, so a stack with a hole cannot have one:
+`build_layered` refuses it with `LayeredError::WrongCount`, which then says that no
+point was expected.
+
+**When it matters.** When a caller builds its own rings and wants a cone or a pyramid
+from them. No task asks for it: the revolved cone and sphere of P4-27 are inside the
+crate.
+
+**Option.** Make `apex` public, with a public way to make the collapsed-side marker
+of a side, which is `CollapsedSideMarker` already. `LayeredRing` and `LayeredPart`
+are `#[non_exhaustive]`, so that adds to the API and breaks nobody.
+
+**Source.** P4-29, parts 1 and 2.
+
 ### A layered sheet is always a closed band
 
 **Limit.** The rings of `build_layered` close: the last edge runs back to point
@@ -2404,7 +3433,8 @@ built. A list with one more point than edges is refused with
 `LayeredError::WrongCount`.
 
 **When it matters.** For a loft of open sections, whose surfaces `loft` in
-`construct` already makes. P4-28 does not say whether its bodies include them.
+`construct` already makes. `loft_sheet` refuses them with
+`LoftError::OpenSections`.
 
 **Options**
 
@@ -2423,6 +3453,186 @@ its own tests, about 100 lines.
 **Source.** P4-21, the PR that adds `LayeredGeometry::sheet`
 (`crates/kernel/src/layered.rs`).
 
+### A loft whose sections are all in one plane is refused as a sheet too
+
+**Limit.** The front of a lofted sheet is the outside of the solid that its
+sections would make. A sheet between a small and a large square in one plane is a
+flat frame that has no outside, so `loft_sheet` refuses it with
+`LoftError::NoInside`, as `loft_solid` does. So does one whose volume is under the
+area of its sides times the linear tolerance.
+
+**When it matters.** For a flat face with a hole, made as a loft.
+
+**Options**
+
+1. **Leave it.** Recommended: a planar face with a hole is one `Plane` face, and
+   not a ring of spline sides.
+2. **Take the front of such a sheet from the direction of its first section.** It
+   can be added without breaking a caller, but then the front of a loft that is
+   almost flat follows another rule than that of one a little higher.
+
+**Cost.** Option 2 is a few lines in `crates/kernel/src/loft.rs` and a rule to
+explain.
+
+**Source.** Task P4-28, the PR that adds `loft_sheet`.
+
+### A smooth joint that sections pass at different speeds is refused as a crease
+
+**Limit.** A side of a loft is one face, so it may not have a crease inside. Where
+a segment is made of two smooth pieces that meet at one parameter, each section
+has a speed on either side of the joint. If the speeds are in another proportion
+in another section, and the tangents there differ, the surface between the
+sections has a crease along the joint, though every section is smooth.
+`loft_solid` and `loft_sheet` then return `LoftError::Crease`.
+
+**When it matters.** For sections made by joining curves, such as an arc and a line
+as one spline. Two sections from the same construction have the same proportions
+and pass.
+
+**Options**
+
+1. **The caller cuts the sections there** with `split_sections_at`, and gets an
+   edge along the crease. Recommended, and what the documentation says. Each
+   section needs the same weight at its start and at every cut, as all sections
+   without weights have. Else `loft_sections` refuses it with `UnequalEndWeights`.
+2. **The loft cuts every section at such a joint itself.** The report then names
+   more segments than the caller gave, and needs a map back.
+3. **Change the parameters of the sections** so that the speeds agree. That raises
+   the degree, or makes the sections approximate.
+
+**Cost.** Option 2 is a call to `split_sections_at` with the parameters that
+`find_surface_creases` gives, and the map.
+
+**Source.** Task P4-28, the PR that adds `loft_solid`
+(`a_crease_between_smooth_sections_is_refused` in
+`crates/kernel/tests/loft_boundaries.rs`).
+
+### Circles that start apart are refused as a crease in a smooth loft
+
+**Limit.** A spline circle is four arcs. Its weights are 1 where two arcs meet and
+fall to about 0.71 between, so they have a corner at each meeting. A loft
+interpolates in weighted coordinates, and it is smooth in those only if every
+section has such corners at the same parameters. `line_up_sections` moves the start
+of a whole circle to the point nearest to the start before it. Unless it moves by
+whole quarters, the corners end up elsewhere. A smooth loft through three or more
+sections then has a crease at each corner, and `loft_solid` and `loft_sheet` return
+`LoftError::Crease`. With radii of 2, 1 and 2 mm and the middle circle turned by 1 to
+359 whole degrees, all but the three quarters are refused, for about 0.1 rad.
+Circles in planes that are tilted to each other are refused even if their starts
+match, unless the start is in the plane of the bend or square to it. A ruled loft,
+or one of two sections, has no crease: there the corner only shifts points along the
+straight lines.
+
+**When it matters.** For smooth tubes and vases through circles, unless all circles
+are in parallel planes and start in the same direction.
+
+**Options**
+
+1. **The caller gives the circles starts that match and sets `as_given`**, as the
+   documentation says. Recommended until callers meet the error often.
+2. **Make the weights of each section smooth before the fit.** Multiplying a
+   section's weights and weighted points by the same function of the parameter
+   changes no point of the curve. With one of degree 2 in each span, a circle's
+   corners go away and its degree rises from 2 to 4. This helps all sections with
+   weights, and has not been tried.
+3. **Line up circles by turning their control points**, and not by moving the start
+   along the curve. It needs to know that a section is a circle, which a spline does
+   not say.
+
+**Cost.** Option 2 is a step in `make_compatible` or `loft_sections`, with more
+control points in every such loft. Option 3 needs a section type for circles.
+
+**Source.** Task P4-28, the PR that adds `loft_solid`
+(`a_smooth_loft_of_circles_that_start_apart_has_a_crease` and
+`a_bent_tube_of_circles_is_lofted_as_given` in
+`crates/kernel/tests/loft_boundaries.rs`).
+
+### A crease beside a very short leg can stay inside a loft's side
+
+**Limit.** `loft_solid` and `loft_sheet` look for creases by comparing the normals on
+the two sides of each knot line. Two things can hide one, both only beside a short
+leg of the control net:
+
+- where a leg is so short that the normal on it is undefined, the line is not
+  looked at. In a segment of degree 1 with knots 0, 1, 2 and so on, a right-angled
+  corner beside a leg of 5e-6 mm is let through, at the default tolerance;
+- the limit is raised to the angle that rounding can cause there. It is 1.4e-4 rad
+  (0.008 degrees) beside a leg of 1e-4 mm that is 1 km from the origin, and 0.14 rad
+  (8 degrees) beside the shortest leg that counts, 1e-7 mm.
+
+**When it matters.** For sections with points almost on top of each other, as an
+imported or fitted curve can have.
+
+**Options**
+
+1. **The caller takes out such points.** Recommended: they are closer together than
+   the tolerance, or nearly.
+2. **Compare the normals before and after a short span**, and not those on it.
+
+**Cost.** Option 2 is a change to `find_surface_creases` in
+`crates/nurbs/src/crease.rs`, which other callers use too.
+
+`line_up_sections` uses the same limit where a section of one closed curve ends,
+to tell a crease from rounding. A real crease under it does not keep the start,
+and is then inside the curve. It also does not see the whole surface, only the
+section's own curve.
+
+A start a rounding length from one of the circle's own knots has a leg at the closing
+joint that is less than a hundredth of the linear tolerance, so it is left out of the
+limit. Its tangent is all rounding, so the start is kept as a crease, and the loft is
+twisted with no error. It is narrow: a circle of 9.96 mm radius, up to 1e4 mm from the
+origin on each axis, started 1e-12 of its domain from a knot, is lofted with a volume of
+2068 mm3 and not 6210, and `validate_geometry` passes. About 6 in 8,000 such sections.
+Counting such a leg would let a real crease on a short leg through, which a test of
+this PR (`a_leg_under_a_hundredth_of_the_linear_tolerance_allows_no_rounding`) rules out.
+Options: 1. the caller does not start a circle that close to a knot (recommended);
+2. refuse a start whose closing leg is shorter than the rounding of the points.
+
+**Source.** Task P4-28, the PR that adds `loft_solid` (`rounding_at` in
+`crates/kernel/src/loft.rs`, `joint_rounding` in
+`crates/construct/src/sections/smooth.rs`).
+
+### Each operation runs on one thread
+
+**Limit.** The kernel starts no thread, and no operation has an option to use
+more than one core. The tests fill every core only because the test runner runs
+many of them at once. Separate operations can run side by side on a caller's own
+threads: bodies, profiles, curves, surfaces, ID sources, options, results and
+errors are `Send` and `Sync`. Of the public types only `PathFrames` and
+`BoundarySide` are not, since they borrow a `&dyn Curve` or `&dyn Surface`; each
+thread makes its own.
+Operations that share an `IdSource` get IDs that differ, but which numbers they
+get depends on the timing.
+
+**When it matters.** When one operation is large: a boolean between bodies with
+many faces, meshing many faces, or many fits.
+
+**Options**
+
+1. **`std::thread::scope` over independent pieces**, such as pairs of faces, in
+   the operations that a measurement shows to be slow. The caller gives the
+   number of threads, and the default stays 1. Recommended: no dependency, and
+   it can borrow the bodies. It starts its threads on every call, so it pays
+   only for long work, and sharing out uneven pieces is ours to write.
+2. **`rayon`** (MIT or Apache-2.0, which the licence rule allows). It shares out
+   uneven and nested work well and keeps its threads. It brings five more crates,
+   and its default pool is one for the whole process, which design.md's rule
+   against global state rules out, so the kernel would have to make its own.
+3. **Leave it to the caller**, as today. That never makes one operation faster.
+
+With option 1 or 2 the result has to be the same bit by bit for every number of
+threads: the pieces are put back in a fixed order before anything is added up or
+gets an ID, and of several errors the first in that order is returned. The owner
+has agreed that this comes later, once the booleans of phase 5 are in.
+
+**Cost.** Option 1 is a helper of its own, a setter on the options of each
+operation that uses it, and tests that compare one thread with several.
+
+**Source.** The PR that adds `crates/kernel/tests/threads.rs`, which checks that
+the types cross threads and that extrusions side by side give the same bodies.
+[rayon 1.12.0](https://crates.io/crates/rayon/1.12.0) and its
+[global pool](https://docs.rs/rayon/1.12.0/rayon/struct.ThreadPoolBuilder.html).
+
 ## CI
 
 **Limit.** Two parts of CI rest on lists kept by hand. The docs-only skip in the `changes` job treats every file under `docs/` except `docs/usage.md`, and every top-level `*.md` except `README.md`, as prose that no build or test reads. The crate groups that split the macOS, i686 and Windows jobs are written out in `.github/workflows/ci.yml`. A prose file that a test starts to read, or a crate left out of a group, is not noticed by the skip; the group list is checked by the `check` job.
@@ -2438,6 +3648,86 @@ its own tests, about 100 lines.
 **Cost.** Option 1 is a line in the `changes` job of `.github/workflows/ci.yml`, a protected file, so it needs the owner's OK. Option 2 is a small script in the same job.
 
 **Source.** PR #195.
+
+### The nightly run repeats the tests on 64-bit Linux only
+
+**Limit.** To find flaky tests, the nightly run repeats the whole suite ten times, on 64-bit Linux and without optimising for release. A test that is flaky only on Windows, macOS or 32-bit Linux, or only in release mode, is not repeated there. Doctests are not repeated either, because nextest does not run them. Ten rounds also miss rare failures: a test that fails once in 100 runs shows in about one night in ten.
+
+**When it matters.** When a test fails now and then on one of the other systems, or in CI after quiet nights.
+
+**Options**
+
+1. **Leave it.** Recommended until such a test shows up.
+2. **Repeat the suite on Windows and 32-bit Linux too**, split by crate group as in CI.
+3. **Run more rounds** on Linux. Each one adds about a minute.
+
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. Option 2 adds several jobs to each night.
+
+**Source.** PR #398.
+
+### A flaky test that passes the next night no longer holds back a release
+
+**Limit.** A failure in the nightly run's ten rounds holds back the `nightly-good` tag for that night only. The next night starts afresh and knows nothing of it. If that night passes, the commit gets its tag, and the report closes the nightly issue, whether or not the test was fixed. A test that fails once in 100 runs passes the next night about nine times in ten.
+
+**When it matters.** When nobody acts on the night's report before the next night, and a release then goes out with the flaky test in it.
+
+**Options**
+
+1. **Leave it**, and make an issue for each flaky test that the report names. Recommended while flaky tests are rare.
+2. **Hold back the tag until the test is fixed.** The report opens an issue for each flaky test, and the `tag` job waits until these issues are closed. A release then waits for a person to close them.
+3. **Ask for more than one good night** for the tag. It only makes a miss less likely, and every release waits longer.
+
+**Cost.** Options 2 and 3 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK.
+
+**Source.** PR #398.
+
+### A nightly mutation shard can reach its time limit
+
+**Limit.** Each of the nightly run's three mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
+
+**When it matters.** When much code merges between two completed mutation runs, as before a release, since `main`'s gate needs the tag.
+
+**Options**
+
+1. **More shards in the nightly workflow.** Recommended: each shard then has fewer mutants, though each still pays for its own setup and first test run.
+2. **A longer time limit.** A job on GitHub's runners can run for [6 hours](https://docs.github.com/en/actions/reference/limits), so this gains at most one hour.
+3. **Leave it.** No change goes unchecked, but after a timeout the next night has no less to do.
+
+**Cost.** Options 1 and 2 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. The scheduled run reads that file from `main`, so the change counts only once it is there.
+
+**Source.** PR #422.
+
+### The merge queue trusts a record that a collaborator could fake
+
+**Limit.** The queue skips its tests when the pull request's own run recorded that it passed on the same files. The record is the name of a job, so the workflow file of that run writes it. A run as GitHub's REST API describes it does not clearly say which base branch it was merged with. Someone who can push branches could open a pull request into a branch of their own with an edited workflow, get a false record there, and then point the pull request at `gpullela/dev`. The diff would not show the edited workflow.
+
+**When it matters.** When someone who is not trusted with CI can push branches. For the accounts that can push today it should add no new power: they can already edit the workflow in a pull request. By GitHub's docs they can also run a workflow of their own that is allowed to write checks and reports a passing `dev gate` (not tried).
+
+**Options**
+
+1. **Leave it.** Recommended while only trusted accounts can push.
+2. **Sign the record** with GitHub's [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations). The signature names the workflow and the commit it ran from. It needs one more action and two write permissions.
+3. **Turn the skip off**, by removing the `proof` step of the `changes` job.
+
+**Cost.** Options 2 and 3 change `.github/workflows/ci.yml`, a protected file, so they need the owner's OK.
+
+**Source.** PR #394.
+
+### The Scorecard action's container is pinned by tag, and its report leaves out some checks
+
+**Limit.** `.github/workflows/scorecard.yml` pins `ossf/scorecard-action` to a commit, but that commit's `action.yaml` runs the container `ghcr.io/ossf/scorecard-action:v2.6.0`, named by a tag that its publisher could move. The report is SARIF, which has findings only for the checks that scored below their threshold: a check that passed and one that Scorecard could not decide look the same, and `Contributors` and `Signed-Releases` are off in the action's policy file. The experimental `SBOM` and `Webhooks` checks are off by default and cannot be turned on with SARIF: the policy file does not list them, and the action stops with an error on a check it does not list.
+
+**When it matters.** If that image is ever replaced or removed (it was unavailable for some hours on 2026-11-24, [issue 1752](https://github.com/ossf/scorecard-action/issues/1752)): a removed image only fails the run; with a replaced one, the job's `GITHUB_TOKEN` can write code scanning alerts and nothing else, and `cache-mode: none` keeps the job out of the caches CI restores. And if someone wants the full score, or needs to know that a check was skipped rather than passed.
+
+**Options**
+
+1. **Leave it**, and move the pin with each Scorecard release. Recommended: it is the setup its authors publish.
+2. **Write JSON instead of SARIF**, which lists every check that ran, with its score, and also works with the two experimental checks. Code scanning takes only SARIF, so its alerts would go, or the action would run twice.
+3. **Run the container by its digest**, without the action. It pins the bytes, but the action's inputs have to be passed by hand.
+
+**Cost.** Each is a few lines in the workflow, a protected file, so it needs the owner's OK.
+
+**Source.** PR #374 (`.github/workflows/scorecard.yml`); [action.yaml](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/action.yaml) and [the policy file](https://github.com/ossf/scorecard-action/blob/23f22cd43608bae7a1f1fa2603d7314dee9538a5/policies/template.yml) at v2.6.0; [sarif.go](https://github.com/ossf/scorecard/blob/v5.7.0/pkg/scorecard/sarif.go) at v5.7.0.
 
 ### Errors from `make_compatible` inside a loft name the section, not the segment
 
@@ -2481,6 +3771,19 @@ or two sections whose curves touch while their polygons do not.
 crates/construct/src/loft.rs.
 
 **Source.** Task P4-13, part b.
+
+### Lofts join their sections with the smooth curve
+
+**Limit.** `loft` interpolates across its sections as `interpolate_curve` does. Where the gaps between sections are very uneven the surface can bulge or turn back between two of them, as the curve does between uneven points.
+
+**When it matters.** Lofting a few sections close together and then one far away.
+
+**Options**
+
+1. **Leave it.** Recommended until a caller meets it: a section added in the long gap makes the spacing more even.
+2. **A choice in the loft's options** of the local curve that `interpolate_curve_local` gives, at the cost of jumps in curvature at the sections. The sections share one set of parameters, so the quarter would hold for the curve through a point of each section only as far as those parameters come from its own distances. Not tried on a loft.
+
+**Source.** PR #389 (`crates/fit/src/local_interpolation.rs`).
 
 ### A loft meets its sections but does not keep a rational scale across `v`
 
@@ -2606,10 +3909,14 @@ Everywhere else it passes `validate` and `validate_geometry`:
 The loop of each side there is still a rectangle in (u, v), so nothing shows
 that its edge has no length.
 
-**When it matters.** For a loft or a revolution whose sections or profile shrink
-to a point (P4-28, P4-24), closed solids included, until the marked point ends
-of P4-26 and P4-29 are built. A valid result does not show that no inner section
-was a point. `Circle` and `Line` refuse to be that small, so it takes a spline.
+**When it matters.** For a caller of `build_layered` whose rings shrink to a
+point, closed solids included. `loft_solid` and `loft_sheet` take a point as a
+`LoftSection::point` at an end, and refuse a section of splines that stays at one
+point, as option 1 says, with `LoftError::ShortSegment`. Revolved bodies with
+spline sides and poles are P4-26, partly built: a full turn takes them, a part
+turn does not. A valid result of `build_layered` does not show that no
+inner section was a point. `Circle` and `Line` refuse to be that small, so it takes
+a spline.
 
 **Options**
 
@@ -2858,19 +4165,47 @@ one `ConstructError` variant.
 
 ## Area error is an estimate, and surface breaks inside a p-curve can be missed
 
-**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The surface's `v` breaks are found along each p-curve by bisection in 16 steps: two crossings of one break within one step, or a touch, are missed, and the error then reports poor convergence. So is a break exactly at the end of a step, such as one at 0.25 of a straight p-curve over `[0, 1]`: a flat face of area 1 with a crease there gave 0.997 with an error of 0.006 at 128 points, and `1 + 1.3e-15` with the crease at 0.3. There the error can also be 2 to 3 times too small and the result still accepted: with knots at 0.25 and 0.5 and at most 128 points, 9 of 80 results were off by more than their error, 5 of them returned as `Ok`. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off.
+**What.** The error of `face_area`, and of `face_volume`, is the change between a Gauss-Legendre rule and one of twice the points, plus a bound on rounding. It is exact for polynomial integrands, and for others it is an estimate, not a proof. The bound on rounding does not cover `evaluate` and `derivatives` being a few ulps off: on an area of 0.032 the result was off by 3.8e-16 with an error of 1.9e-16.
 
-**When it matters.** A NURBS face whose p-curve crosses a knot line twice within one sixteenth of a piece, or an integrand with a sharp feature that two successive counts of points agree on by chance.
+The surface's `u` and `v` breaks are found along each p-curve in 16 equal steps: at the end of a step that is exactly on the break, by bisection in a step whose ends are on opposite sides of it, and on both sides of a turn inside a step, where the coordinate goes back past the break. A turn is looked for where the derivative has different signs at the ends of the step, or is zero at one of them, but not where it is zero at both. So crossings of a break can be missed in two cases:
+
+- The coordinate turns twice within one step, which only a spline of degree 3 or more can do.
+- The coordinate is level at both ends of a step and turns once between them, which only a spline of degree 4 or more can do.
+
+When crossings are missed, the error may not show it: the first counts of points can agree with each other and all miss the part between. Both cases were measured on the surface `(x(u), v, 3)`, where `x` goes straight from 0 at `u = 0` to 0.6 at `u = 0.25`, and straight on to 1 at `u = 1`. The face is the part to the left of a side `v = t`, `t` from 0 to 1, with at most 128 points:
+
+- The cubic `u = 0.25 + 2 (t - 0.251)(t - 0.28)(t - 0.312)` crosses the break three times within one step. The area was off by 7.1e-7 and returned as `Ok` with an error of 4.2e-15.
+- The quartic `u = 0.25 + 1.5 ((t - 1/4)^2 (t - 5/16)^2 - 225/2^28)` is level at both ends of the step from 1/4 to 5/16 and crosses the break inside it at 9/32 ± 1/128. The area was off by 3.3e-9 and returned as `Ok` with an error of 3.9e-15.
+
+A p-curve that lies along a break, but that rounding puts now on one side of it and now on the other, is cut at most of the 16 steps. The result is right, and costs more. The cost can grow with the knots of the p-curve, since each piece between two of them has 16 steps of its own to be cut in. Measured for the area of a face, at targets of 1e-3 to 1e-12 with at most 128 points: spline p-curves of degree 2, 3 and 5 along a break at `u` = 0.1, 0.3 or 0.7, with 0 to 16 interior knots, equally or unevenly spaced, took 0.5 to 12.4 times the evaluations of the surface that they took before p-curves were split at `u` breaks. That is the range measured, not a limit. A straight p-curve at constant `u` is exact and is not cut.
+
+A slanted side is cut at each `u` and each `v` break it crosses, so its cost grows with the breaks and depends on the shape of the face. The figures here are for the area of the faces named, at most 128 points and a unit square domain with equally spaced breaks. They are not limits.
+
+- With 15 breaks each way and a target of 1e-3, 200 random triangles and quads with corners 0.25 to 0.49 from the middle of the domain took 1.3 to 3.2 times the evaluations they took before.
+- In the same setting the strip (0, 0), (1, 0.03), (1, 0.06), (0, 0.03) took 8.5 times and the sliver (0, 0), (1, 0.03), (0, 0.01) 15 times. Their long sides cross every `u` break and no `v` break.
+- At tighter targets most faces cost less than before, since uncut sides needed far more points. With 1 to 15 breaks each way, 40 of the triangles and quads took 0.005 to 8.9 times at 1e-6. At 1e-9 they took 0.005 to 0.63 times, and nearly all missed that target before. Where the uncut sides met the target with few points, the cost is higher there too: on a flat surface of degree 1 the strip took 8.5 times at 1e-9 as well, since the bends of its two long sides cancel.
+
+The same can happen with no break at all, on a spline whose weights are far apart: most of the change is then in a very short part of `v`, and the first counts of points all miss it. Measured on a full turn, about the y axis, of the line from (0, 0) to (3, 0) and the cubic with control points (3, 0), (3, 1), (1, 2), (0, 2) and weights 1, w, w, 1, with a target of 1e-2:
+
+- For w = 1e3 and 1e4 the volume was right within its error.
+- For w = 2e4, with a target of 0.05, it was returned as `Ok` with 20.996 and an error of 0.039, where 41.881 is right. At a target of 1e-2 that is `ErrorNotReached` with the same two figures.
+- For w = 3e4, with a target of 0.05, it was returned as `Ok` with 20.979 and an error of 0.026, where 41.883 is right.
+- From w = 4e4 `revolve_solid` refuses the profile with `RevolveError::Invalid` and `ShellUndecided`, since `validate_geometry` cannot tell that the body is the right way out.
+
+A small body needs no such weights. The first counts of points already meet the default target of 1e-6 there, and the estimate is at its weakest with so few. Measured for the area of the same full turn at a thousandth of the size, with control points (0.003, 0), (0.001, 0.002), (0.003, 0.002), (0, 0.002) and weights 1, 0.3, 10, 1: it was returned as `Ok` with 9.1180e-5 and an error of 6.2e-8, where 8.9573e-5 is right. A target of 1e-10 gave the right area. Of 1077 outlines of that size, with other inner control points and weights from 0.1 to 10, 26 had an area farther off than its error, and of 371 at a fiftieth of the size 1 had.
+
+**When it matters.** A NURBS face whose p-curve, of degree 3 or more, turns twice within one sixteenth of a piece beside a knot line, or once in a sixteenth that is level at both ends, or an integrand with a sharp feature that two successive counts of points agree on by chance, such as weights 2e4 apart, or a body so small that the default target is loose for it: pass a target that fits its size. The cost matters for many faces split along knot lines with spline p-curves, and for long thin faces that slant across many breaks.
 
 **Options**
-1. **Keep the estimate and document it.** Recommended, apart from the case option 4 fixes.
-2. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface.
-3. **Split p-curves at the knots the surface's own curves give,** in the surface's `v_breaks`, with exact crossings from the intersection phase.
-4. **Take a step's end that is exactly on a break as a crossing,** in `crossings` (crates/topology/src/measure.rs). A small fix for that case, recommended soon and in a PR of its own: it changes the last bits of results that are right today.
+1. **Keep the estimate and document it.** Recommended until a real face has one of these cases.
+2. **Find every turn of a spline p-curve,** by halving each piece until the control values of its derivative change sign at most once: the derivative changes sign no more often than they do. Complete for splines, and needs the control points of the p-curve, which `Curve2` does not give.
+3. **Add a derivative-based bound per piece,** as S8b does for rational pieces. Rigorous, but needs bounds on the derivatives of every surface. The only one of these that finds the case of weights far apart.
+4. **Split p-curves at the knots the surface's own curves give,** in the surface's `u_breaks` and `v_breaks`, with exact crossings from the intersection phase.
+5. **Do not cut a step whose ends are both within a few roundings of the break,** for the cost alone. Needs a bound on the rounding of `evaluate`, which grows with the degree of the p-curve.
 
-**Cost.** Option 2 is a bound on `|S_u x S_v|` derivatives for each surface type; option 3 waits for phase 5.
+**Cost.** Option 2 is in `crossings` (crates/topology/src/measure.rs), and changes no result where neither case occurs. Option 3 is a bound on `|S_u x S_v|` derivatives for each surface type; option 4 waits for phase 5. Option 5 is one comparison in `crossings`.
 
-**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263).
+**Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Weights far apart and small bodies were found with P4-26, part 1.
 
 
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified
@@ -2890,6 +4225,131 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 **Cost.** Option 1 is a setter and a getter on `MeasureOptions`, which is `#[non_exhaustive]`, so it breaks nobody. Option 2 changes what `face_volume` returns. Option 3 needs the degree from `Surface`.
 
 **Source.** M1 part 2 (volume), PR #263. The small-body case from the release-4 stress run, PR #271.
+
+**Update (S9).** `Body::signed_shell_volume` measures about a vertex of the shell, so the terms are the size of the shell. It has no target to share, so option 2's objection does not apply to it. What is left is the rounding of the surface's own points, which goes with the shell's distance from the origin and its length. Blocks, from a wide plate to a needle, are undecided when they are thinner than 2 to 64 roundings (`2^-53`) of the two added up: at most 7e-12 mm at 1 m and 7e-9 mm at 1 km. Solids between two bicubic patches need up to 260 of them. One kind of face needs more. If the lines of constant `u` and those of constant `v` both run nearly along a long thin face, its two derivatives are nearly parallel, and their cross product loses most of its digits. In needles whose height leans along them by half their length, that began at about 2e-9 of the length: at the default tolerance, a needle 1e-5 mm thick and over 5 m long. The more they lean, the sooner. `volume`, `shell_volume` and `face_volume` are as they were.
+
+**Update (P4-25).** The blocks above do not stand for thin rings and part turns with a large radius that are far from the origin: these are undecided much sooner. Measured with `revolve_solid` at the default tolerance, about an axis through the origin, by a full turn and by 6.2 radians, which gave the same verdicts. Sections are radial width by height, in mm. Refused at radius 1 m and 10 m up the axis: 0.0001 x 0.00003 and 0.00003 x 0.0001 (for the first, a volume of 1.9e-5 mm3 with an error of 4.7e-5). Refused at radius 10 m and 1 m up: the same two. Refused at radius 10 m and 10 m up: those two, 0.0001 x 0.0001, 0.001 x 0.00003 and 0.00003 x 0.001. None of these five sections was refused at radius 1 or 100 mm up to 10 m up the axis, at radius 1 m up to 1 m up, or at radius 10 m at the origin. The cause has not been established. **When it matters:** for a very thin washer or shim of a large radius, placed far from the origin. **Options:** find which term of the error grows, and tighten it (recommended); or leave it, since the refusal is safe and the caller can build nearer to the origin. **Source.** P4-25.
+
+
+## Slack p-curves can turn the sign of a thin ring
+
+**Limit.** `signed_shell_volume` and check 7 of `validate_geometry` integrate over each face as its p-curves bound it. A p-curve may be off its edge by just less than the edge's tolerance, so faces that meet at an edge need not quite meet in space. The error has no term for that.
+
+A convex shell keeps its sign whatever the slack. The volume is measured about one of its vertices, which is on the inner side of every face, so each face adds its area times a distance that is never negative, and `validate` has already seen that its area has the right sign. On a shell with a hole or a bend, some faces look towards that vertex and the parts cancel. Take a flat ring of radius `R`, width `w` and thickness `t`, with its outer wall drawn `s` too short at the top and at the bottom and its inner wall as much too tall. The volume comes out short by `8 / 3 pi s R^2` of `2 pi R w t`, and so negative for `t` under `4 / 3 s R / w`. That is worked out, not met on a body.
+
+**When it matters.** For a thin ring or a thin tube whose p-curves are all off the same way by about the tolerance. At the default tolerance, a ring of radius 100 mm and width 1 mm would have to be thinner than about 0.0013 mm. The bodies that the kernel builds have p-curves off by rounding only. Edges that phase 5 fits will not.
+
+**Options**
+
+1. **Add what is between each p-curve and its edge.** The strip between the two is a row of thin quadrilaterals between the samples that check 4 already takes, and closes the shell. Its part of the volume can be added, or its size added to the error. Recommended once a boolean gives fitted edges (P5-30).
+2. **A term in the error of every measure,** as option 1 of "A loop that does not close in (u, v) is measured as given". That is a decision about all public measures.
+3. **Leave it.**
+
+**Cost.** Option 1 is a sum over the halfedges of a shell in crates/topology/src/measure.rs, with no change to the API.
+
+**Source.** S9. `slack_p_curves_do_not_turn_a_plate_inside_out` in crates/topology/tests/right_way_out_boundaries.rs has the convex case.
+
+
+## A good solid can be undecided if a spline has weights far apart
+
+**Limit.** A rational piece with weights far apart runs most of its way within a small part of its parameters, beside an end: with weights 1, `W`, 1 it is about `1 / W` of them. Two counts of points that both step over that part agree on a volume that is wrong. `signed_shell_volume` finds that they did, in two ways. Each face together with the cone over its loops bounds a solid, so the moments of the two (the integrals of `x n`, `y n` and `z n`) show how far they are from closing up. And the steps along each piece of a loop have to add up to the way from its start to its end. Both are taken in a box turned to fit the shell, in units of its sides. What is missing goes into the error, and points are added, up to 128 a piece.
+
+That is not always enough, and then a good solid is `ShellUndecided`: `validate_geometry` refuses it, and so does `extrude_solid`, which built it before S9. How far apart the weights can be depends on the shape. Random solids, with the weights up to so many times apart:
+
+| Solids | None was undecided up to | Undecided above that |
+|---|---|---|
+| Extruded from two Bézier curves of degree 2 to 6: about as wide as high, thin and sheared, or tall | 2000 | 14 to 18 of 100 at 5000 |
+| Between two patches of degree 2 to 6, also stretched | 300 | 1 or 2 of 60 at 1000, about a twelfth at 3000 and a fifth at 10,000 |
+| Extruded, 100 times as long as wide | 300 | 12 of 60 at 1000 |
+| 1000 times as long as wide | 100 | 8 of 60 at 300, 43 at 1000 |
+| 10,000 times | 100 | 30 of 60 at 300 |
+| 100,000 times | 30 | 11 of 60 at 100, 40 at 300 |
+
+In the last four the long thin base lies turned in the (u, v) of its plane. The lines of constant `v` that the face is integrated along then run far outside it, and the parts outside cancel, but not what the points miss of them. It also takes longer: 11 ms for a spline face with weights of 300, where one with equal weights takes 0.4 ms.
+
+Both ways are estimates, not proofs. A piece that leaves and comes back to the same place, all within the part that the points step over, would hide what it goes round. Of about 15,000 random solids with such splines, with weights up to 1e12 and from a cube to a needle 1e9 times as long as thick, whose volume was worked out by a rule that sees the ends, none got the wrong sign, and no volume found was off by more than its error. Among undecided results a searched-for case can be off by more than its error estimate: hill climbing at weights up to 1e6 reached a value of -0.0155 with an error of 0.517 where the true volume is 1.261, and it is reported as `ErrorNotReached`, so no wrong sign comes out.
+
+**When it matters.** For a spline with extreme weights, from a file or a fit. The weights of a conic arc of up to a half turn in two pieces are between 0.7 and 1.
+
+**Options**
+
+1. **Points that crowd towards the ends of a piece,** at even steps of `ln(t / (1 - t))` (the tanh rule), from 32 points on. Tried on random solids like these: all were decided, between patches with weights up to 1e6 and extruded with weights up to 1e4, in less than half the time. But it failed on thin domes of degree 16 and more with equal weights, where Gauss points do well, so it needs a rule for when to use which. Recommended.
+2. **On a plane, integrate along the short way of each loop.** The integrand there does not depend on the direction in (u, v), so the lines can run across a long thin face instead of along `u`. That is for the last four rows of the table, and can go with option 1.
+3. **More than 128 points.** Each doubling reaches weights about four times as far apart and can take four times as long.
+4. **Leave it.**
+
+**Cost.** Options 1 and 2 are in crates/topology/src/measure.rs, with no change to the API. Option 2 would also change the values of the public measures in their last digits, unless it is kept to the sign.
+
+**Source.** S9 and its reviews. crates/topology/tests/right_way_out_weights.rs has the cases.
+
+
+## Volume, area and a profile's area can be wrong if a spline has weights far apart
+
+**Limit.** `volume`, `shell_volume`, `face_volume` and the three for the area take the error of their quadrature from the change between two counts of points. On a rational piece with weights far apart both can step over the part beside an end where it runs most of its way (see the entry above), and agree. The result is then `Ok`, with a small error, and wrong. Forty random solids over the unit square, under one patch whose inner weights are all `W` and the others 1, with at most 128 points:
+
+| `W` | Target | `Ok` | of these, off by over a tenth |
+|---|---|---|---|
+| 100 | 1e-6 mm3 | 13 | 0 |
+| 1e4 | 1e-6 mm3 | 0 | |
+| 1e6 | 1e-6 mm3 | 13 | 13 |
+| 1e10 | 1e-6 mm3 | 40 | 40 |
+| 1e4 | 1e-3 mm3 | 8 | 8 |
+| 1e6 | 1e-3 mm3 | 40 | 40 |
+
+`Profile::new` has it too, sooner. It takes the area of a loop from 16 points in each span, with no error. That area was off by more than a fifth for most random profiles with weights of 300. The profile with a peak in `a_solid_with_strongly_weighted_sides_is_never_called_inside_out`, at a weight of 1e6, is refused with `AreaTooSmall`.
+
+**When it matters.** For a spline with extreme weights, as above, and sooner the larger the target.
+
+**Options**
+
+1. **Give the error of a volume the two parts that `signed_shell_volume` has.** They hold for each face by itself, about any point. The integral of `|S_u x S_v|` has no such check, but that of `S_u x S_v` over the same points does: it is half of that of `p x dp` round the loops. Recommended. The errors that these functions return would change, so it is a decision for the owner.
+2. **Take a profile's area from `NurbsCurve2::chord_area`,** whose bound on its error holds for any weights that it accepts. Recommended for `Profile::new`, whatever is done for the rest.
+3. **Document it.**
+
+**Cost.** Option 1 is in crates/topology/src/measure.rs, for a fifth to two fifths more time on small faces and next to none on large splines. Option 2 is in crates/construct/src/profile.rs.
+
+**Source.** Found in the review of S9; there before it.
+
+
+## The sign of a shell's volume costs more on splines with many knots
+
+**What.** Check 7 of `validate_geometry` looks at each surface in a grid of points for each side of each face: 4 by 4 and 8 by 8 for each smooth piece of a side and each `u` interval of the surface between two breaks. It also looks at 8 points along each of those pieces. So on a spline with knots in both directions the time goes with the number of cells between them in (u, v), about 0.08 ms for each when there are many. Nothing before check 7 looks inside a face. The whole of `validate_geometry`, timed in a release build:
+
+| Body | Before S9 | With S9 |
+|---|---|---|
+| Block | 26 us | 117 us |
+| Cylinder | 9 us | 47 us |
+| Prism of 1000 sides | 7.1 ms | 33 ms |
+| Sphere of one spline face | 0.12 ms | 0.88 ms |
+| Extruded spline of 10 spans | 0.13 ms | 1.3 ms |
+| Extruded spline of 100 spans | 1.1 ms | 12 ms |
+| Two bicubic faces of 1 by 1 span | 0.05 ms | 0.43 ms |
+| 5 by 5 spans | 0.05 ms | 5.1 ms |
+| 10 by 10 | 0.05 ms | 18 ms |
+| 20 by 20 | 0.05 ms | 67 ms |
+| 50 by 50 | 0.05 ms | 0.40 s |
+| 100 by 100 | 0.05 ms | 1.6 s |
+| 10 by 10, one of the two with weights from 1 to 10 | 0.05 ms | 45 ms |
+| from 1 to 100 | 0.05 ms | 0.15 s |
+| from 1 to 1000 | 0.05 ms | 2.3 s |
+
+The 2.3 s is one example. The time depends on how the weights are laid out: another layout with weights up to 1000 took 0.59 s.
+
+Uneven weights add counts of points, each four times as long as the last. If every face goes to 128 points a piece, that is 273 times the looks of the first two counts: 5 s for the 10 by 10 spans, and by calculation 7 minutes for 100 by 100.
+
+**When it matters.** For a body with a large freeform face, such as a scanned or fitted one, and for bodies of many spline faces, when they are checked after every operation. `extrude_solid` and `revolve_solid` check what they build, and `check_operands` both operands of a boolean. The surfaces that the first two make have knots in one direction, and none or few in the other.
+
+**Options**
+
+1. **Leave it** until a real model shows it. Recommended.
+2. **Integrate polynomial pieces exactly,** with the count of points that their degree needs, once: 5 by 5 for a bicubic, in place of 4 by 4 and 8 by 8, so about a third of the time where the p-curves are straight. Needs the degree from `Surface`.
+3. **A limit on the looks in all,** past which a shell is undecided. That bounds the time, and refuses more good solids.
+4. **Start from the largest faces,** and stop once the rest cannot change the sign. It needs a bound on a face's part from its box.
+5. **Take the volume from the operation that built the body,** where it knows it. The check then no longer looks at the body itself.
+
+**Cost.** Options 2 to 4 are inside crates/topology/src/measure.rs, with no change to the API.
+
+**Source.** S9.
 
 
 ## The area's error does not cover a few ulps of evaluation
@@ -2931,6 +4391,8 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Source.** M1a (issue #279), found while tracing finding VA-1 of the release-4 stress run.
 
 **Update (S3b).** `Body::validate_geometry` now compares each p-curve's end with the next one's start, scaled to millimetres by the surface's speed, and refuses a join at or over the tolerance (`MisfitKind::PcurvesApart`). That is option 2's check in the geometric level rather than in `validate()`, with the scaling in place of a parameter-space tolerance. Joins open by less than the tolerance still pass, so the measure's error still has no term for them, and this decision stays open.
+
+**Update (S9).** `validate_geometry` now takes the sign of each shell's volume, so what such p-curves add matters for a thin wall. See "Slack p-curves can turn the sign of a thin ring".
 
 
 ## Nearest point on an ellipse can miss a pair of stationary points near a cusp
@@ -2997,6 +4459,8 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **What.** `solid_angle` takes out the peak of its field with polar coordinates about the surface's nearest point to the query point, found from the best of a 17 × 17 grid of samples and polished by Gauss-Newton. The tests check it to within `1e-5` of 4π or 0 for a box and a cylinder down to a distance of `1e-7` mm (measured: under `1e-7`). Three limits remain. First, a surface with several local minima of the distance near the point (a thin torus, a point between two sheets of a spline, a point on the axis of a tall tube) has peaks the rule does not take out. The 17 × 17 grid finds a second local minimum nearer than a quarter of the surface's size and the oracle fails with `OracleError::Ambiguous`, and so refuses, instead of guessing. A minimum that falls between grid samples is not seen (not tried), and can then give a wrong angle, not only a timeout. Second, a point nearer than about `1e-9` of the body's size is under the rounding of the coordinates, and the angle there is rounding (and `1e-7` mm is the nearest the tests check). Third, for a point on a curved face the integrand is singular at the point and the result is only about right. A debug build takes 0.3 to 2 s a point.
 
+A point near a curved wall can also get an angle that is well off, with no error. In a review, a half cylinder of radius 0.361 mm seen from `1e-7` mm inside its wall, at (-1e4, 1.5e5, 1.5e5) mm, gave 11.355 where 4π is right, and a cylinder of radius 15.9 mm seen from 2.2e-7 mm inside gave 12.508.
+
 **When it matters.** Phase-5 tests whose points lie at the tolerance from a spline or a torus; a boolean test that asks for many points.
 
 **Options**
@@ -3007,6 +4471,36 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Cost.** Option 2 is a contained change in `measure.rs`: the foot becomes a list and each is a piece of the inner integral. Option 3 adds a second code path.
 
 **Source.** P5-9 (measure a body, in test support).
+
+### The oracle can miss structure finer than its first samples (test-bodies `measure`)
+
+**What.** An integral starts from 8 pieces of 5 Gauss points each. An integrand with a feature that falls between those 40 samples of a range is taken not to have it, as with any rule that samples.
+
+A piece with a knot inside it can likely also stop halving too early.
+
+**When it matters.** A surface or function with a feature narrow against its domain, such as a spline face with many knots. In a review's 400 random extrusions and revolutions, volumes of extruded cubic splines with 45 or more control points were up to 5.4e-8 off, relative, with no error returned, where the module asks for about 1e-10. The cause is not confirmed.
+
+**Options**
+1. **Cut the first pieces at the surface's knots.** Recommended.
+2. **Start from more pieces.** Every integral pays for it.
+
+**Cost.** A change in `integrate` and `round_loops`; bits of results move.
+
+**Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
+
+### The oracle can time out on a small face of a long body (test-bodies `measure`)
+
+**What.** The least error asked of an integral is the coordinates' rounding over the size of the whole body, not of the face. `face_integral` over a face that is small beside its body can then ask for less than the face's own rounding, and fail with `OracleError::TimedOut`. It is an error, not a wrong value, and `volume` and `area` of the same bodies were right. In a review, the flux from a vertex over the end face of a tilted block of 1000 by 0.1 by 0.1 mm at (7e5, -3e4, 12.5) mm timed out, as did that of one of 1000 by 1 by 1 mm at (1e5, 1e5, 1e5), and 58 of 7674 single-face fluxes of random thin blocks.
+
+**When it matters.** A test that measures one small face of a long, thin body far from the origin.
+
+**Options**
+1. **Take the floor of a single face across that face.** Recommended: `coordinate_noise` of the face's own vertices and edge middles, for `face_integral` only. Tried on the two end faces above, which then finished.
+2. **Keep it and document it.**
+
+**Cost.** Option 1 is a few lines in `coordinate_noise` and `face_integral` in `crates/test-bodies/src/measure.rs`, and a far end face as a test.
+
+**Source.** Found while fixing the linear shortcut of the oracle (P5-9's code).
 
 ### The measuring oracle does not read collapsed-side markers (test-bodies `measure`)
 
@@ -3021,6 +4515,20 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 **Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs` and a test. A body needs its markers set for it to help.
 
 **Source.** Found while fixing the same omission in `face_area` (P4-19).
+
+### The measuring oracle can take a curved integrand for a linear one (test-bodies `measure`)
+
+**What.** `integrate` in `test_bodies::measure` first compares the midpoint rule on the whole range with the one on its two halves, and takes the integrand as linear if they are equal to the last bit. Three samples cannot show that. On a full turn of a spline they are at `u` = π/2, π and 3π/2, which are knots, and seen from a point of the axis the integrand is the same at all three and different between them. On a ball of radius 2 the inner integral was taken as linear at 153 of 199 values of `v`, and was up to 10% off there. Where rounding breaks the tie it is right, so the outer integral has jumps and runs until `OracleError::TimedOut`. If every tie held, it would give a wrong value without an error. `volume` measures from the body's first vertex, which is on the axis if the only vertices are poles.
+
+**When it matters.** For `volume` of a ball or another body whose vertices are all on the axis, and for `face_integral` and `solid_angle` from a point of the axis. The tests of P4-26 measure the flux from a point off the axis, which takes 0.5 s and agrees to 14 digits.
+
+**Options**
+1. **Ask for a fourth sample** that is not placed evenly with the others, and take the shortcut only if it is on the line as well. Recommended, in a PR of its own: many tests rely on this measure, and some on exact values for boxes, where the fourth sample must not add rounding.
+2. **Measure from a point off every vertex** in `volume`. That avoids this case and leaves the flaw.
+
+**Cost.** Option 1 is a few lines in `crates/test-bodies/src/measure.rs`, a test with a symmetric integrand, and a run of every crate's tests that use it.
+
+**Source.** P4-26, part 1.
 
 ## Loft end and neighbour tests lost cases when they were condensed
 
@@ -3051,17 +4559,17 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Source.** Release-4 freeze mutation checks on `fa21360` (mut-2, mut-5, mut-11); the mutants and the probe are kept outside the repository.
 
-## Two sweep checks at an exact tie have no test
+## A sweep check at an exact tie has no test
 
-**What.** In `crates/construct/src/sweep.rs`, `nearest < tolerance.linear()` (line 229, whether a section is added) and `error <= reference / 2.0` (line 189, whether the stall counter resets) behave differently only when the two sides are equal to the last bit. Changing either comparison (`<` to `<=`, `<=` to `<`) leaves every test passing. Both are computed values (a profile-to-profile distance after rotations and square roots, and a measured sweep error), so the public API cannot set up the tie, and the checks sit inline in `sweep()` with no seam for a unit test. Four other surviving mutants in this run (`rational_area.rs:195`, `step` `import/spline.rs:196`, `sweep.rs:304` and `sweep.rs:221`) were shown to be equivalent, so they need nothing.
+**What.** In `crates/construct/src/sweep.rs`, `nearest < tolerance.linear()` (in `sweep_loops`, whether a section is added) behaves differently from `<=` only when the two sides are equal to the last bit. Changing the comparison leaves every test passing. It is a computed value (a profile-to-profile distance after rotations and square roots), so the public API cannot set up the tie, and the check has no unit test of its own. The other such check, `error <= self.error / 2.0` in `Halved::count`, is now pinned by the unit test of the two stall counts. Four other surviving mutants in this run (`rational_area.rs:195`, `step` `import/spline.rs:196`, `sweep.rs:304` and `sweep.rs:221`) were shown to be equivalent, so they need nothing.
 
-**When it matters.** Only if a later change moves one of these comparisons on purpose or by accident; the effect is one more or one fewer section, or a stall counted one step earlier, at an exact float tie.
+**When it matters.** Only if a later change moves the comparison on purpose or by accident; the effect is one more or one fewer section at an exact float tie.
 
 **Options**
 1. **Leave it.** Recommended: the tie cannot happen through the public API, and the choice of `<` or `<=` at it changes nothing a caller can see.
-2. **Extract each condition into a small private function** (for example `improved(error, reference)`) and pin it with an inline `#[cfg(test)]` test exactly at, just under and just over the boundary.
+2. **Extract the condition into a small private function** and pin it with an inline `#[cfg(test)]` test exactly at, just under and just over the boundary.
 
-**Cost.** Option 2 is two small functions and two inline tests in `sweep.rs`.
+**Cost.** Option 2 is a small function and one inline test in `sweep.rs`.
 
 **Source.** Release-4 freeze mutation checks on `7469308` (mut-27, mut-29); the mutants and logs are kept outside the repository.
 
@@ -3172,6 +4680,134 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-11 (`crates/intersect/tests/support/mod.rs`).
 
+## A closed form that misses the tolerance is refused, not fitted
+
+**What.** `intersection_pcurve` takes `closed_form_pcurve`'s answer wherever there is one, measures it against the curve, and refuses it if it is further off than the tolerance. A closed form is the p-curve of a projection, so a curve that is slightly off its surface can be nearer to a fit than to the closed form: a line on a cylinder that is tilted round the axis follows it in `u`, where the closed form keeps one angle. No fit is tried.
+
+**When it matters.** When P5-13 builds a line or circle from two surfaces that only meet within tolerance, and does not place it square or parallel to the surface itself.
+
+**Options**
+1. **Have the caller build the curve square or parallel to the surface**, from the surface's own axes. Recommended: the closed form is then exact.
+2. **Fit when the closed form is refused.** It gives a spline p-curve where a line was expected.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/pcurve.rs` and a test.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
+## A line just outside a patch is not found
+
+**What.** `intersect_surfaces` cuts a line to the part inside both patches, allowing for rounding only. Two faces whose edges are meant to meet but miss by less than the tolerance, so that the line where their carriers cross is just outside one patch, give `Empty`. So does a circle or an ellipse that misses a patch by less than the tolerance, such as a circle just past the rim of a cylinder. A miss within the rounding is still a touch, and the rounding grows with how far the shapes are from the origin of space, so such a miss can be found where the shapes are 10 m out and not at the origin.
+
+**When it matters.** When P5-22 and P5-28 look for the edge two faces of different bodies share to within the tolerance, such as two imported boxes side by side.
+
+**Options**
+1. **Cut to patches widened by the tolerance, and clamp the p-curve to the domain**, with the clamping in the stated error. Recommended: results stay inside the domains, as `SurfaceIntersection` says.
+2. **Leave it**, and have the face operations intersect edges with faces too.
+
+**Cost.** Option 1 changes `crates/intersect/src/surfaces/clip.rs` and builds a p-curve that is not the plain closed form.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/clip.rs`).
+
+## A very long ellipse is refused
+
+**What.** A plane almost along a cylinder's axis, but not so near that `intersect_surfaces` reads it as along, cuts an ellipse `r / cos a` long. Once `64 * f64::EPSILON` times its reach from the origin of space is the tolerance or more, its points are not known to within the tolerance, and the result is `ToleranceNotMet`: with the default tolerance of 1e-5 mm, at tilts under about 4e-9 rad for a radius of 2 mm and a plane 1 mm from the axis, and under about 1.4e-5 rad for a radius of 1e4 mm, where it matters more. The limit is cautious: the points are likely rounded by far less than the 64 units it allows. The fit of the p-curve can refuse a long ellipse on a large cylinder sooner, and a steep one there takes seconds (836 knots, 5 s in a release build at a radius of 1e4 mm and 1.5 rad).
+
+**When it matters.** When a tall cylinder meets a face that is meant to be along its axis and is off by a tiny angle, as imported walls can be.
+
+**Options**
+1. **Give the p-curve on the cylinder exactly**, `u = phase + t` and `v = v0 + A cos t`, as a new kind of 2D curve. Recommended for the cost of the fit; a new public curve and record.
+2. **Return a line where an arc is straight to within the tolerance**, which also settles the very long ellipse, though not its whole turn.
+
+**Cost.** Option 1 adds a `Curve2`, its record and a row in `closed_form_pcurve`. Option 2 is a change to `crates/intersect/src/surfaces/plane_cylinder.rs` and to which curves a caller can get.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
+## The ends of a long arc near a cylinder's silhouette are poorly placed
+
+**What.** A long ellipse meets an edge that runs along the side of its cylinder at a very flat angle. Rounding the edge or the surfaces by `d` moves the arc's end by up to about `d / (sin x cos a)`, with `x` the angle round the cylinder from where the ellipse turns back and `a` the angle between the plane's normal and the axis, whose cosine is small for a plane nearly along the axis. On a radius of 1 mm, a tilt of 2.8e-5 rad and an edge 1e-5 mm inside the silhouette, that is 8e6 times `d`: after a move of 10 m the end can be several tolerances from where it was. Where an edge is within the rounding of the farthest the ellipse goes, the two are taken to touch in a point, which may leave out millimetres of arc that the exact shapes share.
+
+**When it matters.** When the face operations split a long face along such a curve and match its end to a vertex.
+
+**Options**
+1. **Take the end from the edge it meets**, intersecting the neighbouring faces' curves, when the face operations need the vertex. Recommended: no change here.
+2. **Return a line where the arc is straight to within the tolerance**, whose ends are no worse placed than a line's.
+
+**Cost.** Option 2 is the change of the entry above.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/arcs.rs`).
+
+## A shallow cut is reported as one touching line
+
+**What.** A plane that cuts a cylinder of radius `r` by less than the tolerance `T` gives one `Tangent` line where that line is inside both patches, though the two lines of the cut are up to about `sqrt(2 r T)` to each side of it: 0.45 mm for `r` of 10 m. The P5-11 checker rejects that once it is more than 0.01 mm. Where the lines of the cut are returned instead, the part of the touching line beyond them is dropped. A patch that holds neither, only surface within `T` of the other, gives `Empty`.
+
+**When it matters.** When P5-22 and P5-28 build edges on large, nearly touching faces, such as a wall resting on a tank.
+
+**Options**
+1. **Leave it.** Recommended: the two surfaces are within the tolerance of each other all the way between the lines.
+2. **Return the two lines whenever they are further apart than the tolerance**, as `Tangent` lines, and keep one line only below that.
+
+**Cost.** Option 2 is a change to `crates/intersect/src/surfaces/plane_cylinder.rs` and to what a touching result means.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
+## A cut about as deep as the rounding is lost, or its lines are poorly placed
+
+**What.** A plane's distance from a cylinder's axis is only known to about `64 * f64::EPSILON * size`, with `size` how far the patches reach from the origin of space: 3e-11 mm for shapes 1 m out and 3e-10 mm at 10 m. That is about how far rounding shifts two surfaces against each other when they are moved rigidly. `intersect_surfaces` reads a cut no deeper than that as touching, whatever it was before the move, though on a radius of 1e4 mm each of its lines can be 2.4e-3 mm, 240 times the tolerance, to its side of the touching line, so 4.8e-3 mm from each other. The result is the touching line, and `Empty` if the patches hold a line of the cut and not the touching line. A cut a few times deeper has lines whose place is uncertain by about as much: a depth `d` known to `e` puts a line `sqrt(2 r d)` from the touching line to within about `sqrt(2 r d) e / (2 d)`, which for a radius of 1e4 mm and a depth of 1e-9 mm can be about the tolerance. After random moves of up to 10 m, the lines of a cut that deep came out up to about twice the tolerance from those of the unmoved surfaces. The rounding allowed for a line is capped at the tolerance, so a shared edge on such a line can be lost. A cut between the rounding at the origin and the rounding far out is a cut at one and touching at the other.
+
+**When it matters.** As for a shallow cut, on large faces far from the origin: P5-22 and P5-28 building edges on nearly touching faces of a large tank.
+
+**Options**
+1. **Leave it.** Recommended: the surfaces themselves are only that accurate, so no result can be better.
+2. **Refuse a cut between the rounding and some multiple of it**, as `ToleranceNotMet`, so that a caller knows the lines are not settled. A change of the public error's meaning.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/surfaces/plane_cylinder.rs` and a test, and a new case for every caller of `intersect_surfaces` to handle.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_cylinder.rs`).
+
+## Planes that are one only where both patches reach are reported as crossing
+
+**What.** Two planes are `Coincident` if one whole patch is less than the tolerance from the other's plane. Two patches that overlap in part, tilted so that the gap stays under the tolerance over the overlap but not over either whole patch, give the line where the carriers cross instead, whose position is poorly determined.
+
+**When it matters.** When P5-38 and P5-39 handle coplanar faces of imported bodies that overlap in part.
+
+**Options**
+1. **Measure the gap over the shared region**, the first patch clipped by the second projected onto it, and over the second by the first. Recommended once such faces show up.
+2. **Leave it.**
+
+**Cost.** Option 1 is a convex polygon clip of some 30 lines, with a rule for patches that do not overlap and a change to the checker, which measures over the first patch.
+
+**Source.** P5-13 (`crates/intersect/src/surfaces/plane_plane.rs`).
+
+## The cylinder for a fit across the seam is chosen from samples
+
+**What.** `intersection_pcurve` fits on a cylinder whose `u` is one turn about the curve's path, which it finds from 64 steps in each smooth piece of the curve. A curve that goes half a turn or more between two samples, or over more than a turn in all, can fall outside that turn, and the fit is then an error; the p-curve is never wrong, since its bound is measured. A path within a turn of the largest angle a domain may have (`ParameterRange::MAX_ANGLE`) is `AngleOutOfRange`.
+
+**When it matters.** A spline that winds several times round a cylinder, which no intersection of a plane or a cylinder with a cylinder does.
+
+**Options**
+1. **Leave it.** Recommended.
+2. **Let `fit_pcurve` choose the turn itself**, without a domain in `u`, as it already follows the angle exactly. It needs an option on `PcurveLimits`.
+
+**Cost.** Option 2 is a change to `fit`'s public API.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
+## A fit just further than the tolerance from its cylinder is slow to be refused
+
+**What.** Where there is no closed form, `intersection_pcurve` leaves it to `fit_pcurve` to refuse a curve that is off its surface. A curve that is almost exactly the tolerance away is one of the harder requests `fit_pcurve` documents: a spline at a radius of 247 mm that is 9.87e-6 mm off, against a tolerance of 1e-5 mm, took 13 s in a release build to be refused.
+
+The same limit shows from the other side: a spline that is exactly on its cylinder but cut very steeply can be refused with `FitError::ToleranceNotMet` (`KnotBudget`, 1,000 knots). Of 1,200 random spline ellipses, 3 were refused, two of them exactly on the cylinder, for example a radius of 762 mm at a tilt of 1.498 rad. The refusal is typed, not a wrong answer, and the same cuts as an `Ellipse` were all fitted.
+
+**When it matters.** If P5-13 to P5-15 ask for p-curves of curves that are only barely on their surfaces.
+
+**Options**
+1. **Leave it** until a producer shows such a curve. Recommended.
+2. **Measure the curve's distance to the surface at samples first**, and refuse without fitting when it is over the tolerance.
+
+**Cost.** Option 2 is a few lines in `crates/intersect/src/pcurve.rs` and a test.
+
+**Source.** P5-12 (`crates/intersect/src/pcurve.rs`).
+
 ## A pull request that changes only PROGRESS.md is not checked on the pull request
 
 **What.** `crates/topology/tests/progress_map.rs` checks the progress pictures in `docs/progress/`, the README's status words and the score in docs/PROGRESS.md against the feature table in PROGRESS.md. CI skips the test jobs for a pull request that changes only docs (`docs/` and root Markdown files, except README.md and docs/usage.md), so a pull request that edits only PROGRESS.md or the pictures runs no test. The merge queue's run (`merge_group`) does run the tests, but `dev-protect` requires only `check` and `deny`, so the queue merges without waiting for them. Once `dev gate` (#318) is a required check there, the queue catches the drift, after review rather than before.
@@ -3200,33 +4836,124 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface/plane.rs`, `cylinder.rs`).
 
+## A spline that dips to exactly the tolerance can be judged either way
+
+**What.** A height of exactly the tolerance is outside the band. `intersect_curve_surface` finds the lowest point of a spline over a plane by halving, so it can miss that a dip reaches exactly the tolerance: the lowest point is rounded, or is not a parameter at which the halving measures the height. With weights 1, 4, 1 and a lowest point one tolerance past the plane, the dip is taken to be inside the band at t = 0.25 and past it at t = 0.5. With equal weights and the lowest point at t = 0.3 it is taken to be inside, though `point_at` gives exactly the tolerance there.
+
+**When it matters.** Only where a dip and the tolerance agree to within rounding. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Leave it.** Recommended: moving the plane by one rounding error changes the true answer too.
+2. **Find each lowest point and compare its height with an allowance for rounding.** It makes the answer repeatable, but moves the strict comparison.
+
+**Cost.** Option 2 changes `scan` and `is_simple` in `crates/intersect/src/curve_surface/spline.rs`, and the tests at the tolerance.
+
+**Source.** PR #376 (P5-17, part 1).
+
+## A circle that dips exactly the tolerance through a plane can give no point
+
+**What.** `intersect_curve_surface` takes the dip of a circle or an ellipse through a plane for one touch where the swing of its height less the height of its centre is under the tolerance. It keeps the touch only if the point, measured from the plane again, is under the tolerance too. The two are rounded differently: at a dip of exactly the tolerance the first can be under it and the second not, and then the touch is dropped with the two crossings it stood for already left out. Take a tolerance of 2^-10, the plane `z = 8`, and a circle of radius 0.4 in a vertical plane with its seam at its lowest point. With the centre at `z = 8.3990234375` the result is empty; one ulp lower it is two crossings, and one ulp higher one touch. `new_vertices` then accepts two bodies that cross there, where it should answer `GuardBandViolation` or `TangentContact`.
+
+**When it matters.** Only where a dip and the tolerance agree to within rounding. The spline case above is judged one way or the other; this one loses the contact.
+
+**Options**
+1. **Judge the touch by the distance of the evaluated point from the plane**, the measure that then keeps it, so that a dip that fails it keeps its two crossings. Recommended.
+2. **Leave it.** It takes a dip that equals the tolerance to within rounding, but an empty result is the answer on neither side of it.
+
+**Cost.** Option 1 changes `conic` in `crates/intersect/src/curve_surface/plane.rs`, with tests at the tolerance.
+
+**Source.** P5-22, part 2 (`crates/intersect/src/curve_surface/plane.rs`, `curve_surface.rs`).
+
+## No test on a curve needs the part of a spline's rounding bound that grows with the halvings
+
+**What.** `Height::rounding` in `crates/intersect/src/curve_surface/spline.rs` allows for the rounding of every halving with the term `degree * depth`. The term is argued, not tested on a curve: without it the only test of `intersect` that fails is `a_cylinder_allows_for_the_rounding_of_the_products_too`, which counts the steps of the bound.
+
+**When it matters.** When someone changes the bound. A bound that is too small makes a flat part halve until the budget is spent, and gives `BudgetExceeded`. Tests fail if the whole bound is zero (`a_piece_flat_on_a_tilted_plane_to_rounding_is_one_crossing` among them), and if only the rest of it is missing (`an_end_short_of_the_plane_by_exactly_the_rounding_is_on_it`), but only that count of steps does if only the `degree * depth` term is missing.
+
+**Options**
+1. **Search for a curve that needs the term**, of high degree and flat to rounding far from the plane's origin, and add it as a test. Recommended.
+2. **Leave it.** The term only stops the halving and never moves the tolerance.
+
+**Cost.** Option 1 is a random search and one test, if such a curve exists.
+
+**Source.** PR #376 (P5-17, part 1).
+
+## A steep spline at large knots gives `BudgetExceeded` with legal input
+
+**What.** `intersect_curve_surface` needs an `f64` parameter at which the spline is less than the tolerance from the plane. Where the spline's height changes by more than twice the tolerance between two neighbouring parameters, there may be none, and the answer is `BudgetExceeded`. Parameters just under 2^20, the largest knot, are 2^-33 apart. A 1 m line straight through the plane over a domain 2^-10 long moves 1.2e-4 mm in one such step, and about 830 of 999 positions of the plane gave the error at the default tolerance of 1e-5 mm. Over a domain 1/32 long there, or over [0, 2^-10], none did.
+
+A very small curve that only touches the plane can give the error too, though a parameter names its touch well. The halving takes the middle of a piece, and the middle parameter is rounded. If the domain is short and far from 0, this moves the curve by more than the solver's allowance for rounding, and the search for the lowest point then halves down to neighbouring parameters. A few such searches use up the steps. Of 20,000 random parabolas 0.01 mm long that touch the plane, 18 gave the error over [1e6, 1e6 + 0.1], and 11 over [1e4, 1e4 + 0.01]. None did over [1e6, 1e6 + 1] or over [0, 0.01], and almost none if they were 0.1 mm long or more (1 of 20,000 in some samples). The counts depend on the sample.
+
+**When it matters.** For an imported spline whose domain is short and far from 0.
+
+**Options**
+1. **Leave the first case.** Recommended: no parameter names the point to within the tolerance, so an error is the honest answer. A caller can avoid it with knots that start at 0.
+2. **Return the nearest parameter with its distance from the plane**, and let the caller decide. It weakens the promise that every point is within the tolerance.
+3. **Move the knots of such curves to start at 0 on import.** The p-curves of the edge must move with them.
+4. **For the touch, allow for one step of the parameter in the search for the lowest point**, as at an open end. Recommended if a real curve meets it: a trial gave no error in the same random cases.
+
+**Cost.** Option 2 adds a field to a public type. Option 3 is work in the importer. Option 4 is a few lines in `lowest` in `crates/intersect/src/curve_surface/spline.rs`, and a test.
+
+**Source.** PR #376 (P5-17, part 1), and PR #379 (P5-17, part 2) for the touch.
+
 ## A curve and surface point does not say which side the curve enters
 
 **What.** A `Transversal` point of `CurveSurfaceIntersection` says that the curve crosses the surface, not from which side to which. The side is the sign of the curve's tangent against the surface's normal at the point.
 
-**When it matters.** When P5-27 classifies the pieces of an edge as inside or outside the other body: it has to know where each piece starts, and can get it by evaluating the tangent and normal itself.
+**When it matters.** When a caller follows a curve through a body, as a ray or the pieces of an edge: it has to know on which side each stretch is, and can get it by evaluating the tangent and normal itself.
 
 **Options**
-1. **Leave it** until P5-27 asks. Recommended: the information is one dot product from the curve and surface, and a field on `CurveSurfacePoint` is a cheap change under `#[non_exhaustive]`.
+1. **Leave it.** Recommended: the information is one dot product from the curve and surface, which `locate_solid.rs` in `kernel` takes for its rays (P5-27), and a field on `CurveSurfacePoint` is a cheap change under `#[non_exhaustive]`.
 2. **Add a `side` field** to `CurveSurfacePoint` now.
 
 **Cost.** Option 2 adds one field, set by a setter so that `new` keeps its arguments, and a sign to each solver.
 
 **Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface.rs`).
 
-## A ray that starts within the tolerance of a face gets a `Tangent` point at its start
+## Whether a point is in a solid is not answered past a face of another kind, or in a very narrow place
 
-**What.** An end of a curve that is less than the tolerance from the surface is reported as a point at the end's own parameter, and replaces every root on the stretch of the curve from that end that stays within the tolerance. It is `Transversal` if it replaces one root, and `Tangent` if it replaces none or several. A ray cast from a point that is on a face, to within the tolerance, therefore gets a `Tangent` point at `t` = 0 for that face.
+**What.** `locate_in_solid` first asks whether the point is on a face, an edge or a vertex, and then follows up to 24 rays from it. Three cases give an error.
+1. A ray is judged only against planes and cylinders, though `intersect_curve_surface` is the only part that has to learn more. If every ray reaches the box around a face on another surface or is in doubt, the answer is `UnsupportedSurface` with that face. A point inside such a body nearly always gets it.
+2. If all 24 rays come within the tolerance of an edge, a vertex or a touch, the answer is `BudgetExceeded`. No case is known but bodies made for it, with an edge put on each ray. An edge 10 mm long and 10 mm away blocks about one direction in 7 million at the default tolerance, but the share grows as the point comes nearer: it is about one in 30 for one 10 tolerances away.
+3. Where the p-curves at a corner end further from the vertex than its tolerance, which `validate_geometry` accepts, the step between them can cut a part off the face. A point as near the vertex as those ends, and on no vertex or edge, gets `BudgetExceeded`.
 
-**When it matters.** P5-27 casts rays to tell inside from outside, and drops a ray that passes within the tolerance of a tangent. A point on a face would drop every ray and end in `BudgetExceeded`.
+**When it matters.** (1) for a boolean with cones, spheres, tori and splines. (2) for P5-28, which can pick another point of the same group of faces.
 
 **Options**
-1. **P5-27 tests "on" a face with P5-18 before it casts a ray.** Recommended: "on" is an answer on its own, and rays are needed only for points that are on no face.
-2. **Add a "starts on the surface" mark to `CurveSurfacePoint`**, so that P5-27 can skip the start point of a ray and keep the others.
+1. **Take each surface into `Carrier` in `locate_solid.rs`** when the solver of its curves lands. Recommended. A carrier has to be a surface that the ray cannot leave, so for a spline surface it is another rule: the ray is also in doubt near the sides of the patch.
+2. **Try more directions**, from a fixed sequence, if a real body blocks all 24.
 
-**Cost.** Option 2 adds a field (or a `Contact` variant) under `#[non_exhaustive]`, and a rule for what the start of a ray that crosses at once means.
+**Cost.** Option 1: a branch in `Carrier::of` and in `distance_from_carrier` for each surface. Option 2: a longer constant and its tests.
 
-**Source.** P5-16 (PR #322, `crates/intersect/src/curve_surface.rs`).
+**Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
+
+## Beside an edge with p-curves off it, "on" and "off" can differ from the face within about the tolerance
+
+**What.** `locate_in_face` places a point against a face's p-curves, which may be up to the edge's tolerance from the edge. So `locate_in_solid` can call a point a little nearer a face than the tolerance inside or outside, or one a little further on it. Tries on prisms with moved edges and p-curves found the first from 0.89 tolerances and the second up to about 1.12. No point was put on the wrong side.
+
+**When it matters.** When P5-28 expects the on or off answer to follow the face's surface exactly beside such an edge.
+
+**Options**
+1. **Leave it.** Recommended: it is within the accuracy of the body itself, and no side is wrong.
+2. **Judge "on" near an edge against the edge's curve** instead of the p-curve, for points within a few tolerances of it.
+
+**Cost.** Option 2 is a second test in `crates/kernel/src/locate.rs` beside each edge.
+
+**Source.** P5-27 (`crates/kernel/src/locate.rs`).
+
+## Each question about a point in a solid measures every face again
+
+**What.** `locate_in_solid` takes the box around each face, and the curve box of each edge, on every call. `locate_in_face` then walks the boundary of each face that the ray hits, as the entry on many points on one face says.
+
+**When it matters.** When P5-28 asks about two points for each group of faces of a body with thousands of faces.
+
+**Options**
+1. **Keep the `Solid` value in `locate_solid.rs` for all points of one body.** Recommended for P5-28: it holds the boxes already, and only its constructor and one method have to be `pub(crate)`.
+2. **Search the boxes with a grid**, as `close_pairs` in `face_pairs.rs` does, so that a ray does not look at each of them.
+
+**Cost.** Option 1 moves a few lines from the function to a method. Option 2 is a walk of the ray through the grid.
+
+**Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
 
 ## A curve in the carrier of a surface is `LiesIn` even off the patch, and one that crosses the carrier off the patch is `Empty`
 
@@ -3277,7 +5004,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 2. The speed that scales the flattening of a curved p-curve is a bound from the control net (the longest step of the derivative's control points, with the weights' range for a rational surface), not the largest speed. On a rational surface with weights far apart it can be several times too high, so the polyline is finer than needed, never coarser.
 3. A foot on the seam of a closed spline direction is at the start of the domain (PR #339), as for the analytic surfaces.
 
-**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis; (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a caller that reads the foot, which none can today.
+**When it matters.** (1) For a face on a spline cylinder, cone or sphere asked about a point on the axis, and for a boolean where a curved edge of one operand goes through the centre of a spline circle of the other: the search for where edges pass asks for a foot at each sample, so `new_vertices` gives the same error (P5-22); (2) for rational surfaces with a large range of weights and curved p-curves, where it costs time; (3) for a caller that reads the foot, which none can today.
 
 **Options**
 1. **Leave it** until a body shows one of these. Recommended: the point on a spline circle's axis is rare, and an error says so.
@@ -3380,7 +5107,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## The boolean's size check measures vertices, and its guard band looks at vertices of one operand
 
-**What.** `check_operands` takes the model's size from the box around every vertex of both operands, and the longest side of it. A curved face or edge can reach past its vertices (a cylinder bulges beyond the box of its end vertices), and such a body can be larger than the check says. The guard band is checked between the vertices within each operand, as Q3 asks, and not between an edge and a vertex, two edges, a face and a vertex, or the two operands: those are met where the operation finds them close, in P5-22 to P5-43. A cavity is not looked for: `VoidOperand` is P5-48's.
+**What.** `check_operands` takes the model's size from the box around every vertex of both operands, and the longest side of it. A curved face or edge can reach past its vertices (a cylinder bulges beyond the box of its end vertices), and such a body can be larger than the check says. The guard band is checked between the vertices within each operand, as Q3 asks, and not between an edge and a vertex, two edges, a face and a vertex, or the two operands: those are met where the operation finds them close, in P5-22 to P5-43. An operand with a cavity is refused, but as `InvalidOperandCause::Invalid`, since `validate_geometry` calls the cavity's wall inside out (S9). `VoidOperand`, which names it for what it is, is P5-48's.
 
 **When it matters.** A body whose faces extend past its vertices by a large share of 1e11 tolerances, or an operand whose vertex is within 100 tolerances of the other operand's face, passes here and fails or goes wrong later.
 
@@ -3391,6 +5118,28 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 2 adds `bounds` to the two geometry traits (a breaking change to a released trait) and changes `check_size` and `check_guard_band` in `crates/kernel/src/operands.rs`.
 
 **Source.** PR #333 (`crates/kernel/src/operands.rs`).
+
+## New vertices: what is refused more than need be, or not looked for
+
+**What.** Seven limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
+- Only vertices are held to the guard band. An edge that passes a face or an edge, or a vertex that stands over a face, at the tolerance or more and at most 100 tolerances away gives no point and no error. Under the tolerance each of these gives a point or a fault, with three exceptions: the two limits below on the sampled search and on a crossing inside a face, and a second place where the same two edges pass within the guard band of where they cross, which is taken for the same one. That band is 100 times the widest of the session's tolerance and the two edges' stored ones, so up to 1000 session tolerances. An edge is met with its own tolerance, so a vertex that only its larger stored tolerance would put on a face or on an edge gives no point either.
+- An edge that lies in the plane or cylinder of a face and reaches it, or passes within the tolerance of an edge of it, is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
+- A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
+- Two edges that cross less than the tolerance apart can still be refused, as `GuardBandViolation` or `AmbiguousVertices`. Each edge may cross a face of the other within the tolerance of the other edge, and where the faces are narrow or lean the two crossings are more than the tolerance apart.
+- The search for where two curves pass looks at a curve that turns in parts: at least 64, and 8 for each control point of a spline. A part of a circle is about a tenth of its radius, 10 mm on a radius of 100 mm. Of two places closer together than about two and a quarter parts, which is a fifth of the radius, the search can find only one, and where that is the one at the tolerance or more, the one under it gives no point.
+- A crossing inside a face can be missing. The intersector gives one point for a stretch of an edge that stays within the tolerance of a plane or a cylinder. If that point is off the trimmed face it is dropped, and with it a crossing further along the stretch, on the face. The edge passes the face's boundary on the way and has a vertex there, and none where it crosses. At a tolerance of 2^-10, the rim of a drum of radius 64 that dips half a tolerance under the top of a cube, 5 tolerances past its edge, crosses the top face 118 tolerances inside it; with its lowest point over the face it is `TangentContact`. So does a straight edge that has an end outside the face, within the tolerance of its plane, and crosses the plane inside it further along that stretch. The point need not be off the face by more than rounding. The intersector can measure an end that stands exactly a tolerance past a plane as a hair under it, and gives that end in place of the crossing; `meet` then asks `locate_in_face`, which can measure the same point as a hair over, `Outside`, and drops it. So the corner of a cube exactly a tolerance past a face is accepted as no contact in a few turned copies of a hundred.
+- Contacts of two faces away from every edge of both are not looked for here, only where an edge meets a face or passes an edge. Two drums that cross at right angles and touch, or overlap by half a tolerance, give no vertex and no fault. Meeting the surfaces of each pair of faces is P5-23's.
+
+**When it matters.** The first, where the boolean is to refuse every near miss inside the guard band: the corpus of P5-20 asks for `GuardBandViolation` for two cylinders side by side in it, and this step gives it only where vertices or points of the two come that near. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice within a few parts. The sixth, for P5-23: it cuts the curve of two faces at these vertices and takes an end with no vertex for an internal fault, and the curve from the vertex on the face's edge to the lost crossing has such an end. The seventh, for any step that would take the silence of this one for no contact.
+
+**Options**
+1. **Leave the first five until P5-36, P5-37, P5-38 and P5-41, and the seventh to P5-23.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
+2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
+3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended with P5-23, the first step that needs them.
+
+**Cost.** Option 2 adds a comparison of surfaces that P5-38 writes anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
+
+**Source.** P5-22 (`crates/kernel/src/new_vertices.rs`, `new_vertices/approach.rs`).
 
 ## Nearest point on a cone does not search past the apex
 
@@ -3419,20 +5168,6 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 **Cost.** Option 1 is two cases and their expected outcomes; no library code changes.
 
 **Source.** PR #334 (`crates/kernel/tests/hard_cases.rs`).
-
-## The round trip cannot measure a tilted box far from the origin
-
-**What.** `round_trip` compares volume and area by `test_bodies::measure` on both sides. For a 10 by 20 by 30 mm box, tilted, with its origin at (7e5, -3e4, 12.5) mm, the oracle runs out of its time budget, so the helper fails on a body that loads correctly. The same box at (1e3, -30, 12.5) mm takes under a second.
-
-**When it matters.** An end-to-end task of phase 5 that calls the helper on rotated operands hundreds of metres out.
-
-**Options**
-1. **Measure about a point of the body in the oracle's far cases.** Recommended: find where the integrator stalls and make it converge; the helper then needs no change.
-2. **Move both bodies to the origin before measuring.** A change in the helper only, but a rigid motion adds rounding of its own.
-
-**Cost.** Option 1 is a change in `crates/test-bodies/src/measure.rs` with a far-placement test.
-
-**Source.** PR #352 (`crates/kernel/tests/round_trip.rs`).
 
 ## A stationary point of higher order on a conic's distance from an axis is located only to about the cube root of the rounding
 
@@ -3464,7 +5199,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 ## A curve and a surface beyond the dynamic range lose points without an error
 
-**What.** `intersect_curve_surface` does not check sizes. A root is dropped if its point, evaluated on the curve, is not under the tolerance from the patch, and at a size of about 1e15 times the tolerance or more the rounding of the point alone exceeds that. An ellipse with radii 3e9 and 1e9 mm and a cylinder of radius 2e9 mm, at a tolerance of 1e-6 mm, give three of their four crossings, and radii ten times those give `Empty`; at a tenth of the size all four are found. The error `Geometry(Overflow)` comes only when a distance does not fit an `f64`.
+**What.** `intersect_curve_surface` does not check sizes. A root is dropped if its point, evaluated on the curve, is not under the tolerance from the patch, and at a size of about 1e15 times the tolerance or more the rounding of the point alone exceeds that. An ellipse with radii 3e9 and 1e9 mm and a cylinder of radius 2e9 mm, at a tolerance of 1e-6 mm, give three of their four crossings, and radii ten times those give `Empty`; at a tenth of the size all four are found. The same ellipse as a spline can give three at the first size, by the way its points are rounded, but at ten times that it gives `BudgetExceeded`, because no parameter places a crossing to within the tolerance. The error `Geometry(Overflow)` comes only when a distance does not fit an `f64`.
 
 **When it matters.** Only for a caller of `intersect` that passes sizes over the dynamic range, 1e11 times the tolerance (design.md); design.md has a boolean refuse such an operand.
 
@@ -3476,19 +5211,38 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
 
-## A distance within rounding of the tolerance can be judged differently by two parts of the curve and surface solver
+## A touch that is off the patch is dropped with the crossings it stands for
 
-**What.** The solvers measure how far the curve is from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. An end of the curve whose distance is that close to the tolerance can count as an end, replace the root beside it, and then be dropped as off the patch, so that the root is lost. This was seen with an ellipse that hugs a tilted cylinder and starts where it is one tolerance away. By the same reasoning, though it was not seen, a flat peak at exactly the tolerance could give two touches about 1e-5 rad apart, one on each side of a point that rounding puts outside.
+**What.** A stretch of a curve that stays less than the tolerance from a plane or a cylinder gives one point, and the solvers choose it without looking at the patch. If that point is off the patch, `finish` drops it, and nothing is reported even if the curve crosses the patch elsewhere on the stretch. There are two ways to get there:
 
-**When it matters.** When a curve starts or peaks at the tolerance from a surface to about 1e-15 of its size. Input that is not built for it is not that close, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+- **The point is past the edge of the patch.** A line that dips 5e-7 mm into a cylinder of radius 1 mm, at a tolerance of 1e-6 mm, crosses the wall 1e-3 mm to either side of its nearest approach. If the patch ends between the approach and one of the crossings, the result is `Empty` though that crossing is on the patch. It is the same for the middle one of three crossings on a stretch, and for a curve that starts on the stretch, before the approach.
+- **The approach is within rounding of the tolerance.** The solvers measure the distance from the carrier in one way, and `finish` measures the evaluated point from the patch in another; the two differ by a few units in the last place. A dip that deep can be merged into one touch, which is then found to be a tolerance away and dropped. Of dips within 1e-15 mm of a tolerance of 1e-6 mm, on shapes of radius 0.5 to 20 mm turned at random and placed up to 35 mm from the origin, about one in ten to one in six gave `Empty` though the curve crosses the surface twice (100,000 for each pair of shapes). An ellipse with a flat peak at that distance from a cylinder can also give a touch between the two crossings, three points in all: from none to about a third of 50,000, depending on how the peak splits in two. A spline that comes that near to the tolerance can lose its touch in the same way.
+
+An end of a curve does neither: it replaces the point of its stretch only if it is on the patch itself, and each point where a circle or an ellipse turns back is measured once, for the solver and for the ends.
+
+**When it matters.** The first, when P5-22 cuts an edge that leaves a surface's domain while it grazes the surface: the two crossings of such a stretch are up to 0.09 mm apart for a radius of 100 mm at the default tolerance. The second, only when a curve peaks at the tolerance from a surface to about 1e-15 of its size, which input not built for it does not; design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 
 **Options**
-1. **Let an end replace roots only if its own point passes the patch test.** Recommended: it removes the lost root. It also changes which point is kept when the end is off the patch and the root is on it, so it needs its own tests for lines and planes.
+1. **Let a touch stand for its crossings only if it is on the patch, as an end does.** Recommended: it is the same rule, and covers both. The solvers give each stretch's crossings along with its point, and `finish` falls back on them. It has to be settled first what contact a crossing has when the one it was merged with is off the patch.
 2. **Leave it.**
 
-**Cost.** Option 1 moves the patch test of the ends to the top of `finish` in `crates/intersect/src/curve_surface.rs`, for every pair.
+**Cost.** Option 1 adds the crossings to `Root` in `crates/intersect/src/curve_surface.rs`, fills them in in `cylinder.rs` and `plane.rs`, and needs tests with the patch cut on each side of the approach for every pair.
 
-**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`; the rule for ends is from PR #322).
+**Source.** P5-16 (PR #322 for the rule for touches, PR #353 for the rounding; `crates/intersect/src/curve_surface.rs`).
+
+## A crossing in the gap of an arc just short of a turn makes the seam a touch
+
+**What.** An arc of a circle or an ellipse that falls short of a turn by less than the tolerance counts as closed, and its two ends are one point. If the curve would cross the plane or the cylinder in the missing piece, there is no root in the domain, so that point is `Tangent`, though the arc starts on one side and ends on the other. At a tolerance of 1e-6 mm, a circle of radius 1 mm that starts 3e-7 mm past a plane and ends 3e-7 mm before it gives one `Tangent` and, half a turn on, one `Transversal`. A whole turn from the same start gives two `Transversal` points.
+
+**When it matters.** When a caller counts the crossings of a closed edge to tell inside from outside, and the edge's curve is not quite a whole turn, as in a file written with fewer digits.
+
+**Options**
+1. **Move a root in the missing piece to the nearer end.** Recommended: the ends are one point already, so the root is less than the tolerance from it.
+2. **Leave it.** The contact follows the rule for ends, which says `Tangent` where there is no root in the domain.
+
+**Cost.** Option 1 is a change to `placed` in `crates/intersect/src/curve_surface/cylinder.rs` and to the angles in `plane.rs`, and a test for each.
+
+**Source.** P5-16 (PR #353, `crates/intersect/src/curve_surface.rs`).
 
 ## The search for faces that can meet sweeps along x only
 
@@ -3502,3 +5256,164 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 3. **Leave it.**
 
 **Source.** PR #354 (task P5-21).
+
+## A macOS-only fault shows first on the PR into `main`
+
+**Limit.** The macOS jobs run only for changes going into `main`, so a PR into `gpullela/dev` is not tested on macOS.
+
+**When it matters.** When a change breaks a test on macOS only. It is seen on the PR into `main`, where finding the dev PR that caused it takes longer and the fix holds up the release.
+
+**Options**
+
+1. **Leave it.** Recommended while such faults are rare: macOS runners are in short supply.
+2. **Run the macOS jobs nightly** on `gpullela/dev`, which finds a fault within a day.
+3. **Run them on dev's PRs again**, at the cost of the wait for runners.
+
+**Cost.** Options 2 and 3 are workflow changes (`.github/workflows/`, protected), so they need the owner's OK.
+
+**Source.** PR #367.
+
+## Nothing checks the numbers and names in `docs/adr/`
+
+**Limit.** Two decision files can share a number, because their names can differ, and a name that does not fit the pattern is not noticed.
+
+**When it matters.** When two branches use the same number by mistake. A mention of `PR-<number>.md` then leads to two files.
+
+**Options**
+
+1. **A small test that reads the folder.** Recommended: it fails on a repeated number or a name that does not fit.
+2. **Leave it.** The number is the pull request's own, so a clash needs a typing error.
+
+**Source.** PR #372.
+
+## A fitted edge whose error is near the tolerance touches a surface many times
+
+**What.** `intersect_curve_surface` gives one point for each stretch of a curve that stays less than the tolerance from the surface. A spline fitted to a curve in the surface leaves the band and comes back wherever its error passes the tolerance, so one edge that was meant to lie in the surface gives many `Tangent` points and no `LiesIn`. An oblique ellipse in a cylinder of radius 10 mm, written as 50 cubics, is off the wall by up to 0.65 of the default tolerance and lies in it. If the cylinder is moved sideways by one tolerance, the same edge gives 20 `Tangent` points. With 64 cubics, off by up to 0.24, it gives 14.
+
+**When it matters.** When a spline edge of an earlier boolean meets the face it was cut from and stores less than its error: P5-22 calls with the stored tolerance, and reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **P5-22 calls with the edge's stored tolerance**, which covers the error of the fit. Recommended: the edge says how far off it may be, and the result is then `LiesIn`.
+2. **Merge touches with short gaps between them.** It needs a second threshold for the gaps.
+
+**Cost.** Option 1 is nothing here. Option 2 changes the stretches in `crates/intersect/src/curve_surface/spline.rs`, `plane.rs` and `cylinder.rs`.
+
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A stretch of a spline in a plane or a cylinder is one point, without its length
+
+**What.** A spline can lie in a plane or a cylinder for part of its length and then leave it. `intersect_curve_surface` gives one point for that part, as for any stretch in the band, and nothing says how long the part is. Which point of such a part is named is up to rounding, and so is which of two equally deep dips in one stretch.
+
+**When it matters.** When P5-22 or P5-37 needs the piece of an edge that lies in a face: it gets one vertex where it needs two.
+
+**Options**
+1. **Add the stretch's two parameters to `CurveSurfacePoint`.** Recommended: the solver has them, and the type is `#[non_exhaustive]`, so no caller breaks.
+2. **Leave it**, and let P5-37 cut the edge at its knots first and ask about each piece. A part need not end at a knot.
+
+**Cost.** Option 1 adds the ends of the stretch to `Root` in `crates/intersect/src/curve_surface.rs`, and bisection for where the curve enters and leaves the band.
+
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## The contact of an end is judged without what is past it for a spline, and with it for a circle or an ellipse
+
+**What.** An end less than the tolerance from the surface gets the contact of its stretch. For a circle or an ellipse the solver knows the rest of the curve past the end. A spline has none, so its end is `Transversal` if it is on the surface or past it and the curve is on its way through to the side on which it leaves, and `Tangent` if not: also where the curve is level at the end and would turn back there, or first runs level for the tolerance or more and then turns off. The two can differ where the curve turns back more than once in the band beside the end. Also, a spline that is nearest to the surface at an end of its domain gets no other point for that stretch: if the end is off the patch, a second, shallower dip of the same stretch that is on the patch is not reported, though it is for a circle or an ellipse.
+
+**When it matters.** When a caller compares a circle's points with those of its spline, for a curve that hugs the surface.
+
+**Options**
+1. **Leave it.** Recommended: both answers follow the rule, and the difference needs two turns inside the band.
+2. **Report the dip** when the end is off the patch: search the stretch again from the first place where the curve turns away.
+
+**Cost.** Option 2 adds a second search to `touch` in `crates/intersect/src/curve_surface/spline.rs`.
+
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## Rounding decides the contact of an end that is exactly on a surface, and a circle and its spline can differ there
+
+**What.** Where a line or an arc crosses a plane or a cylinder exactly at its end, rounding puts the root in the domain or just past it, so `intersect_curve_surface` gives `Transversal` or `Tangent`. In random checks with a plane it was `Tangent` in about 35 to 50% of cases if the end was far from the origin of the model or of the plane, and for lines with a cylinder in up to about half. The same curve as a spline is steadily `Transversal`, because the solver for splines allows for rounding before it asks whether the end is on the surface and whether the curve is level there. The allowance is 16 steps of an `f64` at the curve's distance from the origin of the model. It has a cost where a curve ends very near a highest point but not at it. For an arc of radius 1 mm, 10 m from the origin:
+- one that starts up to about 1e-5 mm after its highest point, on a plane through that point, is `Transversal`, though it starts just under the plane and moves away;
+- one that starts up to about 5e-11 mm after its highest point, past the plane, is `Tangent`, though it only crosses it.
+
+**When it matters.** When P5-22 reads the contact of an edge's end that lies on the other body's face: whether it is a crossing or a touch cannot be told from the edge alone. It takes an end that leaves the surface at a slope over 1/100 for a vertex either way; at a shallower one rounding still decides between a vertex and `TangentContact`.
+
+**Options**
+1. **Let P5-22 decide such a vertex from the faces around it**, and not from the contact of the end. Recommended: an edge that stops on a face neither crosses nor touches it by itself.
+2. **Give lines, circles and ellipses the same allowance**, so that they are steadily `Transversal` too. It changes results that callers of P5-16 already see.
+
+**Cost.** Option 2 changes `line` and `conic` in `crates/intersect/src/curve_surface/plane.rs`, and the same in `cylinder.rs`.
+
+**Source.** PR #379 (P5-17, part 2) and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`), and P5-16's solver (`plane.rs`, `cylinder.rs`).
+
+## A spline that hardly moves on its first piece can get a touch at an end where it crosses
+
+**What.** The end of a spline that is on a surface or past it is `Transversal` if the curve goes through there. To tell, the solver looks on the Bezier piece at the end for the first control point that moves by more than its rounding, and then on the next pieces. The rounding grows with the degree and with the distance from the surface's origin, and a short piece moves less. If no piece tells, the end is `Tangent`, and the crossing just after it is not reported.
+
+- **A curve with a slope** is hit only near the edge of the dynamic range. The test case is a straight line that starts half a tolerance inside a cylinder of radius 10 mm, 1 km up its axis. In 200 equal pieces it gets `Tangent` if it goes out by up to about 2.3 tolerances at degree 5, 4.8 at degree 8 and 34 at degree 25. In one piece it is right at every degree, and so it is at degree 3 in 200 pieces.
+- **A curve that is exactly level at its end**, and leaves it like `t^3`, is hit sooner. In cubics, 200 equal pieces get `Tangent` if the whole curve goes out by up to about 15 tolerances at 100 mm up the axis, and about 153 at 1 m. That is for a curve about 1 mm long. The limit grows with the furthest point of the curve: it is about 31 tolerances for one that runs from 100 to 200 mm up the axis.
+
+**When it matters.** When an edge of many pieces stops just past a face of the other body, far from the origin or level with the face: P5-22 reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **Leave it.** Recommended: fitted edges are mostly cubics, and one of up to 200 pieces fails only if it is level at an end that is less than the tolerance from the surface.
+2. **Bound the rounding of each control point as it is computed**, instead of by the degree and the size of the whole curve. The bound is then nearer to the real error, but `restrict` in `nurbs` has to return it.
+
+**Cost.** Option 2 changes `restrict` in `crates/nurbs` and `rounding` and `heads_for` in `crates/intersect/src/curve_surface/spline.rs`.
+
+**Source.** PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A spline that is level at its end can count as a crossing if a knot is very close to the end
+
+**What.** An open spline that starts level on a plane and turns off like a parabola is `Tangent` there. If a knot is so close to the end that the curve moves by less than the allowance for rounding before it, `intersect_curve_surface` asks the next piece, extended back to the end. If the curvature changes at that knot, the extended piece has a slope at the end, and the end is `Transversal`. An example is the spline of degree 2 with knots 0, 0, 0, 1e-8, 1, 1, 1 and heights 0, 0, 2e-8, 1 over the plane. It rises by 2e-16 mm before the knot. With the knot at 1e-6 and the third height 2e-6 the answer is `Tangent`. It goes the other way too: a curve that slopes at its end only up to such a knot can be `Tangent`. In random splines cut at a level point, with a knot between 1e-6 and 1e-11 of the domain from the cut, a few percent of the ends were `Transversal`. Far from the origin of the model the allowance is larger, and a few were with a knot at 1e-4.
+
+**When it matters.** When P5-22 reads the contact of an edge's end on the other body's face, and the edge was cut close to one of its knots.
+
+**Options**
+1. **Leave it.** Recommended: to within rounding the curve is the same as one that crosses at a shallow angle, and P5-22 can decide such a vertex from the faces around it, as for any end that is on a plane.
+2. **Let the first piece decide, however short it is**, with no allowance for rounding. Rounding then decides whether an end is level, and an arc that starts level with the plane can come back as a crossing.
+
+**Cost.** Option 2 changes `heads_for` in `crates/intersect/src/curve_surface/spline.rs`, and fails `an_arc_that_starts_or_ends_level_with_the_plane_touches_it_there_as_a_spline_too`.
+
+**Source.** PR #379, P5-17, part 2 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A closed spline whose ends are on either side of the tolerance can give a touch beside a crossing
+
+**What.** A spline whose ends are less than the tolerance apart counts as closed, so one end can be less than the tolerance from a plane or a cylinder and the other not. The stretch then ends at the seam. A curve that comes down to 0.75 tolerances over the plane at its end, starts again at 1.25 tolerances and goes on through the plane gives a `Tangent` at the end and a `Transversal` just after the start, though it passes the plane once there. Ends whose heights differ by rounding only are taken for one point, so a circle or an ellipse written as a spline does not do this.
+
+**When it matters.** When P5-22 cuts a closed edge whose curve closes only roughly, as in a file written with few digits, and its seam is about one tolerance from the plane. It reads a `Tangent` as a contact to refuse.
+
+**Options**
+1. **Leave it.** Recommended: both points are there, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+2. **Take the ends for one point however far apart they are.** An end that is past the tolerance is then not seen: a curve that is that far off the plane there could be said to lie in it, and two crossings to be a touch.
+
+**Cost.** Option 2 drops the comparison with the rounding in `join_ends` in `crates/intersect/src/curve_surface/spline.rs`, and measures `LiesIn` before the ends are joined.
+
+**Source.** PR #379 (P5-17, part 2), and PR #383, P5-17, part 3 (`crates/intersect/src/curve_surface/spline.rs`).
+
+## A plane with a cylinder can report a point within the tolerance of an arc's end
+
+**What.** Where a circle or an ellipse leaves a patch for less than the tolerance, the two parts on either side of the gap are reported apart. Two arcs can then end less than the tolerance from each other, and a part shorter than the tolerance is a point that close to the end of an arc. It happens too where a cylinder's turn is short of whole by less than the tolerance, say 1e-6 rad on a radius of 2 mm, and a patch cuts just past the gap: the result is an arc and an isolated point beside its end.
+
+**When it matters.** It needs an edge of a patch within the tolerance of another cut or of the gap in the turn, which is rare, and nothing is lost. When P5-22 or a later task takes each point of a result for a contact of its own.
+
+**Options**
+1. **Leave it.** Recommended: whoever splits faces has to merge points within the tolerance of each other as it is.
+2. **Join the parts in `surfaces`**, dropping a point that is within the tolerance of an arc's end and joining arcs across such a gap.
+
+**Cost.** Option 2 is a pass over the ranges in `crates/intersect/src/surfaces/arcs.rs`, with tests at the threshold. A joined arc then leaves its patch over the gap.
+
+**Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).
+
+## A circle or an ellipse just past the edge of a plane's patch is not cut there
+
+**What.** Where rounding is large, as for a plane almost along a cylinder's axis or for the circle that stands for a slightly tilted cut, `intersect_surfaces` does not cut a conic that goes past the edge of the plane's patch by no more than its allowance for rounding, which is at most half the tolerance. The arc and its p-curve on the plane then run past the edge. Its `error` is measured to the carriers, not to the patches, so it does not show how far. The P5-11 checker rejects such a result, with `PcurveOutsideDomain` and `ErrorUnderstated`.
+
+**When it matters.** When a face operation expects the p-curve of an intersection curve to stay inside its face, or checks a result with the P5-11 checker.
+
+**Options**
+1. **Leave it.** Recommended: the curve is past the edge by no more than half the tolerance, and a line along an edge is treated the same way.
+2. **Clamp the p-curve to the domain**, with the move added to `error`.
+3. **Cut at the edge with no allowance.** Rounding then decides whether a grazing arc is cut, and on a long, flat ellipse that moves its ends a long way.
+
+**Cost.** Option 2 builds a p-curve that is not the plain closed form, in `crates/intersect/src/surfaces.rs` and `pcurve.rs`. Option 3 changes `crates/intersect/src/surfaces/arcs.rs` and the tests of its thresholds.
+
+**Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).

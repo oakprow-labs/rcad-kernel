@@ -1,9 +1,11 @@
 use crate::{Direction, ParameterFault, StopReason};
+use geometry::{GeometryError, ParameterRange};
 use nurbs::NurbsError;
 use std::fmt;
 
 /// Error returned by fallible operations in the `fit` crate.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum FitError {
     /// A fit tolerance was zero, negative, NaN or infinite.
     InvalidTolerance { distance: f64 },
@@ -132,11 +134,44 @@ pub enum FitError {
         u_interior_knots: usize,
         v_interior_knots: usize,
     },
+    /// A curve, a p-curve or a surface could not be evaluated where it was
+    /// needed. A p-curve that is outside the surface's domain there is one
+    /// case.
+    Geometry(GeometryError),
+    /// No bound on the derivatives of a curve of this type is known. There is
+    /// one for a `Line`, a `Circle`, an `Ellipse` and a `NurbsCurve`.
+    UnsupportedCurve,
+    /// No bound on the derivatives of a surface of this type is known. There
+    /// is one for a `Plane`, a `Cylinder` and a `NurbsSurface`.
+    UnsupportedSurface,
+    /// The domain of a p-curve was not exactly that of its curve.
+    PcurveDomainMismatch {
+        curve: ParameterRange,
+        pcurve: ParameterRange,
+    },
+    /// No map from a curve's parameter to `(u, v)` was given to fit a p-curve
+    /// to, and there is none that is known for the surface. There is one for a
+    /// `Plane` and a `Cylinder`.
+    NoParameterMap,
+    /// The fit of a p-curve stopped with a `bound` on its 3D error over the
+    /// `tolerance`. It was fitted to `samples` samples, and more would have gone
+    /// over the limit, or closer together than `f64`s are.
+    PcurveBoundNotMet {
+        bound: f64,
+        tolerance: f64,
+        samples: usize,
+    },
 }
 
 impl From<NurbsError> for FitError {
     fn from(error: NurbsError) -> Self {
         Self::Nurbs(error)
+    }
+}
+
+impl From<GeometryError> for FitError {
+    fn from(error: GeometryError) -> Self {
+        Self::Geometry(error)
     }
 }
 
@@ -312,6 +347,37 @@ impl fmt::Display for FitError {
             } => write!(
                 f,
                 "the curve misses row {index} by {residual}, more than {limit}"
+            ),
+            Self::Geometry(error) => error.fmt(f),
+            Self::UnsupportedCurve => write!(
+                f,
+                "no bound on the derivatives of a curve of this type is known"
+            ),
+            Self::UnsupportedSurface => write!(
+                f,
+                "no bound on the derivatives of a surface of this type is known"
+            ),
+            Self::PcurveDomainMismatch { curve, pcurve } => write!(
+                f,
+                "the p-curve's domain [{}, {}] is not the curve's [{}, {}]",
+                pcurve.start(),
+                pcurve.end(),
+                curve.start(),
+                curve.end()
+            ),
+            Self::NoParameterMap => write!(
+                f,
+                "no map from the curve's parameter to (u, v) was given, and none is known \
+                 for this surface"
+            ),
+            Self::PcurveBoundNotMet {
+                bound,
+                tolerance,
+                samples,
+            } => write!(
+                f,
+                "with {samples} samples the bound on the p-curve's 3D error is {bound}, \
+                 over the tolerance {tolerance}"
             ),
         }
     }

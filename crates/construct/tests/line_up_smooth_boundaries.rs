@@ -25,8 +25,9 @@
 //! is: a start, not an end.
 
 use crate::common::section_limits::*;
+use crate::common::sections::conic_section;
 use construct::{ConstructError, LinedUp, SectionChange, StartMove};
-use nurbs::NurbsError;
+use nurbs::{NurbsCurve, NurbsError};
 
 fn parameter_of(lined: &LinedUp) -> f64 {
     assert!(!lined.changes[1].turned);
@@ -134,6 +135,73 @@ fn the_nearest_point_does_not_depend_on_the_tolerance() {
     }
 }
 
+// ---------------------------------------------------------------- a knot beside it: `< linear / 8`
+// `plain_a` against the same rectangle with more points on its top leg. `T = (0, 1, 1)`, so a
+// point at `(side, 1, 1)` is about `|side|` from the nearest point.
+
+/// As `mover(2.0)`, with a knot at each `side` of the top leg, in order.
+fn mover_with_knots(sides: &[f64]) -> Section {
+    let mut points = vec![[2.0, 1.0, 1.0]];
+    points.extend(sides.iter().map(|&side| [side, 1.0, 1.0]));
+    points.extend([
+        [-4.0, 1.0, 1.0],
+        [-4.0, -1.0, 1.0],
+        [4.0, -1.0, 1.0],
+        [4.0, 1.0, 1.0],
+        [2.0, 1.0, 1.0],
+    ]);
+    polyline_segment(&points)
+}
+
+#[test]
+fn the_start_goes_to_a_knot_nearer_than_an_eighth_of_the_linear_tolerance() {
+    // `B(knot).distance(B(t1)) < linear / 8` starts at the knot, before `t1` or after it.
+    for side in [pow2(-10), -pow2(-10)] {
+        let sections = vec![plain_a(), mover_with_knots(&[side])];
+        let b = &sections[1][0];
+        let t1 = parameter_of(&run_default(&sections).unwrap());
+        let knot = b.knots().as_slice()[2];
+        assert_eq!(t1 > knot, side > 0.0, "t1 = {t1}");
+        let d = dist(b.point_at(knot).unwrap(), b.point_at(t1).unwrap());
+        assert!((d - side.abs()).abs() < 1e-9, "{d}");
+        for (eighth, start) in [(down(d), t1), (d, t1), (up(d), knot)] {
+            let linear = 8.0 * eighth;
+            let lined = run(&sections, linear, ANGULAR).unwrap();
+            assert_eq!(lined.changes[1], moved_to(start), "{side} {linear:e}");
+        }
+    }
+}
+
+#[test]
+fn the_start_goes_to_the_nearer_of_two_knots() {
+    let (near, far) = (pow2(-15), pow2(-14));
+    for (sides, nearer) in [([far, -near], 1), ([near, -far], 0)] {
+        let sections = vec![plain_a(), mover_with_knots(&sides)];
+        let knots = &sections[1][0].knots().as_slice()[2..4];
+        let lined = run(&sections, pow2(-10), ANGULAR).unwrap();
+        assert_eq!(lined.changes[1], moved_to(knots[nearer]), "{sides:?}");
+    }
+}
+
+/// The ends of a curve that closes with a gap are not one place: the nearest point is 1.05
+/// tolerances from the start and 0.1 from the end, and the start moves to it.
+#[test]
+fn the_start_does_not_go_to_the_end_of_the_curve() {
+    let linear = pow2(-10);
+    let (start, end) = (-1.05 * linear, -0.1 * linear);
+    let gapped = polyline_segment(&[
+        [start, 1.0, 1.0],
+        [-4.0, 1.0, 1.0],
+        [-4.0, -1.0, 1.0],
+        [4.0, -1.0, 1.0],
+        [4.0, 1.0, 1.0],
+        [end, 1.0, 1.0],
+    ]);
+    let last = gapped[0].domain().end();
+    let t = parameter_of(&run(&[plain_a(), gapped], linear, ANGULAR).unwrap());
+    assert!(last - 1e-3 < t && t < last, "{t}");
+}
+
 // ---------------------------------------------------------------- the crease: `angle >= angular`
 // The closing joint of section 1 has a crease of `angle`. `with_start` refuses a crease when
 // `angle >= angular`; line_up_sections then leaves the section as it is (a crease fixes the
@@ -172,6 +240,139 @@ fn a_crease_at_exactly_the_angular_tolerance_leaves_the_start_and_one_ulp_over_i
     let t = parameter_of(&lined);
     assert!(b.domain().start() < t && t < b.domain().end());
     assert_ne!(lined.sections[1], sections[1]);
+}
+
+// ---------------------------------------------------------------- rounding at the joint: `<`
+// Far from the origin, rounding alone turns the tangents at the closing joint by more than the
+// angular tolerance. An angle under 64 roundings of the largest coordinate over the shorter leg
+// there is no crease, and the start moves.
+
+/// `section`, moved by `off` along each axis.
+fn far(section: &Section, off: f64) -> Section {
+    let curve = &section[0];
+    let points = curve.control_points().iter();
+    let points = points.map(|q| pt([q.x + off, q.y + off, q.z + off]));
+    let knots = curve.knots().clone();
+    vec![NurbsCurve::new(knots, points.collect(), curve.weights().to_vec()).unwrap()]
+}
+
+/// The largest coordinate is 2^20 mm and the shorter leg 3.5 mm, so the limit is a bend of
+/// 2^-26 mm, to 4 parts in a million.
+#[test]
+fn a_bend_that_rounding_can_cause_does_not_keep_the_start() {
+    let off = pow2(20);
+    for (part, rounding) in [(0.5, true), (0.9, true), (1.1, false), (2.0, false)] {
+        let mover = far(&mover_bent(0.5, part * pow2(-26)), off);
+        assert!(
+            matches!(
+                mover[0].with_start(1.5, tol(LINEAR, ANGULAR)),
+                Err(NurbsError::Crease { .. })
+            ),
+            "fixture {part}"
+        );
+        let lined = run_default(&[far(&plain_a(), off), mover]).unwrap();
+        assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{part}");
+    }
+}
+
+/// A leg `<` a hundredth of the linear tolerance does not count: one of 2^-20 mm, 2^20 mm
+/// from the origin, would let through an angle of 2^-6.
+#[test]
+fn a_leg_under_a_hundredth_of_the_linear_tolerance_allows_no_rounding() {
+    let (off, leg, ulp) = (pow2(20), pow2(-20), pow2(-32));
+    let linear = 100.0 * leg;
+    assert_eq!(0.01 * linear, leg);
+    for (leg, angle, rounding) in [
+        (leg - ulp, 0.015, false),
+        (leg, 0.015, true),
+        (leg, 0.017, false),
+        (leg + ulp, 0.015, true),
+    ] {
+        let (sin, cos): (f64, f64) = (angle, 1.0);
+        let mover = polyline_segment(&[
+            [0.5, 1.0, 1.0],
+            [-4.0, 1.0, 1.0],
+            [-4.0, -1.0, 1.0],
+            [4.0, -1.0, 1.0],
+            [4.0, 1.0, 1.0],
+            [0.5 + leg * cos, 1.0 + leg * sin, 1.0],
+            [0.5, 1.0, 1.0],
+        ]);
+        let sections = [far(&plain_a(), off), far(&mover, off)];
+        let lined = run(&sections, linear, ANGULAR).unwrap();
+        assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{leg:e} {angle}");
+    }
+}
+
+/// A bend that rounding can cause is no crease, however far out the section is along one axis.
+#[test]
+fn a_bend_that_rounding_can_cause_does_not_keep_the_start_far_along_one_axis() {
+    let off = pow2(20);
+    for axis in 0..3 {
+        for (part, rounding) in [(0.5, true), (2.0, false)] {
+            let mut by = [0.0; 3];
+            by[axis] = off;
+            let moved = |section: &Section| {
+                let points = section[0].control_points().iter();
+                let points = points.map(|q| pt([q.x + by[0], q.y + by[1], q.z + by[2]]));
+                let curve = &section[0];
+                let curve = NurbsCurve::new(
+                    curve.knots().clone(),
+                    points.collect(),
+                    curve.weights().to_vec(),
+                );
+                vec![curve.unwrap()]
+            };
+            let mover = moved(&mover_bent(0.5, part * pow2(-26)));
+            let lined = run_default(&[moved(&plain_a()), mover]).unwrap();
+            assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{axis} {part}");
+        }
+    }
+}
+
+/// The short leg may be the first one, after the closing joint, as well as the last.
+#[test]
+fn a_short_first_leg_allows_the_rounding_the_last_one_does() {
+    let (off, leg) = (pow2(20), pow2(-20));
+    let linear = 100.0 * leg;
+    for (angle, rounding) in [(0.015, true), (0.017, false)] {
+        let mover = polyline_segment(&[
+            [0.5, 1.0, 1.0],
+            [0.5 - leg, 1.0 + leg * angle, 1.0],
+            [-4.0, 1.0, 1.0],
+            [-4.0, -1.0, 1.0],
+            [4.0, -1.0, 1.0],
+            [4.0, 1.0, 1.0],
+            [0.5, 1.0, 1.0],
+        ]);
+        let sections = [far(&plain_a(), off), far(&mover, off)];
+        let lined = run(&sections, linear, ANGULAR).unwrap();
+        assert_eq!(lined.changes[1] != UNCHANGED, rounding, "{angle}");
+    }
+}
+
+#[test]
+fn circles_far_from_the_origin_are_started_where_the_one_before_starts() {
+    for (radius, off) in [(1.0, 1e5), (1.0, 1e6), (10.0, 1e6), (0.01, 1e3)] {
+        let mut creased = 0;
+        for k in 1..20 {
+            let theta = 0.3 * f64::from(k);
+            let second = conic_section([0.0, 0.0, 3.0 * radius], radius, radius, theta);
+            let second = far(&second, off);
+            let half = second[0].domain().end() / 2.0;
+            let found = second[0].with_start(half, tol(LINEAR, ANGULAR));
+            creased += u32::from(matches!(found, Err(NurbsError::Crease { .. })));
+            let first = far(&conic_section([0.0; 3], radius, radius, 0.0), off);
+            let lined = run_default(&[first, second]).unwrap();
+            let start = lined.sections[1][0].control_points()[0];
+            let expected = [radius + off, off, 3.0 * radius + off];
+            assert!(
+                dist(start, pt(expected)) < 1e-6,
+                "{radius} {off} {theta} {start:?}"
+            );
+        }
+        assert!(creased > 0, "fixture {radius} {off}");
+    }
 }
 
 // ---------------------------------------------------------------- ambiguity: `|d2 - d1| < linear`

@@ -10,7 +10,7 @@ can't be reviewed properly is worse than a task not done.
 
 Implement from `docs/design.md` and the papers it cites. Do not copy code
 or comments from other CAD kernels. Their design *rationale* is fair game
-and often valuable — restate it in your own words in `docs/decisions/`
+and often valuable — restate it in your own words in `docs/adr/`
 with attribution when it informs a choice here.
 
 ---
@@ -50,13 +50,13 @@ with attribution when it informs a choice here.
   The curved primitives. Cylinder introduces a **seam** (parameter space
   wraps in u) — decide and document in the PR whether seams are represented
   explicitly (OpenCascade-style) or avoided (ACIS-style). This decision
-  outlives the task, so record it in `docs/decisions/`.
+  outlives the task, so record it in `docs/adr/`.
   _Depends on: 4._
 
 - [x] **6. `topology`: arena storage and halfedge types.**
   Generational-index arenas (one per entity type) for `Vertex`, `HalfEdge`,
   `Edge`, `Loop`, `Face`, `Shell`. Two decisions to make explicitly and
-  record in `docs/decisions/`: whether `Edge` is a distinct arena type or
+  record in `docs/adr/`: whether `Edge` is a distinct arena type or
   folded into `HalfEdge.twin`, and whether p-curves live on `HalfEdge`
   directly or in a side table. No operations yet — structure only.
   _Depends on: 1._
@@ -67,7 +67,7 @@ with attribution when it informs a choice here.
   domain, evaluation and derivatives to at least order 2, and line and
   circle implementors: enough for every edge of the box and the cylinder
   (tasks 12 and 13). Decide whether a p-curve must share its 3D edge curve's
-  parameterization, and record it in `docs/decisions/`. Attach p-curves to
+  parameterization, and record it in `docs/adr/`. Attach p-curves to
   halfedges where task 6 decided they live. Tests check that p-curves mapped
   through `Plane` and `Cylinder` land on the matching 3D curves within
   tolerance, including both sides of the seam.
@@ -245,7 +245,7 @@ decided exactly from the coordinates, but it stays non-transitive, so
 
 - [x] **19. Audit the remaining `f64` comparisons.**
   List every comparison in `geometry` and `topology` that decides something,
-  and record in `docs/decisions/` which side of task 15's line each falls on:
+  and record in `docs/adr/` which side of task 15's line each falls on:
   exact predicate, or tolerant modeling and why. Fix any that should have
   moved. Docs plus small fixes; if a fix is large, split it out as its own
   task.
@@ -287,7 +287,7 @@ on that:
 
 Every task names an oracle that shares no code with the implementation. Papers
 and books cited by the research were recalled from memory, not opened, so check
-each against the text before it is cited in `docs/decisions/`.
+each against the text before it is cited in `docs/adr/`.
 
 Neither `nurbs` nor `fit` depends on `topology` or on phase 2. The owner
 allowed phase 3 to start before phase 2 finishes (2026-12-12).
@@ -1049,7 +1049,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
     sign. Areas just above and just below the bound.
   _Depends on: G3. S8b on 28 as well._
 
-- [ ] **S9. A solid is the right way out.** _Decision._
+- [x] **S9. A solid is the right way out.** _Decision._
   - Checked in the code: nothing looks at this today. A box with every face
     reversed passes `validate()`.
   - **Shell by shell.** Each outer shell has a positive volume and each void a
@@ -1458,7 +1458,7 @@ holds.
   (invert a body), S2 (test builders), S3 (geometric validity check), P6-1 (the change
   report)._
 
-- [ ] **P4-22. Extruded bodies.**
+- [x] **P4-22. Extruded bodies.**
   - A profile without holes and a vector, as a solid or a sheet. Direction may
     be at an angle to the plane. `same_sense` is set so that normals point out.
   - **Oracles:** a rectangle gives six `Plane` faces and the box of task 12; a
@@ -1468,7 +1468,7 @@ holds.
     direction; a direction in the plane is an error.
   _Depends on: P4-7, P4-9, P4-21._
 
-- [ ] **P4-23. Profiles with holes.**
+- [x] **P4-23. Profiles with holes.**
   - Each hole becomes a tunnel through P4-20. It is written in the layered
     builder, so that sweeps get it too.
   - **Oracles:** a plate with `k` holes has genus `k` from its counts; the
@@ -1477,7 +1477,7 @@ holds.
   - **Boundaries:** one and two holes.
   _Depends on: P4-20, P4-22._
 
-- [ ] **P4-24. Revolved bodies: part turns, and solids on the axis.**
+- [x] **P4-24. Revolved bodies: part turns, and solids on the axis.**
   - Profiles whose plane holds the axis, and whose sides come out as `Plane` and
     `Cylinder`. Other sides are a named error until P4-26 and 27. A part turn
     has two planar caps. On a full turn, an edge along the axis disappears; on a
@@ -1491,7 +1491,7 @@ holds.
     axis at one point: refused on a full turn.
   _Size uncertain._ _Depends on: P4-8, P4-9, P4-21._
 
-- [ ] **P4-25. Rings.**
+- [x] **P4-25. Rings.**
   - A full turn of a profile clear of the axis, which has genus 1.
   - **Oracles:** a washer has two `Plane` and two `Cylinder` faces, with
     `V=4, E=6, F=4, L=6`; a spline profile of one closed segment gives
@@ -1539,7 +1539,7 @@ holds.
   - May be two tasks: `Cone`, then `Sphere` and `Torus`.
   _Depends on: G5, G6, G7 (cone, sphere, torus), P4-19, P4-25, P4-26._
 
-- [ ] **P4-28. Lofted and ruled bodies.**
+- [x] **P4-28. Lofted and ruled bodies.**
   - Sections to side faces, one per segment, plus planar caps from P4-9 or none.
     A ruled loft through more than two sections has one layer per pair, since
     each join is a crease.
@@ -1552,7 +1552,7 @@ holds.
     limit: refused for a solid and accepted for a sheet.
   _Depends on: P4-9, P4-10, P4-11, P4-13, P4-21._
 
-- [ ] **P4-29. Lofted bodies with sharp sections and point ends.**
+- [x] **P4-29. Lofted bodies with sharp sections and point ends.**
   - A sharp section is an extra layer. A point end has one vertex, no cap, and a
     marker on each side face.
   - **Oracles:** a square and a point give a pyramid's counts and volume; a
@@ -1561,7 +1561,7 @@ holds.
   - **Boundaries:** points at both ends, with one section and with two between.
   _Depends on: P4-14, P4-19, P4-28._
 
-- [ ] **P4-30. Swept bodies.**
+- [x] **P4-30. Swept bodies.**
   - A profile with any holes along an open smooth path, as a solid or sheet. The
     profile is given in place, at the path's start, or relative to its frame.
   - The edges come from the stored surface, so a sweep's error never opens a gap.
@@ -1745,7 +1745,7 @@ holds.
   **Oracle:** the checker rejects results damaged by hand, one per rule.
   _Depends on: P5-2, P5-4._
 
-- [ ] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
+- [x] **P5-12. P-curves of an intersection curve.** _Decision._ Closed form where
   one exists: a line or circle on a plane or cylinder, an ellipse on its plane.
   The closed forms are G4's, in `geometry`, and this task uses them. Otherwise the shared fit, S7, at the
   curve's parameter, with its error. Rejected: a second copy of the closed forms
@@ -1755,7 +1755,7 @@ holds.
   over the tolerance asked for.
   _Depends on: P5-11, T1, S7, G3, G4._
 
-- [ ] **P5-13. Plane with plane and with cylinder.** Closed forms: a line; a
+- [x] **P5-13. Plane with plane and with cylinder.** Closed forms: a line; a
   circle; an ellipse; two lines; one touching line; nothing; the same surface. The
   rule for each case is stated as a distance across the faces' extent, not a bare
   angle, so that "parallel" means the gap stays under tolerance where it matters.
@@ -1791,7 +1791,7 @@ holds.
   tolerance.
   _Depends on: P5-4, P5-11._
 
-- [ ] **P5-17. Fitted edge curve with a plane or cylinder.** A result of one
+- [x] **P5-17. Fitted edge curve with a plane or cylinder.** A result of one
   boolean has spline edges, so a second one needs this. Isolate roots with the
   convex hull of each Bézier piece, then refine. A step budget gives
   `BudgetExceeded`.
@@ -1836,7 +1836,7 @@ Coincident, tangent and singular cases return their errors here.
   apart count as overlapping (`<=`).
   _Depends on: P5-19._
 
-- [ ] **P5-22. New vertices.** _Decision._ Every edge of one body against the faces
+- [x] **P5-22. New vertices.** _Decision._ Every edge of one body against the faces
   it can meet in the other, keeping points inside the face or on its boundary. Join
   points that coincide with each other or with old vertices, using the same
   predicate as `validate()`. A joined vertex takes the old position if there is
@@ -1879,7 +1879,7 @@ Coincident, tangent and singular cases return their errors here.
   a cut; no temporary edge is left.
   _Depends on: P5-18, P5-25._
 
-- [ ] **P5-27. Is a point in a solid?** A ray and the faces it hits: inside, outside,
+- [x] **P5-27. Is a point in a solid?** A ray and the faces it hits: inside, outside,
   or on. A ray that passes within tolerance of an edge, a vertex or a tangent is
   dropped for the next of a fixed list; when the list runs out, `BudgetExceeded`.
   **Oracle:** P5-9's solid angle; membership. Boundaries: a point at the tolerance

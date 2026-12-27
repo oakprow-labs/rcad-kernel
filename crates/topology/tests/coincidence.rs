@@ -1,6 +1,7 @@
 //! The cost of the coincidence check, and that it gives the same answer as
 //! the check it replaced, kept below as `old_fault`.
 
+use crate::growth::{SIZES, assert_quadratic};
 use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use std::collections::HashMap;
@@ -296,9 +297,7 @@ fn many_vertices_at_one_point_validate_quickly() {
 }
 
 // Distinct vertices all within the tolerance of each other cost the square of
-// their number, not the cube. Four times as many take 16 times as long, where
-// the cube would take 64. The limit is halfway between on a ratio scale, so a
-// busy machine or a slower cache has to double the time to fail it.
+// their number, not the cube.
 #[test]
 fn a_cluster_of_distinct_vertices_validates_in_quadratic_time() {
     let mut random = Random(7);
@@ -310,16 +309,6 @@ fn a_cluster_of_distinct_vertices_validates_in_quadratic_time() {
             })
             .collect()
     };
-    let (small, large) = (cluster(500), cluster(2000));
-    // The fastest of a few runs, taken in turns, so that a busy moment does not
-    // fall on one size only.
-    let (mut best_small, mut best_large) = (Duration::MAX, Duration::MAX);
-    for _ in 0..4 {
-        best_small = best_small.min(time_to_validate(&small));
-        best_large = best_large.min(time_to_validate(&large));
-    }
-    assert!(
-        best_large < best_small * 32,
-        "{best_small:?} then {best_large:?}"
-    );
+    let [small, large] = SIZES.map(&mut cluster);
+    assert_quadratic(|| time_to_validate(&small), || time_to_validate(&large));
 }

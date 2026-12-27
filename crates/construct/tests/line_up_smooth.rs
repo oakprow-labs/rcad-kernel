@@ -17,7 +17,9 @@
 //! `line_up_smooth_boundaries.rs`.
 
 use crate::common::sections::*;
-use construct::{ConstructError, LineUpOptions, SectionChange, StartMove, line_up_sections};
+use construct::{
+    ConstructError, LineUpOptions, LoftOptions, SectionChange, StartMove, line_up_sections, loft,
+};
 use nurbs::{NurbsCurve, NurbsError};
 
 fn t() -> numeric::Tolerance {
@@ -87,6 +89,39 @@ fn a_circle_turned_is_started_at_the_nearest_point() {
             (b.x - 1.0).abs() < 1e-12 && b.y.abs() < 1e-12 && (b.z - 1.0).abs() < 1e-12,
             "theta = {deg}: {b:?}"
         );
+    }
+}
+
+/// Turned by whole quarters, the nearest point is where two of the circle's arcs meet. It is
+/// found by Newton's method, to within rounding, which grows with the distance from the origin.
+/// The start is that knot exactly: a span as short as the rounding is refused by `loft` as
+/// `KnotAtEnd`.
+#[test]
+fn a_circle_turned_by_whole_quarters_starts_at_its_own_knot() {
+    for quarters in 1..4 {
+        let turn = f64::from(quarters) * std::f64::consts::FRAC_PI_2;
+        for (off, turn) in [
+            ([0.0; 3], turn - 1e-9),
+            ([0.0; 3], turn),
+            ([0.0; 3], turn + 1e-9),
+            ([1e3, 2e3, 5e2], turn),
+            ([1e6, -7e5, 3e5], turn),
+        ] {
+            let sections = [
+                circle_section(3.0, 0.0, 0.0),
+                circle_section(1.0, turn, 1.0),
+            ];
+            let sections = sections.map(|section| translate(&section, off));
+            let out = run(&sections).unwrap();
+            assert_eq!(
+                parameter(out.changes[1]),
+                1.0 - 0.25 * f64::from(quarters),
+                "{off:?} {turn}"
+            );
+            let knots = |section: &Section| only(section).knots().as_slice().len();
+            assert_eq!(knots(&out.sections[1]), knots(&sections[1]));
+            loft(&out.sections, LoftOptions::default(), t()).unwrap();
+        }
     }
 }
 

@@ -151,6 +151,33 @@ fn a_body_that_fails_validation_is_refused_with_the_cause() {
     }
 }
 
+// S9. Until voids are modelled the wall of a cavity counts as a shell that is
+// inside out.
+#[test]
+fn an_operand_that_is_inside_out_or_has_a_cavity_is_refused() {
+    let ids = IdSource::new();
+    let mut hollow = Body::new(ids.clone());
+    let mut wall = Body::new(ids);
+    let outside = boxed([10.0; 3], [0.0; 3], 1e-5);
+    hollow.copy_from_with_new_ids(&outside).unwrap();
+    let hole = boxed([4.0; 3], [3.0; 3], 1e-5);
+    wall.copy_from_with_new_ids(&hole).unwrap();
+    wall.invert().unwrap();
+    hollow.copy_from(&wall).unwrap();
+
+    for body in [hollow, wall] {
+        let (a, b) = apart(&boxed([10.0; 3], [100.0, 0.0, 0.0], 1e-5), &body);
+        match cause(refused(a, b, BooleanOptions::default())) {
+            InvalidOperandCause::Invalid { operand, error, .. } => {
+                assert_eq!(operand, Operand::Second);
+                let inside_out = matches!(error, GeometricError::ShellInsideOut { .. });
+                assert!(inside_out, "{error:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 // The limit is `max_entity_linear`, 1e-4 for the default tolerance. A stored
 // value exactly at it passes (`<=`), one ulp over is refused.
 #[test]

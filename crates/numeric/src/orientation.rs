@@ -19,7 +19,7 @@
 //!    ([`crate::exact`]), with no rounding at all and no range limit.
 //!
 //! `examples/orient_bench.rs` measures what each stage costs
-//! (docs/decisions/PR-59.md).
+//! (docs/adr/0059-own-filtered-exact-orientation.md).
 
 use crate::exact::{self, Int};
 use crate::expansion;

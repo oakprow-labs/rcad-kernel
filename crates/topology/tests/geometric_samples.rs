@@ -212,6 +212,8 @@ fn pillow(spied: Spied, plan: Plan) -> Pillow {
     let lone = body
         .make_vertex_face_shell(at(CORNERS[0]), plane())
         .unwrap();
+    // It encloses nothing, which a solid may not (S9).
+    body.set_kind(topology::BodyKind::Sheet);
     let mut sides = sides.into_iter();
     let mut last = Corner::LoneVertex(lone);
     let mut along = Vec::new();

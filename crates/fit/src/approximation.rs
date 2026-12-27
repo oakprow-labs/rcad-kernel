@@ -115,6 +115,11 @@ pub(crate) struct Refined<const K: usize> {
 /// span if the row is in the outer quarter of it. Every interior knot is thus
 /// a data parameter, and none is repeated.
 ///
+/// At degree 2 or more, a corner in the data therefore takes many knots to get
+/// near, and between the rows it is still rounded off. It is best fitted as two
+/// sides, with the corner as the [fixed](EndCondition::Fixed) end of both, and
+/// joined with [`NurbsCurve::join`] or [`NurbsCurve2::join`].
+///
 /// The end conditions are met exactly, whatever the tolerance. If they
 /// determine more than `degree + 1` control points, the fit starts with just
 /// enough interior knots for them, spread evenly over the data parameters.

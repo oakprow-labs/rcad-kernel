@@ -337,6 +337,38 @@ fn a_raised_control_point_counts_for_what_it_does_to_the_side() {
     }
 }
 
+/// The farthest point from zero of the parabola with these Bezier heights.
+fn farthest([a, b, c]: [f64; 3]) -> f64 {
+    let bend = a - 2.0 * b + c;
+    let t = (a - b) / bend;
+    assert!((0.0..=1.0).contains(&t));
+    let peak = a - (a - b) * t;
+    a.abs().max(c.abs()).max(peak.abs())
+}
+
+// A side is halved at most four times. Both sides here are collapsed: the
+// first is proved by the fourth halving and not by the third, and the second
+// would need a fifth.
+#[test]
+fn a_side_is_halved_four_times_and_no_more() {
+    let row = |heights: [f64; 3], along| {
+        let heights = heights.map(|h| h / 64.0 * S);
+        assert!(farthest(heights) < S);
+        raised(clamped(2, &[]), &heights, 1.0, along)
+    };
+    for along in [Along::U, Along::V] {
+        let (body, _) = row([-60.0, 120.0, 38.0], along);
+        assert_eq!(body.validate_geometry(session()), Ok(()), "{along:?}");
+        let (body, _) = row([-57.0, 127.0, 31.0], along);
+        each_way_round(body, |body, h| {
+            let found = misfit(body);
+            assert_eq!(found.kind, MisfitKind::CollapsedSideOffVertex);
+            assert_eq!(found.entity, Entity::HalfEdge(h));
+            assert!((S..1.01 * S).contains(&found.distance), "{found:?}");
+        });
+    }
+}
+
 // The peak is at 1 / 32 of the side, between the first two samples.
 #[test]
 fn a_bump_between_two_samples_is_found() {

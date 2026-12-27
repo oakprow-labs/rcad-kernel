@@ -14,7 +14,7 @@ use crate::{BooleanFault, EntityRef, LocateError};
 use geometry::{GeometryError, Point3};
 use inside::Outline;
 use numeric::Tolerance;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use topology::{Body, Edge, Entity, Face, HalfEdge, Handle, TopologyError};
 
 /// A point of a face, well inside it.
@@ -218,9 +218,9 @@ impl Pieces<'_> {
             return Ok([first, InsidePoint { face, at }]);
         }
         let names = faces.iter().map(|&face| self.name(face));
-        let mut faces = names.collect::<Result<Vec<_>, _>>()?;
-        faces.sort_unstable();
-        faces.dedup();
+        // Two pieces of one face have one name.
+        let names = names.collect::<Result<BTreeSet<_>, _>>()?;
+        let faces = names.into_iter().collect();
         let found = usize::from(first.is_some());
         Err(FaceGroupError::NoInsidePoint { faces, found })
     }

@@ -11,11 +11,10 @@ use topology::{Body, Face, Handle};
 /// (`>=`), in tolerances, or in those that the edge or the vertex stores if they
 /// are larger.
 ///
-/// The other body can come through the face at an edge of it, and there is no
-/// need to tell on which side of it a point is that is about as near as the
-/// edge is loose. Two sheets that cross at an angle of 4 degrees are more than
-/// the tolerance apart from here on. Twice this is still well below the 100
-/// tolerances that features have to be apart.
+/// The other body comes through the face at its arcs. This far from one, a sheet
+/// that crosses the face at 4 degrees or more is over the tolerance away, so the
+/// point is not on the other body because of it. A strip needs twice this to have
+/// such a point, which is well below the 100 tolerances that features are apart.
 const WELL_INSIDE: f64 = 16.0;
 
 /// How many places of a face are looked at, at most, if none is well inside.
@@ -80,7 +79,7 @@ impl<'a> Outline<'a> {
         }
         let speed = speeds[0].max(speeds[1]);
         let region = Region::new(body, surface, &boundary.halfedges, speed, tolerance)?;
-        let whole = Cell::around(&region, surface);
+        let whole = Cell::around(&region);
         Ok(Self {
             face,
             surface,
@@ -159,8 +158,8 @@ impl<'a> Outline<'a> {
 }
 
 impl Cell {
-    /// The box around the loops, as far as it is in the surface's domain.
-    fn around(region: &Region, surface: &dyn Surface) -> Self {
+    /// The box around the loops.
+    fn around(region: &Region) -> Self {
         let mut low = [f64::INFINITY; 2];
         let mut high = [f64::NEG_INFINITY; 2];
         for corner in region.corners() {
@@ -168,10 +167,6 @@ impl Cell {
                 low[k] = low[k].min(x);
                 high[k] = high[k].max(x);
             }
-        }
-        for (k, domain) in [surface.u_domain(), surface.v_domain()].iter().enumerate() {
-            low[k] = low[k].max(domain.start());
-            high[k] = high[k].min(domain.end());
         }
         let middle = |k: usize| 0.5 * low[k] + 0.5 * high[k];
         let half = |k: usize| 0.5 * high[k] - 0.5 * low[k];

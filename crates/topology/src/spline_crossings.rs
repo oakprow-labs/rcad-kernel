@@ -36,6 +36,18 @@ pub(crate) fn spline_crossings(
     let noise = 64.0 * f64::EPSILON * heaviest * size.fold(level.abs(), f64::max);
     let mut sides = Vec::new();
     isolate(&values, [from, to], noise, HALVINGS, &mut sides);
+    // The values at the ends are those of the curve there, so any that is not
+    // zero tells a side, and a crossing can be close to an end.
+    let ends = values.first().zip(values.last());
+    let Some((&first, &last)) = ends else {
+        return found;
+    };
+    if first != 0.0 && sides.first().is_none_or(|&(t, _)| t > from) {
+        sides.insert(0, (from, first > 0.0));
+    }
+    if last != 0.0 && sides.last().is_none_or(|&(t, _)| t < to) {
+        sides.push((to, last > 0.0));
+    }
     // Each crossing is found on the whole part, to the rounding of its values:
     // the integrand can jump at the break, so a cut costs what the coordinate
     // there is off it by.

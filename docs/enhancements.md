@@ -535,13 +535,14 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Boxes end to end: what the tests leave out
 
-**What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits.
-- Every one of the 1267 pairs in which the boxes touch is refused, as `EdgeOnFace`, for all three operations: none of those 7602 calls gives a body. P5-37 and P5-38 take them.
+**What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits, and one of `run` itself showed in their review.
+- Every one of the 1267 pairs in which the boxes touch is refused, as `EdgeOnFace`, for all three operations in both orders: none of those 7602 calls gives a body. P5-37 and P5-38 take them.
 - The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
 - They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
-- Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them.
+- Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
+- Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` with a name. It is a typed refusal that hands the operands back, not a wrong body.
 
-**When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The others, only if a fault hides where the tests do not look.
+**When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The last, for a caller that wants to say what is wrong; P5-37 takes faces that near. The others, only if a fault hides where the tests do not look.
 
 **Options**
 1. **Leave it.** Recommended: P5-35 takes random pairs, and P5-40 all 2197 with their answers.

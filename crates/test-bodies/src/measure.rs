@@ -781,17 +781,21 @@ fn round_loops(
             // A point between the nearest point and the loop's point, which can
             // only be out of the domain by rounding.
             let (u, v) = (back(u, us, turn[0]), back(v, vs, turn[1]));
-            let evaluate = || {
-                let at = surface.derivatives(u, v, 1)?;
-                let u_step = at.get(1, 0).ok_or(OracleError::MissingDerivative)?;
-                let v_step = at.get(0, 1).ok_or(OracleError::MissingDerivative)?;
-                Ok((at.point(), u_step.cross(v_step)))
-            };
-            let (point, normal) = match rule.places {
-                Some(places) if size.is_none() => places.at((u, v), evaluate)?,
-                _ => evaluate()?,
-            };
-            Ok(f(point, normal))
+            if let Some(places) = rule.places
+                && size.is_none()
+            {
+                let (point, normal) = places.at((u, v), || {
+                    let at = surface.derivatives(u, v, 1)?;
+                    let u_step = at.get(1, 0).ok_or(OracleError::MissingDerivative)?;
+                    let v_step = at.get(0, 1).ok_or(OracleError::MissingDerivative)?;
+                    Ok((at.point(), u_step.cross(v_step)))
+                })?;
+                return Ok(f(point, normal));
+            }
+            let at = surface.derivatives(u, v, 1)?;
+            let u_step = at.get(1, 0).ok_or(OracleError::MissingDerivative)?;
+            let v_step = at.get(0, 1).ok_or(OracleError::MissingDerivative)?;
+            Ok(f(at.point(), u_step.cross(v_step)))
         };
         // Each piece is a range and what is integrated over it.
         type Piece<'a> = (f64, f64, Box<dyn FnMut(f64) -> Result<f64> + 'a>);

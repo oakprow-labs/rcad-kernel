@@ -60,7 +60,7 @@
 //! small beside its body can have a floor under its own rounding, and time out.
 
 use geometry::{Curve2, GeometryError, ParameterRange, Point2, Point3, Surface, Vector3};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::f64::consts::TAU;
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -145,39 +145,96 @@ const SOLID_ANGLE: Accuracy = (1e-9, 1e-10);
 /// How a set of faces is integrated: to what accuracy, and, for a field with
 /// its peak at a point, from where.
 #[derive(Clone, Copy)]
-struct Rule {
+struct Rule<'a> {
     accuracy: Accuracy,
     from: Option<Point3>,
     /// The least error any integral is asked for, which [`weighted`] fills in:
     /// see [`rounding_of`].
     least: f64,
+    /// Set for the two coarse passes of [`weighted`], the second of which goes
+    /// over the places of the first.
+    places: Option<&'a Places>,
 }
 
-const EXACT_RULE: Rule = Rule {
+const EXACT_RULE: Rule<'static> = Rule {
     accuracy: EXACT,
     from: None,
     least: 0.0,
+    places: None,
 };
+
+/// One place of a coarse pass: `(u, v)`, and the point and `S_u × S_v` there.
+type Place = ((f64, f64), Point3, Vector3);
+
+/// What the surfaces gave at each place of one coarse pass, in order, for a
+/// pass over the same faces to take again.
+#[derive(Default)]
+struct Places {
+    seen: RefCell<Vec<Place>>,
+    /// The next one to take again, or `None` while they are being kept.
+    next: Cell<Option<usize>>,
+}
+
+impl Places {
+    /// Goes back to the first, to take them again.
+    fn again(&self) {
+        self.next.set(Some(0));
+    }
+
+    fn at(
+        &self,
+        uv: (f64, f64),
+        evaluate: impl FnOnce() -> Result<(Point3, Vector3)>,
+    ) -> Result<(Point3, Vector3)> {
+        let Some(next) = self.next.get() else {
+            let (point, normal) = evaluate()?;
+            self.seen.borrow_mut().push((uv, point, normal));
+            return Ok((point, normal));
+        };
+        self.next.set(Some(next + 1));
+        match self.seen.borrow().get(next) {
+            Some(&(at, point, normal)) if at == uv => Ok((point, normal)),
+            _ => evaluate(),
+        }
+    }
+}
 
 /// The time one measure may take before it fails with
 /// [`OracleError::TimedOut`] instead of running on.
 pub const BUDGET: Duration = Duration::from_secs(60);
 
+/// How many rules are summed between two readings of the clock, which costs
+/// about as much as a rule on a flat face does.
+const RULES_PER_LOOK: u32 = 64;
+
 thread_local! {
     static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The rules still to sum before the clock is read again.
+    static UNTIL_LOOK: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Runs `work` with `budget` as the time it may take.
 fn within<T>(budget: Duration, work: impl FnOnce() -> Result<T>) -> Result<T> {
     let before = DEADLINE.with(|d| d.replace(Instant::now().checked_add(budget)));
+    UNTIL_LOOK.set(0);
     let result = work();
     DEADLINE.with(|d| d.set(before));
+    UNTIL_LOOK.set(0);
     result
 }
 
 fn check_time() -> Result<()> {
+    if let Some(left) = UNTIL_LOOK.get().checked_sub(1) {
+        UNTIL_LOOK.set(left);
+        return Ok(());
+    }
+    UNTIL_LOOK.set(RULES_PER_LOOK - 1);
     match DEADLINE.with(Cell::get) {
-        Some(deadline) if Instant::now() >= deadline => Err(OracleError::TimedOut),
+        Some(deadline) if Instant::now() >= deadline => {
+            // Look again at the next rule, however this error is taken.
+            UNTIL_LOOK.set(0);
+            Err(OracleError::TimedOut)
+        }
         _ => Ok(()),
     }
 }
@@ -723,7 +780,19 @@ fn round_loops(
         let value = |u: f64, v: f64| -> Result<f64> {
             // A point between the nearest point and the loop's point, which can
             // only be out of the domain by rounding.
-            let at = surface.derivatives(back(u, us, turn[0]), back(v, vs, turn[1]), 1)?;
+            let (u, v) = (back(u, us, turn[0]), back(v, vs, turn[1]));
+            if let Some(places) = rule.places
+                && size.is_none()
+            {
+                let (point, normal) = places.at((u, v), || {
+                    let at = surface.derivatives(u, v, 1)?;
+                    let u_step = at.get(1, 0).ok_or(OracleError::MissingDerivative)?;
+                    let v_step = at.get(0, 1).ok_or(OracleError::MissingDerivative)?;
+                    Ok((at.point(), u_step.cross(v_step)))
+                })?;
+                return Ok(f(point, normal));
+            }
+            let at = surface.derivatives(u, v, 1)?;
             let u_step = at.get(1, 0).ok_or(OracleError::MissingDerivative)?;
             let v_step = at.get(0, 1).ok_or(OracleError::MissingDerivative)?;
             Ok(f(at.point(), u_step.cross(v_step)))
@@ -917,12 +986,20 @@ fn weighted(
     f: &dyn Fn(Point3, Vector3) -> f64,
     rule: Rule,
 ) -> Result<f64> {
-    let least = match rule.from {
-        Some(_) => angle_floor(body)?,
-        None => rounding_of(body, faces, f, rule)?,
+    let places = Places::default();
+    let coarse = Rule {
+        places: Some(&places),
+        ..rule
+    };
+    let (least, size) = match rule.from {
+        Some(_) => (angle_floor(body)?, size_of(body, faces, f, rule)?),
+        None => {
+            let least = rounding_of(body, faces, f, coarse)?;
+            places.again();
+            (least, size_of(body, faces, f, coarse)?)
+        }
     };
     let rule = Rule { least, ..rule };
-    let size = size_of(body, faces, f, rule)?;
     let mut total = 0.0;
     for &(face, weight) in faces {
         total += weight * round_loops(body, face, f, Some(size), rule)?;
@@ -990,6 +1067,7 @@ pub fn solid_angle_within(body: &Body, from: &Point3, budget: Duration) -> Resul
         accuracy: SOLID_ANGLE,
         from: Some(*from),
         least: 0.0,
+        places: None,
     };
     let faces = all_faces(body, |_| 1.0);
     within(budget, || weighted(body, &faces, &field, rule))
@@ -1028,7 +1106,7 @@ pub fn contains(body: &Body, from: &Point3) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{cylinder, world};
+    use crate::{cylinder, half_cylinder, world};
     use geometry::Frame;
     use numeric::Tolerance;
     use std::f64::consts::{FRAC_PI_2, PI};
@@ -1161,6 +1239,58 @@ mod tests {
         // From (1002, 0, 0) the farthest is (998, 0, 3).
         let wanted = 4.0 * f64::EPSILON * 1002.0 / 5.0;
         assert!((found - wanted).abs() <= 1e-12 * wanted, "{found}");
+    }
+
+    /// A pass over the places of the one before gives, bit for bit, what a
+    /// pass of its own gives. How often it asks the surface is not checked.
+    #[test]
+    fn a_second_coarse_pass_takes_the_places_of_the_first() {
+        let drum = cylinder(2.0, 3.0, &world(), Tolerance::default()).unwrap();
+        let half = half_cylinder(5.0, 2.0, &world(), Tolerance::default()).unwrap();
+        let p = |_: Point3, n: Vector3| n.length();
+        let q = |at: Point3, n: Vector3| (at - Point3::new(1.0, 2.0, 3.0)).dot(n);
+        for body in [drum.body, cylinder_at_1000(), half.body] {
+            let faces = all_faces(&body, |_| 1.0);
+            let places = Places::default();
+            let kept = Rule {
+                places: Some(&places),
+                ..EXACT_RULE
+            };
+            size_of(&body, &faces, &p, kept).unwrap();
+            let seen = places.seen.borrow().len();
+            assert!(seen > 0);
+            places.again();
+            let replayed = size_of(&body, &faces, &q, kept).unwrap();
+            let own = size_of(&body, &faces, &q, EXACT_RULE).unwrap();
+            assert_eq!(replayed.to_bits(), own.to_bits());
+            assert_eq!(places.seen.borrow().len(), seen);
+            assert_eq!(places.next.get(), Some(seen));
+        }
+    }
+
+    /// The clock is read before the first rule and then once in every
+    /// [`RULES_PER_LOOK`].
+    #[test]
+    fn a_time_that_runs_out_is_seen_within_the_rules_between_two_looks() {
+        let none = within(Duration::ZERO, check_time);
+        assert_eq!(none, Err(OracleError::TimedOut));
+        within(Duration::from_secs(3600), || {
+            for _ in 0..3 * RULES_PER_LOOK {
+                check_time()?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let late = within(Duration::from_secs(3600), || {
+            check_time()?;
+            // The time runs out here, just after a look.
+            DEADLINE.set(Some(Instant::now()));
+            for rule in 1..RULES_PER_LOOK {
+                assert_eq!(check_time(), Ok(()), "{rule}");
+            }
+            check_time()
+        });
+        assert_eq!(late, Err(OracleError::TimedOut));
     }
 
     /// The area turned onto three axes is three times the area.

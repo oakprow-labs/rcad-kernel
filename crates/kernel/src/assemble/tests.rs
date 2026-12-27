@@ -21,6 +21,7 @@ use test_bodies::{block, cylinder, world};
 use topology::{Face, HalfEdge, IdSource, Loop, LoopBoundary, MeasureOptions};
 
 mod boxes;
+mod checked;
 mod drums;
 mod history;
 mod refused;
@@ -171,8 +172,13 @@ impl Case {
         made
     }
 
+    /// What this makes is also put through the check before returning.
     fn make(&self, operation: Operation) -> Result<Assembled, AssembleError> {
-        self.with(&self.chosen(operation))
+        let made = self.with(&self.chosen(operation));
+        if let Ok(made) = &made {
+            checked::assert_checked(self, made);
+        }
+        made
     }
 }
 

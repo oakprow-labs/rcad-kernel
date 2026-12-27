@@ -392,5 +392,6 @@ impl fmt::Debug for BooleanResult {
     }
 }
 
+pub(crate) mod run;
 #[cfg(test)]
 mod tests;

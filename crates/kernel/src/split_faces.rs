@@ -656,6 +656,9 @@ fn gap(surface: &dyn Surface, a: Point2, b: Point2) -> Result<f64, GeometryError
 /// then becomes a hole of what is round it. It must be closed in (u, v), so one
 /// round a cylinder has to meet the seam.
 ///
+/// The arcs must not cross each other or themselves except at a vertex. A chain
+/// that crosses itself is split with no error, and `validate` finds its loop.
+///
 /// The arcs may join the holes of a face to each other and to its outer loop.
 /// Any other hole goes to the piece that it is in, and is
 /// [`FaceHasHoles`](SplitFaceError::FaceHasHoles) if a corner of either, or

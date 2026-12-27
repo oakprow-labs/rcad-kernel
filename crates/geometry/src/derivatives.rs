@@ -29,18 +29,17 @@ enum Vectors<V> {
 }
 
 impl<V: Copy> Vectors<V> {
-    /// The `len` vectors of `items`.
-    fn new(len: usize, zero: V, items: impl Iterator<Item = V>) -> Self {
-        if len > 2 {
-            let mut many = Vec::with_capacity(len);
-            many.extend(items);
-            return Self::Many(many);
+    /// `derivative(k)` for each `k` in `1..=order`, ascending.
+    ///
+    /// Written out, with no iterator, for the orders held in place: they are
+    /// asked for in the innermost loops, in builds that inline little.
+    fn of_curve(order: usize, zero: V, mut derivative: impl FnMut(usize) -> V) -> Self {
+        match order {
+            0 => Self::Few([zero; 2], 0),
+            1 => Self::Few([derivative(1), zero], 1),
+            2 => Self::Few([derivative(1), derivative(2)], 2),
+            _ => Self::Many((1..=order).map(derivative).collect()),
         }
-        let mut few = [zero; 2];
-        for (slot, item) in few.iter_mut().zip(items) {
-            *slot = item;
-        }
-        Self::Few(few, len)
     }
 
     fn as_slice(&self) -> &[V] {
@@ -83,7 +82,7 @@ impl CurveDerivatives {
         check_order(order)?;
         Ok(Self {
             point,
-            vectors: Vectors::new(order, Vector3::ZERO, (1..=order).map(derivative)),
+            vectors: Vectors::of_curve(order, Vector3::ZERO, derivative),
         })
     }
 
@@ -118,7 +117,7 @@ impl Curve2Derivatives {
         check_order(order)?;
         Ok(Self {
             point,
-            vectors: Vectors::new(order, Vector2::ZERO, (1..=order).map(derivative)),
+            vectors: Vectors::of_curve(order, Vector2::ZERO, derivative),
         })
     }
 
@@ -157,12 +156,20 @@ impl SurfaceDerivatives {
         mut partial: impl FnMut(usize, usize) -> Vector3,
     ) -> Result<Self, GeometryError> {
         check_order(order)?;
-        // `total + 1` of each total order from 1 to `order`.
-        let len = order * (order + 3) / 2;
-        let partials = (1..=order)
-            .flat_map(|total| (0..=total).map(move |j| (total - j, j)))
-            .map(|(i, j)| partial(i, j));
-        let vectors = Vectors::new(len, Vector3::ZERO, partials);
+        let vectors = match order {
+            0 => Vectors::Few([Vector3::ZERO; 2], 0),
+            1 => Vectors::Few([partial(1, 0), partial(0, 1)], 2),
+            _ => {
+                // `total + 1` of each total order from 1 to `order`.
+                let mut many = Vec::with_capacity(order * (order + 3) / 2);
+                for total in 1..=order {
+                    for j in 0..=total {
+                        many.push(partial(total - j, j));
+                    }
+                }
+                Vectors::Many(many)
+            }
+        };
         Ok(Self {
             point,
             order,

@@ -5,6 +5,7 @@
 //! so it comes through no group between its arcs. All of a group is inside the
 //! other body, or all of it is outside, and a point of it tells which.
 
+mod choose;
 mod inside;
 
 use crate::face_pairs::faces_by_id;

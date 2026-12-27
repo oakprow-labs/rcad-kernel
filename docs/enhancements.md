@@ -494,6 +494,25 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-28 (`crates/kernel/src/face_groups.rs`, `crates/kernel/src/face_groups/inside.rs`).
 
+## Choosing the faces a boolean keeps: two points speak for a whole group
+
+**What.** `choose_groups`, the step of a boolean that places each group of faces against the other operand, has four limits.
+- It asks about two points of a group. If the steps before lose a crossing with all its arcs (see "New arcs" below), the other body comes through the group, and that is noticed only if one of the two points is on the other side. If not, the whole group is kept or dropped with no error.
+- Faces of the two operands that lie on one another are noticed only if one of the points is there. Until P5-38 and P5-39, `new_vertices` refuses them, as an edge of one of them then lies in the other.
+- A point that is on the other operand, or that no ray places, is an error at once. No other point of the group is tried. A point well inside its group is on the other operand where that passes under the tolerance along the face, such as a sheet that crosses the face at under about 4 degrees.
+- A face of the other operand on a surface other than a plane or a cylinder mostly makes it `UnsupportedSurface`, as the entry on a point in a solid says.
+
+**When it matters.** The first, for a boolean of two bodies that graze each other. The third, for faces that meet at a very small angle.
+
+**Options**
+1. **Leave it.** Recommended: the first belongs to the step that loses the crossing, and the check of the finished body (P5-30) is a second net.
+2. **Ask about a point of every face of a group.** It finds more of the first, for the cost of a ray for each face.
+3. **Try further points of the group** where one is on the other operand or is not placed.
+
+**Cost.** Options 2 and 3 are a few lines each in `crates/kernel/src/face_groups/choose.rs`, and a search in `inside.rs` that gives more than two points.
+
+**Source.** P5-28 (`crates/kernel/src/face_groups/choose.rs`).
+
 ### The geometric validity check samples
 
 **Limit.** `validate_geometry` compares the surface at each p-curve with the
@@ -5061,7 +5080,7 @@ A very small curve that only touches the plane can give the error too, though a 
 2. If all 24 rays come within the tolerance of an edge, a vertex or a touch, the answer is `BudgetExceeded`. No case is known but bodies made for it, with an edge put on each ray. An edge 10 mm long and 10 mm away blocks about one direction in 7 million at the default tolerance, but the share grows as the point comes nearer: it is about one in 30 for one 10 tolerances away.
 3. Where the p-curves at a corner end further from the vertex than its tolerance, which `validate_geometry` accepts, the step between them can cut a part off the face. A point as near the vertex as those ends, and on no vertex or edge, gets `BudgetExceeded`.
 
-**When it matters.** (1) for a boolean with cones, spheres, tori and splines. (2) for P5-28, which can pick another point of the same group of faces.
+**When it matters.** (1) for a boolean with cones, spheres, tori and splines. (2) for a boolean, which gives this error too: it does not try another point of the same group of faces (see the entry on choosing the faces).
 
 **Options**
 1. **Take each surface into `Carrier` in `locate_solid.rs`** when the solver of its curves lands. Recommended. A carrier has to be a surface that the ray cannot leave, so for a spline surface it is another rule: the ray is also in doubt near the sides of the patch.
@@ -5085,19 +5104,19 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Source.** P5-27 (`crates/kernel/src/locate.rs`).
 
-## Each question about a point in a solid measures every face again
+## Each question about a point in a solid looks at every face
 
-**What.** `locate_in_solid` takes the box around each face, and the curve box of each edge, on every call. `locate_in_face` then walks the boundary of each face that the ray hits, as the entry on many points on one face says.
+**What.** A `Solid` in `locate_solid.rs` keeps the box around each face, so many points of one body are placed without measuring the faces again. Each point still looks at the box of every face, and so does each ray. `locate_in_face` then walks the boundary of each face that the ray hits, as the entry on many points on one face says. `choose_groups` makes a new `Solid` for each operand each time it is called.
 
-**When it matters.** When P5-28 asks about two points for each group of faces of a body with thousands of faces.
+**When it matters.** For a boolean of bodies with thousands of faces that fall into many groups, as it asks about two points for each.
 
 **Options**
-1. **Keep the `Solid` value in `locate_solid.rs` for all points of one body.** Recommended for P5-28: it holds the boxes already, and only its constructor and one method have to be `pub(crate)`.
+1. **Leave it.** Recommended until a measurement shows that it counts: the steps before compare the faces of both bodies too.
 2. **Search the boxes with a grid**, as `close_pairs` in `face_pairs.rs` does, so that a ray does not look at each of them.
 
-**Cost.** Option 1 moves a few lines from the function to a method. Option 2 is a walk of the ray through the grid.
+**Cost.** Option 2 is a walk of the ray through the grid.
 
-**Source.** P5-27 (`crates/kernel/src/locate_solid.rs`).
+**Source.** P5-27 and P5-28 (`crates/kernel/src/locate_solid.rs`).
 
 ## A curve in the carrier of a surface is `LiesIn` even off the patch, and one that crosses the carrier off the patch is `Empty`
 

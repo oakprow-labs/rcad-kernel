@@ -68,3 +68,5 @@ Lines are as of bd3fcc8.
 - crates/kernel/src/locate_solid.rs:95 (`DIRECTIONS`), 148 (`locate_in_solid`), 227 (`boundary_at`), 312 (`cast`), 348 (`crossings`), 394 (`least_slope`), 406 (`passes_near_boundary`), 462 (`Carrier`) and 515 (`passes_near`); crates/kernel/src/face_pairs.rs:78 (`is_reached_by`) and 169 (`extent_on_any_surface`); crates/kernel/src/locate.rs:216 (`uv_deviation`) and 362 (`Fineness`).
 - Tests: crates/kernel/src/locate_solid/tests.rs and its folder; crates/kernel/tests/locate_curved.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-27): PR #PRNUM. The boxes are no longer measured for each question. A boolean makes one `Solid` for each operand and asks it about both points of every group of faces of the other (`Solid::locate`). `locate_in_solid` is the same thing for one point alone, and only tests call it.

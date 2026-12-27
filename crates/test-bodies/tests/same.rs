@@ -5,7 +5,7 @@
 use geometry::{Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use records::{Curve2Record, CurveRecord, KnotVectorRecord, SurfaceRecord};
-use test_bodies::same::{IMPORT_TOLERANCE_MM, compare_shapes};
+use test_bodies::same::compare_shapes;
 use test_bodies::{block, world};
 use topology::{Body, BodyRecord, CollapsedSideRecord, IdSource};
 
@@ -258,36 +258,53 @@ fn u_line() -> Curve2Record {
     }
 }
 
-/// `moved` accepts a distance just under `limit`, and tells apart one at it and
-/// just over it, to either side.
-fn differs_from(limit: f64, moved: impl Fn(f64) -> Result<(), String>) {
+/// `moved` accepts the distance `same` and tells apart `other`, to either side.
+fn differs_between(same: f64, other: f64, moved: impl Fn(f64) -> Result<(), String>) {
     for sign in [1.0, -1.0] {
-        assert_eq!(moved(sign * limit * (1.0 - 1e-9)), Ok(()));
-        for distance in [limit, limit * (1.0 + 1e-9)] {
-            let found = moved(sign * distance).expect_err("moved too far");
-            assert!(found.contains("p-curve of halfedge"), "{found}");
-        }
+        assert_eq!(moved(sign * same), Ok(()));
+        let found = moved(sign * other).expect_err("moved too far");
+        assert!(found.contains("p-curve of halfedge"), "{found}");
     }
 }
 
 #[test]
 fn a_spline_pcurve_may_move_by_less_than_the_import_tolerance() {
-    assert_eq!(IMPORT_TOLERANCE_MM, 1e-4);
+    let limit = tolerance().max_entity_linear();
+    assert_eq!(limit, 1e-4);
     let (record, side) = flat_side(splined_pcurve(&u_line()));
-    differs_from(IMPORT_TOLERANCE_MM, |distance| {
+    let moved = |distance: f64| {
         difference(&record, |r| match &mut r.halfedges[side].pcurve {
             Some(Curve2Record::NurbsCurve2 { control_points, .. }) => {
                 control_points[1].v += distance;
             }
             _ => panic!("a spline p-curve"),
         })
-    });
+    };
+    differs_between(limit * (1.0 - 1e-9), limit, moved);
+    differs_between(limit * (1.0 - 1e-9), limit * (1.0 + 1e-9), moved);
 }
 
 #[test]
-fn an_analytic_pcurve_has_to_agree_within_the_tolerance_given() {
+fn a_bump_in_a_spline_pcurve_between_even_samples_is_found() {
+    let points = [0.0, 1.0, 1.25, 1.5, 10.0].map(|u| Point2::new(u, 0.0));
+    let along = Curve2Record::NurbsCurve2 {
+        knots: knots(1, &[0.0, 0.0, 1.0, 1.25, 1.5, 10.0, 10.0]),
+        control_points: points.to_vec(),
+        weights: vec![1.0; 5],
+    };
+    let (record, side) = flat_side(along);
+    let found = difference(&record, |r| match &mut r.halfedges[side].pcurve {
+        Some(Curve2Record::NurbsCurve2 { control_points, .. }) => control_points[2].v += 1.0,
+        _ => panic!("a spline p-curve"),
+    });
+    let found = found.expect_err("a bump");
+    assert!(found.contains("p-curve of halfedge"), "{found}");
+}
+
+#[test]
+fn an_analytic_pcurve_has_to_agree_within_rounding() {
     let (record, side) = flat_side(u_line());
-    differs_from(tolerance().linear(), |distance| {
+    differs_between(1e-12, 1.001e-12, |distance| {
         difference(&record, |r| match &mut r.halfedges[side].pcurve {
             Some(Curve2Record::Line2 { origin, .. }) => origin.v += distance,
             _ => panic!("a line"),

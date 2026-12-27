@@ -41,6 +41,7 @@ mod pcurve_on_plane;
 mod remove_knot;
 mod reverse;
 mod shift_and_scale;
+mod sized_tables;
 mod spline_circle_creases;
 mod split_restrict;
 #[path = "surface/main.rs"]

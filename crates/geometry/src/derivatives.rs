@@ -111,7 +111,8 @@ impl SurfaceDerivatives {
         mut partial: impl FnMut(usize, usize) -> Vector3,
     ) -> Result<Self, GeometryError> {
         check_order(order)?;
-        let mut vectors = Vec::new();
+        // `total + 1` of each total order from 1 to `order`.
+        let mut vectors = Vec::with_capacity(order * (order + 3) / 2);
         for total in 1..=order {
             for j in 0..=total {
                 vectors.push(partial(total - j, j));

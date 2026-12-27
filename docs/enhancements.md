@@ -4749,7 +4749,7 @@ A piece with a knot inside it can likely also stop halving too early.
 
 **What.** Two limits of the parents an entity names.
 - A list holds what the entity came from last. A piece of a split edge or face names the entity that was split, not that entity's parents, and an operator that removes an entity drops its list. Once the entity is gone, nothing in the body says what it came from.
-- A parent is a number with no source. An ID that the body's source did not give out, or has not given out yet, can later name an unrelated entity: `copy_from` from an unrelated source keeps the lists as they are, and `from_record` does not advance the source past the parents.
+- A parent is a number with no source. An ID that the body's source did not give out, or has not given out yet, can later name an unrelated entity: `copy_from` from an unrelated source keeps the lists as they are, and `from_record` does not advance the source past the parents. If `renew_id` gives an entity the number that its own list holds, the entity names itself and `validate_structure` refuses the body (`SelfParent`).
 
 **When it matters.** The first, for a feature tree that follows a face back through several operations. The second, for a caller that mixes bodies from unrelated sources, or sets an ID of its own making.
 

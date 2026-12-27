@@ -102,11 +102,11 @@ fn clearing_the_parents_gives_back_the_same_bytes() {
 fn a_parent_named_twice_is_kept_and_the_order_is_the_files() {
     let (_, own) = first_vertex(&sample());
     let text = with_parents_key(Some(serde_json::json!([
-        { "id": own, "parents": [1002, 1000, 1002, 1001] }
+        { "id": own, "parents": [1002, 1002, 1000, 1002, 1001] }
     ])));
     let loaded = load(&text);
     let (vertex, _) = first_vertex(&loaded);
-    let kept: Vec<_> = [1002, 1000, 1002, 1001]
+    let kept: Vec<_> = [1002, 1002, 1000, 1002, 1001]
         .into_iter()
         .map(|n| StableId::new(n).unwrap())
         .collect();

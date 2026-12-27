@@ -27,3 +27,5 @@ Revisit: a shard takes over 250 minutes again; add to the list of shards in `.gi
 
 - https://github.com/oakprow-labs/rcad-kernel/actions/runs/51934133303
 - docs/adr/0422-optimise-lower-crates-for-mutation-checks.md
+
+Edit (2026-12-27): PR #464. Six jobs were not enough either: a run by hand of 3989 mutants ([run 52140570764](https://github.com/oakprow-labs/rcad-kernel/actions/runs/52140570764)) was cut off in all six. There are now twelve.

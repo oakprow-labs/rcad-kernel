@@ -58,8 +58,10 @@ order. A solid with a gap is no longer silent. The rest is not done.
 
 **Source.** PR #81: the old rule called a shell open when all its faces
 lay on one plane or one cylinder. B7 removed the rule: the kind and the
-free halfedges decide, and a solid whose faces all lie on
-one plane is refused. A solid whose faces all lie on one cylinder is not.
+free halfedges decide. The refusal of a solid whose faces all lie on one
+plane was part of STEP export and went with it (PR #328). `record()` saves
+such a solid now and `from_record` loads it; `validate_geometry` refuses it
+with `GeometricError::ShellUndecided`.
 
 ### Which shell a boundary cycle is counted in
 
@@ -436,10 +438,10 @@ real p-curve and expect it kept on a side that has no face.
 **What.** Four limits of `split_edges`, which cuts the edges of one operand of a boolean at its new vertices.
 - Two cuts of one edge strictly within the tolerance of each other make one vertex, at the position and with the stored tolerance of the one with the lower parameter. It may not cover the other's position. `new_vertices` joins such points before this step, so it does not give them.
 - A vertex is taken to be at an end of an edge only where it is within the tolerance of the end vertex. An edge that leaves its own end and comes back to it within the tolerance is refused there (`ThroughEnd`), and not cut into a loop at that vertex.
-- The body is not run through `validate` or the geometric check after the cuts, and the errors of this step are the crate's own, not a `BooleanFault`.
+- The body is not run through `validate` or the geometric check after the cuts, and the errors of this step are the crate's own, not a `BooleanFault`: `kernel::boolean` tells them as `Unsolved`, and checks its result with `validate_geometry`.
 - Whether a cut is at an end does not count the edge's own stored tolerance. On an edge that stores more than its end vertices, a position beside an end, off it by their tolerance or more and within the edge's, is cut and not taken as the end. The call then fails where the piece would be too short, with a wrapped `GeometryError`: `InvalidParameterRange` for a cut at the end's parameter, `ExtentBelowTolerance` for one that would leave a piece shorter than the tolerance. The operand is unchanged.
 
-**When it matters.** The first, for a caller that makes new vertices without joining them. The second, for an operand with an edge that touches its own end. The third, when the public boolean is wired: it must map these errors and check what it built. The fourth, for an operand with loose edges between tighter vertices.
+**When it matters.** The first, for a caller that makes new vertices without joining them. The second, for an operand with an edge that touches its own end. The third, for a caller of the public boolean that wants to know what went wrong. The fourth, for an operand with loose edges between tighter vertices.
 
 **Options**
 1. **Leave them.** Recommended: the joining of P5-22 rules out the first, the second is an operand that touches itself, and P5-29 checks the result of a boolean as a whole.
@@ -515,23 +517,41 @@ real p-curve and expect it kept on a side that has no face.
 
 ## The check before a boolean returns: what it does not tell
 
-**What.** `checked`, the last step of a boolean, gives a result only if it passes `validate_geometry`. It has five limits.
-- `BooleanFault` has no variant for a step that cannot do its work, for a result that is not a sound body, or for a shell whose way out is not known. `run` gives each as a crate-private `Failure` with both operands. Two bodies with IDs from unrelated sources are one way to such a step.
+**What.** `checked`, the last step of a boolean, gives a result only if it passes `validate_geometry`. It has four limits.
 - Every shell that is inside out is called the wall of a cavity, `VoidResult`. It does not look at where the shells are, so a fault of an earlier step that turned a whole lump inside out would be called the same.
 - Shells are judged in the order they are stored, and the first that does not pass is told. A result with a cavity and with a shell of unknown way out can be told as either.
 - A result with next to no thickness, or with a spline whose weights are far apart, can be refused though it is good, as "A good solid can be undecided if a spline has weights far apart" has it for `validate_geometry`.
 - It does not find faces that cross each other, or shells that do. `validate_geometry` does not.
 
-**When it matters.** The first, as soon as a boolean is public: its caller has to be told something. The second and the last, only where an earlier step is wrong.
+**When it matters.** The first and the last, only where an earlier step is wrong.
 
 **Options**
-1. **Give the public error a variant for what the kernel could not do,** when a boolean is made public. Recommended: it is one variant of a `#[non_exhaustive]` enum, and it is a new public name, so it is the owner's to choose.
+1. **Leave them.** Recommended until cavities are modelled.
 2. **Judge every shell by itself** and tell a cavity first. A few lines, and each volume is worked out twice where a result is refused.
 3. **Ask whether a shell that is inside out is inside another** before it is called a cavity. That is P5-47's ground.
 
-**Cost.** Options 1 and 2 are small, in `crates/kernel/src/boolean/run.rs`.
+**Cost.** Option 2 is small, in `crates/kernel/src/boolean/run.rs`.
 
 **Source.** P5-30 (`crates/kernel/src/boolean/run.rs`).
+
+## The public boolean: what its errors do not tell
+
+**What.** Three limits of the errors of `kernel::boolean`.
+- `Unsolved` is told both for a near miss at the tolerance and for a fault of the kernel. A caller cannot tell which.
+- Its `at` is empty where the failed step names no entity, and leaves out what splitting made, which is of neither operand.
+- An edge on a curve type of the caller's own is not solved. Where the step that intersects it with a face meets it, that is `UnsupportedPair` with both names. Where another step meets it first, placing a point on a face that it bounds, it is `Unsolved` with no names. So with such a body the fault and the names can depend on which operand it is: a box with such a diagonal on a face has it named where it is the first operand of a union with another box, and not where it is the second.
+
+**When it matters.** The first, for a caller that would repair its input. The second, for one that marks the place in a drawing. The last, for one that writes its own curve types.
+
+**Options**
+1. **Leave them.** Recommended: each needs the step that fails to say more.
+2. **Give each near miss a fault of its own,** as P5-37 to P5-43 take the cases.
+3. **Name the operand entity that a piece is of.** The split steps know it.
+4. **Tell an unsupported curve as `UnsupportedPair` from every step that meets it,** with the edge or face that the step holds.
+
+**Cost.** Option 2 is in the step of each case. Option 3 is small, in `crates/kernel/src/boolean.rs`. Option 4 is in each step that locates a point.
+
+**Source.** PR #465.
 
 ## Boxes end to end: what the tests leave out
 
@@ -540,7 +560,7 @@ real p-curve and expect it kept on a side that has no face.
 - The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
 - They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
 - Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
-- Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` with a name. It is a typed refusal that hands the operands back, not a wrong body.
+- Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` of that step's own; `kernel::boolean` tells either as `Unsolved`. It is a typed refusal that hands the operands back, not a wrong body.
 
 **When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The last, for a caller that wants to say what is wrong; P5-37 takes faces that near. The others, only if a fault hides where the tests do not look.
 
@@ -589,6 +609,27 @@ real p-curve and expect it kept on a side that has no face.
 **Cost.** Option 2 is a change to what `IntersectError` says, a public type.
 
 **Source.** P5-34.
+
+## Random pairs and chains: what `run` refuses, and a near miss that measures wrong
+
+**What.** Limits of `run` and of the measures, met by the random pairs and the chains of P5-35 (`crates/kernel/src/assemble/tests/random.rs` and `chains.rs`, at a tolerance of 2^-10 mm; a seed names the case).
+- A corner of one box 0.056 tolerances from a face of another (seed 2650, not in the committed set) gives six bodies that pass every check, but the p-curves at one corner of each are 0.074 tolerances apart. `Body::volume` ignores that gap (see "A loop that does not close in (u, v) is measured as given"), so volumes that should add up are 8.4e-4 mm³ apart, on solids of 73 and 117 mm³.
+- At a unit of 0.125 mm, where the solids are 0.25 to 0.75 mm, most calls are `GuardBandViolation`: the guard band is 0.098 mm.
+- The kinds of `RunError::Failed`, which have no `BooleanFault`:
+  - `Choose::Groups::NoInsidePoint`: a piece cut off has a mean width under 32 tolerances (pairs 1225, 3292, 3808), as "Groups of faces" has it.
+  - `NewArcs::UnsupportedPair`, with `SingularIntersection`: two walls touch at a point (pairs 1845, 2533), as "Two cylinders through `run`" has it.
+  - `NewArcs::EndWithoutVertex`: a wall that is off parallel to the axis of a cylinder by less than the tolerance over its height is met in a straight line, and a vertex on a rim is 1.3 tolerances from the end of that line (pair 85). Chains 600, 648 and 690 are refused in the same way; their cause was not looked into.
+  - `NewArcs::MidpointOnBoundary`, `NewArcs::OddVertex` and `SplitFaces::OffPatch`: a corner of one operand is 0.6 to 1.1 tolerances from a surface of the other (chains 177, 244 and 226, pair 5479). The last of these gives bodies with some maths libraries, so no test pins it.
+
+**When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
+
+**Options**
+1. **Leave the refusals to the tasks for touching operands** (P5-37, P5-41), and the measure to its own fix. Recommended.
+2. **Hold faces and vertices apart by the guard band,** as vertices are, so that the near misses are `GuardBandViolation`.
+
+**Cost.** Option 2 is a change to `new_vertices`, and it refuses cases that give right bodies today.
+
+**Source.** P5-35.
 
 ## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
 
@@ -4086,19 +4127,19 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 ### A nightly mutation shard can reach its time limit
 
-**Limit.** Each of the nightly run's six mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
+**Limit.** Each of the nightly run's twelve mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
 
 **When it matters.** When much code merges between two completed mutation runs, as before a release, since `main`'s gate needs the tag.
 
 **Options**
 
-1. **Still more shards in the nightly workflow.** Recommended if six come near the limit: each shard then has fewer mutants, though each still pays for its own setup and first test run.
+1. **Still more shards in the nightly workflow.** Recommended if twelve come near the limit: each shard then has fewer mutants, though each still pays for its own setup and first test run. GitHub's free plan runs at most 20 jobs at a time, for the whole organisation, so more shards leave less room for other checks.
 2. **A longer time limit.** A job on GitHub's runners can run for [6 hours](https://docs.github.com/en/actions/reference/limits), so this gains at most one hour.
 3. **Leave it.** No change goes unchecked, but after a timeout the next night has no less to do.
 
 **Cost.** Options 1 and 2 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. The scheduled run reads that file from `main`, so the change counts only once it is there.
 
-**Source.** PR #422; PR #434 went from three shards to six.
+**Source.** PR #422; PR #434 went from three shards to six, and PR #464 to twelve.
 
 ### The merge queue trusts a record that a collaborator could fake
 

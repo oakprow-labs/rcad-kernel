@@ -50,3 +50,5 @@ Revisit: when the public boolean is wired; map the unsolved pair to a `BooleanFa
 - docs/adr/0405, 0410, 0416, 0417 and 0418; docs/enhancements.md.
 - crates/kernel/src/new_arcs.rs.
 - No other kernel's code was read.
+
+Edit (2026-12-27): PR #465 makes the boolean public. The unsolved pair of faces is now `BooleanFault::UnsupportedPair`, a variant of its own, in `kernel::boolean`.

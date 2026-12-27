@@ -1,7 +1,8 @@
 //! Operations that build and change whole bodies.
 //!
 //! Construction from profiles (extrude, revolve, loft, sweep) comes first,
-//! then booleans and the feature tree. So far [`extrude_solid`] and
+//! then booleans and the feature tree. [`boolean`] unites, intersects and
+//! subtracts two solids, within the limits that it lists. So far [`extrude_solid`] and
 //! [`extrude_sheet`] push a profile, with any holes, along a vector, and
 //! [`revolve_solid`] turns one without holes about an axis in its plane, part of
 //! the way or all of it. Every operation returns its body with one shared kind of
@@ -275,6 +276,57 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # Example: a boolean
+//!
+//! What is not supported yet is under [`boolean`].
+//!
+//! ```
+//! use construct::{Profile, ProfileCurve};
+//! use geometry::{Circle, Frame, Line, ParameterRange, Point3, Vector3};
+//! use kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
+//! use numeric::Tolerance;
+//! use std::f64::consts::{PI, TAU};
+//! use topology::{IdSource, MeasureOptions};
+//!
+//! let tolerance = Tolerance::default();
+//! let up = Vector3::new(0.0, 0.0, 1.0);
+//! // Every body of a model takes its IDs from a clone of one source.
+//! let ids = IdSource::new();
+//! let extruded = |curves: Vec<ProfileCurve>, height: f64| -> Result<_, Box<dyn std::error::Error>> {
+//!     let profile = Profile::new(curves, vec![], tolerance.angular(), tolerance)?;
+//!     let made = extrude_solid(&profile, up * height, tolerance, ids.clone())?;
+//!     Ok(made.body().duplicate())
+//! };
+//! // A plate of 10 by 10 by 2 mm, and a drill of radius 1 mm right through it.
+//! let corners = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
+//! let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+//! let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+//! let outline = (0..4).map(|i| edge(i).map(ProfileCurve::Line));
+//! let plate = extruded(outline.collect::<Result<_, _>>()?, 2.0)?;
+//! let x = Vector3::new(1.0, 0.0, 0.0);
+//! let below = Frame::new(Point3::new(0.0, 0.0, -1.0), up, x, tolerance)?;
+//! let turn = ParameterRange::new(0.0, TAU)?;
+//! let circle = Circle::new(below, 1.0, turn, tolerance)?;
+//! let drill = extruded(vec![ProfileCurve::Circle(circle)], 4.0)?;
+//!
+//! // The plate is the target and the drill the tool.
+//! let operands = [Inventory::of(&plate), Inventory::of(&drill)];
+//! let kept = plate.duplicate();
+//! let options = BooleanOptions::default();
+//! let made = boolean(plate, drill, Operation::Subtraction, options.clone())?;
+//! let volume = made.body().volume(&MeasureOptions::default())?;
+//! assert!((volume.value() - (200.0 - 2.0 * PI)).abs() < 1e-9);
+//! made.report().check(&operands, &Inventory::of(made.body()), 0)?;
+//!
+//! // A copy has the same numbers, so it is refused, and both come back.
+//! let copy = kept.duplicate();
+//! let error = boolean(kept, copy, Operation::Union, options).unwrap_err();
+//! assert!(matches!(error.fault(), BooleanFault::InvalidOperand { .. }));
+//! let (kept, _copy) = error.into_operands();
+//! assert_eq!(kept.faces().len(), 6);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The crate is above [`topology`], which stores and checks a body and has the
 //! Euler operators that these operations are made of. Mathematics on bare
 //! curves and surfaces belongs in the crates below, so that it can be tested
@@ -285,20 +337,13 @@
 #[cfg(test)]
 extern crate self as kernel;
 
-// Nothing calls this yet; the end-to-end boolean (P5-32) does, for the arcs that
-// `split_faces` takes.
-#[cfg_attr(not(test), expect(dead_code))]
 mod arc_edges;
 mod assemble;
 mod boolean;
 mod cap_crossing;
 mod check;
 mod extrude;
-// Nothing calls this yet; the assembly of the result (P5-29) does.
-#[cfg_attr(not(test), expect(dead_code))]
 mod face_groups;
-// Nothing calls this yet; new vertices (P5-22) do.
-#[cfg_attr(not(test), expect(dead_code))]
 mod face_pairs;
 mod join;
 mod layered;
@@ -307,11 +352,7 @@ mod locate_solid;
 mod locate_spline;
 mod loft;
 mod moved_profile;
-// Nothing calls this yet; splitting faces (P5-25 and P5-26) does.
-#[cfg_attr(not(test), expect(dead_code))]
 mod new_arcs;
-// Nothing calls this yet; new arcs (P5-23) and split edges (P5-24) do.
-#[cfg_attr(not(test), expect(dead_code))]
 mod new_vertices;
 mod on_axis;
 mod operands;
@@ -320,19 +361,13 @@ mod report;
 mod revolve;
 mod rim;
 mod ring;
-// Nothing calls this yet; the boolean that splits faces (P5-25) does.
-#[cfg_attr(not(test), expect(dead_code))]
 mod split_edges;
-// Nothing calls this yet; closed curves (P5-26) and the choice of the faces to
-// keep (P5-28) do.
-#[cfg_attr(not(test), expect(dead_code))]
 mod split_faces;
 mod sweep;
 
-pub(crate) use boolean::BooleanRole;
 pub use boolean::{
-    BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
-    Operation,
+    BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, InvalidOperandCause,
+    Operand, Operation, boolean,
 };
 pub use check::{Inventory, ReportError};
 pub use extrude::{ExtrudeError, extrude_sheet, extrude_solid};

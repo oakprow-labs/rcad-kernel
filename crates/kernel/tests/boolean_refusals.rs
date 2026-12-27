@@ -1,0 +1,427 @@
+//! What the public boolean refuses, with which fault, and that every refusal
+//! hands back both operands as they were.
+
+use crate::boolean::{boxed, boxed_at, corner_boxes, drum, saved, upright};
+use crate::extrude::{at, polygon, profile, rectangle, up};
+use geometry::{
+    BoundingBox, Curve, CurveDerivatives, GeometryError, Line, Line2, ParameterRange, Point2,
+    Point3, RigidTransform, Vector2, Vector3,
+};
+use kernel::{
+    BooleanFault, BooleanOptions, EntityRef, InvalidOperandCause, Kind, Operand, Operation,
+    boolean, extrude_sheet, revolve_solid,
+};
+use numeric::Tolerance;
+use std::any::Any;
+use std::error::Error;
+use std::sync::Arc;
+use topology::{Body, BodyRecord, Corner, EdgeGeometry, IdSource};
+
+/// The fault of the boolean, which must hand both operands back as they were,
+/// and whether the error has a source.
+fn refused_with(
+    a: Body,
+    b: Body,
+    operation: Operation,
+    options: BooleanOptions,
+) -> (BooleanFault, bool) {
+    let before = [saved(&a), saved(&b)];
+    let Err(error) = boolean(a, b, operation, options) else {
+        panic!("{operation:?} gave a result");
+    };
+    let fault = error.fault().clone();
+    let source = error.source().is_some();
+    assert_eq!(error.to_string(), fault.to_string());
+    let (a, b) = error.into_operands();
+    assert_eq!([saved(&a), saved(&b)], before, "{fault:?}");
+    (fault, source)
+}
+
+fn refused(a: Body, b: Body, operation: Operation) -> BooleanFault {
+    refused_with(a, b, operation, BooleanOptions::default()).0
+}
+
+/// Whether the name is of an entity of the body.
+fn has(body: &Body, entity: EntityRef) -> bool {
+    kernel::Inventory::of(body).iter().any(|of| of == entity)
+}
+
+#[test]
+fn a_sheet_is_refused() {
+    let [a, _] = corner_boxes();
+    let outline = profile(rectangle().curves);
+    let sheet = extrude_sheet(&outline, up(3.0), Tolerance::default(), IdSource::new()).unwrap();
+    let fault = refused(a, sheet.body().duplicate(), Operation::Union);
+    assert!(
+        matches!(
+            fault,
+            BooleanFault::SheetOperand {
+                operand: Operand::Second,
+                ..
+            }
+        ),
+        "{fault:?}"
+    );
+}
+
+#[test]
+fn a_result_with_a_cavity_is_refused() {
+    let ids = IdSource::new();
+    let large = boxed(&ids, [0.0; 3], [10.0; 3]);
+    let small = boxed(&ids, [2.0; 3], [4.0; 3]);
+    let fault = refused(large, small, Operation::Subtraction);
+    assert!(
+        matches!(fault, BooleanFault::VoidResult { .. }),
+        "{fault:?}"
+    );
+}
+
+#[test]
+fn bodies_that_share_an_id_are_refused() {
+    let [a, _] = corner_boxes();
+    let copy = a.duplicate();
+    let fault = refused(a, copy, Operation::Union);
+    assert!(
+        matches!(
+            fault,
+            BooleanFault::InvalidOperand {
+                cause: InvalidOperandCause::SharedId { .. },
+                ..
+            }
+        ),
+        "{fault:?}"
+    );
+}
+
+// Faces on one plane, and a boss that stands on a face. The docs promise a
+// typed error and no more.
+#[test]
+fn flush_and_stacked_bodies_are_refused() {
+    for high in [[20.0, 10.0, 10.0], [18.0, 8.0, 8.0]] {
+        let ids = IdSource::new();
+        let a = boxed(&ids, [0.0; 3], [10.0; 3]);
+        let b = boxed(&ids, [10.0, high[1] - 10.0, high[2] - 10.0], high);
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            refused(a.duplicate(), b.duplicate(), operation);
+        }
+    }
+}
+
+#[test]
+fn equal_cylinders_that_cross_are_refused() {
+    let ids = IdSource::new();
+    let a = upright(&ids, 2.0, 8.0, [0.0, 0.0, -4.0]);
+    let b = drum(
+        &ids,
+        2.0,
+        8.0,
+        [-4.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+    );
+    refused(a, b, Operation::Union);
+}
+
+// Two walls of parallel axes that touch along a line.
+#[test]
+fn walls_that_touch_are_refused() {
+    let ids = IdSource::new();
+    let a = upright(&ids, 3.0, 10.0, [0.0; 3]);
+    let b = upright(&ids, 2.0, 10.0, [5.0, 0.0, 3.0]);
+    let fault = refused(a, b, Operation::Union);
+    assert!(
+        matches!(fault, BooleanFault::TangentContact { .. }),
+        "{fault:?}"
+    );
+}
+
+/// A wall of radius 1.5 across one of radius 3, from outside, the two `over`
+/// into each other, and the fault of their union.
+fn walls_into_each_other(over: f64) -> ([Body; 2], BooleanFault, bool) {
+    let ids = IdSource::new();
+    let a = upright(&ids, 3.0, 10.0, [0.0; 3]);
+    let b = drum(
+        &ids,
+        1.5,
+        12.0,
+        [-6.0, 4.5 - over, 5.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+    );
+    let operands = [a.duplicate(), b.duplicate()];
+    let (fault, source) = refused_with(a, b, Operation::Union, BooleanOptions::default());
+    (operands, fault, source)
+}
+
+// By the tolerance, the step that meets the two walls has no curve for them.
+#[test]
+fn a_pair_of_faces_that_is_not_solved_is_named_first_operand_first() {
+    let (operands, fault, source) = walls_into_each_other(Tolerance::default().linear());
+    let BooleanFault::UnsupportedPair { first, second, .. } = fault else {
+        panic!("{fault:?}");
+    };
+    assert_eq!([first.kind, second.kind], [Kind::Face; 2]);
+    assert!(has(&operands[0], first) && has(&operands[1], second));
+    assert!(source);
+}
+
+// By hardly more, no step can tell the sliver from a touch. Which of the two
+// faults says so is not promised.
+#[test]
+fn a_result_that_cannot_be_vouched_for_names_operand_entities() {
+    let (operands, fault, source) = walls_into_each_other(1.1 * Tolerance::default().linear());
+    let named = match fault {
+        BooleanFault::Unsolved { at, .. } => at,
+        BooleanFault::UnsupportedPair { first, second, .. } => vec![first, second],
+        other => panic!("{other:?}"),
+    };
+    assert!(!named.is_empty());
+    for entity in named {
+        assert!(operands.iter().any(|body| has(body, entity)), "{entity:?}");
+    }
+    assert!(source);
+}
+
+/// A line as a curve type of the caller's own, which no step knows.
+struct OwnLine(Arc<dyn Curve + Send + Sync>);
+
+impl Curve for OwnLine {
+    fn domain(&self) -> ParameterRange {
+        self.0.domain()
+    }
+
+    fn evaluate(&self, u: f64) -> Result<Point3, GeometryError> {
+        self.0.evaluate(u)
+    }
+
+    fn derivatives(&self, u: f64, order: usize) -> Result<CurveDerivatives, GeometryError> {
+        self.0.derivatives(u, order)
+    }
+
+    fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
+        self.0.bounding_box()
+    }
+
+    fn restricted(
+        &self,
+        range: ParameterRange,
+        tol: Tolerance,
+    ) -> Result<Arc<dyn Curve + Send + Sync>, GeometryError> {
+        Ok(Arc::new(Self(self.0.restricted(range, tol)?)))
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn moved(
+        &self,
+        transform: &RigidTransform,
+    ) -> Result<Arc<dyn Curve + Send + Sync>, GeometryError> {
+        Ok(Arc::new(Self(self.0.moved(transform)?)))
+    }
+}
+
+/// A box of side 4 whose top face is split by a diagonal on an [`OwnLine`],
+/// and the diagonal. Such a body passes both checks and has no record.
+fn box_with_an_own_diagonal(ids: &IdSource) -> (Body, EntityRef) {
+    let t = Tolerance::default();
+    let mut body = boxed(ids, [0.0; 3], [4.0; 3]);
+    let ends = [Point3::new(0.0, 0.0, 4.0), Point3::new(4.0, 4.0, 4.0)];
+    let position = |body: &Body, halfedge| {
+        let origin = body.halfedges().get(halfedge).unwrap().origin();
+        body.vertices().get(origin).unwrap().position()
+    };
+    let top: Vec<_> = body
+        .halfedges()
+        .iter()
+        .map(|(handle, _)| handle)
+        .filter(|&h| {
+            let next = body.halfedges().get(h).unwrap().next();
+            let after = body.halfedges().get(next).unwrap().next();
+            [h, next, after]
+                .iter()
+                .all(|&h| (position(&body, h).z - 4.0).abs() < 1e-9)
+        })
+        .collect();
+    let corner = |end: Point3| {
+        let found = top
+            .iter()
+            .find(|&&h| (position(&body, h) - end).length() < 1e-9);
+        *found.unwrap()
+    };
+    let [from, to] = ends.map(corner);
+    let bound = body.halfedges().get(from).unwrap().parent_loop().unwrap();
+    let face = body.loops().get(bound).unwrap().face();
+    let surface = body.faces().get(face).unwrap().surface();
+    let origin = surface.evaluate(0.0, 0.0).unwrap();
+    let u = surface.evaluate(1.0, 0.0).unwrap() - origin;
+    let v = surface.evaluate(0.0, 1.0).unwrap() - origin;
+    let [a, b] = ends.map(|p| Point2::new((p - origin).dot(u), (p - origin).dot(v)));
+    let line = Line::between(ends[0], ends[1], t).unwrap();
+    let length = (ends[1] - ends[0]).length();
+    let along = Vector2::new((b.u - a.u) / length, (b.v - a.v) / length);
+    let pcurve = Arc::new(Line2::new(a, along, line.domain()).unwrap());
+    let geometry = EdgeGeometry {
+        curve: Arc::new(OwnLine(Arc::new(line))),
+        along: pcurve.clone(),
+        against: pcurve,
+    };
+    let made = body
+        .make_edge_face(Corner::Before(from), Corner::Before(to), geometry, None)
+        .unwrap();
+    let edge = body.halfedges().get(made).unwrap().edge();
+    let id = body.edges().id(edge).unwrap();
+    let named = kernel::Inventory::of(&body)
+        .iter()
+        .find(|of| of.kind == Kind::Edge && of.id == id)
+        .unwrap();
+    body.validate(t).unwrap();
+    body.validate_geometry(t).unwrap();
+    (body, named)
+}
+
+/// What a body with no record is made of, down to which curve and surface
+/// each edge and face holds.
+fn held(body: &Body) -> String {
+    let entities: Vec<_> = kernel::Inventory::of(body).iter().collect();
+    let vertices: Vec<_> = body
+        .vertices()
+        .iter()
+        .map(|(h, vertex)| (h, vertex.position(), vertex.tolerance()))
+        .collect();
+    let halfedges: Vec<_> = body
+        .halfedges()
+        .iter()
+        .map(|(h, half)| (h, half.origin(), half.next(), half.edge()))
+        .collect();
+    let edges: Vec<_> = body
+        .edges()
+        .iter()
+        .map(|(h, edge)| (h, std::ptr::from_ref(edge.curve()).cast::<()>()))
+        .collect();
+    let faces: Vec<_> = body
+        .faces()
+        .iter()
+        .map(|(h, face)| (h, std::ptr::from_ref(face.surface()).cast::<()>()))
+        .collect();
+    format!("{entities:?} {vertices:?} {halfedges:?} {edges:?} {faces:?}")
+}
+
+#[test]
+fn an_edge_on_a_callers_own_curve_and_the_face_it_meets_are_named() {
+    let ids = IdSource::new();
+    let (own, diagonal) = box_with_an_own_diagonal(&ids);
+    let other = boxed(&ids, [1.0, 1.5, 3.0], [2.5, 3.5, 6.0]);
+    let operands = [own.duplicate(), other.duplicate()];
+    let before = operands.each_ref().map(held);
+
+    let Err(error) = boolean(own, other, Operation::Union, BooleanOptions::default()) else {
+        panic!("a result");
+    };
+    let BooleanFault::UnsupportedPair { first, second, .. } = *error.fault() else {
+        panic!("{:?}", error.fault());
+    };
+    assert_eq!(first, diagonal);
+    assert_eq!(second.kind, Kind::Face);
+    assert!(has(&operands[1], second));
+    assert!(error.source().is_some());
+    let (own, other) = error.into_operands();
+    assert_eq!([held(&own), held(&other)], before);
+}
+
+/// Each body saved and loaded on its own, from a source of its own.
+fn loaded(body: &Body) -> Body {
+    let saved = serde_json::to_string(&body.record().unwrap()).unwrap();
+    let saved: BodyRecord = serde_json::from_str(&saved).unwrap();
+    Body::from_record(&saved, IdSource::new(), Tolerance::default()).unwrap()
+}
+
+#[test]
+fn bodies_of_unrelated_id_sources_whose_numbers_clash_are_refused() {
+    let [a, b] = corner_boxes();
+    let fault = refused(loaded(&a), loaded(&b), Operation::Subtraction);
+    assert!(
+        matches!(
+            fault,
+            BooleanFault::InvalidOperand {
+                cause: InvalidOperandCause::UnrelatedIdSources { .. },
+                ..
+            }
+        ),
+        "{fault:?}"
+    );
+}
+
+/// Boxes side by side, with a gap between a face of each.
+fn gap(d: f64, t: Tolerance) -> [Body; 2] {
+    let ids = IdSource::new();
+    [
+        boxed_at(&ids, [0.0; 3], [8.0; 3], t),
+        boxed_at(&ids, [8.0 + d, 0.0, 0.0], [16.0, 8.0, 8.0], t),
+    ]
+}
+
+// The limit is 100 tolerances: exactly at it is refused, as `GuardBandViolation`
+// has it. A tolerance and sides that are powers of two make it exact.
+#[test]
+fn a_gap_of_at_most_a_hundred_tolerances_is_refused() {
+    let linear = 2f64.powi(-10);
+    let t = Tolerance::new(linear, 1e-11).unwrap();
+    let options = BooleanOptions::default().with_tolerance(t);
+    let limit = 100.0 * linear;
+    // The gap is what is left of 8 + d, so step by the spacing there.
+    let ulp = 8f64.next_up() - 8.0;
+    for d in [limit - ulp, limit] {
+        let [a, b] = gap(d, t);
+        let (fault, source) = refused_with(a, b, Operation::Union, options.clone());
+        assert!(
+            matches!(fault, BooleanFault::GuardBandViolation { .. }),
+            "{d}: {fault:?}"
+        );
+        assert!(!source);
+    }
+    let [a, b] = gap(limit + ulp, t);
+    let made = boolean(a, b, Operation::Union, options).unwrap();
+    assert_eq!(made.body().shells().len(), 2);
+}
+
+#[test]
+fn a_cone_far_from_the_other_body_is_refused() {
+    let ids = IdSource::new();
+    let a = boxed(&ids, [0.0; 3], [2.0; 3]);
+    let fault = refused(a, cone(&ids), Operation::Union);
+    assert!(
+        matches!(fault, BooleanFault::UnsupportedSurface { .. }),
+        "{fault:?}"
+    );
+}
+
+/// A ring with a sloping side, turned about an axis far from the origin.
+fn cone(ids: &IdSource) -> Body {
+    let corners = [at(101.0, 0.0), at(103.0, 0.0), at(101.0, 2.0)];
+    let outline = profile(polygon(&corners));
+    let axis = Vector3::new(0.0, 1.0, 0.0);
+    let origin = Point3::new(100.0, 0.0, 0.0);
+    let (t, ids) = (Tolerance::default(), ids.clone());
+    revolve_solid(&outline, origin, axis, std::f64::consts::TAU, t, ids)
+        .unwrap()
+        .body()
+        .duplicate()
+}
+
+#[test]
+fn a_model_that_is_too_large_is_refused() {
+    let ids = IdSource::new();
+    let a = boxed(&ids, [-9e5, 0.0, 0.0], [-9e5 + 1.0, 1.0, 1.0]);
+    let b = boxed(&ids, [9e5, 0.0, 0.0], [9e5 + 1.0, 1.0, 1.0]);
+    let fault = refused(a, b, Operation::Union);
+    assert!(
+        matches!(fault, BooleanFault::ModelTooLarge { .. }),
+        "{fault:?}"
+    );
+}

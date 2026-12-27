@@ -246,6 +246,19 @@ fn a_closed_curve_is_right_either_side_of_its_seam() {
     }
 }
 
+// Ends within the tolerance make a curve closed, so an open one that short has a
+// seam it never comes back over: the distance can rise or fall all along it.
+#[test]
+fn a_curve_no_longer_than_the_tolerance_gives_its_nearer_end() {
+    let short = polyline(&[p3(0.0, 0.0, 0.0), p3(0.25, 0.0, 0.0)]);
+    for linear in [0.2, 0.25, 0.5] {
+        for (x, end) in [(10.0, 1.0), (-10.0, 0.0)] {
+            let found = short.nearest_point(p3(x, 3.0, 0.0), tol(linear)).unwrap();
+            assert_eq!(found.parameter, end, "at {linear} from {x}");
+        }
+    }
+}
+
 #[test]
 fn the_centre_of_a_spline_circle_is_ambiguous() {
     let curve = full_circle(2.0);

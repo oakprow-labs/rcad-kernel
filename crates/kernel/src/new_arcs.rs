@@ -38,6 +38,7 @@ pub(crate) struct NewArc {
 
 impl NewArc {
     /// The point at `t`, between `from` and `to`.
+    #[cfg(test)]
     pub(crate) fn point(&self, t: f64) -> Result<Point3, GeometryError> {
         point_of(&self.curve, t)
     }

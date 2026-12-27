@@ -21,7 +21,7 @@ here, and run as doctests of `kernel` instead.
 | `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis: a line gives a `Plane`, a `Cylinder` or a `Cone`, a circle or arc a `Sphere` or a `Torus`, and a spline a `NurbsSurface`, each with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or, for the pairs it covers, two `Cylinder`s meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Operations that build and change whole bodies. It holds `Report`, the change report that the operations return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
+| `kernel` | Operations that build and change whole bodies. It holds `Report`, the change report that the operations return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. `boolean` unites, intersects and subtracts two solids. See [Booleans](#booleans), [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -3301,8 +3301,10 @@ the face it bounds. `EdgeGeometry` carries them. The p-curve has the same
 parameter as the curve, so on a plane a line's p-curve is a `Line2` with unit
 velocity over the same domain.
 
-This builds a square sheet: one square face on each side of the plane, sharing
-four edges.
+This builds a square sheet: one square face, with four free edges. The Euler
+operators get there through a two-sided square, one face on each side of the
+plane, and `remove_face` then takes the back face away. A two-sided square is a
+valid body, but a finished sheet is stored with one side.
 
 ```rust
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
@@ -3384,6 +3386,16 @@ assert_eq!(body.vertices().len(), 4);
 assert_eq!(body.edges().len(), 4);
 assert_eq!(body.faces().len(), 2);
 assert!(body.validate(t).is_ok());
+
+// Remove the back face, which frees its side of the four edges, and say that
+// the body is a sheet.
+body.remove_face(back)?;
+body.set_kind(topology::BodyKind::Sheet);
+assert_eq!(body.faces().len(), 1);
+assert_eq!(body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none()).count(), 4);
+assert_eq!(body.kind(), topology::BodyKind::Sheet);
+assert_eq!((body.vertices().len(), body.edges().len()), (4, 4));
+assert!(body.validate(t).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -3407,7 +3419,8 @@ face of its own again, in the same shell. It refuses a loop that is not a hole
 (`ShellWouldSplit`). Neither operator joins or splits shells; faces of two
 shells are `DifferentShells`.
 
-On the square sheet above, the front face becomes a hole in the back:
+On the two-sided square above, before its back face is removed, the front face
+becomes a hole in the back:
 
 ```rust
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
@@ -3516,7 +3529,7 @@ let edge = |a: Point3, b: Point3| -> Result<EdgeGeometry, geometry::GeometryErro
     })
 };
 
-// The square sheet of "Building a body": two faces, four edges.
+// The two-sided square of "Building a body": two faces, four edges.
 let corners = [
     Point3::new(0.0, 0.0, 0.0),
     Point3::new(1.0, 0.0, 0.0),
@@ -3643,7 +3656,7 @@ gives the body back, apart from the IDs of the edges and halfedges.
 # let back = body.halfedges().get(body.halfedges().get(front)?.twin())?.parent_loop();
 # let back = body.loops().get(back.ok_or("no face on that side")?)?.face();
 # body.set_face_sense(back, false)?;
-// The square sheet above, with its back face turned: split its edge from
+// The two-sided square above, with its back face turned: split its edge from
 // corner 0 to corner 1 halfway.
 let old = body.halfedges().get(first)?.edge();
 let old_id = body.edges().id(old)?;
@@ -4373,7 +4386,7 @@ let edge = |a: Point3, b: Point3| -> Result<EdgeGeometry, geometry::GeometryErro
     })
 };
 
-// The square sheet of "Building a body": two faces, four edges.
+// The two-sided square of "Building a body": two faces, four edges.
 let corners = [
     Point3::new(0.0, 0.0, 0.0),
     Point3::new(1.0, 0.0, 0.0),
@@ -5314,6 +5327,81 @@ let volume = pipe.body().volume(&MeasureOptions::default().with_error(1e-4))?;
 assert!((volume.value() - 0.75 * PI * 10.0 * FRAC_PI_2).abs() < 0.05);
 // Two caps, the outside and the bore.
 assert_eq!(pipe.body().faces().len(), 4);
+```
+
+## Booleans
+
+**Not supported yet**, each a typed error: faces on one surface that touch or overlap (so a box
+on a box, or a boss standing on a face), an edge in a face, tangent contact,
+equal cylinders that cross, a sheet, a cavity in an operand or in the result,
+and any face that is on neither a plane nor a cylinder, even one far from the
+other body. Nor is an edge on a curve type of the caller's own: a call with one
+may be refused. A later version may give a body for the same call.
+
+`boolean(first, second, operation, options)` makes the `Operation::Union`,
+`Intersection` or `Subtraction` of two solids. `first` is the target and
+`second` the tool: a subtraction is `first` minus `second`. An empty result is a
+body with no shells, separate pieces are one body with several shells, and a
+tool that misses leaves the target as it was. The result has passed
+`validate_geometry` at the tolerance of the `BooleanOptions`, which does not find
+faces that cross each other. Features within 100 tolerances of each other may be
+refused.
+
+Give every body of a model a clone of one `IdSource`: bodies numbered apart may
+be refused. Both operands are taken by value. Copy one first with
+`Body::duplicate` to keep it. A failed call hands both back, through
+`BooleanError::into_operands`, with the same entities, IDs and geometry, though
+the ID counter that they share may have moved on.
+
+`BooleanResult::report` says what became of each entity of both operands. What
+is of neither is made with a `BooleanRole`: an edge where two faces cross, or a
+vertex where the two boundaries meet.
+
+```text
+use construct::{Profile, ProfileCurve};
+use geometry::{Circle, Frame, Line, ParameterRange, Point3, Vector3};
+use kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
+use numeric::Tolerance;
+use std::f64::consts::{PI, TAU};
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+let up = Vector3::new(0.0, 0.0, 1.0);
+// Every body of a model takes its IDs from a clone of one source.
+let ids = IdSource::new();
+let extruded = |curves: Vec<ProfileCurve>, height: f64| -> Result<_, Box<dyn std::error::Error>> {
+    let profile = Profile::new(curves, vec![], tolerance.angular(), tolerance)?;
+    let made = extrude_solid(&profile, up * height, tolerance, ids.clone())?;
+    Ok(made.body().duplicate())
+};
+// A plate of 10 by 10 by 2 mm, and a drill of radius 1 mm right through it.
+let corners = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
+let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+let outline = (0..4).map(|i| edge(i).map(ProfileCurve::Line));
+let plate = extruded(outline.collect::<Result<_, _>>()?, 2.0)?;
+let x = Vector3::new(1.0, 0.0, 0.0);
+let below = Frame::new(Point3::new(0.0, 0.0, -1.0), up, x, tolerance)?;
+let turn = ParameterRange::new(0.0, TAU)?;
+let circle = Circle::new(below, 1.0, turn, tolerance)?;
+let drill = extruded(vec![ProfileCurve::Circle(circle)], 4.0)?;
+
+// The plate is the target and the drill the tool.
+let operands = [Inventory::of(&plate), Inventory::of(&drill)];
+let kept = plate.duplicate();
+let options = BooleanOptions::default();
+let made = boolean(plate, drill, Operation::Subtraction, options.clone())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - (200.0 - 2.0 * PI)).abs() < 1e-9);
+made.report().check(&operands, &Inventory::of(made.body()), 0)?;
+
+// A copy has the same numbers, so it is refused, and both come back.
+let copy = kept.duplicate();
+let error = boolean(kept, copy, Operation::Union, options).unwrap_err();
+assert!(matches!(error.fault(), BooleanFault::InvalidOperand { .. }));
+let (kept, _copy) = error.into_operands();
+assert_eq!(kept.faces().len(), 6);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Examples

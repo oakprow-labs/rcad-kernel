@@ -24,7 +24,7 @@ use topology::{Body, GeometricError, MeasureError};
 pub(crate) enum RunError {
     /// The fault is one that the boolean reports.
     Refused(BooleanError),
-    /// [`BooleanFault`] has no variant for this.
+    /// No step's fault names it: `boolean` says which fault stands for it.
     Failed {
         failure: Box<Failure>,
         operands: Box<(Body, Body)>,
@@ -52,7 +52,7 @@ pub(crate) enum Why {
     Failed(Failure),
 }
 
-/// What no [`BooleanFault`] names: a step that could not do its work, or a
+/// What no step's [`BooleanFault`] names: a step that could not do its work, or a
 /// result that does not pass. Handles in these may be of bodies that are not
 /// kept.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +69,15 @@ pub(crate) enum Failure {
     /// Which way out a shell of the result is cannot be told.
     Undecided(MeasureError),
 }
+
+/// For [`BooleanError`]'s source. The text is for logs.
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for Failure {}
 
 /// A step's error is the boolean's fault where it holds one.
 macro_rules! from_step {
@@ -174,8 +183,8 @@ pub(crate) fn run(
     second: Body,
     options: BooleanOptions,
 ) -> Result<BooleanResult, RunError> {
-    let (first, second) = check_operands(first, second, options).map_err(RunError::Refused)?;
     let tolerance = options.tolerance();
+    let (first, second) = check_operands(first, second, options).map_err(RunError::Refused)?;
     match steps(operation, [&first, &second], tolerance) {
         Ok(made) => checked(made, first, second, tolerance),
         Err(why) => Err(gave_none(why, first, second)),

@@ -148,8 +148,9 @@ jobs:
 
   # Finds flaky tests: the whole suite ten times, built as the Linux job of
   # ci.yml builds it, with no retries. One failure fails the job, and so blocks
-  # the tag. By that job's times of 2026-12-24 it takes about 13 minutes: under
-  # 2 to build, then 1 for each round. The mutation checks mostly take far
+  # the tag. On 2026-12-27 it ran into a limit of 45 minutes in the tenth round:
+  # 2 to build, then almost 5 for each round. The limit leaves room for rounds
+  # of 11 minutes. The mutation checks mostly take far
   # longer, so splitting it would not end the night sooner. It has no cache
   # step: two builds without a cache took 100 and 104 seconds, and those with
   # one about 85 on average.
@@ -157,7 +158,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: 1
       CARGO_PROFILE_TEST_OPT_LEVEL: 1
@@ -191,7 +192,7 @@ jobs:
 
   # cargo-mutants (MIT, version 27.1.0, MSRV 1.88) on the library code changed
   # since the last completed mutation run (the newest nightly-mutants-scanned-* tag),
-  # in 6 shards. A run that finishes with surviving or timed-out mutants
+  # in 12 shards. A run that finishes with surviving or timed-out mutants
   # (exit 2 or 3) passes the job: they are reported in the comment, but do
   # not hold back the nightly-good tag. Any other failure, a timeout of the
   # job included, fails the job, and so blocks the tag and the marker.
@@ -204,7 +205,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

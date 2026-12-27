@@ -721,6 +721,14 @@ design changes.
   `a_fixture_with_values_added_writes_them_last_in_each_object` reads
   `two_sided_square`, whose ids it names.
 
+## B7: the usage guide's square sheet
+
+The first doctest of "Building a body" in `docs/usage.md` now ends with a
+one-sided sheet. It still builds the two-sided square and keeps its assertions
+on it (4 vertices, 4 edges, 2 faces, valid). Added after them: the back face is
+removed, and the sheet has 4 vertices, 4 edges, 1 face, 4 free halfedges, kind
+`Sheet`, and is valid. No assertion was removed or changed.
+
 ## Loops of arcs and lines are judged (S8a)
 
 In `crates/topology/tests/winding.rs`, `a_loop_of_an_arc_and_a_line_is_not_judged`
@@ -1024,6 +1032,10 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 ## The unit test of a wall along the outline of a cap has a new budget — 2026-12-26
 
 `a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
+
+## The boolean is public — 2026-12-27
+
+Two changes of syntax in existing tests, with the same checks and expected values. `BooleanRole::IntersectionEdge` and `IntersectionVertex` are now written `{}`, so that a field can be added, in `crates/kernel/src/assemble/tests/history.rs`. `BooleanOptions` is no longer `Copy`, so the loop in `crates/kernel/src/assemble/tests/box_drum.rs` that passes one set of options to `run` again and again clones it.
 
 ## A boolean's result is made with its report (P5-29, part 2) — 2026-12-27
 

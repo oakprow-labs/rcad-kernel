@@ -27,6 +27,7 @@ mod cylinders;
 mod drums;
 mod end_to_end;
 mod history;
+mod random;
 mod refused;
 mod same;
 mod touching;

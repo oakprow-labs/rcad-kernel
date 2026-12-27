@@ -776,14 +776,23 @@ impl Body {
                 let (entry, _) = marker.entry_and_exit();
                 let first = marker.pcurve().evaluate(entry).map_err(no_position)?;
                 corners.push([first.u, first.v]);
-                skipped |= Curve2Record::of(marker.pcurve()).is_none();
-                if let Some(area) = chord_area(marker.pcurve()) {
-                    all_lines = false;
-                    chords.push(if marker.is_reversed() {
-                        area.reversed()
-                    } else {
-                        area
-                    });
+                match Curve2Record::of(marker.pcurve()) {
+                    Some(Curve2Record::Line2 { .. }) => {}
+                    Some(
+                        Curve2Record::Circle2 { .. }
+                        | Curve2Record::Ellipse2 { .. }
+                        | Curve2Record::NurbsCurve2 { .. },
+                    ) => {
+                        if let Some(area) = chord_area(marker.pcurve()) {
+                            all_lines = false;
+                            chords.push(if marker.is_reversed() {
+                                area.reversed()
+                            } else {
+                                area
+                            });
+                        }
+                    }
+                    None => skipped = true,
                 }
             }
             // With a marker, the arc of a loop of one need not be a full turn.
@@ -816,7 +825,11 @@ impl Body {
                         };
                     return Ok(Some(along(turn, edge.halfedge == handle)));
                 }
-                Some(_) => {
+                Some(
+                    Curve2Record::Circle2 { .. }
+                    | Curve2Record::Ellipse2 { .. }
+                    | Curve2Record::NurbsCurve2 { .. },
+                ) => {
                     if let Some(area) = chord_area(pcurve) {
                         all_lines = false;
                         chords.push(if edge.halfedge == handle {

@@ -530,7 +530,8 @@ class Nightly(unittest.TestCase):
         # By the exit codes of cargo-mutants 27.1.0: 0, 2 and 3 end a full run.
         for code in (0, 1, 2, 3, 4, 5, 6, 70, 101):
             with self.subTest(code=code):
-                done = self.step("mutants", {"matrix.shard": 1},
+                done = self.step("mutants",
+                                 {"matrix.shard": 1, "strategy.job-total": len(shards)},
                                  tools={"cargo": f'echo "cargo $*"\nexit {code}\n'})
                 self.assertEqual(done.returncode, 0 if code in (0, 2, 3) else 1)
                 self.assertIn(f"cargo mutants --in-diff {self.dir}/nightly.diff "

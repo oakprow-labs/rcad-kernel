@@ -332,10 +332,12 @@ fn range(end: f64) -> RangeRecord {
     RangeRecord { start: 0.0, end }
 }
 
+type Change<'a> = &'a dyn Fn(&mut BodyRecord);
+
 #[test]
 fn the_rounding_limit_follows_the_largest_coordinate_of_the_body() {
     let (record, side) = flat_side(u_line());
-    let far: [(&str, &dyn Fn(&mut BodyRecord)); 3] = [
+    let far: [(&str, Change); 3] = [
         ("a vertex", &|r| r.vertices[0].position.x = -1000.0),
         ("a frame's origin", &|r| {
             r.faces[1].surface = SurfaceRecord::Plane {

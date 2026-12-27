@@ -55,3 +55,5 @@ Revisit: the refusal of numbers that coincide, if callers often load operands on
 - crates/kernel/src/assemble/history.rs:39 (`tell_arc`), 64 (`tell_vertex`), 98 (`pieces_of`), 126 (`check_new_ids`) and 165 (`record_history`); crates/kernel/src/assemble.rs:278 (`names_at`); crates/kernel/src/boolean.rs:346 (`BooleanRole`) and 360 (`BooleanResult`); crates/topology/src/record.rs:453 (`from_record`) and crates/topology/src/two_bodies.rs:275 (`copy_from`), for IDs of unrelated sources.
 - Tests: crates/kernel/src/assemble/tests/history.rs and unrelated_ids.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-27): PR #PRNUM makes the boolean public. `BooleanRole` is public, its variants written `IntersectionEdge {}` and `IntersectionVertex {}` so that a number can be added, and `BooleanResult::report` gives the report.

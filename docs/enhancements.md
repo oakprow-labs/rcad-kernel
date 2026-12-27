@@ -515,23 +515,40 @@ real p-curve and expect it kept on a side that has no face.
 
 ## The check before a boolean returns: what it does not tell
 
-**What.** `checked`, the last step of a boolean, gives a result only if it passes `validate_geometry`. It has five limits.
-- `BooleanFault` has no variant for a step that cannot do its work, for a result that is not a sound body, or for a shell whose way out is not known. `run` gives each as a crate-private `Failure` with both operands. Two bodies with IDs from unrelated sources are one way to such a step.
+**What.** `checked`, the last step of a boolean, gives a result only if it passes `validate_geometry`. It has four limits.
 - Every shell that is inside out is called the wall of a cavity, `VoidResult`. It does not look at where the shells are, so a fault of an earlier step that turned a whole lump inside out would be called the same.
 - Shells are judged in the order they are stored, and the first that does not pass is told. A result with a cavity and with a shell of unknown way out can be told as either.
 - A result with next to no thickness, or with a spline whose weights are far apart, can be refused though it is good, as "A good solid can be undecided if a spline has weights far apart" has it for `validate_geometry`.
 - It does not find faces that cross each other, or shells that do. `validate_geometry` does not.
 
-**When it matters.** The first, as soon as a boolean is public: its caller has to be told something. The second and the last, only where an earlier step is wrong.
+**When it matters.** The first and the last, only where an earlier step is wrong.
 
 **Options**
-1. **Give the public error a variant for what the kernel could not do,** when a boolean is made public. Recommended: it is one variant of a `#[non_exhaustive]` enum, and it is a new public name, so it is the owner's to choose.
+1. **Leave them.** Recommended until cavities are modelled.
 2. **Judge every shell by itself** and tell a cavity first. A few lines, and each volume is worked out twice where a result is refused.
 3. **Ask whether a shell that is inside out is inside another** before it is called a cavity. That is P5-47's ground.
 
-**Cost.** Options 1 and 2 are small, in `crates/kernel/src/boolean/run.rs`.
+**Cost.** Option 2 is small, in `crates/kernel/src/boolean/run.rs`.
 
 **Source.** P5-30 (`crates/kernel/src/boolean/run.rs`).
+
+## The public boolean: what its errors do not tell
+
+**What.** Three limits of the errors of `kernel::boolean`.
+- `Unsolved` is told both for a near miss at the tolerance and for a fault of the kernel. A caller cannot tell which.
+- Its `at` is empty where the failed step names no entity, and leaves out what splitting made, which is of neither operand.
+- That an edge and a face are of kinds the intersector is not solved for is told as `UnsupportedPair`. No public call reaches it today, since every face must be a plane or a cylinder and every curve that a body can be saved with is solved, so only the mapping is tested and not the step that names the two.
+
+**When it matters.** The first, for a caller that would repair its input. The second, for one that marks the place in a drawing.
+
+**Options**
+1. **Leave them.** Recommended: each needs the step that fails to say more.
+2. **Give each near miss a fault of its own,** as P5-37 to P5-43 take the cases.
+3. **Name the operand entity that a piece is of.** The split steps know it.
+
+**Cost.** Option 2 is in the step of each case. Option 3 is small, in `crates/kernel/src/boolean.rs`.
+
+**Source.** PR #PRNUM.
 
 ## Boxes end to end: what the tests leave out
 

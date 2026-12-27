@@ -42,3 +42,5 @@ Revisit: V1 and P5-48, when solids may have cavities; `refusal` in `crates/kerne
 - crates/topology/src/geometric.rs (`validate_geometry`, `check_way_out`), crates/kernel/src/boolean/run.rs.
 - Tests: crates/kernel/src/assemble/tests/checked.rs and checked/unevaluable.rs.
 - No other kernel was consulted.
+
+Edit (2026-12-27): PR #PRNUM makes the boolean public. `Failure` stays private. `kernel::boolean` tells each as a `BooleanFault`: an unsupported pair as `UnsupportedPair`, numbers of unrelated ID sources that clash as `InvalidOperand` with `UnrelatedIdSources`, and every other as `Unsolved`. The step's error is the `source` of the `BooleanError`, for logs.

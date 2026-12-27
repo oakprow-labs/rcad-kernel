@@ -30,6 +30,17 @@ struct Scene {
     /// Whether the round trip also compares volume and area by the independent
     /// measure of P5-9, which is slow.
     measured: bool,
+    /// How far the volume and the area may be off for a fitted p-curve, in the
+    /// units of the model. Nothing where every p-curve is exact.
+    fit: [f64; 2],
+}
+
+const EXACT: [f64; 2] = [0.0; 2];
+
+/// A fitted p-curve is within the tolerance of its edge: over the area of the
+/// face the edge bounds, for a volume, and along the edge, for an area.
+fn fit_off(cut_face: f64, cut_length: f64) -> [f64; 2] {
+    [T * cut_face, T * cut_length]
 }
 
 /// What of the size of a model is nothing, in a volume or area that is the
@@ -85,9 +96,13 @@ impl Scene {
                 let body = result.body();
                 assert_eq!(counts(body), known.counts[slot], "{what}");
                 let measured = measures(body, size);
-                let near = |a: f64, b: f64, of: f64| (a - b).abs() <= known.off * of;
-                assert!(near(measured[0], volume, size), "{what}: {measured:?}");
-                assert!(near(measured[1], area, all), "{what}: {measured:?}");
+                let near = |a: f64, b: f64, off: f64| (a - b).abs() <= off;
+                let [volume_off, area_off] = self.off(size, all);
+                assert!(
+                    near(measured[0], volume, volume_off),
+                    "{what}: {measured:?}"
+                );
+                assert!(near(measured[1], area, area_off), "{what}: {measured:?}");
 
                 let before = operands();
                 let inventories = before.each_ref().map(Inventory::of);
@@ -121,6 +136,12 @@ impl Scene {
         self.assert_identities(found, what);
     }
 
+    /// How far a volume and an area may be from what they should be.
+    fn off(&self, size: f64, all: f64) -> [f64; 2] {
+        let off = self.known.off;
+        [off * size + self.fit[0], off * all + self.fit[1]]
+    }
+
     /// Union and intersection add up to the two solids. A difference has the
     /// volume of its first solid less the intersection, and the two have the
     /// area of the two solids.
@@ -130,18 +151,18 @@ impl Scene {
         let size = known.volumes[0] + known.volumes[1];
         let all = in_first + out_first + in_second + out_second;
         // Each of the two measures may be off.
-        let off = 2.0 * known.off;
-        let near = |a: f64, b: f64, of: f64| assert!((a - b).abs() <= off * of, "{what}: {a} {b}");
+        let [volume_off, area_off] = self.off(size, all).map(|off| 2.0 * off);
+        let near = |a: f64, b: f64, off: f64| assert!((a - b).abs() <= off, "{what}: {a} {b}");
         for (order, [union, common, less]) in found.into_iter().enumerate() {
             let (union, common) = (union.unwrap(), common.unwrap());
-            near(union[0] + common[0], size, size);
-            near(union[1] + common[1], all, all);
+            near(union[0] + common[0], size, volume_off);
+            near(union[1] + common[1], all, area_off);
             if let Some(less) = less {
-                near(less[0], known.volumes[order] - common[0], size);
+                near(less[0], known.volumes[order] - common[0], volume_off);
             }
         }
         if let [Some(one), Some(other)] = [found[0][2], found[1][2]] {
-            near(one[1] + other[1], all, all);
+            near(one[1] + other[1], all, area_off);
         }
     }
 }
@@ -186,6 +207,7 @@ fn a_through_hole() {
             known: through(&to, scale, seam),
             history: THROUGH,
             measured: to == world(),
+            fit: EXACT,
             to,
             scale,
         };
@@ -228,11 +250,12 @@ fn a_through_hole_at_a_slant() {
                     both(DRUM, DRUM),
                 ],
                 cavity: [false; 2],
-                // The fit may be off by the tolerance all the way round.
-                off: T / scale,
+                off: ROUNDING,
             },
             history: THROUGH,
             measured: false,
+            // Two ellipses, whose longer half axis is the radius over 0.96.
+            fit: fit_off(ends * area, 2.0 * TAU * 2.0 / 0.96 * scale),
             to,
             scale,
         };
@@ -269,6 +292,7 @@ fn a_boss_and_a_blind_hole() {
             // and the drum less the cube what the union does of the drum.
             history: [union, common, union, one],
             measured: to == world(),
+            fit: EXACT,
             to,
             scale,
         };
@@ -301,11 +325,11 @@ fn a_drum_cut_across_at_a_slant() {
                 ],
                 counts: [[10, 15, 8, 9, 1, 0], DRUM, DRUM, [10, 15, 8, 9, 1, 0]],
                 cavity: [false; 2],
-                // The fit may be off by the tolerance all the way round.
-                off: T / scale,
+                off: ROUNDING,
             },
             history: [union, common, one, union],
             measured: false,
+            fit: fit_off(cut, TAU * 2.0 / 0.96 * scale),
             to,
             scale,
         };
@@ -352,7 +376,7 @@ fn a_drum_cut_at_a_slant_through_its_top() {
                 ],
                 counts: [dented, cut, cut, dented],
                 cavity: [false; 2],
-                off: T / scale,
+                off: ROUNDING,
             },
             history: [
                 [[9, 0, 0, 3, 1], [13, 2, 0, 3, 0], [6, 3, 0, 0, 0]],
@@ -361,6 +385,11 @@ fn a_drum_cut_at_a_slant_through_its_top() {
                 [[9, 0, 0, 3, 1], [12, 3, 0, 3, 1], [5, 4, 0, 0, 1]],
             ],
             measured: false,
+            // The part of the ellipse over what of the disc the plane holds.
+            fit: fit_off(
+                area(slant),
+                r * (TAU - 2.0 * turn) * slope.hypot(1.0) * scale,
+            ),
             to,
             scale,
         };
@@ -404,6 +433,7 @@ fn a_drum_across_a_side_face() {
                 [[2, 0, 0, 4, 8], [3, 2, 0, 4, 10], [2, 4, 0, 0, 3]],
             ],
             measured: to == world(),
+            fit: EXACT,
             to,
             scale,
         };
@@ -436,6 +466,7 @@ fn a_drum_apart_from_a_box_or_wholly_in_it() {
             },
             history: [all, gone, cube_only, drum_only],
             measured: false,
+            fit: EXACT,
             to,
             scale,
         };
@@ -457,6 +488,7 @@ fn a_drum_apart_from_a_box_or_wholly_in_it() {
             // The third is the cavity, which gives no body.
             history: [cube_only, drum_only, all, gone],
             measured: false,
+            fit: EXACT,
             to,
             scale,
         };
@@ -485,40 +517,44 @@ fn each_call(
 
 // A hole whose wall comes near a side face: strictly closer than the tolerance,
 // from either side, it touches. At the tolerance and over, it is told apart,
-// inside the face or through it.
+// inside the face or through it. Turned and moved, the gap of exactly the
+// tolerance is left out: the last bit of the placement decides it.
 #[test]
 fn a_wall_near_a_side_face_touches_it_under_the_tolerance() {
-    let cube = boxed(&world(), [0.0; 3], [8.0; 3]);
-    for gap in [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0] {
-        let other = drum(&world(), [2.0 + gap * T, 4.0, -2.0], [2.0, 12.0], PI);
-        each_call(&cube, &other, |operation, swapped, found| {
-            let what = format!("{gap} {operation:?} {swapped}");
-            let Err(RunError::Refused(error)) = found else {
-                panic!("{what}: {found:?}", found = found.map(|_| ()));
-            };
-            let touches = matches!(error.fault(), BooleanFault::TangentContact { .. });
-            assert!(touches, "{what}: {error:?}");
-        });
-    }
-    let over = [1.0, 65.0 / 64.0, 2.0, 99.0, 100.0, 101.0];
-    for gap in over.into_iter().flat_map(|gap| [gap, -gap]) {
-        let other = drum(&world(), [2.0 + gap * T, 4.0, -2.0], [2.0, 12.0], PI);
-        // Of the disc of radius 2, the part past the face.
-        let from = 2.0 + (gap * T).min(0.0);
-        let past = 4.0 * (from / 2.0).acos() - from * (4.0 - from * from).sqrt();
-        let common = 8.0 * (4.0 * PI - past);
-        each_call(&cube, &other, |operation, swapped, found| {
-            let what = format!("{gap} {operation:?} {swapped}");
-            let result = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
-            let want = match (operation, swapped) {
-                (Operation::Union, _) => 512.0 + 48.0 * PI - common,
-                (Operation::Intersection, _) => common,
-                (_, false) => 512.0 - common,
-                (_, true) => 48.0 * PI - common,
-            };
-            let [volume, _] = measures(result.body(), 600.0);
-            assert!((volume - want).abs() < 1e-6, "{what}: {volume} not {want}");
-        });
+    for to in near(1.0) {
+        let cube = boxed(&to, [0.0; 3], [8.0; 3]);
+        for gap in [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0] {
+            let other = drum(&to, [2.0 + gap * T, 4.0, -2.0], [2.0, 12.0], PI);
+            each_call(&cube, &other, |operation, swapped, found| {
+                let what = format!("{gap} {operation:?} {swapped}");
+                let Err(RunError::Refused(error)) = found else {
+                    panic!("{what}: {found:?}", found = found.map(|_| ()));
+                };
+                let touches = matches!(error.fault(), BooleanFault::TangentContact { .. });
+                assert!(touches, "{what}: {error:?}");
+            });
+        }
+        let over = [1.0, 65.0 / 64.0, 2.0, 99.0, 100.0, 101.0];
+        let gaps = over.into_iter().filter(|&gap| to == world() || gap > 1.0);
+        for gap in gaps.flat_map(|gap| [gap, -gap]) {
+            let other = drum(&to, [2.0 + gap * T, 4.0, -2.0], [2.0, 12.0], PI);
+            // Of the disc of radius 2, the part past the face.
+            let from = 2.0 + (gap * T).min(0.0);
+            let past = 4.0 * (from / 2.0).acos() - from * (4.0 - from * from).sqrt();
+            let common = 8.0 * (4.0 * PI - past);
+            each_call(&cube, &other, |operation, swapped, found| {
+                let what = format!("{gap} {operation:?} {swapped}");
+                let result = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
+                let want = match (operation, swapped) {
+                    (Operation::Union, _) => 512.0 + 48.0 * PI - common,
+                    (Operation::Intersection, _) => common,
+                    (_, false) => 512.0 - common,
+                    (_, true) => 48.0 * PI - common,
+                };
+                let [volume, _] = measures(result.body(), 600.0);
+                assert!((volume - want).abs() < 1e-6, "{what}: {volume} not {want}");
+            });
+        }
     }
 }
 

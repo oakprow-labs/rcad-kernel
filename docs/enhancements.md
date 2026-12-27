@@ -457,10 +457,10 @@ real p-curve and expect it kept on a side that has no face.
 - The corner that an arc goes into is found from its direction at the vertex alone. A curve that leaves along an edge and then bends away from it is a `TangentContact`, although its bend would tell which side it is on. One that leaves at an angle just over the angular tolerance, with its end off the vertex by up to the tolerance, can cross that edge beside the vertex. The two are then within about the tolerance of each other there, and nothing reports it.
 - A p-curve is held inside its surface's domain at its two ends. One that leaves the domain between them is not found here.
 - Where a face is split along fitted p-curves, their ends meet at a corner only within the tolerance. The areas of the pieces then add up to the face's within about the tolerance times the length of the arcs: at a tolerance of 2^-10, up to 4e-3 mm² in a sweep of faces of about 100 mm².
-- An arc that runs past the end of its closed curve is made for circles and ellipses only, `UnsupportedCurve` otherwise. The body is not run through `validate` or the geometric check, and the errors are the crate's own.
+- An arc that runs past the end of its closed curve is made for circles, ellipses and closed splines, `UnsupportedCurve` otherwise. A closed spline is run on where its domain is a full turn, its p-curves are lines, circles, ellipses or splines of a full turn, and the two parts of each spline are strictly closer than the tolerance where they are joined. The body is not run through `validate` or the geometric check, and the errors are the crate's own.
 - A curve that is closed inside a face starts from an edge to the first corner of the outer loop, and is `CornerHasMarker` if that corner is a pole. A whole ball has no other corner. On such a face an arc from a hole back to it would be `EndsApart`: the test for two loops that cross looks for the nearest point of the surface at the start of the outer loop, and a pole has no single one.
 
-**When it matters.** The first, for a new kind of p-curve, a face on a closed surface with no seam, and a sharp drop-shaped curve. The second, for a caller that makes arcs without those steps. The third, for bodies that nearly touch. The fourth, for an arc that grazes the edge of a patch. The fifth, for a caller that compares areas more closely than the tolerance. The sixth, when curves of two cylinders are fitted (P5-15). The seventh, when booleans take more than planes and cylinders.
+**When it matters.** The first, for a new kind of p-curve, a face on a closed surface with no seam, and a sharp drop-shaped curve. The second, for a caller that makes arcs without those steps. The third, for bodies that nearly touch. The fourth, for an arc that grazes the edge of a patch. The fifth, for a caller that compares areas more closely than the tolerance. The sixth, for a closed curve of another kind, or a fitted one whose ends are the tolerance or more apart. The seventh, when booleans take more than planes and cylinders.
 
 **Options**
 1. **Leave them.** Recommended: no body that the kernel can make and intersect today is known to meet the first, the second or the seventh. P5-30 runs both checks on the result of a boolean, and they find a loop that winds wrongly and a p-curve outside its domain at their samples.
@@ -471,7 +471,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **Cost.** Option 2 changes `crates/kernel/src/split_faces/corner.rs`. Option 3 needs a box of a p-curve, which `Curve2` does not have. Option 4 needs the distance between two curves, which `intersect` does not give. Option 5 changes `start_inside` in `crates/kernel/src/split_faces/pieces.rs` and a call in `crates/kernel/src/split_faces.rs`.
 
-**Source.** P5-25 and P5-26 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
+**Source.** P5-25, P5-26 and P5-34 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
 
 ## Groups of faces: thin and small ones are refused, and the search for a point in one is limited
 
@@ -576,6 +576,7 @@ real p-curve and expect it kept on a side that has no face.
 - Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-37 to P5-39).
 - At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error: `TangentContact`, `GuardBandViolation`, or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`, `MidpointOnBoundary`) or of `choose_groups` (`OnOther`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
+- Crossing walls that overlap from outside by about one tolerance (1 to 1.1 of it, in the placements tried) give no result: `OnOther` of `choose_groups`, or `SingularIntersection` (P5-41).
 - Placed at random, two drums are also often `GuardBandViolation` where two new points, such as where a seam crosses and a point of a rim, fall within 100 tolerances of each other (the guard band of docs/design.md). The review of P5-34 met it most at a unit of 0.125 mm.
 - With radii of 3 and 1.5 m, fitted curves take about 6 s for each operation in a debug build (see "Wide cylinders with fitted curves are slow").
 

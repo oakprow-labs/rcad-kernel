@@ -1024,14 +1024,14 @@ Where the history is refused there is nothing to hand over. `numbered_after` in
 `assemble/tests/unrelated_ids.rs` is now seen by the other test modules. No
 assertion was weakened or removed.
 
-## The check of a box and a drum is shared with two drums (P5-34) — 2026-12-27
-
-In `crates/kernel/src/assemble/tests/box_drum.rs`, the body of `Scene::assert_right` for one operation in one order is now `Scene::assert_result`, which takes the cube that points are asked about in. `assert_right` calls it through `assert_right_about` with the middle of the cube of 8 and a half width of 8, as before, and with one source of random points over the six calls, as before. `Scene` and its fields, `History`, `EXACT`, `fit_off`, `ROUNDING` and `each_call` are visible to the new module. Two messages now name the value that was expected. No test, assertion or expected value changed.
-
 ## The tests of a box and a drum share the helpers of the assembly tests (P5-33) — 2026-12-27
 
 In `crates/kernel/src/assemble/tests/history.rs`, the part of `assert_history` that reads a report is now `assert_entries`, so that the report of `run` can be read the same way. It asserts what it did. `tally` and `Tally` there, and the `round_trip` function in `end_to_end.rs`, are visible to the new module. No test, assertion or expected value changed. `round_trip` now calls a new `round_trip_at`, which takes the tolerance; its
 own callers still use the test tolerance.
+
+## The check of a box and a drum is shared with two drums (P5-34) — 2026-12-27
+
+In `crates/kernel/src/assemble/tests/box_drum.rs`, the body of `Scene::assert_right` for one operation in one order is now `Scene::assert_result`, which takes the cube that points are asked about in. `assert_right` calls it through `assert_right_about` with the middle of the cube of 8 and a half width of 8, as before, and with one source of random points over the six calls, as before. `Scene` and its fields, `History`, `EXACT`, `fit_off`, `ROUNDING` and `each_call` are visible to the new module. Two messages now name the value that was expected. No test, assertion or expected value changed.
 
 ## The round trip and the assembly tests take what boxes end to end need (P5-32) — 2026-12-27
 

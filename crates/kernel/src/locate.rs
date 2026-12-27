@@ -111,8 +111,10 @@ impl From<GeometryError> for LocateError {
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
 /// an [`Ellipse`] or a [`NurbsCurve`]; otherwise the error says which is not.
 /// A point at the centre of a circular edge is not an error, nor is one with two
-/// places of an elliptic edge as near, but one where a spline's nearest point
-/// stays ambiguous when the spline is halved six times is. A point where the
+/// places of an elliptic edge as near. Places of a spline edge within the
+/// tolerance of one distance, as from the middle of a fitted rim, are told apart
+/// by their exact distances; only ones at exactly one distance that halving the
+/// spline six times does not part are an error. A point where the
 /// surface has no single nearest point (on the axis of a cylinder, cone or
 /// sphere, at the centre of a sphere, on the circle that the tube of a torus
 /// follows, or the same on a spline surface) or whose nearest point is where a

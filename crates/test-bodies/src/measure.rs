@@ -1242,7 +1242,7 @@ mod tests {
     }
 
     /// A pass over the places of the one before gives, bit for bit, what a
-    /// pass of its own gives, and asks no surface again.
+    /// pass of its own gives. How often it asks the surface is not checked.
     #[test]
     fn a_second_coarse_pass_takes_the_places_of_the_first() {
         let drum = cylinder(2.0, 3.0, &world(), Tolerance::default()).unwrap();

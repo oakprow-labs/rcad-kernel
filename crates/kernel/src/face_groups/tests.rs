@@ -552,6 +552,21 @@ fn a_face_with_no_arc_is_named_by_its_own_id() {
 }
 
 #[test]
+fn the_points_are_on_the_two_largest_faces() {
+    for size in [[2.0, 8.0, 9.0], [8.0, 2.0, 9.0], [8.0, 9.0, 2.0]] {
+        let split = whole(&boxed(&world(), [0.0; 3], size).body);
+        let groups = face_groups(&split, tolerance()).unwrap();
+        for InsidePoint { face, .. } in groups[0].inside {
+            assert!((area(&split.body, &[face]) - 72.0).abs() < 1e-9);
+        }
+    }
+    // A wall 63 round, and one of two ends 20 across.
+    let split = whole(&drum(&world(), [0.0; 3], [10.0, 1.0], 1.0).body);
+    let [one, _] = face_groups(&split, tolerance()).unwrap()[0].inside;
+    assert!((area(&split.body, &[one.face]) - 20.0 * PI).abs() < 1e-9);
+}
+
+#[test]
 fn each_shell_that_no_arc_is_on_is_a_group() {
     let mut body = boxed(&world(), [0.0; 3], [8.0; 3]).body;
     let other = drum(&world(), [20.0, 0.0, 0.0], [2.0, 8.0], 1.0).body;

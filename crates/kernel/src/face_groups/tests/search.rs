@@ -214,7 +214,7 @@ fn a_thin_strip_across_the_grid_is_found_from_a_little_over_the_least_width() {
         (40.0, true),
         (100.0, true),
     ] {
-        let (body, face) = slanted(8.0, width * T);
+        let (body, face) = slanted(20.0, width * T);
         let found = find(&body, face, None);
         assert_eq!(found.is_some(), held, "{width}");
         if let Some(found) = found {
@@ -225,14 +225,140 @@ fn a_thin_strip_across_the_grid_is_found_from_a_little_over_the_least_width() {
     }
 }
 
-// The search looks at a limited number of places: this strip is 160 tolerances
-// wide, goes up and down once, and is too long for them.
+/// The corners of the outline of these squares, anticlockwise. `None` if it is not
+/// one loop, or touches itself.
+fn outline_of(cells: &[[bool; 6]; 6]) -> Option<Vec<[f64; 2]>> {
+    let holds = |x: i32, y: i32| {
+        let inside = (0..6).contains(&x) && (0..6).contains(&y);
+        inside && cells[x as usize][y as usize]
+    };
+    // The sides, each with its square on the left, by where they start.
+    let mut sides = std::collections::BTreeMap::new();
+    for x in 0..6 {
+        for y in 0..6 {
+            for (beside, from, to) in [
+                ([x, y - 1], [x, y], [x + 1, y]),
+                ([x + 1, y], [x + 1, y], [x + 1, y + 1]),
+                ([x, y + 1], [x + 1, y + 1], [x, y + 1]),
+                ([x - 1, y], [x, y + 1], [x, y]),
+            ] {
+                let is_side = holds(x, y) && !holds(beside[0], beside[1]);
+                // Two squares that share a corner only.
+                if is_side && sides.insert(from, to).is_some() {
+                    return None;
+                }
+            }
+        }
+    }
+    let (&first, _) = sides.first_key_value()?;
+    let (mut found, mut at) = (Vec::new(), first);
+    while let Some(next) = sides.remove(&at) {
+        found.push(at);
+        at = next;
+    }
+    let straight = |a: [i32; 2], b: [i32; 2], c: [i32; 2]| {
+        (b[0] - a[0]) * (c[1] - b[1]) == (b[1] - a[1]) * (c[0] - b[0])
+    };
+    let n = found.len();
+    let corners =
+        (0..n).filter(|&i| !straight(found[(i + n - 1) % n], found[i], found[(i + 1) % n]));
+    // Of uneven widths, so that few middles are on a line.
+    let place = |k: i32| [0.0, 0.3, 1.7, 2.1, 4.4, 5.0, 8.0][k as usize];
+    let corners = corners.map(|i| found[i].map(place)).collect();
+    sides.is_empty().then_some(corners)
+}
+
+#[test]
+fn points_in_random_outlines_are_at_least_half_as_far_in_as_any() {
+    let mut rng = Rng::new(5);
+    let mut tried = 0;
+    while tried < 60 {
+        let mut cells = [[false; 6]; 6];
+        for cell in cells.iter_mut().flatten() {
+            *cell = rng.below(10) < 7;
+        }
+        let Some(corners) = outline_of(&cells) else {
+            continue;
+        };
+        tried += 1;
+        let on = corners[0].map(|x| x + 0.1);
+        let (body, face) = top(polygon(&corners), vec![], on);
+        let first = find(&body, face, None).unwrap();
+        assert!(is_on(&body, face, first));
+        let deep = to_boundary(&body, face, first);
+        assert!(deep >= 0.499 * best(&body, face, None), "{deep}");
+    }
+}
+
+#[test]
+fn a_vertex_alone_inside_a_face_is_kept_away_from() {
+    let (mut body, top) = strip(8.0);
+    let middle = find(&body, top, None).unwrap();
+    assert_eq!(middle, p([4.0, 4.0, 8.0]));
+    let first = loops(&body, top)[0][0];
+    let face = body.faces().get(top).unwrap().surface();
+    let start = body.halfedges().get(first).unwrap().origin();
+    let start = body.vertices().get(start).unwrap().position();
+    let line = Line::between(start, middle, tolerance()).unwrap();
+    let path = geometry::closed_form_pcurve(&line, face, tolerance()).unwrap();
+    let shapes = topology::EdgeGeometry {
+        curve: Arc::new(line),
+        along: path.clone(),
+        against: path,
+    };
+    let at = topology::Corner::Before(first);
+    let made = body.make_edge_vertex(at, middle, shapes).unwrap();
+    body.kill_edge_make_hole(made).unwrap();
+    assert_eq!(body.faces().get(top).unwrap().inner_loops().len(), 1);
+    let found = find(&body, top, None).unwrap();
+    assert!((found - middle).length() >= 1.0, "{found:?}");
+}
+
+#[test]
+fn points_among_random_holes_are_at_least_half_as_far_in_as_any() {
+    let mut rng = Rng::new(11);
+    for _ in 0..120 {
+        let width = 4.0 + 12.0 * rng.unit();
+        let mut holes: Vec<([f64; 2], f64)> = Vec::new();
+        for _ in 0..60 {
+            let radius = 0.2 + 1.6 * rng.unit();
+            let mut within = |size: f64| radius + 0.1 + (size - 2.0 * radius - 0.2) * rng.unit();
+            let at = [within(width), within(8.0)];
+            let apart = |&([x, y], other): &([f64; 2], f64)| {
+                (x - at[0]).hypot(y - at[1]) > radius + other + 0.1
+            };
+            if holes.iter().all(apart) {
+                holes.push((at, radius));
+            }
+        }
+        let outline = polygon(&[[0.0, 0.0], [width, 0.0], [width, 8.0], [0.0, 8.0]]);
+        let holes = holes.into_iter().map(|(at, radius)| round(at, radius));
+        let (body, face) = top(outline, holes.collect(), [0.05, 0.05]);
+        let first = find(&body, face, None).unwrap();
+        assert!(is_on(&body, face, first));
+        let deep = to_boundary(&body, face, first);
+        assert!(deep >= 0.499 * best(&body, face, None), "{deep}");
+    }
+}
+
+/// A strip 0.2 high that goes up to `[1300, 1500]` and down to `[4000, 0]`, all
+/// times `scale`.
+fn up_and_down(scale: f64) -> (Body, Handle<Face>) {
+    let ways = [[0.0, 0.0], [1300.0, 1500.0], [4000.0, 0.0]].map(|at| at.map(|x| x * scale));
+    let raised = |[x, y]: [f64; 2]| [x, y + 0.2];
+    let back = [ways[2], ways[1], ways[0]].map(raised);
+    let corners = [ways, back].concat();
+    let middle = [650.0 * scale, 750.0 * scale + 0.1];
+    top(polygon(&corners), vec![], middle)
+}
+
+// The search looks at a limited number of places. This strip is over 100
+// tolerances wide.
 #[test]
 fn a_very_long_strip_across_the_grid_is_given_up() {
-    let high = 0.2;
-    let ways = [[0.0, 0.0], [1300.0, 1500.0], [4000.0, 0.0]];
-    let back = [[4000.0, high], [1300.0, 1500.0 + high], [0.0, high]];
-    let corners = [ways, back].concat();
-    let (body, face) = top(polygon(&corners), vec![], [650.0, 750.0 + 0.5 * high]);
+    let (body, face) = up_and_down(0.1);
+    let found = find(&body, face, None).unwrap();
+    assert!(is_on(&body, face, found));
+    let (body, face) = up_and_down(1.0);
     assert_eq!(find(&body, face, None), None);
 }

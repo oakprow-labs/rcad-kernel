@@ -2,6 +2,7 @@ use super::*;
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::new_vertices;
 use geometry::{Frame, Line, Vector2, Vector3};
+use nurbs::NurbsCurve;
 use std::f64::consts::PI;
 use test_bodies::{block, cylinder};
 use topology::IdSource;

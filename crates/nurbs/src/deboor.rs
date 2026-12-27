@@ -92,11 +92,11 @@ impl Weight for Wide {
 /// The steps of [`evaluate`], in the arithmetic of `W`. They leave the point
 /// in `d[degree]` and its weight, the sum of the local weights times their
 /// basis functions, in `w[degree]`.
-pub(crate) fn run<W: Weight, const N: usize>(
+pub(crate) fn run<W: Weight, const N: usize, const D: usize>(
     knots: &KnotVector,
     span: usize,
-    d: &mut [[f64; N]; MAX_DEGREE + 1],
-    w: &mut [W; MAX_DEGREE + 1],
+    d: &mut [[f64; N]; D],
+    w: &mut [W; D],
     u: f64,
 ) {
     let p = knots.degree();

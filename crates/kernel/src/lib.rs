@@ -289,6 +289,7 @@ extern crate self as kernel;
 // `split_faces` takes.
 #[cfg_attr(not(test), expect(dead_code))]
 mod arc_edges;
+mod assemble;
 mod boolean;
 mod cap_crossing;
 mod check;
@@ -328,6 +329,7 @@ mod split_edges;
 mod split_faces;
 mod sweep;
 
+pub(crate) use boolean::BooleanRole;
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Operand,
     Operation,

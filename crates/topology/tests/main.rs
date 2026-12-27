@@ -83,4 +83,5 @@ mod volume;
 mod volume_oracles;
 mod winding;
 mod winding_arcs;
+mod winding_marker_paths;
 mod winding_splines;

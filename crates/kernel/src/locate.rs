@@ -111,8 +111,10 @@ impl From<GeometryError> for LocateError {
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
 /// an [`Ellipse`] or a [`NurbsCurve`]; otherwise the error says which is not.
 /// A point at the centre of a circular edge is not an error, nor is one with two
-/// places of an elliptic edge as near, but one where a spline's nearest point
-/// stays ambiguous when the spline is halved six times is. A point where the
+/// places of an elliptic edge as near. Places of a spline edge within the
+/// tolerance of one distance, as from the middle of a fitted rim, are told apart
+/// by their exact distances; only ones at exactly one distance that halving the
+/// spline six times does not part are an error. A point where the
 /// surface has no single nearest point (on the axis of a cylinder, cone or
 /// sphere, at the centre of a sphere, on the circle that the tube of a torus
 /// follows, or the same on a spline surface) or whose nearest point is where a
@@ -328,18 +330,31 @@ pub(crate) fn near_boundary(
 /// The point of the curve nearest to `point`.
 ///
 /// Where every point of a circle is as near, at its centre, the start serves,
-/// and where two places of an ellipse are as near, either of them.
+/// and where two places of an ellipse are as near, either of them. Feet of a
+/// spline that are within the tolerance of one distance, such as all those of a
+/// fitted rim from its middle, are told apart by their exact distances.
 pub(crate) fn foot_on(
     curve: &(dyn Curve + Send + Sync),
     point: Point3,
     tolerance: Tolerance,
 ) -> Result<Point3, LocateError> {
     if let Some(spline) = curve.as_any().downcast_ref::<NurbsCurve>() {
-        return Ok(crate::locate_spline::foot_on_curve(
-            spline, point, tolerance,
-        )?);
+        return match crate::locate_spline::foot_on_curve(spline, point, tolerance) {
+            Err(GeometryError::AmbiguousNearest { .. }) => {
+                let exact = exactly(tolerance)?;
+                Ok(crate::locate_spline::foot_on_curve(spline, point, exact)?)
+            }
+            found => Ok(found?),
+        };
     }
     Ok(curve.evaluate(parameter_on(curve, point, tolerance)?)?)
+}
+
+/// `tolerance` with almost no length, at which only feet at exactly one
+/// distance are a tie.
+fn exactly(tolerance: Tolerance) -> Result<Tolerance, LocateError> {
+    Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
+        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))
 }
 
 /// The parameter of the point of the curve nearest to `point`, as [`foot_on`]
@@ -350,8 +365,7 @@ pub(crate) fn parameter_on(
     tolerance: Tolerance,
 ) -> Result<f64, LocateError> {
     let any = curve.as_any();
-    let exact = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
-        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
+    let exact = exactly(tolerance)?;
     if let Some(line) = any.downcast_ref::<Line>() {
         Ok(line.nearest_point(point)?.parameter)
     } else if let Some(circle) = any.downcast_ref::<Circle>() {
@@ -749,6 +763,88 @@ mod tests {
         assert_eq!(speed(&torus), 5.0);
         let cylinder = Cylinder::new(frame, 0.5, turn, pr(0.0, 1.0), tol).unwrap();
         assert_eq!(speed(&cylinder), 1.0);
+    }
+
+    const SIDES: u32 = 256;
+
+    /// A closed polygon of [`SIDES`] sides about the origin, as a spline of
+    /// degree 1, with the side that starts at the corner `flat` drawn in by
+    /// `by` from the circle of radius 1 through the other corners.
+    fn polygon(flat: u32, by: f64) -> NurbsCurve {
+        let mut knots = vec![0.0];
+        knots.extend((0..=SIDES).map(f64::from));
+        knots.push(f64::from(SIDES));
+        let points = (0..=SIDES)
+            .map(|i| {
+                let at = f64::from(i % SIDES) / f64::from(SIDES) * std::f64::consts::TAU;
+                let radius = if i == flat || i == flat + 1 {
+                    1.0 - by
+                } else {
+                    1.0
+                };
+                Point3::new(radius * at.cos(), radius * at.sin(), 0.0)
+            })
+            .collect::<Vec<_>>();
+        let weights = vec![1.0; points.len()];
+        NurbsCurve::new(nurbs::KnotVector::new(1, knots).unwrap(), points, weights).unwrap()
+    }
+
+    #[test]
+    fn a_tie_of_a_spline_is_broken_by_the_exact_distance() {
+        let tolerance = Tolerance::default();
+        let by = 0.5 * tolerance.linear();
+        let centre = Point3::new(0.0, 0.0, 0.0);
+        let half_side = std::f64::consts::PI / f64::from(SIDES);
+        for flat in [3, 70, 130, 200, 252] {
+            let curve = polygon(flat, by);
+            let tie = crate::locate_spline::foot_on_curve(&curve, centre, tolerance);
+            assert!(
+                matches!(tie, Err(GeometryError::AmbiguousNearest { .. })),
+                "side {flat} is not a tie: {tie:?}"
+            );
+            let foot = foot_on(&curve, centre, tolerance).unwrap();
+            let found = (foot - centre).length();
+            let expected = (1.0 - by) * half_side.cos();
+            assert!(
+                (found - expected).abs() < 1e-3 * by,
+                "side {flat}: {found} is not {expected}"
+            );
+        }
+    }
+
+    // Two sides face the centre, one nearer by half the tolerance, each in its
+    // own half of the parameters.
+    #[test]
+    fn halving_a_tied_spline_keeps_the_nearer_half() {
+        let tolerance = Tolerance::default();
+        let near = 1.0 - 0.5 * tolerance.linear();
+        let knots = vec![0.0, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.0];
+        for (left, right) in [(1.0, near), (near, 1.0)] {
+            let points = [
+                (-left, -0.5),
+                (-left, 0.5),
+                (-left, 2.0),
+                (right, 2.0),
+                (right, 0.5),
+                (right, -0.5),
+            ]
+            .map(|(x, y)| Point3::new(x, y, 0.0));
+            let knots = nurbs::KnotVector::new(1, knots.clone()).unwrap();
+            let curve = NurbsCurve::new(knots, points.to_vec(), vec![1.0; 6]).unwrap();
+            let centre = Point3::new(0.0, 0.0, 0.0);
+            let tie = curve.nearest_point(centre, tolerance);
+            assert!(
+                matches!(tie, Err(GeometryError::AmbiguousNearest { .. })),
+                "not a tie: {tie:?}"
+            );
+            let foot = crate::locate_spline::foot_on_curve(&curve, centre, tolerance).unwrap();
+            let expected = if right < left { right } else { -left };
+            assert!(
+                (foot.x - expected).abs() < 1e-3 * tolerance.linear(),
+                "{} is not {expected}",
+                foot.x
+            );
+        }
     }
 
     #[test]

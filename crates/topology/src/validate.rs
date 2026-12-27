@@ -4,7 +4,7 @@
 use crate::{
     Body, BodyKind, Edge, Entities, Face, HalfEdge, Handle, Loop, LoopBoundary, Shell, Vertex,
 };
-use geometry::{Circle2, Ellipse2, Point2, SignedArea, Winding};
+use geometry::{Circle2, Curve2, Ellipse2, Point2, SignedArea, Winding};
 use numeric::{Sign, Tolerance, orient2d};
 use nurbs::NurbsCurve2;
 use records::Curve2Record;
@@ -162,7 +162,8 @@ impl Body {
     /// had at all, for overflow or weights too far apart, counts as too thin.
     ///
     /// A loop follows the path along each collapsed side that has a
-    /// [marker](crate::CollapsedSideMarker), as one more straight piece. So a
+    /// [marker](crate::CollapsedSideMarker), as one more piece of the loop, of
+    /// any of the types above: a curved one adds its area like any other. So a
     /// face that runs from pole to pole, such as a whole sphere, encloses an
     /// area only with its markers. A marker that is missing or the wrong way
     /// round is not always a fault here: with one collapsed side, as on a cone,
@@ -171,10 +172,10 @@ impl Body {
     ///
     /// Two kinds of loop are skipped, without a fault, because there is nothing
     /// this can decide, so nothing else checks their winding:
-    /// - a loop with any p-curve other than a [`Line2`](geometry::Line2), a
-    ///   `Circle2`, an `Ellipse2` or a `NurbsCurve2`, including one that cannot
-    ///   be saved because it has no record, or with a marker whose p-curve is
-    ///   not a `Line2`;
+    /// - a loop with any p-curve, its markers' included, other than a
+    ///   [`Line2`](geometry::Line2), a `Circle2`, an `Ellipse2` or a
+    ///   `NurbsCurve2`: an outside type, which has no record and cannot be
+    ///   saved;
     /// - the lone vertex of a loop with no edges, which has no extent.
     ///
     /// Does not check curves, p-curves or surfaces against one another: that is
@@ -770,14 +771,29 @@ impl Body {
             };
             let start = pcurve.evaluate(at).map_err(no_position)?;
             // The path along a collapsed side is one more piece of the loop,
-            // just before this one. It has to be straight, as only its start
-            // is taken.
+            // just before this one.
             if let Some(marker) = halfedge.collapsed_side() {
                 let (entry, _) = marker.entry_and_exit();
                 let first = marker.pcurve().evaluate(entry).map_err(no_position)?;
                 corners.push([first.u, first.v]);
-                let record = Curve2Record::of(marker.pcurve());
-                skipped |= !matches!(record, Some(Curve2Record::Line2 { .. }));
+                match Curve2Record::of(marker.pcurve()) {
+                    Some(Curve2Record::Line2 { .. }) => {}
+                    Some(
+                        Curve2Record::Circle2 { .. }
+                        | Curve2Record::Ellipse2 { .. }
+                        | Curve2Record::NurbsCurve2 { .. },
+                    ) => {
+                        if let Some(area) = chord_area(marker.pcurve()) {
+                            all_lines = false;
+                            chords.push(if marker.is_reversed() {
+                                area.reversed()
+                            } else {
+                                area
+                            });
+                        }
+                    }
+                    None => skipped = true,
+                }
             }
             // With a marker, the arc of a loop of one need not be a full turn.
             let closed_edge = cycle.len() == 1 && halfedge.collapsed_side().is_none();
@@ -809,37 +825,19 @@ impl Body {
                         };
                     return Ok(Some(along(turn, edge.halfedge == handle)));
                 }
-                Some(Curve2Record::Circle2 { .. } | Curve2Record::Ellipse2 { .. }) => {
-                    all_lines = false;
-                    let any = pcurve.as_any();
-                    let area = match (
-                        any.downcast_ref::<Circle2>(),
-                        any.downcast_ref::<Ellipse2>(),
-                    ) {
-                        (Some(circle), _) => circle.chord_area(),
-                        (_, Some(ellipse)) => ellipse.chord_area(),
-                        _ => SignedArea::ZERO,
-                    };
-                    chords.push(if edge.halfedge == handle {
-                        area
-                    } else {
-                        area.reversed()
-                    });
-                }
-                Some(Curve2Record::NurbsCurve2 { .. }) => {
-                    all_lines = false;
-                    // An area that cannot be had, for overflow or weights too
-                    // far apart, refuses: it is never misjudged.
-                    let area = pcurve
-                        .as_any()
-                        .downcast_ref::<NurbsCurve2>()
-                        .and_then(|spline| spline.chord_area().ok())
-                        .unwrap_or(SignedArea::new(f64::NAN, f64::INFINITY));
-                    chords.push(if edge.halfedge == handle {
-                        area
-                    } else {
-                        area.reversed()
-                    });
+                Some(
+                    Curve2Record::Circle2 { .. }
+                    | Curve2Record::Ellipse2 { .. }
+                    | Curve2Record::NurbsCurve2 { .. },
+                ) => {
+                    if let Some(area) = chord_area(pcurve) {
+                        all_lines = false;
+                        chords.push(if edge.halfedge == handle {
+                            area
+                        } else {
+                            area.reversed()
+                        });
+                    }
                 }
                 None => skipped = true,
             }
@@ -1038,6 +1036,26 @@ impl Grid {
             }
         }
     }
+}
+
+/// The signed area between a curved p-curve and its chord, run along its
+/// domain. `None` for one that has none to add: a straight line, or a type this
+/// cannot judge, which has no record either.
+fn chord_area(pcurve: &(dyn Curve2 + Send + Sync)) -> Option<SignedArea> {
+    let any = pcurve.as_any();
+    if let Some(circle) = any.downcast_ref::<Circle2>() {
+        return Some(circle.chord_area());
+    }
+    if let Some(ellipse) = any.downcast_ref::<Ellipse2>() {
+        return Some(ellipse.chord_area());
+    }
+    // An area that cannot be had, for overflow or weights too far apart,
+    // refuses: it is never misjudged.
+    any.downcast_ref::<NurbsCurve2>().map(|spline| {
+        spline
+            .chord_area()
+            .unwrap_or(SignedArea::new(f64::NAN, f64::INFINITY))
+    })
 }
 
 /// The way a loop winds, given the way its one edge turns and whether the

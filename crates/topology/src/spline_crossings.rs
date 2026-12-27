@@ -123,3 +123,29 @@ fn root(values: &[f64], [mut low, mut high]: [f64; 2], above: bool) -> f64 {
     }
     0.5 * (low + high)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nurbs::KnotVector;
+
+    /// At a break at `2^20` a value of up to about `1.5e-8` is within rounding.
+    /// An end that is past the break by less than that still tells a side.
+    #[test]
+    fn a_crossing_before_an_end_within_rounding_of_the_break_is_found() {
+        let level = 2.0_f64.powi(20);
+        let [under, over] = [0.5, 2.0_f64.powi(-27)];
+        let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let points = vec![
+            Point2::new(level - under, 0.0),
+            Point2::new(level + over, 1.0),
+        ];
+        let line = NurbsCurve2::new(knots, points, vec![1.0; 2]).unwrap();
+        let found = spline_crossings(&line, [0.0, 1.0], level, |p| p.u);
+        let exact = under / (under + over);
+        assert!(
+            matches!(found[..], [t] if (t - exact).abs() < 1e-15),
+            "{found:?}, exact {exact}"
+        );
+    }
+}

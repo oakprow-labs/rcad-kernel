@@ -18,10 +18,10 @@ here, and run as doctests of `kernel` instead.
 | `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry` and the splines in `nurbs` have one. |
 | `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
 | `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
-| `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
+| `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis: a line gives a `Plane`, a `Cylinder` or a `Cone`, a circle or arc a `Sphere` or a `Torus`, and a spline a `NurbsSurface`, each with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
 | `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or, for the pairs it covers, two `Cylinder`s meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
 | `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
+| `kernel` | Operations that build and change whole bodies. It holds `Report`, the change report that the operations return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
 
@@ -821,7 +821,7 @@ A curve with a zero or negative weight, or the wrong number of points, is
 refused with a `NurbsError`.
 
 Both can be held by a `Body`, as `Arc<dyn Curve>` or `Arc<dyn Curve2>`.
-`validate()` skips the winding of a loop with a NURBS p-curve (see
+`validate()` judges the winding of a loop with NURBS p-curves by its area (see
 [Checking a body](#checking-a-body)). Both have records, so a body that holds
 one can be saved (see [Saving and loading](#saving-and-loading)).
 
@@ -1291,10 +1291,10 @@ or `Found` with curves, each with its p-curve on both surfaces and its error,
 and isolated points.
 
 It is solved for two planes, for a plane with a cylinder, and for two
-cylinders that have a closed form (one surface, parallel axes, or equal radii
-with axes that meet), are apart, or have the thinner passing right through the
-wider. Every other pair of cylinders is `IntersectError::UnsupportedSurface`,
-never an empty result.
+cylinders. Two cylinders have closed forms if they are one surface, have
+parallel axes, or have equal radii and axes that meet, and fitted curves
+otherwise. Of those others, a pair that touches or nearly does is
+`IntersectError::SingularIntersection`, never an empty result.
 
 Every rule is a distance against the linear tolerance `T`:
 
@@ -1351,12 +1351,24 @@ Two cylinders are judged in this order:
 - any other pair, with radii `r <= s` and `h` the distance of the axes taken
   as lines: nothing if `h - r - s >= T`; two closed curves if
   `h + r - s <= -T`, so that every ruling of the thinner cylinder reaches `T`
-  or more into the wider; and `IntersectError::UnsupportedSurface` in between,
-  or if `r < T`.
+  or more into the wider; and one closed curve if `h + r - s >= T` and
+  `h - r - s <= -T`, so that only some rulings do. In between the pair touches,
+  or nearly does, and it could be none, one or two curves:
+  `IntersectError::SingularIntersection`. With `r < T` it is
+  `IntersectError::UnsupportedSurface`.
 
-Those two curves are where the rulings of the thinner cylinder enter the wider
-and where they leave it. Neither has a closed form, so each is a cubic
-`NurbsCurve` fitted over the angle on the thinner cylinder. Before its p-curves
+The error's `point` is where they touch, halfway between the two surfaces. The
+rule is one for the whole cylinders, so that point can be outside the patches.
+For axes close to parallel `h` rounds by more than `T`. Then `64 *
+f64::EPSILON` times how far the patches reach, over the sine of the angle
+between the axes, takes the place of `T` in the rule: about 8.5 `T` for patches
+that end 300 m out with axes 1e-4 radians apart.
+
+The two curves are where the rulings of the thinner cylinder enter the wider and
+where they leave it, and the one curve is both, joined where it turns back. None
+has a closed form, so each is a cubic `NurbsCurve`: one of two is fitted over the
+angle on the thinner cylinder, and the one over a parameter `t` that gives the
+angle as `middle + half * cos(t)`. Before its p-curves
 are made, a curve is within `T / 4` of both surfaces all the way along, not
 only where it was sampled: the squared distance of a Bezier piece from an axis
 is a polynomial, and its Bernstein coefficients bound it.
@@ -1380,6 +1392,11 @@ offsets and seams, the largest distance from a point of the exact curve was
   worst `46 T`. There the rounding is most of it, since the cylinders have to be
   long for the curves to be whole. Thin pairs, about 1 mm in radius, can also be
   held only to `4 T`, and have been `2.3 T` off.
+
+Those pairs all have two curves. Of 160 with one and axes 0.1 radians or more
+apart, 2 were over `T`, the worst `3.2 T`, both with thinner radii of some metres
+and less than 100 `T` from having two. 30 pairs with one curve and axes 1e-4 to
+1e-2 radians apart were all under `T`.
 
 These figures are for the default tolerance. Of 60 pairs with radii of 0.5 to
 50 mm and tolerances of 1e-8 to 1e-6 mm, 5 were over `T`, one of them by
@@ -1409,7 +1426,9 @@ Wide pairs, nearly parallel ones and those with nearly one radius are slow. In a
 release build most pairs of a few millimetres take under a second. Half of those
 with thinner radii of 1 to 10 m take 7 to 24 s, and the slowest took 71 s. Nearly
 parallel ones take 11 s and up to 114 s, and radii of 80 to 400 mm within 5% of
-each other 16 s and up to 31 s.
+each other 16 s and up to 31 s. Pairs with one curve take less, but where they
+almost have two, half of those of 100 mm to 10 m took over 21 s and the slowest
+111 s.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side
@@ -1769,10 +1788,9 @@ assert!(fit.bound < stored);
 ```
 
 About an axis a point gives `u` only up to whole turns, and about the tube of a torus `v`
-too. The path goes the right way round
-however fast the curve is, and it is on the lowest turn that has none of it before the
-start of the domain. A curve that meets the axis has no angle there, and the error is
-`GeometryError::AmbiguousNearest`.
+too. The path goes the right way round however fast the curve is, and it is on the lowest
+turn that has none of it before the start of the domain. A curve that passes through the axis
+has no angle there, and the error is `GeometryError::AmbiguousNearest`.
 
 On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
 the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on
@@ -3907,11 +3925,12 @@ and `NurbsCurve2` pieces, such as a slot or a half disc, is judged by its signed
 area with a bound on rounding: an area no larger than its bound fails with
 `Fault::LoopTooThin`, so a loop that cannot be certified is refused, never judged the wrong way. A
 spline whose area cannot be had (overflow, or weights too far apart) counts as
-too thin. A loop with any other p-curve (or one with no record) and a loop with
-no edges are skipped, not failed. Where a side of the face is collapsed to a
+too thin. A loop with a p-curve of any other type, which has no record, and a
+loop with no edges are skipped, not failed. Where a side of the face is collapsed to a
 point, as at a cone's apex or a sphere's pole, the loop follows the path of the
-marker set there with `set_collapsed_side`. The path must be a `Line2`, or the
-loop is skipped. A whole sphere without its markers encloses no area in (u, v)
+marker set there with `set_collapsed_side`. The path is one more piece of the
+loop and may be of any of those four types; a curved one adds its area. A path
+of another type leaves the loop skipped. A whole sphere without its markers encloses no area in (u, v)
 and fails with `Fault::DegenerateLoop`. It does not check
 that edges lie on their faces' surfaces; `validate_geometry` does (see
 [Geometric validity](#geometric-validity)).

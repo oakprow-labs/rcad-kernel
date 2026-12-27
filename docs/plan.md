@@ -959,7 +959,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
     tolerance is an error. State the limit; just under passes.
   _Depends on: G1, T1._
 
-- [x] **M1. Volume and area.** _Decisions._
+- [ ] **M1. Volume and area.** _Decisions._
   - In `topology`, over the shape traits only, per face, shell and body. A
     sheet or an open shell has an area and no volume: a typed error.
   - Breaks in curves and surfaces split the integration. Seams and markers need
@@ -1023,7 +1023,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
   - **Boundary:** a summed error exactly at, just under and just over the target.
   _Depends on: M1's area and volume (#249, #263)._
 
-- [ ] **S8. Winding of every loop.** _Decisions. Two PRs._
+- [x] **S8. Winding of every loop.** _Decisions. Two PRs._
   Checked in the code: `winding()` in `validate.rs` judges loops of `Line2`,
   and a single `Circle2`. It returns "can't judge" for anything else, and the
   body passes. Phase 4's caps have spline p-curves, and most faces a boolean
@@ -1573,7 +1573,7 @@ holds.
 
 ### End of the phase
 
-- [ ] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
+- [x] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
   without this._
   - Save, load and compare a body from each of: extrude (box, cylinder, spline
     profile, with a hole), revolve (part turn, washer, sphere, cone, domed
@@ -1772,7 +1772,7 @@ holds.
   miss by the tolerance.
   _Depends on: P5-13._
 
-- [ ] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
+- [x] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
   cylinder the other is met where a quadratic is zero. That formula is
   sampled and fitted. If every ruling of one cylinder meets the other, the curve
   has two smooth branches in its angle. If not, it is one closed loop with two
@@ -1893,7 +1893,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** membership for every group; the whole table, entry by entry.
   _Depends on: P5-26, P5-27._
 
-- [ ] **P5-29. Assemble, with history.** _Decision._ P5-1's method. Each arc must have
+- [x] **P5-29. Assemble, with history.** _Decision._ P5-1's method. Each arc must have
   no kept sides or exactly two, running opposite ways; four is `NonManifoldResult`.
   Empty and several-shell results. Pieces record their parents (P5-6a), and the
   result carries P6-1's account by stable ID: kept, moved,
@@ -1906,7 +1906,7 @@ Coincident, tangent and singular cases return their errors here.
   entity one fate. Tests: the same body whatever order the operands were built in.
   _Depends on: P5-6a, P5-7, P5-28, S1 (invert), P6-1 (the account)._
 
-- [ ] **P5-30. The check before returning.** `validate()`; the geometric check (S3);
+- [x] **P5-30. The check before returning.** `validate()`; the geometric check (S3);
   and S9's check that each shell is the right way out, shell by shell, by the sign
   of its volume. A ray from outside (P5-27) stays in the tests, as a second
   opinion. Before voids are modelled (V1), S9's check calls a negative shell a fault, so this task asks
@@ -1921,17 +1921,17 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** P5-9 on both sides, and counts.
   _Depends on: P5-9._
 
-- [ ] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
+- [x] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
   or vertices touch, with all three operations; then rotated boxes.
   **Oracle:** cells; identities of volume, area and χ; membership. Round trip.
   _Depends on: P5-10, P5-20, P5-30, P5-31._
 
-- [ ] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
+- [x] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
   an angle. The first fitted p-curves in a body.
   **Oracle:** closed-form volumes; genus. Round trip for square cuts at once.
   _Depends on: P5-32._
 
-- [ ] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
+- [x] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
   **Oracle:** lens; the one-variable integral; identities. Round trip for splines.
   _Depends on: P5-33._
 

@@ -1848,7 +1848,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** crossings of two boxes written down as coordinates.
   _Depends on: P5-16, P5-17, P5-18, P5-21._
 
-- [ ] **P5-23. New arcs.** For each face pair: intersect the surfaces, cut each
+- [x] **P5-23. New arcs.** For each face pair: intersect the surfaces, cut each
   curve at P5-22's vertices on it, keep arcs whose midpoint is inside both faces.
   One arc is one object, shared by both bodies. An end with no vertex is an internal
   fault and an error, never dropped.

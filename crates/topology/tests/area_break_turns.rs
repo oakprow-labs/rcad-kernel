@@ -375,3 +375,53 @@ fn an_arc_with_its_furthest_point_past_a_break_has_its_area() {
         assert_areas(&faces, &ALL, area, &format!("half an angle of {half}"));
     }
 }
+
+/// The Bézier values of `level + p(t)` on `[0, 1]`, of any degree.
+fn bernstein(level: f64, p: &[f64]) -> Vec<f64> {
+    let degree = p.len() - 1;
+    let choose = |n: usize, k: usize| (0..k).fold(1.0, |c, i| c * (n - i) as f64 / (i + 1) as f64);
+    (0..=degree)
+        .map(|i| {
+            let share = |k| choose(i, k) / choose(degree, k);
+            level + (0..=i).map(|k| share(k) * p[k]).sum::<f64>()
+        })
+        .collect()
+}
+
+/// Three crossings in one step: the side turns twice there, and both ends of
+/// the step are on opposite sides of the break.
+#[test]
+fn a_side_that_crosses_a_break_three_times_inside_a_step_has_its_area() {
+    let roots = [0.251, 0.28, 0.312];
+    for by in [2.0, -0.5] {
+        let p = product(by, &roots);
+        for at in around(0.25) {
+            let x = Pieces::linear(&[[at, 0.6]]);
+            let area = beside(&x, &p, &roots, [0.0, 1.0]);
+            let what = format!("three crossings, by {by}, break {at}");
+            let faces = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}
+
+/// Level at both ends of the step from `1 / 4` to `5 / 16`, past the break
+/// between them.
+#[test]
+fn a_side_level_at_both_ends_of_a_step_that_crosses_a_break_inside_it_has_its_area() {
+    let under = 225.0 / 2f64.powi(28);
+    // It also crosses once on either side of the step.
+    let out = 31f64.sqrt() / 128.0;
+    let roots = [-out, -1.0 / 128.0, 1.0 / 128.0, out].map(|r| 9.0 / 32.0 + r);
+    for by in [1.5, -0.75] {
+        let mut p = product(by, &[0.25, 0.25, 0.3125, 0.3125]);
+        p[0] -= by * under;
+        for at in around(0.25) {
+            let x = Pieces::linear(&[[at, 0.6]]);
+            let area = beside(&x, &p, &roots, [0.0, 1.0]);
+            let what = format!("level ends, by {by}, break {at}");
+            let faces = left_of_spline(&x, &[], &bernstein(0.25, &p));
+            assert_areas(&faces, &ALL, area, &what);
+        }
+    }
+}

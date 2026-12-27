@@ -3,14 +3,19 @@
 
 use crate::boolean::{boxed, boxed_at, corner_boxes, drum, saved, upright};
 use crate::extrude::{at, polygon, profile, rectangle, up};
-use geometry::{Point3, Vector3};
+use geometry::{
+    BoundingBox, Curve, CurveDerivatives, GeometryError, Line, Line2, ParameterRange, Point2,
+    Point3, RigidTransform, Vector2, Vector3,
+};
 use kernel::{
     BooleanFault, BooleanOptions, EntityRef, InvalidOperandCause, Kind, Operand, Operation,
     boolean, extrude_sheet, revolve_solid,
 };
 use numeric::Tolerance;
+use std::any::Any;
 use std::error::Error;
-use topology::{Body, BodyRecord, IdSource};
+use std::sync::Arc;
+use topology::{Body, BodyRecord, Corner, EdgeGeometry, IdSource};
 
 /// The fault of the boolean, which must hand both operands back as they were,
 /// and whether the error has a source.
@@ -96,9 +101,12 @@ fn flush_and_stacked_bodies_are_refused() {
         let ids = IdSource::new();
         let a = boxed(&ids, [0.0; 3], [10.0; 3]);
         let b = boxed(&ids, [10.0, high[1] - 10.0, high[2] - 10.0], high);
-        for operation in [Operation::Union, Operation::Subtraction] {
-            let [a, b] = [a.duplicate(), b.duplicate()];
-            assert!(boolean(a, b, operation, BooleanOptions::default()).is_err());
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            refused(a.duplicate(), b.duplicate(), operation);
         }
     }
 }
@@ -176,6 +184,154 @@ fn a_result_that_cannot_be_vouched_for_names_operand_entities() {
         assert!(operands.iter().any(|body| has(body, entity)), "{entity:?}");
     }
     assert!(source);
+}
+
+/// A line as a curve type of the caller's own, which no step knows.
+struct OwnLine(Arc<dyn Curve + Send + Sync>);
+
+impl Curve for OwnLine {
+    fn domain(&self) -> ParameterRange {
+        self.0.domain()
+    }
+
+    fn evaluate(&self, u: f64) -> Result<Point3, GeometryError> {
+        self.0.evaluate(u)
+    }
+
+    fn derivatives(&self, u: f64, order: usize) -> Result<CurveDerivatives, GeometryError> {
+        self.0.derivatives(u, order)
+    }
+
+    fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
+        self.0.bounding_box()
+    }
+
+    fn restricted(
+        &self,
+        range: ParameterRange,
+        tol: Tolerance,
+    ) -> Result<Arc<dyn Curve + Send + Sync>, GeometryError> {
+        Ok(Arc::new(Self(self.0.restricted(range, tol)?)))
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn moved(
+        &self,
+        transform: &RigidTransform,
+    ) -> Result<Arc<dyn Curve + Send + Sync>, GeometryError> {
+        Ok(Arc::new(Self(self.0.moved(transform)?)))
+    }
+}
+
+/// A box of side 4 whose top face is split by a diagonal on an [`OwnLine`],
+/// and the diagonal. Such a body passes both checks and has no record.
+fn box_with_an_own_diagonal(ids: &IdSource) -> (Body, EntityRef) {
+    let t = Tolerance::default();
+    let mut body = boxed(ids, [0.0; 3], [4.0; 3]);
+    let ends = [Point3::new(0.0, 0.0, 4.0), Point3::new(4.0, 4.0, 4.0)];
+    let position = |body: &Body, halfedge| {
+        let origin = body.halfedges().get(halfedge).unwrap().origin();
+        body.vertices().get(origin).unwrap().position()
+    };
+    let top: Vec<_> = body
+        .halfedges()
+        .iter()
+        .map(|(handle, _)| handle)
+        .filter(|&h| {
+            let next = body.halfedges().get(h).unwrap().next();
+            let after = body.halfedges().get(next).unwrap().next();
+            [h, next, after]
+                .iter()
+                .all(|&h| (position(&body, h).z - 4.0).abs() < 1e-9)
+        })
+        .collect();
+    let corner = |end: Point3| {
+        let found = top
+            .iter()
+            .find(|&&h| (position(&body, h) - end).length() < 1e-9);
+        *found.unwrap()
+    };
+    let [from, to] = ends.map(corner);
+    let bound = body.halfedges().get(from).unwrap().parent_loop().unwrap();
+    let face = body.loops().get(bound).unwrap().face();
+    let surface = body.faces().get(face).unwrap().surface();
+    let origin = surface.evaluate(0.0, 0.0).unwrap();
+    let u = surface.evaluate(1.0, 0.0).unwrap() - origin;
+    let v = surface.evaluate(0.0, 1.0).unwrap() - origin;
+    let [a, b] = ends.map(|p| Point2::new((p - origin).dot(u), (p - origin).dot(v)));
+    let line = Line::between(ends[0], ends[1], t).unwrap();
+    let length = (ends[1] - ends[0]).length();
+    let along = Vector2::new((b.u - a.u) / length, (b.v - a.v) / length);
+    let pcurve = Arc::new(Line2::new(a, along, line.domain()).unwrap());
+    let geometry = EdgeGeometry {
+        curve: Arc::new(OwnLine(Arc::new(line))),
+        along: pcurve.clone(),
+        against: pcurve,
+    };
+    let made = body
+        .make_edge_face(Corner::Before(from), Corner::Before(to), geometry, None)
+        .unwrap();
+    let edge = body.halfedges().get(made).unwrap().edge();
+    let id = body.edges().id(edge).unwrap();
+    let named = kernel::Inventory::of(&body)
+        .iter()
+        .find(|of| of.kind == Kind::Edge && of.id == id)
+        .unwrap();
+    body.validate(t).unwrap();
+    body.validate_geometry(t).unwrap();
+    (body, named)
+}
+
+/// What a body with no record is made of, down to which curve and surface
+/// each edge and face holds.
+fn held(body: &Body) -> String {
+    let entities: Vec<_> = kernel::Inventory::of(body).iter().collect();
+    let vertices: Vec<_> = body
+        .vertices()
+        .iter()
+        .map(|(h, vertex)| (h, vertex.position(), vertex.tolerance()))
+        .collect();
+    let halfedges: Vec<_> = body
+        .halfedges()
+        .iter()
+        .map(|(h, half)| (h, half.origin(), half.next(), half.edge()))
+        .collect();
+    let edges: Vec<_> = body
+        .edges()
+        .iter()
+        .map(|(h, edge)| (h, std::ptr::from_ref(edge.curve()).cast::<()>()))
+        .collect();
+    let faces: Vec<_> = body
+        .faces()
+        .iter()
+        .map(|(h, face)| (h, std::ptr::from_ref(face.surface()).cast::<()>()))
+        .collect();
+    format!("{entities:?} {vertices:?} {halfedges:?} {edges:?} {faces:?}")
+}
+
+#[test]
+fn an_edge_on_a_callers_own_curve_and_the_face_it_meets_are_named() {
+    let ids = IdSource::new();
+    let (own, diagonal) = box_with_an_own_diagonal(&ids);
+    let other = boxed(&ids, [1.0, 1.5, 3.0], [2.5, 3.5, 6.0]);
+    let operands = [own.duplicate(), other.duplicate()];
+    let before = operands.each_ref().map(held);
+
+    let Err(error) = boolean(own, other, Operation::Union, BooleanOptions::default()) else {
+        panic!("a result");
+    };
+    let BooleanFault::UnsupportedPair { first, second, .. } = *error.fault() else {
+        panic!("{:?}", error.fault());
+    };
+    assert_eq!(first, diagonal);
+    assert_eq!(second.kind, Kind::Face);
+    assert!(has(&operands[1], second));
+    assert!(error.source().is_some());
+    let (own, other) = error.into_operands();
+    assert_eq!([held(&own), held(&other)], before);
 }
 
 /// Each body saved and loaded on its own, from a source of its own.

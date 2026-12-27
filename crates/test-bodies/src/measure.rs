@@ -1281,9 +1281,9 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let late = within(Duration::from_millis(20), || {
+        let late = within(Duration::from_millis(200), || {
             check_time()?;
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(400));
             for rule in 1..RULES_PER_LOOK {
                 assert_eq!(check_time(), Ok(()), "{rule}");
             }

@@ -1606,7 +1606,7 @@ mod tests {
     /// The point that comes with the derivatives stands for the surface's own
     /// only where the two are known to be one computation.
     #[test]
-    fn the_five_shapes_of_geometry_give_their_point_with_their_derivatives() {
+    fn a_shape_of_geometry_gives_its_point_with_its_derivatives() {
         let tolerance = Tolerance::default();
         let frame = Frame::new(
             Point3::new(0.3, -7.0, 11.0),

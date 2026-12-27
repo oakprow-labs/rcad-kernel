@@ -452,16 +452,16 @@ real p-curve and expect it kept on a side that has no face.
 ## Split faces: what is refused, and what is only checked at the ends of an arc
 
 **What.** Five limits of `arc_edges` and `split_faces`, the step of a boolean that splits the faces of one operand along the new arcs.
-- A face with holes is refused (`FaceHasHoles`), also where the arcs reach only its outer boundary, and so are arcs that do not reach the boundary (`NotOnBoundary`). One arc that starts and ends in one corner of its face is refused too (`ClosedAtCorner`).
+- A face that falls apart is refused if it has a hole that no chain joins to the loop that is split (`FaceHasHoles`): nothing here finds the piece that the hole is in. That is also so where a chain splits the face beside that hole on its own. So are arcs that do not reach the boundary (`NotOnBoundary`), and one arc that starts and ends in one corner of its face (`ClosedAtCorner`).
 - The corner that an arc goes into is found from its direction at the vertex alone. A curve that leaves along an edge and then bends away from it is a `TangentContact`, although its bend would tell which side it is on. One that leaves at an angle just over the angular tolerance, with its end off the vertex by up to the tolerance, can cross that edge beside the vertex. The two are then within about the tolerance of each other there, and nothing reports it.
 - A p-curve is held inside its surface's domain at its two ends. One that leaves the domain between them is not found here.
 - Where a face is split along fitted p-curves, their ends meet at a corner only within the tolerance. The areas of the pieces then add up to the face's within about the tolerance times the length of the arcs: at a tolerance of 2^-10, up to 4e-3 mm² in a sweep of faces of about 100 mm².
 - An arc that runs past the end of its closed curve is made for circles and ellipses only, `UnsupportedCurve` otherwise. The body is not run through `validate` or the geometric check, and the errors are the crate's own.
 
-**When it matters.** The first, for a cut through a plate with holes, a boss on a face, or a drum through a box. The second, for bodies that nearly touch. The third, for an arc that grazes the edge of a patch. The fourth, for a caller that compares areas more closely than the tolerance. The fifth, when curves of two cylinders are fitted (P5-15).
+**When it matters.** The first, for a cut that misses a hole of a plate, a boss on a face, or a drum through a box. The second, for bodies that nearly touch. The third, for an arc that grazes the edge of a patch. The fourth, for a caller that compares areas more closely than the tolerance. The fifth, when curves of two cylinders are fitted (P5-15).
 
 **Options**
-1. **Take up the first in the second part of P5-25 and in P5-26, and leave the others.** Recommended: P5-30 runs both checks on the result of a boolean, and they find a loop that winds wrongly and a p-curve outside its domain at their samples.
+1. **Take up the first in P5-26, and leave the others.** Recommended: P5-30 runs both checks on the result of a boolean, and they find a loop that winds wrongly and a p-curve outside its domain at their samples.
 2. **Compare the curvatures of two curves with one direction**, for the second. P5-41 needs it for tangent contacts.
 3. **Bound a p-curve between its ends**, for the third.
 

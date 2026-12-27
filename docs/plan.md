@@ -1863,7 +1863,7 @@ Coincident, tangent and singular cases return their errors here.
   same body; a cut at an existing vertex does nothing; a seam.
   _Depends on: P5-3, P5-5, P5-22._
 
-- [ ] **P5-25. Split faces along open chains.** Arcs that start and end on a face's
+- [x] **P5-25. Split faces along open chains.** Arcs that start and end on a face's
   boundary, added one by one with MEV and MEF. At a vertex with several corners,
   the corner is found from the directions in (u, v): exact for lines, tolerant for
   curves. A tie is `TangentContact`. Both pieces get new IDs.

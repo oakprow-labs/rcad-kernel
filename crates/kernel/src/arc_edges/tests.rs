@@ -164,7 +164,12 @@ fn an_edge_stores_an_error_of_the_tolerance_or_what_its_arc_needs_if_more() {
 /// A closed spline in (u, v) round a unit square, which starts at `(0, 0)` and
 /// ends `gap` from there.
 fn square(gap: f64) -> NurbsCurve2 {
-    let knots = [0.0, 0.0, 1.0, 2.0, 3.0, TAU, TAU];
+    square_from(0.0, gap)
+}
+
+/// The [`square`] whose parameter starts at `start`.
+fn square_from(start: f64, gap: f64) -> NurbsCurve2 {
+    let knots = [0.0, 0.0, 1.0, 2.0, 3.0, TAU, TAU].map(|t| start + t);
     let points = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, gap]];
     let points = points.map(|[u, v]| Point2::new(u, v)).to_vec();
     let weights = vec![1.0, 1.0, 1.0, 1.0, 2.0];
@@ -210,8 +215,59 @@ fn a_gap_of_the_tolerance_in_a_closed_p_curve_is_not_joined() {
     assert_eq!(joined([T, 0.0]), None);
 }
 
-// The part of a spline is drawn in to where the whole is inside, and its own
-// last point has to round to the same side.
+/// An arc from `from` to `to` on a circle round the end of the drum, whose
+/// parameter starts at `start`. Its p-curves have an `error` and a `gap`.
+fn round_the_end(start: f64, [from, to]: [f64; 2], error: f64, gap: f64) -> ArcEdge {
+    let (a, b) = drum_and_box(0.0, false);
+    let flat = |body: &Body| {
+        let mut faces = body.faces().iter();
+        let found = faces.find(|(_, f)| !f.surface().as_any().is::<Cylinder>());
+        found.unwrap().0
+    };
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let turn = ParameterRange::new(start, start + TAU).unwrap();
+    let circle = Circle::new(place, 1.0, turn, tolerance()).unwrap();
+    let [first, second] = [0.0, gap].map(|gap| Arc::new(square_from(start, gap)));
+    let arc = NewArc {
+        faces: [flat(&a), flat(&b)],
+        curve: IntersectionCurve::new(Arc::new(circle), first, second, error, true),
+        from,
+        to,
+        ends: None,
+        tolerance: None,
+    };
+    arc_edges(&a, &b, &[arc], tolerance()).unwrap().remove(0)
+}
+
+#[test]
+fn an_edge_stores_the_error_of_its_p_curves_with_the_gap_that_a_join_closed() {
+    let stored = |error, gap| round_the_end(0.0, [2.5, TAU + 1.5], error, gap).tolerance;
+    assert_eq!(stored(0.5 * T, 0.5 * T), Some(T.next_up()));
+    assert_eq!(stored(0.5 * T, 0.75 * T), Some((1.25 * T).next_up()));
+    assert_eq!(stored(0.5 * T, T.next_down() - 0.5 * T), None);
+}
+
+// A circle cut a little short of a turn is closed too, and starts anywhere. A
+// join moves the knots past the end there and back, which rounds these ends to
+// another number.
+#[test]
+fn an_arc_is_run_on_from_a_curve_that_starts_anywhere() {
+    for (start, to) in [
+        (6.32554060401062, 14.45474583206349),
+        (6.954062199738883, 15.253131307183745),
+        (6.627058626505028, 14.99474437940311),
+        (6.195548974539942, 14.956206102330478),
+        (1.0, 8.0),
+    ] {
+        let edge = round_the_end(start, [start + 3.5, to], 0.0, 0.0);
+        let domain = edge.curve.domain();
+        assert!((domain.end() - to).abs() < 1e-14, "{start}");
+        assert!(edge.pcurves.iter().all(|p| p.domain() == domain));
+    }
+}
+
+// The part of a spline is drawn in to where the whole is inside. That its own
+// last point could round to the other side is guarded against, and not seen here.
 #[test]
 fn a_part_of_a_spline_is_inside_its_patch_to_the_last_bit() {
     let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);

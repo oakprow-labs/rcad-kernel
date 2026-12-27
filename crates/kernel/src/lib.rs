@@ -285,7 +285,8 @@
 #[cfg(test)]
 extern crate self as kernel;
 
-// Nothing calls this yet; the boolean that splits faces (P5-25) does.
+// Nothing calls this yet; the end-to-end boolean (P5-32) does, for the arcs that
+// `split_faces` takes.
 #[cfg_attr(not(test), expect(dead_code))]
 mod arc_edges;
 mod boolean;

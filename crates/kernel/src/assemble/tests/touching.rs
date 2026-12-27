@@ -583,3 +583,39 @@ fn a_loose_point_on_a_face_in_pieces_is_judged_by_the_piece_it_is_on() {
         assert_eq!(names, [vertex_at(&case.bodies[0], at + loose.shift), face]);
     }
 }
+
+#[test]
+fn a_loose_corner_rests_on_the_side_of_a_drum() {
+    let (sin, cos) = 0.7_f64.sin_cos();
+    let outward = frame(
+        &world(),
+        [4.0 * cos, 4.0 * sin, 3.0],
+        [cos, sin, 0.0],
+        [0.0, 0.0, 1.0],
+    );
+    let stored = Some(4.0 * T);
+    let barrel = drum(&world(), [0.0; 3], [4.0, 8.0], 0.0).body;
+    for (gap, shift, edges) in [
+        (0.0, 3.0 * T, None),
+        (0.0, -3.0 * T, None),
+        (3.0 * T, 0.0, stored),
+        (3.0 * T, 3.0 * T, stored),
+    ] {
+        let place = on_its_corner(&outward, [0.0, 0.0, gap], true);
+        let loose = Loose {
+            from: place.origin(),
+            shift: outward.z_axis() * shift,
+            vertex: stored,
+            edges,
+        };
+        let other = loosened(&boxed(&place, [0.0; 3], [1.0, 2.0, 3.0]).body, &loose);
+        for pair in [[&barrel, &other], [&other, &barrel]] {
+            let case = Case::build(on_one_source(pair, 0), None).unwrap();
+            assert!(case.arcs.is_empty());
+            assert_eq!(not_manifold(case.make(Operation::Union)).len(), 2);
+            for operation in [Operation::Intersection, Operation::Subtraction] {
+                assert_sound(&case, &case.make(operation).unwrap(), false);
+            }
+        }
+    }
+}

@@ -3,8 +3,9 @@
 //! same stable IDs, with the same links, parents, tolerances, kind and face
 //! senses; no ID free to be given out again; vertex positions, splines of edges
 //! and faces, and markers of collapsed sides bit for bit; other curves,
-//! surfaces and p-curves within rounding of the body's largest length; and spline p-curves, which may have been fitted, as paths on their
-//! surface within the import tolerance.
+//! surfaces and p-curves within rounding of the body's largest length; and
+//! spline p-curves, which may have been fitted, as paths on their surface within
+//! the import tolerance.
 //!
 //! Each check fails with the first difference it finds.
 

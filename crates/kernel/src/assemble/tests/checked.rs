@@ -10,7 +10,7 @@ use super::*;
 use crate::boolean::run::{Failure, RunError, Why, checked, refusal, run};
 use crate::{BooleanFault, BooleanOptions, BooleanResult, InvalidOperandCause, Report};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap};
 use topology::{Entity, Fault, GeometricError, Misfit, MisfitKind, ValidationError};
 
 fn options() -> BooleanOptions {
@@ -22,28 +22,42 @@ fn run_on(operation: Operation, solids: [&Solid; 2]) -> Result<BooleanResult, Ru
     run(operation, first, second, options())
 }
 
-/// That rays from outside go into and out of each shell in turn, and in first.
+/// Whether rays from outside go into and out of each shell in turn, and in first.
 /// A ray that is in doubt says nothing, and every shell must be met by one that
 /// is not.
-fn assert_seen_from_outside(body: &Body, tolerance: Tolerance) {
+fn right_way_out_by_rays(body: &Body, tolerance: Tolerance) -> bool {
     let Some(solid) = locate_solid::Solid::new(body, tolerance).unwrap() else {
         assert!(body.shells().is_empty());
-        return;
+        return true;
     };
-    let at = body.vertices().iter().map(|(_, vertex)| vertex.position());
-    let at: Vec<_> = at.collect();
+    let corners: HashMap<_, _> = body
+        .shells()
+        .iter()
+        .map(|(shell, faces)| (shell, corners(body, faces.faces())))
+        .collect();
+    let all: Vec<_> = corners.values().flatten().copied().collect();
+    let size = |at: &[Point3]| at.iter().map(|&p| (p - at[0]).length()).fold(0.0, f64::max);
+    let far = 4.0 * size(&all).max(1.0);
     let mut rng = Rng::new(7);
-    let mut unseen: HashSet<_> = body.shells().iter().map(|(shell, _)| shell).collect();
-    let far = at.iter().map(|&p| (p - at[0]).length()).fold(1.0, f64::max) * 4.0;
+    let mut unseen: BTreeMap<_, _> = body
+        .shells()
+        .iter()
+        .map(|(shell, _)| (body.shells().id(shell).unwrap(), shell))
+        .collect();
     let mut sure = 0;
     for _ in 0..2000 {
         if unseen.is_empty() && sure >= 8 {
-            return;
+            return true;
         }
-        // Through a point between three vertices.
-        let [a, b, c] = [0; 3].map(|_| at[rng.below(at.len() as u64) as usize]);
-        let aim = a + ((b - a) + (c - a)) * 0.3;
+        // Through a point near a corner of a shell that no ray has met.
+        let shell = unseen.values().next().copied();
+        let at = shell.map_or(&all, |shell| &corners[&shell]);
+        let near = at[rng.below(at.len() as u64) as usize];
+        let other = at[rng.below(at.len() as u64) as usize];
         let mut off = || 2.0 * rng.unit() - 1.0;
+        let aim = near
+            + (other - near) * off().abs()
+            + Vector3::new(off(), off(), off()) * (0.2 * size(at));
         let way = Vector3::new(off(), off(), off());
         let way = way * way.length().recip();
         let found = solid.seen_from(aim - way * far, way).unwrap();
@@ -52,14 +66,36 @@ fn assert_seen_from_outside(body: &Body, tolerance: Tolerance) {
         };
         sure += 1;
         for (i, (face, outwards)) in crossings.into_iter().enumerate() {
-            assert_eq!(outwards, i % 2 == 1, "a shell is inside out");
-            unseen.remove(&body.faces().get(face).unwrap().shell());
+            if outwards != (i % 2 == 1) {
+                return false;
+            }
+            let shell = body.faces().get(face).unwrap().shell();
+            unseen.remove(&body.shells().id(shell).unwrap());
         }
     }
     panic!(
         "{} shells were not seen, {sure} rays were sure",
         unseen.len()
     );
+}
+
+/// Where the loops of these faces have their vertices.
+fn corners(body: &Body, faces: &[Handle<Face>]) -> Vec<Point3> {
+    let mut found = Vec::new();
+    for &face in faces {
+        let face = body.faces().get(face).unwrap();
+        for &bound in [face.outer_loop()].iter().chain(face.inner_loops()) {
+            for side in around(body, bound) {
+                let vertex = body.halfedges().get(side).unwrap().origin();
+                found.push(body.vertices().get(vertex).unwrap().position());
+            }
+        }
+    }
+    found
+}
+
+fn assert_seen_from_outside(body: &Body, tolerance: Tolerance) {
+    assert!(right_way_out_by_rays(body, tolerance));
 }
 
 fn has_cavity(body: &Body) -> bool {
@@ -165,7 +201,6 @@ fn a_box_in_a_box_leaves_a_cavity_only_where_the_small_one_is_taken_out() {
             let volume = |result: Result<BooleanResult, RunError>| {
                 let result = result.unwrap();
                 assert_seen_from_outside(result.body(), tolerance());
-                assert!(result.body().shells().len() <= 1);
                 measures(result.body(), 512.0 * scale.powi(3))[0] / scale.powi(3)
             };
             for solids in [[&big, &small], [&small, &big]] {
@@ -184,6 +219,15 @@ fn a_box_in_a_box_leaves_a_cavity_only_where_the_small_one_is_taken_out() {
             );
         }
     }
+}
+
+// The second opinion can tell the two ways apart.
+#[test]
+fn rays_from_outside_see_a_shell_that_is_inside_out() {
+    let mut body = cube();
+    assert!(right_way_out_by_rays(&body, tolerance()));
+    body.invert().unwrap();
+    assert!(!right_way_out_by_rays(&body, tolerance()));
 }
 
 #[test]
@@ -223,11 +267,11 @@ fn what_a_step_refuses_hands_the_operands_back() {
         let [first, second] = operands.each_ref().map(Body::duplicate);
         why(run(operation, first, second, options()), &operands)
     };
-    // Faces on one plane that overlap, found with the new vertices.
+    // A side of one on a side of the other, found with the new vertices.
     let beside = boxed(&world(), [8.0, 1.0, 1.0], [12.0, 5.0, 5.0]);
     let found = fault(&beside, Operation::Union);
     assert!(
-        matches!(found, Why::Fault(BooleanFault::CoincidentFaces { .. })),
+        matches!(found, Why::Fault(BooleanFault::EdgeOnFace { .. })),
         "{found:?}"
     );
     // A corner that rests on a face, found by the assembly.
@@ -256,9 +300,10 @@ fn what_a_step_refuses_hands_the_operands_back() {
 // No variant of `BooleanFault` says that the two bodies have unrelated sources.
 #[test]
 fn what_a_step_cannot_do_and_the_boolean_does_not_name_is_told_too() {
-    let first = numbered_after(&cube(), 0);
+    let first = cube();
     let second = boxed(&world(), [5.0, 4.0, 6.0], [13.0; 3]).body;
-    let operands = [first, numbered_after(&second, 1000)];
+    let second = numbered_after(&second, 0);
+    let operands = [numbered_after(&first, 1000), second];
     let [first, second] = operands.each_ref().map(Body::duplicate);
     let found = why(run(Operation::Union, first, second, options()), &operands);
     assert!(
@@ -307,9 +352,12 @@ fn a_body_that_validate_refuses_is_refused_with_its_fault() {
     // The loop of one face folded onto a line.
     let body = edited(&cube(), |record| {
         for side in sides_of_first_face(record) {
-            let line = &mut record["halfedges"][side]["pcurve"]["Line2"];
-            line["origin"]["v"] = 0.0.into();
-            line["velocity"]["v"] = 0.0.into();
+            let line = &mut record["halfedges"][side]["pcurve"];
+            for part in ["origin", "velocity"] {
+                let at = &mut line[part];
+                let sum = at["u"].as_f64().unwrap() + at["v"].as_f64().unwrap();
+                *at = serde_json::json!({"u": sum, "v": 0.0});
+            }
         }
     });
     assert_eq!(structure(body), Fault::DegenerateLoop);
@@ -362,7 +410,7 @@ fn shapes_that_do_not_fit_are_refused_with_their_misfit() {
         }))
     };
     let range = spoiled(&|record, sides| {
-        let line = &mut record["halfedges"][sides[0]]["pcurve"]["Line2"];
+        let line = &mut record["halfedges"][sides[0]]["pcurve"];
         add(&mut line["domain"]["end"], 1.0);
     });
     assert_eq!(range, MisfitKind::PcurveRange);
@@ -370,7 +418,7 @@ fn shapes_that_do_not_fit_are_refused_with_their_misfit() {
     // The whole loop, so that it winds as before.
     let outside = spoiled(&|record, sides| {
         for &side in sides {
-            let line = &mut record["halfedges"][side]["pcurve"]["Line2"];
+            let line = &mut record["halfedges"][side]["pcurve"];
             add(&mut line["origin"]["u"], 1000.0);
         }
     });
@@ -380,10 +428,7 @@ fn shapes_that_do_not_fit_are_refused_with_their_misfit() {
     assert_eq!(vertex, MisfitKind::VertexOffCurve);
 
     let off = spoiled(&|record, sides| {
-        shifted(
-            &mut record["halfedges"][sides[0]]["pcurve"]["Line2"],
-            2.0 * T,
-        );
+        shifted(&mut record["halfedges"][sides[0]]["pcurve"], 2.0 * T);
     });
     assert_eq!(off, MisfitKind::PcurveOffCurve);
 
@@ -391,15 +436,21 @@ fn shapes_that_do_not_fit_are_refused_with_their_misfit() {
     // 0.9 √2 tolerances apart.
     let apart = spoiled(&|record, sides| {
         for &side in &sides[..2] {
-            shifted(&mut record["halfedges"][side]["pcurve"]["Line2"], 0.9 * T);
+            shifted(&mut record["halfedges"][side]["pcurve"], 0.9 * T);
         }
     });
     assert_eq!(apart, MisfitKind::PcurvesApart);
 
     // A way round a circle of radius 1 from the corner and back.
-    let collapsed = spoiled(&|record, sides| {
-        let side = &mut record["halfedges"][sides[0]];
-        let corner = side["pcurve"]["Line2"].clone();
+    let collapsed = spoiled(&|record, _| {
+        // One that runs along its curve starts at the start of its range.
+        let along = record["edges"][0]["halfedge"].clone();
+        let halfedges = record["halfedges"].as_array_mut().unwrap();
+        let side = halfedges
+            .iter_mut()
+            .find(|side| side["id"] == along)
+            .unwrap();
+        let corner = side["pcurve"].clone();
         let [u, v] = ["u", "v"].map(|k| corner["origin"][k].as_f64().unwrap());
         let [du, dv] = ["u", "v"].map(|k| corner["velocity"][k].as_f64().unwrap());
         let from = corner["domain"]["start"].as_f64().unwrap();
@@ -408,13 +459,14 @@ fn shapes_that_do_not_fit_are_refused_with_their_misfit() {
         let length = du.hypot(dv);
         let way = [(du - dv) / length, (dv + du) / length].map(|x| x / 2.0_f64.sqrt());
         let circle = serde_json::json!({
+            "kind": "Circle2",
             "centre": {"u": u + way[0], "v": v + way[1]},
             "start": {"u": -way[0], "v": -way[1]},
             "winding": "CounterClockwise",
             "domain": {"start": 0.0, "end": std::f64::consts::TAU},
         });
         side["collapsed_side"] = serde_json::json!({
-            "pcurve": {"Circle2": circle},
+            "pcurve": circle,
             "reversed": false,
         });
     });

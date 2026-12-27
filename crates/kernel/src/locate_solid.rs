@@ -175,6 +175,10 @@ pub(crate) struct Solid<'a> {
     around: Extent,
 }
 
+/// The faces that a ray crosses, each with whether it goes out there.
+#[cfg(test)]
+pub(crate) type Seen = Vec<(Handle<Face>, bool)>;
+
 /// A place where a ray crosses a face.
 struct Crossing {
     parameter: f64,
@@ -360,7 +364,7 @@ impl<'a> Solid<'a> {
         &self,
         start: Point3,
         direction: Vector3,
-    ) -> Result<Option<Vec<(Handle<Face>, bool)>>, PointInSolidError> {
+    ) -> Result<Option<Seen>, PointInSolidError> {
         let bounds = self.around.union(Extent::of_point(start, self.tolerance)?);
         let clear = (bounds.bounds.max() - bounds.bounds.min()).length()
             + CLEARANCE * self.tolerance.linear();

@@ -1311,6 +1311,26 @@ tolerance that grows with the radius. (3) Write the arcs of the circle as separa
 
 **Source.** P4-26a.
 
+### A fit is made again from the start for every knot
+
+**Limit.** `approximate_control_points`, and so `fit_pcurve`, adds one knot at a time and
+then solves the whole least-squares system and measures every residual again. The time
+grows with the knots times the data points, and most of it goes into the rows that the
+new knot does not touch.
+
+**When it matters.** For p-curves that need hundreds of knots or thousands of samples: the
+slowest tests of the cylinder branches spend most of their time here.
+
+**Options.** (1, recommended) Keep the rotated triangle up to the first column that the new
+knot changes, and rotate only the rows after it, which gives the same bits. (2) Add more
+than one knot a pass, which changes the result. (3) Work out each pass's basis functions
+once, for the solve and the residuals both, which is a small gain.
+
+**Cost.** Option 1 is state in `BandedLeastSquares` and a proof that the kept part is
+unchanged.
+
+**Source.** The PR that sped up the slowest tests.
+
 ### A closed path's frames do not close
 
 **Limit.** The rotation-minimising frames of a closed path come back to the start

@@ -576,6 +576,7 @@ real p-curve and expect it kept on a side that has no face.
 - Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-37 to P5-39).
 - At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error: `TangentContact`, `GuardBandViolation`, or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`, `MidpointOnBoundary`) or of `choose_groups` (`OnOther`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
+- Placed at random, two drums are also often `GuardBandViolation` where two new points, such as where a seam crosses and a point of a rim, fall within 100 tolerances of each other (the guard band of docs/design.md). The review of P5-34 met it most at a unit of 0.125 mm.
 - With radii of 3 and 1.5 m, fitted curves take about 6 s for each operation in a debug build (see "Wide cylinders with fitted curves are slow").
 
 **When it matters.** The second, for a caller that tells faults apart. The fourth, for a part drawn with a gap of just the tolerance.

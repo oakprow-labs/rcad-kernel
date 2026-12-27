@@ -2153,14 +2153,14 @@ An arc whose centre is less than the linear tolerance from the axis (`<`) gives 
 the axis for their `z` and the angle for `u`, and `v` is the angle round the arc, up
 from the side away from the axis. Out of the profile's plane by less than the tolerance,
 the arc is judged in that plane. The tube of a torus may be as wide as its ring or wider
-if the arc stays on the outer part. An arc that gets to the linear tolerance from the
-axis or nearer, with its centre off the axis, is `Geometry(TorusReachesAxis)`, and so is
-one with its centre the tolerance or more past the axis, which is all on the inner part. That
-includes a gently bulged side, as of a barrel, however far it is from the axis. The
-arc's spline, from `NurbsCurve::from_circle`, can be turned instead if its control
-points stay on the profile's side, as a barrel's do. A sphere whose centre was a little off
-the axis still goes through the ends of the arc, so its radius can differ from the
-arc's, for a short arc near a pole by far more than the centre was off.
+if the arc stays on the outer part. An arc that gets to the linear tolerance from the axis
+or nearer, with its centre off the axis, is `Geometry(TorusReachesAxis)`, and so is one
+with its centre the tolerance or more past the axis, which is all on the inner part. That
+includes a gently bulged side, as of a barrel, however far it is from the axis. The arc's
+spline, from `NurbsCurve::from_circle`, can be turned instead if its control points stay
+on the profile's side, as a barrel's do. A sphere whose centre was a little off the axis
+still goes through the ends of the arc, so its radius can differ from the arc's, for a
+short arc near a pole by far more than the centre was off.
 
 A spline gives a `NurbsSurface` of degree 2 in `u`, where `u` goes round the axis and `v`
 along the profile, and `u` is the parameter of the spline `NurbsCurve::from_circle` makes
@@ -2173,15 +2173,15 @@ point at `t`, turned by `angle`. It fails with `Geometry(ParameterOutOfDomain)`
 for an angle outside `[0, turn]` (both ends are inside), and for a circle, whose
 `t` is its angle, for a `t` off the arc. For a line or a spline `t` is not
 checked: the surface refuses a `v` outside its domain when it is evaluated.
-`collapsed` says which ends of the profile, less than the linear tolerance from
-the axis, make a side of the surface a single point: a cone's apex, or the poles
-of a sphere. A cone also has its apex at an end that is past the axis in the
-profile's plane, though out of that plane by enough to be further from it, and so has a
-sphere its pole. A cylinder, a plane and a torus have none. A spline surface is not moved
-onto the axis, but a cone's apex and a sphere's pole are on it exactly. For a line
-within the angular tolerance of parallel or perpendicular, for an end of a cone's line that is put on the axis or is out of
-the profile's plane, and for an arc that is out of that plane or has its centre or an end
-put on the axis, `deviation` is the most a point can be off the true revolution.
+`collapsed` says which ends of the profile, less than the linear tolerance from the axis,
+make a side of the surface a single point: a cone's apex, or the poles of a sphere. A
+cone also has its apex at an end that is past the axis in the profile's plane, though out
+of that plane by enough to be further from it, and so has a sphere its pole. A cylinder,
+a plane and a torus have none. A spline surface is not moved onto the axis, but a cone's
+apex and a sphere's pole are on it exactly. For a line within the angular tolerance of
+parallel or perpendicular, for an end of a cone's line that is put on the axis or is out
+of the profile's plane, and for an arc that is out of that plane or has its centre or an
+end put on the axis, `deviation` is the most a point can be off the true revolution.
 
 The checks run in this order. The axis direction must not be zero or non-finite
 (`Geometry(InvalidDirection)`) and the origin must be finite
@@ -4650,14 +4650,14 @@ meets an arc, a line along the axis or a slanted one.
 That spline's parameter is the `u` of the side's surface and not the angle, so every
 p-curve on both of its sides is exact.
 
-Where a spline meets an arc, a line along the axis or a slanted one, the corner stays on a
-`Circle`, and the side of the arc or line stays exact. The p-curve of
-the circle on the spline side is fitted, at the angle, with a knot where the arcs of
-the circle's spline meet. The fit aims at a hundredth of the linear tolerance, or at 4
-times the gap between the spline and the other edge if that is more. If that would take too
-long, which it does on a radius very large against the tolerance, it may use up to 10
-times the tolerance. If its bound on the distance is the linear tolerance or more, the
-edge stores it (the next `f64` above the bound).
+Where a spline meets an arc, a line along the axis or a slanted one, the corner stays on
+a `Circle`, and the side of the arc or line stays exact. The p-curve of the circle on the
+spline side is fitted, at the angle, with a knot where the arcs of the circle's spline
+meet. The fit aims at a hundredth of the linear tolerance, or at 4 times the gap between
+the spline and the other edge if that is more. If that would take too long, which it does
+on a radius very large against the tolerance, it may use up to 10 times the tolerance. If
+its bound on the distance is the linear tolerance or more, the edge stores it (the next
+`f64` above the bound).
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
 through it. A rectangle makes a washer, with two flat faces and two walls. A whole circle
@@ -4721,8 +4721,9 @@ A `RevolveError` is one of:
   the axis that does not go on to it with an end, with that distance. An arc that is not
   about a centre on the axis and gets that near it, or to that distance, gives
   `Geometry(TorusReachesAxis)`, and so does one whose centre is past the axis by that
-  distance or more, such as a barrel's side: give it as a spline. A p-curve next to a side with the angle that cannot be brought within 10 times the linear tolerance
-  gives `Fit` here, with the spline's position;
+  distance or more, such as a barrel's side: give it as a spline. A p-curve next to a
+  side with the angle that cannot be brought within 10 times the linear tolerance gives
+  `Fit` here, with the spline's position;
 - `Layered` and `Invalid`, as for an extrusion.
 
 `ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of

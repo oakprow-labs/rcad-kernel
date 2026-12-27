@@ -116,8 +116,10 @@ pub(super) fn assert_checked(case: &Case, made: &Assembled) {
         return;
     };
     let [first, second] = case.bodies.each_ref().map(Body::duplicate);
+    let report = recorded.1.clone();
     match checked(recorded, first, second, tolerance()) {
         Ok(result) => {
+            assert_eq!(*result.report(), report);
             assert!(!has_cavity(&made.body));
             assert_eq!(counts(result.body()), counts(&made.body));
             assert_seen_from_outside(result.body(), tolerance());
@@ -262,6 +264,24 @@ fn the_results_of_the_pairs_of_the_assembly_pass_or_have_a_cavity() {
                 case.make(operation).unwrap();
             }
         }
+    }
+}
+
+#[test]
+fn a_result_of_run_carries_the_report_of_its_steps() {
+    let solids = [
+        boxed(&world(), [0.0; 3], [8.0; 3]),
+        boxed(&world(), [5.0, 4.0, 6.0], [13.0; 3]),
+    ];
+    let solids = solids.each_ref();
+    for operation in OPERATIONS {
+        // Both start a source of IDs, so the new IDs are the same too.
+        let case = Case::new(solids);
+        let made = case.with(&case.chosen(operation)).unwrap();
+        let (_, report) = recorded(&case, &made).unwrap();
+        assert!(report != Report::new());
+        let result = run_on(operation, solids).unwrap();
+        assert_eq!(*result.report(), report, "{operation:?}");
     }
 }
 

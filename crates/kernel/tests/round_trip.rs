@@ -116,6 +116,13 @@ fn every_test_body_survives_the_round_trip() {
     }
 }
 
+// What the intersection of two bodies apart gives.
+#[test]
+fn an_empty_body_survives_the_round_trip() {
+    let loaded = round_trip(&Body::new(IdSource::new()), tolerance());
+    assert!(loaded.faces().is_empty());
+}
+
 #[test]
 fn tolerances_and_parents_survive_the_round_trip() {
     let mut body = sized_block(10.0);

@@ -23,6 +23,7 @@ use topology::{Face, HalfEdge, IdSource, Loop, LoopBoundary, MeasureOptions};
 mod boxes;
 mod checked;
 mod drums;
+mod end_to_end;
 mod history;
 mod refused;
 mod same;
@@ -360,19 +361,30 @@ fn assert_membership(
     while asked < count {
         let mut off = || (2.0 * rng.unit() - 1.0) * reach;
         let at = about + Vector3::new(off(), off(), off());
-        let [a, b] = shapes.map(|shape| shape.classify(at, 4.0 * T).unwrap());
-        let want = match result(operation, a, b) {
-            Membership::InBand => continue,
-            Membership::Inside => PointInSolid::Inside,
-            Membership::Outside => PointInSolid::Outside,
-        };
-        asked += 1;
-        let found = match &solid {
-            Some(solid) => solid.locate(at).unwrap(),
-            None => PointInSolid::Outside,
-        };
-        assert_eq!(found, want, "{operation:?} at {at:?}");
+        asked += usize::from(assert_point(solid.as_ref(), operation, shapes, at));
     }
+}
+
+/// Compares a result, `None` if it is empty, with the two solids at `at`. False
+/// if the point is too near their boundaries to say.
+fn assert_point(
+    solid: Option<&locate_solid::Solid<'_>>,
+    operation: Operation,
+    shapes: [&Primitive; 2],
+    at: Point3,
+) -> bool {
+    let [a, b] = shapes.map(|shape| shape.classify(at, 4.0 * T).unwrap());
+    let want = match result(operation, a, b) {
+        Membership::InBand => return false,
+        Membership::Inside => PointInSolid::Inside,
+        Membership::Outside => PointInSolid::Outside,
+    };
+    let found = match solid {
+        Some(solid) => solid.locate(at).unwrap(),
+        None => PointInSolid::Outside,
+    };
+    assert_eq!(found, want, "{operation:?} at {at:?}");
+    true
 }
 
 /// The halfedges of a loop, in order.

@@ -883,7 +883,7 @@ Rules for every shape in this track:
   - **Boundaries:** radius at `v` exactly at, under and over the tolerance.
   _Depends on: 23a._
 
-- [ ] **G6. `Sphere`.**
+- [x] **G6. `Sphere`.**
   - Frame and radius; `u` the longitude, `v` the latitude in `[−π/2, π/2]`.
   - Normal undefined where `R·cos v <=` tolerance, by task 21's rule.
   - **Oracle:** `|P − C| = R`; the normal is `(P − C)/R` away from the poles;
@@ -1498,7 +1498,7 @@ holds.
     `V=1, E=2, F=1`; volume by Pappus.
   _Depends on: P4-20, P4-24._
 
-- [ ] **P4-26. Revolved bodies with spline sides, and poles.**
+- [x] **P4-26. Revolved bodies with spline sides, and poles.**
   - Sides of spline type, next to one another or to a `Plane`. The circles
     between them are spline edges, so every p-curve is exact and nothing is
     fitted.
@@ -1512,7 +1512,7 @@ holds.
     axis.
   _Depends on: P4-19, P4-24._
 
-- [ ] **P4-26a. A spline side next to a cylinder.** _Decision._
+- [x] **P4-26a. A spline side next to a cylinder.** _Decision._
   - The shared edge stays an exact `Circle`, with the angle as its parameter. The
     p-curve on the spline side is fitted to P4-1's inverse angle map, which is
     smooth and known, so no search is needed. The fit aims far inside the linear
@@ -1528,7 +1528,7 @@ holds.
   _Depends on: S7 (p-curve fitted at its edge's parameter), T1, T2
   (edge tolerance), P4-26._
 
-- [ ] **P4-27. Cones, spheres and tori from revolution.**
+- [x] **P4-27. Cones, spheres and tori from revolution.**
   - A slanted line gives a `Cone`, an arc centred on the axis a `Sphere`, another
     arc in the axis plane a `Torus`. These replace the splines P4-8 gave.
   - **Oracles:** each surface's own equation; counts equal P4-26's for the same
@@ -1573,7 +1573,7 @@ holds.
 
 ### End of the phase
 
-- [ ] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
+- [x] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
   without this._
   - Save, load and compare a body from each of: extrude (box, cylinder, spline
     profile, with a hole), revolve (part turn, washer, sphere, cone, domed
@@ -1586,7 +1586,7 @@ holds.
   - The round-trip comparison is a test helper that phase 5 will use too.
     _Depends on: P4-22 to P4-30._
 
-- [ ] **P4-33. Hard inputs, and the validation case.**
+- [x] **P4-33. Hard inputs, and the validation case.**
   - design.md's case: a loft through spline sections, meeting a neighbour with
     G2, with a region of high curvature and an end that collapses. At least one
     section is fitted from dense points with task 32, as design.md asks.
@@ -1772,7 +1772,7 @@ holds.
   miss by the tolerance.
   _Depends on: P5-13._
 
-- [ ] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
+- [x] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
   cylinder the other is met where a quadratic is zero. That formula is
   sampled and fitted. If every ruling of one cylinder meets the other, the curve
   has two smooth branches in its angle. If not, it is one closed loop with two

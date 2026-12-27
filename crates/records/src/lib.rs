@@ -4,7 +4,7 @@
 //! [`CurveRecord::of`] and its siblings recognise a shape by downcasting it
 //! through `as_any()` to the types this crate knows. A shape it does not
 //! know has no record. It knows `geometry`'s lines, circles, ellipses, planes,
-//! cylinders, cones and tori, the p-curves `Line2`, `Circle2` and `Ellipse2`, the
+//! cylinders, cones, tori and spheres, the p-curves `Line2`, `Circle2` and `Ellipse2`, the
 //! spline curves and p-curves `NurbsCurve` and `NurbsCurve2`, and the spline
 //! surface `NurbsSurface`.
 //!
@@ -20,7 +20,8 @@
 
 use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Frame, GeometryError, Line,
-    Line2, ParameterRange, Plane, Point2, Point3, Surface, Torus, Vector2, Vector3, Winding,
+    Line2, ParameterRange, Plane, Point2, Point3, Sphere, Surface, Torus, Vector2, Vector3,
+    Winding,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError, NurbsSurface};
@@ -282,6 +283,15 @@ pub enum SurfaceRecord {
         u_domain: RangeRecord,
         v_domain: RangeRecord,
     },
+    Sphere {
+        /// The origin is the centre; the z axis runs through the poles.
+        frame: FrameRecord,
+        radius: f64,
+        /// The longitude.
+        u_domain: RangeRecord,
+        /// The latitude, within `-pi/2..=pi/2`.
+        v_domain: RangeRecord,
+    },
 }
 
 impl SurfaceRecord {
@@ -320,6 +330,14 @@ impl SurfaceRecord {
                 minor_radius: torus.minor_radius(),
                 u_domain: torus.u_domain().into(),
                 v_domain: torus.v_domain().into(),
+            });
+        }
+        if let Some(sphere) = any.downcast_ref::<Sphere>() {
+            return Some(Self::Sphere {
+                frame: sphere.frame().into(),
+                radius: sphere.radius(),
+                u_domain: sphere.u_domain().into(),
+                v_domain: sphere.v_domain().into(),
             });
         }
         let spline = any.downcast_ref::<NurbsSurface>()?;
@@ -401,6 +419,16 @@ impl SurfaceRecord {
                     v,
                     tolerance,
                 )?)
+            }
+            Self::Sphere {
+                frame,
+                radius,
+                u_domain,
+                v_domain,
+            } => {
+                let frame = frame.build(tolerance)?;
+                let (u, v) = (u_domain.build()?, v_domain.build()?);
+                Arc::new(Sphere::new(frame, radius, u, v, tolerance)?)
             }
         })
     }

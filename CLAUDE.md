@@ -4,7 +4,8 @@
 
 - docs/plan.md is the task queue. Pick the next unchecked task whose
   dependencies are all checked.
-- At most three open PRs at a time. After opening the third, stop.
+- At most three open PRs into `main` at a time. After opening the third, stop.
+  PRs into the development branch have no count limit.
 - If no task has all its dependencies met, stop.
 - When you stop, say why — which condition halted you and what you're
   waiting on.
@@ -17,15 +18,13 @@
   than one large one. A task that can't be reviewed properly is worse than a
   task not done.
 - After opening or updating a PR, check CI before reporting the task done.
-- Assign the PRs you open for me to `gpullela`.
-- No AI attribution in commits or PRs: no `Co-Authored-By` trailer, no
-  "Generated with" footer, no session link. The one exception is the release
-  into `main` after a freeze: the commits made for it during the freeze (the
-  docs check and any fixes from the stress test or my review) end with a
-  `Co-Authored-By: Claude <noreply@anthropic.com>` trailer, and so does the
-  description of the PR from the development branch into `main`. Every
-  other commit and PR carries no attribution.
-- If your branch falls behind main, merge main into it and resolve any
+- Request `gpullela` as reviewer on every PR. The account that opened it is the
+  assignee.
+- Every commit you write ends with my co-author line, exactly once:
+  `Co-authored-by: Gourav Pullela <41987728+gpullela@users.noreply.github.com>`.
+- No AI attribution anywhere, releases included: no co-author line that names an
+  AI, no "Generated with" footer, no session link.
+- If your branch conflicts with its base, merge the base into it and resolve the
   conflicts. Say so in the PR.
 - From phase 2 on, open a PR into `main` only when every task of the current
   phase is done. For a large phase I may decide that 30-50% of it is enough:
@@ -36,21 +35,27 @@
 - Before opening that PR into `main`, freeze the development branch: merge
   nothing more into it until I have merged the `main` PR. Then stress-test
   the frozen commit (breaker agents on the phase's new code, the full suite
-  in release, mutation checks) and open the PR from it. The freeze is a rule
-  you keep, not a branch protection.
+  in release on CI, mutation checks) and open the PR from it. The freeze is a
+  rule you keep, not a branch protection.
   - Split the stress test into parallel shards: one agent per area or input
     range (for example range boundaries, values at the threshold, random
-    sweeps, agreement between callers), each running its cases on every core
-    in a release build. One agent working through a million cases in turn is
-    the slowest part of the freeze.
+    sweeps, agreement between callers), each running its cases in a release
+    build, within what the machine allows. One agent working through a million
+    cases in turn is the slowest part of the freeze.
   - Other work continues on side branches cut from the frozen commit. Their
-    PRs into the development branch may open but stay unmerged; the `main`
-    PR counts toward the three-PR limit.
+    PRs into the development branch may open but stay unmerged.
   - The one exception is a fix for something the stress test or my review
     finds. It lands through its own PR, and the stress test reruns on the
     new commit.
-  - Once I merge into `main`, the freeze ends: update each waiting PR from
-    the development branch, recheck CI, and merge oldest first.
+  - The PR into `main` needs a `nightly-good-*` tag on its exact head commit.
+    Only the scheduled nightly makes one, so everything for the release,
+    docs/STATUS.md and CHANGELOG.md included, is merged before that run starts,
+    and nothing after it. If it fails, fix the cause and wait for the next one.
+  - I approve and merge the PR into `main`, and a release tag needs my yes.
+  - Once I merge into `main`, the freeze ends: merge `main` back into the
+    development branch by PR, then take the waiting PRs oldest first.
+    One with conflicts is brought up to date and its CI checked again; for the
+    others the merge queue does that.
 
 ## Status
 
@@ -95,6 +100,15 @@
   docs/enhancements.md too, in the same PR: what the limit is, when it would
   matter, the options with the recommended one first, and the PR it came
   from. Remove an entry when a task takes it up.
+
+## Tests that go away
+
+- A branch never loses a check or something the kernel can do. An existing test
+  stays beside the new ones if it still passes.
+- If a test cannot stay under its name, someone who did not write the change
+  checks, by planting faults, that everything it caught is still caught. A
+  dropped check, a changed answer or removed behaviour is mine to decide.
+- No version number or count in a test's name.
 
 ## Protected files
 
@@ -162,7 +176,8 @@ description. Do not bury them in the diff.
 
 - **A new dependency.** Name it, why it's needed, and its licence.
 - **Any change to an existing test** — weakened assertion, changed expected
-  value, removed case. Explain why in docs/test-changes.md.
+  value, removed case. Explain why in docs/test-changes.md. A dropped check or a
+  changed answer waits for my yes (see "Tests that go away").
 - **`#[ignore]` or `#[should_panic]`** added to a test. A skipped test is a
   failing test with the alarm switched off.
 - **`#[allow(...)]` or `#![allow(...)]`** suppressing a lint. Say which lint

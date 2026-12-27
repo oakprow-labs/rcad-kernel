@@ -1,7 +1,8 @@
 //! Fitting a p-curve at its edge's parameter.
 
 use crate::pcurve_bound::{
-    EDGE_SLACK, ErrorBound, Interval, between, curve_bounds, onto_edge, surface_bounds,
+    EDGE_SLACK, ErrorBound, Interval, SurfaceBounds, between, curve_bounds, onto_edge,
+    surface_bounds,
 };
 use crate::pcurve_map::OwnMap;
 use crate::{
@@ -221,11 +222,14 @@ pub struct PcurveFit {
 /// Each piece between two [breaks](Curve::breaks) of the curve is cut into 8 equal
 /// intervals, or as many as the degree if that is more. In each round
 /// [`approximate_curve_2d`] fits the map at the samples. It aims at the tolerance
-/// over 4 times a bound on `|S_u| + |S_v|`, which is a distance in `(u, v)`. The
-/// p-curve is held inside the surface's domain, as above. Then the bound is taken
-/// over the samples, and intervals are cut in two for the bound alone, without
-/// another fit, until it is as close as above. If it is over the tolerance, some
-/// intervals between samples are cut in two for the next round: of those whose
+/// over 4 times a bound on `|S_u| + |S_v|`, which is a distance in `(u, v)`. Where
+/// that runs out of knots, `u` and `v` are each fitted as the length that a unit
+/// step covers on the surface, within the tolerance over 8, so that on a wide
+/// cylinder `v` is not asked as closely as the angle. The p-curve is held inside the
+/// surface's domain, as above. Then the bound is taken over the samples, and
+/// intervals are cut in two for the bound alone, without another fit, until it is as
+/// close as above. If it is over the tolerance, some intervals between samples are
+/// cut in two for the next round: of those whose
 /// bound is over it, the ones whose own error is over half of it, or if there are
 /// none, all of them. If a fit stops for want of samples, or the p-curve is outside the
 /// surface's domain at a point of the check or between samples, every interval is.
@@ -246,7 +250,8 @@ pub struct PcurveFit {
 ///    to the rounding above, or goes round it so fast that two `f64`s next to each other
 ///    do not say which way;
 /// 4. in each round, the errors of [`approximate_curve_2d`], whose distances are in
-///    `(u, v)`, such as [`FitError::NonFinitePoint`] for the first sample of the
+///    `(u, v)`, or in lengths once `u` and `v` are fitted as those, such as
+///    [`FitError::NonFinitePoint`] for the first sample of the
 ///    round where the map gives no finite point; then those of
 ///    `pcurve_error_bound`, such as [`FitError::Geometry`] for a map that leaves the
 ///    surface. If the map gives no finite point where it is asked between samples, at the
@@ -307,10 +312,29 @@ pub fn fit_pcurve(
         tolerance: FitTolerance::new(target.clamp(f64::MIN_POSITIVE, f64::MAX))?,
         max_interior_knots: limits.max_interior_knots,
     };
+    let lengths = in_lengths(&s, tolerance, limits.max_interior_knots);
+    let mut by_length = false;
+
     let mut samples = first_samples(curve, degree);
     loop {
         let path: Vec<Point2> = samples.iter().map(|&t| map(t)).collect::<Result<_, _>>()?;
-        let (pcurve, checked) = match fit_path(&path, &samples, degree, approximation) {
+        let again = |(scale, limits)| fit_path(&path, &samples, degree, scale, limits);
+        let fitted = match lengths.filter(|_| by_length) {
+            Some(lengths) => again(lengths),
+            None => match fit_path(&path, &samples, degree, [1.0; 2], approximation) {
+                // Where that runs out of knots, the lengths may not.
+                Err(error) if wants_knots(&error) => match lengths.map(again) {
+                    Some(Err(other)) if !wants_samples(&other) => Err(error),
+                    Some(fitted) => {
+                        by_length = true;
+                        fitted
+                    }
+                    None => Err(error),
+                },
+                fitted => fitted,
+            },
+        };
+        let (pcurve, checked) = match fitted {
             Err(error) if wants_samples(&error) => {
                 samples = halved(&samples, |_| true, limits.max_samples).ok_or(error)?;
                 continue;
@@ -375,18 +399,49 @@ fn first_samples(curve: &dyn Curve, degree: usize) -> Vec<f64> {
 }
 
 /// The p-curve through the ends of `path`, whose points are at `samples`, and within
-/// the tolerance of `limits` of those between.
+/// the tolerance of `limits` of those between, with `u` and `v` each `scale` times what it
+/// is.
 fn fit_path(
     path: &[Point2],
     samples: &[f64],
     degree: usize,
+    [a, b]: [f64; 2],
     limits: ApproximationLimits,
 ) -> Result<NurbsCurve2, FitError> {
-    let [start, end] = [path[0], path[path.len() - 1]].map(|position| EndCondition::Fixed {
+    let scaled: Vec<Point2> = path.iter().map(|p| Point2::new(p.u * a, p.v * b)).collect();
+    let [start, end] = [scaled[0], scaled[scaled.len() - 1]].map(|position| EndCondition::Fixed {
         position,
         derivatives: &[],
     });
-    Ok(approximate_curve_2d(degree, samples, path, start, end, limits)?.curve)
+    let curve = approximate_curve_2d(degree, samples, &scaled, start, end, limits)?.curve;
+    let points = curve.control_points().iter();
+    let mut points: Vec<Point2> = points.map(|p| Point2::new(p.u / a, p.v / b)).collect();
+    // The ends are the map's bit for bit, which scaling there and back may not keep.
+    let last = points.len() - 1;
+    (points[0], points[last]) = (path[0], path[path.len() - 1]);
+    let weights = curve.weights().to_vec();
+    Ok(NurbsCurve2::new(curve.knots().clone(), points, weights)?)
+}
+
+/// How to fit `u` and `v` each as the length that a unit step of it covers on the surface
+/// of bounds `s` at the most, `None` if that is the fit of `(u, v)` as they are, or if
+/// there is no such length. On a cylinder an angle covers the radius and `v` 1.
+fn in_lengths(
+    s: &SurfaceBounds,
+    tolerance: f64,
+    max_interior_knots: usize,
+) -> Option<([f64; 2], ApproximationLimits)> {
+    let scale = [s[1][0], s[0][1]];
+    if scale == [1.0; 2] || !scale.iter().all(|&a| a > 0.0 && a.is_finite()) {
+        return None;
+    }
+    // Off by `d` in both lengths together, the point is off by `sqrt(2) d` at the most.
+    let target = (tolerance / 8.0).max(f64::MIN_POSITIVE);
+    let limits = ApproximationLimits {
+        tolerance: FitTolerance::new(target).ok()?,
+        max_interior_knots,
+    };
+    Some((scale, limits))
 }
 
 /// `pcurve`, with a knot in its middle if it is one straight piece of degree 1 along the
@@ -593,6 +648,12 @@ fn wants_samples(error: &FitError) -> bool {
     )
 }
 
+/// Whether a fit stopped for want of knots.
+fn wants_knots(error: &FitError) -> bool {
+    let reason = StopReason::KnotBudget;
+    matches!(error, FitError::ToleranceNotMet { reason: found, .. } if *found == reason)
+}
+
 /// Which intervals between `samples` get another, given the `parts` that they were
 /// cut into: each with a part that has a bound over `tolerance`, and an error of its
 /// own that is too large for a bound of `tolerance` to be [close](is_close) to it.
@@ -699,6 +760,31 @@ mod tests {
                 assert_eq!(is_close(bound, largest, 0.0625), close, "{bound}");
             }
         }
+    }
+
+    /// On a cylinder of this radius an angle scaled there and back is not always itself.
+    #[test]
+    fn a_fit_in_lengths_keeps_an_eighth_of_the_tolerance_and_the_ends_of_the_path() {
+        let (radius, tolerance, from) = (97.3, 1e-3, 0.7);
+        let mut bounds = [[0.0; 5]; 5];
+        (bounds[1][0], bounds[0][1]) = (radius, 1.0);
+        let ([a, b], limits) = in_lengths(&bounds, tolerance, 1_000).unwrap();
+        assert_eq!([a, b], [radius, 1.0]);
+        // Far more samples than the fit needs, so that it does not go through each.
+        let samples: Vec<f64> = (0..=2000).map(|i| f64::from(i) / 1000.0).collect();
+        let at = |t: f64| Point2::new(from + t, 50.0 * (3.0 * t).sin());
+        let path: Vec<Point2> = samples.iter().map(|&t| at(t)).collect();
+        assert!([path[0].u, path[2000].u].iter().all(|u| u * a / a != *u));
+        let curve = fit_path(&path, &samples, 3, [a, b], limits).unwrap();
+        let points = curve.control_points();
+        assert_eq!([points[0], points[points.len() - 1]], [path[0], path[2000]]);
+        let off = |(&t, p): (&f64, &Point2)| {
+            let q = curve.evaluate(t).unwrap();
+            ((q.u - p.u) * a).hypot((q.v - p.v) * b)
+        };
+        let worst = samples.iter().zip(&path).map(off).fold(0.0, f64::max);
+        assert!(worst <= tolerance / 8.0 + 1e-12, "{worst}");
+        assert!(worst > tolerance / 16.0, "{worst}");
     }
 
     /// The curve has a break at 4 and the p-curve one at 2, so the check cuts `[0, 8]` into

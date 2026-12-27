@@ -75,7 +75,7 @@ fn real_roots(c: &[f64]) -> Vec<f64> {
 /// Where `f`, monotone between neighbours of `cuts`, changes sign. A cut where
 /// `f` is exactly zero has no sign and is passed over: the change, if there is
 /// one, is between the cuts on either side of it.
-pub(super) fn sign_changes(f: &impl Fn(f64) -> f64, cuts: &[f64]) -> Vec<f64> {
+pub(crate) fn sign_changes(f: &impl Fn(f64) -> f64, cuts: &[f64]) -> Vec<f64> {
     let signed: Vec<f64> = cuts.iter().copied().filter(|&t| f(t) != 0.0).collect();
     signed
         .windows(2)

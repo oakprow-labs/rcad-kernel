@@ -8,6 +8,39 @@
 //! 2005, propositions 2.4 (the count) and 2.8 (the hull) and corollary 2.11
 //! (halving).
 
+/// How often `largest` halves a polynomial at the most. A few dozen are enough
+/// unless the values are flat to within what is asked, where its bound is as
+/// good as it gets.
+const HALVINGS: usize = 1000;
+
+/// An upper bound on the larger of `floor` and the polynomial on its interval,
+/// over it by at most `within`: no value is over the largest coefficient, and
+/// halving brings the coefficients down to the values. NaN for a coefficient
+/// that is not a number.
+pub(crate) fn largest(coefficients: &[f64], floor: f64, within: f64) -> f64 {
+    if coefficients.iter().any(|c| c.is_nan()) {
+        return f64::NAN;
+    }
+    let ends = |c: &[f64]| c[0].max(c[c.len() - 1]);
+    // A value that is taken somewhere, or the floor, and the bound so far.
+    let mut reached = floor.max(ends(coefficients));
+    let mut bound = reached;
+    let mut waiting = vec![coefficients.to_vec()];
+    let mut left = HALVINGS;
+    while let Some(part) = waiting.pop() {
+        let most = part.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if most <= reached + within || left == 0 {
+            bound = bound.max(most);
+            continue;
+        }
+        left -= 1;
+        let (first, second) = halve(&part);
+        reached = reached.max(second[0]);
+        waiting.extend([first, second]);
+    }
+    bound
+}
+
 /// The coefficients on the first and the second half of the interval, by de
 /// Casteljau's algorithm. The last of the first is the first of the second.
 pub(super) fn halve(coefficients: &[f64]) -> (Vec<f64>, Vec<f64>) {
@@ -37,7 +70,7 @@ pub(super) fn extend(coefficients: &[f64], by: f64) -> Vec<f64> {
 }
 
 /// The coefficients of the product of two polynomials.
-pub(super) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
+pub(crate) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
     let (m, n) = (a.len() - 1, b.len() - 1);
     let (of_a, of_b, of_both) = (binomials(m), binomials(n), binomials(m + n));
     let coefficient = |k: usize| {
@@ -72,7 +105,7 @@ pub(super) fn sign_changes(ends: [f64; 2], inner: &[f64]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{extend, halve, product, sign_changes};
+    use super::{extend, halve, largest, product, sign_changes};
 
     #[test]
     fn halving_gives_the_exact_coefficients_of_each_half() {
@@ -133,6 +166,33 @@ mod tests {
         let (line, cubic) = ([2.0, 6.0], [4.0, 8.0, 0.0, 4.0]);
         assert_eq!(product(&line, &cubic), [8.0, 18.0, 24.0, 2.0, 24.0]);
         assert_eq!(product(&cubic, &line), [8.0, 18.0, 24.0, 2.0, 24.0]);
+    }
+
+    #[test]
+    fn the_largest_value_is_bounded_from_above_and_closely() {
+        // `2 t (1 - t)` is at most 0.5, though a coefficient is 1.
+        let found = largest(&[0.0, 1.0, 0.0], f64::NEG_INFINITY, 1e-9);
+        assert!((0.5..=0.5 + 1e-9).contains(&found), "{found}");
+        // No halving lands on the largest of `3 t^2 (1 - t)`, 4/9 at 2/3, so
+        // that a close bound takes many.
+        let found = largest(&[0.0, 0.0, 1.0, 0.0], f64::NEG_INFINITY, 1e-9);
+        let most = 4.0 / 9.0;
+        assert!((most - 1e-12..=most + 2e-9).contains(&found), "{found}");
+        // An end is the largest value as it stands.
+        assert_eq!(largest(&[0.0, 1.0, 2.0], f64::NEG_INFINITY, 1e-9), 2.0);
+        assert_eq!(largest(&[-3.0], f64::NEG_INFINITY, 1e-9), -3.0);
+        // Nothing under the floor is looked into.
+        assert_eq!(largest(&[0.0, 1.0, 0.0], 1.0, 1e-9), 1.0);
+        assert_eq!(largest(&[-4.0, -1.0, -4.0], 0.0, 1e-9), 0.0);
+    }
+
+    #[test]
+    fn a_coefficient_that_is_not_a_number_is_no_bound() {
+        assert!(largest(&[0.0, f64::NAN, 0.0], 0.0, 1e-9).is_nan());
+        assert_eq!(
+            largest(&[0.0, f64::INFINITY, 0.0], 0.0, 1e-9),
+            f64::INFINITY
+        );
     }
 
     #[test]

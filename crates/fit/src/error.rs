@@ -142,7 +142,8 @@ pub enum FitError {
     /// one for a `Line`, a `Circle`, an `Ellipse` and a `NurbsCurve`.
     UnsupportedCurve,
     /// No bound on the derivatives of a surface of this type is known. There
-    /// is one for a `Plane`, a `Cylinder` and a `NurbsSurface`.
+    /// is one for a `Plane`, a `Cylinder`, a `Cone`, a `Sphere`, a `Torus` and a
+    /// `NurbsSurface`.
     UnsupportedSurface,
     /// The domain of a p-curve was not exactly that of its curve.
     PcurveDomainMismatch {
@@ -151,7 +152,7 @@ pub enum FitError {
     },
     /// No map from a curve's parameter to `(u, v)` was given to fit a p-curve
     /// to, and there is none that is known for the surface. There is one for a
-    /// `Plane` and a `Cylinder`.
+    /// `Plane`, a `Cylinder`, a `Cone`, a `Sphere` and a `Torus`.
     NoParameterMap,
     /// The fit of a p-curve stopped with a `bound` on its 3D error over the
     /// `tolerance`. It was fitted to `samples` samples, and more would have gone

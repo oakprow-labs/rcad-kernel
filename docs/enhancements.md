@@ -2208,35 +2208,25 @@ first. It stays banded.
 
 **Source.** PR #390.
 
-### The bound on a p-curve's error knows planes, cylinders and splines only
+### A p-curve fit without a map refuses a path across a pole or apex
 
-**Limit.** `pcurve_error_bound` needs bounds on the partials of the surface, up
-to order 4. It has them for `Plane`, `Cylinder` and `NurbsSurface`, and refuses a
-`Cone`, `Sphere` or `Torus` as `UnsupportedSurface`. So does `fit_pcurve`, with a map or
-without one.
+**Limit.** `fit_pcurve` without a map takes a curve that ends at a pole of a sphere or
+at the apex of a cone, with the angle of its tangent there. A curve that passes through
+one is `GeometryError::AmbiguousNearest`: `u` jumps there, by half a turn at a pole, so
+no one p-curve follows it without a collapsed side between the two halves.
 
-**When it matters.** When an edge on one of them has a fitted p-curve: an oblique
-ellipse on a cone, or most circles on a sphere or a torus.
+**When it matters.** An edge over a pole that is not a meridian, such as a plane
+through the pole of a ball that does not hold its axis.
 
 **Options**
 
-1. **An arm for each in `surface_bounds`**, in closed form. Recommended. A cone's
-   and a torus's depend on `v`, so take the largest over the surface's domain.
-2. **A method on `geometry::Surface`**, which a new surface could not forget. It
-   changes a public trait for one caller.
+1. **Have the caller split the edge at the pole.** Recommended: a face needs the split
+   and the marker whatever the fit does.
+2. **Return a p-curve for each half**, which is a new result type.
 
-**Cost.** Option 1 is a few lines each in `crates/fit/src/pcurve_bound.rs`, with
-a test against sampled partials. A caller can then give a map. For `fit_pcurve` to work out
-`(u, v)` itself, in `crates/fit/src/pcurve_map.rs`:
+**Cost.** Option 2 changes the public result of `fit_pcurve`.
 
-- **Cone:** a few lines. The angle is about the axis, as on a cylinder, and `v` is the
-  height. At the apex there is no angle.
-- **Sphere:** `u` as on a cylinder, and `v` from the height and the distance from the axis.
-  A path that ends at a pole has no `u` there, and one across a pole jumps by half a turn.
-- **Torus:** more than that. `v` is an angle about the circle in the middle of the tube, and
-  the test that finds how far a part of the curve turns is for a straight axis.
-
-**Source.** PR #382 (task S7, slice 3), and PR #401 (task S7, slice 6).
+**Source.** Task S7, closing it.
 
 ### A p-curve fit on a spline surface needs the caller's map
 

@@ -21,9 +21,9 @@
 
 use crate::FitError;
 use geometry::{
-    BoundingBox, Circle, Curve, Curve2, Curve2Derivatives, CurveDerivatives, Cylinder, Ellipse,
-    GeometryError, Line, ParameterRange, Plane, Point2, Point3, Side, Surface, SurfaceDerivatives,
-    Vector3,
+    BoundingBox, Circle, Cone, Curve, Curve2, Curve2Derivatives, CurveDerivatives, Cylinder,
+    Ellipse, GeometryError, Line, ParameterRange, Plane, Point2, Point3, Side, Sphere, Surface,
+    SurfaceDerivatives, Torus, Vector3,
 };
 use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
 
@@ -133,6 +133,29 @@ pub(crate) fn surface_bounds(surface: &dyn Surface) -> Result<SurfaceBounds, Fit
             row[0] = bound;
         }
         bounds[0][1] = 1.0;
+    } else if let Some(cone) = any.downcast_ref::<Cone>() {
+        // The cone widens with `v`, so it is widest at the end of its domain.
+        let slope = cone.half_angle().tan();
+        let widest = cone.radius() + surface.v_domain().end() * slope;
+        for (i, row) in bounds.iter_mut().enumerate().skip(1) {
+            row[0] = widest;
+            // Once in `v` the radius is its slope.
+            if i < 4 {
+                row[1] = slope;
+            }
+        }
+        bounds[0][0] = from_origin(cone.frame().origin()) + cone.radius();
+        bounds[0][1] = 1.0_f64.hypot(slope);
+    } else if let Some(sphere) = any.downcast_ref::<Sphere>() {
+        bounds = [[sphere.radius(); 5]; 5];
+        bounds[0][0] += from_origin(sphere.frame().origin());
+    } else if let Some(torus) = any.downcast_ref::<Torus>() {
+        let (major, minor) = (torus.major_radius(), torus.minor_radius());
+        bounds = [[minor; 5]; 5];
+        for row in bounds.iter_mut().skip(1) {
+            row[0] = major + minor;
+        }
+        bounds[0][0] = from_origin(torus.frame().origin()) + major + minor;
     } else if let Some(spline) = any.downcast_ref::<NurbsSurface>() {
         bounds = spline.derivative_bounds()?;
         let (steps, hull) = (
@@ -469,7 +492,7 @@ fn second_derivative(
 ///    `Circle`, an `Ellipse` or a `NurbsCurve`, or [`FitError::Nurbs`] if it is a
 ///    spline whose derivatives have no bound that fits an `f64`. Then the same for
 ///    the surface, with [`FitError::UnsupportedSurface`] unless it is a `Plane`, a
-///    `Cylinder` or a `NurbsSurface`;
+///    `Cylinder`, a `Cone`, a `Sphere`, a `Torus` or a `NurbsSurface`;
 /// 2. [`FitError::PcurveDomainMismatch`] if the two curves' domains are not
 ///    exactly equal;
 /// 3. at the first faulty parameter, [`FitError::NonFiniteParameter`],
@@ -544,7 +567,57 @@ fn check_parameters(domain: ParameterRange, parameters: &[f64]) -> Result<(), Fi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geometry::Frame;
+    use numeric::Tolerance;
     use nurbs::KnotVector;
+
+    /// Each bound against the largest partial found on a grid: never under it,
+    /// and for the cone, sphere and torus not over twice it where there is one.
+    #[test]
+    fn the_partials_of_a_cone_a_sphere_and_a_torus_are_within_their_bounds() {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(1.0, 2.0, 3.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let height = ParameterRange::new(-1.0, 6.0).unwrap();
+        let latitude = ParameterRange::new(-1.5, 1.5).unwrap();
+        let cone = Cone::new(frame, 2.0, 0.6, turn, height, tolerance).unwrap();
+        let sphere = Sphere::new(frame, 3.0, turn, latitude, tolerance).unwrap();
+        let torus = Torus::new(frame, 5.0, 2.0, turn, turn, tolerance).unwrap();
+        let surfaces: [&dyn Surface; 3] = [&cone, &sphere, &torus];
+        for (which, surface) in surfaces.into_iter().enumerate() {
+            let bounds = surface_bounds(surface).unwrap();
+            let mut found = [[0.0_f64; 5]; 5];
+            let (u, v) = (surface.u_domain(), surface.v_domain());
+            for i in 0..=48 {
+                for j in 0..=48 {
+                    let at = |d: ParameterRange, k| d.start() + d.length() * f64::from(k) / 48.0;
+                    let on = surface.derivatives(at(u, i), at(v, j), 4).unwrap();
+                    for (i, row) in found.iter_mut().enumerate() {
+                        for (j, most) in row.iter_mut().enumerate() {
+                            if (1..=4).contains(&(i + j)) {
+                                *most = most.max(on.get(i, j).unwrap().length());
+                            }
+                        }
+                    }
+                }
+            }
+            for i in 0..5 {
+                for j in 0..5 {
+                    if !(1..=4).contains(&(i + j)) {
+                        continue;
+                    }
+                    let (bound, most) = (bounds[i][j], found[i][j]);
+                    let what = format!("surface {which}, [{i}][{j}]: {bound} and {most}");
+                    assert!(most <= bound * (1.0 + 4.0 * f64::EPSILON), "{what}");
+                    // A cone is straight in `v`, so those partials are zero.
+                    let none = most < 1e-9;
+                    assert!(if none { bound == 0.0 } else { bound <= 2.0 * most }, "{what}");
+                }
+            }
+        }
+    }
 
     /// The middle of two neighbours rounds to the even one, which is the first of
     /// `1` and `1 + eps` and the second of the next two.

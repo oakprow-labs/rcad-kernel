@@ -821,7 +821,7 @@ A curve with a zero or negative weight, or the wrong number of points, is
 refused with a `NurbsError`.
 
 Both can be held by a `Body`, as `Arc<dyn Curve>` or `Arc<dyn Curve2>`.
-`validate()` skips the winding of a loop with a NURBS p-curve (see
+`validate()` judges the winding of a loop with NURBS p-curves by its area (see
 [Checking a body](#checking-a-body)). Both have records, so a body that holds
 one can be saved (see [Saving and loading](#saving-and-loading)).
 
@@ -3925,11 +3925,12 @@ and `NurbsCurve2` pieces, such as a slot or a half disc, is judged by its signed
 area with a bound on rounding: an area no larger than its bound fails with
 `Fault::LoopTooThin`, so a loop that cannot be certified is refused, never judged the wrong way. A
 spline whose area cannot be had (overflow, or weights too far apart) counts as
-too thin. A loop with any other p-curve (or one with no record) and a loop with
-no edges are skipped, not failed. Where a side of the face is collapsed to a
+too thin. A loop with a p-curve of any other type, which has no record, and a
+loop with no edges are skipped, not failed. Where a side of the face is collapsed to a
 point, as at a cone's apex or a sphere's pole, the loop follows the path of the
-marker set there with `set_collapsed_side`. The path must be a `Line2`, or the
-loop is skipped. A whole sphere without its markers encloses no area in (u, v)
+marker set there with `set_collapsed_side`. The path is one more piece of the
+loop and may be of any of those four types; a curved one adds its area. A path
+of another type leaves the loop skipped. A whole sphere without its markers encloses no area in (u, v)
 and fails with `Fault::DegenerateLoop`. It does not check
 that edges lie on their faces' surfaces; `validate_geometry` does (see
 [Geometric validity](#geometric-validity)).

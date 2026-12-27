@@ -14,8 +14,8 @@ thing you can send.
 
 ## Supported versions
 
-rcad is unpublished and pre-1.0. Only the latest commit on `main` is
-supported. There are no release numbers to patch.
+rcad's crates are unpublished and pre-1.0. Only the latest commit on `main` is
+supported; earlier versions get no patches.
 
 ## What is in scope
 

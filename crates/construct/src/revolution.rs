@@ -1,12 +1,16 @@
 use crate::ConstructError;
-use geometry::{Cylinder, ParameterRange, Plane, Surface};
+use geometry::{Cone, Cylinder, ParameterRange, Plane, Sphere, Surface, Torus};
 use nurbs::{AngleMap, NurbsSurface};
 
 /// The surface a revolution made.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum RevolvedSurface {
     Plane(Plane),
     Cylinder(Cylinder),
+    Cone(Cone),
+    Sphere(Sphere),
+    Torus(Torus),
     Spline(NurbsSurface),
 }
 
@@ -16,6 +20,9 @@ impl RevolvedSurface {
         match self {
             Self::Plane(surface) => surface,
             Self::Cylinder(surface) => surface,
+            Self::Cone(surface) => surface,
+            Self::Sphere(surface) => surface,
+            Self::Torus(surface) => surface,
             Self::Spline(surface) => surface,
         }
     }
@@ -29,8 +36,9 @@ impl RevolvedSurface {
 /// control points of such a side is that one point.
 ///
 /// A side is collapsed when its end of the profile is less than the linear
-/// tolerance from the axis. The surface is not moved onto the axis: the row at
-/// `u = 0` is still the profile.
+/// tolerance from the axis. A spline surface is not moved onto the axis: the row
+/// at `u = 0` is still the profile. A cone's apex and a sphere's pole are on the axis,
+/// and both also have one at an end past the axis in the profile's plane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CollapsedSides {
@@ -51,14 +59,23 @@ impl CollapsedSides {
 /// How each surface kind follows the profile's parameter and the angle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
-    /// `u` is the turn spline's parameter. `v` is the profile's own, or, for a
-    /// circle, the parameter of its spline, which `along` maps from the angle.
-    Spline {
-        angles: AngleMap,
-        along: Option<AngleMap>,
-    },
+    /// `u` is the turn spline's parameter and `v` the profile's own.
+    Spline { angles: AngleMap },
     /// `u` is the angle, `v` is `rise * (t - t_start)`.
     Cylinder { t_start: f64, rise: f64 },
+    /// `u` is the angle, or its negative for a cone whose frame is turned against
+    /// the axis. `v` is `rise * (t - t_start)`.
+    Cone {
+        t_start: f64,
+        rise: f64,
+        reversed: bool,
+    },
+    /// Of an arc over `domain`. `u` is the angle, and `v` goes from the first of `ends`
+    /// to the second.
+    Arc {
+        domain: ParameterRange,
+        ends: [f64; 2],
+    },
     /// The point at radius `rho_start + slope * (t - t_start)` and the angle,
     /// in the plane's axes.
     Plane {
@@ -73,8 +90,12 @@ enum Kind {
 ///
 /// What `(u, v)` is depends on the kind of surface. For a spline `u` is the turn
 /// spline's own parameter, not the angle (see `nurbs::AngleMap`), and `v` is
-/// the profile's parameter. For a cylinder `u` is the angle. For a plane the
-/// map is polar. So it is a function, not an affine map as in an extrusion.
+/// the profile's parameter. For a cylinder `u` is the angle. For a cone it is the
+/// angle, or its negative where the cone narrows along the axis, since a `Cone`
+/// widens along its own `z` and `u` goes counter-clockwise about that. For both,
+/// `v` is the height from the profile's start along the surface's `z`. For a sphere and
+/// a torus `u` is the angle, and `v` goes with the arc's own angle or against it. For a
+/// plane the map is polar. So it is a function, not an affine map as in an extrusion.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RevolutionMap {
     turn: ParameterRange,
@@ -82,10 +103,17 @@ pub struct RevolutionMap {
 }
 
 impl RevolutionMap {
-    pub(crate) fn spline(turn: ParameterRange, angles: AngleMap, along: Option<AngleMap>) -> Self {
+    pub(crate) fn spline(turn: ParameterRange, angles: AngleMap) -> Self {
         Self {
             turn,
-            kind: Kind::Spline { angles, along },
+            kind: Kind::Spline { angles },
+        }
+    }
+
+    pub(crate) fn arc(turn: ParameterRange, domain: ParameterRange, ends: [f64; 2]) -> Self {
+        Self {
+            turn,
+            kind: Kind::Arc { domain, ends },
         }
     }
 
@@ -93,6 +121,17 @@ impl RevolutionMap {
         Self {
             turn,
             kind: Kind::Cylinder { t_start, rise },
+        }
+    }
+
+    pub(crate) fn cone(turn: ParameterRange, t_start: f64, rise: f64, reversed: bool) -> Self {
+        Self {
+            turn,
+            kind: Kind::Cone {
+                t_start,
+                rise,
+                reversed,
+            },
         }
     }
 
@@ -112,8 +151,7 @@ impl RevolutionMap {
     ///
     /// For a line or a spline `t` is not checked: it is the profile's
     /// parameter, and the surface refuses a `v` outside its domain when
-    /// evaluated. For a circle `t` is its angle, which the map turns into its
-    /// spline's parameter, so it must be on the arc.
+    /// evaluated. For a circle `t` is its angle, and must be on the arc.
     ///
     /// Fails with `Geometry(ParameterOutOfDomain)`, whose domain is the turn,
     /// if `angle` is NaN or outside it; then, for a circle, with the same error,
@@ -122,18 +160,23 @@ impl RevolutionMap {
     pub fn apply(&self, t: f64, angle: f64) -> Result<(f64, f64), ConstructError> {
         self.turn.check(angle)?;
         Ok(match self.kind {
-            Kind::Spline { angles, along } => {
-                let v = match along {
-                    // A circle's `t` is its angle.
-                    Some(along) => {
-                        along.domain().check(t)?;
-                        along.parameter_at(t)?
-                    }
-                    None => t,
-                };
-                (angles.parameter_at(angle)?, v)
+            Kind::Spline { angles } => (angles.parameter_at(angle)?, t),
+            Kind::Arc {
+                domain,
+                ends: [first, last],
+            } => {
+                domain.check(t)?;
+                let share = (t - domain.start()) / domain.length();
+                let v = first + (last - first) * share;
+                // Rounding must not take it off the surface.
+                (angle, v.clamp(first.min(last), first.max(last)))
             }
             Kind::Cylinder { t_start, rise } => (angle, rise * (t - t_start)),
+            Kind::Cone {
+                t_start,
+                rise,
+                reversed,
+            } => (if reversed { -angle } else { angle }, rise * (t - t_start)),
             Kind::Plane {
                 t_start,
                 rho_start,
@@ -156,6 +199,9 @@ pub struct Revolution {
     pub collapsed: CollapsedSides,
     /// The most any point of the surface can be from the true revolution, in
     /// millimetres. Zero unless a line within the angular tolerance of parallel
-    /// or perpendicular to the axis was taken as exactly so.
+    /// or perpendicular to the axis was taken as exactly so, an end of a cone's
+    /// line was less than the linear tolerance from the axis and was taken to be
+    /// its apex, an end of a cone's line was out of the profile's plane, or an arc was
+    /// out of its plane or was moved to the axis by its centre or an end.
     pub deviation: f64,
 }

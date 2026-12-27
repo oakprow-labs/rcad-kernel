@@ -16,7 +16,7 @@ them rather than copy them.
 1. **Header.** Centred block with:
    - the name;
    - a one-line description;
-   - badges: CI, licence, Rust edition, status;
+   - badges: CI, licence, Rust edition, status, OpenSSF Best Practices;
    - a row of doc links.
 2. **Warning callout** (`> [!WARNING]`) saying the project is experimental.
    Remove it only when the owner says rcad is ready for use.

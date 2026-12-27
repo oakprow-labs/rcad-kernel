@@ -291,6 +291,7 @@ extern crate self as kernel;
 mod arc_edges;
 mod assemble;
 mod boolean;
+mod cap_crossing;
 mod check;
 mod extrude;
 // Nothing calls this yet; the assembly of the result (P5-29) does.
@@ -317,6 +318,7 @@ mod operands;
 mod poles;
 mod report;
 mod revolve;
+mod rim;
 mod ring;
 // Nothing calls this yet; the boolean that splits faces (P5-25) does.
 #[cfg_attr(not(test), expect(dead_code))]

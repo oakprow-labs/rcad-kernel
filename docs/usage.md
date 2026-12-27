@@ -3366,6 +3366,13 @@ assert_eq!(body.vertices().len(), 4);
 assert_eq!(body.edges().len(), 4);
 assert_eq!(body.faces().len(), 2);
 assert!(body.validate(t).is_ok());
+
+// The finished sheet has one face, and its four edges are free on one side.
+assert_eq!(body.faces().len(), 1);
+assert_eq!(body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none()).count(), 4);
+assert_eq!(body.kind(), topology::BodyKind::Sheet);
+assert_eq!((body.vertices().len(), body.edges().len()), (4, 4));
+assert!(body.validate(t).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

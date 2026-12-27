@@ -7,6 +7,10 @@
 //! `F(u, v) dv`, where `F` is the integral of the integrand along `u` from a
 //! reference `u₀` of the loop. Both integrals are Gauss-Legendre.
 //!
+//! Where one p-curve ends away from where the next one starts, the measures
+//! also integrate along the straight segment between the two in (u, v), so
+//! that the loop closes (see [`joins`]).
+//!
 //! A side that is collapsed to a point has no edge. The path of its marker is
 //! one more side of the loop: it adds nothing at constant `v`, where `dv` is
 //! zero, and what the loop would otherwise miss at constant `u`. A seam is two
@@ -14,7 +18,9 @@
 
 use crate::spline_crossings::spline_crossings;
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
-use geometry::{Curve2, GeometryError, Point2, Point3, Side, Surface, Vector3};
+use geometry::{
+    Curve2, GeometryError, ParameterRange, Point2, Point3, Side, Surface, Vector2, Vector3,
+};
 use nurbs::NurbsCurve2;
 use std::fmt;
 
@@ -48,6 +54,15 @@ const SIGN_MAX_POINTS: usize = 128;
 /// the other, that is a plane of symmetry.
 const LOOKS: [f64; 2] = [0.2, 0.8];
 
+/// A surface is closed round in `u` or `v` if the two ends of that domain are
+/// no farther apart than this part of the way from one to the middle.
+const CLOSED_ROUND: f64 = 1.0 / 1024.0;
+
+/// A step across that is at most this part of the `v` domain is integrated
+/// with two points, which are exact to the fifth power of its length. Most are
+/// the rounding in the ends of p-curves, and are not worth more.
+const SHORT_STEP: f64 = 1.0 / 1024.0;
+
 /// The origin of the model, which every public volume is measured about but a
 /// shell's sign.
 const MODEL_ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
@@ -58,7 +73,9 @@ const MODEL_ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
 /// and one of twice the points, and the rounding in the arithmetic. It does
 /// not cover [`Curve2::evaluate`] or [`Surface::derivatives`] being a few ulps
 /// off, and for an integrand that is not a polynomial the quadrature part is
-/// an estimate and not a proof.
+/// an estimate and not a proof. It does not cover p-curves that are off their
+/// edges, so that faces do not quite meet: the value is that of the faces as
+/// their p-curves bound them (see [`Body::face_area`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Measure {
@@ -209,6 +226,20 @@ impl Body {
     /// way its [sense](Face::same_sense) says; a face whose loops wind the
     /// other way has a negative area.
     ///
+    /// Where one p-curve of a loop ends away from where the next one starts,
+    /// the loop is closed by the straight segment between the two in (u, v). A
+    /// step of more than half a domain round a surface that closes on itself is
+    /// taken the short way, round the surface.
+    ///
+    /// What is left is not in the [error](Measure::error): a p-curve may be off
+    /// its edge by just less than the tolerance, and then faces that share the
+    /// edge do not quite meet. A volume takes such a sliver times its distance
+    /// from the origin of the model. Unions, differences and intersections of
+    /// boxes of 3 mm that nearly miss were off the volume of the exact boxes by
+    /// up to 7.5e-9 mm³ about 1 m from the origin at the default tolerance, and
+    /// by 4.6e-5 mm³ at a tolerance of 2^-10 mm, with errors of 2e-10 mm³ or
+    /// less.
+    ///
     /// Fails with [`MeasureError::ErrorNotReached`], carrying the best result,
     /// if no count of points up to [`MeasureOptions::max_points`] reaches the
     /// target error.
@@ -335,7 +366,8 @@ impl Body {
         };
         let faces = faces
             .iter()
-            .map(|&face| self.face_integral(face, Integrand::Volume(about)));
+            // Left open where they are: the cone below is over the p-curves.
+            .map(|&face| self.face_integral(face, Integrand::Volume(about), false));
         let mut faces = faces.collect::<Result<Vec<_>>>()?;
         let mut points = Vec::new();
         for face in &faces {
@@ -458,7 +490,7 @@ impl Body {
         options: &MeasureOptions,
         integrand: Integrand,
     ) -> Result<Measure> {
-        let mut integral = self.face_integral(face, integrand)?;
+        let mut integral = self.face_integral(face, integrand, true)?;
         let mut best = Measure::new(0.0, f64::INFINITY);
         while 2 * integral.points <= options.max_points {
             let measure = integral.double()?;
@@ -472,12 +504,17 @@ impl Body {
         Err(MeasureError::ErrorNotReached(best))
     }
 
-    fn face_integral(&self, face: Handle<Face>, integrand: Integrand) -> Result<FaceIntegral<'_>> {
+    fn face_integral(
+        &self,
+        face: Handle<Face>,
+        integrand: Integrand,
+        closed: bool,
+    ) -> Result<FaceIntegral<'_>> {
         let face = self.faces.get(face)?;
         let plans = [face.outer]
             .into_iter()
             .chain(face.inner.iter().copied())
-            .map(|bound| self.plan(bound, face.surface()))
+            .map(|bound| self.plan(bound, face.surface(), closed))
             .collect::<Result<Vec<_>>>()?;
         let sense = match integrand {
             Integrand::Area if !face.same_sense => -1.0,
@@ -496,8 +533,14 @@ impl Body {
         Ok(integral)
     }
 
-    /// The pieces of one loop to integrate along.
-    fn plan<'a>(&'a self, bound: Handle<Loop>, surface: &dyn Surface) -> Result<LoopPlan<'a>> {
+    /// The pieces of one loop to integrate along, and, if it is to be
+    /// `closed`, the steps between them.
+    fn plan<'a>(
+        &'a self,
+        bound: Handle<Loop>,
+        surface: &dyn Surface,
+        closed: bool,
+    ) -> Result<LoopPlan<'a>> {
         let LoopBoundary::HalfEdges(first) = self.loops.get(bound)?.boundary else {
             return Ok(LoopPlan::default());
         };
@@ -522,6 +565,9 @@ impl Body {
             if at == first {
                 break;
             }
+        }
+        if closed {
+            plan.joins = joins(surface, &plan.pieces)?;
         }
         Ok(plan)
     }
@@ -901,6 +947,7 @@ struct LoopPlan<'a> {
     /// The `u` that each inner integral starts from.
     origin: f64,
     pieces: Vec<Piece<'a>>,
+    joins: Vec<Join>,
 }
 
 impl LoopPlan<'_> {
@@ -922,9 +969,36 @@ impl LoopPlan<'_> {
                     }
                     let at = piece.pcurve.evaluate(t)?;
                     let (u, v) = clamp(surface, at.u, at.v);
-                    let inner = self.inner(surface, &u_breaks, rule, &on, (u, v))?;
+                    let along = |s| {
+                        let (s, v) = clamp(surface, s, v);
+                        on(s, v)
+                    };
+                    let inner = self.inner(&u_breaks, rule, along, u)?;
                     let mut sum = T::default();
                     sum.add(inner, piece.sign * dv);
+                    Ok(sum)
+                })?;
+                total.add(part, 1.0);
+            }
+        }
+        let two = (!self.joins.is_empty()).then(|| Rule::new(2));
+        for join in &self.joins {
+            let short = join.step.v.abs() <= SHORT_STEP * surface.v_domain().length();
+            let across = two.as_ref().filter(|_| short).unwrap_or(rule);
+            for &(from, to) in &join.ranges {
+                let part = across.integrate(from, to, |t| {
+                    let at = join.at(t);
+                    // `u` is left past the domain, so that `F` goes on from
+                    // where it was; the surface is taken a turn back.
+                    let v = round(at.v, surface.v_domain(), join.turn.v);
+                    let along = |s| {
+                        let s = round(s, surface.u_domain(), join.turn.u);
+                        let (s, v) = clamp(surface, s, v);
+                        on(s, v)
+                    };
+                    let inner = self.inner(&u_breaks, rule, along, at.u)?;
+                    let mut sum = T::default();
+                    sum.add(inner, join.step.v);
                     Ok(sum)
                 })?;
                 total.add(part, 1.0);
@@ -986,23 +1060,19 @@ impl LoopPlan<'_> {
         Ok(missed)
     }
 
-    /// The integral of `on` along `u` from the loop's origin to `u`, at this
-    /// `v`, split at the surface's breaks in between.
+    /// The integral of `on` along `u` from the loop's origin to `u`, split at
+    /// the surface's breaks in between.
     fn inner<T: Terms>(
         &self,
-        surface: &dyn Surface,
         u_breaks: &[f64],
         rule: &Rule,
-        on: impl Fn(f64, f64) -> Result<T>,
-        (u, v): (f64, f64),
+        on: impl Fn(f64) -> Result<T>,
+        u: f64,
     ) -> Result<T> {
         let direction = if u >= self.origin { 1.0 } else { -1.0 };
         let mut total = T::default();
         for pair in self.cuts(u_breaks, u).windows(2) {
-            let part = rule.integrate(pair[0], pair[1], |s| {
-                let (s, v) = clamp(surface, s, v);
-                on(s, v)
-            })?;
+            let part = rule.integrate(pair[0], pair[1], &on)?;
             total.add(part, direction);
         }
         Ok(total)
@@ -1070,6 +1140,118 @@ impl<'a> Piece<'a> {
         };
         Ok(self.pcurve.evaluate(at)?)
     }
+
+    /// Where it ends.
+    fn end(&self) -> Result<Point2> {
+        let domain = self.pcurve.domain();
+        let at = if self.sign > 0.0 {
+            domain.end()
+        } else {
+            domain.start()
+        };
+        Ok(self.pcurve.evaluate(at)?)
+    }
+}
+
+/// The straight segment from where one piece of a loop ends to where the next
+/// one starts, split like a piece where it crosses a break of the surface.
+struct Join {
+    from: Point2,
+    step: Vector2,
+    /// The whole turn that was taken off the step in each parameter, or zero.
+    turn: Vector2,
+    /// Of the parameter that is 0 at `from` and 1 a whole `step` on.
+    ranges: Vec<(f64, f64)>,
+}
+
+impl Join {
+    fn at(&self, t: f64) -> Point2 {
+        Point2::new(self.from.u + t * self.step.u, self.from.v + t * self.step.v)
+    }
+}
+
+/// The joins of a loop that add to an integral `F dv`: those that step in `v`.
+///
+/// A step of more than half a domain that the surface is closed round in goes
+/// round the surface, so what is integrated is what is left of it after a whole
+/// turn, from where the first piece ends.
+fn joins(surface: &dyn Surface, pieces: &[Piece<'_>]) -> Result<Vec<Join>> {
+    let (u_breaks, v_breaks) = (surface.u_breaks(), surface.v_breaks());
+    let (ud, vd) = (surface.u_domain(), surface.v_domain());
+    let mut joins = Vec::new();
+    for (piece, next) in pieces.iter().zip(pieces.iter().cycle().skip(1)) {
+        let (from, to) = (piece.end()?, next.start()?);
+        // Along the middle of the other domain: at the join the surface may be
+        // collapsed, where every two places are one.
+        let (u, v) = (middle(ud), middle(vd));
+        let (du, turn_u) = short_way(to.u - from.u, ud, |u| surface.evaluate(u, v))?;
+        let (dv, turn_v) = short_way(to.v - from.v, vd, |v| surface.evaluate(u, v))?;
+        let (step, turn) = (Vector2::new(du, dv), Vector2::new(turn_u, turn_v));
+        if step.v == 0.0 {
+            continue;
+        }
+        let mut cuts = vec![0.0, 1.0];
+        for (breaks, domain, start, step, turn) in [
+            (&u_breaks, ud, from.u, step.u, turn.u),
+            (&v_breaks, vd, from.v, step.v, turn.v),
+        ] {
+            // The ends of the domain too, which are a turn apart.
+            let levels = [domain.start(), domain.end()]
+                .into_iter()
+                .chain(breaks.iter().copied());
+            for level in levels {
+                let at = [level - turn, level, level + turn].map(|level| (level - start) / step);
+                cuts.extend(at.into_iter().filter(|&t| t > 0.0 && t < 1.0));
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        let parts = cuts.windows(2).filter(|w| w[1] > w[0]);
+        let ranges = parts.map(|w| (w[0], w[1])).collect();
+        joins.push(Join {
+            from,
+            step,
+            turn,
+            ranges,
+        });
+    }
+    Ok(joins)
+}
+
+fn middle(domain: ParameterRange) -> f64 {
+    domain.start() + 0.5 * domain.length()
+}
+
+/// `x` brought back into the `domain` by a `turn`, if there is one.
+fn round(x: f64, domain: ParameterRange, turn: f64) -> f64 {
+    if x > domain.end() {
+        x - turn
+    } else if x < domain.start() {
+        x + turn
+    } else {
+        x
+    }
+}
+
+/// A step in one parameter, less a whole turn if it is more than half of the
+/// `domain` and the surface is closed round in that parameter. `at` is the
+/// surface along it. Also returns the turn taken off, or zero.
+fn short_way(
+    step: f64,
+    domain: ParameterRange,
+    at: impl Fn(f64) -> std::result::Result<Point3, GeometryError>,
+) -> Result<(f64, f64)> {
+    let length = domain.length();
+    if step.abs() <= 0.5 * length {
+        return Ok((step, 0.0));
+    }
+    let start = at(domain.start())?;
+    let apart = (at(domain.end())? - start).length();
+    let across = (at(middle(domain))? - start).length();
+    Ok(if apart <= CLOSED_ROUND * across {
+        (step - length * (step / length).round(), length)
+    } else {
+        (step, 0.0)
+    })
 }
 
 /// The parameters in `[from, to]` where a coordinate of the p-curve, taken by

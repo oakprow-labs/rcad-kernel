@@ -10,7 +10,10 @@
 //! ∬ f du dv  =  ∮ F dv
 //! ```
 //!
-//! about the loops, which wind anticlockwise in (u, v) about the region. Volume
+//! about the loops, which wind anticlockwise in (u, v) about the region. A loop
+//! whose p-curves do not meet is closed by the straight segment from each
+//! one's end to the next one's start, less a whole turn of a surface that
+//! closes on itself. Volume
 //! is the flux of `(p - r) / 3` out of the faces, with `r` a vertex, and the
 //! solid angle seen from `x` is the flux of `(p - x) / |p - x|³`: 4π for a point
 //! inside, 0 outside, and for a point on a flat face of the boundary the part of
@@ -56,7 +59,7 @@
 //! made for measures of the whole body. [`face_integral`] of a face that is
 //! small beside its body can have a floor under its own rounding, and time out.
 
-use geometry::{Curve2, GeometryError, ParameterRange, Point3, Surface, Vector3};
+use geometry::{Curve2, GeometryError, ParameterRange, Point2, Point3, Surface, Vector3};
 use std::cell::Cell;
 use std::f64::consts::TAU;
 use std::fmt;
@@ -367,19 +370,166 @@ fn runs_with_curve(body: &Body, handle: Handle<HalfEdge>) -> Result<bool> {
     Ok(body.edges().get(edge)?.halfedge() == handle)
 }
 
-fn halfedges_of(body: &Body, face: Handle<Face>) -> Result<Vec<Handle<HalfEdge>>> {
+/// The halfedges of each loop of a face, in order.
+fn loops_of(body: &Body, face: Handle<Face>) -> Result<Vec<Vec<Handle<HalfEdge>>>> {
     let face = body.faces().get(face)?;
     let mut found = Vec::new();
     for lp in std::iter::once(face.outer_loop()).chain(face.inner_loops().iter().copied()) {
         let LoopBoundary::HalfEdges(first) = body.loops().get(lp)?.boundary() else {
             continue;
         };
+        let mut ring = Vec::new();
         let mut at = first;
         loop {
-            found.push(at);
+            ring.push(at);
             at = body.halfedges().get(at)?.next();
             if at == first {
                 break;
+            }
+        }
+        found.push(ring);
+    }
+    Ok(found)
+}
+
+/// One stretch of the way round a loop.
+#[derive(Clone, Copy)]
+enum Stretch<'a> {
+    /// A p-curve, run forwards (`1.0`) or backwards (`-1.0`).
+    Side(f64, &'a dyn Curve2),
+    /// From where a p-curve ends straight to where the next one starts, over
+    /// `[0, 1]`.
+    Across { from: Point2, by: (f64, f64) },
+}
+
+impl Stretch<'_> {
+    fn way(&self) -> f64 {
+        match self {
+            Self::Side(way, _) => *way,
+            Self::Across { .. } => 1.0,
+        }
+    }
+
+    fn range(&self) -> (f64, f64) {
+        match self {
+            Self::Side(_, pcurve) => (pcurve.domain().start(), pcurve.domain().end()),
+            Self::Across { .. } => (0.0, 1.0),
+        }
+    }
+
+    /// The point and the velocity at `t`.
+    fn at(&self, t: f64) -> Result<(Point2, f64, f64)> {
+        Ok(match *self {
+            Self::Side(_, pcurve) => {
+                let at = pcurve.derivatives(t, 1)?;
+                let velocity = at.get(1).ok_or(OracleError::MissingDerivative)?;
+                (at.point(), velocity.u, velocity.v)
+            }
+            Self::Across { from, by } => {
+                let point = Point2::new(from.u + t * by.0, from.v + t * by.1);
+                (point, by.0, by.1)
+            }
+        })
+    }
+}
+
+/// The length of the turn after which a surface comes back to itself, in `u`
+/// and in `v`, or `None` where it does not: where the two ends of the domain
+/// are farther apart than a 1024th of the way from one to the middle.
+fn turns(surface: &(dyn Surface + Send + Sync)) -> Result<[Option<f64>; 2]> {
+    let ranges = [surface.u_domain(), surface.v_domain()];
+    let mut found = [None; 2];
+    for (k, turn) in found.iter_mut().enumerate() {
+        let (round, other) = (ranges[k], ranges[1 - k]);
+        let beside = other.start() + other.length() / 2.0;
+        let on = |x: f64| {
+            let (u, v) = if k == 0 { (x, beside) } else { (beside, x) };
+            surface.evaluate(u, v)
+        };
+        let start = on(round.start())?;
+        let apart = (on(round.end())? - start).length();
+        let across = (on(round.start() + round.length() / 2.0)? - start).length();
+        *turn = (apart <= across / 1024.0).then_some(round.length());
+    }
+    Ok(found)
+}
+
+/// `x`, a turn back inside `range` if it has gone round out of it.
+fn back(x: f64, range: ParameterRange, turn: Option<f64>) -> f64 {
+    match turn {
+        Some(turn) if x > range.end() => x - turn,
+        Some(turn) if x < range.start() => x + turn,
+        _ => clamped(x, range),
+    }
+}
+
+/// Adds a step across, cut where it crosses a break of the surface, at which
+/// the integral along `u` bends.
+fn cut_across(
+    surface: &(dyn Surface + Send + Sync),
+    from: Point2,
+    by: (f64, f64),
+    found: &mut Vec<Stretch<'_>>,
+) {
+    let u = surface.u_breaks().into_iter().map(|b| (b - from.u) / by.0);
+    let v = surface.v_breaks().into_iter().map(|b| (b - from.v) / by.1);
+    let mut cuts: Vec<f64> = u.chain(v).filter(|&t| t > 0.0 && t < 1.0).collect();
+    cuts.extend([0.0, 1.0]);
+    cuts.sort_by(f64::total_cmp);
+    for pair in cuts.windows(2) {
+        let (a, part) = (pair[0], pair[1] - pair[0]);
+        if part > 0.0 {
+            found.push(Stretch::Across {
+                from: Point2::new(from.u + a * by.0, from.v + a * by.1),
+                by: (part * by.0, part * by.1),
+            });
+        }
+    }
+}
+
+/// The sides of a face's loops, and the steps across from each to the next.
+fn stretches<'a>(
+    body: &'a Body,
+    face: Handle<Face>,
+    turn: [Option<f64>; 2],
+) -> Result<Vec<Stretch<'a>>> {
+    let surface = body.faces().get(face)?.surface();
+    let lengths = [surface.u_domain().length(), surface.v_domain().length()];
+    let mut found = Vec::new();
+    for ring in loops_of(body, face)? {
+        // Where each side starts and ends, the way the loop runs it.
+        let mut ends = Vec::new();
+        for handle in ring {
+            let way = if runs_with_curve(body, handle)? {
+                1.0
+            } else {
+                -1.0
+            };
+            if let Some(pcurve) = body.halfedges().get(handle)?.pcurve() {
+                let domain = pcurve.domain();
+                let mut two = [
+                    pcurve.evaluate(domain.start())?,
+                    pcurve.evaluate(domain.end())?,
+                ];
+                if way < 0.0 {
+                    two.reverse();
+                }
+                ends.push(two);
+                found.push(Stretch::Side(way, pcurve));
+            }
+        }
+        for (i, &[_, from]) in ends.iter().enumerate() {
+            let to = ends[(i + 1) % ends.len()][0];
+            let mut by = [to.u - from.u, to.v - from.v];
+            for k in 0..2 {
+                if let Some(turn) = turn[k]
+                    && by[k].abs() > lengths[k] / 2.0
+                {
+                    by[k] -= turn * (by[k] / turn).round();
+                }
+            }
+            if by != [0.0, 0.0] {
+                cut_across(surface, from, (by[0], by[1]), &mut found);
             }
         }
     }
@@ -527,17 +677,9 @@ fn round_loops(
 ) -> Result<f64> {
     let surface = body.faces().get(face)?.surface();
     let (us, vs) = (surface.u_domain(), surface.v_domain());
-    let mut sides = Vec::new();
-    for handle in halfedges_of(body, face)? {
-        let way = if runs_with_curve(body, handle)? {
-            1.0
-        } else {
-            -1.0
-        };
-        if let Some(pcurve) = body.halfedges().get(handle)?.pcurve() {
-            sides.push((way, pcurve));
-        }
-    }
+    let breaks = surface.u_breaks();
+    let turn = turns(surface)?;
+    let sides = stretches(body, face, turn)?;
     let foot = match rule.from {
         Some(from) => nearest(surface, &from)?,
         None => None,
@@ -548,15 +690,18 @@ fn round_loops(
         rule.accuracy.0.max(noise),
         rule.accuracy.1.max(noise / 10.0),
     );
-    let along = |pcurve: &dyn Curve2, t: f64| -> Result<f64> {
-        let length = pcurve.domain().length();
-        let at = pcurve.derivatives(t, 1)?;
-        let velocity = at.get(1).ok_or(OracleError::MissingDerivative)?;
-        let p = at.point();
-        let (pu, pv) = (within_domain(p.u, us)?, within_domain(p.v, vs)?);
+    let along = |stretch: Stretch<'_>, t: f64| -> Result<f64> {
+        let (from, to) = stretch.range();
+        let length = to - from;
+        let (p, speed_u, speed_v) = stretch.at(t)?;
+        // A step across may go round out of the domain, a side may not.
+        let (pu, pv) = match stretch {
+            Stretch::Side(..) => (within_domain(p.u, us)?, within_domain(p.v, vs)?),
+            Stretch::Across { .. } => (p.u, p.v),
+        };
         let weight = match &foot {
-            Some(foot) => (pu - foot.u) * velocity.v - (pv - foot.v) * velocity.u,
-            None => velocity.v,
+            Some(foot) => (pu - foot.u) * speed_v - (pv - foot.v) * speed_u,
+            None => speed_v,
         };
         if weight == 0.0 {
             return Ok(0.0);
@@ -564,7 +709,7 @@ fn round_loops(
         let value = |u: f64, v: f64| -> Result<f64> {
             // A point between the nearest point and the loop's point, which can
             // only be out of the domain by rounding.
-            let at = surface.derivatives(clamped(u, us), clamped(v, vs), 1)?;
+            let at = surface.derivatives(back(u, us, turn[0]), back(v, vs, turn[1]), 1)?;
             let u_step = at.get(1, 0).ok_or(OracleError::MissingDerivative)?;
             let v_step = at.get(0, 1).ok_or(OracleError::MissingDerivative)?;
             Ok(f(at.point(), u_step.cross(v_step)))
@@ -573,9 +718,18 @@ fn round_loops(
         type Piece<'a> = (f64, f64, Box<dyn FnMut(f64) -> Result<f64> + 'a>);
         let mut pieces: Vec<Piece<'_>> = Vec::new();
         match &foot {
-            None => pieces.push((us.start(), pu, Box::new(|u| value(u, pv)))),
+            // Cut at the surface's breaks, where the integrand can jump: a
+            // jump beside the end of a range is missed by both estimates.
+            None => {
+                let mut from = us.start();
+                for to in breaks.iter().copied().filter(|&b| b < pu).chain([pu]) {
+                    pieces.push((from, to, Box::new(|u| value(u, pv))));
+                    from = to;
+                }
+            }
             Some(foot) => {
-                let chord = (surface.evaluate(pu, pv)? - foot.point).length();
+                let end = surface.evaluate(back(pu, us, turn[0]), back(pv, vs, turn[1]))?;
+                let chord = (end - foot.point).length();
                 if chord == 0.0 {
                     return Ok(0.0);
                 }
@@ -632,22 +786,23 @@ fn round_loops(
     };
     let mut own = 0.0;
     if size.is_none() {
-        for (_, pcurve) in &sides {
-            let domain = pcurve.domain();
-            own += coarse_size(domain.start(), domain.end(), &mut |t| along(*pcurve, t))?;
+        // The steps across are next to nothing and do not set the scale.
+        for &side in sides.iter().filter(|s| matches!(s, Stretch::Side(..))) {
+            let (from, to) = side.range();
+            own += coarse_size(from, to, &mut |t| along(side, t))?;
         }
     }
     let Some(size) = size else {
         return Ok(own);
     };
     let mut total = 0.0;
-    for (way, pcurve) in &sides {
-        let domain = pcurve.domain();
-        let mut each = |t: f64| along(*pcurve, t);
-        total += way
+    for &side in &sides {
+        let (from, to) = side.range();
+        let mut each = |t: f64| along(side, t);
+        total += side.way()
             * integrate(
-                domain.start(),
-                domain.end(),
+                from,
+                to,
                 Tol {
                     relative: accuracy.0,
                     ceiling: f64::INFINITY,

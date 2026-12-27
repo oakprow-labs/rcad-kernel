@@ -28,7 +28,11 @@ pub fn revolve(
 
 /// The solid, which is valid and has that many cones.
 fn check_slanted(profile: &Profile, angle: f64, cones: usize) -> LayeredBody {
-    let built = revolve(profile, angle, Tolerance::default()).unwrap();
+    check_slanted_about(&upright(), profile, angle, cones)
+}
+
+fn check_slanted_about(axis: &Axis, profile: &Profile, angle: f64, cones: usize) -> LayeredBody {
+    let built = axis.solid(profile, angle);
     let body = built.body();
     body.validate(Tolerance::default()).unwrap();
     body.validate_geometry(Tolerance::default()).unwrap();
@@ -171,10 +175,14 @@ fn a_profile_that_meets_the_axis_at_one_point_has_no_full_turn() {
     for x in [limit, limit.next_up(), limit * (1.0 + 1e-12)] {
         // Clear of the axis, a full turn is a ring.
         for (angle, expected) in [(TAU, [3, 6, 3, 3, 1]), (4.0, [6, 9, 5, 5, 1])] {
-            let built = check_slanted(&tip(x), angle, 2);
-            assert_eq!(counts(built.body()), expected, "{x:e}");
-            let volume = angle * (6.0 - x - x * x / 3.0);
-            assert_volume_and_error(built.body(), volume, "clear tip");
+            // About the axis turned the other way, the cone that is made again through
+            // the ends of its line has its z reversed.
+            for axis in [upright(), upright().reversed()] {
+                let built = check_slanted_about(&axis, &tip(x), angle, 2);
+                assert_eq!(counts(built.body()), expected, "{x:e}");
+                let volume = angle * (6.0 - x - x * x / 3.0);
+                assert_volume_and_error(built.body(), volume, "clear tip");
+            }
         }
     }
 
@@ -705,8 +713,12 @@ fn a_side_of_another_kind_is_refused() {
     assert_eq!(counts(built.body()), [8, 12, 6, 6, 1]);
     assert_volume_and_error(built.body(), 152.0 / 15.0, "bulged");
 
-    // A circle, before any look at the axis and the angle.
-    assert_unsupported(&refused(&profile(disc().curves), 0.0), 0);
+    // A circle across the axis, after a look at the axis and the angle.
+    let disc = profile(disc().curves);
+    let no_angle = construct_error(ConstructError::InvalidAngle { angle: 0.0 });
+    assert_eq!(refused(&disc, 0.0), no_angle);
+    let crosses = construct_error(ConstructError::ProfileCrossesAxis);
+    assert_eq!(refused(&disc, 1.0), crosses);
 }
 
 /// A line that is not quite along the axis, or across it, is off its cylinder or
@@ -818,6 +830,13 @@ fn errors_say_what_is_wrong() {
         ProfileCurve::Circle(arc(at(0.0, 0.0), 2.0, 0.0, FRAC_PI_2)),
         line(at(0.0, 2.0), at(0.0, 0.0)),
     ]);
-    let round = refused(&quarter, 1.0).to_string();
-    assert!(round.starts_with("side 1 "), "{round}");
+    // A quarter of a disc is built, as a part of half a ball.
+    let built = check_slanted(&quarter, 1.0, 0);
+    assert_eq!(counts(built.body()), [4, 6, 4, 4, 1]);
+    assert_volume_and_error(built.body(), 8.0 / 3.0, "quarter");
+    // A wall that leans out by more than the linear tolerance.
+    let leaning = upright().profile(&[[1.0, 0.0], [3.0, 0.0], [3.0005, 2.0], [1.0, 2.0]]);
+    let loose = Tolerance::new(1e-5, 1e-3).unwrap();
+    let leans = revolve(&leaning, 1.0, loose).unwrap_err().to_string();
+    assert!(leans.starts_with("side 1 "), "{leans}");
 }

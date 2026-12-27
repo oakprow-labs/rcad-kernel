@@ -6,9 +6,8 @@ use crate::extrude::{arc, assert_volume, at, counts, parabola, profile};
 use crate::extrude_holes::genus;
 use crate::extrude_holes_boundaries::source_with;
 use crate::revolve::{Axis, upright, washer};
-use crate::revolve_boundaries::{
-    assert_short, assert_touches, assert_unsupported, construct_error, refused, revolve,
-};
+use crate::revolve_boundaries::{assert_short, assert_touches, construct_error, refused, revolve};
+use crate::revolve_on_axis::check_valid_with;
 use crate::revolve_ring::{assert_volume_and_error, integral_along, teardrop};
 use crate::revolve_spline_sides::{check_part, check_ring};
 use construct::{ConstructError, Profile, ProfileCurve};
@@ -60,7 +59,7 @@ fn a_closed_spline_by_a_full_turn_and_one_ulp_either_side() {
 }
 
 /// Clear of the axis, splines beside one another or beside a line are turned all the
-/// way as a closed one is. Circles are refused.
+/// way as a closed one is, and so is a circle.
 #[test]
 fn other_curved_sides_have_no_full_turn() {
     let halves = [
@@ -96,10 +95,11 @@ fn other_curved_sides_have_no_full_turn() {
     assert_volume_and_error(built.body(), TAU * 16.0, "creased");
 
     let circle = arc(at(3.0, 0.0), 1.0, 0.0, TAU);
-    assert_unsupported(
-        &refused(&profile(vec![ProfileCurve::Circle(circle)]), TAU),
-        0,
-    );
+    let tube = upright().solid(&profile(vec![ProfileCurve::Circle(circle)]), TAU);
+    check_valid_with(&tube, 1, 0);
+    assert_eq!(counts(tube.body()), [1, 2, 1, 1, 1]);
+    // The disc's area is pi and its centre is 3 from the axis.
+    assert_volume_and_error(tube.body(), TAU * 3.0 * PI, "tube");
 }
 
 /// The hole would be a cavity in the shape of a ring.

@@ -59,6 +59,8 @@ fn kind(revolution: &Revolution) -> &'static str {
         RevolvedSurface::Plane(_) => "Plane",
         RevolvedSurface::Cylinder(_) => "Cylinder",
         RevolvedSurface::Cone(_) => "Cone",
+        RevolvedSurface::Sphere(_) => "Sphere",
+        RevolvedSurface::Torus(_) => "Torus",
         RevolvedSurface::Spline(_) => "Spline",
         _ => "another",
     }
@@ -469,7 +471,18 @@ fn an_arc_whose_interior_minimum_is_minus_the_tolerance_crosses_and_one_ulp_abov
     // One ulp of the radius less: 1 - radius = -(linear - 2.2e-16).
     let above = arc(1.0, next_down(radius), FRAC_PI_2, 3.0 * FRAC_PI_2, tol);
     assert!(1.0 - next_down(radius) > -lin);
-    assert!(rev_circle(&above, tol).is_ok());
+    assert_reaches_the_axis(&above, tol, 1.0 - next_down(radius));
+}
+
+/// It does not cross the axis, but its torus reaches it (docs/plan.md, P4-27).
+#[track_caller]
+fn assert_reaches_the_axis(circle: &Circle, tol: Tolerance, distance: f64) {
+    match rev_circle(circle, tol).unwrap_err() {
+        ConstructError::Geometry(GeometryError::TorusReachesAxis { distance: found }) => {
+            assert_near(found, distance, 1e-15, "the distance from the axis");
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -483,10 +496,8 @@ fn an_arc_whose_end_is_the_minimum_is_judged_the_same_way() {
             ConstructError::ProfileCrossesAxis,
             "[{start}, {end}]"
         );
-        assert!(
-            rev_circle(&arc(1.0, next_down(radius), start, end, tol), tol).is_ok(),
-            "[{start}, {end}]"
-        );
+        let above = arc(1.0, next_down(radius), start, end, tol);
+        assert_reaches_the_axis(&above, tol, 1.0 - next_down(radius));
     }
 }
 
@@ -502,7 +513,10 @@ fn an_arc_whose_corner_crosses_but_whose_curve_does_not_is_accepted_as_a_circle_
     // axis is +x.
     let radius = 1.0 + lin / 2.0;
     let circle = arc(1.0, radius, -0.5, PI + 0.5, tol);
-    assert!(rev_circle(&circle, tol).is_ok());
+    // The test for crossing the axis accepts it, and then its torus reaches it.
+    assert_reaches_the_axis(&circle, tol, 1.0 - radius);
+    let clear = arc(1.0, 1.0 - 2.0 * lin, -0.5, PI + 0.5, tol);
+    assert_eq!(kind(&rev_circle(&clear, tol).unwrap()), "Torus");
     let spline = NurbsCurve::from_circle(&circle).unwrap();
     assert_eq!(spline.control_points().len(), 7);
     let least = spline
@@ -523,7 +537,7 @@ fn an_arc_whose_corner_crosses_but_whose_curve_does_not_is_accepted_as_a_circle_
     );
     // Without the interior minimum in the domain, the ends decide.
     let circle = arc(1.0, radius, 0.0, 1.0, tol);
-    assert!(rev_circle(&circle, tol).is_ok());
+    assert_eq!(kind(&rev_circle(&circle, tol).unwrap()), "Torus");
 }
 
 #[test]
@@ -532,8 +546,12 @@ fn an_arc_with_its_ends_on_the_axis_has_both_sides_collapsed() {
     // x = cos(+-pi/2) is 6e-17 at both ends.
     let circle = arc(0.0, 1.0, -FRAC_PI_2, FRAC_PI_2, tolerance());
     let revolution = rev_circle(&circle, tolerance()).unwrap();
-    assert_eq!(kind(&revolution), "Spline");
+    assert_eq!(kind(&revolution), "Sphere");
     assert!(revolution.collapsed.v_start && revolution.collapsed.v_end);
+    let spline = NurbsCurve::from_circle(&circle).unwrap();
+    let spline = revolve_spline(&spline, origin(), z(), 1.0, tolerance()).unwrap();
+    assert_eq!(kind(&spline), "Spline");
+    assert_eq!(spline.collapsed, revolution.collapsed);
 }
 
 // The errors only these two meet

@@ -821,8 +821,8 @@ positive multiple, as the routine needs.
 **Limit.** `revolve_spline` refuses a spline when any control point is at least
 the linear tolerance past the axis (`ProfileCrossesAxis`), though the curve
 itself may stay on one side: a control polygon reaches beyond its curve. A
-circle or a line is tested exactly, on the arc or at its ends, so a circle is
-accepted where its own spline, given to `revolve_spline`, is refused.
+circle or a line is tested exactly, on the arc or at its ends, so an arc clear of the
+axis is accepted where its own spline, given to `revolve_spline`, is refused.
 
 `revolve_solid` also refuses a turn of a spline with a control point less than
 the linear tolerance from the axis (`<`), on either side of it, with
@@ -1051,7 +1051,8 @@ An edge drawn within rounding of the linear tolerance from the axis can be built
 or refused, as rounding decides, about any axis. On a full turn it is then a solid
 without a hole or a ring with a very thin one. A refusal is one of the errors above,
 `RevolveError::Cavity` on a full turn or, past the axis, `ProfileCrossesAxis`, in
-`RevolveError::Side` or in `RevolveError::Construct`.
+`RevolveError::Side` or in `RevolveError::Construct`. About a tilted axis it can also be
+`RevolveError::Invalid` with `PcurvesApart`.
 
 A near edge can also be past the axis and off the plane of the rest of the profile,
 each by less than the linear tolerance, and still be at least the tolerance from the
@@ -1479,10 +1480,24 @@ turned about the path.
 **Limit.** `Torus::new` refuses a torus whose smallest distance from the axis
 over the `v` domain used is at most the linear tolerance
 (`GeometryError::TorusReachesAxis`). Spindle and horn tori, and a lemon or
-apple cut that reaches the axis, cannot be built as a `Torus`.
+apple cut that reaches the axis, cannot be built as a `Torus`. Nor can an arc
+that stays clear of the axis, if its centre is past it: all of it is on the inner
+part of its tube.
 
-**When it matters.** If P4-27 (revolving a circle that touches or crosses the
-axis) meets such a surface.
+**When it matters.** For two kinds of revolved arc. Since P4-27, `revolve_circle` and
+`revolve_solid` refuse both with this error:
+
+- A gently bulged side, such as a barrel's, whose centre is the linear tolerance or
+  more past the axis, however far the arc is from the axis. This is a common shape.
+  Given as a spline, from `NurbsCurve::from_circle`, it is built.
+- An arc whose centre is not on the axis and which ends on the axis or touches it, such as
+  a lemon, an ogive or a pointed nose. Given as a spline, one that only ends on the
+  axis is built if its control points stay on the profile's side.
+
+The error's `distance` is that of the whole tube, the ring radius less the tube's, and
+not the arc's. For a barrel of radius 5 mm about a centre 1 mm past the axis it says
+-4 mm, though the arc is never nearer than 3 mm. A message that names the centre past
+the axis would be clearer.
 
 **Options**
 
@@ -1497,7 +1512,7 @@ axis) meets such a surface.
 **Cost.** Option 1 is a new type in `crates/geometry` and a new surface kind
 through the dispatch, as the sphere and cone were.
 
-**Source.** PR #187; task G7, part 4 (the record).
+**Source.** PR #187; task G7, part 4 (the record); task P4-27, part 2.
 
 ### Mirroring and scaling of shapes
 
@@ -4543,6 +4558,8 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 **Update (P4-25).** The blocks above do not stand for thin rings and part turns with a large radius that are far from the origin: these are undecided much sooner. Measured with `revolve_solid` at the default tolerance, about an axis through the origin, by a full turn and by 6.2 radians, which gave the same verdicts. Sections are radial width by height, in mm. Refused at radius 1 m and 10 m up the axis: 0.0001 x 0.00003 and 0.00003 x 0.0001 (for the first, a volume of 1.9e-5 mm3 with an error of 4.7e-5). Refused at radius 10 m and 1 m up: the same two. Refused at radius 10 m and 10 m up: those two, 0.0001 x 0.0001, 0.001 x 0.00003 and 0.00003 x 0.001. None of these five sections was refused at radius 1 or 100 mm up to 10 m up the axis, at radius 1 m up to 1 m up, or at radius 10 m at the origin. The cause has not been established. **When it matters:** for a very thin washer or shim of a large radius, placed far from the origin. **Options:** find which term of the error grows, and tighten it (recommended); or leave it, since the refusal is safe and the caller can build nearer to the origin. **Source.** P4-25.
 
 **Update (P4-27 part 1).** `volume` can be off by far more than the error it reports for a small revolved body far from the origin whose axis is a little out of the profile's plane, or leans across it, by less than the linear tolerance. The body is valid, but its cones and cylinders miss the caps by up to that much, and the gap counts times the distance from the origin. Measured at (1000, 1000, 1000) mm with an axis 2e-6 mm out of the plane at one end and 2e-6 mm the other way at the other, turned 4 radians: a section about 1 mm across was 1.2e-3 mm3 off with walls (0.07 %) and 6.6e-4 with slanted sides. One about 0.1 mm across was 6.6 % and 5.2 % off. The reported errors were 3e-8 mm3 or less. By a full turn the largest was 1.2e-5 of the volume, and at the origin none was over 4e-10 of it. This is new with cones: before, such a leaning wall or slanted line was refused, and given as a spline of degree 1 it has a side that meets the caps, which was within 7e-9 of the volume. **When it matters:** for parts of about 1 mm or less, 1 m or more from the origin. **Options:** option 1 above, a reference point near the body (recommended), or build near the origin and measure before moving. **Source.** P4-27 part 1.
+
+**Update (P4-27 part 2).** Spheres and tori have the same limit. For a very small body the error can be larger than the volume, which can then have the wrong sign: a ball of radius 0.01 mm at (1000, 1000, 1000) mm, turned 4 radians, has 2.7e-6 mm3, and with the axis 6e-6 mm out of the plane gave 7.2e-5 mm3 to one side and -6.7e-5 to the other, with a reported error of 9e-12. By a part turn an axis that is only shifted out of the profile's plane, and does not lean, shows it too, for every section but one of lines along the axis and square to it that is clear of the axis. For that section only a leaning axis can. Measured on sections about 1 mm across, built at (1000, 1000, 1000) mm about a tilted axis against the same at the origin, turned 4 radians, about one direction of the axis. With the axis shifted by 2e-6 mm: under 1e-11 of the volume for a square ring clear of the axis, 5.5e-7 for slanted sides clear of it, 9.3e-6 for a whole tube, 2.2e-6 for half a tube, 6.6e-5 for half a ball, and 5.6e-5 for a square with a side on the axis, whose sides are planes and a cylinder, so that this is not new with cones. It grows with the shift, 2.6e-4 for half a ball at 8e-6 mm, and depends strongly on the direction of the axis. Over 200 random directions at a shift of 2e-6 mm it was up to about 0.5 % for half a ball 1 mm across (median 0.24 %) and 0.12 % for one 2 mm across, and at 8e-6 mm up to 2 % for the smaller one. With the axis not shifted, all sections about that first direction were under 2e-11, and by a full turn all of them were within the reported error. Over the 200 directions half a ball 1 mm across was up to 6.4e-10 off with no shift, and by a full turn 16 of the 200 were outside the reported error, the worst listed 7.0e-9 mm3 off against 1.3e-9 (about 3e-8 of the volume). The reported errors by a part turn were 4e-7 mm3 or less. **When it matters** and **options** as above. **Source.** P4-27 part 2.
 
 
 ## Slack p-curves can turn the sign of a thin ring

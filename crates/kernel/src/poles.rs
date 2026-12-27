@@ -1,5 +1,5 @@
-//! The poles of a full turn: where a spline side reaches the axis, so that its circle
-//! there is one point. The side keeps its rectangle in (u, v), with a marker for the
+//! The poles of a turn: where a spline side, a cone or a sphere reaches the axis, so that
+//! its circle there is one point. The side keeps its rectangle in (u, v), with a marker for the
 //! side of it that is the pole.
 
 use crate::layered::{LayeredBody, LayeredError, LayeredRole, face_of};

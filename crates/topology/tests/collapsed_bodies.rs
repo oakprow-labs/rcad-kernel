@@ -5,7 +5,7 @@
 //! `validate_geometry`: the cone's ruling is 5 long for a radius of 3 and a
 //! height of 4, and `5.0 * 0.8 == 4.0` in `f64`.
 
-use construct::{RevolvedSurface, revolve_circle};
+use construct::{RevolvedSurface, revolve_spline};
 use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane,
     Point2, Point3, Sphere, Surface, Torus, Vector2, Vector3, Winding,
@@ -368,9 +368,10 @@ pub fn sphere_from(south: f64, apex: Point3) -> Body {
 pub fn spline_sphere() -> Body {
     let half = range(SOUTH, NORTH);
     let half = Circle::new(frame(ORIGIN, MINUS_Y, X), 1.0, half, tol()).unwrap();
-    let turned = revolve_circle(&half, ORIGIN, Z, TAU, tol()).unwrap();
+    let half = NurbsCurve::from_circle(&half).unwrap();
+    let turned = revolve_spline(&half, ORIGIN, Z, TAU, tol()).unwrap();
     let RevolvedSurface::Spline(surface) = turned.surface else {
-        panic!("a circle turns into a spline");
+        panic!("a spline turns into a spline");
     };
     assert_eq!(surface.control_points().len(), 9 * 5);
     let (turn, height) = (surface.u_domain(), surface.v_domain());

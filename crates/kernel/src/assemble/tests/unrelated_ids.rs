@@ -5,7 +5,7 @@ use super::history::{Told, history, recorded, share_an_id, told};
 use super::touching::ridge;
 use super::*;
 use crate::{BooleanOptions, Inventory, ReportError, check_operands};
-use topology::BodyRecord;
+use topology::{BodyRecord, Entity};
 
 /// A body saved and loaded on its own, from a source that has given out the
 /// numbers up to `last`.
@@ -41,6 +41,20 @@ fn numbered_after(body: &Body, base: u64) -> Body {
     numbered.copy_from_with_new_ids(body).unwrap();
     assert_eq!(last_of(&numbered), base + count);
     numbered
+}
+
+/// The body with new numbers for all but the vertex at `at`, after its others.
+fn renewed_but(mut body: Body, at: Point3) -> Body {
+    let vertices = body.vertices().iter();
+    let others = vertices.filter(|(_, vertex)| (vertex.position() - at).length() > T);
+    let mut others: Vec<_> = others.map(|(v, _)| Entity::Vertex(v)).collect();
+    assert_eq!(others.len() + 1, body.vertices().len());
+    others.extend(body.edges().iter().map(|(e, _)| Entity::Edge(e)));
+    others.extend(body.faces().iter().map(|(f, _)| Entity::Face(f)));
+    for entity in others {
+        body.renew_id(entity).unwrap();
+    }
+    body
 }
 
 // One model is saved and its two bodies are loaded each on its own. No number is
@@ -81,7 +95,9 @@ fn a_history_with_unrelated_ids_is_right_or_refused() {
     let [z, x] = [[3.0, -6.0, 2.0], [2.0, 3.0, 6.0]].map(|way| way.map(|c| c / 7.0));
     let place = frame(&world(), [1.0, 0.0, 3.0], z, x);
     let tip = boxed(&place, [0.0; 3], [1.0, 2.0, 3.0]);
-    for other in [&bar, &tip] {
+    // With the last, the new vertex on the edge gets the number of the corner that
+    // rests there, and nothing else gets one of the second.
+    for (other, renew) in [(&bar, false), (&tip, false), (&tip, true)] {
         for swapped in [false, true] {
             let operation = Operation::Subtraction;
             let mut sites = same::Sites::default();
@@ -98,7 +114,11 @@ fn a_history_with_unrelated_ids_is_right_or_refused() {
             let mut refused = 0;
             for base in count..=2 * count + 10 {
                 let first = loaded(&numbered_after(&low.body, 0), Some(2 * count));
-                match of([first, numbered_after(&other.body, base)]) {
+                let mut second = numbered_after(&other.body, base);
+                if renew {
+                    second = renewed_but(second, p([1.0, 0.0, 3.0]));
+                }
+                match of([first, second]) {
                     Ok(found) => assert_eq!(found, want, "{base}"),
                     Err(
                         AssembleError::SharedNewId { .. }

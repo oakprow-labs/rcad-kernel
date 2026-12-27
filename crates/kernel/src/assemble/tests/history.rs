@@ -344,6 +344,23 @@ fn a_corner_that_rests_on_the_corner_that_is_kept_does_not_change_it() {
     }
 }
 
+// As above, at the opposite corner of a cube that is turned.
+#[test]
+fn a_corner_of_a_turned_cube_stays_where_another_rests_on_it() {
+    for to in near(1.0) {
+        let cube = boxed(&to, [0.0; 3], [8.0; 3]);
+        let [z, x] = [[-2.0, 1.0, -2.0], [1.0, -2.0, -2.0]].map(|way| way.map(|c| c / 3.0));
+        let other = boxed(&frame(&to, [0.0; 3], z, x), [0.0; 3], [3.0, 1.0, 2.0]);
+        for solids in [[&cube, &other], [&other, &cube]] {
+            let case = Case::new(solids);
+            assert_eq!(case.vertices.len(), 1);
+            assert_eq!(case.vertices[0].old.len(), 2);
+            let (_, report) = history(&case, Operation::Subtraction);
+            assert_eq!(tally(&report), [8, 12, 6].map(|n| [n, 0, 0, 0, n]));
+        }
+    }
+}
+
 // The other bar only rests on the edge, and is gone.
 #[test]
 fn an_edge_that_the_other_operand_touches_is_in_pieces() {

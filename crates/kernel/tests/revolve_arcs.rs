@@ -10,7 +10,7 @@ use crate::revolve_cones::{markers, surfaces};
 use crate::revolve_on_axis::check_valid_with;
 use crate::revolve_poles::{assert_flux, bezier};
 use crate::revolve_rims::assert_rims;
-use crate::revolve_ring::{assert_area, assert_volume_and_error};
+use crate::revolve_ring::{assert_area, assert_moved_and_inverted, assert_volume_and_error};
 use crate::round_trip::round_trip_unmeasured;
 use construct::{ConstructError, Profile, ProfileCurve};
 use geometry::{
@@ -1057,5 +1057,14 @@ fn arcs_of_any_size_beside_slanted_lines() {
             let error = 1e-12 + 2.0 * centre / size;
             assert!((volume / expected - 1.0).abs() < error, "{size} {centre}");
         }
+    }
+}
+
+#[test]
+fn spheres_and_tori_keep_their_measures_moved_and_inverted() {
+    for case in cases() {
+        let built = check(&upright(), &case.curves, case.round, TAU);
+        let exact = [case.volume, case.area];
+        assert_moved_and_inverted(built.body(), exact, case.name);
     }
 }

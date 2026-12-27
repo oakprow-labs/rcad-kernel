@@ -821,7 +821,7 @@ A curve with a zero or negative weight, or the wrong number of points, is
 refused with a `NurbsError`.
 
 Both can be held by a `Body`, as `Arc<dyn Curve>` or `Arc<dyn Curve2>`.
-`validate()` skips the winding of a loop with a NURBS p-curve (see
+`validate()` judges the winding of a loop with NURBS p-curves by its area (see
 [Checking a body](#checking-a-body)). Both have records, so a body that holds
 one can be saved (see [Saving and loading](#saving-and-loading)).
 
@@ -1742,10 +1742,12 @@ one are different questions.
 ### A p-curve for an edge
 
 `fit_pcurve` gives an edge's curve `C` a p-curve `p` on a surface `S`, at the same
-parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane and on a cylinder it works
-out `(u, v)` from the curve's points. First try `closed_form_pcurve`, which is exact where
-there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An ellipse cut
-obliquely from a cylinder has none:
+parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane, a cylinder, a cone, a sphere
+and a torus it works out `(u, v)` from the curve's points. A curve may end at a pole of a
+sphere or the apex of a cone, but one through either is `GeometryError::AmbiguousNearest`,
+since `u` jumps there: split it first. First try `closed_form_pcurve`, which is exact
+where there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An
+ellipse cut obliquely from a cylinder has none:
 
 ```rust
 use fit::{FitTolerance, PcurveLimits, fit_pcurve};
@@ -1785,14 +1787,14 @@ assert!(fit.bound < stored);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-On a cylinder a point gives `u` only up to whole turns. The path goes the right way round
-however fast the curve is, and it is on the lowest turn that has none of it before the
-start of the domain. A curve that meets the axis has no angle there, and the error is
-`GeometryError::AmbiguousNearest`.
+About an axis a point gives `u` only up to whole turns, and about the tube of a torus `v`
+too. The path goes the right way round however fast the curve is, and it is on the lowest
+turn that has none of it before the start of the domain. A curve that passes through the axis
+has no angle there, and the error is `GeometryError::AmbiguousNearest`.
 
 On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
 the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on
-a plane and on a cylinder too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
+the other surfaces too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
 
 `fit.bound` is a bound on the distance over the whole domain, not the largest at
 the samples, and it is measured against the curve, so a function that is off shows
@@ -1906,8 +1908,8 @@ the domain and the knots of both curves. More of them bring the bound down towar
 the largest error.
 
 The curve may be a line, a circle, an ellipse or a spline, and the surface a
-plane, a cylinder or a spline surface. Any other is `FitError::UnsupportedCurve`
-or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
+plane, a cylinder, a cone, a sphere, a torus or a spline surface. Any other is
+`FitError::UnsupportedCurve` or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
 down more slowly, so a p-curve that runs along one needs many samples.
 
 ```rust
@@ -3923,11 +3925,12 @@ and `NurbsCurve2` pieces, such as a slot or a half disc, is judged by its signed
 area with a bound on rounding: an area no larger than its bound fails with
 `Fault::LoopTooThin`, so a loop that cannot be certified is refused, never judged the wrong way. A
 spline whose area cannot be had (overflow, or weights too far apart) counts as
-too thin. A loop with any other p-curve (or one with no record) and a loop with
-no edges are skipped, not failed. Where a side of the face is collapsed to a
+too thin. A loop with a p-curve of any other type, which has no record, and a
+loop with no edges are skipped, not failed. Where a side of the face is collapsed to a
 point, as at a cone's apex or a sphere's pole, the loop follows the path of the
-marker set there with `set_collapsed_side`. The path must be a `Line2`, or the
-loop is skipped. A whole sphere without its markers encloses no area in (u, v)
+marker set there with `set_collapsed_side`. The path is one more piece of the
+loop and may be of any of those four types; a curved one adds its area. A path
+of another type leaves the loop skipped. A whole sphere without its markers encloses no area in (u, v)
 and fails with `Fault::DegenerateLoop`. It does not check
 that edges lie on their faces' surfaces; `validate_geometry` does (see
 [Geometric validity](#geometric-validity)).

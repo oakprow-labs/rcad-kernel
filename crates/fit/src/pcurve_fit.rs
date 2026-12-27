@@ -111,7 +111,8 @@ pub struct PcurveFit {
 /// shapes. It is not trusted: the bound measures the p-curve against the curve, so
 /// a map that is off shows in it. A map with no answer for some `t` can return a
 /// point that is not finite, which is an error if it is asked for that `t`. Without one,
-/// `(u, v)` is worked out on a `Plane` and on a `Cylinder`, as below.
+/// `(u, v)` is worked out on a `Plane`, a `Cylinder`, a `Cone`, a `Sphere` and a `Torus`,
+/// as below.
 ///
 /// The ends of the p-curve are the map's values at the ends of the domain, bit for
 /// bit. Equal inputs give equal bits.
@@ -145,12 +146,13 @@ pub struct PcurveFit {
 ///
 /// # Without a map
 ///
-/// On a `Plane` and a `Cylinder` the `(u, v)` of a point is its place in the surface's own
-/// frame. Try [`closed_form_pcurve`](geometry::closed_form_pcurve) first: it is exact,
+/// On those the `(u, v)` of a point is read from its place in the surface's own frame.
+/// Try [`closed_form_pcurve`](geometry::closed_form_pcurve) first: it is exact,
 /// where there is one. On a spline surface the error is [`FitError::NoParameterMap`], and
 /// the caller has to give a map.
 ///
-/// - **Turns.** A point on a cylinder gives `u` only up to whole turns. They are followed
+/// - **Turns.** A point gives the angle `u` about the axis, and the angle `v` about the
+///   tube of a torus, only up to whole turns. They are followed
 ///   along all of the curve, not from one sample to the next, so they are right however
 ///   far it goes between two samples. The path is on the lowest turn that has none of it
 ///   before the start of the domain. A line up the seam is at the start of the domain.
@@ -160,8 +162,11 @@ pub struct PcurveFit {
 ///   itself, and the terms that points of the curve and of the surface are added up from,
 ///   over the surface's speed in `u` or `v`. A curve that is further out is not taken to be
 ///   on the end. What happens to it is said below.
-/// - **The axis of a cylinder.** A curve that meets it has no `u` there, and is the error
-///   [`AmbiguousNearest`](geometry::GeometryError::AmbiguousNearest).
+/// - **The axis.** A curve that meets it has no `u` there, and is the error
+///   [`AmbiguousNearest`](geometry::GeometryError::AmbiguousNearest). A curve that ends at
+///   a pole of a sphere or the apex of a cone takes the angle of its tangent there. One
+///   that passes through one is that error: `u` jumps there, so split the curve. So is one
+///   that meets the middle of the tube of a torus.
 ///
 /// # At the edge of the surface's domain
 ///
@@ -242,13 +247,14 @@ pub struct PcurveFit {
 /// 2. for the curve and then the surface, the errors of
 ///    [`pcurve_error_bound`](crate::pcurve_error_bound) for a shape whose
 ///    derivatives have no bound;
-/// 3. without a map, [`FitError::NoParameterMap`] unless the surface is a `Plane` or a
-///    `Cylinder`. On a cylinder then those of
+/// 3. without a map, [`FitError::NoParameterMap`] unless the surface is a `Plane`, a
+///    `Cylinder`, a `Cone`, a `Sphere` or a `Torus`. On the last four then those of
 ///    [`NurbsCurve::restrict`](nurbs::NurbsCurve::restrict), and
 ///    [`AmbiguousNearest`](geometry::GeometryError::AmbiguousNearest) in
 ///    [`FitError::Geometry`] for the first point found where the curve meets the axis, up
-///    to the rounding above, or goes round it so fast that two `f64`s next to each other
-///    do not say which way;
+///    to the rounding above, other than at an end of it on a cone or a sphere; or meets the
+///    middle of the tube of a torus; or goes round either so fast that two `f64`s next to
+///    each other do not say which way;
 /// 4. in each round, the errors of [`approximate_curve_2d`], whose distances are in
 ///    `(u, v)`, or in lengths once `u` and `v` are fitted as those, such as
 ///    [`FitError::NonFinitePoint`] for the first sample of the

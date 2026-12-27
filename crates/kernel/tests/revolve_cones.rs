@@ -8,7 +8,7 @@ use crate::revolve::upright;
 use crate::revolve_boundaries::refused;
 use crate::revolve_on_axis::check_valid_with;
 use crate::revolve_poles::{assert_flux, bezier};
-use crate::revolve_ring::{assert_area, assert_volume_and_error};
+use crate::revolve_ring::{assert_area, assert_moved_and_inverted, assert_volume_and_error};
 use crate::round_trip::round_trip_unmeasured;
 use construct::{Profile, ProfileCurve};
 use geometry::{Cone, Cylinder, Point3, Surface, Vector3};
@@ -527,5 +527,14 @@ fn a_wall_with_an_end_moved_to_the_axis_is_refused() {
                 found.map(|_| ())
             );
         }
+    }
+}
+
+#[test]
+fn cones_keep_their_measures_moved_and_inverted() {
+    for case in cases() {
+        let built = check(case.corners, case.cones, TAU, case.name);
+        let exact = [case.volume, case.area];
+        assert_moved_and_inverted(built.body(), exact, case.name);
     }
 }

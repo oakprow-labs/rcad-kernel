@@ -779,7 +779,7 @@ The code has one `Tolerance` passed in by the caller, and
     powers of two so the distances are exact.
   _Depends on: T2. S3b after S3a._
 
-- [ ] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
+- [x] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
   - Given a curve, a surface (both as traits) and a tolerance: a `NurbsCurve2`
     `p` with `S(p(t))` near `C(t)` at the same `t`.
   - **It returns a bound on the 3D error, not the largest sampled error.**
@@ -1023,7 +1023,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
   - **Boundary:** a summed error exactly at, just under and just over the target.
   _Depends on: M1's area and volume (#249, #263)._
 
-- [ ] **S8. Winding of every loop.** _Decisions. Two PRs._
+- [x] **S8. Winding of every loop.** _Decisions. Two PRs._
   Checked in the code: `winding()` in `validate.rs` judges loops of `Line2`,
   and a single `Circle2`. It returns "can't judge" for anything else, and the
   body passes. Phase 4's caps have spline p-curves, and most faces a boolean

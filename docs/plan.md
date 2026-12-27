@@ -1772,7 +1772,7 @@ holds.
   miss by the tolerance.
   _Depends on: P5-13._
 
-- [ ] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
+- [x] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
   cylinder the other is met where a quadratic is zero. That formula is
   sampled and fitted. If every ruling of one cylinder meets the other, the curve
   has two smooth branches in its angle. If not, it is one closed loop with two

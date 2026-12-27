@@ -1,9 +1,10 @@
-//! Two cylinders with no closed form, where every ruling of the thinner meets
-//! the wider: two closed curves, one on each side. On the ruling at the angle
-//! `t` of the thinner the wider is met where a quadratic in the height is zero.
-//! That is sampled and fitted, and the fit is held near both surfaces by the
-//! Bernstein coefficients of its squared distance from each axis, and near the
-//! exact curve halfway between samples.
+//! Two cylinders with no closed form. Where every ruling of the thinner meets
+//! the wider there are two closed curves, one on each side, and where only some
+//! do there is one, which turns back at the first and the last of them. On a
+//! ruling of the thinner the wider is met where a quadratic in the height is
+//! zero. That is sampled and fitted, and the fit is held near both surfaces by
+//! the Bernstein coefficients of its squared distance from each axis, and near
+//! the exact curve halfway between samples.
 
 use super::arcs::ranges;
 use super::clip::{Allowance, cylinder_reach, in_turn, rounding};
@@ -17,7 +18,7 @@ use fit::{
 use geometry::{Curve, Cylinder, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
 /// The share of the tolerance that a fitted curve keeps to both surfaces, so
@@ -44,10 +45,22 @@ const SAMPLES: usize = 32_768;
 /// have needed over 1,000.
 const KNOTS: usize = 2_000;
 
-/// One of the two curves. `side` is 1 or -1, and the point at `t` is on the
-/// thinner cylinder at that angle and at the height
-/// `(aside - r e.along + side sqrt(s^2 - (r e.across - miss)^2)) / sine`, with
-/// `e` the direction out from its axis, `r` its radius and `s` the other one.
+/// How a curve runs along the rulings of the thinner cylinder.
+#[derive(Clone, Copy)]
+enum Course {
+    /// Once round, at the parameter itself as the angle, where the rulings leave
+    /// the wider (1) or enter it (-1).
+    Round { side: f64 },
+    /// Out and back over the angles `half` to each side of `middle`, at the angle
+    /// `middle + half cos p` for the parameter `p`. By the angle, the curve would
+    /// have an infinite slope where it turns back.
+    Loop { middle: f64, half: f64 },
+}
+
+/// A curve of the two. The point at a parameter is on the thinner cylinder at
+/// the height `(aside - r e.along + half) / sine`, with `half` the root of
+/// `s^2 - (r e.across - miss)^2` with its sign, `e` the direction out from the
+/// axis there, `r` its radius and `s` the other one.
 #[derive(Clone, Copy)]
 pub(super) struct Branch {
     thin: Cylinder,
@@ -62,11 +75,21 @@ pub(super) struct Branch {
     /// From the thinner's origin to the wider's, along `across` and `along`.
     miss: f64,
     aside: f64,
-    side: f64,
+    course: Course,
 }
 
-/// The two curves of `thin` and `wide`, cut to both patches. `thin` has the
-/// smaller radius, and the axes are not parallel.
+/// An end of a patch that a curve may come to: a rim at a height of the thinner
+/// or of the wider, or the ruling at an end of the wider's turn, by its direction
+/// out from the axis.
+#[derive(Clone, Copy)]
+enum End {
+    OfThin(f64),
+    OfWide(f64),
+    Ruling(Vector3),
+}
+
+/// The curves of `thin` and `wide`, cut to both patches. `thin` has the smaller
+/// radius, and the axes are not parallel.
 pub(super) fn pieces(
     thin: &Cylinder,
     wide: &Cylinder,
@@ -78,32 +101,43 @@ pub(super) fn pieces(
     let mut branch = Branch::new(thin, wide)?;
     let (r, s) = (thin.radius(), wide.radius());
     let miss = branch.miss.abs();
-    // The surfaces are this far apart, if at all.
-    if miss - r - s >= tolerance.linear() {
+    let size = cylinder_reach(thin) + cylinder_reach(wide);
+    // Nearer to a touch than this, how many curves there are is not decided. The
+    // distance of axes close to parallel rounds by more than the tolerance.
+    let doubt = finite(rounding(size) / branch.sine)?.max(tolerance.linear());
+    // How far the nearest ruling of the thinner is outside the wider, and the
+    // farthest.
+    let (nearest, farthest) = (miss - r - s, miss - (s - r));
+    if nearest >= doubt {
         return Ok(Vec::new());
     }
-    // The farthest ruling of the thinner from the other axis has to be the
-    // tolerance or more inside the wider.
-    if miss + r - s > -tolerance.linear() {
-        return Err(IntersectError::UnsupportedSurface);
+    for (edge, gap) in [(r, nearest), (-r, farthest)] {
+        if gap.abs() < doubt {
+            let point = branch.touch(edge, gap)?;
+            return Err(IntersectError::SingularIntersection { point });
+        }
     }
     // No ruling's height is found by rooting more than this, and without it
     // every point would be past the ends of the patches.
     finite(s * s)?;
-    let size = cylinder_reach(thin) + cylinder_reach(wide);
     let [short, past] = allowances(size, branch.sine, tolerance);
-    let start = thin.u_domain().start();
-    let breaks: Vec<f64> = branch.breaks().iter().map(|t| t - start).collect();
+    let (start, courses) = if farthest < 0.0 {
+        let sides = [1.0, -1.0].map(|side| Course::Round { side });
+        (thin.u_domain().start(), sides.to_vec())
+    } else {
+        (0.0, vec![branch.turning()])
+    };
     let mut pieces = Vec::new();
-    for side in [1.0, -1.0] {
-        branch.side = side;
+    for course in courses {
+        branch.course = course;
+        let breaks: Vec<f64> = branch.breaks().iter().map(|t| t - start).collect();
         let holds = |t: f64, is_short| branch.holds(start + t, if is_short { short } else { past });
         let near = |a: f64, b: f64| {
             tolerance.is_zero((branch.point(start + b) - branch.point(start + a)).length())
         };
         let firm = |a, b| branch.firm(start + a, start + b, past);
         let shared = Arc::new(branch);
-        let found = ranges(breaks.clone(), holds, near, firm).into_iter();
+        let found = ranges(breaks, holds, near, firm).into_iter();
         pieces.extend(found.map(|(from, to)| Piece {
             path: Path::Branch(Arc::clone(&shared)),
             from: start + from,
@@ -155,8 +189,53 @@ impl Branch {
             cosine: one.z_axis().dot(two.z_axis()),
             miss: finite(between.dot(across))?,
             aside: finite(between.dot(along))?,
-            side: 1.0,
+            course: Course::Round { side: 1.0 },
         })
+    }
+
+    /// Halfway between the two surfaces where they touch, or nearly do: there the
+    /// thinner's is at `edge` from its axis towards the wider's, and `gap` short of
+    /// the wider's surface.
+    fn touch(&self, edge: f64, gap: f64) -> Result<Point3, IntersectError> {
+        let frame = self.thin.frame();
+        let up = finite(self.aside / self.sine)?;
+        let out = self.across * ((edge + gap / 2.0) * self.miss.signum());
+        Ok(frame.origin() + frame.z_axis() * up + out)
+    }
+
+    /// The course of the one curve where only the rulings of the thinner nearer
+    /// to the wider's axis meet the wider. Those at the angle `half` from the
+    /// nearest one are as far from the axis as the wider's surface.
+    fn turning(&self) -> Course {
+        let (r, s, miss) = (self.thin.radius(), self.wide.radius(), self.miss.abs());
+        let half = 2.0 * (r + s - miss).sqrt().atan2((miss - (s - r)).sqrt());
+        let middle = self.phase() + if self.miss < 0.0 { PI } else { 0.0 };
+        Course::Loop { middle, half }
+    }
+
+    /// The angle on the thinner at the parameter `p`.
+    fn angle(&self, p: f64) -> f64 {
+        match self.course {
+            Course::Round { .. } => p,
+            Course::Loop { middle, half } => middle + half * p.cos(),
+        }
+    }
+
+    /// The root over `sin p` on a loop, which is smooth and never 0. The root is
+    /// that of `(s - at) (s + at)`, and `s + at` is
+    /// `2 r sin(half cos^2(p/2)) sin(half sin^2(p/2))`.
+    fn swell(&self, half: f64, p: f64) -> f64 {
+        let (r, s) = (self.thin.radius(), self.wide.radius());
+        let (sin, cos) = (p / 2.0).sin_cos();
+        let share = |x: f64| {
+            if x == 0.0 {
+                half
+            } else {
+                (half * x).sin().max(0.0) / x
+            }
+        };
+        let far = s - self.reach(p) * self.miss.signum();
+        (r / 2.0 * far.max(0.0)).sqrt() * (share(cos * cos) * share(sin * sin)).sqrt()
     }
 
     /// The direction out from the thinner's axis at the angle `t`, and the one
@@ -174,33 +253,56 @@ impl Branch {
         across.dot(frame.y_axis()).atan2(across.dot(frame.x_axis()))
     }
 
-    /// How far the ruling at `t` is from the wider's axis, along `across`.
-    fn reach(&self, t: f64) -> f64 {
-        self.thin.radius() * self.out(t).0.dot(self.across) - self.miss
+    /// How far the ruling at `p` is from the wider's axis, along `across`.
+    fn reach(&self, p: f64) -> f64 {
+        self.thin.radius() * self.out(self.angle(p)).0.dot(self.across) - self.miss
     }
 
-    /// How far to each side, along `along`, the wider's surface is from there.
-    fn half(&self, t: f64) -> f64 {
-        let (at, s) = (self.reach(t), self.wide.radius());
-        ((s - at) * (s + at)).max(0.0).sqrt()
+    /// How far along `along` the curve on the wider's surface is from there, with
+    /// its sign.
+    fn half(&self, p: f64) -> f64 {
+        match self.course {
+            Course::Round { side } => {
+                let (at, s) = (self.reach(p), self.wide.radius());
+                side * ((s - at) * (s + at)).max(0.0).sqrt()
+            }
+            Course::Loop { half, .. } => self.swell(half, p) * p.sin(),
+        }
     }
 
-    fn height(&self, t: f64) -> f64 {
-        let round = self.thin.radius() * self.out(t).0.dot(self.along);
-        (self.aside - round + self.side * self.half(t)) / self.sine
+    fn height(&self, p: f64) -> f64 {
+        let round = self.thin.radius() * self.out(self.angle(p)).0.dot(self.along);
+        (self.aside - round + self.half(p)) / self.sine
     }
 
-    pub(super) fn point(&self, t: f64) -> Point3 {
+    /// The height of the point at `p` along the wider's axis.
+    fn height_on_wide(&self, p: f64) -> f64 {
+        let wide = self.wide.frame();
+        (self.point(p) - wide.origin()).dot(wide.z_axis())
+    }
+
+    pub(super) fn point(&self, p: f64) -> Point3 {
         let frame = self.thin.frame();
-        let round = self.out(t).0 * self.thin.radius();
-        frame.origin() + round + frame.z_axis() * self.height(t)
+        let round = self.out(self.angle(p)).0 * self.thin.radius();
+        frame.origin() + round + frame.z_axis() * self.height(p)
     }
 
-    /// The derivative by `t`, where `half` is not 0.
-    fn slope(&self, t: f64) -> Vector3 {
-        let turning = self.out(t).1 * self.thin.radius();
-        let bend = self.reach(t) * turning.dot(self.across) / self.half(t);
-        let rise = -turning.dot(self.along) - self.side * bend;
+    /// The derivative by the parameter.
+    fn slope(&self, p: f64) -> Vector3 {
+        let turning = self.out(self.angle(p)).1 * self.thin.radius();
+        let (turning, bend) = match self.course {
+            // Every ruling is well inside the wider, so `half` is not 0.
+            Course::Round { .. } => {
+                let bend = self.reach(p) * turning.dot(self.across) / self.half(p);
+                (turning, -bend)
+            }
+            // As above with the turning by `p`. Its `sin p` is that of `half`.
+            Course::Loop { half, .. } => {
+                let bend = half * turning.dot(self.across) / self.swell(half, p);
+                (turning * (-half * p.sin()), self.reach(p) * bend)
+            }
+        };
+        let rise = bend - turning.dot(self.along);
         turning + self.thin.frame().z_axis() * (rise / self.sine)
     }
 
@@ -209,12 +311,10 @@ impl Branch {
         let within = |v: f64, domain: ParameterRange| {
             v >= domain.start() - allowance.length && v <= domain.end() + allowance.length
         };
-        let wide = self.wide.frame();
-        let up = (self.point(t) - wide.origin()).dot(wide.z_axis());
-        let round = self.across * self.reach(t) + self.along * (self.side * self.half(t));
+        let round = self.across * self.reach(t) + self.along * self.half(t);
         within(self.height(t), self.thin.v_domain())
-            && within(up, self.wide.v_domain())
-            && in_turn(&self.thin, self.out(t).0, allowance)
+            && within(self.height_on_wide(t), self.wide.v_domain())
+            && in_turn(&self.thin, self.out(self.angle(t)).0, allowance)
             && in_turn(&self.wide, round, allowance)
     }
 
@@ -228,12 +328,58 @@ impl Branch {
         self.holds(middle, exact) || [a, middle, b].iter().all(|&t| self.holds(t, past))
     }
 
-    /// The angles of the thinner where a curve of either side may come to an end
-    /// of either patch, or only graze it.
+    /// The parameters where the curve may come to an end of either patch, or only
+    /// graze it.
     fn breaks(&self) -> Vec<f64> {
+        let phase = self.phase();
+        let turn = self.thin.u_domain();
+        let own = if turn.length() < TAU {
+            vec![turn.start(), turn.end()]
+        } else {
+            Vec::new()
+        };
+        match self.course {
+            Course::Round { .. } => {
+                let ends = self.ends().into_iter().flat_map(|(_, angles)| angles);
+                ends.map(|t| t + phase).chain(own).collect()
+            }
+            Course::Loop { middle, half } => {
+                // The two places on the loop at an angle, or where it turns back
+                // if it does not go so far.
+                let places = |t: f64| {
+                    let from = (t - middle + PI).rem_euclid(TAU) - PI;
+                    let p = (from / half).clamp(-1.0, 1.0).acos();
+                    [p, TAU - p]
+                };
+                let mut breaks: Vec<f64> = own.into_iter().flat_map(places).collect();
+                for (end, angles) in self.ends() {
+                    let near = angles.into_iter().flat_map(|t| places(t + phase));
+                    breaks.extend(settled(|p| self.beyond(end, p), near.collect()));
+                }
+                breaks
+            }
+        }
+    }
+
+    /// 0 where the curve comes to the `end`, with opposite signs to each side of
+    /// it.
+    fn beyond(&self, end: End, p: f64) -> f64 {
+        match end {
+            End::OfThin(v) => self.height(p) - v,
+            End::OfWide(v) => self.height_on_wide(p) - v,
+            End::Ruling(out) => {
+                self.reach(p) * out.dot(self.along) - self.half(p) * out.dot(self.across)
+            }
+        }
+    }
+
+    /// The ends of the patches but those of the thinner's turn, each with the
+    /// angles on the thinner, from `across`, where a curve of either sign of the
+    /// root may come to it or graze it.
+    fn ends(&self) -> Vec<(End, Vec<f64>)> {
         let (r, s, miss) = (self.thin.radius(), self.wide.radius(), self.miss);
         let (sine, cosine) = (self.sine, self.cosine);
-        let mut across = Vec::new();
+        let mut ends = Vec::new();
         // A rim of the thinner: `half` is the height's share of `along` there.
         let heights = self.thin.v_domain();
         for v in [heights.start(), heights.end()] {
@@ -241,13 +387,14 @@ impl Branch {
             let unit = unit_of(s.max(up.abs()));
             let (r, s, miss, up) = (r / unit, s / unit, miss / unit, up / unit);
             let rest = s * s - miss * miss;
-            across.extend(zeros_and_turns([
+            let angles = zeros_and_turns([
                 rest - up * up - r * r * (1.0 + cosine * cosine) / 2.0,
                 2.0 * r * miss,
                 -2.0 * up * r * cosine,
                 -(r * sine) * (r * sine) / 2.0,
                 0.0,
-            ]));
+            ]);
+            ends.push((End::OfThin(v), angles));
         }
         // A rim of the wider, at the height `v` along its axis: there
         // `cosine * half = k + r sin` of the angle from `across`.
@@ -260,13 +407,14 @@ impl Branch {
             let unit = unit_of(s.max(k.abs()));
             let (r, s, miss, k) = (r / unit, s / unit, miss / unit, k / unit);
             let rest = s * s - miss * miss;
-            across.extend(zeros_and_turns([
+            let angles = zeros_and_turns([
                 square * (rest - r * r / 2.0) - k * k - r * r / 2.0,
                 2.0 * square * r * miss,
                 -2.0 * k * r,
                 (r * sine) * (r * sine) / 2.0,
                 0.0,
-            ]));
+            ]);
+            ends.push((End::OfWide(v), angles));
         }
         // A ruling of the wider at the end of its turn meets the thinner where
         // the two are as far along `across`.
@@ -276,16 +424,10 @@ impl Branch {
                 let (sin, cos) = end.sin_cos();
                 let out = frame.x_axis() * cos + frame.y_axis() * sin;
                 let angle = ((miss + s * out.dot(self.across)) / r).clamp(-1.0, 1.0);
-                across.extend([angle.acos(), -angle.acos()]);
+                ends.push((End::Ruling(out), vec![angle.acos(), -angle.acos()]));
             }
         }
-        let phase = self.phase();
-        let mut breaks: Vec<f64> = across.iter().map(|t| t + phase).collect();
-        let turn = self.thin.u_domain();
-        if turn.length() < TAU {
-            breaks.extend([turn.start(), turn.end()]);
-        }
-        breaks
+        ends
     }
 
     /// The curve from `from` to `to`, `None` if it is shorter than the
@@ -334,18 +476,15 @@ impl Branch {
         }
     }
 
-    /// Where the curve is first sampled: evenly, and closer about the two
-    /// angles where a ruling is nearest to the wider's surface. There the two
-    /// curves bend sharply, within about `sqrt(2 gap / r)` radians.
+    /// Where the curve is first sampled: evenly, and closer about the places
+    /// where it bends sharply.
     fn samples(&self, from: f64, to: f64) -> Vec<f64> {
         let count = ((to - from) / TAU * STEPS).ceil().max(8.0);
         let mut samples: Vec<f64> = (0..count as u32)
             .map(|i| from + (to - from) * (f64::from(i) / count))
             .collect();
-        for turn in [0.0, PI] {
-            let at = self.phase() + turn;
-            let gap = self.wide.radius() - self.reach(at).abs();
-            let mut step = (2.0 * gap / self.thin.radius()).sqrt() / 4.0;
+        for (at, width) in self.bends() {
+            let mut step = width / 4.0;
             while step < TAU / STEPS {
                 for near in [at - step, at, at + step] {
                     let near = from + (near - from).rem_euclid(TAU);
@@ -364,6 +503,30 @@ impl Branch {
             *last = to;
         }
         samples
+    }
+
+    /// The places where the curve bends sharply, and within about what of them:
+    /// at the two angles where a ruling is nearest to the wider's surface, and
+    /// where a loop turns back while it almost runs on into itself.
+    fn bends(&self) -> Vec<(f64, f64)> {
+        let width = |at: f64| {
+            let gap = self.wide.radius() - self.reach(at).abs();
+            (2.0 * gap / self.thin.radius()).sqrt()
+        };
+        match self.course {
+            Course::Round { .. } => {
+                let ends = [0.0, PI].map(|turn| self.phase() + turn);
+                ends.map(|at| (at, width(at))).to_vec()
+            }
+            Course::Loop { half, .. } => {
+                let neck = 2.0 * ((PI - half) / half).sqrt();
+                let nearest = [FRAC_PI_2, 3.0 * FRAC_PI_2].map(|at| (at, width(at) / half));
+                [(0.0, neck), (PI, neck)]
+                    .into_iter()
+                    .chain(nearest)
+                    .collect()
+            }
+        }
     }
 
     /// The cubic near the points at `samples`, with the ends and the slopes
@@ -465,6 +628,31 @@ fn halved(samples: &[f64], wanted: &[bool]) -> Result<Vec<f64>, IntersectError> 
     Ok(finer)
 }
 
+/// Parameters on a loop where a function changes sign or only comes near to it,
+/// from ones that are `near` them. The inverse of a cosine is flat where a loop
+/// turns back, so that the last bit of an angle there is 1e-8 radians along the
+/// loop.
+fn settled(function: impl Fn(f64) -> f64, mut near: Vec<f64>) -> Vec<f64> {
+    near.sort_by(f64::total_cmp);
+    let count = near.len();
+    let at = |i: usize| near[i % count] + TAU * (i / count) as f64;
+    // Between each two of them, so that it has one to each side.
+    let cut = |i: usize| (at(i) + at(i + 1)) / 2.0;
+    let size = |i: &usize| function(cut(*i)).abs();
+    let Some(first) = (0..count).max_by(|i, j| size(i).total_cmp(&size(j))) else {
+        return near;
+    };
+    let cuts: Vec<f64> = (first..=first + count).map(cut).collect();
+    let mut found = trig::sign_changes(&function, &cuts);
+    let grazes = (first..first + count).filter(|&i| {
+        let about = cut(i)..=cut(i + 1);
+        !found.iter().any(|p| about.contains(p))
+    });
+    let grazes: Vec<f64> = grazes.map(|i| at(i + 1)).collect();
+    found.extend(grazes);
+    found
+}
+
 /// A power of two near `length`, which is positive. A sum taken in this unit
 /// has the same roots as in millimetres, and its products do not overflow,
 /// which would lose the cuts and with them whole curves.
@@ -532,6 +720,61 @@ mod tests {
         };
         let lean = x * angle.sin() + z * angle.cos();
         Branch::new(&cylinder(0.0, z, r), &cylinder(apart, lean, s)).unwrap()
+    }
+
+    #[test]
+    fn the_slope_of_a_loop_is_that_of_its_points_also_where_it_turns_back() {
+        // Towards the wider's axis and away from it, once nearly two curves.
+        for (r, s, angle, apart) in [
+            (1.0, 2.0, 1.2, 1.5),
+            (1.0, 2.0, 1.2, -2.5),
+            (2.0, 2.0, 0.7, 1e-2),
+        ] {
+            let mut branch = leaning_branch(r, s, angle, apart);
+            branch.course = branch.turning();
+            for i in 0..16 {
+                let p = TAU * f64::from(i) / 16.0;
+                let step = 1e-5;
+                let across = branch.point(p + step) - branch.point(p - step);
+                let off = across * (0.5 / step) - branch.slope(p);
+                let size = branch.slope(p).length();
+                assert!(off.length() < 1e-4 * size, "{apart} {p}: {off:?}");
+                // The root that is taken apart is the one of the quadratic.
+                let (at, half) = (branch.reach(p), branch.half(p));
+                assert!((at.hypot(half) - s).abs() < 1e-14 * s, "{apart} {p}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_half_angle_of_a_loop_is_exact_near_a_half_turn() {
+        // All but `past` of the way to two curves: `1 + cos half` is `past / r`,
+        // which the cosine itself rounds too coarsely to give the angle from.
+        let past = 2.0_f64.powi(-40);
+        let branch = leaning_branch(3.0, 5.0, 1.2, 2.0 + past);
+        let Course::Loop { half, .. } = branch.turning() else {
+            panic!("not a loop");
+        };
+        let short = 2.0 * (past / 6.0).sqrt().asin();
+        assert!((half - (PI - short)).abs() < 1e-14, "{half}");
+    }
+
+    #[test]
+    fn a_parameter_near_a_change_of_sign_is_put_on_it_and_any_other_is_kept() {
+        // Zero at 1 and at a whole turn; nothing at 3.
+        let function = |p: f64| 0.5_f64.cos() - (p - 0.5).cos();
+        assert!(function(1.0).abs() < 1e-15);
+        let mut found = settled(function, vec![3.0, 1e-7, TAU - 1e-7, 1.0 + 1e-6]);
+        found.sort_by(|a, b| a.rem_euclid(TAU).total_cmp(&b.rem_euclid(TAU)));
+        let near = |x: f64, y: f64| {
+            let apart = (x - y).rem_euclid(TAU);
+            apart.min(TAU - apart) < 1e-12
+        };
+        for at in [0.0, 1.0, 3.0] {
+            assert!(found.iter().any(|&p| near(p, at)), "{at}: {found:?}");
+        }
+        assert!(!found.iter().any(|&p| near(p, 1.0 + 1e-6)), "{found:?}");
+        assert!(settled(function, Vec::new()).is_empty());
     }
 
     #[test]
@@ -633,6 +876,22 @@ mod tests {
                 };
                 assert!(samples.iter().any(beside), "{at} {side}: {samples:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_first_samples_of_a_loop_are_closer_where_it_nearly_meets_itself() {
+        // The farthest ruling is `gap` outside the wider, so the loop turns back
+        // `sqrt(2 gap / r)` radians short of it.
+        let gap = 1e-6;
+        let mut branch = leaning_branch(1.0, 2.0, 1.2, 1.0 + gap);
+        branch.course = branch.turning();
+        let samples = branch.samples(0.0, TAU);
+        let step = ((2.0 * gap).sqrt() / PI).sqrt() / 2.0;
+        assert!(step < TAU / STEPS);
+        for at in [0.0, PI] {
+            let beside = |&t: &f64| t > at && t <= at + step * 1.001;
+            assert!(samples.iter().any(beside), "{at}: {samples:?}");
         }
     }
 

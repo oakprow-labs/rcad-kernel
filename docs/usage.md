@@ -1291,10 +1291,10 @@ or `Found` with curves, each with its p-curve on both surfaces and its error,
 and isolated points.
 
 It is solved for two planes, for a plane with a cylinder, and for two
-cylinders that have a closed form (one surface, parallel axes, or equal radii
-with axes that meet), are apart, or have the thinner passing right through the
-wider. Every other pair of cylinders is `IntersectError::UnsupportedSurface`,
-never an empty result.
+cylinders. Two cylinders have closed forms if they are one surface, have
+parallel axes, or have equal radii and axes that meet, and fitted curves
+otherwise. Of those others, a pair that touches or nearly does is
+`IntersectError::SingularIntersection`, never an empty result.
 
 Every rule is a distance against the linear tolerance `T`:
 
@@ -1351,12 +1351,24 @@ Two cylinders are judged in this order:
 - any other pair, with radii `r <= s` and `h` the distance of the axes taken
   as lines: nothing if `h - r - s >= T`; two closed curves if
   `h + r - s <= -T`, so that every ruling of the thinner cylinder reaches `T`
-  or more into the wider; and `IntersectError::UnsupportedSurface` in between,
-  or if `r < T`.
+  or more into the wider; and one closed curve if `h + r - s >= T` and
+  `h - r - s <= -T`, so that only some rulings do. In between the pair touches,
+  or nearly does, and it could be none, one or two curves:
+  `IntersectError::SingularIntersection`. With `r < T` it is
+  `IntersectError::UnsupportedSurface`.
 
-Those two curves are where the rulings of the thinner cylinder enter the wider
-and where they leave it. Neither has a closed form, so each is a cubic
-`NurbsCurve` fitted over the angle on the thinner cylinder. Before its p-curves
+The error's `point` is where they touch, halfway between the two surfaces. The
+rule is one for the whole cylinders, so that point can be outside the patches.
+For axes close to parallel `h` rounds by more than `T`. Then `64 *
+f64::EPSILON` times how far the patches reach, over the sine of the angle
+between the axes, takes the place of `T` in the rule: about 8.5 `T` for patches
+that end 300 m out with axes 1e-4 radians apart.
+
+The two curves are where the rulings of the thinner cylinder enter the wider and
+where they leave it, and the one curve is both, joined where it turns back. None
+has a closed form, so each is a cubic `NurbsCurve`: one of two is fitted over the
+angle on the thinner cylinder, and the one over a parameter `t` that gives the
+angle as `middle + half * cos(t)`. Before its p-curves
 are made, a curve is within `T / 4` of both surfaces all the way along, not
 only where it was sampled: the squared distance of a Bezier piece from an axis
 is a polynomial, and its Bernstein coefficients bound it.
@@ -1380,6 +1392,11 @@ offsets and seams, the largest distance from a point of the exact curve was
   worst `46 T`. There the rounding is most of it, since the cylinders have to be
   long for the curves to be whole. Thin pairs, about 1 mm in radius, can also be
   held only to `4 T`, and have been `2.3 T` off.
+
+Those pairs all have two curves. Of 160 with one and axes 0.1 radians or more
+apart, 2 were over `T`, the worst `3.2 T`, both with thinner radii of some metres
+and less than 100 `T` from having two. 30 pairs with one curve and axes 1e-4 to
+1e-2 radians apart were all under `T`.
 
 These figures are for the default tolerance. Of 60 pairs with radii of 0.5 to
 50 mm and tolerances of 1e-8 to 1e-6 mm, 5 were over `T`, one of them by
@@ -1409,7 +1426,9 @@ Wide pairs, nearly parallel ones and those with nearly one radius are slow. In a
 release build most pairs of a few millimetres take under a second. Half of those
 with thinner radii of 1 to 10 m take 7 to 24 s, and the slowest took 71 s. Nearly
 parallel ones take 11 s and up to 114 s, and radii of 80 to 400 mm within 5% of
-each other 16 s and up to 31 s.
+each other 16 s and up to 31 s. Pairs with one curve take less, but where they
+almost have two, half of those of 100 mm to 10 m took over 21 s and the slowest
+111 s.
 
 Radii that differ by less than `T` are one radius here. Circles of one radius
 that are not outside each other are nearest where they cross, and neither side

@@ -16,7 +16,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
 /// The cylinder of radius `radius` whose axis makes `angle` with z in the xz
 /// plane and passes through `(0, apart, 0)`, between `-reach` and `reach`.
-fn slanted(radius: f64, angle: f64, apart: f64, reach: f64) -> Cylinder {
+pub fn slanted(radius: f64, angle: f64, apart: f64, reach: f64) -> Cylinder {
     let (sin, cos) = angle.sin_cos();
     let f = frame([0.0, apart, 0.0], [sin, 0.0, cos], [cos, 0.0, -sin]);
     cylinder(f, radius, FULL, (-reach, reach))
@@ -25,7 +25,7 @@ fn slanted(radius: f64, angle: f64, apart: f64, reach: f64) -> Cylinder {
 /// The two points of the ruling of `a` at `u` that are on the surface of `b`,
 /// the lower height first: the roots of `|d x z|^2 = s^2` with `d` from the
 /// origin of `b` along its axis `z`, which is a quadratic in the height.
-fn on_ruling(a: &Cylinder, b: &Cylinder, u: f64) -> Option<[Point3; 2]> {
+pub fn on_ruling(a: &Cylinder, b: &Cylinder, u: f64) -> Option<[Point3; 2]> {
     let (one, two) = (a.frame(), b.frame());
     let out = one.x_axis() * u.cos() + one.y_axis() * u.sin();
     let foot = one.origin() + out * a.radius();
@@ -40,7 +40,7 @@ fn on_ruling(a: &Cylinder, b: &Cylinder, u: f64) -> Option<[Point3; 2]> {
 
 /// Whether `point` is inside the turn and heights of `patch` by `margin`, or
 /// outside by no more than it if it is negative.
-fn inside(patch: &Cylinder, point: Point3, margin: f64) -> bool {
+pub fn inside(patch: &Cylinder, point: Point3, margin: f64) -> bool {
     let f = patch.frame();
     let d = point - f.origin();
     let height = d.dot(f.z_axis());
@@ -91,7 +91,7 @@ fn expect_all_rulings(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection, 
 }
 
 /// Every curve is within its stated error of both surfaces, at many points.
-fn expect_on_both(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection) {
+pub fn expect_on_both(a: &Cylinder, b: &Cylinder, result: &SurfaceIntersection) {
     for curve in result.curves() {
         assert!(curve.error <= tol().linear(), "{}", curve.error);
         let domain = curve.curve.domain();
@@ -131,7 +131,7 @@ fn expect_two_loops(result: &SurfaceIntersection) {
 }
 
 /// The curves of two results at the same parameters are the same points.
-fn expect_same_curves(one: &SurfaceIntersection, two: &SurfaceIntersection) {
+pub fn expect_same_curves(one: &SurfaceIntersection, two: &SurfaceIntersection) {
     assert_eq!(one.curves().len(), two.curves().len());
     for (x, y) in one.curves().iter().zip(two.curves()) {
         assert_eq!(x.curve.domain(), y.curve.domain());
@@ -718,7 +718,7 @@ fn cylinders_the_tolerance_or_more_apart_do_not_meet() {
             let result = intersect_surfaces(first, second, binary_tol());
             match result {
                 Ok(found) if empty => assert!(found.is_empty(), "{found:?}"),
-                Err(IntersectError::UnsupportedSurface) if !empty => {}
+                Err(IntersectError::SingularIntersection { .. }) if !empty => {}
                 other => panic!("{gap}: {other:?}"),
             }
         }

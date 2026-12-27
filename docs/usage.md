@@ -4129,8 +4129,11 @@ Green's theorem turns the integral of `|S_u × S_v|` over a face's region in
 case. A side collapsed to a point is followed along the path of its marker
 (`set_collapsed_side`). At constant `v`, as at the pole of a sphere or the apex
 of a cone, the path adds nothing and the result is the same without a marker. At
-constant `u` the marker is needed: without it the result can be wrong and the
-error does not show it. A sheet or an open shell has an area. A face whose loops
+constant `u` the step left by a missing marker is closed like any other (below),
+but not one of more than half a turn of a surface that closes on itself in `v`,
+which is taken as no gap: there the marker is needed, and without it the result
+can be wrong and the error does not show it. A sheet or an open shell has an
+area. A face whose loops
 wind the other way for its sense has a negative one.
 
 On a surface with breaks, such as a spline's knot lines, each p-curve is cut
@@ -4165,6 +4168,18 @@ let area = made.body.area(&MeasureOptions::default().with_error(1e-9))?;
 assert!((area.value() - 22.0).abs() <= area.error());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+A loop whose p-curves do not quite meet in `(u, v)`, as a boolean of bodies
+that miss each other by under a tolerance can leave one, is closed for an area
+or a volume by the straight segment from each p-curve's end to the next one's
+start. A step of more than half a domain round a surface that closes on itself
+goes round the surface. The error still does not cover p-curves that are off
+their edges by less than the tolerance, so that faces do not quite meet. A
+volume takes what is between them times its distance from the origin: for boxes
+of 3 mm that nearly miss, up to 7.5e-9 mm³ about 1 m out at the default
+tolerance and 4.6e-5 mm³ at a tolerance of 2^-10 mm, with errors of 2e-10 mm³
+or less. Measure near the origin where that matters.
+`signed_shell_volume` does not add the segments.
 
 ### Volume
 

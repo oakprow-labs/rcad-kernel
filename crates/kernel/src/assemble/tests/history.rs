@@ -108,7 +108,7 @@ fn assert_edge(operands: &[Body; 2], body: &Body, entity: EntityRef, entry: &Ent
             assert_eq!(whole, *entry == Entry::Kept);
         }
         Entry::Made { role, from, .. } => {
-            assert_eq!(*role, BooleanRole::IntersectionEdge);
+            assert_eq!(*role, BooleanRole::IntersectionEdge {});
             assert!(from.iter().all(|of| of.kind == Kind::Face));
             assert_eq!(of_each(operands, from), [1, 1]);
             for &of in from {
@@ -125,7 +125,7 @@ fn assert_vertex(operands: &[Body; 2], body: &Body, entity: EntityRef, entry: &E
         Entry::Kept => assert_on(owner(operands, entity), entity, at),
         Entry::Merged(from) => assert_eq!(of_each(operands, from), [1, 1]),
         Entry::Made { role, from, .. } => {
-            assert_eq!(*role, BooleanRole::IntersectionVertex);
+            assert_eq!(*role, BooleanRole::IntersectionVertex {});
             assert!(of_each(operands, from).iter().all(|&of| of > 0));
         }
         entry => panic!("{entry:?}"),
@@ -513,7 +513,7 @@ fn the_vertex_of_a_closed_arc_that_had_none_is_from_its_two_faces() {
             let start = made.body.halfedges().get(edge.halfedge()).unwrap();
             let id = made.body.vertices().id(start.origin()).unwrap();
             let want = Entry::Made {
-                role: BooleanRole::IntersectionVertex,
+                role: BooleanRole::IntersectionVertex {},
                 from: BTreeSet::from(arc.names),
                 request: BTreeSet::new(),
             };

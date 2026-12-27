@@ -647,7 +647,7 @@ fn slanted_cuts_are_right_at_the_default_tolerance() {
     for (solids, [first, second], common) in cases {
         for operation in OPERATIONS {
             let [one, two] = on_one_source(solids, 0);
-            let result = run(operation, one, two, options).unwrap();
+            let result = run(operation, one, two, options.clone()).unwrap();
             let want = match operation {
                 Operation::Union => first + second - common,
                 Operation::Intersection => common,

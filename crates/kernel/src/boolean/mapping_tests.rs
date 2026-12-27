@@ -96,26 +96,21 @@ fn a_pair_of_surfaces_that_is_not_solved_is_unsupported() {
 #[test]
 fn an_edge_and_a_face_that_are_not_solved_are_unsupported() {
     let [_, b, edge, _] = names();
-    let failure = |error| {
-        Failure::NewVertices(NewVertexError::Intersect {
-            first: edge,
-            second: b,
-            error,
-        })
-    };
     for error in [
         IntersectError::UnsupportedCurve,
         IntersectError::UnsupportedSurface,
     ] {
+        let failure = Failure::NewVertices(NewVertexError::UnsupportedPair {
+            first: edge,
+            second: b,
+            error,
+        });
         let want = BooleanFault::UnsupportedPair {
             first: edge,
             second: b,
         };
-        assert_eq!(mapped(failure(error)), want);
+        assert_eq!(mapped(failure), want);
     }
-    // Any other error of the intersector does not say what is not supported.
-    let other = IntersectError::Geometry(GeometryError::Overflow);
-    assert_eq!(mapped(failure(other)), unsolved(&[edge, b]));
 }
 
 #[test]
@@ -176,6 +171,7 @@ fn a_failure_that_names_nothing_is_unsolved_at_nothing() {
         Failure::NewVertices(NewVertexError::Topology(topology)),
         Failure::NewVertices(NewVertexError::Geometry(geometry)),
         Failure::NewVertices(NewVertexError::Locate(locate)),
+        Failure::NewVertices(NewVertexError::Intersect(IntersectError::UnsupportedCurve)),
         Failure::NewArcs(NewArcError::OddVertex { at: origin() }),
         Failure::NewArcs(NewArcError::Topology(topology)),
         Failure::NewArcs(NewArcError::Geometry(geometry)),

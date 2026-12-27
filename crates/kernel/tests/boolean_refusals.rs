@@ -131,27 +131,50 @@ fn walls_that_touch_are_refused() {
     );
 }
 
-// Walls of crossing axes that touch at a point: the step that meets this has
-// only the two faces to tell of.
-#[test]
-fn a_pair_of_faces_that_is_not_solved_is_named_first_operand_first() {
+/// A wall of radius 1.5 across one of radius 3, from outside, the two `over`
+/// into each other, and the fault of their union.
+fn walls_into_each_other(over: f64) -> ([Body; 2], BooleanFault, bool) {
     let ids = IdSource::new();
     let a = upright(&ids, 3.0, 10.0, [0.0; 3]);
     let b = drum(
         &ids,
         1.5,
-        18.0,
-        [-6.0, 1.5, 5.0],
+        12.0,
+        [-6.0, 4.5 - over, 5.0],
         [1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
     );
     let operands = [a.duplicate(), b.duplicate()];
     let (fault, source) = refused_with(a, b, Operation::Union, BooleanOptions::default());
+    (operands, fault, source)
+}
+
+// By the tolerance, the step that meets the two walls has no curve for them.
+#[test]
+fn a_pair_of_faces_that_is_not_solved_is_named_first_operand_first() {
+    let (operands, fault, source) = walls_into_each_other(Tolerance::default().linear());
     let BooleanFault::UnsupportedPair { first, second, .. } = fault else {
         panic!("{fault:?}");
     };
     assert_eq!([first.kind, second.kind], [Kind::Face; 2]);
     assert!(has(&operands[0], first) && has(&operands[1], second));
+    assert!(source);
+}
+
+// By hardly more, no step can tell the sliver from a touch. Which of the two
+// faults says so is not promised.
+#[test]
+fn a_result_that_cannot_be_vouched_for_names_operand_entities() {
+    let (operands, fault, source) = walls_into_each_other(1.1 * Tolerance::default().linear());
+    let named = match fault {
+        BooleanFault::Unsolved { at, .. } => at,
+        BooleanFault::UnsupportedPair { first, second, .. } => vec![first, second],
+        other => panic!("{other:?}"),
+    };
+    assert!(!named.is_empty());
+    for entity in named {
+        assert!(operands.iter().any(|body| has(body, entity)), "{entity:?}");
+    }
     assert!(source);
 }
 
@@ -238,8 +261,8 @@ fn cone(ids: &IdSource) -> Body {
 #[test]
 fn a_model_that_is_too_large_is_refused() {
     let ids = IdSource::new();
-    let a = boxed(&ids, [0.0; 3], [1.0; 3]);
-    let b = boxed(&ids, [2e6, 0.0, 0.0], [2e6 + 1.0, 1.0, 1.0]);
+    let a = boxed(&ids, [-9e5, 0.0, 0.0], [-9e5 + 1.0, 1.0, 1.0]);
+    let b = boxed(&ids, [9e5, 0.0, 0.0], [9e5 + 1.0, 1.0, 1.0]);
     let fault = refused(a, b, Operation::Union);
     assert!(
         matches!(fault, BooleanFault::ModelTooLarge { .. }),

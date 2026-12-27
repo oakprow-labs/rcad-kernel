@@ -285,6 +285,9 @@
 #[cfg(test)]
 extern crate self as kernel;
 
+// Nothing calls this yet; the boolean that splits faces (P5-25) does.
+#[cfg_attr(not(test), expect(dead_code))]
+mod arc_edges;
 mod boolean;
 mod cap_crossing;
 mod check;
@@ -317,6 +320,10 @@ mod ring;
 // Nothing calls this yet; the boolean that splits faces (P5-25) does.
 #[cfg_attr(not(test), expect(dead_code))]
 mod split_edges;
+// Nothing calls this yet; closed curves (P5-26) and the choice of the faces to
+// keep (P5-28) do.
+#[cfg_attr(not(test), expect(dead_code))]
+mod split_faces;
 mod sweep;
 
 pub use boolean::{

@@ -139,3 +139,42 @@ fn a_surface_gives_the_same_partials_whatever_order_is_asked_for() {
         }
     }
 }
+
+#[test]
+fn a_surface_point_is_the_weighted_sum_at_every_table_size() {
+    for p in DEGREES {
+        for q in [1, 3, 7, 8] {
+            let surface = surface(p, q, 0.25);
+            let (us, vs) = (knots(p), knots(q));
+            let across = vs.control_point_count();
+            for (u, v) in PARAMETERS.iter().zip(PARAMETERS.iter().rev()) {
+                let (bu, bv) = (us.basis_functions(*u), vs.basis_functions(*v));
+                let (bu, bv) = (bu.unwrap(), bv.unwrap());
+                let mut sum = [0.0; 4];
+                for (i, a) in (bu.first()..).zip(&bu.values) {
+                    for (j, b) in (bv.first()..).zip(&bv.values) {
+                        let at = i * across + j;
+                        let w = a * b * surface.weights()[at];
+                        let c = surface.control_points()[at];
+                        sum = [
+                            sum[0] + w * c.x,
+                            sum[1] + w * c.y,
+                            sum[2] + w * c.z,
+                            sum[3] + w,
+                        ];
+                    }
+                }
+                let got = surface.point_at(*u, *v).unwrap();
+                let miss = [got.x, got.y, got.z];
+                for k in 0..3 {
+                    let direct = sum[k] / sum[3];
+                    assert!(
+                        (miss[k] - direct).abs() < 1e-13,
+                        "degrees {p} {q} at {u} {v}: {} {direct}",
+                        miss[k]
+                    );
+                }
+            }
+        }
+    }
+}

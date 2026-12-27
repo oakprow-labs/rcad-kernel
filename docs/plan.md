@@ -1886,7 +1886,7 @@ Coincident, tangent and singular cases return their errors here.
   from a face; every ray of the list blocked in turn.
   _Depends on: P5-16, P5-18._
 
-- [ ] **P5-28. Classify and select.** Connected groups of faces, bounded by arcs; one
+- [x] **P5-28. Classify and select.** Connected groups of faces, bounded by arcs; one
   well-inside point of each is tested. A second point from each group must agree, or
   it is an error. Then the table: which groups each operation keeps. Only faces are
   classified: the edges and vertices follow from them.

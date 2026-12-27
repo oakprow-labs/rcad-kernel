@@ -21,8 +21,8 @@ pub enum Operation {
     Union,
     /// Only what is in both operands.
     Intersection,
-    /// The first operand minus the second: the second is inverted, and then
-    /// the two are joined as for a union.
+    /// The first operand minus the second: what is in the first and outside
+    /// the second.
     Subtraction,
 }
 

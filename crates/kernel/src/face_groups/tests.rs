@@ -20,6 +20,7 @@ use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder};
 use topology::{Body, HalfEdge, IdSource, LoopBoundary, MeasureOptions};
 
+mod choose;
 mod search;
 
 const T: f64 = 1.0 / 1024.0;

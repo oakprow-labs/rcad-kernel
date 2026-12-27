@@ -721,6 +721,14 @@ design changes.
   `a_fixture_with_values_added_writes_them_last_in_each_object` reads
   `two_sided_square`, whose ids it names.
 
+## B7: the usage guide's square sheet
+
+The first doctest of "Building a body" in `docs/usage.md` now ends with a
+one-sided sheet. It still builds the two-sided square and keeps its assertions
+on it (4 vertices, 4 edges, 2 faces, valid). Added after them: the back face is
+removed, and the sheet has 4 vertices, 4 edges, 1 face, 4 free halfedges, kind
+`Sheet`, and is valid. No assertion was removed or changed.
+
 ## Loops of arcs and lines are judged (S8a)
 
 In `crates/topology/tests/winding.rs`, `a_loop_of_an_arc_and_a_line_is_not_judged`

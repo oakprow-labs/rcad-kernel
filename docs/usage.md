@@ -3283,8 +3283,10 @@ the face it bounds. `EdgeGeometry` carries them. The p-curve has the same
 parameter as the curve, so on a plane a line's p-curve is a `Line2` with unit
 velocity over the same domain.
 
-This builds a square sheet: one square face on each side of the plane, sharing
-four edges.
+This builds a square sheet: one square face, with four free edges. The Euler
+operators get there through a two-sided square, one face on each side of the
+plane, and `remove_face` then takes the back face away. A two-sided square is a
+valid body, but a finished sheet is stored with one side.
 
 ```rust
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
@@ -3367,7 +3369,10 @@ assert_eq!(body.edges().len(), 4);
 assert_eq!(body.faces().len(), 2);
 assert!(body.validate(t).is_ok());
 
-// The finished sheet has one face, and its four edges are free on one side.
+// Remove the back face, which frees its side of the four edges, and say that
+// the body is a sheet.
+body.remove_face(back)?;
+body.set_kind(topology::BodyKind::Sheet);
 assert_eq!(body.faces().len(), 1);
 assert_eq!(body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none()).count(), 4);
 assert_eq!(body.kind(), topology::BodyKind::Sheet);
@@ -3396,7 +3401,8 @@ face of its own again, in the same shell. It refuses a loop that is not a hole
 (`ShellWouldSplit`). Neither operator joins or splits shells; faces of two
 shells are `DifferentShells`.
 
-On the square sheet above, the front face becomes a hole in the back:
+On the two-sided square above, before its back face is removed, the front face
+becomes a hole in the back:
 
 ```rust
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
@@ -3505,7 +3511,7 @@ let edge = |a: Point3, b: Point3| -> Result<EdgeGeometry, geometry::GeometryErro
     })
 };
 
-// The square sheet of "Building a body": two faces, four edges.
+// The two-sided square of "Building a body": two faces, four edges.
 let corners = [
     Point3::new(0.0, 0.0, 0.0),
     Point3::new(1.0, 0.0, 0.0),
@@ -3632,7 +3638,7 @@ gives the body back, apart from the IDs of the edges and halfedges.
 # let back = body.halfedges().get(body.halfedges().get(front)?.twin())?.parent_loop();
 # let back = body.loops().get(back.ok_or("no face on that side")?)?.face();
 # body.set_face_sense(back, false)?;
-// The square sheet above, with its back face turned: split its edge from
+// The two-sided square above, with its back face turned: split its edge from
 // corner 0 to corner 1 halfway.
 let old = body.halfedges().get(first)?.edge();
 let old_id = body.edges().id(old)?;
@@ -4335,7 +4341,7 @@ let edge = |a: Point3, b: Point3| -> Result<EdgeGeometry, geometry::GeometryErro
     })
 };
 
-// The square sheet of "Building a body": two faces, four edges.
+// The two-sided square of "Building a body": two faces, four edges.
 let corners = [
     Point3::new(0.0, 0.0, 0.0),
     Point3::new(1.0, 0.0, 0.0),

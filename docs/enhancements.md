@@ -513,12 +513,32 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-28 (`crates/kernel/src/face_groups/choose.rs`).
 
+## The check before a boolean returns: what it does not tell
+
+**What.** `checked`, the last step of a boolean, gives a result only if it passes `validate_geometry`. It has five limits.
+- `BooleanFault` has no variant for a step that cannot do its work, for a result that is not a sound body, or for a shell whose way out is not known. `run` gives each as a crate-private `Failure` with both operands. Two bodies with IDs from unrelated sources are one way to such a step.
+- Every shell that is inside out is called the wall of a cavity, `VoidResult`. It does not look at where the shells are, so a fault of an earlier step that turned a whole lump inside out would be called the same.
+- Shells are judged in the order they are stored, and the first that does not pass is told. A result with a cavity and with a shell of unknown way out can be told as either.
+- A result with next to no thickness, or with a spline whose weights are far apart, can be refused though it is good, as "A good solid can be undecided if a spline has weights far apart" has it for `validate_geometry`.
+- It does not find faces that cross each other, or shells that do. `validate_geometry` does not.
+
+**When it matters.** The first, as soon as a boolean is public: its caller has to be told something. The second and the last, only where an earlier step is wrong.
+
+**Options**
+1. **Give the public error a variant for what the kernel could not do,** when a boolean is made public. Recommended: it is one variant of a `#[non_exhaustive]` enum, and it is a new public name, so it is the owner's to choose.
+2. **Judge every shell by itself** and tell a cavity first. A few lines, and each volume is worked out twice where a result is refused.
+3. **Ask whether a shell that is inside out is inside another** before it is called a cavity. That is P5-47's ground.
+
+**Cost.** Options 1 and 2 are small, in `crates/kernel/src/boolean/run.rs`.
+
+**Source.** P5-30 (`crates/kernel/src/boolean/run.rs`).
+
 ## Putting a boolean's result together: touching points, cavities, IDs, roles and copies
 
 **What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, and `record_history`, which says where each entity of it is from, have six limits.
 - A result whose boundary comes to one point twice is `NonManifoldResult`: two bodies that rest on each other at a corner, or two parts of one body that a cut leaves joined at a point. That includes a corner whose edges go past a face, or stop short of it, by less than the tolerance, or than what those edges store if that is more. The vertex itself can be farther off, by what it stores. If only the vertex is within what it stores of the face, and no edge is, the two count as apart, as `new_vertices` has it. Of a face that was split, every piece within reach of the point counts, the sum of its own tolerance and that of its edges. So a result can be refused where a loose corner rests on a dropped piece that near to a kept one.
 - Where the operands only touch at a point of an edge and one of them is kept, the edge stays cut in two there. The body is right, but it has a vertex that it does not need, and the two halves have new IDs. The report calls them two pieces of the edge, and the vertex made.
-- A cavity comes back as a shell that is inside out. `validate_geometry` refuses it; `VoidResult` is P5-30's to give.
+- A cavity comes out of these steps as a shell that is inside out. They do not refuse it; the check before returning gives `VoidResult` for it (see above).
 - Operands with IDs from two unrelated sources are mostly refused, with `IdNotFresh`, as `copy_from` has it, where something of both is kept. If only one of them is kept, or nothing, the body is made, and its history is refused if a number is in both operands, if a new entity got one that an operand has, or if splitting gave one to something new of each (`ReportError::SharedOperandId`, `NewEntityReusesId` and `AssembleError::SharedNewId`). The last is what two bodies of one saved model give that are loaded each on its own and are both split. It is refused also where one of the two is not in the result. `check_operands` refuses a number that names a vertex, an edge or a face of both, and lets the rest through. What a refusal names is an ID in its own operand, and there the same number can name something in the other too.
 - Two edges or two vertices that are made from the same entities have the same entry in the report: the two lines where a plane goes down into a cylinder, or the two points where an edge goes through one. So have two pieces of one face. The report does not say which is which.
 - Each operand is copied once to cut it open and once for each way that its faces are used, turned over or not, also where few of its faces change. For each arc the cut can walk all faces of a shell.
@@ -526,7 +546,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The second, for a feature that names an edge that another body only rested on. The fourth, for bodies loaded each with a source of its own. The fifth, for a feature tree that has to find one of the two again after the operands move. The sixth, for a small hole in a body of thousands of faces.
 
 **Options**
-1. **Leave it.** Recommended: the first is a result that a solid cannot have, the third is refused by P5-30, and the fourth is an error with a name. The fifth needs the rule for names of the feature tree, which is not written yet.
+1. **Leave it.** Recommended: the first is a result that a solid cannot have, the third is refused by the check before returning, and the fourth is an error with a name. The fifth needs the rule for names of the feature tree, which is not written yet.
 2. **Join the two halves of such an edge again** before the body is given back, with `join_edges_kill_vertex`. The edge has a new ID even so, unless the cut is not made at all.
 3. **Refuse operands from unrelated sources in `check_operands`,** before any work.
 4. **Work on one copy,** and take the dropped faces out of it before it is cut, where no vertex has more than two arcs.

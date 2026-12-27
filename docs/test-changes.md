@@ -973,6 +973,15 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 
 In `crates/kernel/src/assemble/tests.rs`, `assert_sound` also checks the history of each result, with `assert_history`. What it checked before is as it was. `Sites`, its `of`, `pairs`, `ridge`, `whole_turn` and `on_the_corner` can be used by the tests beside theirs now.
 
+## What the assembly tests make is also put through the check (P5-30) — 2026-12-27
+
+`Case::make` in `crates/kernel/src/assemble/tests.rs` now hands every body that it
+assembles, with its history, to the check before returning: it must pass, with
+rays from outside agreeing, or be `VoidResult` where a shell of it is inside out.
+Where the history is refused there is nothing to hand over. `numbered_after` in
+`assemble/tests/unrelated_ids.rs` is now seen by the other test modules. No
+assertion was weakened or removed.
+
 ## The corpus of hard cases is read by the tests of `kernel` itself (P5-27) — 2026-12-24
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.

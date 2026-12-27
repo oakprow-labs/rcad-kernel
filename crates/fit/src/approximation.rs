@@ -399,18 +399,9 @@ fn misses<const K: usize>(
             all.push((norm(miss)?, s, i));
         }
     }
-    // Stable, so equal residuals keep their order.
     Ok(all)
 }
 
-/// Where to add a knot for a row at `at`: one of `places`, which are sorted,
-/// inside the span that holds `at`. `None` if that span has no place left.
-///
-/// A knot at the worst row itself follows a corner in the data. Near an end
-/// of the span it would leave a sliver, and the next worst row would be in
-/// the rest of the span again, so the span is halved instead. A row on a knot
-/// has two spans: the longer is taken, the first of equal ones, and the other
-/// if it has no place.
 /// The knot for the worst of the `misses` over the tolerance that `place` has
 /// one for. `misses` is `(residual, set, row)` in the order of sets and rows,
 /// `worst` the first of the largest. Among equal residuals the earlier row is
@@ -432,11 +423,20 @@ fn knot_for(
             .copied()
             .filter(|&(residual, ..)| !meets(residual, tolerance))
             .collect();
+        // Stable, so equal residuals keep their order.
         over.sort_by(|a, b| b.0.total_cmp(&a.0));
         over.iter().find_map(|&(_, set, row)| place(set, row))
     })
 }
 
+/// Where to add a knot for a row at `at`: one of `places`, which are sorted,
+/// inside the span that holds `at`. `None` if that span has no place left.
+///
+/// A knot at the worst row itself follows a corner in the data. Near an end
+/// of the span it would leave a sliver, and the next worst row would be in
+/// the rest of the span again, so the span is halved instead. A row on a knot
+/// has two spans: the longer is taken, the first of equal ones, and the other
+/// if it has no place.
 pub(crate) fn place_for(knots: &[f64], places: &[f64], at: f64) -> Option<f64> {
     let (below, above) = (
         knots.partition_point(|&u| u < at),

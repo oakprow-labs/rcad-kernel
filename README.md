@@ -326,7 +326,7 @@ licence. The licence text decides; this summary does not change it.
 [NOTICE](NOTICE) holds the copyright notice.
 
 Companies that need terms other than the AGPL can get in touch at
-<team@oakprow.com>.
+<helm@tiphyslabs.com>.
 
 Earlier commits and releases keep the licence they were published under: the
 Apache License 2.0; later the

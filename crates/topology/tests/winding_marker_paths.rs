@@ -5,6 +5,7 @@
 use crate::collapsed_bodies::{
     H, Pcurve, cone, face, mark, marked, path, sphere, spline_sphere, tol, twin,
 };
+use crate::collapsed_side_records::Unrecorded;
 use geometry::{
     Circle, Circle2, Ellipse2, ParameterRange, Plane, Point2, Point3, SignedArea, Vector2, Winding,
 };
@@ -183,8 +184,9 @@ fn two_curved_marker_paths_in_one_loop_are_both_added() {
 
 /// Two faces that share one closed edge, with `along` as its p-curve on both,
 /// each loop closed by the path `back`, from the end of `along` to its start.
-/// Returns the halfedge that runs with `along`.
-fn closed_by_a_marker(along: &Pcurve, back: &Pcurve, backwards: bool) -> (Body, H) {
+/// The senses are those of a loop of `with` that winds `turn`. Returns the
+/// halfedge that runs with `along`.
+fn closed_by_a_marker(along: &Pcurve, back: &Pcurve, backwards: bool, turn: Winding) -> (Body, H) {
     let square = ParameterRange::new(-1.0, 1.0).unwrap();
     let surface = Plane::new(world(), square, square, tol()).unwrap();
     let mut body = Body::new(IdSource::new());
@@ -202,6 +204,10 @@ fn closed_by_a_marker(along: &Pcurve, back: &Pcurve, backwards: bool) -> (Body, 
     flip_sense(&mut body, against);
     mark(&mut body, with, back.clone(), backwards);
     mark(&mut body, against, back.clone(), !backwards);
+    if turn == Winding::Clockwise {
+        flip_sense(&mut body, with);
+        flip_sense(&mut body, against);
+    }
     (body, with)
 }
 
@@ -218,10 +224,15 @@ fn a_loop_whose_only_area_is_its_marker_path_winds_as_the_path_bulges() {
         for rise in [0.5, -0.5] {
             for (from, to, backwards) in [(B, A, false), (A, B, true)] {
                 let (back, _) = bulge(kind, from, to, rise);
-                let (body, with) = closed_by_a_marker(&along, &back, backwards);
+                let turn = if rise > 0.0 {
+                    Winding::Clockwise
+                } else {
+                    Winding::CounterClockwise
+                };
+                let (body, with) = closed_by_a_marker(&along, &back, backwards, turn);
                 let what = format!("{kind:?} {rise} {backwards}");
-                assert_winds(&body, with, rise < 0.0, &what);
-                assert_winds(&body, twin(&body, with), rise < 0.0, &what);
+                assert_winds(&body, with, true, &what);
+                assert_winds(&body, twin(&body, with), true, &what);
             }
         }
     }
@@ -235,11 +246,15 @@ fn the_chord_of_a_marker_path_would_give_the_wrong_sign() {
     for first in KINDS {
         let (along, _) = bulge(first, A, B, 0.25);
         for kind in KINDS {
-            for (rise, kept) in [(1.0, false), (0.1, true), (-1.0, true)] {
+            for (rise, turn) in [
+                (1.0, Winding::Clockwise),
+                (0.1, Winding::CounterClockwise),
+                (-1.0, Winding::CounterClockwise),
+            ] {
                 let (back, _) = bulge(kind, B, A, rise);
-                let (body, with) = closed_by_a_marker(&along, &back, false);
+                let (body, with) = closed_by_a_marker(&along, &back, false, turn);
                 let what = format!("{first:?} {kind:?} {rise}");
-                assert_winds(&body, with, kept, &what);
+                assert_winds(&body, with, true, &what);
             }
         }
     }
@@ -276,18 +291,43 @@ fn a_marker_path_is_judged_just_past_the_bound_and_refused_just_within() {
             }
             let (back, area) = sum(past);
             assert!(area.value().abs() > area.bound(), "{kind:?}");
-            let (body, with) = closed_by_a_marker(&along, &back, false);
-            let kept = winding == Winding::CounterClockwise;
-            assert_winds(&body, with, kept, &format!("{kind:?} past {past:e}"));
+            let (body, with) = closed_by_a_marker(&along, &back, false, winding);
+            assert_winds(&body, with, true, &format!("{kind:?} past {past:e}"));
 
             let (back, area) = sum(within);
             assert!(area.value().abs() <= area.bound(), "{kind:?}");
-            let (body, with) = closed_by_a_marker(&along, &back, false);
+            let (body, _) = closed_by_a_marker(&along, &back, false, winding);
             let expected = Err(ValidationError {
                 fault: Fault::LoopTooThin,
-                entity: Entity::Loop(outer(&body, with)),
+                entity: Entity::Loop(body.faces().iter().next().unwrap().1.outer_loop()),
             });
             assert_eq!(body.validate(tol()), expected, "{kind:?} within {within:e}");
         }
     }
+}
+
+// Only a path of an outside type is left: it has no record and no area to add,
+// so its loop cannot be judged, as `validate` states.
+#[test]
+fn a_marker_path_with_no_record_leaves_its_loop_unjudged() {
+    let mut body = cone();
+    let h = marked(&body)[0];
+    mark(&mut body, h, Arc::new(Unrecorded), false);
+    assert_eq!(body.validate(tol()), Ok(()));
+    flip_sense(&mut body, h);
+    assert_eq!(body.validate(tol()), Ok(()));
+}
+
+#[test]
+fn a_marker_path_whose_area_cannot_be_had_is_too_thin() {
+    let points = [(0.0, 0.0), (PI, 1.0), (2.0 * PI, 0.0)].map(|(u, v)| Point2::new(u, v));
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let weights = vec![5e-324, f64::MAX, 5e-324];
+    let spline = NurbsCurve2::new(knots, points.to_vec(), weights).unwrap();
+    assert!(spline.chord_area().is_err());
+    let mut body = cone();
+    let h = marked(&body)[0];
+    mark(&mut body, h, Arc::new(spline), false);
+    let found = body.validate(tol()).map_err(|error| error.fault);
+    assert_eq!(found, Err(Fault::LoopTooThin));
 }

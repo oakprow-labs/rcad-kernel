@@ -51,6 +51,7 @@ Every crate shares the workspace version in the root `Cargo.toml`. Each release
 into `main` is numbered `0.N.0`, where N is the release number (Release 4 is
 0.4.0), and `main` is tagged `v0.N.0`; fixes between releases are `0.N.1` and
 so on. Versions stay below 1.0 until the public API is settled. Nothing is
-published to a registry.
+published to a registry. A crate's first publish, when the owner decides on
+one, is described in [docs/RELEASING.md](docs/RELEASING.md).
 
 Outside contributions are not open yet: only collaborators can open pull requests here.

@@ -6,4 +6,4 @@ Chosen: compare the two bodies through the public API, with points within the to
 
 Revisit: if a crate other than `kernel` needs the helper, move it to `test-bodies`. This is cheap to reverse, as it is test code only.
 
-Edit (2026-12-27): PR #PRNUM moves the comparison to `test_bodies::same`, as the `Revisit` line has it. The step through JSON stays in `kernel`'s tests, so `test-bodies` does not need `serde_json`. Points are no longer all compared within the tolerance: vertices and splines are compared bit for bit, and other shapes within 1e-12 of the body's largest length.
+Edit (2026-12-27): PR #449 moves the comparison to `test_bodies::same`, as the `Revisit` line has it. The step through JSON stays in `kernel`'s tests, so `test-bodies` does not need `serde_json`. Points are no longer all compared within the tolerance: vertices and splines are compared bit for bit, and other shapes within 1e-12 of the body's largest length.

@@ -98,7 +98,7 @@ below that, Missing at 0.
 | Area | State | Notes |
 |---|---|---|
 | Geometry | Works | Lines, circles, ellipses, planes, cylinders, cones and tori, and the nearest point on the simpler ones. A whole sphere as a body is still to come |
-| B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A sheet is still stored two-sided |
+| B-rep | Mostly works | Euler operators, `validate()`, removing faces, capping, inverting. A finished sheet has one side |
 | Exact tests, area, volume | Works | Exact predicates and winding. Area and volume are checked on planes, cylinders and spline faces |
 | Saving and loading | Partial | Records and JSON for bodies and every shape but the sphere. Checked only against rcad's own writer; loading does not check winding |
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |

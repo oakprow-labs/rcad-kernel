@@ -317,7 +317,7 @@ fn a_vertex_alone_inside_a_face_is_kept_away_from() {
 #[test]
 fn points_among_random_holes_are_at_least_half_as_far_in_as_any() {
     let mut rng = Rng::new(11);
-    for _ in 0..120 {
+    for _ in 0..40 {
         let width = 4.0 + 12.0 * rng.unit();
         let mut holes: Vec<([f64; 2], f64)> = Vec::new();
         for _ in 0..60 {

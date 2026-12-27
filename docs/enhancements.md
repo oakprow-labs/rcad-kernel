@@ -1323,13 +1323,33 @@ slowest tests of the cylinder branches spend most of their time here.
 
 **Options.** (1, recommended) Keep the rotated triangle up to the first column that the new
 knot changes, and rotate only the rows after it, which gives the same bits. (2) Add more
-than one knot a pass, which changes the result. (3) Work out each pass's basis functions
-once, for the solve and the residuals both, which is a small gain.
+than one knot a pass, which changes the result. Working out each pass's basis functions
+once, for the solve and the residuals both, is done, with the same bits.
 
 **Cost.** Option 1 is state in `BandedLeastSquares` and a proof that the kept part is
 unchanged.
 
 **Source.** PR #466.
+
+### What is left of the time of the slowest tests
+
+**Limit.** A second pass at the code behind the slowest tests took about an eighth off the
+suite's CPU time with the same results bit for bit, short of the quarter aimed at. What the
+profiles show next either changes results or is a larger piece of work.
+
+**When it matters.** For the nightly, which runs the suite ten times under one time limit,
+as tests are added.
+
+**Options.** (1, recommended) The fit's restart (above): the solve and its basis functions
+are about half of the time of the cylinder-branch tests. (2) Keep a face's flattened
+boundary from one point to the next in the kernel's point location: flattening is about a
+sixteenth of the kernel assembly tests. Same results. (3) A cheaper norm than `hypot` in
+`BandedLeastSquares::add_row`, which is about a sixth of the cylinder-branch tests. It
+changes results. (4) Another root finder for the nearest point of an ellipse: sines and
+cosines are about half of the random curve pair tests. It changes results. The shares are
+from samples of builds at `opt-level` 1.
+
+**Source.** The PR that made the second pass.
 
 ### A closed path's frames do not close
 

@@ -1106,7 +1106,12 @@ In `crates/kernel/tests`:
 
 P4-8 gave an arc a spline surface, and `revolve_solid` refused it. It is a `Sphere` or a `Torus` now, so tests that asked for the spline or the refusal ask for those. Every test keeps its name and its inputs. These changes are provisional until the owner approves them.
 
-One answer changes from accepted to refused. An arc that is not about a centre on the axis and gets to the linear tolerance from it or nearer, or past it by less than that, was a spline surface. It is `TorusReachesAxis` now, as docs/plan.md asks of a tube that reaches the inner part. It still is not `ProfileCrossesAxis`.
+Two kinds of arc that `revolve_circle` accepted, as spline surfaces, are refused now. Both are `TorusReachesAxis`, as docs/plan.md asks of a tube that reaches the inner part, and still not `ProfileCrossesAxis`:
+
+- An arc that is not about a centre on the axis and gets to the linear tolerance from it or nearer, or past it by less than that.
+- An arc whose centre is the linear tolerance or more past the axis, however far the arc itself is from the axis. The gently bulged side of a barrel is such an arc: 3 mm from the axis at its ends and 4 mm at its belly, it can have a radius of 5 mm about a centre 1 mm past the axis.
+
+`revolve_solid` refused every arc before, so it takes nothing back. Given as a spline, from `NurbsCurve::from_circle`, the barrel's arc is turned by `revolve_spline` and built by `revolve_solid`. `a_barrel_about_a_centre_past_the_axis_is_refused_however_far_the_arc_is` and `a_barrel_about_a_centre_past_the_axis_is_built_only_as_a_spline` are new and show both.
 
 In `crates/construct/tests`:
 

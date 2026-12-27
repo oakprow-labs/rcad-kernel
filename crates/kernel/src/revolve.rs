@@ -243,7 +243,8 @@ impl From<LayeredError> for RevolveError {
 ///   - [`RevolveError::Side`] with what [`revolve_circle`] refuses, such as
 ///     `Geometry(TorusReachesAxis)` for an arc that is not about a centre on the axis
 ///     and gets to the linear tolerance from the axis or nearer (`<=`), also if only its
-///     corner does, and [`RevolveError::UnsupportedSide`] for an arc that is out of the
+///     corner does, or whose centre is that far or farther past the axis, as for the
+///     bulged side of a barrel, which can be given as a spline, and [`RevolveError::UnsupportedSide`] for an arc that is out of the
 ///     profile's plane by so much that it is off its torus, or its centre off the axis,
 ///     by the linear tolerance or more;
 /// - [`RevolveError::Side`] with `Geometry(ExtentBelowTolerance)` and the

@@ -826,6 +826,8 @@ fn between([a, b]: [f64; 2]) -> Result<ParameterRange, ConstructError> {
 /// `Geometry(TorusReachesAxis)` for an arc that is not about a centre on the axis and
 /// gets to the linear tolerance from the axis or nearer (`<=`), or whose centre is the
 /// linear tolerance or more past the axis, so that it is on the inner part of its torus.
+/// The latter can be far from the axis, as the gently bulged side of a barrel is:
+/// [`revolve_spline`] turns its [`NurbsCurve::from_circle`].
 pub fn revolve_circle(
     circle: &Circle,
     axis_origin: Point3,

@@ -1359,13 +1359,24 @@ points to hide it.
 **Limit.** `Torus::new` refuses a torus whose smallest distance from the axis
 over the `v` domain used is at most the linear tolerance
 (`GeometryError::TorusReachesAxis`). Spindle and horn tori, and a lemon or
-apple cut that reaches the axis, cannot be built as a `Torus`.
+apple cut that reaches the axis, cannot be built as a `Torus`. Nor can an arc
+that stays clear of the axis, if its centre is past it: all of it is on the inner
+part of its tube.
 
-**When it matters.** For a revolved arc whose centre is not on the axis and which
-ends on it, touches it or is about a centre past it, such as a lemon, an ogive or a
-pointed nose. Since P4-27, `revolve_circle` and `revolve_solid` refuse it with this
-error. Given as a spline, from `NurbsCurve::from_circle`, one that only ends on the axis is
-built if its control points stay on the profile's side.
+**When it matters.** For two kinds of revolved arc. Since P4-27, `revolve_circle` and
+`revolve_solid` refuse both with this error:
+
+- A gently bulged side, such as a barrel's, whose centre is the linear tolerance or
+  more past the axis, however far the arc is from the axis. This is a common shape.
+  Given as a spline, from `NurbsCurve::from_circle`, it is built.
+- An arc whose centre is not on the axis and which ends on the axis or touches it, such as
+  a lemon, an ogive or a pointed nose. Given as a spline, one that only ends on the
+  axis is built if its control points stay on the profile's side.
+
+The error's `distance` is that of the whole tube, the ring radius less the tube's, and
+not the arc's. For a barrel of radius 5 mm about a centre 1 mm past the axis it says
+-4 mm, though the arc is never nearer than 3 mm. A message that names the centre past
+the axis would be clearer.
 
 **Options**
 
@@ -4320,7 +4331,7 @@ The cancellation is in the absolute error, so it hurts a small body most. The in
 
 **Update (P4-27 part 1).** `volume` can be off by far more than the error it reports for a small revolved body far from the origin whose axis is a little out of the profile's plane, or leans across it, by less than the linear tolerance. The body is valid, but its cones and cylinders miss the caps by up to that much, and the gap counts times the distance from the origin. Measured at (1000, 1000, 1000) mm with an axis 2e-6 mm out of the plane at one end and 2e-6 mm the other way at the other, turned 4 radians: a section about 1 mm across was 1.2e-3 mm3 off with walls (0.07 %) and 6.6e-4 with slanted sides. One about 0.1 mm across was 6.6 % and 5.2 % off. The reported errors were 3e-8 mm3 or less. By a full turn the largest was 1.2e-5 of the volume, and at the origin none was over 4e-10 of it. This is new with cones: before, such a leaning wall or slanted line was refused, and given as a spline of degree 1 it has a side that meets the caps, which was within 7e-9 of the volume. **When it matters:** for parts of about 1 mm or less, 1 m or more from the origin. **Options:** option 1 above, a reference point near the body (recommended), or build near the origin and measure before moving. **Source.** P4-27 part 1.
 
-**Update (P4-27 part 2).** Spheres and tori have the same limit. By a part turn an axis that is only shifted out of the profile's plane, and does not lean, shows it too, for every section but one of lines along the axis and square to it that is clear of the axis. For that section only a leaning axis can. Measured on sections about 1 mm across, built at (1000, 1000, 1000) mm about a tilted axis against the same at the origin, turned 4 radians. With the axis shifted by 2e-6 mm: under 1e-11 of the volume for a square ring clear of the axis, 5.5e-7 for slanted sides clear of it, 9.3e-6 for a whole tube, 2.2e-6 for half a tube, 6.6e-5 for half a ball, and 5.6e-5 for a square with a side on the axis, whose sides are planes and a cylinder, so that this is not new with cones. It grows with the shift: 2.6e-4 for half a ball at 8e-6 mm. With the axis not shifted all were under 2e-11, and by a full turn all were within the reported error. The reported errors by a part turn were 2e-7 mm3 or less. **When it matters** and **options** as above. **Source.** P4-27 part 2.
+**Update (P4-27 part 2).** Spheres and tori have the same limit. For a very small body the error can be larger than the volume, which can then have the wrong sign: a ball of radius 0.01 mm at (1000, 1000, 1000) mm, turned 4 radians, has 2.7e-6 mm3, and with the axis 6e-6 mm out of the plane gave 7.2e-5 mm3 to one side and -6.7e-5 to the other, with a reported error of 9e-12. By a part turn an axis that is only shifted out of the profile's plane, and does not lean, shows it too, for every section but one of lines along the axis and square to it that is clear of the axis. For that section only a leaning axis can. Measured on sections about 1 mm across, built at (1000, 1000, 1000) mm about a tilted axis against the same at the origin, turned 4 radians. With the axis shifted by 2e-6 mm: under 1e-11 of the volume for a square ring clear of the axis, 5.5e-7 for slanted sides clear of it, 9.3e-6 for a whole tube, 2.2e-6 for half a tube, 6.6e-5 for half a ball, and 5.6e-5 for a square with a side on the axis, whose sides are planes and a cylinder, so that this is not new with cones. It grows with the shift: 2.6e-4 for half a ball at 8e-6 mm. With the axis not shifted all were under 2e-11, and by a full turn all were within the reported error. The reported errors by a part turn were 2e-7 mm3 or less. **When it matters** and **options** as above. **Source.** P4-27 part 2.
 
 
 ## Slack p-curves can turn the sign of a thin ring

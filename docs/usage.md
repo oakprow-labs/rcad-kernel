@@ -2155,9 +2155,10 @@ from the side away from the axis. Out of the profile's plane by less than the to
 the arc is judged in that plane. The tube of a torus may be as wide as its ring or wider
 if the arc stays on the outer part. An arc that gets to the linear tolerance from the
 axis or nearer, with its centre off the axis, is `Geometry(TorusReachesAxis)`, and so is
-one with its centre past the axis, which is all on the inner part. Its spline, from
-`NurbsCurve::from_circle`, can be turned instead if its control points stay on the
-profile's side. A sphere whose centre was a little off
+one with its centre the tolerance or more past the axis, which is all on the inner part. That
+includes a gently bulged side, as of a barrel, however far it is from the axis. The
+arc's spline, from `NurbsCurve::from_circle`, can be turned instead if its control
+points stay on the profile's side, as a barrel's do. A sphere whose centre was a little off
 the axis still goes through the ends of the arc, so its radius can differ from the
 arc's, for a short arc near a pole by far more than the centre was off.
 
@@ -4719,7 +4720,8 @@ A `RevolveError` is one of:
   is that short. A spline gives it for a control point less than the tolerance from
   the axis that does not go on to it with an end, with that distance. An arc that is not
   about a centre on the axis and gets that near it, or to that distance, gives
-  `Geometry(TorusReachesAxis)`. A p-curve next to a side with the angle that cannot be brought within 10 times the linear tolerance
+  `Geometry(TorusReachesAxis)`, and so does one whose centre is past the axis by that
+  distance or more, such as a barrel's side: give it as a spline. A p-curve next to a side with the angle that cannot be brought within 10 times the linear tolerance
   gives `Fit` here, with the spline's position;
 - `Layered` and `Invalid`, as for an extrusion.
 

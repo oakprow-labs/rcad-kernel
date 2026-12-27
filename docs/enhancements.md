@@ -1390,7 +1390,7 @@ changes results. (4) Another root finder for the nearest point of an ellipse: si
 cosines are about half of the random curve pair tests. It changes results. The shares are
 from samples of builds at `opt-level` 1.
 
-**Source.** PR #PRNUM.
+**Source.** PR #471.
 
 ### A closed path's frames do not close
 

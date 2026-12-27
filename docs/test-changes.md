@@ -375,6 +375,18 @@ now `[-1.0, 1.0]` and the middle value `0.0`, an outer patch that stays off the
 axis. The assertions are the same, and the refusal of a torus that reaches its
 axis is pinned by its own tests.
 
+## A body on a sphere is now saved (G6 part 2) — 2026-12-25
+
+`a_body_on_an_analytic_sphere_is_still_not_saved` in
+`crates/topology/tests/collapsed_side_records.rs` expected
+`TopologyError::NoGeometryRecord` for the three bodies on a `Sphere`. G6 part 2
+adds `SurfaceRecord::Sphere`, so that expectation can no longer hold. The test
+is now `a_body_on_an_analytic_sphere_is_saved_and_comes_back`: every sound body
+is saved, and loads back with its markers and a clean `validate` and
+`validate_geometry`, which is stronger than the old assertion. A body on a
+surface with no record is still refused, by `a_path_without_a_record_cannot_be_saved`
+in the same file and the `Unrecorded` tests in `crates/topology/tests/records.rs`.
+
 ## Path frames at the step limit — 2026-12-13
 
 In `crates/construct/tests/path_frames_boundaries.rs`, the comment in
@@ -862,6 +874,14 @@ The plane along the axis still expects the error for those rings, so the name st
 
 `a_surface_that_is_not_covered_yet_is_an_error` in `crates/intersect/tests/surface_planes.rs` expected `UnsupportedSurface` for a cylinder with itself, as a pair that no task had solved yet. It is one surface, and P5-14 returns `Coincident` for it, so the pair is replaced by two cylinders whose axes cross and whose radii differ, which P5-15 takes. The other two pairs and the expected error are the same.
 
+## Two cylinders where one passes right through the other are solved (P5-15, part 1) — 2026-12-26
+
+P5-14 refused every pair of cylinders with no closed form. Part 1 of P5-15 solves those that are apart and those where every ruling of the thinner reaches the tolerance or more into the wider, so three tests change. The names of the tests are the same.
+
+- `a_pair_without_a_closed_form_is_an_error` (`crates/intersect/tests/surface_cylinders.rs`): two of its three skew or unequal pairs are now solved, one as `Empty` and one as two curves. They are replaced by two pairs where the thinner only dips into the wider, which are still `UnsupportedSurface`. The third pair and the thin pair are the same.
+- `radii_that_differ_by_the_tolerance_are_not_equal` (same file): where the radii differ by the tolerance or more, it expected `UnsupportedSurface`, and now expects two closed curves and no crossing points. The expectations below the tolerance are the same.
+- `a_surface_that_is_not_covered_yet_is_an_error` (`crates/intersect/tests/surface_planes.rs`): the crossing cylinder of radius 1 is moved 2 along y, so that it only dips into the other, which is still `UnsupportedSurface`.
+
 ## The layered builder's test helpers describe several layers (P4-21, part 2) — 2026-12-22
 
 The helpers in `crates/kernel/tests/layered.rs` (`Prism`, `Parts`, `check`, `check_report`) described one layer. They now describe a stack of rings, each the outline scaled and moved, and are shared with the new `crates/kernel/tests/layered_stack.rs`. `check` compares counts with the formulas for `n` segments and `m` layers, which for one layer are the ones it had, and takes the volume's error against the size of the expected volume, so that a negative one can be checked. No `#[test]` function in the file changed, and no expected value.
@@ -967,6 +987,14 @@ Part 1 built a point at the last section only, and `loft_solid` and `loft_sheet`
 
 The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`, `ending_at`, `built`, `markers`, `area`, `assert_area` and `free_edges`. `check_point` and `check_uprights` are the same checks, in terms of `check_valid`, `check_apex`, `check_runs_to` and `check_no_cap`, which the new file calls with the start. Nothing else in that file changed.
 
+## The note on the loft that dips below its first cap is corrected — 2026-12-26
+
+`loft_solid` refuses a side that passes through a cap now. The comment on `nearly_coincident_sections_fold_the_loft_through_its_cap` in `crates/kernel/tests/corpus_hard_inputs.rs` said that its side passes through the flat cap, and that building it is wrong. It does not: the radius is over 1 wherever `z` is under 0, so the side passes through the plane of the cap outside the cap. Only the comment changed. The name, the sections, every assertion and every expected value are the same, the solid is still built, and the name says more than is true. `crates/kernel/tests/loft_cap.rs` has the case with the middle circle narrower, which is refused.
+
+## The unit test of a wall along the outline of a cap has a new budget — 2026-12-26
+
+`a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
+
 ## A boolean's result is made with its report (P5-29, part 2) — 2026-12-27
 
 `BooleanResult::new` takes the change report too, so `the_result_hands_back_its_body` in `crates/kernel/src/boolean/tests.rs` passes an empty one. Its assertions are the same.
@@ -1038,6 +1066,27 @@ No expected value of an earlier test changes. These helpers in `crates/kernel/te
 
 The example of revolved bodies in docs/usage.md and `crates/kernel/src/lib.rs` also makes a ball from half a circle. What it had is as it was.
 
+## Spline sides are built in part turns and in rings (P4-26) — 2026-12-26
+
+Three tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for profiles that P4-26 builds now. They keep their names, and each profile and angle stays as a case. A body that is built is checked with `validate()`, the geometric check, its counts, and its volume by Pappus's theorem (`check_part` and `check_ring` of `revolve_spline_sides.rs`, which are `pub` now).
+
+- `a_side_of_another_kind_is_refused` (`revolve_boundaries.rs`): the washer with a bulging outer wall, turned 1 radian, has 8 vertices, 12 edges, 6 faces and a volume of 152/15. The slanted line and the circle are refused as before.
+- `a_closed_spline_by_a_full_turn_and_one_ulp_either_side` (`revolve_ring_boundaries.rs`): half a turn is built, with 2 vertices, 3 edges and 3 faces. One ulp less than `TAU` is `CapsTooClose`, one ulp more is `ExceedsFullTurn`, and 0 and NaN are `InvalidAngle`.
+- `other_curved_sides_have_no_full_turn` (same file): the lens of two parabolas, the washer with a bulging wall and the closed spline with a crease are rings now, with volumes of `16 TAU`, `152/15 TAU` and `16 TAU`. The circle is refused as before. The name now holds for the circle only.
+
+`backwards` and `check_markers` in `revolve_poles.rs` and `assert_flux` there are `pub`, for `revolve_spline_sides.rs`.
+
+## A spline side next to a cylinder is built (P4-26a) — 2026-12-26
+
+Six tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for a spline next to a cylinder, which is built now. They keep their names, and each profile and angle stays as a case. Where a name says "refused" it is no longer true of these profiles. The other assertions are as before. **Provisional until the owner agrees.**
+
+- `a_spline_beside_a_cylinder_is_refused` (`revolve_poles_boundaries.rs`): the bullet and the turned-over cup are built, with 3 vertices, 4 edges and 3 faces, a fitted rim, and a volume of `15.6 TAU`. The shouldered case is as before.
+- `a_spline_beside_a_cylinder_is_refused_in_a_part_turn_and_in_a_ring` (`revolve_spline_sides.rs`): both are built, pass the geometric check, and have their counts, genus, two fitted rims and volume.
+- `a_profile_end_as_far_from_the_axis_as_the_linear_tolerance` (`revolve_poles_boundaries.rs`): at the tolerance and one ulp over, a ring with a cylinder of that radius is built. Its counts, radius and rims are checked.
+- `a_part_turn_of_a_profile_end_as_far_from_the_axis_as_the_linear_tolerance` (`revolve_spline_sides.rs`): the same for a part turn, with the geometric check.
+- `a_profile_end_near_a_tilted_axis` (`revolve_poles_boundaries.rs`): the end just over the tolerance, on 50 tilted axes, is built. The geometric check, counts, radius, rims and the named side are checked.
+- `a_short_edge_on_the_axis_beside_the_sides_of_splines` (`revolve_poles_boundaries.rs`): with a wall beside the spline, the sides are built, so the edge on the axis just under the tolerance is now what is refused: `Side` with `ExtentBelowTolerance` of that length, at its own position, 4.
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
@@ -1087,6 +1136,48 @@ Part 1 refused an edge less than the linear tolerance from the axis, and every f
 - `errors_say_what_is_wrong`: the message for that error says that it is about a profile clear of the axis. The example of a `Side` error is an edge with one end on the axis, since one with both ends there is no longer an error.
 
 `an_edge_just_inside_the_linear_tolerance_of_a_tilted_axis` and the other new tests in that file add to these. In `crates/kernel/tests/revolve.rs`, the closure that moves the start of a line's domain is now the function `starting_at`, and there and in `extrude.rs` some helpers are `pub`, for `revolve_on_axis.rs` to share.
+
+## A slanted line revolves into a Cone (P4-27, part 1) — 2026-12-26
+
+P4-8 gave a slanted line a spline surface, and `revolve_solid` refused it. It is a `Cone` now, so tests that asked for the spline or the refusal ask for the cone. Every test keeps its name. These changes are provisional until the owner approves them.
+
+In `crates/construct/tests`:
+
+- `revolve_line.rs`: `kind_of` names a `Cone`, and `a_cone_satisfies_the_cone_equation_and_collapses_only_at_the_apex` samples the cone over its own domains, with the same equation and bound. `a_cone_is_the_turn_spline_by_the_line_spline_with_v_the_lines_parameter` keeps every assertion on the spline, which it now gets from `revolve_spline` of the same line, and also asks that the cone has the same point for each angle and parameter.
+- `revolve_line_boundaries.rs`: a line is a `"Cone"` where it was a `"Spline"`. An end under the tolerance from the axis now also has its distance as the `deviation`, since the apex is put on the axis. A half circle is still a spline.
+
+In `crates/kernel/tests`:
+
+- `revolve_boundaries.rs`, `a_side_of_another_kind_is_refused`: the slanted profile is built, with its counts and volume. The circle is still refused.
+- The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the full turn is still `TouchesAxis`. The part turn, and both turns of the tip that is clear of the axis, are built where they were `UnsupportedSide`. Each body that is built has `validate()`, the geometric check, its cones, its counts and its volume by hand. The clear tip is at the linear tolerance, one ulp over and 1e-12 of it over, by a full turn and by 4 radians.
+- The same file, `errors_say_what_is_wrong`: the message of `UnsupportedSide` comes from an arc, since a slanted line has none.
+- `revolve_spline_sides.rs`, `a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis`: in one case with a loose profile the line from 1e-3 to the axis was `UnsupportedSide`. It is a cone now, and the fit of the spline's p-curve refuses the 4e-3 gap to it, as next to a cylinder.
+
+## An arc revolves into a Sphere or a Torus (P4-27, part 2) — 2026-12-26
+
+P4-8 gave an arc a spline surface, and `revolve_solid` refused it. It is a `Sphere` or a `Torus` now, so tests that asked for the spline or the refusal ask for those. Every test keeps its name and its inputs. These changes are provisional until the owner approves them.
+
+Two kinds of arc that `revolve_circle` accepted, as spline surfaces, are refused now. Both are `TorusReachesAxis`, as docs/plan.md asks of a tube that reaches the inner part, and still not `ProfileCrossesAxis`:
+
+- An arc that is not about a centre on the axis and gets to the linear tolerance from it or nearer, or past it by less than that.
+- An arc whose centre is the linear tolerance or more past the axis, however far the arc itself is from the axis. The gently bulged side of a barrel is such an arc: 3 mm from the axis at its ends and 4 mm at its belly, it can have a radius of 5 mm about a centre 1 mm past the axis.
+
+`revolve_solid` refused every arc before, so it takes nothing back. Given as a spline, from `NurbsCurve::from_circle`, the barrel's arc is turned by `revolve_spline` and built by `revolve_solid`. `a_barrel_about_a_centre_past_the_axis_is_refused_however_far_the_arc_is` and `a_barrel_about_a_centre_past_the_axis_is_built_only_as_a_spline` are new and show both.
+
+In `crates/construct/tests`:
+
+- `revolve_circle.rs`: where a test looked at the spline, at its net or its knots, it now does so on `revolve_spline` of the circle's own spline, with every assertion it had. The arc that passes 0.05 mm from the axis is left out there, since as a spline it is refused. The tests of points, equations, collapsed sides, seams, moves and mirror images run on the exact surface as well, and `v_is_the_circle_splines_parameter_and_the_angle_map_relates_it_to_the_angle` also asks that both have the same points. `the_map_refuses_a_circle_angle_outside_the_circles_domain_and_takes_both_ends` has the torus's own `v` for the two ends, and not the spline's.
+- The same file: `an_arc_whose_interior_is_within_the_tolerance_past_the_axis_is_accepted` and `an_interior_nearest_point_at_minus_the_tolerance_crosses_and_just_above_does_not` ask for `TorusReachesAxis` with the distance where the arc was accepted. The first one's name now holds only for the test for crossing the axis.
+- `revolve_line_boundaries.rs`: `an_arc_whose_interior_minimum_is_minus_the_tolerance_crosses_and_one_ulp_above_does_not`, `an_arc_whose_end_is_the_minimum_is_judged_the_same_way` and `an_arc_whose_corner_crosses_but_whose_curve_does_not_is_accepted_as_a_circle_only` change in the same way. The last one also has an arc clear of the axis, which is accepted. `an_arc_with_its_ends_on_the_axis_has_both_sides_collapsed` asks for a `"Sphere"`, and that the spline has the same collapsed sides.
+
+In `crates/topology/tests/collapsed_bodies.rs`, `spline_sphere` makes its surface with `revolve_spline`. It is the same surface.
+
+In `crates/kernel/tests`:
+
+- `revolve_boundaries.rs`, `a_side_of_another_kind_is_refused`: the disc about a point of the axis is refused for its angle and then for crossing the axis, not for being a circle.
+- The same file, `errors_say_what_is_wrong`: the quarter of a disc is built, with `validate()`, the geometric check, its counts and its volume by hand. The message of `UnsupportedSide` comes from a wall that leans too far.
+- The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the tips clear of the axis are turned about the reversed axis as well, which makes the remade cone's `z` the other way. This only adds checks.
+- `revolve_ring_boundaries.rs`, `other_curved_sides_have_no_full_turn`: the circle clear of the axis is built, with the same checks and its volume by hand.
 
 ## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
 
@@ -1142,3 +1233,23 @@ The first now also checks which line has the largest miss, and that the surface 
 - `s4_thirteen_knots_each_way_go_through_every_point`: a budget of 12 and of 13.
 
 Some of these tests share new helpers for the misses, the limits, the interior knots and the grid of case S3, with the same input as before. The only other existing test that changed is `keeping_a_pole_can_take_another_knot`, listed above with case S2.
+
+## The nightly report finds its own issue — 2026-12-26
+
+The report job no longer reads the variable `NIGHTLY_ISSUE`, so the tests of
+`.github/workflows/scripts/test_scripts.py` that run it changed. The value
+`vars.NIGHTLY_ISSUE` is gone from them. Their made-up `gh` now answers the
+search for the issue with issue 7, so
+`test_only_a_night_whose_commit_has_the_tag_closes_the_issue` expects
+`issue close 7` instead of `issue close 1`. No assertion was weakened or removed.
+New tests cover the search for the issue and its creation.
+
+## Crossing drums have their curves fitted — 2026-12-27
+
+`drums_that_cross_and_need_a_fitted_curve_are_an_unsupported_pair`
+(`crates/kernel/src/new_arcs/tests.rs`, from P5-23) used drums of radius 2 and 1
+whose axes cross. P5-15 fits the curves of that pair, so it is no longer refused.
+The test keeps its name and its checks, and its thin drum now has a radius of
+half the tolerance, on which no curve is fitted. It is made at a finer tolerance,
+since a drum thinner than its tolerance cannot be made. The old pair has a new
+test beside it, `drums_that_cross_have_three_arcs_on_one_side_and_one_on_the_other`.

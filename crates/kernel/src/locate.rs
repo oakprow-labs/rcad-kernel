@@ -621,6 +621,38 @@ fn crosses_oddly(segments: &[(Point2, Point2)], q: Point2) -> Result<bool, Locat
     Ok(odd)
 }
 
+/// The part of a surface that loops bound, for many points at once. The loops
+/// are polylines in `(u, v)` that are within half the tolerance of the p-curves.
+pub(crate) struct Region {
+    segments: Vec<(Point2, Point2)>,
+}
+
+impl Region {
+    /// `speed` is the most that a step in `(u, v)` moves in space per unit.
+    pub(crate) fn new(
+        body: &Body,
+        surface: &(dyn Surface + Send + Sync),
+        halfedges: &[Handle<HalfEdge>],
+        speed: f64,
+        tolerance: Tolerance,
+    ) -> Result<Self, LocateError> {
+        let fineness = Fineness::from(uv_deviation(tolerance, speed));
+        let segments = segments_of(body, surface, halfedges, fineness)?;
+        Ok(Self { segments })
+    }
+
+    /// Whether `at` is in the region. It must be the tolerance or more from the
+    /// loops, or it may be put on the wrong side.
+    pub(crate) fn holds(&self, at: Point2) -> Result<bool, LocateError> {
+        crosses_oddly(&self.segments, at)
+    }
+
+    /// The points that the loops go through.
+    pub(crate) fn corners(&self) -> impl Iterator<Item = Point2> + '_ {
+        self.segments.iter().flat_map(|&(a, b)| [a, b])
+    }
+}
+
 /// Whether two loops of a face cross or touch in `(u, v)`, each as a polyline
 /// that is within half the tolerance of its p-curves. Between two straight
 /// pieces that is exact. `true` as well where the surface has no single nearest

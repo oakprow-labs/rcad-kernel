@@ -489,6 +489,7 @@ pub(crate) fn norm<const K: usize>(v: [f64; K]) -> Result<f64, FitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nurbs::BasisValues;
 
     #[test]
     fn the_tolerance_is_met_at_and_under_not_over() {
@@ -564,6 +565,83 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The basis values that a fit keeps for the residuals are those at each
+    /// parameter, also of a row that only the fixed control points have a say
+    /// in, and the residuals are the same with them as without.
+    #[test]
+    fn residuals_from_the_basis_values_of_the_fit_are_those_worked_out_afresh() {
+        let knots = clamped(3, 0.0, 1.0, &[0.25, 0.5, 0.5]).unwrap();
+        let parameters = [
+            0.0,
+            0.0,
+            0.25_f64.next_down(),
+            0.25,
+            0.25_f64.next_up(),
+            0.3,
+            0.5,
+            0.5,
+            0.7,
+            0.9,
+            1.0,
+        ];
+        let rows: Vec<_> = parameters.iter().map(|&t| [t * t, 1.0 - t]).collect();
+        let fixed = |position| EndCondition::Fixed {
+            position,
+            derivatives: &[],
+        };
+        let free = RowSet {
+            parameters: &parameters,
+            rows: &rows,
+            start: EndCondition::Free,
+            end: EndCondition::Free,
+        };
+        let held = RowSet {
+            start: fixed([0.0, 1.0]),
+            end: fixed([1.0, 0.0]),
+            ..free
+        };
+        let sets = [free, held];
+        let (control, kept) = fit_all(&knots, &sets).unwrap();
+        let bits = |values: &[f64]| values.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for kept in &kept {
+            assert_eq!(kept.len(), parameters.len());
+            for (basis, &t) in kept.iter().zip(&parameters) {
+                let own = knots.basis_functions(t).unwrap();
+                assert_eq!(basis.span, own.span, "{t}");
+                assert_eq!(bits(&basis.values), bits(&own.values), "{t}");
+            }
+        }
+        let residuals = |kept: &[Vec<BasisValues>]| {
+            let found = misses(&knots, &sets, &control, kept).unwrap();
+            found
+                .into_iter()
+                .map(|(r, set, row)| (r.to_bits(), set, row))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(residuals(&kept), residuals(&[Vec::new(), Vec::new()]));
+    }
+
+    /// Where the ends fix every control point the fit looks at no parameter, so
+    /// the residuals work the basis values out.
+    #[test]
+    fn a_fit_with_every_control_point_fixed_keeps_no_basis_values() {
+        let knots = clamped(1, 0.0, 1.0, &[]).unwrap();
+        let fixed = |position| EndCondition::Fixed {
+            position,
+            derivatives: &[],
+        };
+        let sets = [RowSet {
+            parameters: &[0.0, 0.5, 1.0],
+            rows: &[[0.0], [3.0], [2.0]],
+            start: fixed([0.0]),
+            end: fixed([2.0]),
+        }];
+        let (control, kept) = fit_all(&knots, &sets).unwrap();
+        assert!(kept[0].is_empty());
+        let found = misses(&knots, &sets, &control, &kept).unwrap();
+        assert_eq!(found, [(0.0, 0, 0), (2.0, 0, 1), (0.0, 0, 2)]);
     }
 
     #[test]

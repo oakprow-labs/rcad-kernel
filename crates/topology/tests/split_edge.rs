@@ -1010,7 +1010,7 @@ fn the_end_of_a_spur() {
     }
 }
 
-// The square sheet of docs/usage.md, with its back face turned so that both
+// The two-sided square of docs/usage.md, with its back face turned so that both
 // faces wind the right way, passes `validate` before and after.
 #[test]
 fn a_square_sheet() {

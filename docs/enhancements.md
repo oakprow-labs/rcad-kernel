@@ -58,8 +58,10 @@ order. A solid with a gap is no longer silent. The rest is not done.
 
 **Source.** PR #81: the old rule called a shell open when all its faces
 lay on one plane or one cylinder. B7 removed the rule: the kind and the
-free halfedges decide, and a solid whose faces all lie on
-one plane is refused. A solid whose faces all lie on one cylinder is not.
+free halfedges decide. The refusal of a solid whose faces all lie on one
+plane was part of STEP export and went with it (PR #328). `record()` saves
+such a solid now and `from_record` loads it; `validate_geometry` refuses it
+with `GeometricError::ShellUndecided`.
 
 ### Which shell a boundary cycle is counted in
 

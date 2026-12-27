@@ -152,7 +152,6 @@ fn a_curve_round_a_hole_is_apart_from_it_from_the_tolerance_on() {
             &[[0, 1], [1, 2], [2, 3], [3, 0]],
         )
     };
-    // The middles of the sides of the hole are nearest to the chain.
     assert!(has_holes(&at(0.99 * T).refused()));
     for off in [T, 1.01 * T] {
         let ring = 4.0 * off * (2.0 + off);
@@ -371,6 +370,181 @@ fn a_curve_starts_inside_the_face_from_the_tolerance_on() {
     for drawn in closed_on(&pierced(&[MIDDLE]), &[Arc::new(in_a_hole)]) {
         assert!(has_no_corner(&drawn.refused()));
     }
+}
+
+// Only the middle of the circle is near: it starts on its far side, and the side
+// of the hole has its middle at y = 4.
+#[test]
+fn the_middle_of_a_closed_curve_is_apart_from_a_hole_from_the_tolerance_on() {
+    for body in [pierced(&[MIDDLE]), inside_out(&pierced(&[MIDDLE]))] {
+        for anticlockwise in [false, true] {
+            let at = |off: f64| {
+                let round = ring([2.0 - off, 3.25], 1.0, PI, anticlockwise);
+                closed_on(&body, &[Arc::new(round)])
+            };
+            for off in [0.5 * T, T * (1.0 - 1e-9)] {
+                for drawn in at(off) {
+                    let found = drawn.refused();
+                    assert!(has_holes(&found), "{off}: {found:?}");
+                }
+            }
+            for off in [T * (1.0 + 1e-9), 1.5 * T] {
+                for drawn in at(off) {
+                    assert_holes(&with_holes(&drawn), &[(PI, 0), (60.0 - PI, 2)]);
+                }
+            }
+        }
+    }
+}
+
+/// The places of `n` vertices round a closed chain, from the vertex `first` on.
+fn chain(first: usize, n: usize) -> Vec<[usize; 2]> {
+    (0..n).map(|i| [first + i, first + (i + 1) % n]).collect()
+}
+
+/// `pairs` starting with each of them, and with all of them turned round.
+fn turns(pairs: &[[usize; 2]]) -> Vec<Vec<[usize; 2]>> {
+    let mut all = Vec::new();
+    for i in 0..pairs.len() {
+        let mut pairs = pairs.to_vec();
+        pairs.rotate_left(i);
+        all.push(pairs.iter().map(|&[a, b]| [b, a]).collect());
+        all.push(pairs);
+    }
+    all
+}
+
+// Every vertex of a closed chain is apart from the boundary from the tolerance
+// on, and none is strictly closer (`<`), whichever arc comes first.
+#[test]
+fn every_vertex_of_a_closed_chain_is_apart_from_the_boundary_from_the_tolerance_on() {
+    let wide = 4.0 * T;
+    // Beside the outer edge x = 8, and beside the side x = 3 of the hole, far
+    // from its middle.
+    let outer = |off: f64| [[8.0 - off, 4.0], [6.0, 6.0], [6.0, 2.0]];
+    let hole = |off: f64| [[3.0 - off, 3.25], [1.0, 6.0], [1.0, 2.0]];
+    let under = 8.0 - (8.0 - wide).next_up();
+    let over = 8.0 - (8.0 - wide).next_down();
+    for body in [pierced(&[MIDDLE]), inside_out(&pierced(&[MIDDLE]))] {
+        for pairs in turns(&chain(0, 3)) {
+            let draw = |at: &[[f64; 2]]| {
+                let mut drawn = on_top(&body, at, &pairs);
+                drawn.tolerance = Tolerance::new(wide, 1e-11).unwrap();
+                drawn
+            };
+            for off in [2.0 * T, under] {
+                let found = draw(&outer(off)).refused();
+                let is_apart = matches!(found, SplitFaceError::EndsApart { .. });
+                assert!(has_no_corner(&found) || is_apart, "{pairs:?}: {found:?}");
+                let found = draw(&hole(off)).refused();
+                assert!(
+                    has_no_corner(&found) || has_holes(&found),
+                    "{pairs:?}: {found:?}"
+                );
+            }
+            for off in [wide, over] {
+                let less = 2.0 * (2.0 - off);
+                let found = with_holes(&draw(&outer(off)));
+                assert_holes(&found, &[(less, 0), (60.0 - less, 2)]);
+                let found = with_holes(&draw(&hole(off)));
+                assert_holes(&found, &[(less, 0), (60.0 - less, 2)]);
+            }
+        }
+    }
+}
+
+// The outer of two chains has a corner that points at a side of the inner one,
+// far from the middle of that side.
+#[test]
+fn a_chain_near_one_inside_it_is_an_error_in_every_order() {
+    let at = |off: f64| {
+        let outer = [[1.0, 1.0], [7.0, 1.0], [3.0 + off, 3.0], [7.0, 7.0]];
+        let inner = [[3.0, 1.5], [3.0, 5.5], [2.0, 2.0]];
+        [&outer[..], &[[1.0, 7.0]], &inner].concat()
+    };
+    for one in turns(&chain(0, 5)) {
+        for other in turns(&chain(5, 3)) {
+            for pairs in [[&one[..], &other].concat(), [&other[..], &one].concat()] {
+                let draw = |off: f64| {
+                    let mut drawn = on_top(&cube(), &at(off), &pairs);
+                    drawn.tolerance = Tolerance::new(4.0 * T, 1e-11).unwrap();
+                    drawn
+                };
+                assert!(draw(2.0 * T).try_split().is_err(), "{pairs:?}");
+                assert!(draw(4.0 * T).try_split().is_ok(), "{pairs:?}");
+            }
+        }
+    }
+}
+
+/// A window in the middle of a ball of radius 3, far from its poles. Its sides
+/// are straight in (u, v), and their curves are the chords.
+fn window_in_a_ball() -> Drawn {
+    let half = ParameterRange::new(-FRAC_PI_2, FRAC_PI_2).unwrap();
+    let half = Circle::new(world(), 3.0, half, tolerance()).unwrap();
+    let axis = Line::between(p([0.0, 3.0, 0.0]), p([0.0, -3.0, 0.0]), tolerance());
+    let half = ProfileCurve::Spline(NurbsCurve::from_circle(&half).unwrap());
+    let half = vec![half, ProfileCurve::Line(axis.unwrap())];
+    let half = Profile::new(half, vec![], tolerance().angular(), tolerance()).unwrap();
+    let (origin, up) = (p([0.0; 3]), v([0.0, 1.0, 0.0]));
+    let made = crate::revolve_solid(&half, origin, up, TAU, tolerance(), IdSource::new());
+    let body = made.unwrap().body().duplicate();
+    let (ball, face) = body.faces().iter().next().unwrap();
+    let surface = face.surface();
+    let name = EntityRef::face(body.faces().id(ball).unwrap());
+    let [us, vs] = [surface.u_domain(), surface.v_domain()];
+    let at = [
+        [0.375, 0.375],
+        [0.625, 0.375],
+        [0.625, 0.625],
+        [0.375, 0.625],
+    ];
+    let at = at.map(|[u, v]| {
+        let u = us.start() + u * us.length();
+        Point2::new(u, vs.start() + v * vs.length())
+    });
+    let points = at.map(|at| surface.evaluate(at.u, at.v).unwrap());
+    let edges = (0..4).map(|k| {
+        let next = (k + 1) % 4;
+        let chord = Line::between(points[k], points[next], tolerance()).unwrap();
+        let per = chord.domain().length().recip();
+        let step = [at[next].u - at[k].u, at[next].v - at[k].v].map(|d| d * per);
+        let step = geometry::Vector2::new(step[0], step[1]);
+        let line = Line2::new(at[k], step, chord.domain()).unwrap();
+        let on: Arc<dyn Curve2 + Send + Sync> = Arc::new(line);
+        ArcEdge {
+            faces: [ball; 2],
+            names: [name; 2],
+            ends: Some([k, next]),
+            curve: Arc::new(chord),
+            pcurves: [on.clone(), on],
+            tolerance: None,
+        }
+    });
+    let edges = edges.collect();
+    let vertices = points.map(|position| NewVertex {
+        position,
+        tolerance: None,
+        old: Vec::new(),
+        edges: Vec::new(),
+        faces: Vec::new(),
+    });
+    let cut = split_edges(&body, Operand::First, &vertices, tolerance()).unwrap();
+    Drawn {
+        cut,
+        vertices: vertices.into(),
+        edges,
+        tolerance: tolerance(),
+    }
+}
+
+// Both corners of the outer loop are poles, with a marker each, and an edge
+// cannot start there.
+#[test]
+fn a_window_in_a_ball_is_an_error() {
+    let found = window_in_a_ball().refused();
+    let marked = SplitFaceError::Topology(TopologyError::CornerHasMarker);
+    assert_eq!(found, marked);
 }
 
 // Its ends are apart from the tolerance on, and together under it (`<`).

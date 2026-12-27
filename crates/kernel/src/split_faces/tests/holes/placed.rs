@@ -184,6 +184,13 @@ fn a_hole_is_placed_from_the_tolerance_on() {
         loosen_rims(&mut drawn.cut.body, 3.0 * T);
         assert_eq!(drawn.try_split().is_ok(), apart, "{off}");
     }
+    // For the tolerance of the arc.
+    for (off, apart) in [(2.0, false), (3.0, true)] {
+        let y = 5.0 + off * T;
+        let mut drawn = on_top(&pierced(&[MIDDLE]), &[[0.0, y], [8.0, y]], &[[0, 1]]);
+        drawn.edges[0].tolerance = Some(3.0 * T);
+        assert_eq!(drawn.try_split().is_ok(), apart, "{off}");
+    }
     // And for that of its corners alone.
     let mut drawn = on_top(
         &pierced(&[MIDDLE]),
@@ -197,6 +204,101 @@ fn a_hole_is_placed_from_the_tolerance_on() {
         body.set_vertex_tolerance(vertex, Some(6.0 * T)).unwrap();
     }
     assert!(has_holes(&drawn.refused()));
+}
+
+/// The middle of the left side of the hole is this far from the end of a strip
+/// of 1 by `3 - off`, and its corners are half a millimetre away.
+fn strip_beside_a_side(off: f64, turned: bool) -> Drawn {
+    let x = 3.0 - off;
+    let at = [[0.0, 3.5], [x, 3.5], [x, 4.5], [0.0, 4.5]];
+    let pairs = [[0, 1], [1, 2], [2, 3]];
+    let pairs = pairs.map(|[a, b]| if turned { [b, a] } else { [a, b] });
+    on_top(&pierced(&[MIDDLE]), &at, &pairs)
+}
+
+/// A cut this far to the left of a round hole whose rim starts on the right. No
+/// end of the cut is near, nor its middle at y = 4.
+fn cut_beside_a_rim(off: f64, turned: bool) -> Drawn {
+    let rim = round(&world(), [4.0, 3.0], 1.0);
+    let body = plate(&world(), eight_square(&world()), vec![rim], 8.0);
+    let at = [[3.0 - off, 0.0], [3.0 - off, 8.0]];
+    on_top(&body, &at, &[if turned { [1, 0] } else { [0, 1] }])
+}
+
+// The same as above, where no corner of the hole is near.
+#[test]
+fn a_hole_is_placed_from_the_tolerance_on_at_the_middle_of_an_edge() {
+    // Wider than where a drawn vertex is said to be on the side.
+    let wide = 4.0 * T;
+    let strip = |off, turned| {
+        let mut drawn = strip_beside_a_side(off, turned);
+        drawn.tolerance = Tolerance::new(wide, 1e-11).unwrap();
+        drawn
+    };
+    let at_tolerance = 3.0 - wide;
+    for turned in [false, true] {
+        for off in [2.0 * T, 3.0 - at_tolerance.next_up()] {
+            let found = strip(off, turned).refused();
+            assert!(has_holes(&found), "{off}: {found:?}");
+        }
+        for off in [wide, 3.0 - at_tolerance.next_down()] {
+            let less = 3.0 - off;
+            let found = with_holes(&strip(off, turned));
+            assert_holes(&found, &[(less, 0), (60.0 - less, 1)]);
+        }
+        // Where the middle of the rim is depends on the last bit of a cosine.
+        for off in [0.5 * T, T * (1.0 - 1e-9)] {
+            let found = cut_beside_a_rim(off, turned).refused();
+            assert!(has_holes(&found), "{off}: {found:?}");
+        }
+        for off in [T * (1.0 + 1e-9), 1.5 * T] {
+            let less = 8.0 * (3.0 - off);
+            let found = with_holes(&cut_beside_a_rim(off, turned));
+            assert_holes(&found, &[(less, 0), (64.0 - PI - less, 1)]);
+        }
+    }
+}
+
+// The same for the tolerance that the edge stores.
+#[test]
+fn a_hole_is_placed_from_what_the_middle_of_an_edge_stores_on() {
+    let stored = 3.0 * T;
+    for draw in [strip_beside_a_side, cut_beside_a_rim] {
+        for turned in [false, true] {
+            for (off, apart) in [
+                (2.0 * T, false),
+                (stored * (1.0 - 1e-9), false),
+                (stored * (1.0 + 1e-9), true),
+            ] {
+                let mut drawn = draw(off, turned);
+                assert!(drawn.try_split().is_ok(), "{off}");
+                loosen_rims(&mut drawn.cut.body, stored);
+                if apart {
+                    assert_eq!(with_holes(&drawn).len(), 2);
+                } else {
+                    let found = drawn.refused();
+                    assert!(has_holes(&found), "{off}: {found:?}");
+                }
+            }
+        }
+    }
+    let mut at_it = strip_beside_a_side(stored, false);
+    loosen_rims(&mut at_it.cut.body, stored);
+    assert_eq!(with_holes(&at_it).len(), 2);
+}
+
+// The holes that go along do not cost the edge its tolerance.
+#[test]
+fn an_edge_beside_a_hole_keeps_the_tolerance_of_its_arc() {
+    for pair in [[0, 1], [1, 0]] {
+        let at = [[0.0, 6.0], [8.0, 6.0]];
+        let mut drawn = on_top(&pierced(&[MIDDLE]), &at, &[pair]);
+        drawn.edges[0].tolerance = Some(3.0 * T);
+        let made = drawn.try_split().unwrap();
+        let halfedge = made.body.halfedges().get(made.arcs[0]).unwrap();
+        let edge = made.body.edges().get(halfedge.edge()).unwrap();
+        assert_eq!(edge.tolerance(), Some(3.0 * T));
+    }
 }
 
 // A hole that crosses a line with no vertex there is on both sides of it.

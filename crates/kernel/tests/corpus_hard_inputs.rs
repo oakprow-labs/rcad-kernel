@@ -106,10 +106,12 @@ fn nearly_equal_knots_merge_under_the_threshold_and_make_the_same_prism() {
 /// distances between control points (the corners of a spline circle are at
 /// `sqrt 2` radii).
 ///
-/// Right: `z` only rises, as the sections do. Today it dips about 0.0028 below the
-/// first section, so the side passes through the flat cap, and the solid is built
-/// with nothing said (docs/enhancements.md). This answer is wrong. A ruled loft
-/// does not dip.
+/// `z` dips about 0.0028 below the first section before it rises, which no
+/// section does (docs/enhancements.md). The radius is over 1 all the way, so the
+/// side goes through the plane of the first cap outside the cap: a lip around it,
+/// and a solid that does not cross itself, which is built. With the middle circle
+/// narrower than the ends it would go through the cap, and is refused
+/// (`loft_cap`). A ruled loft does not dip.
 #[test]
 fn nearly_coincident_sections_fold_the_loft_through_its_cap() {
     let sections = [circle(1.0, 0.0), circle(1.01, 0.001), circle(1.0, 2.0)];

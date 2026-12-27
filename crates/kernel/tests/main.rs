@@ -21,6 +21,7 @@ mod locate_curved;
 mod locate_spline;
 mod loft;
 mod loft_boundaries;
+mod loft_cap;
 mod loft_point;
 mod loft_point_start;
 mod loft_sharp;

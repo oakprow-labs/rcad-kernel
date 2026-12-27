@@ -286,6 +286,7 @@
 extern crate self as kernel;
 
 mod boolean;
+mod cap_crossing;
 mod check;
 mod extrude;
 // Nothing calls this yet; new vertices (P5-22) do.

@@ -4862,11 +4862,23 @@ A `LoftError` is one of:
 - `Cap`: an end section is out of its plane by a tenth of the linear tolerance or
   more, or bounds no area. Only for a solid: the end sections of a sheet, and any
   section between, need not be flat, and a point has no cap;
+- `CrossesCap`: a side of a solid passes through the flat cap on an end section,
+  as beside two nearly coincident sections: it goes from more than the linear
+  tolerance on one side of the cap's plane to more than that on the other, all
+  the while more than the tolerance inside the cap's outline. A side that, where
+  it passes through the plane, is outside the outline or no more than the
+  tolerance inside it is built, and so is one that comes to the plane and goes
+  back. Between the two, where the side is that far to one side of the plane only
+  outside the outline or near it, either can happen;
+- `CapUndecided`: whether a side passes through a cap was not decided within the
+  work allowed. Straight outlines are not affected. It takes a curved outline
+  that is very large next to the tolerance: with the default tolerance, a circle
+  of radius 10 000 whose side passes through the plane right at the rim;
 - `NoInside`: the volume is less than the area of the sides times the linear
   tolerance, as when all sections are in one plane;
 - `Layered` and `Invalid`, as for an extrusion.
 
-A loft that crosses itself or folds back is not found.
+Apart from the caps, a loft that crosses itself or folds back is not found.
 
 A side is one face, so it may not have a crease inside. What to do about a `Crease`
 depends on where it comes from:

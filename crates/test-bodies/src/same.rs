@@ -1,9 +1,9 @@
 //! Whether a loaded body is the body that was saved. The rule is that of
 //! docs/adr for PR #89, with what phase 4 adds: the same entities under the
 //! same stable IDs, with the same links, parents, tolerances, kind and face
-//! senses; vertex positions, splines of edges and faces, and markers of
-//! collapsed sides bit for bit; other curves, surfaces and p-curves within
-//! rounding; and spline p-curves, which may have been fitted, as paths on their
+//! senses; no ID free to be given out again; vertex positions, splines of edges
+//! and faces, and markers of collapsed sides bit for bit; other curves,
+//! surfaces and p-curves within rounding of the body's largest length; and spline p-curves, which may have been fitted, as paths on their
 //! surface within the import tolerance.
 //!
 //! Each check fails with the first difference it finds.
@@ -11,14 +11,14 @@
 use crate::measure;
 use geometry::{Curve, Curve2, ParameterRange, Point2, Point3, Surface};
 use numeric::Tolerance;
-use records::{Curve2Record, CurveRecord, SurfaceRecord};
+use records::{Curve2Record, CurveRecord, RangeRecord, SurfaceRecord};
 use std::fmt::Debug;
 use std::mem::discriminant;
 use topology::{Body, BodyKind, Entities, Entity, Face, HalfEdge, Handle, LoopBoundary};
 
-/// How far apart two points of analytic geometry may be, relative to their
-/// distance from the origin and no less than this in mm: loading rebuilds
-/// these shapes, which can move their last bits.
+/// How far apart two points of analytic geometry may be, relative to the
+/// [`extent`] of the body (`<=`): loading rebuilds these shapes, which can move
+/// their last bits, and by more the further the numbers reach.
 const ROUNDING: f64 = 1e-12;
 const SAMPLES: u32 = 4;
 const MEASURE_RELATIVE: f64 = 1e-9;
@@ -42,7 +42,8 @@ pub fn compare_shapes(saved: &Body, loaded: &Body, tolerance: Tolerance) -> Resu
     compare_edges(saved, loaded, tolerance)?;
     compare_loops(saved, loaded)?;
     compare_faces(saved, loaded, tolerance)?;
-    compare_shells(saved, loaded)
+    compare_shells(saved, loaded)?;
+    compare_last_ids(saved, loaded)
 }
 
 /// Whether `a` and `b` are less than the linear tolerance apart.
@@ -60,11 +61,78 @@ fn exact<T: Debug>(a: &T, b: &T) -> bool {
     format!("{a:?}") == format!("{b:?}")
 }
 
-fn rounded(a: &[Point3], b: &[Point3]) -> bool {
-    a.iter().zip(b).all(|(a, b)| {
-        let size = a.x.abs().max(a.y.abs()).max(a.z.abs());
-        (*a - *b).length() <= ROUNDING * size.max(1.0)
-    })
+fn rounded(a: &[Point3], b: &[Point3], extent: f64) -> bool {
+    a.iter()
+        .zip(b)
+        .all(|(a, b)| (*a - *b).length() <= ROUNDING * extent)
+}
+
+fn largest(p: Point3) -> f64 {
+    p.x.abs().max(p.y.abs()).max(p.z.abs())
+}
+
+fn ends(range: RangeRecord) -> f64 {
+    range.start.abs().max(range.end.abs())
+}
+
+/// The largest length in the numbers of a body, and no less than 1 mm: the
+/// coordinates of its vertices and of the origins of its analytic shapes, their
+/// radii and their domains in mm. A point near the origin of the model can be
+/// computed from numbers as large as these. Splines are compared bit for bit.
+fn extent(body: &Body) -> Result<f64, String> {
+    let mut extent: f64 = 1.0;
+    for (_, vertex) in body.vertices().iter() {
+        extent = extent.max(largest(vertex.position()));
+    }
+    for (_, edge) in body.edges().iter() {
+        let record = CurveRecord::of(edge.curve()).ok_or("a curve with no record")?;
+        let reach = match record {
+            CurveRecord::Line { origin, domain, .. } => largest(origin).max(ends(domain)),
+            CurveRecord::Circle { frame, radius, .. } => largest(frame.origin).max(radius),
+            CurveRecord::Ellipse {
+                frame,
+                x_radius,
+                y_radius,
+                ..
+            } => largest(frame.origin).max(x_radius).max(y_radius),
+            CurveRecord::NurbsCurve { .. } => 0.0,
+        };
+        extent = extent.max(reach);
+    }
+    for (_, face) in body.faces().iter() {
+        let record = SurfaceRecord::of(face.surface()).ok_or("a surface with no record")?;
+        let reach = match record {
+            SurfaceRecord::Plane {
+                frame,
+                u_domain,
+                v_domain,
+            } => largest(frame.origin)
+                .max(ends(u_domain))
+                .max(ends(v_domain)),
+            SurfaceRecord::Cylinder {
+                frame,
+                radius,
+                v_domain,
+                ..
+            }
+            | SurfaceRecord::Cone {
+                frame,
+                radius,
+                v_domain,
+                ..
+            } => largest(frame.origin).max(radius).max(ends(v_domain)),
+            SurfaceRecord::Torus {
+                frame,
+                major_radius,
+                minor_radius,
+                ..
+            } => largest(frame.origin).max(major_radius + minor_radius),
+            SurfaceRecord::Sphere { frame, radius, .. } => largest(frame.origin).max(radius),
+            SurfaceRecord::NurbsSurface { .. } => 0.0,
+        };
+        extent = extent.max(reach);
+    }
+    Ok(extent)
 }
 
 fn same_range(a: ParameterRange, b: ParameterRange) -> bool {
@@ -181,10 +249,11 @@ fn compare_paths(
     (a, p): (&dyn Surface, &dyn Curve2),
     (b, q): (&dyn Surface, &dyn Curve2),
     tolerance: Tolerance,
+    extent: f64,
 ) -> Result<bool, String> {
     let record = |pcurve| Curve2Record::of(pcurve).ok_or("a p-curve with no record");
     let (first, second) = (record(p)?, record(q)?);
-    if discriminant(&first) != discriminant(&second) {
+    if discriminant(&first) != discriminant(&second) || !same_range(p.domain(), q.domain()) {
         return Ok(false);
     }
     let fitted = matches!(first, Curve2Record::NurbsCurve2 { .. });
@@ -207,7 +276,7 @@ fn compare_paths(
         let same = if fitted {
             close(here, there, import)
         } else {
-            rounded(&[here], &[there])
+            rounded(&[here], &[there], extent)
         };
         if !same {
             return Ok(false);
@@ -263,7 +332,8 @@ fn compare_parents(
     })
 }
 
-/// Positions to the last bit, stored tolerances, links and parents.
+/// Positions to the last bit, stored tolerances, links and parents. The
+/// tolerance is not used.
 pub fn compare_vertices(saved: &Body, loaded: &Body, _: Tolerance) -> Result<(), String> {
     for (a, x, b, y) in matched(saved.vertices(), loaded.vertices(), "vertex")? {
         let id = ids(saved.vertices(), a);
@@ -291,6 +361,7 @@ pub fn compare_vertices(saved: &Body, loaded: &Body, _: Tolerance) -> Result<(),
 
 /// Links, parents, p-curves and the markers of collapsed sides.
 pub fn compare_halfedges(saved: &Body, loaded: &Body, tolerance: Tolerance) -> Result<(), String> {
+    let extent = extent(saved)?;
     for (a, x, b, y) in matched(saved.halfedges(), loaded.halfedges(), "halfedge")? {
         let id = ids(saved.halfedges(), a);
         let links = |body: &Body, h: &HalfEdge| {
@@ -326,7 +397,7 @@ pub fn compare_halfedges(saved: &Body, loaded: &Body, tolerance: Tolerance) -> R
         if let (Some(p), Some(q)) = (x.pcurve(), y.pcurve()) {
             let here = (surface_of(saved, x)?, p as &dyn Curve2);
             let there = (surface_of(loaded, y)?, q as &dyn Curve2);
-            let same = compare_paths(here, there, tolerance)
+            let same = compare_paths(here, there, tolerance, extent)
                 .map_err(|e| format!("p-curve of halfedge {id}: {e}"))?;
             check(same, || format!("p-curve of halfedge {id}"))?;
         }
@@ -334,7 +405,7 @@ pub fn compare_halfedges(saved: &Body, loaded: &Body, tolerance: Tolerance) -> R
     Ok(())
 }
 
-fn same_curve(a: &dyn Curve, b: &dyn Curve) -> Result<bool, String> {
+fn same_curve(a: &dyn Curve, b: &dyn Curve, extent: f64) -> Result<bool, String> {
     let record = |curve| CurveRecord::of(curve).ok_or("a curve with no record");
     let (first, second) = (record(a)?, record(b)?);
     if matches!(first, CurveRecord::NurbsCurve { .. }) {
@@ -348,11 +419,12 @@ fn same_curve(a: &dyn Curve, b: &dyn Curve) -> Result<bool, String> {
     };
     Ok(discriminant(&first) == discriminant(&second)
         && same_range(a.domain(), b.domain())
-        && rounded(&points(a)?, &points(b)?))
+        && rounded(&points(a)?, &points(b)?, extent))
 }
 
-/// Curves, stored tolerances, links and parents.
+/// Curves, stored tolerances, links and parents. The tolerance is not used.
 pub fn compare_edges(saved: &Body, loaded: &Body, _: Tolerance) -> Result<(), String> {
+    let extent = extent(saved)?;
     for (a, x, b, y) in matched(saved.edges(), loaded.edges(), "edge")? {
         let id = ids(saved.edges(), a);
         check(
@@ -362,7 +434,7 @@ pub fn compare_edges(saved: &Body, loaded: &Body, _: Tolerance) -> Result<(), St
         check(x.tolerance() == y.tolerance(), || {
             format!("tolerance of edge {id}")
         })?;
-        check(same_curve(x.curve(), y.curve())?, || {
+        check(same_curve(x.curve(), y.curve(), extent)?, || {
             format!("curve of edge {id}")
         })?;
         compare_parents(saved, loaded, Entity::Edge(a), Entity::Edge(b), "edge")?;
@@ -388,7 +460,12 @@ fn compare_loops(saved: &Body, loaded: &Body) -> Result<(), String> {
 }
 
 /// `at` is where to sample an analytic surface.
-fn same_surface(a: &dyn Surface, b: &dyn Surface, at: &[(f64, f64)]) -> Result<bool, String> {
+fn same_surface(
+    a: &dyn Surface,
+    b: &dyn Surface,
+    at: &[(f64, f64)],
+    extent: f64,
+) -> Result<bool, String> {
     let record = |surface| SurfaceRecord::of(surface).ok_or("a surface with no record");
     let (first, second) = (record(a)?, record(b)?);
     if matches!(first, SurfaceRecord::NurbsSurface { .. }) {
@@ -402,11 +479,12 @@ fn same_surface(a: &dyn Surface, b: &dyn Surface, at: &[(f64, f64)]) -> Result<b
     Ok(discriminant(&first) == discriminant(&second)
         && same_range(a.u_domain(), b.u_domain())
         && same_range(a.v_domain(), b.v_domain())
-        && rounded(&points(a)?, &points(b)?))
+        && rounded(&points(a)?, &points(b)?, extent))
 }
 
-/// Surfaces, senses, links and parents.
+/// Surfaces, senses, links and parents. The tolerance is not used.
 pub fn compare_faces(saved: &Body, loaded: &Body, _: Tolerance) -> Result<(), String> {
+    let extent = extent(saved)?;
     for (a, x, b, y) in matched(saved.faces(), loaded.faces(), "face")? {
         let id = ids(saved.faces(), a);
         let links = |body: &Body, f: &Face| {
@@ -428,7 +506,7 @@ pub fn compare_faces(saved: &Body, loaded: &Body, _: Tolerance) -> Result<(), St
             format!("sense of face {id}")
         })?;
         let at = grid(saved, a)?;
-        check(same_surface(x.surface(), y.surface(), &at)?, || {
+        check(same_surface(x.surface(), y.surface(), &at, extent)?, || {
             format!("surface of face {id}")
         })?;
         compare_parents(saved, loaded, Entity::Face(a), Entity::Face(b), "face")?;
@@ -447,6 +525,17 @@ fn compare_shells(saved: &Body, loaded: &Body) -> Result<(), String> {
         compare_parents(saved, loaded, Entity::Shell(a), Entity::Shell(b), "shell")?;
     }
     Ok(())
+}
+
+/// Loading must not give out again an ID that the saved body had given out. It
+/// may be further on, where the loaded body shares its source of IDs.
+fn compare_last_ids(saved: &Body, loaded: &Body) -> Result<(), String> {
+    let last = |body: &Body| {
+        let record = body.record().map_err(|e| e.to_string())?;
+        Ok::<_, String>(record.last_id.map_or(0, |id| id.get()))
+    };
+    let (a, b) = (last(saved)?, last(loaded)?);
+    check(b >= a, || format!("last ID: {a} and {b}"))
 }
 
 /// Area and, of a solid, volume. A sheet has no volume.

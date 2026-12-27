@@ -41,7 +41,7 @@ impl History {
         let name = EntityRef::edge(body.edges().id(edge)?);
         let start = body.edges().get(edge)?.halfedge();
         let start = body.halfedges().get(start)?.origin();
-        let role = BooleanRole::IntersectionEdge;
+        let role = BooleanRole::IntersectionEdge {};
         self.set_made(Entity::Edge(edge), name, role, &arc.names)?;
         if arc.ends.is_none() {
             self.tell_new_vertex(start, &arc.names)?;
@@ -55,7 +55,7 @@ impl History {
         from: &[EntityRef],
     ) -> Result<(), TopologyError> {
         let name = EntityRef::vertex(self.made.body.vertices().id(vertex)?);
-        let role = BooleanRole::IntersectionVertex;
+        let role = BooleanRole::IntersectionVertex {};
         self.set_made(Entity::Vertex(vertex), name, role, from)
     }
 

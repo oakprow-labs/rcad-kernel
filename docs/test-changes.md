@@ -1033,6 +1033,10 @@ The helpers of `loft_point.rs` are `pub` now, for `loft_point_start.rs`: `apex`,
 
 `a_crossing_along_the_outline_runs_out_of_work` in `crates/kernel/src/cap_crossing.rs` is added by the same pull request, and is not on `gpullela/dev`. It gave a wall on the outline 1000 patches of work and expected `Undecided`. Such a wall is within the tolerance of the outline and is decided now, which is what the documentation promises. With the same wall it is `Undecided` with 10 patches and `None` with 1000.
 
+## The boolean is public — 2026-12-27
+
+Two changes of syntax in existing tests, with the same checks and expected values. `BooleanRole::IntersectionEdge` and `IntersectionVertex` are now written `{}`, so that a field can be added, in `crates/kernel/src/assemble/tests/history.rs`. `BooleanOptions` is no longer `Copy`, so the loop in `crates/kernel/src/assemble/tests/box_drum.rs` that passes one set of options to `run` again and again clones it.
+
 ## A boolean's result is made with its report (P5-29, part 2) — 2026-12-27
 
 `BooleanResult::new` takes the change report too, so `the_result_hands_back_its_body` in `crates/kernel/src/boolean/tests.rs` passes an empty one. Its assertions are the same.

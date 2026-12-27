@@ -5,11 +5,22 @@
 //! inside its [`BooleanError`], unchanged, so that the caller never loses a
 //! model to a refusal.
 
+use crate::assemble::AssembleError;
 use crate::check::name;
+use crate::face_groups::FaceGroupError;
+use crate::face_groups::choose::ChooseError;
+use crate::locate::LocateError;
+use crate::locate_solid::PointInSolidError;
+use crate::new_arcs::NewArcError;
+use crate::new_vertices::NewVertexError;
 use crate::report::{EntityRef, Report};
+use crate::split_edges::SplitError;
+use crate::split_faces::SplitFaceError;
+use crate::{Inventory, ReportError};
 use numeric::Tolerance;
+use run::{Failure, RunError};
 use std::fmt;
-use topology::{Body, GeometricError};
+use topology::{Body, GeometricError, MeasureError, TopologyError};
 
 /// Which boolean to make.
 ///
@@ -47,7 +58,7 @@ impl fmt::Display for Operand {
 
 /// What a boolean may be told. Today only the tolerance; made with
 /// [`Default`] and the setters, so that adding an option breaks nobody.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BooleanOptions {
     tolerance: Tolerance,
@@ -100,6 +111,11 @@ pub enum InvalidOperandCause {
     /// operand alone, so there is no `operand` field.
     #[non_exhaustive]
     SharedId { entity: EntityRef },
+    /// The operands take their IDs from unrelated sources, and the numbers
+    /// clash. Give every body of a model a clone of one
+    /// [`IdSource`](topology::IdSource).
+    #[non_exhaustive]
+    UnrelatedIdSources {},
 }
 
 /// What went wrong in a boolean. Entities are named by stable ID, and only
@@ -175,6 +191,14 @@ pub enum BooleanFault {
     /// A stated step or retry count ran out. Stays: a hang over FFI is worse.
     #[non_exhaustive]
     BudgetExceeded {},
+    /// Where these two meet is not solved yet, or not within the tolerance.
+    /// `first` is of the first operand; each is a face or an edge.
+    #[non_exhaustive]
+    UnsupportedPair { first: EntityRef, second: EntityRef },
+    /// The kernel could not make a result that it can vouch for. `at` names the
+    /// operand entities concerned where they are known, and can be empty.
+    #[non_exhaustive]
+    Unsolved { at: Vec<EntityRef> },
 }
 
 /// Entities as 'face 1', 'face 1 and edge 2', or 'a, b and c'.
@@ -208,6 +232,9 @@ impl fmt::Display for InvalidOperandCause {
             Self::SharedId { entity } => {
                 write!(f, "{} has the same ID in both operands", name(entity))
             }
+            Self::UnrelatedIdSources {} => f.write_str(
+                "the operands take their IDs from unrelated sources, and the numbers clash",
+            ),
         }
     }
 }
@@ -277,20 +304,40 @@ impl fmt::Display for BooleanFault {
                 write!(f, "the result is not a manifold at {}", names(at))
             }
             Self::BudgetExceeded {} => f.write_str("the step or retry budget ran out"),
+            Self::UnsupportedPair { first, second } => write!(
+                f,
+                "{} and {} meet in a way that is not solved",
+                name(first),
+                name(second)
+            ),
+            Self::Unsolved { at } => {
+                f.write_str("the kernel could not make a result that it can vouch for")?;
+                if at.is_empty() {
+                    Ok(())
+                } else {
+                    write!(f, ", at {}", names(at))
+                }
+            }
         }
     }
 }
 
 /// A boolean that failed: why, and both operands, unchanged.
 ///
-/// The operands always come back exactly as given, on every failure path,
-/// `InvalidOperand` included. The code that makes a boolean works on a copy,
-/// or changes nothing until its checks have passed. The operands are boxed:
-/// two bodies are too large for a `Result`'s error to hold inline.
+/// The operands always come back with the same entities, IDs and geometry, on
+/// every failure path, `InvalidOperand` included. The code that makes a boolean
+/// works on a copy, or changes nothing until its checks have passed. Only the
+/// counter of their [`IdSource`](topology::IdSource) may have moved on. The
+/// operands are boxed: two bodies are too large for a `Result`'s error to hold
+/// inline.
+///
+/// [`source`](std::error::Error::source), where there is one, is what the step
+/// that failed said. It is for logs: its type and text are not API.
 #[non_exhaustive]
 pub struct BooleanError {
     fault: BooleanFault,
     operands: Box<(Body, Body)>,
+    failure: Option<Box<Failure>>,
 }
 
 impl BooleanError {
@@ -298,6 +345,7 @@ impl BooleanError {
         Self {
             fault,
             operands: Box::new((first, second)),
+            failure: None,
         }
     }
 
@@ -330,7 +378,11 @@ impl fmt::Debug for BooleanError {
     }
 }
 
-impl std::error::Error for BooleanError {}
+impl std::error::Error for BooleanError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.failure.as_deref().map(|failure| failure as _)
+    }
+}
 
 pub(crate) fn counts(body: &Body) -> String {
     format!(
@@ -341,21 +393,291 @@ pub(crate) fn counts(body: &Body) -> String {
     )
 }
 
-/// What a boolean made that is of neither operand, in its change report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum BooleanRole {
-    /// An edge where a face of the first operand and a face of the second cross.
-    /// It is made from these two.
-    IntersectionEdge,
-    /// A vertex where the boundaries of both operands meet. It is made from what
-    /// each has there: its vertex, else the edges through the point, else the face.
-    /// On a closed intersection edge that no edge of an operand meets, it is made
-    /// from the two faces.
-    IntersectionVertex,
+/// The boolean `operation` of two solids.
+///
+/// `first` is the target and `second` the tool: a subtraction is `first` minus
+/// `second`. Nothing else is told but the tolerance, in `options`.
+///
+/// # Result
+///
+/// On `Ok` the body has passed
+/// [`validate_geometry`](Body::validate_geometry) at `options.tolerance()`.
+/// That check does not find faces or shells that cross each other, so it is no
+/// proof that the body is right.
+///
+/// - An empty result is `Ok`, with a body that has no shells.
+/// - Separate pieces are one body with several shells.
+/// - A result with a cavity is refused for now, with
+///   [`VoidResult`](BooleanFault::VoidResult).
+/// - A tool that misses the target of a subtraction is `Ok`: the target is as
+///   it was, and the report marks every entity of the tool removed.
+///
+/// # Tolerance
+///
+/// It is the one value in `options`, by default 1e-5 linear and 1e-11 angular.
+/// The kernel never tries again with a looser one. A fitted edge of the result
+/// may store a larger tolerance. Features within 100 tolerances of each other
+/// may be refused, but not every such near miss is.
+///
+/// # Not supported yet
+///
+/// These are a typed error: faces on one surface that touch or overlap, an edge
+/// in a face, tangent contact, equal cylinders that cross, a sheet, a cavity,
+/// and any face that is on neither a plane nor a cylinder, even one far from the
+/// other body.
+/// Nor is an edge on a curve type of the caller's own: a call with one may be
+/// refused. A later version may give a body for the same call. Which fault a
+/// case gives, and the order of the checks, are not promised.
+///
+/// # Operands
+///
+/// Both are taken by value and used up when the call succeeds. To keep one,
+/// copy it first with [`Body::duplicate`], and take its
+/// [`Inventory`](crate::Inventory) first to run
+/// [`Report::check`](crate::Report::check) afterwards. On `Err` both come back
+/// through [`BooleanError::into_operands`] with the same entities, IDs and
+/// geometry. The ID counter that they share may have moved on, so the `last_id`
+/// of a saved record can differ. A panic is outside this promise.
+///
+/// Give every body of a model a clone of one
+/// [`IdSource`](topology::IdSource): other bodies may be refused. Handles, the
+/// order of entities and the texts of messages are not promised.
+///
+/// # Errors
+///
+/// [`BooleanError`], with the [`BooleanFault`] and both operands.
+#[doc(alias = "unite")]
+#[doc(alias = "subtract")]
+#[doc(alias = "intersect")]
+pub fn boolean(
+    first: Body,
+    second: Body,
+    operation: Operation,
+    options: BooleanOptions,
+) -> Result<BooleanResult, BooleanError> {
+    run::run(operation, first, second, options).map_err(public_error)
 }
 
-/// The body a boolean made, with its change report. The report has no public
-/// accessor yet.
+fn public_error(error: RunError) -> BooleanError {
+    match error {
+        RunError::Refused(error) => error,
+        RunError::Failed { failure, operands } => BooleanError {
+            fault: public_fault(&failure, [&operands.0, &operands.1]),
+            operands,
+            failure: Some(failure),
+        },
+    }
+}
+
+/// What a failure says to the caller.
+enum Told {
+    Fault(BooleanFault),
+    /// Where the two meet is not solved.
+    Pair(EntityRef, EntityRef),
+    /// The numbers of unrelated ID sources clash.
+    Unrelated,
+    /// No more than that there is no result, at these.
+    At(Vec<EntityRef>),
+}
+
+/// The fault that stands for `failure`. Of the entities that it names, only
+/// those of the operands are told.
+fn public_fault(failure: &Failure, operands: [&Body; 2]) -> BooleanFault {
+    match told(failure) {
+        Told::Fault(fault) => fault,
+        Told::Pair(first, second) => BooleanFault::UnsupportedPair { first, second },
+        Told::Unrelated => BooleanFault::InvalidOperand {
+            cause: InvalidOperandCause::UnrelatedIdSources {},
+        },
+        Told::At(mut at) => {
+            let of = operands.map(Inventory::of);
+            at.retain(|&entity| of.iter().any(|of| of.contains(entity)));
+            BooleanFault::Unsolved { at }
+        }
+    }
+}
+
+// Every match below names each variant of the crate's own errors, so that a new
+// one has to be given its row.
+fn told(failure: &Failure) -> Told {
+    match failure {
+        Failure::NewVertices(error) => of_new_vertices(error),
+        Failure::NewArcs(error) => of_new_arcs(error),
+        Failure::SplitEdges(error) => of_split_edges(error),
+        Failure::SplitFaces(error) => of_split_faces(error),
+        Failure::Choose(error) => of_choose(error),
+        Failure::Assemble(error) => of_assemble(error),
+        // Its handles are of a result that is dropped.
+        Failure::Invalid(_) => nowhere(),
+        Failure::Undecided(error) => match error {
+            MeasureError::Topology(error) => of_topology(error),
+            // `MeasureError` is another crate's, and may grow.
+            _ => nowhere(),
+        },
+    }
+}
+
+fn of_new_vertices(error: &NewVertexError) -> Told {
+    match error {
+        NewVertexError::Fault(fault) => Told::Fault(fault.clone()),
+        NewVertexError::UnsupportedPair {
+            first,
+            second,
+            error: _,
+        } => Told::Pair(*first, *second),
+        NewVertexError::Topology(error) => of_topology(error),
+        NewVertexError::Locate(error) => of_locate(error),
+        NewVertexError::Intersect(_) | NewVertexError::Geometry(_) => nowhere(),
+    }
+}
+
+fn of_new_arcs(error: &NewArcError) -> Told {
+    match error {
+        NewArcError::Fault(fault) => Told::Fault(fault.clone()),
+        NewArcError::UnsupportedPair {
+            first,
+            second,
+            error: _,
+        } => Told::Pair(*first, *second),
+        NewArcError::EndWithoutVertex { first, second, .. }
+        | NewArcError::MidpointOnBoundary { first, second, .. } => Told::At(vec![*first, *second]),
+        NewArcError::Topology(error) => of_topology(error),
+        NewArcError::Locate(error) => of_locate(error),
+        NewArcError::OddVertex { .. } | NewArcError::Geometry(_) => nowhere(),
+    }
+}
+
+fn of_split_edges(error: &SplitError) -> Told {
+    match error {
+        SplitError::OffEdge { edge }
+        | SplitError::SecondVertex { edge }
+        | SplitError::ThroughEnd { edge } => Told::At(vec![EntityRef::edge(*edge)]),
+        SplitError::Topology(error) => of_topology(error),
+        SplitError::Locate(error) => of_locate(error),
+        SplitError::Geometry(_) => nowhere(),
+    }
+}
+
+fn of_split_faces(error: &SplitFaceError) -> Told {
+    match error {
+        SplitFaceError::Fault(fault) => Told::Fault(fault.clone()),
+        SplitFaceError::UnsupportedCurve { faces }
+        | SplitFaceError::OffPatch { faces, .. }
+        | SplitFaceError::ClosedAtCorner { faces, .. }
+        | SplitFaceError::NoCorner { faces, .. }
+        | SplitFaceError::EndsApart { faces }
+        | SplitFaceError::LooseChain { faces }
+        | SplitFaceError::SidesUnclear { faces } => Told::At(faces.to_vec()),
+        SplitFaceError::FaceHasHoles { face } | SplitFaceError::NotOnBoundary { face } => {
+            Told::At(vec![*face])
+        }
+        SplitFaceError::Topology(error) => of_topology(error),
+        SplitFaceError::Locate(error) => of_locate(error),
+        SplitFaceError::Geometry(_) | SplitFaceError::Nurbs(_) => nowhere(),
+    }
+}
+
+fn of_choose(error: &ChooseError) -> Told {
+    match error {
+        ChooseError::Groups(error) => match error {
+            FaceGroupError::Fault(fault) => Told::Fault(fault.clone()),
+            FaceGroupError::OneSided { face } => Told::At(vec![*face]),
+            FaceGroupError::NoInsidePoint { faces, .. } => Told::At(faces.clone()),
+            FaceGroupError::Locate(error) => of_locate(error),
+        },
+        ChooseError::Operand(error) => of_point(error),
+        ChooseError::NotPlaced { face, error, .. } => match of_point(error) {
+            Told::At(mut at) => {
+                at.retain(|named| named != face);
+                at.insert(0, *face);
+                Told::At(at)
+            }
+            told => told,
+        },
+        ChooseError::OnOther { face, on, .. } => Told::At(vec![*face, *on]),
+        ChooseError::Disagree { faces, .. } => Told::At(faces.to_vec()),
+        ChooseError::SameSide { face, .. } => Told::At(vec![*face]),
+    }
+}
+
+fn of_assemble(error: &AssembleError) -> Told {
+    match error {
+        AssembleError::Fault(fault) => Told::Fault(fault.clone()),
+        AssembleError::Unpaired { faces, .. } | AssembleError::Torn { faces } => {
+            Told::At(faces.to_vec())
+        }
+        AssembleError::NoChoice { face } => Told::At(vec![*face]),
+        AssembleError::History(error) => of_history(error),
+        AssembleError::SharedNewId { .. } => Told::Unrelated,
+        AssembleError::Locate(error) => of_locate(error),
+    }
+}
+
+fn of_history(error: &ReportError) -> Told {
+    match error {
+        ReportError::SharedOperandId { .. } | ReportError::NewEntityReusesId { .. } => {
+            Told::Unrelated
+        }
+        ReportError::MissingEntry { entity }
+        | ReportError::EntryForUnknown { entity }
+        | ReportError::NotAnOperand { entity }
+        | ReportError::UnknownSource { entity, .. }
+        | ReportError::WrongSourceKind { entity, .. }
+        | ReportError::TooFewMerged { entity, .. }
+        | ReportError::RequestOutOfRange { entity, .. }
+        | ReportError::RemovedNotOperand { entity }
+        | ReportError::MixedFates { entity, .. }
+        | ReportError::NoFate { entity } => Told::At(vec![*entity]),
+    }
+}
+
+fn nowhere() -> Told {
+    Told::At(Vec::new())
+}
+
+fn of_topology(error: &TopologyError) -> Told {
+    if matches!(error, TopologyError::IdNotFresh { .. }) {
+        Told::Unrelated
+    } else {
+        nowhere()
+    }
+}
+
+fn of_locate(error: &LocateError) -> Told {
+    match error {
+        LocateError::Topology(error) => of_topology(error),
+        LocateError::NonFinitePoint
+        | LocateError::Geometry(_)
+        | LocateError::UnsupportedSurface
+        | LocateError::UnsupportedCurve => nowhere(),
+    }
+}
+
+fn of_point(error: &PointInSolidError) -> Told {
+    match error {
+        PointInSolidError::Locate(error) => of_locate(error),
+        PointInSolidError::UnsupportedSurface(face) => Told::At(vec![*face]),
+        PointInSolidError::NotASolid | PointInSolidError::BudgetExceeded => nowhere(),
+    }
+}
+
+/// What a boolean made that is of neither operand, in its change report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum BooleanRole {
+    /// An edge where a face of one operand crosses a face of the other. It is
+    /// made from these two.
+    #[non_exhaustive]
+    IntersectionEdge {},
+    /// A vertex where the boundaries of both operands meet. It is made from what
+    /// each has there: its vertex, else the edges through the point, else the
+    /// face. On a closed intersection edge that no edge of an operand meets, it
+    /// is made from the two faces.
+    #[non_exhaustive]
+    IntersectionVertex {},
+}
+
+/// The body a boolean made, with its change report.
 #[non_exhaustive]
 pub struct BooleanResult {
     body: Body,
@@ -367,9 +689,9 @@ impl BooleanResult {
         Self { body, report }
     }
 
-    /// Where everything in the result is from.
-    #[cfg_attr(not(test), expect(dead_code))]
-    pub(crate) fn report(&self) -> &Report<BooleanRole> {
+    /// What became of each entity of the operands, and where each entity of the
+    /// result came from.
+    pub fn report(&self) -> &Report<BooleanRole> {
         &self.report
     }
 
@@ -390,8 +712,8 @@ impl fmt::Debug for BooleanResult {
     }
 }
 
-// Only tests call this, until booleans are public.
-#[cfg_attr(not(test), expect(dead_code))]
+#[cfg(test)]
+mod mapping_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;

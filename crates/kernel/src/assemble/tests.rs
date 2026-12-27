@@ -26,6 +26,7 @@ mod history;
 mod refused;
 mod same;
 mod touching;
+mod unrelated_ids;
 
 const T: f64 = 1.0 / 1024.0;
 
@@ -201,8 +202,9 @@ fn counts(body: &Body) -> Counts {
 }
 
 /// That `made` is sound: closed, passed by both checks, and with each arc and
-/// each vertex where it is said to be, and with a full history. A cavity is a shell that is inside out,
-/// which the check of the geometry refuses until solids may have one.
+/// each vertex where it is said to be, and with a full history. A cavity is a
+/// shell that is inside out, which the check of the geometry refuses until solids
+/// may have one.
 fn assert_sound(case: &Case, made: &Assembled, cavity: bool) {
     let body = &made.body;
     body.validate(tolerance()).unwrap();

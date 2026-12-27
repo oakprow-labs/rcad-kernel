@@ -44,6 +44,9 @@ pub(crate) enum AssembleError {
     /// The entities do not each have one origin or one fate: an ID that is in one
     /// operand is also in the other, or was given to something new.
     History(ReportError),
+    /// Splitting gave the ID of this entity to something new of each operand, so
+    /// the two have unrelated ID sources.
+    SharedNewId { entity: EntityRef },
     /// A face could not be measured, or the two operands do not fit into one
     /// body.
     Locate(LocateError),

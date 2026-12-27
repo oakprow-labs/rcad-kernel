@@ -8,9 +8,9 @@ use crate::{BooleanRole, Entry, Fate, Inventory, Kind, Report, ReportError};
 use std::collections::BTreeMap;
 use topology::Entity;
 
-type Recorded = (Assembled, Report<BooleanRole>);
+pub(super) type Recorded = (Assembled, Report<BooleanRole>);
 
-fn recorded(case: &Case, made: &Assembled) -> Result<Recorded, AssembleError> {
+pub(super) fn recorded(case: &Case, made: &Assembled) -> Result<Recorded, AssembleError> {
     let made = Assembled {
         body: made.body.duplicate(),
         arcs: made.arcs.clone(),
@@ -168,7 +168,7 @@ fn parents(body: &Body, entity: EntityRef) -> Vec<topology::StableId> {
     body.parents(entity).unwrap().to_vec()
 }
 
-fn share_an_id(operands: &[Body; 2]) -> bool {
+pub(super) fn share_an_id(operands: &[Body; 2]) -> bool {
     let [first, second] = operands.each_ref().map(Inventory::of);
     first.iter().any(|entity| second.contains(entity))
 }
@@ -252,7 +252,7 @@ fn tally(report: &Report<BooleanRole>) -> [Tally; 3] {
     tally
 }
 
-fn history(case: &Case, operation: Operation) -> Recorded {
+pub(super) fn history(case: &Case, operation: Operation) -> Recorded {
     recorded(case, &case.make(operation).unwrap()).unwrap()
 }
 
@@ -389,12 +389,12 @@ fn label(sites: &mut same::Sites, body: &Body, entity: EntityRef) -> (Kind, Vec<
     (entity.kind, places)
 }
 
-type Label = (Kind, Vec<usize>);
+pub(super) type Label = (Kind, Vec<usize>);
 /// The kind of an entry, or that it is removed, with what the entry is for and
 /// from.
-type Told = BTreeSet<(&'static str, Label, BTreeSet<Label>)>;
+pub(super) type Told = BTreeSet<(&'static str, Label, BTreeSet<Label>)>;
 
-fn told(sites: &mut same::Sites, case: &Case, (made, report): &Recorded) -> Told {
+pub(super) fn told(sites: &mut same::Sites, case: &Case, (made, report): &Recorded) -> Told {
     let mut told = Told::new();
     for (entity, entry) in report.entries() {
         let what = match entry {

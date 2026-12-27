@@ -363,7 +363,7 @@ pub fn sphere_from(south: f64, apex: Point3) -> Body {
     body
 }
 
-/// `sphere()` on a rational spline, which has a record; a `Sphere` has none.
+/// `sphere()` on a rational spline, which has a record, like a `Sphere`.
 /// `u` and `v` are the parameters of a spline circle, not angles.
 pub fn spline_sphere() -> Body {
     let half = range(SOUTH, NORTH);
@@ -429,7 +429,7 @@ pub fn half_ball() -> Body {
 
 /// The upper half of the unit ball, on a flat base at the equator. It has one
 /// pole.
-fn dome() -> Body {
+pub fn dome() -> Body {
     let mut body = Body::new(IdSource::new());
     let outer = body
         .make_vertex_face_shell(Point3::new(1.0, 0.0, 0.0), unit_sphere(0.0))

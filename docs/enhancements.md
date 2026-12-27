@@ -4162,6 +4162,20 @@ one `ConstructError` variant.
 
 **Source.** G6 part 1 (PR #246).
 
+## No `test-bodies` builder for a frustum, a sphere or a torus
+
+**What.** S2 says G5, G6 and G7 add a frustum, a sphere and a torus to the `test-bodies` crate. None of the three has a builder there. The whole-sphere body is built in the tests of `topology` (`crates/topology/tests/collapsed_bodies.rs`).
+
+**When it matters.** A test outside `topology` that needs a body on a cone, sphere or torus has to build it by hand.
+
+**Options**
+1. **Add the three builders when a test outside `topology` needs one.** Recommended; the builders then have a user to check them.
+2. **Add them now,** with no new test using them.
+
+**Cost.** One module each in crates/test-bodies, reusing the `topology` helpers.
+
+**Source.** G6 part 2.
+
 
 ## Area error is an estimate, and surface breaks inside a p-curve can be missed
 

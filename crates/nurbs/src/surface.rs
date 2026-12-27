@@ -244,10 +244,14 @@ impl NurbsSurface {
         let spans = (self.u_knots.span(u)?, self.v_knots.span(v)?);
         // One choice does for both passes: a blend of weights never leaves
         // their range.
-        let [x, y, z] = if self.local_weights(spans).any(deboor::need_wide) {
-            self.point_in::<Wide>(spans, (u, v))
-        } else {
-            self.point_in::<f64>(spans, (u, v))
+        let wide = self.local_weights(spans).any(deboor::need_wide);
+        let small = self.u_degree().max(self.v_degree()) <= SMALL_DEGREE;
+        let at = (u, v);
+        let [x, y, z] = match (wide, small) {
+            (false, true) => self.point_in::<f64, { SMALL_DEGREE + 1 }>(spans, at),
+            (false, false) => self.point_in::<f64, { MAX_DEGREE + 1 }>(spans, at),
+            (true, true) => self.point_in::<Wide, { SMALL_DEGREE + 1 }>(spans, at),
+            (true, false) => self.point_in::<Wide, { MAX_DEGREE + 1 }>(spans, at),
         }?;
         Ok(Point3::new(x, y, z))
     }
@@ -255,18 +259,18 @@ impl NurbsSurface {
     /// De Boor's algorithm in `v` on each row, and then in `u` on the points
     /// and weights that gives, with the weights in `W` throughout: the weight
     /// of a row can be too small to keep its digits in an `f64`.
-    fn point_in<W: Weight>(
+    fn point_in<W: Weight, const D: usize>(
         &self,
         spans: (usize, usize),
         (u, v): (f64, f64),
     ) -> Result<[f64; 3], EvalError> {
         let (p, q) = (self.u_degree(), self.v_degree());
-        let mut d = [[0.0; 3]; MAX_DEGREE + 1];
-        let mut w = [W::ZERO; MAX_DEGREE + 1];
+        let mut d = [[0.0; 3]; D];
+        let mut w = [W::ZERO; D];
         for i in 0..=p {
             let first = self.local_row(spans, i);
-            let mut row = [[0.0; 3]; MAX_DEGREE + 1];
-            let mut row_weights = [W::ZERO; MAX_DEGREE + 1];
+            let mut row = [[0.0; 3]; D];
+            let mut row_weights = [W::ZERO; D];
             for j in 0..=q {
                 let c = self.points[first + j];
                 row[j] = [c.x, c.y, c.z];
@@ -416,7 +420,7 @@ impl NurbsSurface {
                 let moved = |c: usize, of: f64| w.mul(R::of(of).sub(base[c]));
                 row[j] = [moved(0, c.x), moved(1, c.y), moved(2, c.z), w];
             }
-            let row = self.v_knots.differentiate(spans.1, &v_rows, row, v_top);
+            let row: [_; O] = self.v_knots.differentiate(spans.1, &v_rows, row, v_top);
             for (to, from) in across.iter_mut().zip(row) {
                 to[i] = from;
             }
@@ -425,11 +429,7 @@ impl NurbsSurface {
         let mut h = [[[R::ZERO; 4]; O]; O];
         for j in 0..=v_top {
             let top = u_top.min(order - j);
-            // Every order from `O` up is above `top`, and left at 0.
-            let along = self.u_knots.differentiate(spans.0, &u_rows, across[j], top);
-            for (to, from) in h[j].iter_mut().zip(along) {
-                *to = [from[0], from[1], from[2], from[3]];
-            }
+            h[j] = self.u_knots.differentiate(spans.0, &u_rows, across[j], top);
         }
 
         let w0 = h[0][0][3];

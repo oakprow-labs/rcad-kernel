@@ -1,7 +1,7 @@
 use crate::NurbsError;
 use crate::shared::EvalError;
 use crate::wide::Real;
-use geometry::{GeometryError, MAX_DERIVATIVE_ORDER, ParameterRange, Side};
+use geometry::{GeometryError, ParameterRange, Side};
 
 /// The highest degree accepted, as OpenCascade allows.
 pub const MAX_DEGREE: usize = 25;
@@ -301,22 +301,23 @@ impl KnotVector {
     /// parameter in `span`. Those of a higher order are left at 0.
     ///
     /// `rows` is [`basis_rows`](Self::basis_rows) at that parameter. `top` is
-    /// at most the degree and [`MAX_DERIVATIVE_ORDER`].
+    /// at most the degree and [`geometry::MAX_DERIVATIVE_ORDER`], and below `O`.
+    /// `D` is above the degree.
     ///
     /// The control points of each derivative are differences of those of the
     /// one before (The NURBS Book, ch. 3), summed with the basis functions of
     /// the lower degree.
-    pub(crate) fn differentiate<R: Real, const M: usize, const D: usize>(
+    pub(crate) fn differentiate<R: Real, const M: usize, const D: usize, const O: usize>(
         &self,
         span: usize,
         rows: &[[R; MAX_DEGREE + 1]],
         mut a: [[R; M]; D],
         top: usize,
-    ) -> [[R; M]; MAX_DERIVATIVE_ORDER + 1] {
+    ) -> [[R; M]; O] {
         let t = &self.knots;
         let p = self.degree;
         let first = span - p;
-        let mut out = [[R::ZERO; M]; MAX_DERIVATIVE_ORDER + 1];
+        let mut out = [[R::ZERO; M]; O];
         for k in 0..=top {
             if k > 0 {
                 // The control points of the `k`-th derivative, from those of

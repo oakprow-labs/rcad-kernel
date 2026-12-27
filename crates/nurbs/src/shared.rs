@@ -281,8 +281,8 @@ impl<P: Coords<N>, const N: usize> Core<P, N> {
         let rows = self.knots.basis_rows::<R, D>(span, u);
         let top = order.min(p);
         // `A^(k)` and `W^(k)` for `k <= top`; above the degree both are 0.
-        let ak = self.knots.differentiate(span, &rows, a, top);
-        let wk = self.knots.differentiate(span, &rows, b, top);
+        let ak: [_; MAX_DERIVATIVE_ORDER + 1] = self.knots.differentiate(span, &rows, a, top);
+        let wk: [_; MAX_DERIVATIVE_ORDER + 1] = self.knots.differentiate(span, &rows, b, top);
 
         let w0 = wk[0][0];
         // `C`'s derivatives, with the moved point itself at 0.

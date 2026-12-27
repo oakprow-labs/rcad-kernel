@@ -513,6 +513,27 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-28 (`crates/kernel/src/face_groups/choose.rs`).
 
+## Putting a boolean's result together: touching points, cavities, IDs and copies
+
+**What.** `assemble`, the step of a boolean that sews the kept faces of both operands into one body, has five limits.
+- A result whose boundary comes to one point twice is `NonManifoldResult`: two bodies that rest on each other at a corner, or two parts of one body that a cut leaves joined at a point. That includes a corner whose edges go past a face, or stop short of it, by less than the tolerance, or than what those edges store if that is more. The vertex itself can be farther off, by what it stores. If only the vertex is within what it stores of the face, and no edge is, the two count as apart, as `new_vertices` has it. Of a face that was split, every piece within reach of the point counts, the sum of its own tolerance and that of its edges. So a result can be refused where a loose corner rests on a dropped piece that near to a kept one.
+- Where the operands only touch at a point of an edge and one of them is kept, the edge stays cut in two there. The body is right, but it has a vertex that it does not need, and the two halves have new IDs.
+- A cavity comes back as a shell that is inside out. `validate_geometry` refuses it; `VoidResult` is P5-30's to give.
+- Operands with IDs from two unrelated sources are mostly refused, with `IdNotFresh`, as `copy_from` has it, where something of both is kept. If only one of them is kept, or nothing, the result is made. `check_operands` lets them through. What a refusal names is an ID in its own operand, and there the same number can name something in the other too.
+- Each operand is copied once to cut it open and once for each way that its faces are used, turned over or not, also where few of its faces change. For each arc the cut can walk all faces of a shell.
+
+**When it matters.** The second, for a feature that names an edge that another body only rested on. The fourth, for bodies loaded each with a source of its own. The fifth, for a small hole in a body of thousands of faces.
+
+**Options**
+1. **Leave it.** Recommended: the first is a result that a solid cannot have, and the third and the fourth are errors with a name.
+2. **Join the two halves of such an edge again** before the body is given back, with `join_edges_kill_vertex`. The edge has a new ID even so, unless the cut is not made at all.
+3. **Refuse operands from unrelated sources in `check_operands`,** before any work.
+4. **Work on one copy,** and take the dropped faces out of it before it is cut, where no vertex has more than two arcs.
+
+**Cost.** Option 2 is a few lines in `crates/kernel/src/assemble.rs`, option 3 a new cause in a public enum. Option 4 needs both ways to be tested.
+
+**Source.** P5-29 (`crates/kernel/src/assemble.rs`).
+
 ### The geometric validity check samples
 
 **Limit.** `validate_geometry` compares the surface at each p-curve with the

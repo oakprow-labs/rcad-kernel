@@ -4,7 +4,8 @@
 # arithmetic are optimised. Debug assertions and overflow checks stay on, and
 # every mutant and test still runs. Debug info is left out, to build faster.
 # kernel is not in the list: its own rebuild, once for each mutant, then takes
-# three times as long, which costs about what its tests gain.
+# three times as long. By estimate that costs what its tests gain, as most
+# mutants are caught early.
 additional_cargo_args = [
     "--config", "profile.dev.package.numeric.opt-level=1",
     "--config", "profile.dev.package.geometry.opt-level=1",

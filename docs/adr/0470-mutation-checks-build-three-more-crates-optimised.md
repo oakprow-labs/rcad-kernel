@@ -4,7 +4,7 @@ Status: accepted, 2026-12-27.
 
 ## Context
 
-The nightly's mutation jobs were cut off at 5 hours on 2026-12-27, with three jobs and, in a run by hand, with six. A survivor in `intersect` took about 6 minutes, nearly all of it that crate's tests, which ran unoptimised.
+The nightly's mutation jobs were cut off at 5 hours on 2026-12-27, with three jobs and, in a run by hand, with six. A survivor in `intersect` took about 6 minutes, nearly all of it that crate's tests, which ran unoptimised. The times below were measured once on an 8-core Linux box without debug info: rebuilds in elapsed time, tests in CPU time.
 
 ## Decision
 
@@ -12,7 +12,7 @@ The nightly's mutation jobs were cut off at 5 hours on 2026-12-27, with three jo
 
 ## Rejected
 
-- `kernel` too. Its tests would take 282 seconds of CPU time in place of 406, but its rebuild 18 seconds in place of 5, once for each mutant, and most mutants are caught early in the tests. The author's own.
+- `kernel` too. Its tests would take 282 seconds of CPU time in place of 406, but its rebuild 18 seconds in place of 5, once for each mutant. That the two cancel is an estimate: it rests on most mutants being caught early in the tests, and a survivor alone would be quicker with it. The author's own.
 - Fewer tests for each mutant, or fewer mutants. Survivors would be missed. The author's own.
 - A longer limit. GitHub ends a job after six hours in any case.
 

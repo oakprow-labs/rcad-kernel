@@ -3,8 +3,9 @@
 //! On one span, `coordinate(t) - level` has the sign of the Bernstein
 //! polynomial with the values `w_i (c_i - level)`, for the control coordinates
 //! `c_i` and weights `w_i`. It has no more roots than those values have changes
-//! of sign, so halving until each part has one change or none finds every
-//! crossing, however often the p-curve turns.
+//! of sign, so halving until each part has one change or none finds where the
+//! coordinate changes sides, however often the p-curve turns. Crossings closer
+//! together than rounding tells apart are not told apart.
 
 use geometry::{ParameterRange, Point2};
 use nurbs::NurbsCurve2;
@@ -15,81 +16,94 @@ use nurbs::NurbsCurve2;
 const HALVINGS: usize = 40;
 
 /// The parameters in `(from, to)` where the coordinate that `pick` takes from
-/// the control points changes sides of `level`.
+/// the control points changes sides of `level`. No knot is inside `(from, to)`.
+///
+/// Finds nothing if that part cannot be cut out, for weights too far apart: it
+/// is left to the steps that look for breaks along every p-curve.
 pub(crate) fn spline_crossings(
     spline: &NurbsCurve2,
     [from, to]: [f64; 2],
     level: f64,
     pick: fn(&Point2) -> f64,
 ) -> Vec<f64> {
-    let mut ends = vec![from];
-    let knots = spline.knots().as_slice();
-    ends.extend(knots.iter().copied().filter(|&t| t > from && t < to));
-    ends.push(to);
-    ends.dedup();
     let mut found = Vec::new();
-    for pair in ends.windows(2) {
-        // A part that cannot be cut out, for weights too far apart, is left to
-        // the steps that look for breaks along every p-curve.
-        let part = ParameterRange::new(pair[0], pair[1]).map(|range| spline.restrict(range));
-        let Ok(Ok(part)) = part else { continue };
-        let points = part.control_points().iter().zip(part.weights());
-        let values: Vec<f64> = points.map(|(p, w)| w * (pick(p) - level)).collect();
-        let size = part.control_points().iter().map(|p| pick(p).abs());
-        let heaviest = part.weights().iter().fold(0.0_f64, |m, &w| m.max(w));
-        let noise = 64.0 * f64::EPSILON * heaviest * size.fold(level.abs(), f64::max);
-        isolate(&values, [pair[0], pair[1]], noise, HALVINGS, &mut found);
+    let part = ParameterRange::new(from, to).map(|range| spline.restrict(range));
+    let Ok(Ok(part)) = part else { return found };
+    let points = part.control_points().iter().zip(part.weights());
+    let values: Vec<f64> = points.map(|(p, w)| w * (pick(p) - level)).collect();
+    let size = part.control_points().iter().map(|p| pick(p).abs());
+    let heaviest = part.weights().iter().fold(0.0_f64, |m, &w| m.max(w));
+    let noise = 64.0 * f64::EPSILON * heaviest * size.fold(level.abs(), f64::max);
+    let mut sides = Vec::new();
+    isolate(&values, [from, to], noise, HALVINGS, &mut sides);
+    // Each crossing is found on the whole part, to the rounding of its values:
+    // the integrand can jump at the break, so a cut costs what the coordinate
+    // there is off it by.
+    let along = |t: f64| (t - from) / (to - from);
+    for pair in sides.windows(2) {
+        let [(a, above), (b, then)] = [pair[0], pair[1]];
+        if above != then {
+            let s = root(&values, [along(a), along(b)], above);
+            found.push(from + (to - from) * s);
+        }
     }
     found
 }
 
-fn isolate(values: &[f64], [from, to]: [f64; 2], noise: f64, left: usize, found: &mut Vec<f64>) {
+/// Adds to `sides`, in order, parameters where the values are clearly off the
+/// break, and whether they are above it. No two that follow each other have
+/// more than one change of sides between them.
+fn isolate(
+    values: &[f64],
+    [from, to]: [f64; 2],
+    noise: f64,
+    left: usize,
+    sides: &mut Vec<(f64, bool)>,
+) {
+    let clear = |v: f64| v.abs() > noise;
     let signs = values.iter().filter(|&&v| v != 0.0).map(|&v| v > 0.0);
     let changes = signs.clone().zip(signs.skip(1)).filter(|(a, b)| a != b);
     let changes = changes.count();
-    if changes == 0 || left == 0 || values.iter().all(|v| v.abs() <= noise) {
-        return;
-    }
-    let clear = |v: f64| v.abs() > noise;
-    let ends = values.first().zip(values.last());
-    let ends = ends.filter(|&(&a, &b)| clear(a) && clear(b) && (a > 0.0) != (b > 0.0));
-    if let Some((&first, _)) = ends.filter(|_| changes == 1) {
-        found.push(from + (to - from) * root(values, first));
-        return;
-    }
-    let (mut low, mut row) = (Vec::new(), values.to_vec());
-    let mut high = Vec::new();
-    while let (Some(&first), Some(&last)) = (row.first(), row.last()) {
-        low.push(first);
-        high.push(last);
-        row = row.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect();
-    }
-    high.reverse();
+    let ends = values.first().copied().zip(values.last().copied());
+    let Some((first, last)) = ends else { return };
+    let one = changes == 1 && clear(first) && clear(last) && (first > 0.0) != (last > 0.0);
     let middle = from + 0.5 * (to - from);
-    // A crossing where the halves meet has no clear end in either of them.
-    if ends.is_some() && low.last().is_some_and(|&v| !clear(v)) {
-        found.push(middle);
+    if !one && changes > 0 && left > 0 && values.iter().any(|&v| clear(v)) {
+        let (mut low, mut row) = (Vec::new(), values.to_vec());
+        let mut high = Vec::new();
+        while let (Some(&first), Some(&last)) = (row.first(), row.last()) {
+            low.push(first);
+            high.push(last);
+            row = row.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect();
+        }
+        high.reverse();
+        isolate(&low, [from, middle], noise, left - 1, sides);
+        isolate(&high, [middle, to], noise, left - 1, sides);
+        return;
     }
-    isolate(&low, [from, middle], noise, left - 1, found);
-    isolate(&high, [middle, to], noise, left - 1, found);
+    // The middle stands for a part with both ends on the break.
+    let samples = [(from, first), (middle, at(values, 0.5)), (to, last)];
+    let samples = samples.into_iter().filter(|&(_, v)| clear(v));
+    sides.extend(samples.map(|(t, v)| (t, v > 0.0)));
 }
 
-/// The one root in `[0, 1]` of the Bernstein polynomial with these values,
-/// which is `first` at 0 and has the other sign at 1.
-fn root(values: &[f64], first: f64) -> f64 {
-    let at = |s: f64| {
-        let mut row = values.to_vec();
-        for size in (1..row.len()).rev() {
-            for i in 0..size {
-                row[i] += s * (row[i + 1] - row[i]);
-            }
+/// The value at `s` of the Bernstein polynomial with these values.
+fn at(values: &[f64], s: f64) -> f64 {
+    let mut row = values.to_vec();
+    for size in (1..row.len()).rev() {
+        for i in 0..size {
+            row[i] += s * (row[i + 1] - row[i]);
         }
-        row[0]
-    };
-    let (mut low, mut high) = (0.0, 1.0);
+    }
+    row[0]
+}
+
+/// Where in `[low, high]` the Bernstein polynomial with these values changes
+/// sides, which it does once: it is positive at `low` if `above`.
+fn root(values: &[f64], [mut low, mut high]: [f64; 2], above: bool) -> f64 {
     for _ in 0..60 {
         let middle = 0.5 * (low + high);
-        if at(middle) * first > 0.0 {
+        if (at(values, middle) > 0.0) == above {
             low = middle;
         } else {
             high = middle;

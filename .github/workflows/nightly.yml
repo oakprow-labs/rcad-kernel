@@ -148,8 +148,9 @@ jobs:
 
   # Finds flaky tests: the whole suite ten times, built as the Linux job of
   # ci.yml builds it, with no retries. One failure fails the job, and so blocks
-  # the tag. By that job's times of 2026-12-24 it takes about 13 minutes: under
-  # 2 to build, then 1 for each round. The mutation checks mostly take far
+  # the tag. On 2026-12-27 it ran into a limit of 45 minutes in the tenth round:
+  # 2 to build, then almost 5 for each round. The limit leaves room for rounds
+  # of 11 minutes. The mutation checks mostly take far
   # longer, so splitting it would not end the night sooner. It has no cache
   # step: two builds without a cache took 100 and 104 seconds, and those with
   # one about 85 on average.
@@ -157,7 +158,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: 1
       CARGO_PROFILE_TEST_OPT_LEVEL: 1

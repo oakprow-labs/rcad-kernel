@@ -5,8 +5,18 @@
 //! `validate()` and the geometric check, and be the same body as the original
 //! by the rule of `test_bodies::same`, with its volume and area.
 
-use geometry::{Frame, Point3, Vector3};
+use crate::extrude::{arc, arch, at, disc, line, polygon, profile, rectangle, sheet, solid, up};
+use crate::extrude_holes::{plate, round, with_holes};
+use crate::loft::{Section, build, circle, row, square};
+use crate::loft_point::{apex, ending_at};
+use crate::sweep::{carried, options, ring, s_bend};
+use construct::{Profile, ProfileCurve};
+use geometry::{Cone, Cylinder, Frame, Plane, Point3, Sphere, Torus, Vector3};
+use kernel::{LayeredBody, LoftBodyOptions, revolve_solid, sweep_solid};
 use numeric::Tolerance;
+use nurbs::{NurbsCurve, NurbsSurface};
+use std::collections::BTreeMap;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::same::{
     close, compare, compare_edges, compare_faces, compare_halfedges, compare_measures,
     compare_shapes, compare_vertices,
@@ -182,4 +192,185 @@ fn points_a_tolerance_apart_differ() {
     assert!(close(from, at(t.linear() / 2.0), t));
     assert!(!close(from, at(t.linear()), t));
     assert!(!close(from, at(t.linear() * 2.0), t));
+}
+
+/// How many faces of each kind of surface the body has, so that a case is the
+/// body it says it is.
+fn surfaces(body: &Body) -> BTreeMap<&'static str, usize> {
+    let mut found = BTreeMap::new();
+    for (_, face) in body.faces().iter() {
+        let any = face.surface().as_any();
+        let kind = [
+            ("plane", any.is::<Plane>()),
+            ("cylinder", any.is::<Cylinder>()),
+            ("cone", any.is::<Cone>()),
+            ("sphere", any.is::<Sphere>()),
+            ("torus", any.is::<Torus>()),
+            ("spline", any.is::<NurbsSurface>()),
+        ]
+        .into_iter()
+        .find_map(|(kind, is)| is.then_some(kind))
+        .expect("a known surface");
+        *found.entry(kind).or_insert(0) += 1;
+    }
+    found
+}
+
+/// Saves, loads and compares a body with these surfaces.
+fn saved_and_loaded(built: &LayeredBody, kind: BodyKind, faces: &[(&str, usize)]) -> Body {
+    let loaded = round_trip(built.body(), tolerance());
+    assert_eq!(loaded.kind(), kind);
+    assert_eq!(surfaces(&loaded), faces.iter().copied().collect());
+    loaded
+}
+
+#[test]
+fn an_extruded_box_and_cylinder_are_saved_and_loaded() {
+    let block = solid(&profile(rectangle().curves), up(5.0));
+    saved_and_loaded(&block, BodyKind::Solid, &[("plane", 6)]);
+    let cylinder = solid(&profile(disc().curves), up(5.0));
+    saved_and_loaded(&cylinder, BodyKind::Solid, &[("cylinder", 1), ("plane", 2)]);
+}
+
+/// Half a disc of radius 2 as a rational spline, on its diameter.
+fn half_disc() -> Profile {
+    let half = NurbsCurve::from_circle(&arc(at(0.0, 0.0), 2.0, 0.0, PI)).expect("a spline");
+    assert!(half.weights().iter().any(|&weight| weight != 1.0));
+    let diameter = line(at(-2.0, 0.0), at(2.0, 0.0));
+    profile(vec![ProfileCurve::Spline(half), diameter])
+}
+
+#[test]
+fn extruded_spline_profiles_are_saved_and_loaded() {
+    let rational = solid(&half_disc(), up(5.0));
+    saved_and_loaded(&rational, BodyKind::Solid, &[("plane", 3), ("spline", 1)]);
+    let parabola = solid(&profile(arch().curves), up(5.0));
+    saved_and_loaded(&parabola, BodyKind::Solid, &[("plane", 3), ("spline", 1)]);
+}
+
+#[test]
+fn an_extrusion_with_a_hole_is_saved_and_loaded() {
+    let holed = with_holes(plate().curves, vec![round(1.0, 0.5, 2.0).curves]);
+    let built = solid(&holed, up(5.0));
+    let loaded = saved_and_loaded(&built, BodyKind::Solid, &[("cylinder", 1), ("plane", 6)]);
+    let holes = loaded.faces().iter().map(|(_, f)| f.inner_loops().len());
+    assert_eq!(holes.sum::<usize>(), 2);
+}
+
+#[test]
+fn a_sheet_is_saved_and_loaded() {
+    let built = sheet(&half_disc(), up(5.0));
+    saved_and_loaded(&built, BodyKind::Sheet, &[("plane", 1), ("spline", 1)]);
+}
+
+/// The profile turned about the y axis.
+fn turned(curves: Vec<ProfileCurve>, angle: f64) -> LayeredBody {
+    let along = Vector3::new(0.0, 1.0, 0.0);
+    revolve_solid(
+        &profile(curves),
+        at(0.0, 0.0),
+        along,
+        angle,
+        tolerance(),
+        IdSource::new(),
+    )
+    .expect("it turns")
+}
+
+/// 2 to 3 mm from the y axis, 1 mm high.
+fn section() -> Vec<ProfileCurve> {
+    polygon(&[at(2.0, 0.0), at(3.0, 0.0), at(3.0, 1.0), at(2.0, 1.0)])
+}
+
+#[test]
+fn a_part_turn_and_a_washer_are_saved_and_loaded() {
+    let part = turned(section(), 2.0);
+    saved_and_loaded(&part, BodyKind::Solid, &[("cylinder", 2), ("plane", 4)]);
+    let washer = turned(section(), TAU);
+    saved_and_loaded(&washer, BodyKind::Solid, &[("cylinder", 2), ("plane", 2)]);
+}
+
+#[test]
+fn a_turned_sphere_is_saved_and_loaded() {
+    let half = arc(at(0.0, 0.0), 2.0, -FRAC_PI_2, FRAC_PI_2);
+    let axis = line(at(0.0, 2.0), at(0.0, -2.0));
+    let ball = turned(vec![ProfileCurve::Circle(half), axis], TAU);
+    saved_and_loaded(&ball, BodyKind::Solid, &[("sphere", 1)]);
+}
+
+#[test]
+fn a_turned_cone_is_saved_and_loaded() {
+    let corners = [at(0.0, 0.0), at(3.0, 0.0), at(0.0, 4.0)];
+    let cone = turned(polygon(&corners), TAU);
+    saved_and_loaded(&cone, BodyKind::Solid, &[("cone", 1), ("plane", 1)]);
+}
+
+#[test]
+fn a_turned_domed_cylinder_is_saved_and_loaded() {
+    let dome = arc(at(0.0, 3.0), 2.0, 0.0, FRAC_PI_2);
+    let curves = vec![
+        line(at(0.0, 0.0), at(2.0, 0.0)),
+        line(at(2.0, 0.0), at(2.0, 3.0)),
+        ProfileCurve::Circle(dome),
+        line(at(0.0, 5.0), at(0.0, 0.0)),
+    ];
+    saved_and_loaded(
+        &turned(curves, TAU),
+        BodyKind::Solid,
+        &[("cylinder", 1), ("plane", 1), ("sphere", 1)],
+    );
+}
+
+fn lofted(sections: &[construct::LoftSection], options: &LoftBodyOptions) -> LayeredBody {
+    build(sections, options, BodyKind::Solid, tolerance()).expect("they loft")
+}
+
+#[test]
+fn a_ruled_loft_is_saved_and_loaded() {
+    let sections = row(&[square(4.0, 0.0), square(2.0, 3.0)]);
+    let built = lofted(&sections, &LoftBodyOptions::ruled());
+    saved_and_loaded(&built, BodyKind::Solid, &[("plane", 2), ("spline", 4)]);
+}
+
+#[test]
+fn a_smooth_loft_is_saved_and_loaded() {
+    let sections: [Section; 3] = [circle(2.0, 0.0), circle(3.0, 3.0), circle(1.0, 6.0)];
+    let built = lofted(&row(&sections), &LoftBodyOptions::default());
+    saved_and_loaded(&built, BodyKind::Solid, &[("plane", 2), ("spline", 1)]);
+}
+
+#[test]
+fn a_loft_with_a_sharp_section_is_saved_and_loaded() {
+    let mut sections = row(&[square(2.0, 0.0), square(4.0, 3.0), square(2.0, 6.0)]);
+    sections[1] = sections[1].clone().sharp();
+    let built = lofted(&sections, &LoftBodyOptions::default());
+    saved_and_loaded(&built, BodyKind::Solid, &[("plane", 2), ("spline", 8)]);
+}
+
+#[test]
+fn a_loft_ending_at_a_point_is_saved_and_loaded() {
+    let sections = ending_at(&[square(4.0, 0.0), square(3.0, 2.0)], apex(0.0, 0.0, 5.0));
+    let built = lofted(&sections, &LoftBodyOptions::default());
+    let loaded = saved_and_loaded(&built, BodyKind::Solid, &[("plane", 1), ("spline", 4)]);
+    let marked = loaded.halfedges().iter();
+    let marked = marked.filter(|(_, h)| h.collapsed_side().is_some());
+    assert_eq!(marked.count(), 4);
+}
+
+#[test]
+fn a_sweep_is_saved_and_loaded() {
+    let tube = profile(ring(
+        Point3::new(0.0, 0.0, 0.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        1.0,
+    ));
+    let built = sweep_solid(
+        &tube,
+        &s_bend(),
+        options(carried(), 1e-2),
+        tolerance(),
+        IdSource::new(),
+    )
+    .expect("it sweeps");
+    saved_and_loaded(&built, BodyKind::Solid, &[("plane", 2), ("spline", 1)]);
 }

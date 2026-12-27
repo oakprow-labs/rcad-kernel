@@ -1697,7 +1697,7 @@ holds.
   the same and of different kinds; a retired ID is never found again.
   _Depends on: B2, T1, S2 (builders)._
 
-- [ ] **P5-6a. Parent records.** _Changes the record format._ Each entity may name
+- [x] **P5-6a. Parent records.** _Changes the record format._ Each entity may name
   the entities it came from, by stable ID, even ones that no longer exist. Saved with the body; absent in old files. Nothing in `validate()` reads
   them, except to refuse an entity that names itself.
   **Oracle:** JSON fixtures unchanged, byte for byte, when there are no parents;

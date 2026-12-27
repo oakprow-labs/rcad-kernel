@@ -4593,6 +4593,81 @@ assert_eq!(both.entry(face(3)), Some(&Entry::Piece(face(1))));
 assert_eq!(both.fates()[&face(1)], [Fate::InPieces].into());
 ```
 
+### Parent records
+
+Each entity of a body may name the entities it came from, its parents, by
+stable ID. They are history: a parent need not exist any more.
+`Body::set_parents(entity, &ids)` replaces the list, an empty one clears it, and
+`Body::parents(entity)` reads it. The list is kept as given: in its order, with
+an ID named twice still there twice, and of any length. `validate_structure`
+and `validate`, and so loading, read it only to refuse an entity that names
+itself, with `Fault::SelfParent`.
+
+```rust
+use topology::{Body, Entity, IdSource, StableId};
+use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
+use numeric::Tolerance;
+use std::sync::Arc;
+
+let tolerance = Tolerance::default();
+let origin = Point3::new(0.0, 0.0, 0.0);
+let frame = Frame::new(origin, Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0), tolerance)?;
+let side = ParameterRange::new(-1.0, 1.0)?;
+let mut body = Body::new(IdSource::new());
+body.make_vertex_face_shell(origin, Arc::new(Plane::new(frame, side, side, tolerance)?))?;
+let (handle, _) = body.vertices().iter().next().ok_or("no vertex")?;
+let vertex = Entity::Vertex(handle);
+
+let parents = [StableId::new(900).ok_or("zero")?, StableId::new(901).ok_or("zero")?];
+body.set_parents(vertex, &parents)?;
+assert_eq!(body.parents(vertex)?, parents);
+let loaded = Body::from_record(&body.record()?, IdSource::new(), tolerance)?;
+assert_eq!(loaded.record()?, body.record()?);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+In JSON a body without parents has no `"parents"` key, so it is written as
+before and a file from before parents loads with none. With them, the body has
+one more key, after `shells`, with an entry for each entity that has any, in
+order of the entity's ID:
+
+```json
+"parents": [
+  { "id": 1, "parents": [900, 901] }
+]
+```
+
+Loading refuses two entries for one `id` (`LoadError::DuplicateId`), an `id`
+that no entity of the body has (`LoadError::UnknownId`), and an entity that
+names itself (`LoadError::Invalid`). An empty list, or an empty `"parents"`,
+is accepted and not written back. The JSON has no version number: a key that
+may be absent has a default and is left out when it holds it, as this one is.
+An older build ignores the key, and drops the history without saying so.
+
+What each operator of `Body` does to the lists. No operator of `Body` writes a
+list of its own: the caller that knows where an entity came from does, as the
+split steps of the boolean in `kernel` do for the pieces of an edge or a face.
+A piece names the entity that was split, not that entity's parents.
+
+| Operator | Lists |
+|---|---|
+| `invert`, `transform` | All kept. |
+| `split_edge_make_vertex` | The old edge's and its halfedges' go; the vertex and the halves have none. |
+| `join_edges_kill_vertex` | Those of the two edges, their halfedges and the vertex go; the new edge has none. |
+| `sew_edges` | Those of the two halfedges, the edge of `gone` and any merged vertex or shell go; the rest are kept. |
+| `cut_edge` | All kept; the new edge, halfedges, vertices and shell have none. |
+| `make_vertex_face_shell`, `make_edge_vertex`, `make_edge_face`, `cap_boundary` | All kept; what is made has none. |
+| `kill_vertex_face_shell`, `kill_edge_vertex`, `kill_edge_face`, `remove_face` | Those of what is removed go. |
+| `kill_edge_make_hole`, `make_edge_kill_hole` | Those of what is removed go; the new loop or edge has none. |
+| `kill_face_make_handle` | The face's goes; the loop keeps its own. |
+| `make_face_kill_handle` | All kept; the new face has none. |
+| `remove_faces` | Those of what is removed go; a new shell has none. |
+| `renew_id` | The entity keeps its list under the new ID. |
+| `duplicate`, `copy_from` | Copied as they are. |
+| `copy_from_with_new_ids` | Parents that were in the copied body take their new IDs; the others are dropped. |
+
+An operation that fails leaves every list as it was.
+
 ## Extruded bodies
 
 `extrude_solid(profile, vector, tolerance, ids)` pushes a `Profile` (see

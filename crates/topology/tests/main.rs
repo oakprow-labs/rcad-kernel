@@ -56,6 +56,7 @@ mod nurbs_records;
 mod nurbs_surface_records;
 mod parents;
 mod parents_json;
+mod parents_operators;
 mod progress_map;
 mod records;
 mod remove_face;

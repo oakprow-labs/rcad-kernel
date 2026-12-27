@@ -153,42 +153,19 @@ pub(crate) fn locate_in_solid(
     if !point.is_finite() {
         return Err(LocateError::NonFinitePoint.into());
     }
-    if body.kind() != BodyKind::Solid {
-        return Err(PointInSolidError::NotASolid);
+    match Solid::new(body, tolerance)? {
+        Some(solid) => solid.locate(point),
+        None => Ok(PointInSolid::Outside),
     }
-    let Some(solid) = Solid::new(body, tolerance)? else {
-        return Ok(PointInSolid::Outside);
-    };
-    let here = Extent::of_point(point, tolerance)?;
-    if !solid.around.can_meet(&here) {
-        return Ok(PointInSolid::Outside);
-    }
-    if let Some(on) = solid.boundary_at(point, here)? {
-        return Ok(on);
-    }
-    let mut refused = PointInSolidError::BudgetExceeded;
-    for [x, y, z] in DIRECTIONS {
-        match solid.cast(point, Vector3::new(x, y, z)) {
-            Ok(Some(side)) => return Ok(side),
-            Ok(None) => {}
-            Err(PointInSolidError::UnsupportedSurface(face)) => {
-                if refused == PointInSolidError::BudgetExceeded {
-                    refused = PointInSolidError::UnsupportedSurface(face);
-                }
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Err(refused)
 }
 
 /// How far a ray goes on past the box of the solid, in tolerances, on top of the
 /// size of the box.
 const CLEARANCE: f64 = 8192.0;
 
-/// A solid with the box of each of its faces.
-struct Solid<'a> {
-    body: &'a Body,
+/// A solid with the box of each of its faces, to place many points against it.
+pub(crate) struct Solid<'a> {
+    pub(crate) body: &'a Body,
     tolerance: Tolerance,
     /// In the order of their IDs, so that the answer does not depend on how the
     /// body is stored.
@@ -204,8 +181,14 @@ struct Crossing {
 }
 
 impl<'a> Solid<'a> {
-    /// `None` for a body with no faces.
-    fn new(body: &'a Body, tolerance: Tolerance) -> Result<Option<Self>, PointInSolidError> {
+    /// `None` for a body with no faces, which has no inside.
+    pub(crate) fn new(
+        body: &'a Body,
+        tolerance: Tolerance,
+    ) -> Result<Option<Self>, PointInSolidError> {
+        if body.kind() != BodyKind::Solid {
+            return Err(PointInSolidError::NotASolid);
+        }
         let faces = faces_by_id(body)
             .into_iter()
             .map(|face| Ok((face, extent_on_any_surface(body, face, tolerance)?)))
@@ -217,6 +200,31 @@ impl<'a> Solid<'a> {
             faces,
             around,
         }))
+    }
+
+    /// Where a finite `point` is, as [`locate_in_solid`] has it.
+    pub(crate) fn locate(&self, point: Point3) -> Result<PointInSolid, PointInSolidError> {
+        let here = Extent::of_point(point, self.tolerance)?;
+        if !self.around.can_meet(&here) {
+            return Ok(PointInSolid::Outside);
+        }
+        if let Some(on) = self.boundary_at(point, here)? {
+            return Ok(on);
+        }
+        let mut refused = PointInSolidError::BudgetExceeded;
+        for [x, y, z] in DIRECTIONS {
+            match self.cast(point, Vector3::new(x, y, z)) {
+                Ok(Some(side)) => return Ok(side),
+                Ok(None) => {}
+                Err(PointInSolidError::UnsupportedSurface(face)) => {
+                    if refused == PointInSolidError::BudgetExceeded {
+                        refused = PointInSolidError::UnsupportedSurface(face);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(refused)
     }
 
     fn named(&self, face: Handle<Face>) -> Result<EntityRef, TopologyError> {

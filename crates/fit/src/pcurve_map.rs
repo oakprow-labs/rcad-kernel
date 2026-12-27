@@ -95,7 +95,7 @@ struct At {
     tube: f64,
 }
 
-/// The map from the parameter of `curve` to `(u, v)` on a plane or a cylinder.
+/// The map from the parameter of `curve` to `(u, v)` on an analytic surface.
 pub(crate) struct OwnMap<'a> {
     curve: &'a dyn Curve,
     frame: Frame,
@@ -397,11 +397,11 @@ mod tests {
     use super::*;
     use crate::pcurve_bound::{curve_bounds, surface_bounds};
     use geometry::{
-        Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Point3, Vector3,
+        Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Point3, Torus, Vector3,
     };
     use numeric::Tolerance;
     use nurbs::{KnotVector, NurbsCurve};
-    use std::f64::consts::FRAC_1_SQRT_2;
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
     fn range(start: f64, end: f64) -> ParameterRange {
         ParameterRange::new(start, end).unwrap()
@@ -692,6 +692,90 @@ mod tests {
             let ellipse = Ellipse::new(frame, 1.0, 1.0, turn, tolerance).unwrap();
             let map = map_of(&ellipse).unwrap();
             assert_eq!([0.0, TAU].map(|t| map.at(t).unwrap().u), ends);
+        }
+    }
+
+    /// The map of `curve` on the torus of radii 5 and 2 about the z axis, over a
+    /// whole turn both ways.
+    fn torus_map_of(curve: &dyn Curve) -> OwnMap<'_> {
+        let tolerance = Tolerance::default();
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let x = Vector3::new(1.0, 0.0, 0.0);
+        let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), up, x, tolerance).unwrap();
+        let turn = ParameterRange::FULL_TURN;
+        let surface = Torus::new(frame, 5.0, 2.0, turn, turn, tolerance).unwrap();
+        let (c, s) = (
+            curve_bounds(curve).unwrap(),
+            surface_bounds(&surface).unwrap(),
+        );
+        OwnMap::new(curve, &surface, &c, &s).unwrap()
+    }
+
+    /// Once round the tube, three quarters of it before `t = 0.3`, so that the
+    /// start is more than half a turn of the tube from the middle parameter. It
+    /// does not turn about the axis at all.
+    #[test]
+    fn the_tube_angle_is_followed_where_a_curve_goes_fast_round_it() {
+        let points = [
+            [7.0, 0.0],
+            [7.0, 2.0],
+            [5.0, 2.0],
+            [3.0, 2.0],
+            [3.0, 0.0],
+            [3.0, -2.0],
+            [5.0, -2.0],
+            [7.0, -2.0],
+            [7.0, 0.0],
+        ];
+        let points = points.map(|[x, z]| Point3::new(x, 0.0, z)).to_vec();
+        let weights = (0..9).map(|i| if i % 2 == 0 { 1.0 } else { FRAC_1_SQRT_2 });
+        let knots = [0.0, 0.0, 0.0, 0.1, 0.1, 0.2, 0.2, 0.3, 0.3, 1.0, 1.0, 1.0];
+        let knots = KnotVector::new(2, knots.to_vec()).unwrap();
+        let circle = NurbsCurve::new(knots, points, weights.collect()).unwrap();
+        let map = torus_map_of(&circle);
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let t = f64::from(i) / 100.0;
+            let p = circle.evaluate(t).unwrap();
+            let v = map.at(t).unwrap().v;
+            let angle = p.z.atan2(p.x - 5.0);
+            assert!((v - on_turn_of(v, angle)).abs() < 1e-9, "{t}: {v}");
+            assert!(v >= last && v - last < 0.5, "{t}: {v} after {last}");
+            last = v;
+        }
+        assert!((last - TAU).abs() < 1e-9, "{last}");
+    }
+
+    /// What makes a hull's corners speak for the whole of it: a point between two
+    /// that are beside a middle is beside it too.
+    #[test]
+    fn a_point_between_two_that_are_beside_a_part_of_a_torus_is_beside_it() {
+        let ends = [Point3::new(7.0, 0.0, 0.0), Point3::new(5.0, 0.0, 2.0)];
+        let line = Line::between(ends[0], ends[1], Tolerance::default()).unwrap();
+        let map = torus_map_of(&line);
+        let mut points = Vec::new();
+        for around in [-1.4_f64, -0.7, 0.0, 0.7, 1.4] {
+            for out in [1.0, 3.5, 5.5, 6.9] {
+                for z in [-1.5, 0.25, 1.5] {
+                    points.push(Point3::new(out * around.cos(), out * around.sin(), z));
+                }
+            }
+        }
+        for tube in [0.0, 1.2, FRAC_PI_2 + 0.4, PI, -2.0] {
+            let middle = At {
+                point: ends[0],
+                across: [1.0, 0.0],
+                angle: 0.0,
+                tube,
+            };
+            let inside: Vec<_> = points.iter().filter(|&&p| map.beside(&middle, p)).collect();
+            assert!(!inside.is_empty(), "{tube}");
+            for &&a in &inside {
+                for &&b in &inside {
+                    let between = a + (b - a) * 0.5;
+                    assert!(map.beside(&middle, between), "{tube}: {a:?} and {b:?}");
+                }
+            }
         }
     }
 }

@@ -11,6 +11,9 @@ use crate::FitError;
 /// the last place of a value of 3 comes to about 3e-4 in a coefficient.
 pub const RANK_RATIO_MIN: f64 = 1e-12;
 
+/// The widest band whose rows are rotated in a buffer on the stack.
+const STACK_BAND: usize = 26;
+
 /// A banded linear least-squares problem `min |A x - b|`, solved by Givens
 /// QR, with `K` right-hand sides solved together (one per coordinate).
 ///
@@ -128,7 +131,14 @@ impl<const K: usize> BandedLeastSquares<K> {
         // their first column, no earlier row reaches past column
         // `first + bandwidth - 1`, so neither does `R` there, and the new
         // row is fully absorbed after `bandwidth` steps.
-        let mut x = vec![0.0; bandwidth];
+        let mut on_stack = [0.0; STACK_BAND];
+        let mut on_heap;
+        let x: &mut [f64] = if bandwidth <= STACK_BAND {
+            &mut on_stack[..bandwidth]
+        } else {
+            on_heap = vec![0.0; bandwidth];
+            &mut on_heap
+        };
         x[..width].copy_from_slice(values);
         let mut y = rhs;
         let end = first.saturating_add(bandwidth).min(self.columns);
@@ -142,10 +152,12 @@ impl<const K: usize> BandedLeastSquares<K> {
                 let norm = a.hypot(b);
                 let (c, s) = (a / norm, b / norm);
                 rj[0] = norm;
+                // What is left of the row moves down a place as it is
+                // rotated, to start at column `j + 1`.
                 for t in 1..bandwidth {
                     let (rv, xv) = (rj[t], x[t]);
                     rj[t] = c * rv + s * xv;
-                    x[t] = c * xv - s * rv;
+                    x[t - 1] = c * xv - s * rv;
                 }
                 let qj = &mut self.qtb[j];
                 for k in 0..K {
@@ -153,9 +165,10 @@ impl<const K: usize> BandedLeastSquares<K> {
                     qj[k] = c * qv + s * yv;
                     y[k] = c * yv - s * qv;
                 }
+            } else {
+                // Move to the next column: drop the zero.
+                x.copy_within(1.., 0);
             }
-            // Move to the next column: drop the zeroed value.
-            x.rotate_left(1);
             x[bandwidth - 1] = 0.0;
         }
         self.rows = self.rows.saturating_add(1);

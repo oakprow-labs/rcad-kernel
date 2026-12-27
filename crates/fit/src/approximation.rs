@@ -254,8 +254,11 @@ pub(crate) fn refine<const K: usize>(
     let mut knots = clamped(degree, first, last, &interior)?;
     let mut control_points = fit_all(&knots, sets)?;
     loop {
-        let over = largest_first(&knots, sets, &control_points)?;
-        let (max_residual, set, row) = over[0];
+        let misses = misses(&knots, sets, &control_points)?;
+        // The first of the largest.
+        let worst = misses.iter().copied().min_by(|a, b| b.0.total_cmp(&a.0));
+        let worst = worst.ok_or(FitError::NoCurves)?;
+        let (max_residual, set, row) = worst;
         if meets(max_residual, tolerance) {
             return Ok(Refined {
                 knots,
@@ -273,13 +276,11 @@ pub(crate) fn refine<const K: usize>(
         if interior.len() >= limits.max_interior_knots {
             return Err(stop(StopReason::KnotBudget));
         }
-        let knot = over
-            .iter()
-            .take_while(|&&(residual, ..)| !meets(residual, tolerance))
-            .find_map(|&(_, set, row)| {
-                place_for(knots.as_slice(), &places, sets[set].parameters[row])
-            })
-            .ok_or_else(|| stop(StopReason::Stalled))?;
+        let place = |set: usize, row: usize| {
+            place_for(knots.as_slice(), &places, sets[set].parameters[row])
+        };
+        let knot =
+            knot_for(&misses, worst, tolerance, place).ok_or_else(|| stop(StopReason::Stalled))?;
         let mut more = interior.clone();
         more.insert(more.partition_point(|&u| u < knot), knot);
         let more_knots = clamped(degree, first, last, &more)?;
@@ -379,9 +380,8 @@ fn fit_all<const K: usize>(
         .collect()
 }
 
-/// The residual, set and index of every row: the largest residual first, and
-/// among equal ones the first set, then the first row.
-fn largest_first<const K: usize>(
+/// The residual, set and index of every row, in the order of sets and rows.
+fn misses<const K: usize>(
     knots: &KnotVector,
     sets: &[RowSet<'_, K>],
     control_points: &[Vec<[f64; K]>],
@@ -400,7 +400,6 @@ fn largest_first<const K: usize>(
         }
     }
     // Stable, so equal residuals keep their order.
-    all.sort_by(|a, b| b.0.total_cmp(&a.0));
     Ok(all)
 }
 
@@ -422,8 +421,20 @@ fn knot_for(
     tolerance: f64,
     place: impl Fn(usize, usize) -> Option<f64>,
 ) -> Option<f64> {
-    let _ = (misses, worst, tolerance, place);
-    None
+    if meets(worst.0, tolerance) {
+        return None;
+    }
+    // The worst row almost always has a place, so the others are only sorted
+    // when it has none.
+    place(worst.1, worst.2).or_else(|| {
+        let mut over: Vec<_> = misses
+            .iter()
+            .copied()
+            .filter(|&(residual, ..)| !meets(residual, tolerance))
+            .collect();
+        over.sort_by(|a, b| b.0.total_cmp(&a.0));
+        over.iter().find_map(|&(_, set, row)| place(set, row))
+    })
 }
 
 pub(crate) fn place_for(knots: &[f64], places: &[f64], at: f64) -> Option<f64> {

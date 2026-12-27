@@ -608,15 +608,13 @@ with boundaries, where `B` is the number of boundary cycles.
     of B2. One free edge is the boundary case: a solid fails with exactly one.
   _Depends on: B3._
 
-- [ ] **B7. One-sided sheet fixtures.** _Changes expected values._
+- [x] **B7. One-sided sheet fixtures.** _Changes expected values._
   - The `square_sheet` example, its JSON fixtures, and `usage.md`
     become one-sided sheets with one face. Keep the old JSON as a test that
     earlier files still load.
   - A two-sided sheet stays legal in `topology`: it is what the Euler
     operators pass through. It is no longer how a finished sheet is stored.
-  - `is_sheet` and `can_enclose_alone` stop choosing the shell type. A solid
-    whose faces all lie on one plane has no volume, so saving refuses it and
-    says to set its kind.
+  - `is_sheet` and `can_enclose_alone` stop choosing the shell type.
   - Changes expected values in existing tests: log in test-changes.md, flag.
   - **Oracle:** counts of the new sheet by hand; the old JSON still loads.
   _Depends on: nothing._

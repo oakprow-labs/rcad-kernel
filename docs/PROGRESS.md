@@ -96,7 +96,7 @@ Overall score: 60%.
 | Booleans | Union, intersection and subtraction of two solids | P5-30, P5-32 to P5-43, P5-72 (open) | missing | these tasks are open; no operation in `crates/kernel/src/lib.rs` |
 | Booleans | Steps of a boolean (kernel): operand checks and point in a face; inside the crate, face pairs, new vertices and arcs, split edges and faces, point in a solid, choosing and assembling faces | P5-19, P5-21 to P5-29; P5-18 (open) | partial | `crates/kernel/tests/locate.rs:103`; P5-18 open |
 | Booleans | Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges | P5-3, P5-5 to P5-7 | unchecked | `crates/topology/tests/split_edge.rs:537` |
-| Booleans | intersect crate: curve with a plane or cylinder, planes and cylinders with each other, curve with curve on one of them, result types and checker | P5-11 to P5-17; P5-36 (open) | partial | `crates/intersect/tests/surface_planes.rs:52`; P5-36 open |
+| Booleans | intersect crate: curve with a plane or cylinder, planes and cylinders with each other, curve with curve on one of them, result types (checker in test support) | P5-11 to P5-17; P5-36 (open) | partial | `crates/intersect/tests/surface_planes.rs:52`; P5-36 open |
 | Booleans | Change report (kernel crate): record of what an operation did, checker, and join of two steps | P6-1 | unchecked | `crates/kernel/tests/report_check.rs:140` |
 | Feature tree | Feature tree and history | Phase 6 | missing | no code in `crates/` |
 | Tessellation | Meshes from bodies | Phase 7 | missing | no code in `crates/` |

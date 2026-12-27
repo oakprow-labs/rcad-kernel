@@ -104,12 +104,13 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   splitting an edge, two bodies in one and sewing (P5-5 to P5-7), parent records
   (P5-6a), and in `intersect` a curve with a plane or a cylinder (P5-16, P5-17),
   planes and cylinders with each other (P5-13 to P5-15), their p-curves (P5-12),
-  a checker of the results (P5-11), and curve with curve on one plane or
+  the types that hold those results (P5-11), and curve with curve on one plane or
   cylinder (P5-36, part 1). Inside `kernel`, not yet public: which
   faces can meet (P5-21), new vertices and arcs (P5-22, P5-23), splitting edges
   and faces (P5-24 to P5-26), whether a point is in a solid (P5-27), and choosing
   and assembling the faces of the result, with its history (P5-28, P5-29). In
-  test support: a measure of a body, the oracles, a corpus of hard cases and a
+  test support: a checker of intersection results (P5-11), a measure of a body,
+  the oracles, a corpus of hard cases and a
   save and load round trip (P5-9, P5-10, P5-20, P5-31). In progress: whether a
   point is in a face (P5-18: the code is in, the box is open) and curve with
   curve (P5-36: part 1 is in). Task by task in [Progress](#progress)

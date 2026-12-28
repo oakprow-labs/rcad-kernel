@@ -1798,7 +1798,7 @@ holds.
   touch the tolerance band.
   _Depends on: P5-16, 26._
 
-- [ ] **P5-18. Is a point in a face?** In `kernel`: inside, outside, on an edge or
+- [x] **P5-18. Is a point in a face?** In `kernel`: inside, outside, on an edge or
   on a vertex. Exact for straight-sided loops. Tolerant for curved ones, with
   distance to the boundary measured in 3D, since (u, v) has mixed units. Seams and
   holes included.

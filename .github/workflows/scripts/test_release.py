@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import http.client
 import io
 import json
 import os
@@ -240,6 +241,7 @@ class Published(Quiet):
         unclear = (
             204, 301, 302, 403, 410, 429, 500, 503, b"", b"<html>", b"[]", b"{}", b"\xff",
             urllib.error.URLError("no network"), TimeoutError(), ConnectionResetError(),
+            http.client.BadStatusLine("x"), http.client.IncompleteRead(b"{"),
         )
         for path in ("ours", "ours/owners", "ours/1.2.0"):
             for answer in unclear:
@@ -477,6 +479,37 @@ class ReleaseWorkflow(unittest.TestCase):
         for check in ("release.py tag", "refs/heads/main", "--is-ancestor", "branch=main&event=push&status=success"):
             self.assertIn(check, guard)
 
+    def test_the_checks_and_the_plan_run_exactly_these_commands(self):
+        # Whole texts: a looser query, a lower bound or `|| true` would let a check pass that must refuse.
+        script = "python3 .github/workflows/scripts/release.py"
+        crates = f"cargo metadata --no-deps --format-version 1 | {script}"
+        environment = f"""\
+api="repos/$GITHUB_REPOSITORY/environments/crates-io"
+gh api "$api" > "$RUNNER_TEMP/environment.json"
+gh api "$api/deployment-branch-policies" > "$RUNNER_TEMP/policies.json"
+{script} environment "$RUNNER_TEMP/environment.json" "$RUNNER_TEMP/policies.json"
+"""
+        ci_passed = """\
+commit=$(git rev-parse HEAD)
+n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&branch=main&event=push&status=success" --jq '.total_count')
+test "$n" -ge 1
+"""
+        expected = {
+            "guard": [
+                "python3 -B -m unittest test_release",
+                f'{crates} tag "$GITHUB_REF_NAME"',
+                'test "$GITHUB_REF" = refs/heads/main',
+                "git merge-base --is-ancestor HEAD origin/main",
+                ci_passed,
+                environment,
+            ],
+            "plan": [f"{crates} plan"],
+            "publish": [environment, f"{crates} publish $CRATES"],
+        }
+        for job, runs in expected.items():
+            with self.subTest(job):
+                self.assertEqual([step["run"] for step in steps(job) if "run" in step], runs)
+
     def test_a_pipe_that_fails_fails_its_step(self):
         for name in JOBS:
             for step in steps(name):
@@ -508,6 +541,17 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertLess(tested, min(n for n, run in enumerate(runs) if "scripts/release.py" in run))
         ci = [s for s in CI["jobs"]["check"]["steps"] if "unittest" in s.get("run", "")]
         self.assertEqual([s["run"].split()[-2:] for s in ci], [["test_first_publish", "test_release"]])
+
+
+class Documents(unittest.TestCase):
+    def test_no_page_says_that_nothing_is_released(self):
+        root = HERE.parents[2]
+        for name in ("README.md", "SECURITY.md", "CONTRIBUTING.md", "docs/RELEASING.md", "docs/usage.md"):
+            # Joined lines: the sentence may wrap anywhere.
+            text = " ".join((root / name).read_text(encoding="utf-8").split()).lower()
+            for claim in ("nothing is published", "none is released", "crates are unpublished"):
+                with self.subTest(page=name, claim=claim):
+                    self.assertNotIn(claim, text)
 
 
 if __name__ == "__main__":

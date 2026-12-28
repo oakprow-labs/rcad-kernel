@@ -124,8 +124,9 @@ The largest gaps, by area. Smaller limits, each with its options, are in
   loaded records in full"). Every JSON fixture comes from rcad's own writer.
 - **Area and volume.** Far from the origin, the volume of a small revolved body
   whose axis is slightly off its profile's plane can be wrong by more than the
-  error reported. On a spline with weights far apart, a volume, an area or a
-  profile's area can be returned as `Ok` and be wrong.
+  error reported. So can the volume of a cylinder after an oblique cut: by about
+  6e-4 mm³ at 1.6 m, for a radius of 1 mm. On a spline with weights far apart, a
+  volume, an area or a profile's area can be returned as `Ok` and be wrong.
 - **Fitting.** The hard-input corpus records overshoot and poor fits on very
   uneven, near-duplicate and near-cusp data.
 - **Feature tree and tessellation.** Phases 6 and 7 are not started.

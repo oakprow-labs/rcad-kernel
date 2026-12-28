@@ -3273,6 +3273,21 @@ call, from the input as given, and never reverses a section back, so it does not
 meet the second reversal. It can still meet the first: a curve that cannot be
 reversed makes the call fail with `Nurbs(KnotsCollide)`, unchanged.
 
+### A match point a rounding past a knot can fail a loft
+
+**Limit.** `split_sections_at` cuts a section at the parameters it is given and joins the last piece of a closed section to its first, moved a turn on. Parameters are further apart there. A match point one rounding past a knot can round to the same place as the knot, and the call fails with `Nurbs(KnotsCollide)`. A circle on [0, 1] with a knot at 0.25, cut at `0.25_f64.next_up()` and 0.8, does so; cut at 0.25, or at 0.25 + 4e-16, it does not. Pieces of different segments are joined by the same function.
+
+**When it matters.** For a caller that works out a match point that is meant to be at a knot, for example from an angle.
+
+**Options**
+1. **End the piece at the knot where the move makes the two one**, as `end_past_turn` does for the arcs of a boolean. Recommended. The end of the piece moves by a rounding.
+2. **Take a match point near a knot as the knot**, as `line_up_sections` does for a smooth closed section within an eighth of the tolerance. It moves points that the caller gave.
+3. **Leave it.** It is a typed error, and the caller can pass the knot.
+
+**Cost.** Option 1 is a few lines in `crates/construct/src/sections/split.rs`, with tests.
+
+**Source.** The oblique cuts that `kernel::boolean` refused for the same reason (`crates/kernel/src/arc_edges.rs`).
+
 ### Reversing a curve with many knots drifts its parameters
 
 **Limit.** `reversed()` gives each interior knot `k` the value `fl(fl(a + b) - k)`,

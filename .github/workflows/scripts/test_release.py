@@ -404,6 +404,8 @@ class ReleaseWorkflow(unittest.TestCase):
                 self.assertNotIn("continue-on-error", job)
 
     def test_only_a_pushed_tag_with_something_left_reaches_publish(self):
+        self.assertEqual(JOBS["plan"]["outputs"], {"crates": "${{ steps.plan.outputs.crates }}"})
+        self.assertEqual([step["id"] for step in JOBS["plan"]["steps"] if "id" in step], ["plan"])
         self.assertEqual(JOBS["dry-run"]["if"], "needs.plan.outputs.crates != ''")
         self.assertEqual(
             JOBS["publish"]["if"],
@@ -529,6 +531,10 @@ test "$n" -ge 1
                         self.assertRegex(uses, r"^[\w./-]+@[0-9a-f]{40}$")
                     if "actions/checkout" in uses:
                         self.assertIs(step["with"]["persist-credentials"], False)
+
+    def test_the_guard_can_see_all_of_main(self):
+        checkout = next(step for step in steps("guard") if "actions/checkout" in step.get("uses", ""))
+        self.assertEqual(checkout["with"]["fetch-depth"], 0)
 
     def test_a_running_release_is_never_cancelled(self):
         self.assertIs(RELEASE["concurrency"]["cancel-in-progress"], False)

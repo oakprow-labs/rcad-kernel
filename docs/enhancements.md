@@ -6526,10 +6526,10 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Limit.** The tests of a published package do not all build from the package alone: some use `shape-checks` or `test-bodies`, which are never published, and some read files outside the crate's folder (`docs/usage.md`, the fixtures in `crates/topology/examples/data`). The examples in `README.md` and `docs/usage.md` write `geometry::` and the like where a project that depends on the packages writes `rcad_geometry::`. All nine packages carry the repository's one README.
 
-**When it matters.** At the first publish: someone who runs a package's tests, or copies an example into their own project.
+**When it matters.** Once the packages are published: someone who runs a package's tests, or copies an example into their own project.
 
 **Options**
-1. **Make the examples use the `rcad_` names before the first publish.** Recommended. They then need a place to run as doctests where the packages have no short names.
+1. **Make the examples use the `rcad_` names.** Recommended. They then need a place to run as doctests where the packages have no short names.
 2. **Keep the tests out of the packages** with `exclude` in each manifest, which also makes the packages smaller.
 3. **Leave it.** The libraries build and work as they are.
 

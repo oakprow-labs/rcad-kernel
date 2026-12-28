@@ -52,3 +52,5 @@ Revisit: when the public boolean is wired; map the unsolved pair to a `BooleanFa
 - No other kernel's code was read.
 
 Edit (2026-12-27): PR #465 makes the boolean public. The unsolved pair of faces is now `BooleanFault::UnsupportedPair`, a variant of its own, in `kernel::boolean`.
+
+Edit (2026-12-28): PR #PRNUM records that the refusals of a shallow crossing are not only near a vertex. They happen too at a plain crossing far from every vertex of the operands, where two walls cross at a small angle, so the second Revisit applies there as well. The measured case and the options are in docs/enhancements.md, "New arcs".

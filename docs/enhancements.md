@@ -4766,6 +4766,22 @@ A small body needs no such weights. The first counts of points already meet the 
 **Source.** M1 part 1 (area), PR #249. Also volume (M1 part 2, PR #263). A `v` break exactly at the end of a step was fixed in PR #373. `u` breaks were added in PR #377 (crates/topology/tests/area_u_breaks.rs), which measured the cost. A turn inside a step was fixed in PR #378 (crates/topology/tests/area_break_turns.rs), which measured the cubic and the quartic. Turns that the steps do not see were fixed for splines in task M1. Weights far apart and small bodies were found with P4-26, part 1.
 
 
+## The default target of a measure is absolute, so a large body misses it
+
+**Limit.** `MeasureOptions::default` asks for an error of 1e-6 in the unit measured, whatever the size of the body. The error includes a bound on rounding that grows with the value, so a large body cannot meet it: `volume` returns `ErrorNotReached` with a value that is right to about 1e-15 of itself. Plain `test_bodies` primitives with a corner or the centre of the base on the origin show it. A cube and a cylinder of equal diameter and height, both axis aligned, met the target at a size of 500 mm (volumes of about 1e8 mm3) and missed it at 700 mm (about 3e8). Tilted, they missed it at 500 mm.
+
+**When it matters.** Any caller with default options and a body of about 1e8 mm3 or more, a part half a metre across. Until then, pass a target that fits the size, for example `MeasureOptions::default().with_error(1e-9 * size.powi(3))`, or read the value from `ErrorNotReached`.
+
+**Options**
+1. **A relative target beside the absolute one,** as a new setter of `MeasureOptions`, met if either is. Recommended: `MeasureOptions` is `#[non_exhaustive]`, so it breaks nobody.
+2. **Make the default target relative.** It changes what the default returns.
+3. **Leave it, and say so in the docs.**
+
+**Cost.** Option 1 is a setter, a getter and the comparison in `crates/topology/src/measure.rs`, and needs a public name.
+
+**Source.** The stress test of the public boolean, on commit 4660fbb5.
+
+
 ## Volume far from the origin loses accuracy, and the evaluation bound is not certified
 
 **Limit.** `volume`, `shell_volume` and `face_volume` integrate `S · (S_u x S_v) / 3` about the origin of the model, so the terms are the size of the body's distance from it and so is the rounding bound: a tetrahedron 1000 mm out cannot reach a target of 1e-9 mm3. The error also has a term of 8 roundings of `|S| |n|` for evaluating the surface; the 8 is the author's own, not certified, and a spline of high degree needs more (Higham's gamma_n grows with the number of operations, and the de Casteljau and de Boor evaluations with the degree).
@@ -4945,7 +4961,7 @@ A term in the magnitude of the evaluated points, which issue #279 first asked fo
 
 **Decision for GP:** whether the error of a public result is to cover this changes what it means.
 
-**Limit.** `area`, `volume` and the measures of a face and a shell integrate over each face as its p-curves bound it. A loop whose p-curves do not meet in (u, v) is closed by the straight segment from each one's end to the next one's start, which until M1 was left out. A p-curve may still be off its edge by just less than the edge's tolerance, and then two faces that share the edge do not meet in space. The volume takes what is between them times its distance from the origin of the model. The returned error has no term for it, and neither does `test_bodies::measure`, which agrees with `topology`.
+**Limit.** `area`, `volume` and the measures of a face and a shell integrate over each face as its p-curves bound it. A loop whose p-curves do not meet in (u, v) is closed by the straight segment from each one's end to the next one's start, which until M1 was left out. A p-curve may still be off its edge by just less than the edge's tolerance, and then two faces that share the edge do not meet in space. The volume takes what is between them times its distance from the origin of the model. The returned error has no term for it. `test_bodies::measure` does not show the effect of the distance: it measures a volume about a vertex of the body and not about the origin, so it does not agree with `topology` there.
 
 Measured on unions, intersections and differences of two random boxes through the boolean, against the volume of the exact boxes, with a vertex or an edge of one near a face or an edge of the other, or a face of each nearly flush, apart or overlapping by nothing to 1.3 tolerances. The boxes had sides of 1.5 to 6 mm or of 9 to 36 mm and were placed within 8 mm of the origin or 1 m from it. The largest differences, in mm³:
 
@@ -4962,7 +4978,18 @@ Areas are off too: for intersections of two boxes at general angles the largest 
 
 **Where the boxes meet exactly** the same sample found values off by more than their error too: within 8 mm of the origin by up to 3.2e-8 mm³ at 2^-10, and 1 m out, at either tolerance, by up to 3.7e-10 mm³ for the smaller boxes and 2.1e-9 for the larger, past the error by up to 2.8e-10 and 5.3e-10. Part of what is left far out is the evaluation bound of "Volume far from the origin loses accuracy".
 
-**When it matters.** A tight target on a body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance.
+**An ordinary oblique cut is far worse than the near-miss boxes.** A cylinder of radius r and height 3r, cut through its middle by a plane tilted from its caps (the intersection with a block, which keeps exactly half), was off by these amounts in mm3 when built at (1000, -1000, 700) mm, about 1.6 m from the origin, and within a factor of 1.1 of them at (0, 1000, 0):
+
+| r, tilt | Tolerance | About 1.6 m out | Claimed error there, at most | Moved home first |
+|---|---|---|---|---|
+| 1, 0.3 rad | 1e-5 | 6e-4 | 1e-10 | 1.3e-7 |
+| 10, 45 degrees | 1e-5 | 1.1e-2 | 2e-8 | 2.4e-5 |
+| 50, 0.3 rad | 1e-5 | 9e-2 | 3e-7 | 9.8e-4 |
+| 1, 0.3 rad | 2^-10 | 0.16 | 1e-10 | 1.9e-5 |
+
+The claimed error does not cover it. The size of the effect depends on the direction from the origin: straight up the axis of these cylinders there was none. **The way round it** is to move a copy of the body home with `Body::transform` and measure that. The result then matches the same cut built at the origin.
+
+**When it matters.** A body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance. It takes no special shape: an oblique cut of a cylinder is enough.
 
 **Options**
 1. **Measure each shell about a point near it,** so that a sliver counts times the size of the body and not its distance from the origin. Recommended. It breaks `shell_volume` being the exact sum of `face_volume`, which tests hold it to, or needs the point in `MeasureOptions` (option 1 of "Volume far from the origin loses accuracy").
@@ -6072,18 +6099,32 @@ Two more cases of the same kind were found in review:
 **What.** Five limits of `new_arcs`, the step of a boolean that cuts the curve of each pair of faces at the new vertices.
 - A vertex that is missing, as at a crossing that `new_vertices` loses, is found where a piece that it leaves has its midpoint inside both faces, or where an odd number of arcs then ends at another vertex. A piece whose midpoint is outside is dropped although part of it may be inside; if that leaves every vertex with an even number of arcs, or the curve is closed with no vertex or one, nothing notices.
 - A piece with an end that has no vertex, and its midpoint on a boundary, is dropped as the stub that a patch leaves past its face, unless one of nine places along it is inside both faces. A real arc that is inside only between those places is dropped with it.
-- A vertex is on a curve only strictly within its tolerance, or that of an edge it is on. Where two surfaces cross at an angle `a`, a point within `T` of both can be `T / sin a` from their curve, which is more than `T` at every angle but a right one. Valid bodies are then refused. At the default tolerance this is seen with a face that passes within `T` of the seam vertex of a drum, at slopes to its cap from 1 to 89 degrees. The share of the placements that the earlier steps accept and this one refuses depends on where they are: about a third in a sweep of faces placed within `5T` of that vertex, about two thirds in one of faces within `2T` of it that cut at least `3T` deep and slope to both the cap and the side, and nearly all when the face was aimed to lean both ways within `T` of it. In these sweeps each refusal was a typed error, and no accepted result was wrong by more than a few `T`.
+- A vertex is on a curve only strictly within its tolerance, or that of an edge it is on. Where two surfaces cross at an angle `a`, a point within `T` of both can be `T / sin a` from their curve, which is more than `T` at every angle but a right one. Valid bodies are then refused. It also happens at a plain crossing far from every vertex of the operands (measured below the options). At the default tolerance it is seen with a face that passes within `T` of the seam vertex of a drum, at slopes to its cap from 1 to 89 degrees. The share of the placements that the earlier steps accept and this one refuses depends on where they are: about a third in a sweep of faces placed within `5T` of that vertex, about two thirds in one of faces within `2T` of it that cut at least `3T` deep and slope to both the cap and the side, and nearly all when the face was aimed to lean both ways within `T` of it. In these sweeps each refusal was a typed error, and no accepted result was wrong by more than a few `T`.
 - Two cylinders that `intersect_surfaces` does not solve are refused as soon as their face boxes overlap, although the faces may not meet.
 - A contact at a point alone is not looked for: an isolated point of the two surfaces is not judged.
 
-**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
+**When it matters.** The first and second, for bodies that graze each other. The third, for a face of one body that passes about the tolerance from a vertex of the other, and for faces of which two cross at a small angle, anywhere: the vertex where an edge of one body meets a face of the other is computed only to about the tolerance, and at a small angle that is many tolerances from the curve. The fourth, for bodies with two cylinders side by side, or crossing where `intersect_surfaces` does not solve them. The fifth, for two cylinders with skew axes that touch, which are refused today for the fourth.
 
-**Options**
+**Options for the third limit**
+1. **Cut a curve at a vertex up to `reach / sin a` from it,** with `reach` the tolerance that `Pair::cuts` uses now and `a` the angle at which the two surfaces cross there, capped at the growth limit, and store the distance as the arc's tolerance through `Cut::needs`. It needs a rule so that where two curves of a pair run close, as in a shallow cut, a vertex does not cut the other one. Recommended.
+2. **Cut a curve at a vertex that is within `T` of both surfaces,** and store the distance on the arc. It needs the same rule.
+3. **Leave it.** The call is refused with a typed error. Where a result is built from several bodies, the caller can combine them in another order.
+
+**Options for the first and second**
 1. **Give the lost crossings with the point in `intersect`.** Recommended: it removes the known source of a lost vertex. P5-15 has since narrowed the fourth limit to cylinders that touch or are thinner than the tolerance.
 2. **Sample each piece at several points and refuse one that is partly inside.** It finds more lost vertices, but not all.
-3. **Cut a curve at a vertex that is within `T` of both surfaces, and store the distance on the arc.** It takes up the third limit. It needs a rule for the two close lines of a shallow cut, so that the vertex cuts only its own.
 
-**Cost.** Option 1 is the third option of the entry above. Option 2 is a few lines, and a walk of both boundaries for each sample. Option 3 changes `new_arcs` and ADR 0410's rule for what a new edge stores.
+**Cost.** For the third limit, options 1 and 2 change `Pair::cuts` in `new_arcs` and ADR 0410's rule for what a new edge stores. For the first and second, option 1 is the third option of the entry above, and option 2 is a few lines and a walk of both boundaries for each sample.
+
+**Measured, for the third limit.** Three cylinders built with `test_bodies::cylinder(r, h, ..)` at the default tolerance of 1e-5 mm, each given by its radius, height, foot and axis:
+
+| | r | h | foot | axis |
+|---|---|---|---|---|
+| a | 2.085 | 6.906 | (0.727, -0.603, 2.889) | (-0.528, -0.189, -0.828) |
+| b | 2.402 | 1.376 | (-0.082, -0.513, 0.107) | (-0.132, 0.959, -0.250) |
+| c | 2.361 | 4.970 | (3.466, -1.490, -2.149) | (-0.807, 0.327, 0.491) |
+
+Their walls cross at 78.7 degrees (a and b), 74.1 (a and c) and 10.1 (b and c). The vertex where the fitted edge of a and b meets c is 1.2e-6 mm off wall a and 2.0e-6 off wall b, well within the tolerance, but 1.17e-5 from the curve of b and c (2.05e-6 / sin 10.1 degrees), so it does not cut that curve. It is 2 mm from the nearest vertex of a, b or c. When a and b are combined first, every operation with c is refused with `BooleanFault::Unsolved`: `OddVertex` after the union and `b - a`, `EndWithoutVertex` after the intersection and `a - b`. When a and c, or b and c, are combined first, all nine pairs of operations work, and the two unions of all three agree on a volume of 159.5165115 mm3.
 
 **Source.** P5-23 (`crates/kernel/src/new_arcs.rs`).
 

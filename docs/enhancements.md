@@ -5586,6 +5586,40 @@ None of them is refused; pairs that barely pass one through the other can be (ab
 
 **Source.** P5-15, part 1 (`crates/intersect/src/surfaces/cylinder_branches.rs`, `fitted` in `crates/intersect/src/pcurve.rs`, `crates/fit/src/pcurve_fit.rs`).
 
+## Wide crossing cylinders: what is left of the time of a union
+
+**What.** The union of two cylinders that cross at right angles, radii 150k and 80k metres and 1000k metres long, at the default tolerance, took nearly all of its time in comparing every segment of one loop of a face with every segment of another (`loops_cross`; the two loops had 750,375 and 736,317 segments at k = 1, and 65,498 and 65,485 at k = 0.01). That search now goes through a tree of boxes (`crates/kernel/src/locate/pairs.rs`). In a release build, one run each, on a shared machine:
+
+| k | Before | After |
+|---|---|---|
+| 0.01 | 11 s | 1.8 s |
+| 0.05 | 66 s | 5.8 s |
+| 0.2 | 264 s | 7.0 s |
+| 1 | not done in 480 s | 37 s |
+
+(The last "before" is from the stress test that found this, on another run.) Samples of the runs after put the rest of the time here; the shares are of the whole call:
+
+| Where | k = 0.01 | k = 0.2 | k = 1 |
+|---|---|---|---|
+| Fitting the p-curves (`fit_pcurve`, see the section above) | 53% | 55% | 81% |
+| of that, adding rows in the least squares (`BandedLeastSquares::add_row`) | 27% | 25% | 38% |
+| Flattening p-curves to polylines (`segments_of` in `locate.rs`) | 29% | 34% | 14% |
+
+The pair search itself is under 1% of the samples. Flattening is done again each time a face's loops are asked about, and a polyline has about `pi * sqrt(r / T)` segments to a turn.
+
+A search is still quadratic where the boxes of most segments of one loop overlap those of most of the other's, such as two sets of long slanted sides side by side. No such loops have been seen.
+
+**When it matters.** When a part of many metres is drilled or joined with another of its size.
+
+**Options**
+1. **Fit `u` and `v` as lengths from the start,** as in the section above. Recommended: it is the larger share.
+2. **Keep the polyline of a p-curve** for the length of an operation, so that it is flattened once.
+3. **Test arcs and lines of `(u, v)` as they are,** with no polyline.
+
+**Cost.** Option 2 is a cache inside `crates/kernel`, with no change to the API. Option 3 is much more.
+
+**Source.** The stress test of the public boolean, and the change to `loops_cross` that followed it.
+
 ## One curve of two wide cylinders that is almost two is slow and can be over the tolerance off
 
 **What.** Where only some rulings of the thinner of two cylinders meet the wider, they meet in one closed curve. If the farthest ruling is only a few tolerances `T` outside the wider, the curve almost runs into itself, and it and its p-curves need many samples. Measured on whole cylinders with random seams at the default tolerance, the wider 1.001 to 4 times the thinner, in a release build with 4 pairs at a time on a shared machine:

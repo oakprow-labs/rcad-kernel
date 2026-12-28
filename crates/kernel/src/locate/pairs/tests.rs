@@ -224,9 +224,12 @@ fn what_is_not_finite_stops_the_search_where_every_pair_does() {
     assert!(refused > 500, "{refused}");
 }
 
+/// Two loops of about the given number of segments each.
+type Loops = fn(usize) -> [Vec<Segment>; 2];
+
 /// The boxes looked at and the pairs handed over, for loops of `n` segments
 /// that nowhere meet.
-fn work(loops: fn(usize) -> [Vec<Segment>; 2], n: usize) -> (usize, usize) {
+fn work(loops: Loops, n: usize) -> (usize, usize) {
     let [ones, others] = loops(n);
     let (mut looked, mut met) = (0, 0);
     let answer = any_meet(&ones, &others, &mut looked, |one, other| {
@@ -239,7 +242,7 @@ fn work(loops: fn(usize) -> [Vec<Segment>; 2], n: usize) -> (usize, usize) {
 
 #[test]
 fn the_work_of_a_search_grows_nearly_linearly_with_the_segments() {
-    let cases: [(&str, fn(usize) -> [Vec<Segment>; 2]); 3] = [
+    let cases: [(&str, Loops); 3] = [
         ("rings within one another", |n| {
             [ring([0.0, 0.0], 1.0, n), ring([0.0, 0.0], 0.999, n)]
         }),

@@ -196,6 +196,54 @@ fn a_closed_spline_is_run_on_past_its_end_with_the_gap_it_had() {
     }
 }
 
+/// The ends of ranges past `start + TAU` that are at an inner knot of a [`square_from`]
+/// `start`, once rounded, and the next numbers to both sides. The last two values are
+/// the end in the first turn and the knot.
+fn ends_at_knots(start: f64) -> Vec<[f64; 3]> {
+    let close = start + TAU;
+    let mut ends = Vec::new();
+    for knot in [1.0, 2.0, 3.0].map(|t| start + t) {
+        let end = close + (knot - start);
+        for end in [end.next_down(), end, end.next_up()] {
+            ends.push([end, start + (end - close), knot]);
+        }
+    }
+    ends
+}
+
+// Past the end of the domain the parameters are larger and so further apart, and an end
+// just past a knot can round to the same place as the knot.
+#[test]
+fn a_closed_spline_is_run_on_to_an_end_a_rounding_from_a_knot() {
+    let any = ParameterRange::new(-9.0, 9.0).unwrap();
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = geometry::Plane::new(place, any, any, tolerance()).unwrap();
+    let mut as_one = 0;
+    for start in [0.0, 0.7, -2.6] {
+        let flat = square_from(start, 0.0);
+        let points = flat.control_points().iter();
+        let points = points.map(|p| Point3::new(p.u, p.v, 0.0)).collect();
+        let weights = flat.weights().to_vec();
+        let solid = NurbsCurve::new(flat.knots().clone(), points, weights).unwrap();
+        for [end, later, knot] in ends_at_knots(start) {
+            let close = flat.domain().end();
+            as_one += u32::from(later > knot && close + (knot - start) == end);
+            let range = ParameterRange::new(start + 3.5, end).unwrap();
+            let (joined, _) = across_end(&flat, range, &plane).unwrap().unwrap();
+            assert_eq!(joined.domain(), range);
+            let [a, b] = [joined.point_at(end), flat.point_at(later)].map(Result::unwrap);
+            assert!((a.u - b.u).hypot(a.v - b.v) < 1e-14, "{start} {end}");
+            let (joined, _) = curve_across_end(&solid, range, tolerance())
+                .unwrap()
+                .unwrap();
+            assert_eq!(joined.domain(), range);
+            let [a, b] = [joined.evaluate(end), solid.evaluate(later)].map(Result::unwrap);
+            assert!((a - b).length() < 1e-14, "{start} {end}");
+        }
+    }
+    assert!(as_one > 0);
+}
+
 #[test]
 fn a_gap_of_the_tolerance_in_a_closed_p_curve_is_not_joined() {
     let any = ParameterRange::new(-9.0, 9.0).unwrap();

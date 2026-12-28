@@ -5012,6 +5012,8 @@ The error returned does not cover it. The size of the effect depends on the dire
 | `volume`, moved to have a vertex at the origin | up to 4.4e-17, past the error in 2 of the 10 | 3e-18 to 1.2e-17 |
 | `test_bodies::measure` | 2.6e-15 to 2.3e-14 | 8.6e-17 (relative 1e-10) |
 
+These are one sample, not bounds.
+
 With both seams towards +x they are off by 5.1e-15 and 1.6e-14. That is `volume`'s limit above, and most of it goes with the move. `test_bodies::measure` is no better for the move: it asks no integral for less than a floor of rounding, which for a body this thin is more than 1e-10 of its volume (see the notes of crates/test-bodies/src/measure.rs). So the test that compares the two, crates/kernel/tests/measure_agrees.rs, leaves the lens out, and moves a copy of every other result as above before it compares volumes.
 
 **When it matters.** A body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance. It takes no special shape: an oblique cut of a cylinder is enough.

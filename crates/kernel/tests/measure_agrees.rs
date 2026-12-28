@@ -114,6 +114,7 @@ fn boxes_that_overlap_or_miss_measure_the_same_both_ways() {
     let small = boxed(&ids, [1.0; 3], [2.0; 3]);
     let large = boxed(&ids, [0.0; 3], [3.0; 3]);
     let pair = [small, large];
+    // The large one less the small one is refused: it would have a cavity.
     for operation in OPERATIONS {
         let body = made(&pair, operation, tolerance(), "nested boxes");
         assert_agree(&body, &format!("nested boxes, {operation:?}"));
@@ -245,10 +246,10 @@ fn results_near_a_tangency_measure_the_same_both_ways() {
         let wall = seamed(&ids, 2.0, 12.0, foot, PI);
         assert_every_result([cube, wall], t, &format!("wall at {gap} of a face"));
 
-        // Parallel walls, one inside the other or out. A gap of one tolerance
-        // may be refused, and from outside so is the smallest overlap over it.
+        // Parallel walls, one inside the other or out. From outside, an overlap
+        // of 1 or 65/64 tolerances is refused.
         for (distance, r) in [(5.0, 2.0), (1.5, 1.5)] {
-            if gap.abs() == 1.0 || (distance > 3.0 && gap == -65.0 / 64.0) {
+            if distance > 3.0 && (gap == -1.0 || gap == -65.0 / 64.0) {
                 continue;
             }
             let ids = IdSource::new();

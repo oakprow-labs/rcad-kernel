@@ -41,4 +41,4 @@ The reasons are the author's own unless a source is linked.
 
 Revisit: if crates.io lets trusted publishing create a crate (RFC 3691 names this as a possible later step), remove `first-publish.yml`, the two `first_publish` scripts, the environment and the token. If `Cargo.lock` is committed, add `--locked` to the `cargo` commands in `first-publish.yml`.
 
-Edit (2026-12-28): PR #PRNUM names the nine published crates `rcad-<crate>`, sets `publish = true` on them and names the test support by path only ([ADR PRNUM](PRNUM-published-crates-are-named-rcad.md)). So the last point under Consequences and the sentence on `publish = false` no longer hold. Publishing is still the owner's decision.
+Edit (2026-12-28): PR #477 names the nine published crates `rcad-<crate>`, sets `publish = true` on them and names the test support by path only ([ADR 477](477-published-crates-are-named-rcad.md)). So the last point under Consequences and the sentence on `publish = false` no longer hold. Publishing is still the owner's decision.

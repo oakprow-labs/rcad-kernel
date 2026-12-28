@@ -4,12 +4,15 @@
 //! clear of it, placed in the face's `(u, v)` by counting the crossings of a
 //! ray with the loops.
 
+mod pairs;
+
 use geometry::{
     Circle, Cone, Curve, Curve2, Cylinder, Ellipse, GeometryError, Line, Plane, Point2, Point3,
     Sphere, Surface, Torus,
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
 use nurbs::{NurbsCurve, NurbsSurface};
+use pairs::any_meet;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 use topology::{Body, Edge, Face, HalfEdge, Handle, LoopBoundary, TopologyError, Vertex};
@@ -688,14 +691,7 @@ pub(crate) fn loops_cross(
     let fineness = Fineness::from(uv_deviation(tolerance, speed));
     let ones = segments_of(body, surface, loops[0], fineness)?;
     let others = segments_of(body, surface, loops[1], fineness)?;
-    for &one in &ones {
-        for &other in &others {
-            if segments_meet(one, other)? {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
+    any_meet(&ones, &others, &mut 0, segments_meet)
 }
 
 /// Whether two segments have a point in common.

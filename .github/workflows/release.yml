@@ -1,0 +1,147 @@
+# Publishes a new version of the crates to crates.io when a tag `v*` is pushed,
+# through trusted publishing: no stored token. A run by hand on main is a
+# rehearsal and uploads nothing. A crate that crates.io does not have yet goes
+# out through first-publish.yml. Set-up and steps: docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+# A rehearsal has its own group: it never takes the place of a release that
+# waits for its turn or for the owner.
+concurrency:
+  group: release-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  # Must not name the environment: GitHub creates a missing environment, with
+  # no protection, as soon as a job that names it runs.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: The checks work
+        run: python3 -B -m unittest test_release
+        working-directory: .github/workflows/scripts
+      - name: The tag is the version
+        if: github.event_name == 'push'
+        shell: bash
+        run: cargo metadata --no-deps --format-version 1 | python3 .github/workflows/scripts/release.py tag "$GITHUB_REF_NAME"
+      - name: A rehearsal runs on main
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$GITHUB_REF" = refs/heads/main
+      - name: The commit is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: CI passed on this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&branch=main&event=push&status=success" --jq '.total_count')
+          test "$n" -ge 1
+      # A rehearsal goes on without it, with the error shown: it cannot
+      # publish, and is there to find such things before the tag.
+      - name: The environment waits for the owner and allows only version tags
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/environments/crates-io"
+          gh api "$api" > "$RUNNER_TEMP/environment.json"
+          gh api "$api/deployment-branch-policies" > "$RUNNER_TEMP/policies.json"
+          python3 .github/workflows/scripts/release.py environment "$RUNNER_TEMP/environment.json" "$RUNNER_TEMP/policies.json"
+
+  # With nothing left to publish, the jobs below are skipped and the run is
+  # green without an approval.
+  plan:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      crates: ${{ steps.plan.outputs.crates }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: What crates.io does not have yet
+        id: plan
+        shell: bash
+        run: cargo metadata --no-deps --format-version 1 | python3 .github/workflows/scripts/release.py plan
+
+  # Builds the packages, so it runs the build scripts of the crates and of
+  # their dependencies. It has no secret. No --locked here or below: this
+  # repository does not commit Cargo.lock.
+  dry-run:
+    needs: plan
+    if: needs.plan.outputs.crates != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Dry run
+        shell: bash
+        env:
+          CRATES: ${{ needs.plan.outputs.crates }}
+        run: |
+          packages=()
+          for crate in $CRATES; do packages+=(-p "$crate"); done
+          cargo publish --dry-run "${packages[@]}"
+
+  # Waits for the owner, who is asked only after the dry run has passed. No
+  # build and no cache here; only the last step sees the token.
+  publish:
+    needs: [plan, dry-run]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.crates != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: crates-io
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # Again: the wait can be long, and "Re-run failed jobs" skips the guard.
+      - name: The environment is still protected
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/environments/crates-io"
+          gh api "$api" > "$RUNNER_TEMP/environment.json"
+          gh api "$api/deployment-branch-policies" > "$RUNNER_TEMP/policies.json"
+          python3 .github/workflows/scripts/release.py environment "$RUNNER_TEMP/environment.json" "$RUNNER_TEMP/policies.json"
+      - name: Get a short-lived crates.io token (trusted publishing)
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish what is not on crates.io yet
+        shell: bash
+        env:
+          CRATES: ${{ needs.plan.outputs.crates }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo metadata --no-deps --format-version 1 | python3 .github/workflows/scripts/release.py publish $CRATES

@@ -4142,19 +4142,19 @@ the types cross threads and that extrusions side by side give the same bodies.
 
 ### A nightly mutation shard can reach its time limit
 
-**Limit.** Each of the nightly run's twelve mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
+**Limit.** Each of the nightly run's sixteen mutation shards has 300 minutes. They check the library code changed since the last completed mutation run, so the work grows with that change. `.cargo/mutants.toml` makes the slowest tests run faster, but puts no bound on the number of mutants. A shard that reaches the limit fails: no `nightly-good` tag is made, and the next night starts from the same commit with as much to check or more.
 
 **When it matters.** When much code merges between two completed mutation runs, as before a release, since `main`'s gate needs the tag.
 
 **Options**
 
-1. **Still more shards in the nightly workflow.** Recommended if twelve come near the limit: each shard then has fewer mutants, though each still pays for its own setup and first test run. GitHub's free plan runs at most 20 jobs at a time, for the whole organisation, so more shards leave less room for other checks.
+1. **Still more shards in the nightly workflow.** Recommended if sixteen come near the limit: each shard then has fewer mutants, though each still pays for its own setup and first test run. GitHub's free plan runs at most 20 jobs at a time, for the whole organisation, so at most a few more fit, and they leave less room for other checks.
 2. **A longer time limit.** A job on GitHub's runners can run for [6 hours](https://docs.github.com/en/actions/reference/limits), so this gains at most one hour.
 3. **Leave it.** No change goes unchecked, but after a timeout the next night has no less to do.
 
 **Cost.** Options 1 and 2 change `.github/workflows/nightly.yml`, a protected file, so they need the owner's OK. The scheduled run reads that file from `main`, so the change counts only once it is there.
 
-**Source.** PR #422; PR #434 went from three shards to six, and PR #464 to twelve.
+**Source.** PR #422; PR #434 went from three shards to six, PR #464 to twelve, and PR #PRNUM to sixteen.
 
 ### The merge queue trusts a record that a collaborator could fake
 

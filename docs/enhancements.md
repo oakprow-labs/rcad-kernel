@@ -4978,16 +4978,16 @@ Areas are off too: for intersections of two boxes at general angles the largest 
 
 **Where the boxes meet exactly** the same sample found values off by more than their error too: within 8 mm of the origin by up to 3.2e-8 mm³ at 2^-10, and 1 m out, at either tolerance, by up to 3.7e-10 mm³ for the smaller boxes and 2.1e-9 for the larger, past the error by up to 2.8e-10 and 5.3e-10. Part of what is left far out is the evaluation bound of "Volume far from the origin loses accuracy".
 
-**An ordinary oblique cut is far worse than the near-miss boxes.** A cylinder of radius r and height 3r, cut through its middle by a plane tilted from its caps (the intersection with a block, which keeps exactly half), was off by these amounts in mm3 when built at (1000, -1000, 700) mm, about 1.6 m from the origin, and within a factor of 1.1 of them at (0, 1000, 0):
+**An ordinary oblique cut is far worse than the near-miss boxes.** A cylinder of radius r and height 3r, cut through its middle by a plane tilted from its caps (the intersection with a block, which keeps exactly half), with the plane tilted towards +y, was off by these amounts in mm3 when built at (1000, -1000, 700) mm, about 1.6 m from the origin, and within a factor of 1.1 of them at (0, 1000, 0). The errors returned are those of `MeasureOptions::default` at (1000, -1000, 700):
 
-| r, tilt | Tolerance | About 1.6 m out | Claimed error there, at most | Moved home first |
+| r, tilt | Tolerance | About 1.6 m out | Error returned there, at most | Moved home first |
 |---|---|---|---|---|
-| 1, 0.3 rad | 1e-5 | 6e-4 | 1e-10 | 1.3e-7 |
+| 1, 0.3 rad | 1e-5 | 6e-4 | 3e-7 | 1.3e-7 |
 | 10, 45 degrees | 1e-5 | 1.1e-2 | 2e-8 | 2.4e-5 |
 | 50, 0.3 rad | 1e-5 | 9e-2 | 3e-7 | 9.8e-4 |
-| 1, 0.3 rad | 2^-10 | 0.16 | 1e-10 | 1.9e-5 |
+| 1, 0.3 rad | 2^-10 | 0.16 | 3e-7 | 1.9e-5 |
 
-The claimed error does not cover it. The size of the effect depends on the direction from the origin: straight up the axis of these cylinders there was none. **The way round it** is to move a copy of the body home with `Body::transform` and measure that. The result then matches the same cut built at the origin.
+The error returned does not cover it. The size of the effect depends on the direction from the origin, and on the direction of the tilt: straight up the axis of these cylinders there was none, and with the plane tilted towards +x the cut of r = 1 at (0, 1000, 0) was off by only 1.5e-5 at the default tolerance. **The way round it** is to move a copy of the body home with `Body::transform` and measure that. The result then matches the same cut built at the origin, although the error returned may still not cover what is left.
 
 **When it matters.** A body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance. It takes no special shape: an oblique cut of a cylinder is enough.
 
@@ -6124,7 +6124,7 @@ Two more cases of the same kind were found in review:
 | b | 2.402 | 1.376 | (-0.082, -0.513, 0.107) | (-0.132, 0.959, -0.250) |
 | c | 2.361 | 4.970 | (3.466, -1.490, -2.149) | (-0.807, 0.327, 0.491) |
 
-Their walls cross at 78.7 degrees (a and b), 74.1 (a and c) and 10.1 (b and c). The vertex where the fitted edge of a and b meets c is 1.2e-6 mm off wall a and 2.0e-6 off wall b, well within the tolerance, but 1.17e-5 from the curve of b and c (2.05e-6 / sin 10.1 degrees), so it does not cut that curve. It is 2 mm from the nearest vertex of a, b or c. When a and b are combined first, every operation with c is refused with `BooleanFault::Unsolved`: `OddVertex` after the union and `b - a`, `EndWithoutVertex` after the intersection and `a - b`. When a and c, or b and c, are combined first, all nine pairs of operations work, and the two unions of all three agree on a volume of 159.5165115 mm3.
+Their walls cross at 78.7 degrees (a and b), 74.1 (a and c) and 10.1 (b and c). The vertex where the fitted edge of a and b meets c is 1.2e-6 mm off wall a and 2.0e-6 off wall b, well within the tolerance, but 1.17e-5 from the curve of b and c (2.05e-6 / sin 10.1 degrees), so it does not cut that curve. It is more than 0.7 mm from every vertex of a, b and c, with the side direction of each cylinder's frame taken from x, y or z alike. When a and b are combined first, every operation with c is refused with `BooleanFault::Unsolved`: `OddVertex` after the union and `b - a`, `EndWithoutVertex` after the intersection and `a - b`. When a and c, or b and c, are combined first and the third is the second operand, all nine pairs of operations work, and the two unions of all three agree on a volume of 159.5165115 mm3. (As the first operand, `a - (b - c)` is refused with `VoidResult`, a separate limit.)
 
 **Source.** P5-23 (`crates/kernel/src/new_arcs.rs`).
 

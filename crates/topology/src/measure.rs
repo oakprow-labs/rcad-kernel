@@ -256,13 +256,15 @@ impl Body {
     ///
     /// An ordinary oblique cut is off by far more than those boxes. For a
     /// cylinder of radius `r` and height `3r`, cut through its middle by a
-    /// tilted plane, the volume about 1.6 m from the origin was off by 6e-4 mm³
-    /// for `r` = 1 mm and a tilt of 0.3 rad, 1.1e-2 mm³ for `r` = 10 mm and 45
-    /// degrees, and 9e-2 mm³ for `r` = 50 mm and 0.3 rad, all at the default
-    /// tolerance, and by 0.16 mm³ for `r` = 1 mm at a tolerance of 2^-10 mm.
-    /// The error returned does not cover it. To measure such a body, copy it
-    /// with [`Body::duplicate`], move the copy home with [`Body::transform`]
-    /// and measure the copy.
+    /// plane tilted towards +y, the volume about 1.6 m from the origin was off
+    /// by 6e-4 mm³ for `r` = 1 mm and a tilt of 0.3 rad, 1.1e-2 mm³ for `r` =
+    /// 10 mm and 45 degrees, and 9e-2 mm³ for `r` = 50 mm and 0.3 rad, all at
+    /// the default tolerance, and by 0.16 mm³ for `r` = 1 mm at a tolerance of
+    /// 2^-10 mm. Other directions of the tilt give other amounts. The error
+    /// returned does not cover it. To measure such a body, copy it with
+    /// [`Body::duplicate`], move the copy home with [`Body::transform`] and
+    /// measure the copy. That leaves a far smaller difference, which the error
+    /// returned may still not cover.
     ///
     /// Fails with [`MeasureError::ErrorNotReached`], carrying the best result,
     /// if no count of points up to [`MeasureOptions::max_points`] reaches the

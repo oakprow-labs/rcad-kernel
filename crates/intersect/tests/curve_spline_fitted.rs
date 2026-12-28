@@ -8,9 +8,9 @@ use crate::curve_spline_oracle::{judged, samples};
 use crate::fixtures::{frame, plane, tol};
 use fit::{ApproximationLimits, EndCondition, FitTolerance, approximate_curve};
 use geometry::{Plane, Point3, Vector3};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::CurveSurfaceIntersection::LiesIn;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection::LiesIn;
 use std::f64::consts::{PI, TAU};
 
 const RADIUS: f64 = 10.0;

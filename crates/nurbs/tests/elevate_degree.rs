@@ -9,7 +9,7 @@
 //! or after.
 
 use geometry::{Point2, Point3};
-use nurbs::{KnotVector, MAX_DEGREE, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
 
 const EPS: f64 = f64::EPSILON;
 const SUB: f64 = 5e-324;

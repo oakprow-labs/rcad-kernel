@@ -3,13 +3,13 @@
 //! rule (a chord within the linear tolerance, an interval too small to halve,
 //! the step limit).
 
-use construct::{FrameError, FrameRule, INITIAL_STEPS_PER_PIECE, MAX_STEPS, PathFrames};
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange,
     Point3, Side, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, find_creases};
+use rcad_construct::{FrameError, FrameRule, INITIAL_STEPS_PER_PIECE, MAX_STEPS, PathFrames};
 use std::any::Any;
 use std::f64::consts::PI;
 

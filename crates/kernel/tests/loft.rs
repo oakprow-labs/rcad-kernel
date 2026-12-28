@@ -13,11 +13,11 @@ use construct::{
 };
 use fit::Parameterization;
 use geometry::{Circle, Frame, ParameterRange, Point3, RigidTransform, Vector3};
-use kernel::{
-    Inventory, Kind, LayeredBody, LayeredRole, LoftBodyOptions, LoftError, loft_sheet, loft_solid,
-};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_kernel::{
+    Inventory, Kind, LayeredBody, LayeredRole, LoftBodyOptions, LoftError, loft_sheet, loft_solid,
+};
 use std::f64::consts::{PI, TAU};
 use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, measure, world};

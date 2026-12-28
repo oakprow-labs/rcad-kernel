@@ -9,8 +9,8 @@
 //! `f64` away from overflow, `sqrt` of `2^k * d` is `2^(k/2) * sqrt(d)` for
 //! even `k`, and sums and quotients of scaled values scale exactly.
 
-use fit::Parameterization;
 use geometry::{Point2, Point3};
+use rcad_fit::Parameterization;
 
 /// Every preset, and a general exponent that goes through `powf`.
 fn all_parameterizations() -> Vec<(&'static str, Parameterization)> {

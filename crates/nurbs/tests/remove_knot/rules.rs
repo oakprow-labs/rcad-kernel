@@ -1,7 +1,7 @@
 //! What is refused, what is left alone and what is kept.
 
 use super::fixtures::{NONE, Random, curve, curve2, interior, random_curve};
-use nurbs::{NurbsCurve, NurbsError};
+use rcad_nurbs::{NurbsCurve, NurbsError};
 
 const INF: f64 = f64::INFINITY;
 

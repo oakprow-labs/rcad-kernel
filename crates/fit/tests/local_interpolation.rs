@@ -6,12 +6,12 @@
 //! from how the points were made.
 
 use crate::support::Random;
-use fit::{
+use geometry::{Curve, Point2, Point3, Side, Vector3};
+use nurbs::NurbsCurve;
+use rcad_fit::{
     FitError, Parameterization, interpolate_curve, interpolate_curve_local,
     interpolate_curve_local_2d,
 };
-use geometry::{Curve, Point2, Point3, Side, Vector3};
-use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 const EPS: f64 = f64::EPSILON;

@@ -12,8 +12,8 @@ use construct::{Profile, ProfileCurve, ProfileEdge};
 use geometry::{
     Circle, Curve, Cylinder, Line, ParameterRange, Plane, Point3, RigidTransform, Vector3,
 };
-use kernel::{LayeredBody, LayeredRole, revolve_solid};
 use numeric::Tolerance;
+use rcad_kernel::{LayeredBody, LayeredRole, revolve_solid};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::measure;
 use test_bodies::placements::{Placements, Rng};
@@ -243,7 +243,7 @@ fn a_rectangle_turned_a_quarter() {
     let position = |ring, i| {
         let id = crate::layered::made(
             &built,
-            kernel::Kind::Vertex,
+            rcad_kernel::Kind::Vertex,
             LayeredRole::RingVertex { ring },
             Some(i),
         );

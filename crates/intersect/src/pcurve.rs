@@ -1,13 +1,14 @@
 //! The p-curve of an intersection curve on one of its surfaces, and its 3D
 //! error.
 
-use fit::{FitError, FitTolerance, PcurveLimits, fit_pcurve};
+use crate::curve_surface::bernstein::largest;
+use fit::{FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason, fit_pcurve};
 use geometry::{
     Circle, Curve, Curve2, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane,
     Point2, Point3, Surface, Vector2, Vector3, closed_form_pcurve,
 };
 use numeric::Tolerance;
-use nurbs::NurbsCurve2;
+use nurbs::{NurbsCurve, NurbsCurve2};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -180,37 +181,89 @@ fn along(domain: ParameterRange, steps: u32) -> impl Iterator<Item = f64> {
     })
 }
 
-/// How far an ellipse goes past the ends of the patch's heights, by more than
-/// a fit takes for the end itself; 0 for any other curve.
-fn past_heights(curve: &dyn Curve, patch: &Cylinder) -> f64 {
-    let Some(ellipse) = curve.as_any().downcast_ref::<Ellipse>() else {
-        return 0.0;
-    };
+/// How far an ellipse or a fitted curve goes past the ends of the patch's
+/// heights, 0 for any other curve, and how much of that rounding alone accounts
+/// for.
+fn past_heights(curve: &dyn Curve, patch: &Cylinder) -> Result<(f64, f64), PcurveError> {
+    let (base, heights) = (patch.frame(), patch.v_domain());
+    let origin = Point3::new(0.0, 0.0, 0.0);
+    let size = (base.origin() - origin).length() + heights.start().abs().max(heights.end().abs());
+    let any = curve.as_any();
+    if let Some(ellipse) = any.downcast_ref::<Ellipse>() {
+        let size = size
+            + (ellipse.frame().origin() - origin).length()
+            + ellipse.x_radius().max(ellipse.y_radius());
+        let past = ellipse_past(ellipse, curve.domain(), patch);
+        return Ok((past, ROUNDING / 4.0 * size));
+    }
+    if let Some(spline) = any.downcast_ref::<NurbsCurve>() {
+        let points = spline.control_points().iter();
+        let out = points.map(|&p| (p - origin).length()).fold(0.0, f64::max);
+        let rounding = ROUNDING / 4.0 * (size + out);
+        return Ok((spline_past(spline, patch, rounding)?, rounding));
+    }
+    Ok((0.0, 0.0))
+}
+
+/// [`past_heights`] of an ellipse, from its ends and the highest and lowest
+/// points between them.
+fn ellipse_past(ellipse: &Ellipse, domain: ParameterRange, patch: &Cylinder) -> f64 {
     let (frame, base, heights) = (ellipse.frame(), patch.frame(), patch.v_domain());
     let axis = base.z_axis();
     let mean = (frame.origin() - base.origin()).dot(axis);
     let cos = frame.x_axis().dot(axis) * ellipse.x_radius();
     let sin = frame.y_axis().dot(axis) * ellipse.y_radius();
-    let domain = curve.domain();
     let peak = sin.atan2(cos);
-    // The ends of the curve, and the highest and lowest points between them.
     let turned = [peak, peak + PI].map(|t| t + ((domain.start() - t) / TAU).ceil() * TAU);
-    let past = [domain.start(), domain.end()]
+    [domain.start(), domain.end()]
         .into_iter()
         .chain(turned.into_iter().filter(|&t| t <= domain.end()))
         .map(|t| mean + cos * t.cos() + sin * t.sin())
         .fold(0.0, |past: f64, v| {
             past.max(v - heights.end()).max(heights.start() - v)
-        });
-    let origin = Point3::new(0.0, 0.0, 0.0);
-    let size = (frame.origin() - origin).length()
-        + (base.origin() - origin).length()
-        + ellipse.x_radius().max(ellipse.y_radius())
-        + heights.start().abs().max(heights.end().abs());
-    if past > ROUNDING / 4.0 * size {
-        past
-    } else {
-        0.0
+        })
+}
+
+/// [`past_heights`] of a spline whose weights are 1, to within `within`: the
+/// height on each Bezier piece is a polynomial with the heights of its control
+/// points as coefficients.
+fn spline_past(spline: &NurbsCurve, patch: &Cylinder, within: f64) -> Result<f64, PcurveError> {
+    let (base, heights) = (patch.frame(), patch.v_domain());
+    let mut knots = spline.knots().as_slice().to_vec();
+    knots.dedup();
+    let mut past = 0.0;
+    for span in knots.windows(2) {
+        let range = ParameterRange::new(span[0], span[1])?;
+        let piece = spline.restrict(range).map_err(FitError::from)?;
+        let points = piece.control_points().iter();
+        let up: Vec<f64> = points
+            .map(|&p| (p - base.origin()).dot(base.z_axis()))
+            .collect();
+        let above: Vec<f64> = up.iter().map(|v| v - heights.end()).collect();
+        let below: Vec<f64> = up.iter().map(|v| heights.start() - v).collect();
+        past = largest(&above, past, within);
+        past = largest(&below, past, within);
+    }
+    Ok(past)
+}
+
+/// The fit of `curve` on `surface` within `tolerance`. A fitted curve of two wide
+/// or nearly equal cylinders has hundreds of knots, and its p-curves then need
+/// more than the 1,000 that `fit_pcurve` allows by itself.
+fn fitted(curve: &dyn Curve, surface: &dyn Surface, tolerance: f64) -> Result<PcurveFit, FitError> {
+    let limits = PcurveLimits::new(FitTolerance::new(tolerance)?).with_max_interior_knots(4_000);
+    match fit_pcurve(curve, surface, None, limits) {
+        // It had no samples left with `u` and `v` asked to one figure. Allowed no
+        // more knots than it had then, it fits them as lengths, which take fewer.
+        Err(FitError::ToleranceNotMet {
+            reason: StopReason::Stalled,
+            interior_knots,
+            ..
+        }) => {
+            let limits = limits.with_max_interior_knots(interior_knots);
+            fit_pcurve(curve, surface, None, limits)
+        }
+        fit => fit,
     }
 }
 
@@ -236,8 +289,7 @@ fn held_fit(
     let (frame, radius, turn) = (*patch.frame(), patch.radius(), patch.u_domain());
     let taller = Cylinder::new(frame, radius, turn, tall, tolerance)?;
     let wide = stand_in(curve, &taller, tolerance)?;
-    let limits = PcurveLimits::new(FitTolerance::new(room)?);
-    let fit = fit_pcurve(curve, &wide, None, limits)?;
+    let fit = fitted(curve, &wide, room)?;
     let over = past + fit.bound + margin;
     let (middle, half) = (start / 2.0 + end / 2.0, end / 2.0 - start / 2.0);
     let points = fit.curve.control_points().iter();
@@ -296,7 +348,10 @@ fn stand_in(
 /// It is the closed form where there is one, and otherwise a fit at the curve's
 /// parameter. Either may run past the ends of a cylinder's `u` domain, and is
 /// then read modulo a turn. The `v` of a fit, and the `u` and `v` on a plane,
-/// are inside the domain; a closed form is not held to it.
+/// are inside the domain wherever `fit_pcurve` checks them. Between those
+/// points, where the curve only touches a rim, they can be outside it by a
+/// small part of the tolerance (0.05 of it has been measured). A closed form is
+/// not held to the domain.
 pub(crate) fn intersection_pcurve(
     curve: &dyn Curve,
     surface: &dyn Surface,
@@ -315,16 +370,19 @@ pub(crate) fn intersection_pcurve(
             Err(PcurveError::OffSurface { error })
         };
     }
-    let limits = PcurveLimits::new(FitTolerance::new(asked)?);
     let fit = match carrier {
-        Carrier::Plane(plane) => fit_pcurve(curve, plane, None, limits)?,
+        Carrier::Plane(plane) => fitted(curve, plane, asked)?,
         Carrier::Cylinder(patch) => {
-            let past = past_heights(curve, patch);
-            if past > 0.0 {
+            let (past, rounding) = past_heights(curve, patch)?;
+            if past > rounding {
                 return held_fit(curve, patch, past, tolerance);
             }
             let wide = stand_in(curve, patch, tolerance)?;
-            fit_pcurve(curve, &wide, None, limits)?
+            match fitted(curve, &wide, asked) {
+                // The fit can take less for the rim itself than that.
+                Err(_) if past > 0.0 => return held_fit(curve, patch, past, tolerance),
+                fit => fit?,
+            }
         }
     };
     Ok(Pcurve {

@@ -8,11 +8,11 @@
 
 use crate::support;
 
-use fit::{
+use geometry::Point3;
+use rcad_fit::{
     Direction, FitError, FitTolerance, ParameterFault, RANK_RATIO_MIN, StopReason, SurfaceLimits,
     approximate_surface, approximate_surface_control_points,
 };
-use geometry::Point3;
 use support::{Random, column_bits, naive_basis, naive_spline};
 
 fn limits(tolerance: f64, u: usize, v: usize) -> SurfaceLimits {

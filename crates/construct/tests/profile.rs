@@ -9,9 +9,9 @@
 
 use crate::profile_support as support;
 
-use construct::{Profile, ProfileCurve, ProfileEdge};
 use geometry::{Curve, Frame, Point3, Vector3, Winding};
 use nurbs::NurbsCurve;
+use rcad_construct::{Profile, ProfileCurve, ProfileEdge};
 use std::f64::consts::{FRAC_PI_2, PI};
 use support::*;
 

@@ -22,12 +22,12 @@
 use crate::common;
 
 use common::*;
-use construct::{
-    ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_line, revolve_spline,
-};
 use geometry::{Circle, GeometryError, Line, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::{MAX_KNOT, NurbsCurve, NurbsError};
+use rcad_construct::{
+    ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_line, revolve_spline,
+};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 fn z() -> Vector3 {
@@ -58,7 +58,11 @@ fn kind(revolution: &Revolution) -> &'static str {
     match &revolution.surface {
         RevolvedSurface::Plane(_) => "Plane",
         RevolvedSurface::Cylinder(_) => "Cylinder",
+        RevolvedSurface::Cone(_) => "Cone",
+        RevolvedSurface::Sphere(_) => "Sphere",
+        RevolvedSurface::Torus(_) => "Torus",
         RevolvedSurface::Spline(_) => "Spline",
+        _ => "another",
     }
 }
 
@@ -137,12 +141,12 @@ fn a_line_just_inside_the_angular_tolerance_of_the_axis_is_a_cylinder_and_at_it_
             // alpha = eps exactly: the threshold is the tolerance itself, `<`.
             assert_eq!((under, at), (next_down(angular), angular));
         }
-        for (eps, expected) in [(under, "Cylinder"), (at, "Spline"), (over, "Spline")] {
+        for (eps, expected) in [(under, "Cylinder"), (at, "Cone"), (over, "Cone")] {
             let line = nearly_along(eps, sign);
             let revolution = rev_line(&line, 1.0).unwrap();
             assert_eq!(kind(&revolution), expected, "sign {sign}, eps {eps:e}");
             assert!(!revolution.collapsed.v_start && !revolution.collapsed.v_end);
-            if expected == "Spline" {
+            if expected == "Cone" {
                 assert_eq!(revolution.deviation, 0.0);
             }
         }
@@ -198,7 +202,7 @@ fn a_line_just_inside_the_angular_tolerance_of_perpendicular_is_a_plane_and_at_i
             |a| (a - FRAC_PI_2).abs() < angular,
             |a| (a - FRAC_PI_2).abs(),
         );
-        for (eps, expected) in [(under, "Plane"), (at, "Spline"), (over, "Spline")] {
+        for (eps, expected) in [(under, "Plane"), (at, "Cone"), (over, "Cone")] {
             let line = nearly_across(eps, sign);
             let alpha = alpha_of(&line);
             let revolution = rev_line(&line, 1.0).unwrap();
@@ -209,7 +213,7 @@ fn a_line_just_inside_the_angular_tolerance_of_perpendicular_is_a_plane_and_at_i
                 (alpha - FRAC_PI_2).abs()
             );
             assert!(!revolution.collapsed.v_start && !revolution.collapsed.v_end);
-            if expected == "Spline" {
+            if expected == "Cone" {
                 assert_eq!(revolution.deviation, 0.0);
             }
         }
@@ -242,7 +246,7 @@ fn a_tilt_between_the_tolerances_of_two_values_is_judged_by_the_tolerance_given(
     // cone for the default one.
     let coarse = Tolerance::new(1e-5, 1e-3).unwrap();
     let line = nearly_along(5e-4, 1.0);
-    assert_eq!(kind(&rev_line(&line, 1.0).unwrap()), "Spline");
+    assert_eq!(kind(&rev_line(&line, 1.0).unwrap()), "Cone");
     let line = line_with(p(1.0, 0.0, 0.0), v(5e-4, 0.0, 1.0), LENGTH, coarse);
     let revolution = revolve_line(&line, origin(), z(), 1.0, coarse).unwrap();
     assert_eq!(kind(&revolution), "Cylinder");
@@ -274,12 +278,13 @@ fn a_slanted_line_collapses_an_end_closer_than_the_tolerance_and_not_one_at_it()
     ] {
         let line = line_with(p(d, 0.0, 0.0), v(1.0, 0.0, 1.0), 1.0, tolerance());
         let revolution = rev_line(&line, 1.0).unwrap();
-        assert_eq!(kind(&revolution), "Spline");
+        assert_eq!(kind(&revolution), "Cone");
         assert_eq!(
             (revolution.collapsed.v_start, revolution.collapsed.v_end),
             (collapsed, false),
             "start at {d:e}"
         );
+        assert_eq!(revolution.deviation, if collapsed { d } else { 0.0 });
     }
 }
 
@@ -466,7 +471,18 @@ fn an_arc_whose_interior_minimum_is_minus_the_tolerance_crosses_and_one_ulp_abov
     // One ulp of the radius less: 1 - radius = -(linear - 2.2e-16).
     let above = arc(1.0, next_down(radius), FRAC_PI_2, 3.0 * FRAC_PI_2, tol);
     assert!(1.0 - next_down(radius) > -lin);
-    assert!(rev_circle(&above, tol).is_ok());
+    assert_reaches_the_axis(&above, tol, 1.0 - next_down(radius));
+}
+
+/// It does not cross the axis, but its torus reaches it (docs/plan.md, P4-27).
+#[track_caller]
+fn assert_reaches_the_axis(circle: &Circle, tol: Tolerance, distance: f64) {
+    match rev_circle(circle, tol).unwrap_err() {
+        ConstructError::Geometry(GeometryError::TorusReachesAxis { distance: found }) => {
+            assert_near(found, distance, 1e-15, "the distance from the axis");
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -480,10 +496,8 @@ fn an_arc_whose_end_is_the_minimum_is_judged_the_same_way() {
             ConstructError::ProfileCrossesAxis,
             "[{start}, {end}]"
         );
-        assert!(
-            rev_circle(&arc(1.0, next_down(radius), start, end, tol), tol).is_ok(),
-            "[{start}, {end}]"
-        );
+        let above = arc(1.0, next_down(radius), start, end, tol);
+        assert_reaches_the_axis(&above, tol, 1.0 - next_down(radius));
     }
 }
 
@@ -499,7 +513,10 @@ fn an_arc_whose_corner_crosses_but_whose_curve_does_not_is_accepted_as_a_circle_
     // axis is +x.
     let radius = 1.0 + lin / 2.0;
     let circle = arc(1.0, radius, -0.5, PI + 0.5, tol);
-    assert!(rev_circle(&circle, tol).is_ok());
+    // The test for crossing the axis accepts it, and then its torus reaches it.
+    assert_reaches_the_axis(&circle, tol, 1.0 - radius);
+    let clear = arc(1.0, 1.0 - 2.0 * lin, -0.5, PI + 0.5, tol);
+    assert_eq!(kind(&rev_circle(&clear, tol).unwrap()), "Torus");
     let spline = NurbsCurve::from_circle(&circle).unwrap();
     assert_eq!(spline.control_points().len(), 7);
     let least = spline
@@ -520,7 +537,7 @@ fn an_arc_whose_corner_crosses_but_whose_curve_does_not_is_accepted_as_a_circle_
     );
     // Without the interior minimum in the domain, the ends decide.
     let circle = arc(1.0, radius, 0.0, 1.0, tol);
-    assert!(rev_circle(&circle, tol).is_ok());
+    assert_eq!(kind(&rev_circle(&circle, tol).unwrap()), "Torus");
 }
 
 #[test]
@@ -529,8 +546,12 @@ fn an_arc_with_its_ends_on_the_axis_has_both_sides_collapsed() {
     // x = cos(+-pi/2) is 6e-17 at both ends.
     let circle = arc(0.0, 1.0, -FRAC_PI_2, FRAC_PI_2, tolerance());
     let revolution = rev_circle(&circle, tolerance()).unwrap();
-    assert_eq!(kind(&revolution), "Spline");
+    assert_eq!(kind(&revolution), "Sphere");
     assert!(revolution.collapsed.v_start && revolution.collapsed.v_end);
+    let spline = NurbsCurve::from_circle(&circle).unwrap();
+    let spline = revolve_spline(&spline, origin(), z(), 1.0, tolerance()).unwrap();
+    assert_eq!(kind(&spline), "Spline");
+    assert_eq!(spline.collapsed, revolution.collapsed);
 }
 
 // The errors only these two meet
@@ -574,7 +595,7 @@ fn a_cone_whose_line_runs_past_the_largest_knot_is_refused_and_one_ending_there_
         )
     };
     let revolution = to(MAX_KNOT).unwrap();
-    assert_eq!(kind(&revolution), "Spline");
+    assert_eq!(kind(&revolution), "Cone");
     assert!(revolution.collapsed.v_start && !revolution.collapsed.v_end);
     assert!(matches!(
         to(next_up(MAX_KNOT)).unwrap_err(),
@@ -643,11 +664,7 @@ fn the_map_of_a_cylinder_a_plane_and_a_cone_takes_zero_to_the_turn_and_no_more()
     let along = line_with(p(1.0, 0.0, 0.0), z(), 3.0, tolerance());
     let across = radial();
     let slanted = line_with(p(1.0, 0.0, 0.0), v(1.0, 0.0, 1.0), 3.0, tolerance());
-    for (line, expected) in [
-        (&along, "Cylinder"),
-        (&across, "Plane"),
-        (&slanted, "Spline"),
-    ] {
+    for (line, expected) in [(&along, "Cylinder"), (&across, "Plane"), (&slanted, "Cone")] {
         for turn in [1.0, PI, TAU] {
             let revolution = rev_line(line, turn).unwrap();
             assert_eq!(kind(&revolution), expected);

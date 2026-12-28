@@ -50,7 +50,7 @@
 //!   has no data.
 //!
 //! ```
-//! use fit::{Parameterization, interpolate_curve};
+//! use rcad_fit::{Parameterization, interpolate_curve};
 //! use geometry::Point3;
 //!
 //! let points = [
@@ -68,11 +68,11 @@
 //! let curve = interpolate_curve(3, &t, &points, &[], &[])?;
 //! let p = curve.point_at(t[2])?;
 //! assert!((p.x - 1.0).abs() < 1e-11 && (p.y - 4.0).abs() < 1e-11 && p.z.abs() < 1e-11);
-//! # Ok::<(), fit::FitError>(())
+//! # Ok::<(), rcad_fit::FitError>(())
 //! ```
 //!
 //! ```
-//! use fit::{ApproximationLimits, EndCondition, FitTolerance, approximate_curve};
+//! use rcad_fit::{ApproximationLimits, EndCondition, FitTolerance, approximate_curve};
 //! use geometry::Point3;
 //!
 //! // Nine points on two sides of a triangle take one knot, at the corner.
@@ -89,7 +89,7 @@
 //! let fit = approximate_curve(1, &t, &points, free, free, limits)?;
 //! assert_eq!(fit.curve.knots().as_slice(), &[0.0, 0.0, 0.5, 1.0, 1.0]);
 //! assert!(fit.max_residual <= 1e-9);
-//! # Ok::<(), fit::FitError>(())
+//! # Ok::<(), rcad_fit::FitError>(())
 //! ```
 
 mod approximation;

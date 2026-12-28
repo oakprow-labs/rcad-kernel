@@ -42,14 +42,14 @@
 
 use geometry::{Point2, Point3, Vector2, Vector3, Winding};
 use numeric::Tolerance;
-use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
-use std::collections::HashSet;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, BoundaryRecord, EdgeRecord, Entity, FaceGeometry, FaceRecord,
     Fault, HalfEdgeRecord, IdSource, LoadError, LoopRecord, ShellRecord, StableId, ValidationError,
     VertexRecord,
 };
+use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
+use std::collections::HashSet;
+use test_bodies::{block, world};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -625,7 +625,7 @@ fn setting_the_current_kind_changes_nothing() {
 // ----------------------------------------- transitions of a removal
 
 /// The top face of a block: every vertex of its outer loop at the highest z.
-fn top_face(body: &Body) -> topology::Handle<topology::Face> {
+fn top_face(body: &Body) -> rcad_topology::Handle<rcad_topology::Face> {
     let high = body
         .vertices()
         .iter()
@@ -649,10 +649,10 @@ fn top_face(body: &Body) -> topology::Handle<topology::Face> {
 
 fn outer_cycle(
     body: &Body,
-    face: topology::Handle<topology::Face>,
-) -> Vec<topology::Handle<topology::HalfEdge>> {
+    face: rcad_topology::Handle<rcad_topology::Face>,
+) -> Vec<rcad_topology::Handle<rcad_topology::HalfEdge>> {
     let outer = body.faces().get(face).unwrap().outer_loop();
-    let topology::LoopBoundary::HalfEdges(first) = body.loops().get(outer).unwrap().boundary()
+    let rcad_topology::LoopBoundary::HalfEdges(first) = body.loops().get(outer).unwrap().boundary()
     else {
         panic!("a loop without edges");
     };

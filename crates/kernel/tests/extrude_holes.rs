@@ -8,9 +8,9 @@ use crate::extrude::{
 use crate::round_trip::round_trip;
 use construct::{Profile, ProfileCurve, ProfileEdge};
 use geometry::{Cylinder, Plane, RigidTransform, Vector3};
-use kernel::{LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_kernel::{LayeredBody, LayeredRole};
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 use test_bodies::placements::Placements;

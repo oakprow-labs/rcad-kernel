@@ -130,7 +130,7 @@ pub struct CurvatureMismatch {
 /// the line, and the cylinder bends by `1/r` across it.
 ///
 /// ```
-/// use geometry::{
+/// use rcad_geometry::{
 ///     BoundarySide, Cylinder, Frame, Line2, NormalScale, ParameterRange, PathSide, Plane,
 ///     Point2, Point3, Vector2, Vector3, curvature_mismatch,
 /// };

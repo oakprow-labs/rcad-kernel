@@ -10,12 +10,12 @@ use crate::common;
 use crate::ends_common;
 
 use common::*;
-use construct::{
-    ConstructError, EndDerivatives, EndSurfaceOptions, LoftEnd, end_derivatives_from_surface,
-};
 use ends_common::*;
 use geometry::{Curve2, GeometryError, Line2, Plane, Point2, Vector2};
 use nurbs::NurbsCurve;
+use rcad_construct::{
+    ConstructError, EndDerivatives, EndSurfaceOptions, LoftEnd, end_derivatives_from_surface,
+};
 
 const ENDS: [LoftEnd; 2] = [LoftEnd::First, LoftEnd::Last];
 

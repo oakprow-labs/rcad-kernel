@@ -4,12 +4,15 @@
 //! clear of it, placed in the face's `(u, v)` by counting the crossings of a
 //! ray with the loops.
 
+mod pairs;
+
 use geometry::{
     Circle, Cone, Curve, Curve2, Cylinder, Ellipse, GeometryError, Line, Plane, Point2, Point3,
     Sphere, Surface, Torus,
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
 use nurbs::{NurbsCurve, NurbsSurface};
+use pairs::any_meet;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 use topology::{Body, Edge, Face, HalfEdge, Handle, LoopBoundary, TopologyError, Vertex};
@@ -111,8 +114,10 @@ impl From<GeometryError> for LocateError {
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
 /// an [`Ellipse`] or a [`NurbsCurve`]; otherwise the error says which is not.
 /// A point at the centre of a circular edge is not an error, nor is one with two
-/// places of an elliptic edge as near, but one where a spline's nearest point
-/// stays ambiguous when the spline is halved six times is. A point where the
+/// places of an elliptic edge as near. Places of a spline edge within the
+/// tolerance of one distance, as from the middle of a fitted rim, are told apart
+/// by their exact distances; only ones at exactly one distance that halving the
+/// spline six times does not part are an error. A point where the
 /// surface has no single nearest point (on the axis of a cylinder, cone or
 /// sphere, at the centre of a sphere, on the circle that the tube of a torus
 /// follows, or the same on a spline surface) or whose nearest point is where a
@@ -135,12 +140,22 @@ pub fn locate_in_face(
     if !point.is_finite() {
         return Err(LocateError::NonFinitePoint);
     }
-    let face_entity = body.faces().get(face)?;
-    let boundary = boundary_of(body, face)?;
-    if let Some(found) = near_boundary(body, &boundary, point, tolerance)? {
+    let surface = body.faces().get(face)?.surface();
+    locate_within(body, surface, &boundary_of(body, face)?, point, tolerance)
+}
+
+/// Where a finite point is with respect to the part of `surface` that
+/// `boundary` bounds, as [`locate_in_face`] has it.
+pub(crate) fn locate_within(
+    body: &Body,
+    surface: &(dyn Surface + Send + Sync),
+    boundary: &Boundary,
+    point: Point3,
+    tolerance: Tolerance,
+) -> Result<PointInFace, LocateError> {
+    if let Some(found) = near_boundary(body, boundary, point, tolerance)? {
         return Ok(found);
     }
-    let surface = face_entity.surface();
     let Some((u, v, speed)) = foot_on_surface(surface, point, tolerance)? else {
         return Ok(PointInFace::Outside);
     };
@@ -273,7 +288,7 @@ fn gap_squared(a: Point3, b: Point3) -> f64 {
 
 /// The vertex, else the edge, of the face that `point` is strictly within the
 /// tolerance of; of several, the nearest.
-fn near_boundary(
+pub(crate) fn near_boundary(
     body: &Body,
     boundary: &Boundary,
     point: Point3,
@@ -318,18 +333,31 @@ fn near_boundary(
 /// The point of the curve nearest to `point`.
 ///
 /// Where every point of a circle is as near, at its centre, the start serves,
-/// and where two places of an ellipse are as near, either of them.
+/// and where two places of an ellipse are as near, either of them. Feet of a
+/// spline that are within the tolerance of one distance, such as all those of a
+/// fitted rim from its middle, are told apart by their exact distances.
 pub(crate) fn foot_on(
     curve: &(dyn Curve + Send + Sync),
     point: Point3,
     tolerance: Tolerance,
 ) -> Result<Point3, LocateError> {
     if let Some(spline) = curve.as_any().downcast_ref::<NurbsCurve>() {
-        return Ok(crate::locate_spline::foot_on_curve(
-            spline, point, tolerance,
-        )?);
+        return match crate::locate_spline::foot_on_curve(spline, point, tolerance) {
+            Err(GeometryError::AmbiguousNearest { .. }) => {
+                let exact = exactly(tolerance)?;
+                Ok(crate::locate_spline::foot_on_curve(spline, point, exact)?)
+            }
+            found => Ok(found?),
+        };
     }
     Ok(curve.evaluate(parameter_on(curve, point, tolerance)?)?)
+}
+
+/// `tolerance` with almost no length, at which only feet at exactly one
+/// distance are a tie.
+fn exactly(tolerance: Tolerance) -> Result<Tolerance, LocateError> {
+    Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
+        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))
 }
 
 /// The parameter of the point of the curve nearest to `point`, as [`foot_on`]
@@ -340,8 +368,7 @@ pub(crate) fn parameter_on(
     tolerance: Tolerance,
 ) -> Result<f64, LocateError> {
     let any = curve.as_any();
-    let exact = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular())
-        .map_err(|_| LocateError::Geometry(GeometryError::Overflow))?;
+    let exact = exactly(tolerance)?;
     if let Some(line) = any.downcast_ref::<Line>() {
         Ok(line.nearest_point(point)?.parameter)
     } else if let Some(circle) = any.downcast_ref::<Circle>() {
@@ -515,7 +542,7 @@ pub(crate) fn ends_of(
 /// turn round the surface, and not a gap at a corner: it is then longer than
 /// half the domain in `u` or `v`. Such a loop is not closed in `(u, v)`, and a
 /// step back across the face would undo its crossings.
-fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
+pub(crate) fn winds(surface: &(dyn Surface + Send + Sync), a: Point2, b: Point2) -> bool {
     2.0 * (b.u - a.u).abs() > surface.u_domain().length()
         || 2.0 * (b.v - a.v).abs() > surface.v_domain().length()
 }
@@ -611,6 +638,80 @@ fn crosses_oddly(segments: &[(Point2, Point2)], q: Point2) -> Result<bool, Locat
     Ok(odd)
 }
 
+/// The part of a surface that loops bound, for many points at once. The loops
+/// are polylines in `(u, v)` that are within half the tolerance of the p-curves.
+pub(crate) struct Region {
+    segments: Vec<(Point2, Point2)>,
+}
+
+impl Region {
+    /// `speed` is the most that a step in `(u, v)` moves in space per unit.
+    pub(crate) fn new(
+        body: &Body,
+        surface: &(dyn Surface + Send + Sync),
+        halfedges: &[Handle<HalfEdge>],
+        speed: f64,
+        tolerance: Tolerance,
+    ) -> Result<Self, LocateError> {
+        let fineness = Fineness::from(uv_deviation(tolerance, speed));
+        let segments = segments_of(body, surface, halfedges, fineness)?;
+        Ok(Self { segments })
+    }
+
+    /// Whether `at` is in the region. It must be the tolerance or more from the
+    /// loops, or it may be put on the wrong side.
+    pub(crate) fn holds(&self, at: Point2) -> Result<bool, LocateError> {
+        crosses_oddly(&self.segments, at)
+    }
+
+    /// The points that the loops go through.
+    pub(crate) fn corners(&self) -> impl Iterator<Item = Point2> + '_ {
+        self.segments.iter().flat_map(|&(a, b)| [a, b])
+    }
+}
+
+/// Whether two loops of a face cross or touch in `(u, v)`, each as a polyline
+/// that is within half the tolerance of its p-curves. Between two straight
+/// pieces that is exact. `true` as well where the surface has no single nearest
+/// point at the start of the first, and `false` if either has no edges.
+pub(crate) fn loops_cross(
+    body: &Body,
+    surface: &(dyn Surface + Send + Sync),
+    loops: [&[Handle<HalfEdge>]; 2],
+    tolerance: Tolerance,
+) -> Result<bool, LocateError> {
+    let [Some(&first), Some(_)] = loops.map(<[_]>::first) else {
+        return Ok(false);
+    };
+    let (start, _) = ends_of(body, first)?;
+    let start = surface.evaluate(start.u, start.v)?;
+    let Some((_, _, speed)) = foot_on_surface(surface, start, tolerance)? else {
+        return Ok(true);
+    };
+    let fineness = Fineness::from(uv_deviation(tolerance, speed));
+    let ones = segments_of(body, surface, loops[0], fineness)?;
+    let others = segments_of(body, surface, loops[1], fineness)?;
+    any_meet(&ones, &others, &mut 0, segments_meet)
+}
+
+/// Whether two segments have a point in common.
+fn segments_meet((a, b): (Point2, Point2), (c, d): (Point2, Point2)) -> Result<bool, LocateError> {
+    let apart = |a: f64, b: f64, c: f64, d: f64| a.max(b) < c.min(d) || c.max(d) < a.min(b);
+    if apart(a.u, b.u, c.u, d.u) || apart(a.v, b.v, c.v, d.v) {
+        return Ok(false);
+    }
+    // Whether both ends of the other segment are on one side of the line p q.
+    let on_one_side = |p: Point2, q: Point2, r: Point2, s: Point2| {
+        let side = |x: Point2| {
+            orient2d([p.u, p.v], [q.u, q.v], [x.u, x.v])
+                .ok_or(LocateError::Geometry(GeometryError::Overflow))
+        };
+        let (r, s) = (side(r)?, side(s)?);
+        Ok::<_, LocateError>(r == s && r != Sign::Zero)
+    };
+    Ok(!on_one_side(a, b, c, d)? && !on_one_side(c, d, a, b)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,6 +759,88 @@ mod tests {
         assert_eq!(speed(&torus), 5.0);
         let cylinder = Cylinder::new(frame, 0.5, turn, pr(0.0, 1.0), tol).unwrap();
         assert_eq!(speed(&cylinder), 1.0);
+    }
+
+    const SIDES: u32 = 256;
+
+    /// A closed polygon of [`SIDES`] sides about the origin, as a spline of
+    /// degree 1, with the side that starts at the corner `flat` drawn in by
+    /// `by` from the circle of radius 1 through the other corners.
+    fn polygon(flat: u32, by: f64) -> NurbsCurve {
+        let mut knots = vec![0.0];
+        knots.extend((0..=SIDES).map(f64::from));
+        knots.push(f64::from(SIDES));
+        let points = (0..=SIDES)
+            .map(|i| {
+                let at = f64::from(i % SIDES) / f64::from(SIDES) * std::f64::consts::TAU;
+                let radius = if i == flat || i == flat + 1 {
+                    1.0 - by
+                } else {
+                    1.0
+                };
+                Point3::new(radius * at.cos(), radius * at.sin(), 0.0)
+            })
+            .collect::<Vec<_>>();
+        let weights = vec![1.0; points.len()];
+        NurbsCurve::new(nurbs::KnotVector::new(1, knots).unwrap(), points, weights).unwrap()
+    }
+
+    #[test]
+    fn a_tie_of_a_spline_is_broken_by_the_exact_distance() {
+        let tolerance = Tolerance::default();
+        let by = 0.5 * tolerance.linear();
+        let centre = Point3::new(0.0, 0.0, 0.0);
+        let half_side = std::f64::consts::PI / f64::from(SIDES);
+        for flat in [3, 70, 130, 200, 252] {
+            let curve = polygon(flat, by);
+            let tie = crate::locate_spline::foot_on_curve(&curve, centre, tolerance);
+            assert!(
+                matches!(tie, Err(GeometryError::AmbiguousNearest { .. })),
+                "side {flat} is not a tie: {tie:?}"
+            );
+            let foot = foot_on(&curve, centre, tolerance).unwrap();
+            let found = (foot - centre).length();
+            let expected = (1.0 - by) * half_side.cos();
+            assert!(
+                (found - expected).abs() < 1e-3 * by,
+                "side {flat}: {found} is not {expected}"
+            );
+        }
+    }
+
+    // Two sides face the centre, one nearer by half the tolerance, each in its
+    // own half of the parameters.
+    #[test]
+    fn halving_a_tied_spline_keeps_the_nearer_half() {
+        let tolerance = Tolerance::default();
+        let near = 1.0 - 0.5 * tolerance.linear();
+        let knots = vec![0.0, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.0];
+        for (left, right) in [(1.0, near), (near, 1.0)] {
+            let points = [
+                (-left, -0.5),
+                (-left, 0.5),
+                (-left, 2.0),
+                (right, 2.0),
+                (right, 0.5),
+                (right, -0.5),
+            ]
+            .map(|(x, y)| Point3::new(x, y, 0.0));
+            let knots = nurbs::KnotVector::new(1, knots.clone()).unwrap();
+            let curve = NurbsCurve::new(knots, points.to_vec(), vec![1.0; 6]).unwrap();
+            let centre = Point3::new(0.0, 0.0, 0.0);
+            let tie = curve.nearest_point(centre, tolerance);
+            assert!(
+                matches!(tie, Err(GeometryError::AmbiguousNearest { .. })),
+                "not a tie: {tie:?}"
+            );
+            let foot = crate::locate_spline::foot_on_curve(&curve, centre, tolerance).unwrap();
+            let expected = if right < left { right } else { -left };
+            assert!(
+                (foot.x - expected).abs() < 1e-3 * tolerance.linear(),
+                "{} is not {expected}",
+                foot.x
+            );
+        }
     }
 
     #[test]
@@ -886,5 +1069,35 @@ mod tests {
         assert!(!crosses_oddly(&sides, Point2::new(-1.0, 0.0)).unwrap());
         assert!(!crosses_oddly(&sides, Point2::new(-1.0, 2.0)).unwrap());
         assert!(crosses_oddly(&sides, Point2::new(1.0, 1.0)).unwrap());
+    }
+
+    #[test]
+    fn segments_meet_if_they_have_a_point_in_common() {
+        let at = |[a, b, c, d]: [f64; 4]| (Point2::new(a, b), Point2::new(c, d));
+        let one = [0.0, 0.0, 4.0, 4.0];
+        let up = 2.0_f64.next_up();
+        for (other, want) in [
+            ([0.0, 4.0, 4.0, 0.0], true),
+            // An end on the other, just short of it, and at its end.
+            ([4.0, 0.0, 2.0, 2.0], true),
+            ([4.0, 0.0, up, 2.0], false),
+            ([4.0, 4.0, 5.0, 0.0], true),
+            ([4.0_f64.next_up(), 4.0, 5.0, 0.0], false),
+            // On one line: a part in common, an end, and nothing.
+            ([2.0, 2.0, 6.0, 6.0], true),
+            ([4.0, 4.0, 6.0, 6.0], true),
+            ([5.0, 5.0, 6.0, 6.0], false),
+            // Beside it, with its box across that of the other.
+            ([1.0, 0.0, 4.0, 3.0], false),
+        ] {
+            let [a, b, c, d] = other;
+            for other in [other, [c, d, a, b]] {
+                assert_eq!(segments_meet(at(one), at(other)), Ok(want), "{other:?}");
+                assert_eq!(segments_meet(at(other), at(one)), Ok(want), "{other:?}");
+            }
+        }
+        // Boxes that only share a side.
+        let (flat, across) = ([0.0, 2.0, 4.0, 2.0], [2.0, 2.0, 2.0, 5.0]);
+        assert_eq!(segments_meet(at(flat), at(across)), Ok(true));
     }
 }

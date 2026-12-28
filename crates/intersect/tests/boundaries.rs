@@ -7,8 +7,8 @@
 use crate::fixtures::{self, Case, damaged, line, range, with_curve};
 use crate::support::{CheckOptions, Violation, Which, intersection_violations};
 use geometry::{Circle, Point3};
-use intersect::{Facing, SurfaceIntersection};
 use numeric::Tolerance;
+use rcad_intersect::{Facing, SurfaceIntersection};
 
 const TOL: f64 = 0.125;
 const JUST: f64 = 1e-9;

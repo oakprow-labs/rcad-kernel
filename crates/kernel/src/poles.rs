@@ -1,11 +1,11 @@
-//! The poles of a full turn: where a spline side reaches the axis, so that its circle
-//! there is one point. The side keeps its rectangle in (u, v), with a marker for the
+//! The poles of a turn: where a spline side, a cone or a sphere reaches the axis, so that
+//! its circle there is one point. The side keeps its rectangle in (u, v), with a marker for the
 //! side of it that is the pole.
 
-use crate::layered::{LayeredBody, LayeredError, face_of};
+use crate::layered::{LayeredBody, LayeredError, LayeredRole, face_of};
 use crate::moved_profile::Segment;
-use crate::on_axis::{SIDE, START_EDGE, START_VERTEX, UPRIGHT, edges, made};
-use crate::report::{EntityRef, Report};
+use crate::on_axis::{END_EDGE, SIDE, START_EDGE, START_VERTEX, UPRIGHT, edges, made, named};
+use crate::report::{EntityRef, Kind, Report};
 use geometry::Point3;
 use topology::{
     Body, CollapsedSideMarker, Corner, EdgeGeometry, HalfEdge, Handle, IdSource, TopologyError,
@@ -34,7 +34,7 @@ impl Pole<'_> {
     fn mark(
         &self,
         body: &mut Body,
-        report: &mut Report<crate::LayeredRole>,
+        report: &mut Report<LayeredRole>,
         halfedge: Handle<HalfEdge>,
     ) -> Result<(), TopologyError> {
         // The loop goes round the rectangle anticlockwise, so along its start it runs
@@ -90,6 +90,30 @@ fn make_edge_from_vertex(
     body.kill_edge_make_hole(back)?;
     let from = Corner::LoneVertex(lone);
     body.make_edge_kill_hole(from, Corner::Before(circle), pole.seam())
+}
+
+/// Marks the poles of a part turn, once its caps share the vertex of each.
+pub(crate) fn add_part_poles(
+    built: LayeredBody,
+    poles: &[Pole<'_>],
+) -> Result<LayeredBody, LayeredError> {
+    let (mut body, report) = built.into_parts();
+    for pole in poles {
+        // The side's loop runs along the start's edge from the edge's start, and
+        // along the end's edge from its end.
+        let role = if pole.at_start { START_EDGE } else { END_EDGE };
+        let side = named(&report, Kind::Face, SIDE, pole.segment)?;
+        let side = body.faces().handle(side)?;
+        let edge = named(&report, Kind::Edge, role, pole.segment)?;
+        let mut halfedge = body.edges().get(body.edges().handle(edge)?)?.halfedge();
+        if face_of(&body, halfedge)? != side {
+            halfedge = body.halfedges().get(halfedge)?.twin();
+        }
+        let path = &pole.side.uprights[usize::from(!pole.at_start)];
+        let marker = CollapsedSideMarker::new(path.clone(), pole.at_start);
+        body.set_collapsed_side(halfedge, marker)?;
+    }
+    Ok(LayeredBody::from_parts(body, report))
 }
 
 /// Builds the solid whose only side goes from one pole to the other. Its only edge is

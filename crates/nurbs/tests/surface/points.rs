@@ -3,7 +3,7 @@
 
 use super::fixtures::*;
 use geometry::{ParameterRange, Point3};
-use nurbs::{KnotVector, NurbsCurve, NurbsError, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsError, NurbsSurface};
 
 /// The error of `net`'s knots with these points and weights.
 fn refused(points: &[Point3], weights: &[f64]) -> NurbsError {

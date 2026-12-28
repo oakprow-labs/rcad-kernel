@@ -1,10 +1,13 @@
+use crate::least_squares::solve_keeping_basis;
 use crate::least_squares::{
     check_derivative_count, check_point_count, curve_from_rows, curve_from_rows_2d, point_row,
     point_row_2d, point_rows, point_rows_2d, row_condition, vector_rows, vector_rows_2d,
 };
-use crate::{EndCondition, FitError, FitTolerance, least_squares_control_points};
+#[cfg(doc)]
+use crate::least_squares_control_points;
+use crate::{EndCondition, FitError, FitTolerance};
 use geometry::{Point2, Point3, Vector2, Vector3};
-use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
+use nurbs::{BasisValues, KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
 use std::fmt;
 
 /// When an approximation is good enough, and how many knots it may use.
@@ -252,10 +255,13 @@ pub(crate) fn refine<const K: usize>(
     let tolerance = limits.tolerance.distance();
     let mut interior = first_interior_knots(degree, sets, &places, limits.max_interior_knots)?;
     let mut knots = clamped(degree, first, last, &interior)?;
-    let mut control_points = fit_all(&knots, sets)?;
+    let (mut control_points, mut basis) = fit_all(&knots, sets)?;
     loop {
-        let over = largest_first(&knots, sets, &control_points)?;
-        let (max_residual, set, row) = over[0];
+        let misses = misses(&knots, sets, &control_points, &basis)?;
+        // The first of the largest.
+        let worst = misses.iter().copied().min_by(|a, b| b.0.total_cmp(&a.0));
+        let worst = worst.ok_or(FitError::NoCurves)?;
+        let (max_residual, set, row) = worst;
         if meets(max_residual, tolerance) {
             return Ok(Refined {
                 knots,
@@ -273,17 +279,15 @@ pub(crate) fn refine<const K: usize>(
         if interior.len() >= limits.max_interior_knots {
             return Err(stop(StopReason::KnotBudget));
         }
-        let knot = over
-            .iter()
-            .take_while(|&&(residual, ..)| !meets(residual, tolerance))
-            .find_map(|&(_, set, row)| {
-                place_for(knots.as_slice(), &places, sets[set].parameters[row])
-            })
-            .ok_or_else(|| stop(StopReason::Stalled))?;
+        let place = |set: usize, row: usize| {
+            place_for(knots.as_slice(), &places, sets[set].parameters[row])
+        };
+        let knot =
+            knot_for(&misses, worst, tolerance, place).ok_or_else(|| stop(StopReason::Stalled))?;
         let mut more = interior.clone();
         more.insert(more.partition_point(|&u| u < knot), knot);
         let more_knots = clamped(degree, first, last, &more)?;
-        control_points = fit_all(&more_knots, sets).map_err(|error| match error {
+        (control_points, basis) = fit_all(&more_knots, sets).map_err(|error| match error {
             FitError::SchoenbergWhitney { basis } => stop(StopReason::SchoenbergWhitney { basis }),
             FitError::RankDeficient { ratio, column } => {
                 stop(StopReason::RankDeficient { ratio, column })
@@ -370,26 +374,40 @@ pub(crate) fn clamped(
     Ok(KnotVector::new(degree, knots)?)
 }
 
+/// The control points of each set, and the basis values that each fit kept.
+type Fitted<const K: usize> = (Vec<Vec<[f64; K]>>, Vec<Vec<BasisValues>>);
+
 fn fit_all<const K: usize>(
     knots: &KnotVector,
     sets: &[RowSet<'_, K>],
-) -> Result<Vec<Vec<[f64; K]>>, FitError> {
-    sets.iter()
-        .map(|s| least_squares_control_points(knots, s.parameters, s.rows, s.start, s.end))
-        .collect()
+) -> Result<Fitted<K>, FitError> {
+    let fit = |s: &RowSet<'_, K>| {
+        let mut kept = Vec::new();
+        let control = solve_keeping_basis(knots, s.parameters, s.rows, s.start, s.end, &mut kept)?;
+        Ok((control, kept))
+    };
+    let fitted: Result<Vec<_>, FitError> = sets.iter().map(fit).collect();
+    Ok(fitted?.into_iter().unzip())
 }
 
-/// The residual, set and index of every row: the largest residual first, and
-/// among equal ones the first set, then the first row.
-fn largest_first<const K: usize>(
+/// The residual, set and index of every row, in the order of sets and rows.
+fn misses<const K: usize>(
     knots: &KnotVector,
     sets: &[RowSet<'_, K>],
     control_points: &[Vec<[f64; K]>],
+    kept: &[Vec<BasisValues>],
 ) -> Result<Vec<(f64, usize, usize)>, FitError> {
     let mut all = Vec::new();
-    for (s, (set, control)) in sets.iter().zip(control_points).enumerate() {
+    for (s, ((set, control), kept)) in sets.iter().zip(control_points).zip(kept).enumerate() {
         for (i, (&t, row)) in set.parameters.iter().zip(set.rows).enumerate() {
-            let basis = knots.basis_functions(t)?;
+            let fresh;
+            let basis = match kept.get(i) {
+                Some(basis) => basis,
+                None => {
+                    fresh = knots.basis_functions(t)?;
+                    &fresh
+                }
+            };
             let mut miss = [0.0; K];
             for (b, c) in basis.values.iter().zip(&control[basis.first()..]) {
                 for k in 0..K {
@@ -399,9 +417,34 @@ fn largest_first<const K: usize>(
             all.push((norm(miss)?, s, i));
         }
     }
-    // Stable, so equal residuals keep their order.
-    all.sort_by(|a, b| b.0.total_cmp(&a.0));
     Ok(all)
+}
+
+/// The knot for the worst of the `misses` over the tolerance that `place` has
+/// one for. `misses` is `(residual, set, row)` in the order of sets and rows,
+/// `worst` the first of the largest. Among equal residuals the earlier row is
+/// looked at first.
+fn knot_for(
+    misses: &[(f64, usize, usize)],
+    worst: (f64, usize, usize),
+    tolerance: f64,
+    place: impl Fn(usize, usize) -> Option<f64>,
+) -> Option<f64> {
+    if meets(worst.0, tolerance) {
+        return None;
+    }
+    // The worst row almost always has a place, so the others are only sorted
+    // when it has none.
+    place(worst.1, worst.2).or_else(|| {
+        let mut over: Vec<_> = misses
+            .iter()
+            .copied()
+            .filter(|&(residual, ..)| !meets(residual, tolerance))
+            .collect();
+        // Stable, so equal residuals keep their order.
+        over.sort_by(|a, b| b.0.total_cmp(&a.0));
+        over.iter().find_map(|&(_, set, row)| place(set, row))
+    })
 }
 
 /// Where to add a knot for a row at `at`: one of `places`, which are sorted,
@@ -508,6 +551,114 @@ mod tests {
         assert_eq!(place_for(&longer_below, &[16.0, 21.0], 16.0), Some(21.0));
         // A row at an end whose only span is empty.
         assert_eq!(place_for(&knots, &[8.0, 9.0], 0.0), None);
+    }
+
+    #[test]
+    fn the_knot_is_the_one_a_full_sort_gives() {
+        let residuals = [1.0, 3.0, 2.0, 3.0, 0.5, 2.0, 3.0];
+        let misses: Vec<(f64, usize, usize)> = residuals
+            .iter()
+            .enumerate()
+            .map(|(i, &r)| (r, i / 4, i % 4))
+            .collect();
+        let mut sorted = misses.clone();
+        sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Every set of rows that have a place, and tolerances at, just under
+        // and just over a residual.
+        for with_place in 0..1u32 << misses.len() {
+            let place = |set: usize, row: usize| {
+                let i = 4 * set + row;
+                (with_place >> i & 1 == 1).then_some(i as f64)
+            };
+            for tolerance in [0.5, 2.0, 2.0f64.next_down(), 2.0f64.next_up()] {
+                let direct = sorted
+                    .iter()
+                    .take_while(|&&(residual, ..)| !meets(residual, tolerance))
+                    .find_map(|&(_, set, row)| place(set, row));
+                assert_eq!(
+                    knot_for(&misses, sorted[0], tolerance, place),
+                    direct,
+                    "rows {with_place:b} tolerance {tolerance}"
+                );
+            }
+        }
+    }
+
+    /// The basis values that a fit keeps for the residuals are those at each
+    /// parameter, also of a row that only the fixed control points have a say
+    /// in, and the residuals are the same with them as without.
+    #[test]
+    fn residuals_from_the_basis_values_of_the_fit_are_those_worked_out_afresh() {
+        let knots = clamped(3, 0.0, 1.0, &[0.25, 0.5, 0.5]).unwrap();
+        let parameters = [
+            0.0,
+            0.0,
+            0.25_f64.next_down(),
+            0.25,
+            0.25_f64.next_up(),
+            0.3,
+            0.5,
+            0.5,
+            0.7,
+            0.9,
+            1.0,
+        ];
+        let rows: Vec<_> = parameters.iter().map(|&t| [t * t, 1.0 - t]).collect();
+        let fixed = |position| EndCondition::Fixed {
+            position,
+            derivatives: &[],
+        };
+        let free = RowSet {
+            parameters: &parameters,
+            rows: &rows,
+            start: EndCondition::Free,
+            end: EndCondition::Free,
+        };
+        let held = RowSet {
+            start: fixed([0.0, 1.0]),
+            end: fixed([1.0, 0.0]),
+            ..free
+        };
+        let sets = [free, held];
+        let (control, kept) = fit_all(&knots, &sets).unwrap();
+        let bits = |values: &[f64]| values.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for kept in &kept {
+            assert_eq!(kept.len(), parameters.len());
+            for (basis, &t) in kept.iter().zip(&parameters) {
+                let own = knots.basis_functions(t).unwrap();
+                assert_eq!(basis.span, own.span, "{t}");
+                assert_eq!(bits(&basis.values), bits(&own.values), "{t}");
+            }
+        }
+        let residuals = |kept: &[Vec<BasisValues>]| {
+            let found = misses(&knots, &sets, &control, kept).unwrap();
+            found
+                .into_iter()
+                .map(|(r, set, row)| (r.to_bits(), set, row))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(residuals(&kept), residuals(&[Vec::new(), Vec::new()]));
+    }
+
+    /// Where the ends fix every control point the fit looks at no parameter, so
+    /// the residuals work the basis values out.
+    #[test]
+    fn a_fit_with_every_control_point_fixed_keeps_no_basis_values() {
+        let knots = clamped(1, 0.0, 1.0, &[]).unwrap();
+        let fixed = |position| EndCondition::Fixed {
+            position,
+            derivatives: &[],
+        };
+        let sets = [RowSet {
+            parameters: &[0.0, 0.5, 1.0],
+            rows: &[[0.0], [3.0], [2.0]],
+            start: fixed([0.0]),
+            end: fixed([2.0]),
+        }];
+        let (control, kept) = fit_all(&knots, &sets).unwrap();
+        assert!(kept[0].is_empty());
+        let found = misses(&knots, &sets, &control, &kept).unwrap();
+        assert_eq!(found, [(0.0, 0, 0), (2.0, 0, 1), (0.0, 0, 2)]);
     }
 
     #[test]

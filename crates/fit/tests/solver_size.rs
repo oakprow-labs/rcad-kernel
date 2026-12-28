@@ -2,7 +2,7 @@
 //! multiply; and which column `RankDeficient` names when the smallest
 //! diagonals tie (the first of them).
 
-use fit::{BandedLeastSquares, FitError};
+use rcad_fit::{BandedLeastSquares, FitError};
 
 #[test]
 fn a_shape_whose_size_overflows_is_an_error() {

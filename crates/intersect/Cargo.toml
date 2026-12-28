@@ -1,9 +1,9 @@
 [package]
-name = "intersect"
+name = "rcad-intersect"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = true
 readme.workspace = true
 repository.workspace = true
 description = "Curve and surface intersections and the booleans built on them, for the rcad CAD kernel"

@@ -1,7 +1,7 @@
 //! The public shape of `CollapsedSides`: built with `new` or `Default`, read
 //! through its fields.
 
-use construct::CollapsedSides;
+use rcad_construct::CollapsedSides;
 
 #[test]
 fn new_sets_each_side() {

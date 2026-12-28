@@ -59,7 +59,7 @@
 //!
 //! ```
 //! use geometry::Point3;
-//! use nurbs::{KnotVector, NurbsCurve};
+//! use rcad_nurbs::{KnotVector, NurbsCurve};
 //!
 //! // A quarter of the unit circle: a rational quadratic.
 //! let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
@@ -74,7 +74,7 @@
 //! )?;
 //! let p = curve.point_at(0.5)?;
 //! assert!((p.x.hypot(p.y) - 1.0).abs() < 1e-15);
-//! # Ok::<(), nurbs::NurbsError>(())
+//! # Ok::<(), rcad_nurbs::NurbsError>(())
 //! ```
 
 mod analytic;

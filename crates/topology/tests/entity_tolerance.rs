@@ -21,13 +21,13 @@ use geometry::{
     Vector3,
 };
 use numeric::Tolerance;
-use std::collections::BTreeMap;
-use std::sync::Arc;
-use test_bodies::{TestBody, block, cylinder, half_cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, Corner, Edge, EdgeGeometry, Entity, Face, FaceGeometry, Fault,
     HalfEdge, Handle, IdSource, LoadError, Loop, StableId, ValidationError, Vertex,
 };
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use test_bodies::{TestBody, block, cylinder, half_cylinder, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()
@@ -788,9 +788,9 @@ fn a_record_with_no_value_anywhere_loads_with_no_value() {
 #[cfg(feature = "serde")]
 mod json {
     use super::*;
+    use rcad_topology::{EdgeRecord, VertexRecord};
     use records::{CurveRecord, RangeRecord};
     use std::path::PathBuf;
-    use topology::{EdgeRecord, VertexRecord};
 
     fn id(n: u64) -> StableId {
         StableId::new(n).unwrap()

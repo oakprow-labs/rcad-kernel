@@ -4,11 +4,11 @@
 use geometry::{Frame, ParameterRange, Plane, Point2, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
-use records::{Curve2Record, CurveRecord, RecordError};
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Corner, EdgeGeometry, Entity, Fault, IdSource, LoadError, ValidationError,
 };
+use records::{Curve2Record, CurveRecord, RecordError};
+use std::sync::Arc;
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

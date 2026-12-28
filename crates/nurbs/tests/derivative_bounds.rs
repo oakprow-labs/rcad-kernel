@@ -14,7 +14,7 @@
 //! bounds hold to rounding.
 
 use geometry::{Curve, Curve2, Point2, Point3, Side};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
 
 const SLACK: f64 = 1e-12;
 

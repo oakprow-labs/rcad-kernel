@@ -14,11 +14,11 @@
 //! rounded division, the same f64 as the oracle's `float(Fraction)`. Bounds
 //! are spec section 3, with `<=`.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle2, Cone, Curve2, Cylinder, Frame, GeometryError, Line2, ParameterRange, Plane, Point2,
     Point3, RigidTransform, Surface, Vector2, Vector3, Winding,
 };
-use numeric::Tolerance;
 use std::sync::Arc;
 
 const EPS: f64 = f64::EPSILON;

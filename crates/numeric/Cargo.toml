@@ -1,9 +1,9 @@
 [package]
-name = "numeric"
+name = "rcad-numeric"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = true
 readme.workspace = true
 repository.workspace = true
 description = "Numeric primitives for the rcad CAD kernel: robust orientation predicates and tolerance-aware vertex coincidence"

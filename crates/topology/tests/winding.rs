@@ -11,12 +11,12 @@ use geometry::{
     Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
-use records::RecordError;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, Entity, Face, Fault, HalfEdge, Handle, IdSource, LoadError, Loop,
     LoopBoundary, ValidationError,
 };
+use records::RecordError;
+use std::sync::Arc;
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -524,7 +524,7 @@ fn setting_the_sense_of_a_removed_face_is_refused() {
     body.kill_vertex_face_shell(bound).unwrap();
     assert_eq!(
         body.set_face_sense(face, false),
-        Err(topology::TopologyError::StaleHandle)
+        Err(rcad_topology::TopologyError::StaleHandle)
     );
 }
 

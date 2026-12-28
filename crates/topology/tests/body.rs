@@ -1,7 +1,7 @@
 //! Behavioural tests for an empty `Body`. Bodies built with the Euler
 //! operators are tested in `euler.rs`, `box.rs` and `cylinder.rs`.
 
-use topology::{Body, IdSource};
+use rcad_topology::{Body, IdSource};
 
 #[test]
 fn new_body_has_no_entities() {

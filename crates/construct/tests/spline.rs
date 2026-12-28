@@ -6,9 +6,9 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, extrude_spline};
 use geometry::Surface;
 use nurbs::{KnotVector, MAX_KNOT, NurbsCurve, NurbsError};
+use rcad_construct::{ConstructError, extrude_spline};
 use std::f64::consts::FRAC_1_SQRT_2;
 
 /// A quarter of the unit circle in the xy plane: a rational quadratic.

@@ -12,9 +12,6 @@
 //! The expected section parameters of an uncut domain `[0, 6]` are
 //! `a + (b - a) * (i / 4)`: `0, 1.5, 3, 4.5, 6`, all exact in binary.
 
-use construct::{
-    ConstructError, FrameRule, PathFrames, Sweep, SweepLimits, SweepStop, extrude_spline, sweep,
-};
 use fit::FitTolerance;
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange,
@@ -22,6 +19,9 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{
+    ConstructError, FrameRule, PathFrames, Sweep, SweepLimits, SweepStop, extrude_spline, sweep,
+};
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -185,7 +185,7 @@ fn rmf_x() -> FrameRule {
 fn assert_is_extrusion(s: &Sweep, profile: &NurbsCurve, length: f64) {
     let ex = extrude_spline(profile, vec3(STRAIGHT_DIRECTION), length, tol()).unwrap();
     let surface = match &ex.surface {
-        construct::ExtrudedSurface::Spline(surface) => surface,
+        rcad_construct::ExtrudedSurface::Spline(surface) => surface,
         other => panic!("expected a spline, got {other:?}"),
     };
     let swept = &s.loft.pieces()[0].surfaces[0];

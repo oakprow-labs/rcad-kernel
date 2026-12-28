@@ -6,7 +6,7 @@
 //! wrong; the seeded sweeps here compare against determinants computed in
 //! integers.
 
-use numeric::{Sign, orient2d, orient3d};
+use rcad_numeric::{Sign, orient2d, orient3d};
 
 /// 2^-53: one unit in the last place of numbers in `[0.5, 1)`.
 const ULP_HALF: f64 = f64::EPSILON / 2.0;

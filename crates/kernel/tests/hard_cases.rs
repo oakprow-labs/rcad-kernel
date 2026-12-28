@@ -23,8 +23,8 @@
 //! is `NonManifoldResult`, a non-goal.
 
 use geometry::{Frame, Point3, RigidTransform, Vector3};
-use kernel::{BooleanFault, BooleanOptions, check_operands};
 use numeric::Tolerance;
+use rcad_kernel::{BooleanFault, BooleanOptions, check_operands};
 use std::f64::consts::PI;
 use test_bodies::cells::Cells;
 use test_bodies::placements::{Placements, quarter_turn};

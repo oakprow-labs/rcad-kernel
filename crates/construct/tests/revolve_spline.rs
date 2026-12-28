@@ -4,10 +4,10 @@
 //! own points, the half circle and torus equations, and the turn circle's
 //! spline from `NurbsCurve::from_circle`.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_spline};
 use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsSurface};
+use rcad_construct::{ConstructError, Revolution, RevolvedSurface, revolve_spline};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 type V3 = [f64; 3];

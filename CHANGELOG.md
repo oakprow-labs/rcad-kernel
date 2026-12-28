@@ -11,6 +11,70 @@ Earlier history is in `docs/adr/` and the git log.
 
 ## Unreleased
 
+## Release 9 — 2026-12-28
+
+Version 0.9.0.
+
+- **Breaking** (#477): the nine crates are renamed `rcad-<crate>`, and code writes `rcad_kernel`, `rcad_geometry` and so on where it wrote `kernel`, `geometry`. The folders keep their names. The nine are set so that they may be published; nothing is published.
+- **Breaking** (#465): the boolean of two solids is public: `rcad_kernel::boolean`, with `BooleanRole` and `BooleanResult::report`. `BooleanOptions` is no longer `Copy`. `BooleanFault` gains `UnsupportedPair` and `Unsolved`, and `InvalidOperandCause` gains `UnrelatedIdSources`.
+- **Breaking** (#440, #444): `construct::RevolvedSurface` gains `Cone`, `Sphere` and `Torus` and is now `#[non_exhaustive]`, so a `match` on it outside `construct` needs a `_` arm. A slanted line revolves into a `Cone` and an arc into a `Sphere` or a `Torus`, where both gave a spline surface; `revolve_circle` now refuses some arcs that it accepted, as `TorusReachesAxis`. `revolve_solid` builds both, also next to a spline side.
+- **Breaking** (#437): `SurfaceRecord` gains `Sphere`, so a `match` that lists every variant needs one more arm, and a body on a sphere is now saved.
+- **Behaviour change** (#439): `loft_solid` refuses a side that passes through a flat cap, with the new `LoftError::CrossesCap` or `CapUndecided`.
+- **Behaviour change** (#460): `Body::validate`, and so `validate_geometry`, also judges the winding of a loop whose collapsed-side marker is a circle, ellipse or spline, so a badly wound body that passed is refused.
+- **Behaviour change** (#461, #467): area and volume cut spline p-curves at every surface break and close loops that are open in (u, v), so some values change. `fit_pcurve` and `pcurve_error_bound` now take cones, spheres and tori, which were `UnsupportedSurface`; `fit_pcurve` needs no map on them.
+- **Behaviour change** (#424): path frames keep their direction where the step to them has none, so some frames of `PathFrames` differ from before.
+- **Behaviour change** (#418, #438, #441): `intersect_surfaces` answers pairs of cylinders that it refused, and gives the new `IntersectError::SingularIntersection` where two whose axes are not parallel touch, or nearly do.
+- #482 — fix: each published package carries `NOTICE`, the README's links work from a package page, and `rcad-topology` leaves out the `make_bodies` example, which did not build there.
+- #480 — sync of `main` (the nightly file, #479) back into `gpullela/dev`.
+- #478 — M1: `topology`'s area and volume and the independent measure are compared on boolean results; M1 is ticked.
+- #476 — the nightly's mutation checks run in sixteen jobs.
+- #475 — the progress pages count the public boolean as partial.
+- #474 — the limits that a stress test of the boolean found are written down, with one new test; P5-18 is ticked.
+- #473 — the search for crossing loops is nearly linear.
+- #472 — fix: oblique cuts of a cylinder that were refused at special angles.
+- #471 — the test suite takes about an eighth less CPU time, with the same results.
+- #470 — the nightly mutation checks build three more crates optimised.
+- #468 — P5-35: tests of random pairs and chains of booleans; fix: `NurbsCurve::nearest_point` could return `Overflow` on a very short open curve.
+- #467 — the area and volume of loops that are open in (u, v) (see above).
+- #466 — evaluation and p-curve fitting are faster, with the same results.
+- #464 — the nightly's ten rounds have two hours, and its mutation checks more jobs.
+- #463 — P5-34: two cylinders are tested through the whole boolean, and two refusals are fixed.
+- #462 — B7: the usage guide shows a one-sided sheet; B7 is ticked.
+- #459 — P5-33: booleans of a box and a cylinder are tested end to end.
+- #458 — P5-32: booleans of boxes are tested end to end.
+- #457 — the progress page shows phase 5.
+- #456 — P5-30: a boolean's result is checked before it is returned.
+- #455 — `helm@tiphyslabs.com` is the contact address.
+- #454 — P5-29, part 2: a boolean's result tells where each entity is from.
+- #453 — the Best Practices badge, and how to report bugs.
+- #452 — P5-29, part 1: the faces a boolean keeps are sewn into one body.
+- #451 — sync of `main` (Release 8, #450) back into `gpullela/dev`; no code change.
+- #449 — P4-32: a body from every operation is saved, loaded and compared.
+- #448 — P5-6a: tests and docs of what happens to parent records.
+- #447 — P5-28, part 2: which groups of faces a boolean keeps.
+- #446 — P5-28, part 1: the groups of faces of a split operand.
+- #445 — P5-26: faces are split along closed curves, and holes are placed.
+- #444 — P4-27, part 2: arcs revolve into spheres and tori (see above).
+- #443 — P5-25, part 2: faces with holes are split along the chains that touch them.
+- #442 — P5-25, part 1: faces are split along open chains.
+- #441 — P5-15, part 2: two cylinders meet in one closed curve.
+- #440 — P4-27, part 1: a slanted line revolves into a cone (see above).
+- #438 — P5-15, part 1: two cylinders where one passes right through the other.
+- #437 — G6: a sphere is saved in records (see above).
+- #436 — P4-26a: `revolve_solid` builds a spline side next to a cylinder.
+- #435 — P4-26: `revolve_solid` turns spline sides in part turns and rings.
+- #434 — the nightly's mutation checks run in six jobs.
+- #433 — P4-33: tests of the validation case and the hard inputs.
+- #432 — P5-23: the new arcs of a boolean.
+- #430 — the nightly report finds or creates its own issue.
+- #429 — P5-24: the edges of a boolean's operands are split at the new vertices.
+- #428 — the working rules in `CLAUDE.md` are brought up to date.
+- #426 — P5-36, part 1: new `intersect::intersect_curve_curve`, for lines, circles and ellipses of one plane or cylinder; new `IntersectError::CurveNotOnSurface`.
+- #424 — path frames just past a sample (see above).
+- #420 — the workflow that never closed an outside pull request is removed.
+- #419 — a workflow for a new crate's first publish to crates.io, run by hand.
+- #418 — P5-14: the cylinder pairs that have a closed form.
+
 ## Release 8 — 2026-12-26
 
 Version 0.8.0.

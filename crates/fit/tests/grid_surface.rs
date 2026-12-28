@@ -6,12 +6,12 @@
 
 use crate::support;
 
-use fit::{
+use geometry::Point3;
+use nurbs::KnotVector;
+use rcad_fit::{
     Direction, FitError, ParameterFault, RANK_RATIO_MIN, least_squares_surface,
     least_squares_surface_control_points,
 };
-use geometry::Point3;
-use nurbs::KnotVector;
 use support::{Random, column_bits, naive_spline};
 
 fn knots(degree: usize, interior: &[f64]) -> KnotVector {

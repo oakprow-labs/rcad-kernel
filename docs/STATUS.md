@@ -5,7 +5,7 @@ The task checklist is [plan.md](plan.md). Known limits and possible
 improvements are in [enhancements.md](enhancements.md). How to use the kernel as it
 stands is in [usage.md](usage.md).
 
-Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
+Release 9, version 0.9.0 (2026-12-28). The one before is release 8, 0.8.0.
 
 ## Milestones
 
@@ -40,32 +40,30 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   points. A surface can be fitted to a grid of points, on given knots or to a
   tolerance. A corpus of hard inputs for fitting records what the fits do now,
   wrong answers included
-- [ ] Shared tracks, for phases 4 and 5: 21 of 26 tasks done. Done so far:
-  the `kernel` crate with the change report, its checker and a join of the
-  reports of two steps (P6-1), test bodies (S2), a halfedge with no face (B1),
-  free halfedges in records, checked by `validate_structure()` (B2), removing
-  faces to open a body at a boundary and capping a boundary with a face (B3),
-  turning a body inside out (S1), a body kind, solid or sheet, where `validate()`
-  refuses a solid with a free edge (B4), a linear tolerance on vertices and
-  edges (T1), checking with mixed tolerances (T2), a geometric validity check of
-  edges and loops (S3), `Ellipse` and `Ellipse2` (G3), closed-form p-curves for
-  planes, cylinders, cones, spheres and tori (G4), `Cone` (G5), `Torus` (G7),
-  one placement of a face's loops across a seam for every periodic surface
-  (G8), moving shapes and whole bodies by a rigid transform (G1, G2), and test
-  bodies whose loops close in (u, v) and whose measures meet their whole target
-  (M1a, M1b), and a check that a solid is the right way out (S9). In progress:
-  p-curves fitted at their edge's parameter, with a bound on the error, on
-  planes, cylinders and splines (S7); one-sided sheets and a flat solid refused on export
-  (B7, part 1); `Sphere` (G6, part 1); area and volume of faces, shells and
-  bodies (M1; the oblique cylinder oracle is missing); and the winding of every
-  loop (S8: lines, arcs, ellipses and splines are judged, S8a and S8b; marker
-  paths of other types are not followed). Task by task in [Progress](#progress)
-- [ ] Phase 4, construction operations: 28 of 33 tasks done. Curves: lines and
+- [x] Shared tracks, for phases 4 and 5: 26 of 26 tasks done. The `kernel` crate
+  with the change report, its checker and a join of the reports of two steps
+  (P6-1), test bodies (S2), a halfedge with no face (B1), free halfedges in
+  records, checked by `validate_structure()` (B2), removing faces to open a body
+  at a boundary and capping a boundary with a face (B3), a body kind, solid or
+  sheet, where `validate()` refuses a solid with a free edge (B4), one-sided
+  sheets (B7), a linear tolerance on vertices and edges (T1), checking with mixed
+  tolerances (T2), turning a body inside out (S1), a geometric validity check of
+  edges and loops (S3), p-curves fitted at their edge's parameter with a bound on
+  the error, on planes, cylinders, cones, spheres, tori and splines (S7), the
+  winding of every loop, curved marker paths included (S8), a check that a solid
+  is the right way out (S9), `Ellipse` and `Ellipse2` (G3), closed-form p-curves
+  for planes, cylinders, cones, spheres and tori (G4), `Cone` (G5), `Sphere`
+  (G6), `Torus` (G7), one placement of a face's loops across a seam for every
+  periodic surface (G8), moving shapes and whole bodies by a rigid transform (G1,
+  G2), area and volume of faces, shells and bodies (M1), and test bodies whose
+  loops close in (u, v) and whose measures meet their whole target (M1a, M1b)
+- [x] Phase 4, construction operations: 33 of 33 tasks done. Curves: lines and
   circles as splines (P4-1), reverse, join and move the start (P4-2), knot
   removal (P4-3), degree elevation (P4-4), creases of curves and surfaces
   (P4-5). Surfaces: extrusion (P4-7), revolution of a line, a circle or a
   spline about an axis, up to a full turn, with which ends of the profile are
-  on the axis (P4-8), and the gap and normal angle along a
+  on the axis (P4-8), as planes, cylinders, cones, spheres, tori and splines
+  (P4-27), and the gap and normal angle along a
   shared boundary or a seam (P4-6). Sections: several spline curves given one
   domain, degree and knot vector, where knots closer than 2^-44 of the domain's
   length count as one, and the ruled surface between two curves, always a spline
@@ -87,31 +85,21 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
   solids and sheets, on rings of one edge or more (P4-21), extruded solids and
   sheets, with holes (P4-22, P4-23), revolved solids by a part turn or a full
   one, rings included (P4-24, P4-25), lofted and ruled bodies, with sharp
-  sections and point ends (P4-28, P4-29), and swept bodies (P4-30). In
-  progress: revolved bodies with spline sides and poles (P4-26). Task by task
-  in [Progress](#progress); how to use each is in [usage.md](usage.md)
-- [ ] Phase 5, boolean operations: 20 of 44 tasks done for the first version.
-  Done: the choice to sew the result body (P5-1), the contract of a boolean in
-  `kernel` and the empty `intersect` crate (P5-2), the part of a curve over a
-  smaller range (P5-3), nearest point on lines, circles, ellipses, planes and
-  cylinders (P5-4), splitting an edge at a new vertex and joining two edges back
-  (P5-5), two bodies in one (P5-6), sewing two free edges and cutting an edge in
-  two (P5-7), an independent measure of a body in test support (P5-9), the cell
-  and membership oracles and seeded placements in test support (P5-10), and the
-  result types of intersecting two surfaces with a checker (P5-11, stage 1), the
-  preconditions of a boolean checked on both operands (P5-19), and a corpus of
-  hard cases of a boolean that records what is answered now (P5-20), where a line,
-  a circle or an ellipse meets a plane or a cylinder (P5-16), which faces of two
-  bodies can meet (P5-21, not public), and a save and load round trip as a test
-  helper (P5-31), p-curves of an intersection curve (P5-12), where a plane
-  meets a plane or a cylinder (P5-13), where a spline meets a plane or a
-  cylinder (P5-17), new vertices (P5-22, not public), and whether a point is in
-  a solid (P5-27, not public). Nearest
-  point is also known for cones, spheres, tori, spline curves and spline
-  surfaces (the rest of P5-4's shapes). In progress: parents of an entity by
-  stable ID (P5-6a), and whether a point is in a face, for faces on every
-  surface and edges on every curve (P5-18; its box stays open until the task's
-  text is done)
+  sections and point ends (P4-28, P4-29), and swept bodies (P4-30). A revolved
+  body can have spline sides and poles (P4-26), a spline side next to a
+  cylinder, cone, sphere or torus (P4-26a), and cones, spheres and tori as its
+  sides (P4-27); its profile cannot have holes. Hard inputs and the validation
+  case are tested (P4-33), and a body from every operation is saved, loaded and
+  compared (P4-32). Task by task in [Progress](#progress); how to use each is in
+  [usage.md](usage.md)
+- [ ] Phase 5, boolean operations: 36 of 45 tasks done for the first version.
+  `kernel::boolean` is public (P5-74): it unites, intersects and subtracts two
+  solids of planes and cylinders that cross cleanly, checks the result before
+  returning it, and refuses the rest with a typed error. Tested end to end on
+  boxes, on a box and a cylinder, on two cylinders, and on random pairs and
+  chains (P5-32 to P5-35). Open: shapes that touch or share a face (P5-36 to
+  P5-43; part 1 of P5-36 is in) and the audit of comparisons (P5-72). Limits are
+  in enhancements.md. Task by task in [Progress](#progress)
 - [ ] Later phases (features, feature tree, tessellation): designed in
   design.md, not yet broken into tasks in plan.md. They have draft briefs in
   docs/drafts/
@@ -119,7 +107,78 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
 ## Progress
 
 <!-- progress:start: one row per task in plan.md; a PR that ticks a box updates its row and every row that waited on it -->
-### Phase 4, task by task: 28 of 33 done
+### Phase 5, task by task: 36 of 45 done
+
+The first boolean of two solids is every row of stages 0, 1 and 2, all done,
+P5-74 included, which made it public. Stage 3, shapes that touch or share a
+face, and the audit (P5-72) are open.
+
+#### Stage 0: groundwork
+
+| Task | | State |
+|---|---|---|
+| P5-1 | Choose how to build the result: sew | ✅ done |
+| P5-2 | The contract of a boolean | ✅ done |
+| P5-3 | Part of a curve | ✅ done |
+| P5-4 | Nearest point on analytic shapes | ✅ done |
+| P5-5 | Split an edge | ✅ done |
+| P5-6 | Two bodies in one | ✅ done |
+| P5-6a | Parent records | ✅ done |
+| P5-7 | Sew two free edges | ✅ done |
+| P5-9 | An independent measure of a body, for tests | ✅ done |
+| P5-10 | Cell and membership oracles, for tests | ✅ done |
+
+#### Stage 1: planes and cylinders, as surfaces
+
+| Task | | State |
+|---|---|---|
+| P5-11 | Intersection results, and their checker | ✅ done |
+| P5-12 | P-curves of an intersection curve | ✅ done |
+| P5-13 | Plane with plane and with cylinder | ✅ done |
+| P5-14 | Cylinder with cylinder, closed forms | ✅ done |
+| P5-15 | Cylinder with cylinder, general | ✅ done |
+| P5-16 | Edge curve with a plane or cylinder | ✅ done |
+| P5-17 | Fitted edge curve with a plane or cylinder | ✅ done |
+| P5-18 | Is a point in a face? | ✅ done |
+
+#### Stage 2: solids that cross cleanly
+
+| Task | | State |
+|---|---|---|
+| P5-19 | Preconditions on the two solids | ✅ done |
+| P5-20 | Corpus of hard cases | ✅ done |
+| P5-21 | Which faces can meet | ✅ done |
+| P5-22 | New vertices | ✅ done |
+| P5-23 | New arcs | ✅ done |
+| P5-24 | Split the edges | ✅ done |
+| P5-25 | Split faces along open chains | ✅ done |
+| P5-26 | Split faces along closed curves, and place holes | ✅ done |
+| P5-27 | Is a point in a solid? | ✅ done |
+| P5-28 | Classify and select the faces | ✅ done |
+| P5-29 | Assemble the result, with history | ✅ done |
+| P5-30 | The check before returning | ✅ done |
+| P5-31 | Save and load round trip, for tests | ✅ done |
+| P5-32 | Boxes, end to end | ✅ done |
+| P5-33 | Box and cylinder | ✅ done |
+| P5-34 | Two cylinders | ✅ done |
+| P5-35 | Random pairs, and chains | ✅ done |
+| P5-74 | The boolean is public | ✅ done |
+
+#### Stage 3: touching and coincident
+
+| Task | | State |
+|---|---|---|
+| P5-36 | Curve with curve | 🚧 in progress: part 1 in |
+| P5-37 | Edges and vertices on faces | ⏳ waits on P5-36 |
+| P5-38 | Faces on one plane | ⏳ waits on P5-37 |
+| P5-39 | Faces on one cylinder | ⏳ waits on P5-38 |
+| P5-40 | All 2197 box pairs | ⏳ waits on P5-38 |
+| P5-41 | Tangent faces | ⏳ waits on P5-39 |
+| P5-42 | Branches that cross | ⏳ waits on P5-41 |
+| P5-43 | A larger tolerance, asked for | ⏳ waits on P5-39 |
+| P5-72 | Audit of comparisons | ⏳ waits on P5-40, P5-42, P5-43 |
+
+### Phase 4, task by task: 33 of 33 done
 
 | Task | | State |
 |---|---|---|
@@ -148,16 +207,16 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
 | P4-23 | Profiles with holes | ✅ done |
 | P4-24 | Revolved bodies: part turns, and solids on the axis | ✅ done |
 | P4-25 | Rings | ✅ done |
-| P4-26 | Revolved bodies with spline sides, and poles | 🔜 ready |
-| P4-26a | A spline side next to a cylinder | ⏳ waits on S7, P4-26 |
-| P4-27 | Cones, spheres and tori from revolution | ⏳ waits on G6, P4-26 |
+| P4-26 | Revolved bodies with spline sides, and poles | ✅ done |
+| P4-26a | A spline side next to a cylinder | ✅ done |
+| P4-27 | Cones, spheres and tori from revolution | ✅ done |
 | P4-28 | Lofted and ruled bodies | ✅ done |
 | P4-29 | Lofted bodies with sharp sections and point ends | ✅ done |
 | P4-30 | Swept bodies | ✅ done |
-| P4-32 | Acceptance: every operation through saving and loading | ⏳ waits on P4-26 to P4-27 |
-| P4-33 | Hard inputs, and the validation case | 🔜 ready |
+| P4-32 | Acceptance: every operation through saving and loading | ✅ done |
+| P4-33 | Hard inputs, and the validation case | ✅ done |
 
-### Shared tracks, task by task: 21 of 26 done
+### Shared tracks, task by task: 26 of 26 done
 
 | Task | | State |
 |---|---|---|
@@ -165,7 +224,7 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
 | B2 | Free halfedges in records and `validate_structure()` | ✅ done |
 | B3 | Operators that remove and add a face at a boundary | ✅ done |
 | B4 | Body kind | ✅ done |
-| B7 | One-sided sheet fixtures; drop `is_sheet` | 🔜 ready |
+| B7 | One-sided sheet fixtures; drop `is_sheet` | ✅ done |
 | T1 | Storage, setters and records | ✅ done |
 | T2 | Checking with mixed tolerances | ✅ done |
 | S0 | The `kernel` crate, empty | ✅ done |
@@ -173,28 +232,34 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
 | S1 | Invert a body | ✅ done |
 | S2 | Bodies for tests | ✅ done |
 | S3 | Geometric validity check | ✅ done |
-| S7 | Fit a p-curve at its edge's parameter | 🔜 ready |
+| S7 | Fit a p-curve at its edge's parameter | ✅ done |
 | G3 | `Ellipse` and `Ellipse2` | ✅ done |
 | G4 | Closed-form p-curves in `geometry` | ✅ done |
 | G5 | `Cone` | ✅ done |
-| G6 | `Sphere` | 🔜 ready |
+| G6 | `Sphere` | ✅ done |
 | G7 | `Torus` | ✅ done |
 | G8 | Seam placement shared by all periodic surfaces | ✅ done |
 | G1 | Rigid transforms of shapes | ✅ done |
 | G2 | Transform a body | ✅ done |
-| M1 | Volume and area | 🔜 ready |
+| M1 | Volume and area | ✅ done |
 | M1a | Test bodies close their loops in (u, v) | ✅ done |
 | M1b | A shell or body meets its whole target | ✅ done |
-| S8 | Winding of every loop | 🔜 ready |
+| S8 | Winding of every loop | ✅ done |
 | S9 | A solid is the right way out | ✅ done |
 
 
-✅ done · 🔜 ready: everything it depends on is done · ⏳ waits on the tasks named
+✅ done · 🚧 in progress: part is merged, the box is not ticked · 🔜 ready: everything
+it depends on is done · ⏳ waits on the tasks named
 <!-- progress:end -->
 
 ## Latest numbers
 
-- 6040 tests pass: CI's `cargo nextest run --workspace --all-features` (5944
+- 7115 tests pass: CI's `cargo nextest run --workspace --all-features
+  --profile ci` (7017 tests) plus `cargo test --doc --workspace --all-features`
+  (98), from the `test (ubuntu-latest)` job of CI run 52240753151 on 06803c82,
+  in #482.
+- Freeze checks for release 9: see the pull request into main.
+- Release 8: 6040 tests passed: CI's `cargo nextest run --workspace --all-features` (5944
   tests) plus `cargo test --doc --workspace --all-features` (96), from the
   `test (ubuntu-latest)` job of CI run 51878865457 on 4e24479, the head of #417.
   Its files are the same as those of the frozen commit 3636ad5, whose merge
@@ -275,11 +340,34 @@ Release 8, version 0.8.0 (2026-12-26). The one before is release 7, 0.7.0.
 ## In progress
 
 See the [open pull requests](https://github.com/oakprow-labs/rcad-kernel/pulls).
-Tasks with a part landed and a part still open: B7, S7 (cones, spheres and
-tori), S8 (marker paths of other types), G6, M1, P4-26, P5-6a and P5-18.
+Tasks with a part landed and a part still open: P5-36 (curve with curve, part 1
+in).
 
 ## Changes to the API
 
+- Breaking (#477): the crates are renamed `rcad-<crate>`, and code writes
+  `rcad_<crate>`.
+- `kernel`: `boolean`, `BooleanRole` and `BooleanResult::report` are new (#465),
+  and `BooleanFault` gains `UnsupportedPair` and `Unsolved`,
+  `InvalidOperandCause` `UnrelatedIdSources`. Breaking: `BooleanOptions` is no
+  longer `Copy`. `LoftError` gains `CrossesCap` and `CapUndecided`, and
+  `loft_solid` refuses a side through a flat cap (#439). `revolve_solid` builds
+  spline sides in part turns and rings and next to a cylinder, cone, sphere or
+  torus, and cones, spheres and tori (P4-26, P4-27).
+- `construct`: breaking: `RevolvedSurface` gains `Cone`, `Sphere` and `Torus`
+  and is now `#[non_exhaustive]`. Behaviour: a slanted line and an arc revolve
+  into those types, and `revolve_circle` refuses some arcs that it accepted.
+- `records`: breaking for a `match` that lists every variant: `SurfaceRecord`
+  gains `Sphere` (G6).
+- `intersect`: `intersect_curve_curve` is new (P5-36, part 1), with
+  `CurveCurveIntersection`, `CurveCurvePoint` and `CurveOverlap`.
+  `IntersectError` gains `CurveNotOnSurface` and `SingularIntersection`, and
+  `intersect_surfaces` answers more pairs of cylinders (P5-14, P5-15).
+- `fit`: `fit_pcurve` and `pcurve_error_bound` take cones, spheres and tori,
+  which were `UnsupportedSurface`, and `fit_pcurve` needs no map on them (S7,
+  #461).
+- `topology`: behaviour: `validate()` judges loops with curved marker paths
+  (S8), and some areas and volumes change (#461, #467).
 - Licence: AGPL-3.0-only (#415). Earlier commits and releases keep the licence
   they were published under.
 - `kernel`: `extrude_solid`, `extrude_sheet` and `ExtrudeError` (P4-22);

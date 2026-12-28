@@ -3,8 +3,8 @@
 //! Generation exhaustion and index overflow take billions of operations to
 //! reach from here, so they are tested inside the arena module.
 
+use rcad_topology::{Arena, Handle, TopologyError};
 use std::collections::HashSet;
-use topology::{Arena, Handle, TopologyError};
 
 #[test]
 fn handles_reach_the_values_they_were_returned_for() {

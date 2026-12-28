@@ -15,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
@@ -23,9 +23,13 @@ readme = "README.md"
 repository = "https://github.com/oakprow-labs/rcad-kernel"
 
 [workspace.dependencies]
-fit = { path = "crates/fit", version = "0.8.0" }
-geometry = { path = "crates/geometry", version = "0.8.0" }
-numeric = { path = "crates/numeric", version = "0.8.0" }
-records = { path = "crates/records", version = "0.8.0" }
-nurbs = { path = "crates/nurbs", version = "0.8.0" }
-shape-checks = { path = "crates/shape-checks", version = "0.8.0" }
+construct = { package = "rcad-construct", path = "crates/construct", version = "0.9.0" }
+fit = { package = "rcad-fit", path = "crates/fit", version = "0.9.0" }
+geometry = { package = "rcad-geometry", path = "crates/geometry", version = "0.9.0" }
+intersect = { package = "rcad-intersect", path = "crates/intersect", version = "0.9.0" }
+numeric = { package = "rcad-numeric", path = "crates/numeric", version = "0.9.0" }
+nurbs = { package = "rcad-nurbs", path = "crates/nurbs", version = "0.9.0" }
+records = { package = "rcad-records", path = "crates/records", version = "0.9.0" }
+topology = { package = "rcad-topology", path = "crates/topology", version = "0.9.0" }
+# Test support is named by path only, so `cargo publish` leaves it out.
+shape-checks = { path = "crates/shape-checks" }

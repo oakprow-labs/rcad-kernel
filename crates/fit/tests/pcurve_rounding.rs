@@ -9,13 +9,13 @@
 //! finds, which is what a check of the edge against its face measures.
 
 use crate::support::Random;
-use fit::pcurve_error_bound;
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Plane, Point2, Point3, Surface,
     Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_fit::pcurve_error_bound;
 use std::ops::{Add, Mul, Sub};
 
 /// How far away the frames, centres and parameters are.

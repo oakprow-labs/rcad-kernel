@@ -6,15 +6,15 @@ use crate::extrude::{arc, assert_volume, at, counts, parabola, profile};
 use crate::extrude_holes::genus;
 use crate::extrude_holes_boundaries::source_with;
 use crate::revolve::{Axis, upright, washer};
-use crate::revolve_boundaries::{
-    assert_short, assert_touches, assert_unsupported, construct_error, refused, revolve,
-};
+use crate::revolve_boundaries::{assert_short, assert_touches, construct_error, refused, revolve};
+use crate::revolve_on_axis::check_valid_with;
 use crate::revolve_ring::{assert_volume_and_error, integral_along, teardrop};
+use crate::revolve_spline_sides::{check_part, check_ring};
 use construct::{ConstructError, Profile, ProfileCurve};
-use geometry::{Point3, RigidTransform};
-use kernel::{LayeredBody, LayeredError, RevolveError, revolve_solid};
+use geometry::{GeometryError, ParameterRange, Point3, RigidTransform};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_kernel::{LayeredBody, LayeredError, RevolveError, revolve_solid};
 use std::f64::consts::{PI, TAU};
 use test_bodies::placements::Placements;
 use topology::{GeometricError, IdSource, MisfitKind, TopologyError};
@@ -30,33 +30,58 @@ fn assert_ring_of_a_spline(built: &LayeredBody) {
     assert_eq!(genus(built.body()), 1);
 }
 
-/// A closed spline has a full turn only, which is `TAU` exactly. Any other angle is
-/// refused for the kind of the side, before a look at the angle.
+/// A full turn, which is `TAU` exactly, makes a ring. Less than that is a part turn,
+/// whose caps one ulp short of a full turn would meet.
 #[test]
 fn a_closed_spline_by_a_full_turn_and_one_ulp_either_side() {
-    let profile = profile(vec![teardrop(1.0, 4.0).curve]);
+    let closed = teardrop(1.0, 4.0);
+    let profile = profile(vec![closed.curve]);
     assert_ring_of_a_spline(&revolve(&profile, TAU, Tolerance::default()).unwrap());
-    for angle in [TAU.next_down(), TAU.next_up(), PI, 0.0, f64::NAN] {
-        assert_unsupported(&refused(&profile, angle), 0);
-    }
+    let error = refused(&profile, TAU.next_down());
+    assert!(
+        matches!(error, RevolveError::CapsTooClose { corner: 0, .. }),
+        "{error:?}"
+    );
+    let domain = ParameterRange::new(0.0, TAU.next_up()).unwrap();
+    let exceeds = construct_error(GeometryError::ExceedsFullTurn { domain });
+    assert_eq!(refused(&profile, TAU.next_up()), exceeds);
+    let built = check_part(&upright(), &profile, PI, "half");
+    assert_eq!(counts(built.body()), [2, 3, 3, 3, 1]);
+    assert_volume_and_error(built.body(), PI * closed.moment, "half");
+    let none = construct_error(ConstructError::InvalidAngle { angle: 0.0 });
+    assert_eq!(refused(&profile, 0.0), none);
+    let error = refused(&profile, f64::NAN);
+    let not_a_number = matches!(
+        error,
+        RevolveError::Construct(ConstructError::InvalidAngle { angle }) if angle.is_nan()
+    );
+    assert!(not_a_number, "{error:?}");
 }
 
-/// Clear of the axis, only one closed spline by itself is turned. Splines beside one
-/// another or beside a line, and circles, are refused at the first that is no line.
+/// Clear of the axis, splines beside one another or beside a line are turned all the
+/// way as a closed one is, and so is a circle.
 #[test]
 fn other_curved_sides_have_no_full_turn() {
     let halves = [
         parabola([at(1.0, 0.0), at(3.0, -2.0), at(5.0, 0.0)]),
         parabola([at(5.0, 0.0), at(3.0, 2.0), at(1.0, 0.0)]),
     ];
+    // Each parabola takes 2/3 of its chord of 4 times its height of 1, and the centre
+    // of the two is 3 from the axis.
     let lens = profile(halves.to_vec());
-    assert_unsupported(&refused(&lens, TAU), 0);
+    let built = check_ring(&upright(), &lens, "lens");
+    assert_eq!(counts(built.body()), [2, 4, 2, 2, 1]);
+    assert_volume_and_error(built.body(), TAU * 16.0, "lens");
 
+    // The washer's moment is 4 x 2 = 8, and the parabola adds an area of
+    // 2/3 x 2 x 1/2 = 2/3 whose centre is 3.2 from the axis.
     let mut bulged = upright().outline(&washer().corners);
     bulged[1] = parabola([at(3.0, 0.0), at(4.0, 1.0), at(3.0, 2.0)]);
-    assert_unsupported(&refused(&profile(bulged), TAU), 1);
+    let built = check_ring(&upright(), &profile(bulged), "bulged");
+    assert_eq!(counts(built.body()), [4, 6, 4, 6, 1]);
+    assert_volume_and_error(built.body(), TAU * 152.0 / 15.0, "bulged");
 
-    // Closed, but cut at the crease half way.
+    // Closed, but cut at the crease half way, which makes it the lens.
     let poles = [[1.0, 0.0], [3.0, -2.0], [5.0, 0.0], [3.0, 2.0], [1.0, 0.0]];
     let knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0];
     let creased = profile(vec![spline(
@@ -65,13 +90,16 @@ fn other_curved_sides_have_no_full_turn() {
         poles.map(|[x, y]| at(x, y)).to_vec(),
     )]);
     assert_eq!(creased.outer().sources(), [0, 0]);
-    assert_unsupported(&refused(&creased, TAU), 0);
+    let built = check_ring(&upright(), &creased, "creased");
+    assert_eq!(counts(built.body()), [2, 4, 2, 2, 1]);
+    assert_volume_and_error(built.body(), TAU * 16.0, "creased");
 
     let circle = arc(at(3.0, 0.0), 1.0, 0.0, TAU);
-    assert_unsupported(
-        &refused(&profile(vec![ProfileCurve::Circle(circle)]), TAU),
-        0,
-    );
+    let tube = upright().solid(&profile(vec![ProfileCurve::Circle(circle)]), TAU);
+    check_valid_with(&tube, 1, 0);
+    assert_eq!(counts(tube.body()), [1, 2, 1, 1, 1]);
+    // The disc's area is pi and its centre is 3 from the axis.
+    assert_volume_and_error(tube.body(), TAU * 3.0 * PI, "tube");
 }
 
 /// The hole would be a cavity in the shape of a ring.

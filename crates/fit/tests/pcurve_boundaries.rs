@@ -9,13 +9,13 @@
 //! spline surface, an isoline) and most p-curves are exact, so that the bound is
 //! what the method adds between samples and nothing else.
 
-use fit::{FitError, pcurve_error_bound};
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange,
     Plane, Point2, Point3, RigidTransform, Surface, SurfaceDerivatives, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError, NurbsSurface};
+use rcad_fit::{FitError, pcurve_error_bound};
 use std::any::Any;
 use std::sync::Arc;
 

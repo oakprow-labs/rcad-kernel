@@ -9,9 +9,11 @@ use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane,
     Point2, Point3, Surface, Vector2, Vector3, Winding,
 };
-use kernel::{EntityRef, Inventory, Kind, LayeredBody, LayeredError, LayeredRole, LayeredSurface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_kernel::{
+    EntityRef, Inventory, Kind, LayeredBody, LayeredError, LayeredRole, LayeredSurface,
+};
 use std::f64::consts::{PI, SQRT_2, TAU};
 use std::sync::Arc;
 use topology::{

@@ -65,3 +65,5 @@ Edit (2026-12-26): in the first try-out run
 ([run 51901881099](https://github.com/oakprow-labs/rcad-kernel/actions/runs/51901881099))
 one shard lost its runner after 75 minutes. PR #425 gives each test process
 a memory limit.
+
+Edit (2026-12-27): PR #470 also builds `fit`, `intersect` and `construct` at opt-level 1. These crates have since gained slow tests of their own: those of `intersect` took 287 CPU seconds and now take 105. For kernel tests the gain is still small (445 to 406 CPU seconds). `kernel` stays at 0.

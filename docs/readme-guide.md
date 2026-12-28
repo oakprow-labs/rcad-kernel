@@ -16,7 +16,7 @@ them rather than copy them.
 1. **Header.** Centred block with:
    - the name;
    - a one-line description;
-   - badges: CI, licence, Rust edition, status;
+   - badges: CI, licence, Rust edition, status, OpenSSF Best Practices;
    - a row of doc links.
 2. **Warning callout** (`> [!WARNING]`) saying the project is experimental.
    Remove it only when the owner says rcad is ready for use.
@@ -76,6 +76,13 @@ them rather than copy them.
 - **No numbers that go stale.** Test counts, task tallies and the
   progress score live in STATUS.md and PROGRESS.md, not here. For live
   progress, link to STATUS.md on `gpullela/dev`, where work lands first.
+- **Links are absolute.** The published packages carry this README, and a
+  package page cannot follow a relative link. Link to files as
+  `https://github.com/oakprow-labs/rcad-kernel/blob/main/...` (`tree/main`
+  for folders), and load pictures from
+  `https://raw.githubusercontent.com/oakprow-labs/rcad-kernel/main/...`.
+  `crates/topology/tests/package_contents.rs` checks this, and that the files
+  exist. The pictures therefore show `main` on every branch.
 - **Renders on GitHub.** Use only GitHub-flavoured Markdown: tables,
   callouts, Mermaid, and plain HTML for centring and `<picture>`. No images
   that need hosting outside the repository: the progress pictures are SVG

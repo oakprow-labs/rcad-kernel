@@ -13,7 +13,7 @@
 //! apart respectively). The thresholds themselves are in
 //! `tolerance_at_least_boundaries.rs`.
 
-use numeric::{Tolerance, ToleranceError, coincident};
+use rcad_numeric::{Tolerance, ToleranceError, coincident};
 
 const ANGULAR: f64 = 1e-11;
 

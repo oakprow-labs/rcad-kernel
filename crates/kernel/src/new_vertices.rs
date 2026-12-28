@@ -49,6 +49,13 @@ pub(crate) enum NewVertexError {
     Geometry(GeometryError),
     Locate(LocateError),
     Intersect(IntersectError),
+    /// This edge and this face, the one of the first operand first, are of
+    /// kinds that the intersector is not solved for.
+    UnsupportedPair {
+        first: EntityRef,
+        second: EntityRef,
+        error: IntersectError,
+    },
 }
 
 impl From<TopologyError> for NewVertexError {
@@ -197,7 +204,24 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
             let face = other.faces[&face_id];
             let surface = other.body.faces().get(face)?.surface();
             let at = widened(tolerance, edge.tolerance())?;
-            let found = intersect_curve_surface(edge.curve(), surface, at)?;
+            let mut names = [EntityRef::edge(edge_id), EntityRef::face(face_id)];
+            if side == 1 {
+                names.reverse();
+            }
+            let [first, second] = names;
+            let found =
+                intersect_curve_surface(edge.curve(), surface, at).map_err(
+                    |error| match error {
+                        IntersectError::UnsupportedCurve | IntersectError::UnsupportedSurface => {
+                            NewVertexError::UnsupportedPair {
+                                first,
+                                second,
+                                error,
+                            }
+                        }
+                        error => error.into(),
+                    },
+                )?;
             if let CurveSurfaceIntersection::LiesIn { .. } = found {
                 lying.push((side, edge_id, face_id));
                 continue;
@@ -208,13 +232,9 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                     continue;
                 }
                 if hit.contact == Contact::Tangent && touches(edge.curve(), surface, hit, at)? {
-                    let mut names = [EntityRef::edge(edge_id), EntityRef::face(face_id)];
-                    if side == 1 {
-                        names.reverse();
-                    }
                     return Err(NewVertexError::Fault(BooleanFault::TangentContact {
-                        first: names[0],
-                        second: names[1],
+                        first,
+                        second,
                     }));
                 }
                 let corner = match place {

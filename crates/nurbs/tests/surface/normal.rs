@@ -3,7 +3,7 @@
 
 use super::fixtures::*;
 use geometry::{GeometryError, NormalScale, Point3, Side, Surface, Vector3, normal_is_undefined};
-use nurbs::NurbsSurface;
+use rcad_nurbs::NurbsSurface;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, SQRT_2};
 
 const EPS: f64 = f64::EPSILON;

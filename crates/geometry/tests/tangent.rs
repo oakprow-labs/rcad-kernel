@@ -9,11 +9,11 @@
 //!
 //! Every expected value is derived by hand in the comment beside it.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     BoundingBox, Circle2, Curve, Curve2, Curve2Derivatives, CurveDerivatives, GeometryError, Line,
     Line2, ParameterRange, Point2, Point3, Side, Vector2, Vector3, Winding,
 };
-use numeric::Tolerance;
 
 fn range(start: f64, end: f64) -> ParameterRange {
     ParameterRange::new(start, end).unwrap()
@@ -88,8 +88,9 @@ impl Poly {
 impl Curve for Poly {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Curve + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn rcad_geometry::Curve + Send + Sync>, rcad_geometry::GeometryError>
+    {
         unimplemented!("not moved in this test")
     }
 
@@ -125,9 +126,9 @@ impl Curve for Poly {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
+        _: rcad_geometry::ParameterRange,
         _: numeric::Tolerance,
-    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, geometry::GeometryError> {
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }
@@ -161,8 +162,8 @@ impl Curve2 for Poly2 {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
-    ) -> Result<std::sync::Arc<dyn Curve2 + Send + Sync>, geometry::GeometryError> {
+        _: rcad_geometry::ParameterRange,
+    ) -> Result<std::sync::Arc<dyn Curve2 + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }
@@ -175,8 +176,9 @@ struct Corner;
 impl Curve for Corner {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Curve + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn rcad_geometry::Curve + Send + Sync>, rcad_geometry::GeometryError>
+    {
         unimplemented!("not moved in this test")
     }
 
@@ -242,9 +244,9 @@ impl Curve for Corner {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
+        _: rcad_geometry::ParameterRange,
         _: numeric::Tolerance,
-    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, geometry::GeometryError> {
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }
@@ -291,7 +293,7 @@ fn tangent_where_c_prime_vanishes_to_second_order() {
 #[test]
 fn tangent_equals_normalised_derivative_on_smooth_shapes() {
     let t = Tolerance::default();
-    let frame = geometry::Frame::new(
+    let frame = rcad_geometry::Frame::new(
         Point3::new(1.0, -2.0, 3.0),
         Vector3::new(1.0, 2.0, 3.0),
         Vector3::new(1.0, 0.0, 0.0),
@@ -308,10 +310,12 @@ fn tangent_equals_normalised_derivative_on_smooth_shapes() {
             )
             .unwrap(),
         ),
-        Box::new(geometry::Circle::new(frame, 2.0, ParameterRange::FULL_TURN, t).unwrap()),
-        Box::new(geometry::Circle::new(frame, 2.0, range(-1.0, 0.5), t).unwrap()),
-        Box::new(geometry::Ellipse::new(frame, 3.0, 2.0, ParameterRange::FULL_TURN, t).unwrap()),
-        Box::new(geometry::Ellipse::new(frame, 3.0, 2.0, range(-1.0, 0.5), t).unwrap()),
+        Box::new(rcad_geometry::Circle::new(frame, 2.0, ParameterRange::FULL_TURN, t).unwrap()),
+        Box::new(rcad_geometry::Circle::new(frame, 2.0, range(-1.0, 0.5), t).unwrap()),
+        Box::new(
+            rcad_geometry::Ellipse::new(frame, 3.0, 2.0, ParameterRange::FULL_TURN, t).unwrap(),
+        ),
+        Box::new(rcad_geometry::Ellipse::new(frame, 3.0, 2.0, range(-1.0, 0.5), t).unwrap()),
     ];
     for c in curves {
         let d = c.domain();

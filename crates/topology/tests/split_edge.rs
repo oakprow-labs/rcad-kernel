@@ -15,13 +15,13 @@ use geometry::{
     Circle, Circle2, Curve, Curve2, Line, Line2, ParameterRange, Point2, Point3, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::sync::Arc;
-use test_bodies::{block, cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, Corner, Edge, EdgeGeometry, HalfEdge, Handle, IdSource, LoopBoundary, StableId,
     TopologyError, ValidationError,
 };
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
+use test_bodies::{block, cylinder, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()
@@ -56,8 +56,8 @@ fn loops_of(
     body: &Body,
     edge: Handle<Edge>,
 ) -> (
-    Option<Handle<topology::Loop>>,
-    Option<Handle<topology::Loop>>,
+    Option<Handle<rcad_topology::Loop>>,
+    Option<Handle<rcad_topology::Loop>>,
 ) {
     let (own, back) = sides(body, edge);
     let side = |h| body.halfedges().get(h).unwrap().parent_loop();
@@ -241,11 +241,11 @@ fn genus(c: Counts) -> i64 {
     twice / 2
 }
 
-fn vid(body: &Body, v: Handle<topology::Vertex>) -> u64 {
+fn vid(body: &Body, v: Handle<rcad_topology::Vertex>) -> u64 {
     body.vertices().id(v).unwrap().get()
 }
 
-fn lid(body: &Body, l: Handle<topology::Loop>) -> u64 {
+fn lid(body: &Body, l: Handle<rcad_topology::Loop>) -> u64 {
     body.loops().id(l).unwrap().get()
 }
 
@@ -363,7 +363,7 @@ fn canonical(body: &Body) -> String {
     )
 }
 
-fn ids<T>(entities: &topology::Entities<T>) -> BTreeSet<StableId> {
+fn ids<T>(entities: &rcad_topology::Entities<T>) -> BTreeSet<StableId> {
     entities
         .iter()
         .map(|(h, _)| entities.id(h).unwrap())
@@ -529,7 +529,7 @@ fn round_trip_with(mut body: Body, edge: Handle<Edge>, note: &str, check: Check)
     assert!(!old_edges.contains(&joined_id) && !halves_ids.contains(&joined_id));
 }
 
-fn loops_of_halfedge(body: &Body, h: Handle<HalfEdge>) -> Option<Handle<topology::Loop>> {
+fn loops_of_halfedge(body: &Body, h: Handle<HalfEdge>) -> Option<Handle<rcad_topology::Loop>> {
     body.halfedges().get(h).unwrap().parent_loop()
 }
 
@@ -989,7 +989,7 @@ fn a_split_free_edge_can_be_capped() {
     let n = free_cycles(&body)[0].len();
     let pcurves = (0..n).map(|_| stand_in()).collect();
     let surface = plane();
-    body.cap_boundary(boundary, topology::FaceGeometry { surface, pcurves })
+    body.cap_boundary(boundary, rcad_topology::FaceGeometry { surface, pcurves })
         .unwrap();
     assert_eq!(counts(&body), [9, 13, 6, 6, 1, 0, 26, 0]);
     assert_eq!(genus(counts(&body)), 0);
@@ -1010,7 +1010,7 @@ fn the_end_of_a_spur() {
     }
 }
 
-// The square sheet of docs/usage.md, with its back face turned so that both
+// The two-sided square of docs/usage.md, with its back face turned so that both
 // faces wind the right way, passes `validate` before and after.
 #[test]
 fn a_square_sheet() {

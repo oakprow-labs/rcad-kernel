@@ -5,13 +5,16 @@
 //! here, and a comment says whether the comparison is `<` or `<=`.
 
 use crate::pcurve_boundaries::{OpaqueCurve, OpaqueSurface, plane, range, tol, x_line, xy_frame};
-use fit::{FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason, fit_pcurve};
 use geometry::{
     Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point2, Point3,
     Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsError, NurbsSurface};
+use rcad_fit::{
+    ApproximationLimits, EndCondition, FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason,
+    approximate_curve, fit_pcurve,
+};
 use std::cell::Cell;
 
 /// The samples of the first round on a curve without breaks: 8 intervals, for
@@ -300,6 +303,47 @@ fn the_target_stays_a_finite_and_positive_distance() {
         fit(1e200, 1e-200, &|t| Point2::new(0.5, (3.0 * t).sin().abs())),
         Err(FitError::ToleranceNotMet { tolerance, .. }) if tolerance == f64::MIN_POSITIVE
     ));
+}
+
+// ---- where u and v are worth different lengths ----
+
+/// On a wide cylinder a radian is far longer than a millimetre, and one figure
+/// for both asks `v` far more closely than `u`. Where that runs out of knots,
+/// each is fitted to the length it covers.
+#[test]
+fn a_fit_that_runs_out_of_knots_in_u_v_is_made_in_lengths() {
+    let (radius, request) = (300.0, 1e-5);
+    // Where a pipe of radius 300.3 cuts one of radius 300 square to it: the
+    // height bends sharply where the two come to touch.
+    let at = |t: f64| {
+        let high = (300.3 * 300.3 - (radius * t.sin()).powi(2)).sqrt();
+        Point3::new(radius * t.cos(), radius * t.sin(), high)
+    };
+    let turn = std::f64::consts::TAU;
+    let samples: Vec<f64> = (0..=2000).map(|i| turn * f64::from(i) / 2000.0).collect();
+    let points: Vec<Point3> = samples.iter().map(|&t| at(t)).collect();
+    let end = |position| EndCondition::Fixed {
+        position,
+        derivatives: &[],
+    };
+    let limits_3d = ApproximationLimits {
+        tolerance: FitTolerance::new(request / 8.0).unwrap(),
+        max_interior_knots: 1000,
+    };
+    let (first, last) = (end(points[0]), end(points[2000]));
+    let curve = approximate_curve(3, &samples, &points, first, last, limits_3d)
+        .unwrap()
+        .curve;
+    let cylinder = Cylinder::new(
+        xy_frame(),
+        radius,
+        ParameterRange::FULL_TURN,
+        range(0.0, 400.0),
+        tol(),
+    )
+    .unwrap();
+    let fit = fit_pcurve(&curve, &cylinder, None, limits(request)).unwrap();
+    assert!(fit.bound <= request, "{}", fit.bound);
 }
 
 // ---- points as close as f64s are ----

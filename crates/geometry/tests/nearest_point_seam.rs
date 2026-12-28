@@ -4,8 +4,8 @@
 //! Oracles: a point moved outwards from a vertex along its axis has that vertex
 //! as its nearest point; other cases are compared with dense sampling.
 
-use geometry::{Curve, Ellipse, Frame, GeometryError, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Curve, Ellipse, Frame, GeometryError, ParameterRange, Point3, Vector3};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn tol() -> Tolerance {

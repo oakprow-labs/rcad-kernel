@@ -5,11 +5,11 @@ use geometry::{
     Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, Entity, Fault, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
     ValidationError, Vertex,
 };
+use std::sync::Arc;
 
 /// A body with a lone vertex in a shell of its own at each point.
 fn scatter(points: &[Point3]) -> (Body, Vec<Handle<Vertex>>) {

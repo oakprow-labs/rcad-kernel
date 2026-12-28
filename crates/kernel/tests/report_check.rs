@@ -1,7 +1,7 @@
 //! The checker on reports written by hand: a box cut in two, each broken in
 //! one way, and small scenarios for the limits.
 
-use kernel::{EntityRef, Entry, Fate, Inventory, Kind, Report, ReportError};
+use rcad_kernel::{EntityRef, Entry, Fate, Inventory, Kind, Report, ReportError};
 use std::collections::BTreeSet;
 use topology::StableId;
 

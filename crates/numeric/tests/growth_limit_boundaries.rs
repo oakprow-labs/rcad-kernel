@@ -34,7 +34,7 @@
 //! saturating to `f64::MAX` instead of `+inf` (`the_limit_overflows_to_infinity`);
 //! reading the angular value (`the_limit_ignores_the_angular_value`).
 
-use numeric::Tolerance;
+use rcad_numeric::Tolerance;
 
 const ANGULAR: f64 = 3.0e-9;
 

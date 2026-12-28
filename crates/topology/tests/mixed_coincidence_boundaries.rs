@@ -51,9 +51,9 @@
 use crate::growth::{SIZES, assert_quadratic};
 use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, Entity, Fault, Handle, IdSource, ValidationError, Vertex};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use topology::{Body, Entity, Fault, Handle, IdSource, ValidationError, Vertex};
 
 /// The session's linear tolerance: `2^-17`, exactly (bits `0x3ee0...`).
 const S_BITS: u64 = 0x3ee0_0000_0000_0000;

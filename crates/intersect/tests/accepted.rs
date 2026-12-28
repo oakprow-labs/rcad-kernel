@@ -37,7 +37,7 @@ fn check_intersection_panics_for_a_wrong_result() {
         check_intersection(
             case.first.as_ref(),
             case.second.as_ref(),
-            &intersect::SurfaceIntersection::Empty,
+            &rcad_intersect::SurfaceIntersection::Empty,
             tol(),
             &CheckOptions::default(),
         );

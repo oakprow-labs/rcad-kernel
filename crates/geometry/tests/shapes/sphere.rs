@@ -5,8 +5,8 @@
 //! and the normal `(S - C) / R`.
 
 use super::{range, tilted_frame, world_frame};
-use geometry::{Frame, GeometryError, ParameterRange, Point3, Sphere, Surface, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, GeometryError, ParameterRange, Point3, Sphere, Surface, Vector3};
 use shape_checks::{ROUNDING, assert_near, assert_points_near, check_surface};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::sync::Arc;
@@ -214,7 +214,7 @@ fn derivatives_agree_with_central_differences() {
 fn derivatives_stop_at_the_supported_order() {
     let s = whole(world_frame(), 2.0);
     assert!(matches!(
-        s.derivatives(0.0, 0.0, geometry::MAX_DERIVATIVE_ORDER + 1),
+        s.derivatives(0.0, 0.0, rcad_geometry::MAX_DERIVATIVE_ORDER + 1),
         Err(GeometryError::UnsupportedDerivativeOrder { .. })
     ));
 }

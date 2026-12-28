@@ -1,10 +1,11 @@
 //! The types of a curve and surface result, and the errors, through the
 //! public API alone.
 
-use crate::fixtures::{frame, tol};
+use crate::fixtures::{cylinder, frame, tol};
 use geometry::{Cone, GeometryError, Line, ParameterRange, Plane, Point2, Point3, Sphere, Vector3};
-use intersect::{
+use rcad_intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
+    intersect_surfaces,
 };
 use std::error::Error;
 
@@ -58,6 +59,29 @@ fn a_geometry_error_converts_and_is_the_source() {
     assert!(error.to_string().contains("geometry"), "{error}");
     assert!(IntersectError::UnsupportedCurve.source().is_none());
     assert!(!IntersectError::UnsupportedSurface.to_string().is_empty());
+}
+
+#[test]
+fn a_touch_says_where_it_is() {
+    // The pair touches at the origin: a radius of 1 about z, moved off by 1,
+    // and one of 2 about x on the other side.
+    let up = frame([0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = frame([0.0, 2.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let turn = ParameterRange::FULL_TURN;
+    let (a, b) = (
+        cylinder(up, 1.0, turn, (-5.0, 5.0)),
+        cylinder(along, 2.0, turn, (-5.0, 5.0)),
+    );
+    let error = intersect_surfaces(&a, &b, tol()).unwrap_err();
+    let IntersectError::SingularIntersection { point, .. } = error else {
+        panic!("{error:?}");
+    };
+    assert!(
+        (point - Point3::new(0.0, 0.0, 0.0)).length() < 1e-12,
+        "{point:?}"
+    );
+    assert!(error.source().is_none());
+    assert!(error.to_string().contains("touch"), "{error}");
 }
 
 fn a_line() -> Line {

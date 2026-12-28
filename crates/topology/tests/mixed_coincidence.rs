@@ -30,10 +30,10 @@
 
 use geometry::{Frame, ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, Entity, Fault, Handle, IdSource, ValidationError, Vertex};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use test_bodies::{block, world};
-use topology::{Body, Entity, Fault, Handle, IdSource, ValidationError, Vertex};
 
 const ANGULAR: f64 = 1e-11;
 

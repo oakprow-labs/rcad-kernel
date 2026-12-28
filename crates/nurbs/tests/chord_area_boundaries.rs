@@ -29,7 +29,7 @@
 //! - the three-span polyline (0,0), (4,0), (4,2), (0,2): area 8.
 
 use geometry::{Point2, SignedArea, Winding};
-use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, NurbsCurve2, NurbsError};
 use std::f64::consts::PI;
 
 const EPS: f64 = f64::EPSILON;

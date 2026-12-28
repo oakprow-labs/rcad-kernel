@@ -8,7 +8,7 @@
 use geometry::{Curve, Curve2, GeometryError, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
-use records::{Curve2Record, CurveRecord, KnotVectorRecord, RangeRecord, RecordError};
+use rcad_records::{Curve2Record, CurveRecord, KnotVectorRecord, RangeRecord, RecordError};
 use std::fmt::Debug;
 use std::sync::Arc;
 

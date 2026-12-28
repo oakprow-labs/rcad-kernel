@@ -2,12 +2,12 @@
 
 use geometry::{Curve2, Line2, ParameterRange, Point2, Vector2};
 use numeric::Tolerance;
+use rcad_topology::{
+    Body, CollapsedSideMarker, CollapsedSideRecord, Face, HalfEdge, Handle, IdSource, TopologyError,
+};
 use records::Curve2Record;
 use std::sync::Arc;
 use test_bodies::{block, cylinder, world};
-use topology::{
-    Body, CollapsedSideMarker, CollapsedSideRecord, Face, HalfEdge, Handle, IdSource, TopologyError,
-};
 
 fn drum() -> Body {
     cylinder(2.0, 3.0, &world(), Tolerance::default())

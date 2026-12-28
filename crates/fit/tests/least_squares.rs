@@ -7,12 +7,12 @@
 
 use crate::support;
 
-use fit::{
+use geometry::{Curve, Curve2, Point2, Point3, Vector2, Vector3};
+use nurbs::KnotVector;
+use rcad_fit::{
     EndCondition, FitError, least_squares_control_points, least_squares_curve,
     least_squares_curve_2d,
 };
-use geometry::{Curve, Curve2, Point2, Point3, Vector2, Vector3};
-use nurbs::KnotVector;
 use support::{Random, column_bits, naive_basis, naive_spline};
 
 const EPS: f64 = f64::EPSILON;

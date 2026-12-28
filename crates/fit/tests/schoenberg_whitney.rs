@@ -6,8 +6,8 @@
 //! (`<` at both ends), except that the first is non-zero at the domain's
 //! start and the last at its end.
 
-use fit::{BandedLeastSquares, FitError, check_schoenberg_whitney};
 use nurbs::KnotVector;
+use rcad_fit::{BandedLeastSquares, FitError, check_schoenberg_whitney};
 
 fn knots(degree: usize, k: &[f64]) -> KnotVector {
     KnotVector::new(degree, k.to_vec()).unwrap()

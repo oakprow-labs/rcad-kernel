@@ -19,10 +19,10 @@
 //! a sew cannot pinch a vertex (decisions PR-307), and that the plan's refusal
 //! for it has nothing to refuse.
 
+use rcad_topology::{Body, BodyKind, Face, HalfEdge, Handle, LoopBoundary, Shell, Vertex};
 use std::collections::{HashMap, HashSet};
 use test_bodies::placements::Rng;
 use test_bodies::{block, world};
-use topology::{Body, BodyKind, Face, HalfEdge, Handle, LoopBoundary, Shell, Vertex};
 
 fn tol() -> numeric::Tolerance {
     numeric::Tolerance::default()

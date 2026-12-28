@@ -3,11 +3,11 @@
 //! into this function. Other code rests on these bits, so a change here is a
 //! change to them.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Frame, Line, Line2, ParameterRange, Plane, Point3,
     Surface, Vector3, Winding, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::TAU;
 
 fn at(origin: [f64; 3], z: [f64; 3], x: [f64; 3]) -> Frame {

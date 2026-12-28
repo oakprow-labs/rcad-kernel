@@ -5,13 +5,13 @@
 //! (exact Fractions): each test says which line of its output it uses.
 
 use crate::common::sections::*;
-use construct::{LineUpOptions, SectionChange, StartMove, line_up_sections};
+use rcad_construct::{LineUpOptions, SectionChange, StartMove, line_up_sections};
 
 fn t() -> numeric::Tolerance {
     tol(1e-5, 1e-11)
 }
 
-fn run(sections: &[Section]) -> construct::LinedUp {
+fn run(sections: &[Section]) -> rcad_construct::LinedUp {
     line_up_sections(sections, LineUpOptions::default(), t()).unwrap()
 }
 
@@ -345,5 +345,5 @@ fn a_segment_that_cannot_be_reversed_is_reported_as_reversed_reports_it() {
         "fixture"
     );
     let err = line_up_sections(&[a, b], LineUpOptions::default(), t()).unwrap_err();
-    assert_eq!(err, construct::ConstructError::Nurbs(expected));
+    assert_eq!(err, rcad_construct::ConstructError::Nurbs(expected));
 }

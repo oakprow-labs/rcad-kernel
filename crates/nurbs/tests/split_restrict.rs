@@ -6,7 +6,7 @@
 //! functions of the knots as given, worked out here from their definition.
 
 use geometry::{Curve, ParameterRange, Point2, Point3, Side};
-use nurbs::{KnotVector, MAX_DEGREE, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
 
 const SUB: f64 = 5e-324;
 const DEGREES: [usize; 7] = [1, 2, 3, 4, 5, 6, MAX_DEGREE];

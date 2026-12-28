@@ -15,12 +15,12 @@ use crate::pcurve_boundaries::{OpaqueSurface, plane, range, tol, x_line};
 use crate::pcurve_domain_edge::checked_at;
 use crate::pcurve_fit::{Oblique, Revolved, assert_promise, limits, true_error, upright};
 use crate::support::Random;
-use fit::{FitError, PcurveFit, fit_pcurve, interpolate_curve};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point2,
     Point3, Surface, Vector3,
 };
 use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve};
+use rcad_fit::{FitError, PcurveFit, fit_pcurve, interpolate_curve};
 use std::f64::consts::{PI, TAU};
 
 // ---- helpers ----

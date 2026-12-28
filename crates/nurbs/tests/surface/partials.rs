@@ -4,7 +4,7 @@ use super::fixtures::*;
 use geometry::{
     GeometryError, MAX_DERIVATIVE_ORDER, Point3, Side, Surface, SurfaceDerivatives, Vector3,
 };
-use nurbs::{KnotVector, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsSurface};
 use std::f64::consts::FRAC_PI_2;
 
 fn get(d: &SurfaceDerivatives, i: usize, j: usize) -> Vector3 {

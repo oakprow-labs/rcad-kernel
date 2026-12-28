@@ -12,7 +12,7 @@
 //! representable, so the inputs themselves carry no rounding: only the
 //! arithmetic inside the predicate rounds.
 
-use numeric::{Sign, orient2d, orient3d};
+use rcad_numeric::{Sign, orient2d, orient3d};
 
 /// 2^-53: one unit in the last place of numbers in `[0.5, 1)`.
 const U: f64 = f64::EPSILON / 2.0;

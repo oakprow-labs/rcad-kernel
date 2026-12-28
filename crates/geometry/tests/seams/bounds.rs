@@ -4,7 +4,7 @@
 //! `v`), and the values are chosen so that it is exact in `f64`.
 
 use super::fixtures::*;
-use geometry::{FaceExtent, LoopPcurve, Point2};
+use rcad_geometry::{FaceExtent, LoopPcurve, Point2};
 use std::f64::consts::{PI, TAU};
 
 const LINEAR: f64 = 1.0 / 1048576.0;

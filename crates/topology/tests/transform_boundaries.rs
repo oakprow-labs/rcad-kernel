@@ -14,8 +14,8 @@
 
 use geometry::{Frame, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, TopologyError};
 use test_bodies::{block, world};
-use topology::{Body, TopologyError};
 
 fn limit(tolerance: Tolerance) -> f64 {
     1e11 * tolerance.linear()

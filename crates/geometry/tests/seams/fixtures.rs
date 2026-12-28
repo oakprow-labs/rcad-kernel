@@ -6,11 +6,11 @@
 //! surfaces are evaluated from their definitions in plain `f64` (`point`),
 //! which accepts any `u` and `v`, so no oracle shares code with `place_loops`.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Cone, Curve2, Cylinder, FaceExtent, Frame, Line2, LoopPcurve, ParameterRange, Point2, Point3,
     SeamError, Sphere, Surface, Torus, Vector2, Vector3, place_loops,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The step to which closed circles' angles are rounded, `2^-47`.

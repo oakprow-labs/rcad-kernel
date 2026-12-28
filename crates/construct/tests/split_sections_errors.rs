@@ -5,8 +5,8 @@
 //! `MatchPointOutOfRange`, `MatchPointsNotAscending`, `UnlistedCrease` and `PieceTooShort`.
 
 use crate::common::sections::*;
-use construct::{ConstructError, MatchPoint, MatchPoints, split_sections_at};
 use geometry::{Curve, Side};
+use rcad_construct::{ConstructError, MatchPoint, MatchPoints, split_sections_at};
 use std::f64::consts::FRAC_PI_2;
 
 fn pts(list: &[(usize, f64)]) -> MatchPoints {

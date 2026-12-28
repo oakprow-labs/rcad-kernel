@@ -5,7 +5,7 @@
 //! closed form, and the net itself, where a curve must return a row exactly.
 
 use geometry::{Curve, Point3, Surface, Vector3};
-use nurbs::{KnotVector, NurbsCurve, NurbsError, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsError, NurbsSurface};
 
 /// The smallest positive `f64`, a subnormal.
 const SUB: f64 = 5e-324;

@@ -608,15 +608,13 @@ with boundaries, where `B` is the number of boundary cycles.
     of B2. One free edge is the boundary case: a solid fails with exactly one.
   _Depends on: B3._
 
-- [ ] **B7. One-sided sheet fixtures.** _Changes expected values._
+- [x] **B7. One-sided sheet fixtures.** _Changes expected values._
   - The `square_sheet` example, its JSON fixtures, and `usage.md`
     become one-sided sheets with one face. Keep the old JSON as a test that
     earlier files still load.
   - A two-sided sheet stays legal in `topology`: it is what the Euler
     operators pass through. It is no longer how a finished sheet is stored.
-  - `is_sheet` and `can_enclose_alone` stop choosing the shell type. A solid
-    whose faces all lie on one plane has no volume, so saving refuses it and
-    says to set its kind.
+  - `is_sheet` and `can_enclose_alone` stop choosing the shell type.
   - Changes expected values in existing tests: log in test-changes.md, flag.
   - **Oracle:** counts of the new sheet by hand; the old JSON still loads.
   _Depends on: nothing._
@@ -779,7 +777,7 @@ The code has one `Tolerance` passed in by the caller, and
     powers of two so the distances are exact.
   _Depends on: T2. S3b after S3a._
 
-- [ ] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
+- [x] **S7. Fit a p-curve at its edge's parameter.** _Decisions. Used by phase 4 and phase 5._
   - Given a curve, a surface (both as traits) and a tolerance: a `NurbsCurve2`
     `p` with `S(p(t))` near `C(t)` at the same `t`.
   - **It returns a bound on the 3D error, not the largest sampled error.**
@@ -883,7 +881,7 @@ Rules for every shape in this track:
   - **Boundaries:** radius at `v` exactly at, under and over the tolerance.
   _Depends on: 23a._
 
-- [ ] **G6. `Sphere`.**
+- [x] **G6. `Sphere`.**
   - Frame and radius; `u` the longitude, `v` the latitude in `[−π/2, π/2]`.
   - Normal undefined where `R·cos v <=` tolerance, by task 21's rule.
   - **Oracle:** `|P − C| = R`; the normal is `(P − C)/R` away from the poles;
@@ -959,7 +957,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
     tolerance is an error. State the limit; just under passes.
   _Depends on: G1, T1._
 
-- [ ] **M1. Volume and area.** _Decisions._
+- [x] **M1. Volume and area.** _Decisions._
   - In `topology`, over the shape traits only, per face, shell and body. A
     sheet or an open shell has an area and no volume: a typed error.
   - Breaks in curves and surfaces split the integration. Seams and markers need
@@ -1003,8 +1001,8 @@ Phase 4 doesn't wait for these. Phase 5 does.
     is. An inverted body has the same area. Each builder's loops close in
     (u, v) at every distance: exactly between straight p-curves, within
     rounding of a circle's sine and cosine at an arc.
-  - What stays open is a kernel question, in enhancements.md: "A loop that does
-    not close in (u, v) is measured as given".
+  - What stays open is a kernel question, in enhancements.md: "The error of a
+    measure does not cover p-curves that are off their edges".
   _Depends on: M1's area and volume (#249, #263)._
 
 - [x] **M1b. A shell or body meets its whole target.** _Must fix (GP,
@@ -1023,7 +1021,7 @@ Phase 4 doesn't wait for these. Phase 5 does.
   - **Boundary:** a summed error exactly at, just under and just over the target.
   _Depends on: M1's area and volume (#249, #263)._
 
-- [ ] **S8. Winding of every loop.** _Decisions. Two PRs._
+- [x] **S8. Winding of every loop.** _Decisions. Two PRs._
   Checked in the code: `winding()` in `validate.rs` judges loops of `Line2`,
   and a single `Circle2`. It returns "can't judge" for anything else, and the
   body passes. Phase 4's caps have spline p-curves, and most faces a boolean
@@ -1498,7 +1496,7 @@ holds.
     `V=1, E=2, F=1`; volume by Pappus.
   _Depends on: P4-20, P4-24._
 
-- [ ] **P4-26. Revolved bodies with spline sides, and poles.**
+- [x] **P4-26. Revolved bodies with spline sides, and poles.**
   - Sides of spline type, next to one another or to a `Plane`. The circles
     between them are spline edges, so every p-curve is exact and nothing is
     fitted.
@@ -1512,7 +1510,7 @@ holds.
     axis.
   _Depends on: P4-19, P4-24._
 
-- [ ] **P4-26a. A spline side next to a cylinder.** _Decision._
+- [x] **P4-26a. A spline side next to a cylinder.** _Decision._
   - The shared edge stays an exact `Circle`, with the angle as its parameter. The
     p-curve on the spline side is fitted to P4-1's inverse angle map, which is
     smooth and known, so no search is needed. The fit aims far inside the linear
@@ -1528,7 +1526,7 @@ holds.
   _Depends on: S7 (p-curve fitted at its edge's parameter), T1, T2
   (edge tolerance), P4-26._
 
-- [ ] **P4-27. Cones, spheres and tori from revolution.**
+- [x] **P4-27. Cones, spheres and tori from revolution.**
   - A slanted line gives a `Cone`, an arc centred on the axis a `Sphere`, another
     arc in the axis plane a `Torus`. These replace the splines P4-8 gave.
   - **Oracles:** each surface's own equation; counts equal P4-26's for the same
@@ -1573,7 +1571,7 @@ holds.
 
 ### End of the phase
 
-- [ ] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
+- [x] **P4-32. Acceptance: every operation through saving and loading.** _Phase 4 is not done
   without this._
   - Save, load and compare a body from each of: extrude (box, cylinder, spline
     profile, with a hole), revolve (part turn, washer, sphere, cone, domed
@@ -1586,7 +1584,7 @@ holds.
   - The round-trip comparison is a test helper that phase 5 will use too.
     _Depends on: P4-22 to P4-30._
 
-- [ ] **P4-33. Hard inputs, and the validation case.**
+- [x] **P4-33. Hard inputs, and the validation case.**
   - design.md's case: a loft through spline sections, meeting a neighbour with
     G2, with a region of high curvature and an end that collapses. At least one
     section is fitted from dense points with task 32, as design.md asks.
@@ -1697,7 +1695,7 @@ holds.
   the same and of different kinds; a retired ID is never found again.
   _Depends on: B2, T1, S2 (builders)._
 
-- [ ] **P5-6a. Parent records.** _Changes the record format._ Each entity may name
+- [x] **P5-6a. Parent records.** _Changes the record format._ Each entity may name
   the entities it came from, by stable ID, even ones that no longer exist. Saved with the body; absent in old files. Nothing in `validate()` reads
   them, except to refuse an entity that names itself.
   **Oracle:** JSON fixtures unchanged, byte for byte, when there are no parents;
@@ -1764,7 +1762,7 @@ holds.
   1e-10 and 1e-5 rad; a very long ellipse, whose box outgrows the faces.
   _Depends on: P5-12._
 
-- [ ] **P5-14. Cylinder with cylinder, closed forms.** Parallel axes: two lines,
+- [x] **P5-14. Cylinder with cylinder, closed forms.** Parallel axes: two lines,
   one, or none. One axis: the same surface, or nothing. Equal radii with axes that
   meet: two ellipses, with their two crossing points marked.
   **Oracle:** the checker; the lens's corner angles. Boundaries: centre distance
@@ -1772,7 +1770,7 @@ holds.
   miss by the tolerance.
   _Depends on: P5-13._
 
-- [ ] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
+- [x] **P5-15. Cylinder with cylinder, general.** _Decision._ On each ruling of one
   cylinder the other is met where a quadratic is zero. That formula is
   sampled and fitted. If every ruling of one cylinder meets the other, the curve
   has two smooth branches in its angle. If not, it is one closed loop with two
@@ -1800,7 +1798,7 @@ holds.
   touch the tolerance band.
   _Depends on: P5-16, 26._
 
-- [ ] **P5-18. Is a point in a face?** In `kernel`: inside, outside, on an edge or
+- [x] **P5-18. Is a point in a face?** In `kernel`: inside, outside, on an edge or
   on a vertex. Exact for straight-sided loops. Tolerant for curved ones, with
   distance to the boundary measured in 3D, since (u, v) has mixed units. Seams and
   holes included.
@@ -1848,7 +1846,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** crossings of two boxes written down as coordinates.
   _Depends on: P5-16, P5-17, P5-18, P5-21._
 
-- [ ] **P5-23. New arcs.** For each face pair: intersect the surfaces, cut each
+- [x] **P5-23. New arcs.** For each face pair: intersect the surfaces, cut each
   curve at P5-22's vertices on it, keep arcs whose midpoint is inside both faces.
   One arc is one object, shared by both bodies. An end with no vertex is an internal
   fault and an error, never dropped.
@@ -1857,13 +1855,13 @@ Coincident, tangent and singular cases return their errors here.
   tolerance.
   _Depends on: P5-13, P5-22; P5-14 and P5-15 for pairs of cylinders._
 
-- [ ] **P5-24. Split the edges.** Cut each edge at its new vertices; the pieces
+- [x] **P5-24. Split the edges.** Cut each edge at its new vertices; the pieces
   share the parameter of their p-curves.
   **Oracle:** counts; the geometric check. Tests: several cuts in any order give the
   same body; a cut at an existing vertex does nothing; a seam.
   _Depends on: P5-3, P5-5, P5-22._
 
-- [ ] **P5-25. Split faces along open chains.** Arcs that start and end on a face's
+- [x] **P5-25. Split faces along open chains.** Arcs that start and end on a face's
   boundary, added one by one with MEV and MEF. At a vertex with several corners,
   the corner is found from the directions in (u, v): exact for lines, tolerant for
   curves. A tie is `TangentContact`. Both pieces get new IDs.
@@ -1872,7 +1870,7 @@ Coincident, tangent and singular cases return their errors here.
   face. Boundary: directions exactly the angular tolerance apart.
   _Depends on: P5-6, P5-23, P5-24._
 
-- [ ] **P5-26. Split faces along closed curves, and place the holes.** A curve
+- [x] **P5-26. Split faces along closed curves, and place the holes.** A curve
   inside a face is made with a temporary edge, a closed MEF and KEMH. A hole goes to
   the piece that contains it, by PR #22's join, split and cut.
   **Oracle:** areas. Tests: a disc in a square; nested curves; a hole on each side of
@@ -1886,14 +1884,14 @@ Coincident, tangent and singular cases return their errors here.
   from a face; every ray of the list blocked in turn.
   _Depends on: P5-16, P5-18._
 
-- [ ] **P5-28. Classify and select.** Connected groups of faces, bounded by arcs; one
+- [x] **P5-28. Classify and select.** Connected groups of faces, bounded by arcs; one
   well-inside point of each is tested. A second point from each group must agree, or
   it is an error. Then the table: which groups each operation keeps. Only faces are
   classified: the edges and vertices follow from them.
   **Oracle:** membership for every group; the whole table, entry by entry.
   _Depends on: P5-26, P5-27._
 
-- [ ] **P5-29. Assemble, with history.** _Decision._ P5-1's method. Each arc must have
+- [x] **P5-29. Assemble, with history.** _Decision._ P5-1's method. Each arc must have
   no kept sides or exactly two, running opposite ways; four is `NonManifoldResult`.
   Empty and several-shell results. Pieces record their parents (P5-6a), and the
   result carries P6-1's account by stable ID: kept, moved,
@@ -1906,7 +1904,7 @@ Coincident, tangent and singular cases return their errors here.
   entity one fate. Tests: the same body whatever order the operands were built in.
   _Depends on: P5-6a, P5-7, P5-28, S1 (invert), P6-1 (the account)._
 
-- [ ] **P5-30. The check before returning.** `validate()`; the geometric check (S3);
+- [x] **P5-30. The check before returning.** `validate()`; the geometric check (S3);
   and S9's check that each shell is the right way out, shell by shell, by the sign
   of its volume. A ray from outside (P5-27) stays in the tests, as a second
   opinion. Before voids are modelled (V1), S9's check calls a negative shell a fault, so this task asks
@@ -1921,25 +1919,33 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** P5-9 on both sides, and counts.
   _Depends on: P5-9._
 
-- [ ] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
+- [x] **P5-32. Boxes, end to end.** Every relation of the 2197 where no faces, edges
   or vertices touch, with all three operations; then rotated boxes.
   **Oracle:** cells; identities of volume, area and χ; membership. Round trip.
   _Depends on: P5-10, P5-20, P5-30, P5-31._
 
-- [ ] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
+- [x] **P5-33. Box and cylinder.** Blind hole, through hole (genus 1), boss, a cut at
   an angle. The first fitted p-curves in a body.
   **Oracle:** closed-form volumes; genus. Round trip for square cuts at once.
   _Depends on: P5-32._
 
-- [ ] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
+- [x] **P5-34. Two cylinders.** Parallel; unequal, crossing; partly piercing.
   **Oracle:** lens; the one-variable integral; identities. Round trip for splines.
   _Depends on: P5-33._
 
-- [ ] **P5-35. Random pairs, and chains.** Seeded placements; chains of ten booleans,
+- [x] **P5-35. Random pairs, and chains.** Seeded placements; chains of ten booleans,
   in which tolerances stay under the limit or the call fails cleanly;
   `A − (B ∪ C)` against `(A − B) − C`.
   **Oracle:** identities and membership.
   _Depends on: P5-34._
+
+- [x] **P5-74. The boolean is public.** `kernel::boolean`, the report of its result,
+  and a public fault for every failure of a step.
+  **Oracle:** closed-form volumes of boxes and a drilled plate; the report's checker;
+  every refusal hands both operands back unchanged. **Boundary:** a gap of 100
+  tolerances is refused, one just over is accepted.
+  **Decision:** the public names, and the fault for each private failure.
+  _Depends on: P5-35._
 
 ### Stage 3: touching and coincident
 

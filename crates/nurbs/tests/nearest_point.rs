@@ -8,7 +8,7 @@
 
 use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve};
+use rcad_nurbs::{KnotVector, NurbsCurve};
 
 fn p3(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(x, y, z)
@@ -243,6 +243,19 @@ fn a_closed_curve_is_right_either_side_of_its_seam() {
         assert!(at.y.signum() == dy.signum() || at.y.abs() <= 1e-9);
         assert!(found.parameter >= curve.domain().start() && found.parameter <= end);
         assert!((found.distance - (5.0f64.hypot(dy) - 2.0)).abs() <= 1e-9);
+    }
+}
+
+// Ends within the tolerance make a curve closed, so an open one that short has a
+// seam it never comes back over: the distance can rise or fall all along it.
+#[test]
+fn a_curve_no_longer_than_the_tolerance_gives_its_nearer_end() {
+    let short = polyline(&[p3(0.0, 0.0, 0.0), p3(0.25, 0.0, 0.0)]);
+    for linear in [0.2, 0.25, 0.5] {
+        for (x, end) in [(10.0, 1.0), (-10.0, 0.0)] {
+            let found = short.nearest_point(p3(x, 3.0, 0.0), tol(linear)).unwrap();
+            assert_eq!(found.parameter, end, "at {linear} from {x}");
+        }
     }
 }
 

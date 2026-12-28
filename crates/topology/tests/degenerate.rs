@@ -17,7 +17,7 @@
 
 use geometry::{GeometryError, Line, Point3, Surface};
 use numeric::Tolerance;
-use topology::{Body, IdSource};
+use rcad_topology::{Body, IdSource};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

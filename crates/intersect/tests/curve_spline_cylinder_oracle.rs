@@ -11,10 +11,10 @@ use crate::curve_spline_plane::floor;
 use crate::fixtures::{cylinder, frame, range, tol};
 use crate::splines::{Random, Twin};
 use geometry::{Circle, Cylinder, Ellipse, Frame, Line, ParameterRange, Point3};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::CurveSurfaceIntersection::LiesIn;
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection::LiesIn;
 use std::f64::consts::{PI, TAU};
 
 const T: f64 = BINARY;

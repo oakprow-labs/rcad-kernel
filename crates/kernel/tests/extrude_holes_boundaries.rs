@@ -5,9 +5,11 @@ use crate::extrude::{arch as outline_arch, at, edges_in_turn, line, parabola, po
 use crate::extrude_holes::{arch, plate, round, triangle, with_holes};
 use construct::{ConstructError, Profile, ProfileCurve, ProfileEdge};
 use geometry::{GeometryError, Line, Point3, Vector3};
-use kernel::{ExtrudeError, Inventory, LayeredBody, LayeredError, extrude_sheet, extrude_solid};
 use numeric::Tolerance;
 use nurbs::MAX_KNOT;
+use rcad_kernel::{
+    ExtrudeError, Inventory, LayeredBody, LayeredError, extrude_sheet, extrude_solid,
+};
 use topology::{Body, GeometricError, IdSource, MisfitKind, StableId, TopologyError};
 
 type Extrude = fn(&Profile, Vector3, Tolerance, IdSource) -> Result<LayeredBody, ExtrudeError>;

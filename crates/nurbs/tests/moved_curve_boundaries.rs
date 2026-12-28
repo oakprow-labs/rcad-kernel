@@ -30,7 +30,7 @@ use geometry::{
     Curve, Frame, GeometryError, MAX_DERIVATIVE_ORDER, Point3, RigidTransform, Side, Vector3,
 };
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve};
+use rcad_nurbs::{KnotVector, NurbsCurve};
 use std::sync::Arc;
 
 const EPS: f64 = f64::EPSILON;

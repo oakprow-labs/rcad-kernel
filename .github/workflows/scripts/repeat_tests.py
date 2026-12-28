@@ -12,6 +12,8 @@ import time
 
 COUNT = 10
 BUDGET = 300
+# The crate folders whose package has the folder's name. The others add "rcad-".
+TEST_SUPPORT = ("shape-checks", "test-bodies")
 # nextest's exit code when no test ran: all are ignored, or not for this system.
 NO_TESTS_RUN = 4
 
@@ -33,7 +35,8 @@ def filterset(path):
         modules.pop()
     kind = {"tests": "test", "src": "lib"}[folder]
     prefix = "".join(f"(r#)?{module}::" for module in modules)
-    return f"package(={crate}) & kind({kind}) & test(/^{prefix}/)"
+    package = crate if crate in TEST_SUPPORT else f"rcad-{crate}"
+    return f"package(={package}) & kind({kind}) & test(/^{prefix}/)"
 
 
 def run(path):

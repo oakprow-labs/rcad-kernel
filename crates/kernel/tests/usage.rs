@@ -1,6 +1,6 @@
 //! docs/usage.md is doctested from the `topology` crate, which does not
 //! depend on `kernel`, so its "Change reports", "Extruded bodies",
-//! "Revolved bodies", "Lofted bodies" and "Swept bodies" examples are `text`
+//! "Revolved bodies", "Lofted bodies", "Swept bodies" and "Booleans" examples are `text`
 //! blocks there and run as doctests in this crate's `//!` docs instead. This keeps
 //! the two copies of each the same.
 
@@ -78,5 +78,16 @@ fn the_guides_sweep_example_is_the_crates_doctest() {
     assert!(
         docs.windows(example.len()).any(|w| w == example.as_slice()),
         "docs/usage.md's Swept bodies example differs from the doctest in crates/kernel/src/lib.rs"
+    );
+}
+
+#[test]
+fn the_guides_boolean_example_is_the_crates_doctest() {
+    let example = guide_example("\n## Booleans\n");
+    assert!(example.len() > 10);
+    let docs = crate_docs();
+    assert!(
+        docs.windows(example.len()).any(|w| w == example.as_slice()),
+        "docs/usage.md's Booleans example differs from the doctest in crates/kernel/src/lib.rs"
     );
 }

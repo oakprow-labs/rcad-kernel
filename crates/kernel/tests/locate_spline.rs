@@ -5,9 +5,9 @@
 use geometry::{
     Curve, Curve2, Line, Line2, ParameterRange, Point2, Point3, Surface, Vector2, Vector3,
 };
-use kernel::{PointInFace, locate_in_face};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_kernel::{PointInFace, locate_in_face};
 use std::sync::Arc;
 use topology::{Body, Corner, EdgeGeometry, Face, Handle, IdSource, LoopBoundary};
 

@@ -60,3 +60,6 @@ Part 2 of P5-22 (docs/plan.md:1839) finds where the edges of each operand meet t
 - crates/kernel/src/locate.rs:337 (`parameter_on`) and :381 (`either_foot`).
 - docs/adr/0405-new-vertices-join-by-validates-rule.md; docs/adr/0258-nearest-point-as-inherent-methods.md; docs/adr/0340-spline-faces-reuse-point-in-face-rules.md; docs/enhancements.md, "New vertices: what is refused more than need be, or not looked for".
 
+Edit (2026-12-26): PR #432 takes the arcs from these vertices. A lost crossing is not recovered: it is an internal error where the piece it leaves is inside both faces or an odd number of arcs then ends at a vertex, and is otherwise not found. An arc names the looser tolerance that its edge must store.
+
+Edit (2026-12-27): PR #465 makes the boolean public. An edge and a face whose kinds the intersector is not solved for are now `NewVertexError::UnsupportedPair`, with both names, which `kernel::boolean` tells as `BooleanFault::UnsupportedPair`. A fault of the step that already had a `BooleanFault` keeps it, clashing numbers of unrelated ID sources are `UnrelatedIdSources`, and its other errors are told as `Unsolved`.

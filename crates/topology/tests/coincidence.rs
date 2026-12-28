@@ -4,10 +4,10 @@
 use crate::growth::{SIZES, assert_quadratic};
 use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, Entity, Fault, IdSource, ValidationError};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use topology::{Body, Entity, Fault, IdSource, ValidationError};
 
 /// A body with a lone vertex in a shell of its own at each point.
 fn scatter(points: &[Point3]) -> Body {

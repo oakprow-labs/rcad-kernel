@@ -5,8 +5,8 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, extrude_line};
 use geometry::{Curve, GeometryError, Line, Point3, Surface, Vector3};
+use rcad_construct::{ConstructError, extrude_line};
 use shape_checks::check_surface;
 
 fn line(origin: Point3, direction: Vector3, start: f64, end: f64) -> Line {

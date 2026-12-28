@@ -4,11 +4,11 @@
 //!
 //! Every expected value below is derived by hand in the comment beside it.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     BoundingBox, Cylinder, Frame, GeometryError, NormalScale, ParameterRange, Plane, Point3,
     Surface, SurfaceDerivatives, Vector3, normal_is_undefined,
 };
-use numeric::Tolerance;
 use std::f64::consts::{PI, TAU};
 
 fn range(start: f64, end: f64) -> ParameterRange {
@@ -26,8 +26,11 @@ struct Pinch;
 impl Surface for Pinch {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Surface + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<
+        std::sync::Arc<dyn rcad_geometry::Surface + Send + Sync>,
+        rcad_geometry::GeometryError,
+    > {
         unimplemented!("not moved in this test")
     }
 

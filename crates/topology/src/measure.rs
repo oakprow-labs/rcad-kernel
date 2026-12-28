@@ -7,13 +7,23 @@
 //! `F(u, v) dv`, where `F` is the integral of the integrand along `u` from a
 //! reference `u₀` of the loop. Both integrals are Gauss-Legendre.
 //!
+//! Where one p-curve ends away from where the next one starts, the measures
+//! also integrate along the straight segment between the two in (u, v), so
+//! that the loop closes (see [`joins`]).
+//!
 //! A side that is collapsed to a point has no edge. The path of its marker is
 //! one more side of the loop: it adds nothing at constant `v`, where `dv` is
 //! zero, and what the loop would otherwise miss at constant `u`. A seam is two
 //! sides that cancel or add as the loop says.
 
+use crate::spline_crossings::spline_crossings;
 use crate::{Body, BodyKind, Face, HalfEdge, Handle, Loop, LoopBoundary, TopologyError};
-use geometry::{Curve2, GeometryError, Point2, Point3, Side, Surface, Vector3};
+use geometry::{
+    Cone, Curve2, Cylinder, GeometryError, ParameterRange, Plane, Point2, Point3, Side, Sphere,
+    Surface, Torus, Vector2, Vector3,
+};
+use nurbs::NurbsCurve2;
+use std::cell::OnceCell;
 use std::fmt;
 
 /// `2^-53`, the largest relative error of one rounded operation.
@@ -46,6 +56,16 @@ const SIGN_MAX_POINTS: usize = 128;
 /// the other, that is a plane of symmetry.
 const LOOKS: [f64; 2] = [0.2, 0.8];
 
+/// A surface is closed round in `u` or `v` if the two ends of that domain are
+/// no farther apart than this part of the way from one to the middle.
+const CLOSED_ROUND: f64 = 1.0 / 1024.0;
+
+/// A step across that is at most this part of the domain, in `u` and in `v`, is
+/// the rounding in the ends of p-curves, and is integrated with two points. The
+/// error estimate cannot see what they miss, so a longer step takes the rule of
+/// the sides.
+const ROUNDING_STEP: f64 = 1.0 / (1 << 30) as f64;
+
 /// The origin of the model, which every public volume is measured about but a
 /// shell's sign.
 const MODEL_ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
@@ -56,7 +76,9 @@ const MODEL_ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
 /// and one of twice the points, and the rounding in the arithmetic. It does
 /// not cover [`Curve2::evaluate`] or [`Surface::derivatives`] being a few ulps
 /// off, and for an integrand that is not a polynomial the quadrature part is
-/// an estimate and not a proof.
+/// an estimate and not a proof. It does not cover p-curves that are off their
+/// edges, so that faces do not quite meet: the value is that of the faces as
+/// their p-curves bound them (see [`Body::face_area`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Measure {
@@ -207,12 +229,49 @@ impl Body {
     /// way its [sense](Face::same_sense) says; a face whose loops wind the
     /// other way has a negative area.
     ///
+    /// Where one p-curve of a loop ends away from where the next one starts,
+    /// the loop is closed by the straight segment between the two in (u, v). A
+    /// step of more than half a domain round a surface that closes on itself is
+    /// taken the short way, round the surface.
+    ///
+    /// What is left is not in the [error](Measure::error): a p-curve may be off
+    /// its edge by just less than the tolerance, and then faces that share the
+    /// edge do not quite meet. A volume takes such a sliver times its distance
+    /// from the origin of the model. For unions, differences and intersections
+    /// of two boxes of 1.5 to 36 mm sides that nearly miss, a vertex or an
+    /// edge of one near a face or an edge of the other, the largest differences
+    /// found from the volume of the exact boxes were, about 1 m from the
+    /// origin, 2e-8 mm³ at the default tolerance and 1.5e-4 mm³ at a tolerance
+    /// of 2^-10 mm, and within 8 mm of it 5e-10 and 5e-6 mm³. These are the
+    /// largest of random samples and not bounds. About 1 m out the errors
+    /// returned were up to 7e-10 mm³ for sides of 1.5 to 6 mm and 2.3e-8 mm³
+    /// for sides of 9 to 36 mm. It grows with the distance from the origin and,
+    /// faster than in proportion, with the tolerance. Areas are off too: for
+    /// intersections of two boxes at general angles the largest differences
+    /// found in samples, not a bound, were about 4e-8 mm² at a tolerance of
+    /// 1e-5 mm and 6e-5 mm² at 2^-10 mm, against returned errors of about
+    /// 2e-12 mm². The samples leave out boxes tilted against each other by
+    /// about a tolerance over their size, where the boolean itself drops
+    /// slivers within tolerance.
+    ///
+    /// An ordinary oblique cut is off by far more than those boxes. For a
+    /// cylinder of radius `r` and height `3r`, cut through its middle by a
+    /// plane tilted towards +y, the volume about 1.6 m from the origin was off
+    /// by 6e-4 mm³ for `r` = 1 mm and a tilt of 0.3 rad, 1.1e-2 mm³ for `r` =
+    /// 10 mm and 45 degrees, and 9e-2 mm³ for `r` = 50 mm and 0.3 rad, all at
+    /// the default tolerance, and by 0.16 mm³ for `r` = 1 mm at a tolerance of
+    /// 2^-10 mm. Other directions of the tilt give other amounts. The error
+    /// returned does not cover it. To measure such a body, copy it with
+    /// [`Body::duplicate`], move the copy home with [`Body::transform`] and
+    /// measure the copy. That leaves a far smaller difference, which the error
+    /// returned may still not cover.
+    ///
     /// Fails with [`MeasureError::ErrorNotReached`], carrying the best result,
     /// if no count of points up to [`MeasureOptions::max_points`] reaches the
     /// target error.
     pub fn face_area(&self, face: Handle<Face>, options: &MeasureOptions) -> Result<Measure> {
         options.check()?;
-        self.face_measure(face, options, Integrand::Area)
+        self.face_measure(face, options, Integrand::Area, &Rules::new())
     }
 
     /// The contribution of a face to the volume, in mm³: `(1/3) ∫ p · n dA`
@@ -228,7 +287,12 @@ impl Body {
     /// [`face_area`](Self::face_area) does.
     pub fn face_volume(&self, face: Handle<Face>, options: &MeasureOptions) -> Result<Measure> {
         options.check()?;
-        self.face_measure(face, options, Integrand::Volume(MODEL_ORIGIN))
+        self.face_measure(
+            face,
+            options,
+            Integrand::Volume(MODEL_ORIGIN),
+            &Rules::new(),
+        )
     }
 
     /// The area of a shell: the sum of its faces', each to an equal share of
@@ -331,9 +395,11 @@ impl Body {
             }
             None => MODEL_ORIGIN,
         };
+        let rules = Rules::new();
         let faces = faces
             .iter()
-            .map(|&face| self.face_integral(face, Integrand::Volume(about)));
+            // Left open where they are: the cone below is over the p-curves.
+            .map(|&face| self.face_integral(face, Integrand::Volume(about), false, &rules));
         let mut faces = faces.collect::<Result<Vec<_>>>()?;
         let mut points = Vec::new();
         for face in &faces {
@@ -444,8 +510,9 @@ impl Body {
             error: options.error / count.max(1) as f64,
             ..*options
         };
+        let rules = Rules::new();
         total(
-            faces.map(|face| self.face_measure(face, &share, integrand)),
+            faces.map(|face| self.face_measure(face, &share, integrand, &rules)),
             options.error,
         )
     }
@@ -455,8 +522,9 @@ impl Body {
         face: Handle<Face>,
         options: &MeasureOptions,
         integrand: Integrand,
+        rules: &Rules,
     ) -> Result<Measure> {
-        let mut integral = self.face_integral(face, integrand)?;
+        let mut integral = self.face_integral(face, integrand, true, rules)?;
         let mut best = Measure::new(0.0, f64::INFINITY);
         while 2 * integral.points <= options.max_points {
             let measure = integral.double()?;
@@ -470,12 +538,18 @@ impl Body {
         Err(MeasureError::ErrorNotReached(best))
     }
 
-    fn face_integral(&self, face: Handle<Face>, integrand: Integrand) -> Result<FaceIntegral<'_>> {
+    fn face_integral<'a>(
+        &'a self,
+        face: Handle<Face>,
+        integrand: Integrand,
+        closed: bool,
+        rules: &'a Rules,
+    ) -> Result<FaceIntegral<'a>> {
         let face = self.faces.get(face)?;
         let plans = [face.outer]
             .into_iter()
             .chain(face.inner.iter().copied())
-            .map(|bound| self.plan(bound, face.surface()))
+            .map(|bound| self.plan(bound, face.surface(), closed))
             .collect::<Result<Vec<_>>>()?;
         let sense = match integrand {
             Integrand::Area if !face.same_sense => -1.0,
@@ -483,6 +557,8 @@ impl Body {
         };
         let mut integral = FaceIntegral {
             surface: face.surface(),
+            own_point: point_comes_with_derivatives(face.surface()),
+            rules,
             plans,
             integrand,
             sense,
@@ -490,12 +566,18 @@ impl Body {
             last: Measure::new(0.0, f64::INFINITY),
             settled: false,
         };
-        integral.last.value = integral.at(&Rule::new(FIRST_POINTS))?.value;
+        integral.last.value = integral.at(rules.of(FIRST_POINTS))?.value;
         Ok(integral)
     }
 
-    /// The pieces of one loop to integrate along.
-    fn plan<'a>(&'a self, bound: Handle<Loop>, surface: &dyn Surface) -> Result<LoopPlan<'a>> {
+    /// The pieces of one loop to integrate along, and, if it is to be
+    /// `closed`, the steps between them.
+    fn plan<'a>(
+        &'a self,
+        bound: Handle<Loop>,
+        surface: &dyn Surface,
+        closed: bool,
+    ) -> Result<LoopPlan<'a>> {
         let LoopBoundary::HalfEdges(first) = self.loops.get(bound)?.boundary else {
             return Ok(LoopPlan::default());
         };
@@ -521,6 +603,9 @@ impl Body {
                 break;
             }
         }
+        if closed {
+            plan.joins = joins(surface, &plan.pieces)?;
+        }
         Ok(plan)
     }
 }
@@ -538,6 +623,9 @@ fn with_a_sign(measure: Measure) -> Result<Measure> {
 /// The integral over a face, at one count of points per piece after another.
 struct FaceIntegral<'a> {
     surface: &'a dyn Surface,
+    /// [`point_comes_with_derivatives`] of the surface.
+    own_point: bool,
+    rules: &'a Rules,
     plans: Vec<LoopPlan<'a>>,
     integrand: Integrand,
     sense: f64,
@@ -553,8 +641,8 @@ impl FaceIntegral<'_> {
     fn at(&self, rule: &Rule) -> Result<Sum> {
         let mut sum = Sum::default();
         for plan in &self.plans {
-            let on = |u, v| self.integrand.at(self.surface, u, v);
-            sum.add(plan.integrate(self.surface, rule, on)?, 1.0);
+            let on = |u, v| self.integrand.at(self.surface, self.own_point, u, v);
+            sum.add(plan.integrate(self.surface, self.rules, rule, on)?, 1.0);
         }
         sum.value *= self.sense;
         Ok(sum)
@@ -563,9 +651,9 @@ impl FaceIntegral<'_> {
     /// The measure with twice the points, whose error is the change from the
     /// last count and a bound on rounding.
     fn double(&mut self) -> Result<Measure> {
-        let rule = Rule::new(2 * self.points);
-        let sum = self.at(&rule)?;
-        self.take(&rule, sum, 0.0)
+        let rule = self.rules.of(2 * self.points);
+        let sum = self.at(rule)?;
+        self.take(rule, sum, 0.0)
     }
 
     /// The same for the sign of a shell, whose error also counts how far the
@@ -574,16 +662,16 @@ impl FaceIntegral<'_> {
     /// face bends, so [`Moments::skew`] of both is zero but for what the points
     /// miss.
     fn double_in(&mut self, shell: &Extent) -> Result<()> {
-        let rule = Rule::new(2 * self.points);
+        let rule = self.rules.of(2 * self.points);
         let (mut seen, mut missed) = (Seen::default(), 0.0);
         for plan in &self.plans {
             let on = |u, v| shell.at(self.surface, u, v);
-            seen.add(plan.integrate(self.surface, &rule, on)?, 1.0);
-            missed += plan.close(self.surface, &rule, shell, &mut seen.moments)?;
+            seen.add(plan.integrate(self.surface, self.rules, rule, on)?, 1.0);
+            missed += plan.close(self.surface, rule, shell, &mut seen.moments)?;
         }
         let Seen { sum, moments } = seen;
         let unseen = moments.skew() + missed * shell.volume();
-        self.take(&rule, sum, unseen)?;
+        self.take(rule, sum, unseen)?;
         self.settled &= unseen <= rule.roundoff() * shell.steepness() * moments.size;
         Ok(())
     }
@@ -624,9 +712,9 @@ impl FaceIntegral<'_> {
                         if level {
                             continue;
                         }
-                        for pair in plan.cuts(&u_breaks, at.u).windows(2) {
+                        for (from, to) in plan.spans(&u_breaks, at.u) {
                             for part in LOOKS {
-                                add(pair[0] + part * (pair[1] - pair[0]), at.v)?;
+                                add(from + part * (to - from), at.v)?;
                             }
                         }
                     }
@@ -674,8 +762,8 @@ enum Integrand {
 }
 
 impl Integrand {
-    fn at(self, surface: &dyn Surface, u: f64, v: f64) -> Result<Sum> {
-        let Some((_, normal)) = normal_at(surface, u, v)? else {
+    fn at(self, surface: &dyn Surface, own_point: bool, u: f64, v: f64) -> Result<Sum> {
+        let Some((point, normal)) = normal_at(surface, u, v)? else {
             return Ok(Sum::default());
         };
         Ok(match self {
@@ -684,9 +772,28 @@ impl Integrand {
                 absolute: normal.length(),
                 reach: 0.0,
             },
-            Self::Volume(about) => Sum::volume(surface.evaluate(u, v)?, normal, about),
+            Self::Volume(about) => {
+                let point = if own_point {
+                    point
+                } else {
+                    surface.evaluate(u, v)?
+                };
+                Sum::volume(point, normal, about)
+            }
         })
     }
+}
+
+/// Whether the point that comes with the surface's derivatives is the very one
+/// that [`Surface::evaluate`] gives, as it is for the shapes of `geometry`,
+/// whose derivatives start by evaluating. Another surface is asked for both.
+fn point_comes_with_derivatives(surface: &dyn Surface) -> bool {
+    let any = surface.as_any();
+    any.is::<Plane>()
+        || any.is::<Cylinder>()
+        || any.is::<Cone>()
+        || any.is::<Sphere>()
+        || any.is::<Torus>()
 }
 
 /// The surface's point as its derivatives give it, and `S_u × S_v`.
@@ -899,6 +1006,7 @@ struct LoopPlan<'a> {
     /// The `u` that each inner integral starts from.
     origin: f64,
     pieces: Vec<Piece<'a>>,
+    joins: Vec<Join>,
 }
 
 impl LoopPlan<'_> {
@@ -906,6 +1014,7 @@ impl LoopPlan<'_> {
     fn integrate<T: Terms>(
         &self,
         surface: &dyn Surface,
+        rules: &Rules,
         rule: &Rule,
         on: impl Fn(f64, f64) -> Result<T>,
     ) -> Result<T> {
@@ -920,9 +1029,41 @@ impl LoopPlan<'_> {
                     }
                     let at = piece.pcurve.evaluate(t)?;
                     let (u, v) = clamp(surface, at.u, at.v);
-                    let inner = self.inner(surface, &u_breaks, rule, &on, (u, v))?;
+                    let along = |s| {
+                        let (s, v) = clamp(surface, s, v);
+                        on(s, v)
+                    };
+                    let inner = self.inner(&u_breaks, rule, along, u)?;
                     let mut sum = T::default();
                     sum.add(inner, piece.sign * dv);
+                    Ok(sum)
+                })?;
+                total.add(part, 1.0);
+            }
+        }
+        for join in &self.joins {
+            let tiny =
+                |step: f64, domain: ParameterRange| step.abs() <= ROUNDING_STEP * domain.length();
+            let rounding =
+                tiny(join.step.u, surface.u_domain()) && tiny(join.step.v, surface.v_domain());
+            let across = if rounding { rules.of(2) } else { rule };
+            // Where the surface breaks along the way of an inner integral,
+            // which ends outside the domain if the step goes round.
+            let round_breaks = levels(surface.u_domain(), &u_breaks, join.turn.u);
+            for &(from, to) in &join.ranges {
+                let part = across.integrate(from, to, |t| {
+                    let at = join.at(t);
+                    // `u` is left past the domain, so that `F` goes on from
+                    // where it was; the surface is taken a turn back.
+                    let v = round(at.v, surface.v_domain(), join.turn.v);
+                    let along = |s| {
+                        let s = round(s, surface.u_domain(), join.turn.u);
+                        let (s, v) = clamp(surface, s, v);
+                        on(s, v)
+                    };
+                    let inner = self.inner(&round_breaks, rule, along, at.u)?;
+                    let mut sum = T::default();
+                    sum.add(inner, join.step.v);
                     Ok(sum)
                 })?;
                 total.add(part, 1.0);
@@ -984,36 +1125,31 @@ impl LoopPlan<'_> {
         Ok(missed)
     }
 
-    /// The integral of `on` along `u` from the loop's origin to `u`, at this
-    /// `v`, split at the surface's breaks in between.
+    /// The integral of `on` along `u` from the loop's origin to `u`, split at
+    /// the surface's breaks in between.
     fn inner<T: Terms>(
         &self,
-        surface: &dyn Surface,
         u_breaks: &[f64],
         rule: &Rule,
-        on: impl Fn(f64, f64) -> Result<T>,
-        (u, v): (f64, f64),
+        on: impl Fn(f64) -> Result<T>,
+        u: f64,
     ) -> Result<T> {
         let direction = if u >= self.origin { 1.0 } else { -1.0 };
         let mut total = T::default();
-        for pair in self.cuts(u_breaks, u).windows(2) {
-            let part = rule.integrate(pair[0], pair[1], |s| {
-                let (s, v) = clamp(surface, s, v);
-                on(s, v)
-            })?;
+        for (from, to) in self.spans(u_breaks, u) {
+            let part = rule.integrate(from, to, &on)?;
             total.add(part, direction);
         }
         Ok(total)
     }
 
-    /// The loop's origin and `u`, in order, with the surface's breaks between
-    /// them.
-    fn cuts(&self, u_breaks: &[f64], u: f64) -> Vec<f64> {
+    /// The way from the loop's origin and `u`, the lesser first, in the parts
+    /// that the surface's breaks between them cut it into.
+    fn spans(&self, u_breaks: &[f64], u: f64) -> impl Iterator<Item = (f64, f64)> {
         let (low, high) = (self.origin.min(u), self.origin.max(u));
-        let mut cuts = vec![low];
-        cuts.extend(u_breaks.iter().copied().filter(|&b| b > low && b < high));
-        cuts.push(high);
-        cuts
+        let inside = u_breaks.iter().copied();
+        let ends = inside.filter(move |&b| b > low && b < high).chain([high]);
+        ends.scan(low, |from, to| Some((std::mem::replace(from, to), to)))
     }
 }
 
@@ -1045,8 +1181,8 @@ impl<'a> Piece<'a> {
         let mut ranges = Vec::new();
         for pair in cuts.windows(2) {
             let mut at = vec![pair[0]];
-            at.extend(crossings(pcurve, pair[0], pair[1], u_breaks, |u, _| u)?);
-            at.extend(crossings(pcurve, pair[0], pair[1], v_breaks, |_, v| v)?);
+            at.extend(crossings(pcurve, pair[0], pair[1], u_breaks, |p| p.u)?);
+            at.extend(crossings(pcurve, pair[0], pair[1], v_breaks, |p| p.v)?);
             at.push(pair[1]);
             at.sort_by(f64::total_cmp);
             ranges.extend(at.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[0], w[1])));
@@ -1068,36 +1204,157 @@ impl<'a> Piece<'a> {
         };
         Ok(self.pcurve.evaluate(at)?)
     }
+
+    /// Where it ends.
+    fn end(&self) -> Result<Point2> {
+        let domain = self.pcurve.domain();
+        let at = if self.sign > 0.0 {
+            domain.end()
+        } else {
+            domain.start()
+        };
+        Ok(self.pcurve.evaluate(at)?)
+    }
+}
+
+/// The straight segment from where one piece of a loop ends to where the next
+/// one starts, split like a piece where it crosses a break of the surface.
+struct Join {
+    from: Point2,
+    step: Vector2,
+    /// The whole turn that was taken off the step in each parameter, or zero.
+    turn: Vector2,
+    /// Of the parameter that is 0 at `from` and 1 a whole `step` on.
+    ranges: Vec<(f64, f64)>,
+}
+
+impl Join {
+    fn at(&self, t: f64) -> Point2 {
+        Point2::new(self.from.u + t * self.step.u, self.from.v + t * self.step.v)
+    }
+}
+
+/// The joins of a loop that add to an integral `F dv`: those that step in `v`.
+///
+/// A step of more than half a domain that the surface is closed round in goes
+/// round the surface, so what is integrated is what is left of it after a whole
+/// turn, from where the first piece ends.
+fn joins(surface: &dyn Surface, pieces: &[Piece<'_>]) -> Result<Vec<Join>> {
+    let (u_breaks, v_breaks) = (surface.u_breaks(), surface.v_breaks());
+    let (ud, vd) = (surface.u_domain(), surface.v_domain());
+    let mut joins = Vec::new();
+    for (piece, next) in pieces.iter().zip(pieces.iter().cycle().skip(1)) {
+        let (from, to) = (piece.end()?, next.start()?);
+        // Along the middle of the other domain: at the join the surface may be
+        // collapsed, where every two places are one.
+        let (u, v) = (middle(ud), middle(vd));
+        let (du, turn_u) = short_way(to.u - from.u, ud, |u| surface.evaluate(u, v))?;
+        let (dv, turn_v) = short_way(to.v - from.v, vd, |v| surface.evaluate(u, v))?;
+        let (step, turn) = (Vector2::new(du, dv), Vector2::new(turn_u, turn_v));
+        if step.v == 0.0 {
+            continue;
+        }
+        let mut cuts = vec![0.0, 1.0];
+        for (breaks, domain, start, step, turn) in [
+            (&u_breaks, ud, from.u, step.u, turn.u),
+            (&v_breaks, vd, from.v, step.v, turn.v),
+        ] {
+            let at = levels(domain, breaks, turn).into_iter();
+            let at = at.map(|level| (level - start) / step);
+            cuts.extend(at.filter(|&t| t > 0.0 && t < 1.0));
+        }
+        cuts.sort_by(f64::total_cmp);
+        let parts = cuts.windows(2).filter(|w| w[1] > w[0]);
+        let ranges = parts.map(|w| (w[0], w[1])).collect();
+        joins.push(Join {
+            from,
+            step,
+            turn,
+            ranges,
+        });
+    }
+    Ok(joins)
+}
+
+/// The ends of the `domain` and the breaks, in order, and each a `turn` to
+/// either side.
+fn levels(domain: ParameterRange, breaks: &[f64], turn: f64) -> Vec<f64> {
+    let ends = [domain.start(), domain.end()];
+    let all = ends.into_iter().chain(breaks.iter().copied());
+    let mut found: Vec<f64> = all.flat_map(|x| [x - turn, x, x + turn]).collect();
+    found.sort_by(f64::total_cmp);
+    found.dedup();
+    found
+}
+
+fn middle(domain: ParameterRange) -> f64 {
+    domain.start() + 0.5 * domain.length()
+}
+
+/// `x` brought back into the `domain` by a `turn`, if there is one.
+fn round(x: f64, domain: ParameterRange, turn: f64) -> f64 {
+    if x > domain.end() {
+        x - turn
+    } else if x < domain.start() {
+        x + turn
+    } else {
+        x
+    }
+}
+
+/// A step in one parameter, less a whole turn if it is more than half of the
+/// `domain` and the surface is closed round in that parameter. `at` is the
+/// surface along it. Also returns the turn taken off, or zero.
+fn short_way(
+    step: f64,
+    domain: ParameterRange,
+    at: impl Fn(f64) -> std::result::Result<Point3, GeometryError>,
+) -> Result<(f64, f64)> {
+    let length = domain.length();
+    if step.abs() <= 0.5 * length {
+        return Ok((step, 0.0));
+    }
+    let start = at(domain.start())?;
+    let apart = (at(domain.end())? - start).length();
+    let across = (at(middle(domain))? - start).length();
+    Ok(if apart <= CLOSED_ROUND * across {
+        (step - length * (step / length).round(), length)
+    } else {
+        (step, 0.0)
+    })
 }
 
 /// The parameters in `[from, to]` where a coordinate of the p-curve, taken by
-/// `pick` from `u` and `v`, crosses one of the `breaks` or is on it. They are
+/// `pick`, crosses one of the `breaks` or is on it. They are
 /// looked for in 16 equal steps: by bisection in each whose ends are on
 /// opposite sides, at each end that is exactly on the break, and on both sides
 /// of a turn that is past the break. A turn on the break is not a crossing.
 /// Of two turns inside one step at most one is found, so crossings beside them
 /// can be missed. A p-curve on the break at every end is taken to lie along it,
 /// and is not cut. `[from, to]` has no break of the p-curve inside it.
+///
+/// A spline is also asked for its own crossings, which miss none. Each of those
+/// takes the place of what the steps found for the same break beside it.
 fn crossings(
     pcurve: &dyn Curve2,
     from: f64,
     to: f64,
     breaks: &[f64],
-    pick: impl Fn(f64, f64) -> f64,
+    pick: fn(&Point2) -> f64,
 ) -> Result<Vec<f64>> {
     const STEPS: usize = 16;
     let mut found = Vec::new();
     if breaks.is_empty() {
         return Ok(found);
     }
-    let along = |t: f64| -> Result<f64> {
-        let at = pcurve.evaluate(t)?;
-        Ok(pick(at.u, at.v))
-    };
+    let spline = pcurve.as_any().downcast_ref::<NurbsCurve2>();
+    let beside = 1e-9 * (to - from);
+    let along = |t: f64| -> Result<f64> { Ok(pick(&pcurve.evaluate(t)?)) };
     let slope = |t: f64| -> Result<f64> {
         let side = if t < to { Side::After } else { Side::Before };
         let derivatives = pcurve.derivatives_from(t, 1, side)?;
-        Ok(derivatives.get(1).map_or(0.0, |d| pick(d.u, d.v)))
+        let slope = derivatives.get(1);
+        Ok(slope.map_or(0.0, |d| pick(&Point2::new(d.u, d.v))))
     };
     let mut ends = Vec::with_capacity(STEPS + 1);
     for step in 0..STEPS {
@@ -1112,30 +1369,36 @@ fn crossings(
         turns.push(turn([a, b], [before, after], slope)?);
     }
     for &level in breaks {
-        if ends.iter().all(|&(_, at, _)| at - level == 0.0) {
-            continue;
-        }
-        let crossing = |a: f64, b: f64, fa: f64| -> Result<f64> {
-            let (lo, hi) = bisect(a, b, |t| Ok((along(t)? - level) * fa > 0.0))?;
-            Ok(0.5 * (lo + hi))
-        };
-        for (pair, turn) in ends.windows(2).zip(&turns) {
-            let [(a, fa), (b, fb)] = [pair[0], pair[1]].map(|(t, at, _)| (t, at - level));
-            if fa * fb < 0.0 {
-                found.push(crossing(a, b, fa)?);
-            } else if let Some(m) = *turn {
-                let fm = along(m)? - level;
-                if fa * fm < 0.0 {
-                    found.push(crossing(a, m, fa)?);
+        let own = spline.map(|s| spline_crossings(s, [from, to], level, pick));
+        let own = own.unwrap_or_default();
+        let before = found.len();
+        if ends.iter().any(|&(_, at, _)| at - level != 0.0) {
+            let crossing = |a: f64, b: f64, fa: f64| -> Result<f64> {
+                let (lo, hi) = bisect(a, b, |t| Ok((along(t)? - level) * fa > 0.0))?;
+                Ok(0.5 * (lo + hi))
+            };
+            for (pair, turn) in ends.windows(2).zip(&turns) {
+                let [(a, fa), (b, fb)] = [pair[0], pair[1]].map(|(t, at, _)| (t, at - level));
+                if fa * fb < 0.0 {
+                    found.push(crossing(a, b, fa)?);
+                } else if let Some(m) = *turn {
+                    let fm = along(m)? - level;
+                    if fa * fm < 0.0 {
+                        found.push(crossing(a, m, fa)?);
+                    }
+                    if fm * fb < 0.0 {
+                        found.push(crossing(m, b, fm)?);
+                    }
                 }
-                if fm * fb < 0.0 {
-                    found.push(crossing(m, b, fm)?);
+                if fb == 0.0 {
+                    found.push(b);
                 }
             }
-            if fb == 0.0 {
-                found.push(b);
-            }
         }
+        let stepped = found.split_off(before);
+        let apart = |t: &f64| own.iter().all(|o| (o - t).abs() > beside);
+        found.extend(stepped.into_iter().filter(apart));
+        found.extend(own);
     }
     Ok(found)
 }
@@ -1183,6 +1446,20 @@ fn clamp(surface: &dyn Surface, u: f64, v: f64) -> (f64, f64) {
 struct Rule {
     nodes: Vec<f64>,
     weights: Vec<f64>,
+}
+
+/// The rules that one measure has made, so that each is made once. A count of
+/// points is a power of two, and is kept at its exponent.
+struct Rules([OnceCell<Rule>; usize::BITS as usize]);
+
+impl Rules {
+    fn new() -> Self {
+        Self([const { OnceCell::new() }; usize::BITS as usize])
+    }
+
+    fn of(&self, points: usize) -> &Rule {
+        self.0[points.trailing_zeros() as usize].get_or_init(|| Rule::new(points))
+    }
 }
 
 impl Rule {
@@ -1244,6 +1521,10 @@ impl Rule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geometry::{Cone, Cylinder, Frame, Plane, Sphere, Torus};
+    use numeric::Tolerance;
+    use nurbs::{KnotVector, NurbsSurface};
+    use std::f64::consts::TAU;
 
     fn missed(value: f64, error: f64) -> Result<Measure> {
         Err(MeasureError::ErrorNotReached(Measure::new(value, error)))
@@ -1298,6 +1579,81 @@ mod tests {
         let nothing = Measure::new(0.0, 0.0);
         let missed = MeasureError::ErrorNotReached(nothing);
         assert_eq!(with_a_sign(nothing), Err(missed));
+    }
+
+    #[test]
+    fn a_rule_kept_is_the_rule_made_afresh() {
+        let rules = Rules::new();
+        for power in 1..=10 {
+            let points = 1 << power;
+            let (kept, fresh) = (rules.of(points), Rule::new(points));
+            let bits = |values: &[f64]| values.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&kept.nodes), bits(&fresh.nodes), "{points}");
+            assert_eq!(bits(&kept.weights), bits(&fresh.weights), "{points}");
+            assert!(std::ptr::eq(kept, rules.of(points)), "{points}");
+        }
+    }
+
+    /// The breaks of the surface between the origin and `u` cut the way; one at
+    /// either end of it, or past it, does not.
+    #[test]
+    fn a_way_is_cut_at_the_breaks_strictly_inside_it() {
+        let plan = LoopPlan {
+            origin: 1.0,
+            ..LoopPlan::default()
+        };
+        let (under, over) = (1.0_f64.next_down(), 1.0_f64.next_up());
+        let (short, long) = (3.0_f64.next_down(), 3.0_f64.next_up());
+        let breaks = [under, 1.0, over, 2.0, short, 3.0, long];
+        let spans = |u| plan.spans(&breaks, u).collect::<Vec<_>>();
+        let inside = [(1.0, over), (over, 2.0), (2.0, short), (short, 3.0)];
+        assert_eq!(spans(3.0), inside);
+        assert_eq!(spans(1.0), [(1.0, 1.0)]);
+        assert_eq!(spans(over), [(1.0, over)]);
+        assert_eq!(spans(under), [(under, 1.0)]);
+        assert_eq!(spans(0.0), [(0.0, under), (under, 1.0)]);
+        assert_eq!(plan.spans(&[], 3.0).collect::<Vec<_>>(), [(1.0, 3.0)]);
+    }
+
+    /// The point that comes with the derivatives stands for the surface's own
+    /// only where the two are known to be one computation.
+    #[test]
+    fn a_shape_of_geometry_gives_its_point_with_its_derivatives() {
+        let tolerance = Tolerance::default();
+        let frame = Frame::new(
+            Point3::new(0.3, -7.0, 11.0),
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(3.0, 0.0, -1.0),
+            tolerance,
+        )
+        .unwrap();
+        let range = |from, to| ParameterRange::new(from, to).unwrap();
+        let (turn, v) = (range(0.0, TAU), range(0.25, 1.25));
+        let shapes: [&dyn Surface; 5] = [
+            &Plane::new(frame, v, v, tolerance).unwrap(),
+            &Cylinder::new(frame, 2.0, turn, v, tolerance).unwrap(),
+            &Cone::new(frame, 2.0, 0.3, turn, v, tolerance).unwrap(),
+            &Sphere::new(frame, 2.0, turn, v, tolerance).unwrap(),
+            &Torus::new(frame, 5.0, 2.0, turn, v, tolerance).unwrap(),
+        ];
+        for surface in shapes {
+            assert!(point_comes_with_derivatives(surface));
+            let (ud, vd) = (surface.u_domain(), surface.v_domain());
+            for step in 0..=16 {
+                let part = f64::from(step) / 16.0;
+                let u = (ud.start() + part * ud.length()).min(ud.end());
+                let v = (vd.start() + part * vd.length()).min(vd.end());
+                let with = surface.derivatives(u, v, 1).unwrap().point();
+                let own = surface.evaluate(u, v).unwrap();
+                let bits = |p: Point3| [p.x, p.y, p.z].map(f64::to_bits);
+                assert_eq!(bits(with), bits(own));
+            }
+        }
+        let knots = || KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)];
+        let points = corners.map(|(x, y)| Point3::new(x, y, 0.0)).to_vec();
+        let spline = NurbsSurface::new(knots(), knots(), points, vec![1.0; 4]).unwrap();
+        assert!(!point_comes_with_derivatives(&spline));
     }
 
     #[test]

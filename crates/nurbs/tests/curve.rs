@@ -2,7 +2,7 @@
 //! against closed-form oracles.
 
 use geometry::Point3;
-use nurbs::{KnotVector, NurbsCurve, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsError};
 
 fn knots(degree: usize, k: &[f64]) -> KnotVector {
     KnotVector::new(degree, k.to_vec()).unwrap()

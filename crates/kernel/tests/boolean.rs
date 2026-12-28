@@ -1,0 +1,272 @@
+//! The public boolean: what comes back. What it refuses is in
+//! `boolean_refusals`.
+
+use geometry::{Frame, Point3, Vector3};
+use numeric::Tolerance;
+use rcad_kernel::{
+    BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, Entry, Fate, Inventory,
+    Kind, Operand, Operation, boolean,
+};
+use test_bodies::{block, cylinder};
+use topology::{Body, IdSource, MeasureOptions};
+
+const OPERATIONS: [Operation; 3] = [
+    Operation::Union,
+    Operation::Intersection,
+    Operation::Subtraction,
+];
+
+pub(crate) fn tolerance() -> Tolerance {
+    Tolerance::default()
+}
+
+pub(crate) fn frame(origin: [f64; 3], axis: [f64; 3], side: [f64; 3], t: Tolerance) -> Frame {
+    Frame::new(
+        Point3::new(origin[0], origin[1], origin[2]),
+        Vector3::new(axis[0], axis[1], axis[2]),
+        Vector3::new(side[0], side[1], side[2]),
+        t,
+    )
+    .unwrap()
+}
+
+/// The body with its numbers from `ids`, as every body of one model has them.
+pub(crate) fn of_model(ids: &IdSource, body: &Body) -> Body {
+    let mut made = Body::new(ids.clone());
+    made.copy_from_with_new_ids(body).unwrap();
+    made
+}
+
+/// A box from `low` to `high`, along the axes.
+pub(crate) fn boxed_at(ids: &IdSource, low: [f64; 3], high: [f64; 3], t: Tolerance) -> Body {
+    let size = [0, 1, 2].map(|i| high[i] - low[i]);
+    let place = frame(low, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], t);
+    of_model(ids, &block(size, &place, t).unwrap().body)
+}
+
+pub(crate) fn boxed(ids: &IdSource, low: [f64; 3], high: [f64; 3]) -> Body {
+    boxed_at(ids, low, high, tolerance())
+}
+
+/// A cylinder standing on `foot`, its seam towards `side`.
+pub(crate) fn drum(
+    ids: &IdSource,
+    radius: f64,
+    height: f64,
+    foot: [f64; 3],
+    axis: [f64; 3],
+    side: [f64; 3],
+) -> Body {
+    let place = frame(foot, axis, side, tolerance());
+    of_model(
+        ids,
+        &cylinder(radius, height, &place, tolerance()).unwrap().body,
+    )
+}
+
+pub(crate) fn upright(ids: &IdSource, radius: f64, height: f64, foot: [f64; 3]) -> Body {
+    drum(ids, radius, height, foot, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+}
+
+fn run(a: Body, b: Body, operation: Operation) -> Result<BooleanResult, BooleanError> {
+    boolean(a, b, operation, BooleanOptions::default())
+}
+
+fn made(a: &Body, b: &Body, operation: Operation) -> BooleanResult {
+    match run(a.duplicate(), b.duplicate(), operation) {
+        Ok(result) => result,
+        Err(error) => panic!("{operation:?}: {error:?}"),
+    }
+}
+
+fn volume(body: &Body) -> f64 {
+    body.volume(&MeasureOptions::default()).unwrap().value()
+}
+
+fn assert_volume(result: &BooleanResult, want: f64, shells: usize) {
+    assert_eq!(result.body().shells().len(), shells);
+    if shells == 0 {
+        assert_eq!(result.body().faces().len(), 0);
+    } else {
+        let found = volume(result.body());
+        assert!((found - want).abs() < 1e-6, "{found}, not {want}");
+    }
+}
+
+/// What a saved body holds, but for the counter that the two operands share.
+pub(crate) fn saved(body: &Body) -> serde_json::Value {
+    let mut saved = serde_json::to_value(body.record().unwrap()).unwrap();
+    saved.as_object_mut().unwrap().remove("last_id");
+    saved
+}
+
+pub(crate) fn corner_boxes() -> [Body; 2] {
+    let ids = IdSource::new();
+    [
+        boxed(&ids, [0.0; 3], [10.0; 3]),
+        boxed(&ids, [5.0; 3], [15.0; 3]),
+    ]
+}
+
+pub(crate) fn apart_boxes() -> [Body; 2] {
+    let ids = IdSource::new();
+    [
+        boxed(&ids, [0.0; 3], [2.0; 3]),
+        boxed(&ids, [5.0; 3], [8.0; 3]),
+    ]
+}
+
+#[test]
+fn each_operation_on_two_boxes_gives_the_volume_of_its_closed_form() {
+    let [a, b] = corner_boxes();
+    let cases = [
+        (Operation::Union, 1875.0),
+        (Operation::Intersection, 125.0),
+        (Operation::Subtraction, 875.0),
+    ];
+    for (operation, want) in cases {
+        assert_volume(&made(&a, &b, operation), want, 1);
+        assert_volume(&made(&b, &a, operation), want, 1);
+    }
+}
+
+#[test]
+fn a_drill_through_a_plate_leaves_a_hole() {
+    let ids = IdSource::new();
+    let plate = boxed(&ids, [-10.0, -10.0, 0.0], [10.0, 10.0, 4.0]);
+    let drill = upright(&ids, 3.0, 8.0, [0.0, 0.0, -2.0]);
+    let result = made(&plate, &drill, Operation::Subtraction);
+    assert_volume(&result, 1600.0 - 36.0 * std::f64::consts::PI, 1);
+    // The plate's six faces and the wall of the hole.
+    assert_eq!(result.body().faces().len(), 7);
+}
+
+#[test]
+fn separate_pieces_are_one_body_with_a_shell_each() {
+    let [a, b] = apart_boxes();
+    assert_volume(&made(&a, &b, Operation::Union), 35.0, 2);
+    let ids = IdSource::new();
+    let bar = boxed(&ids, [0.0; 3], [10.0; 3]);
+    let slab = boxed(&ids, [4.0, -1.0, -1.0], [6.0, 11.0, 11.0]);
+    assert_volume(&made(&bar, &slab, Operation::Subtraction), 800.0, 2);
+}
+
+#[test]
+fn an_empty_result_is_a_body_with_no_shells() {
+    let [a, b] = apart_boxes();
+    assert_volume(&made(&a, &b, Operation::Intersection), 0.0, 0);
+    let ids = IdSource::new();
+    let small = boxed(&ids, [1.0; 3], [2.0; 3]);
+    let large = boxed(&ids, [0.0; 3], [3.0; 3]);
+    assert_volume(&made(&small, &large, Operation::Subtraction), 0.0, 0);
+}
+
+#[test]
+fn a_tool_that_misses_leaves_the_target_and_is_reported_removed() {
+    let [a, b] = apart_boxes();
+    let result = made(&a, &b, Operation::Subtraction);
+    assert_eq!(saved(result.body())["faces"], saved(&a)["faces"]);
+    assert_volume(&result, 8.0, 1);
+    for entity in Inventory::of(&b).iter() {
+        assert!(result.report().fates()[&entity].contains(&Fate::Removed));
+    }
+}
+
+#[test]
+fn an_empty_body_is_taken_as_either_operand() {
+    let [a, b] = apart_boxes();
+    let empty = made(&a, &b, Operation::Intersection).into_body();
+    let ids = IdSource::new();
+    let full = boxed(&ids, [0.0; 3], [2.0; 3]);
+    let fresh = Body::new(ids.clone());
+    let cases = [
+        (Operation::Union, [8.0, 8.0]),
+        (Operation::Intersection, [0.0, 0.0]),
+        // The box minus nothing, and nothing minus the box.
+        (Operation::Subtraction, [8.0, 0.0]),
+    ];
+    let again = boxed(&IdSource::new(), [0.0; 3], [2.0; 3]);
+    let used = of_model(&IdSource::new(), &empty);
+    for (operation, wanted) in cases {
+        for (nothing, full) in [(&fresh, &full), (&used, &again)] {
+            for (order, want) in wanted.into_iter().enumerate() {
+                let result = match order {
+                    0 => made(full, nothing, operation),
+                    _ => made(nothing, full, operation),
+                };
+                assert_volume(&result, want, usize::from(want > 0.0));
+            }
+        }
+        assert_volume(&made(&fresh, &used, operation), 0.0, 0);
+    }
+}
+
+#[test]
+fn the_report_accounts_for_every_entity_with_its_role() {
+    let [a, b] = corner_boxes();
+    let operands = [Inventory::of(&a), Inventory::of(&b)];
+    for operation in OPERATIONS {
+        let result = made(&a, &b, operation);
+        let report = result.report();
+        report
+            .check(&operands, &Inventory::of(result.body()), 0)
+            .unwrap();
+        let mut roles = [0; 2];
+        for (entity, entry) in report.entries() {
+            if let Entry::Made { role, from, .. } = entry {
+                assert!(!from.is_empty());
+                match role {
+                    BooleanRole::IntersectionEdge { .. } => {
+                        assert_eq!(entity.kind, Kind::Edge);
+                        assert_eq!(from.len(), 2);
+                        roles[0] += 1;
+                    }
+                    BooleanRole::IntersectionVertex { .. } => {
+                        assert_eq!(entity.kind, Kind::Vertex);
+                        roles[1] += 1;
+                    }
+                    _ => panic!("a role that is not known: {role:?}"),
+                }
+            }
+        }
+        // Where two corners overlap, the surfaces meet in a skew hexagon.
+        assert_eq!(roles, [6, 6], "{operation:?}");
+        for operand in &operands {
+            for entity in operand.iter() {
+                assert!(report.fates().contains_key(&entity), "{entity:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_result_hands_over_its_body_and_prints() {
+    let [a, b] = corner_boxes();
+    let result = made(&a, &b, Operation::Union);
+    let faces = result.body().faces().len();
+    assert!(format!("{result:?}").contains(&format!("{faces} faces")));
+    assert_eq!(result.into_body().faces().len(), faces);
+}
+
+#[test]
+fn the_options_are_cloned_to_be_used_again() {
+    let options = BooleanOptions::default().with_tolerance(Tolerance::new(1e-6, 1e-11).unwrap());
+    let [a, b] = corner_boxes();
+    let kept = options.clone();
+    boolean(a, b, Operation::Union, options).unwrap();
+    assert_eq!(kept.tolerance().linear(), 1e-6);
+}
+
+/// Compiles only for a type that threads can hand over and share.
+fn crosses_threads<T: Send + Sync>() {}
+
+#[test]
+fn what_a_boolean_takes_and_gives_crosses_threads() {
+    crosses_threads::<Operation>();
+    crosses_threads::<Operand>();
+    crosses_threads::<BooleanOptions>();
+    crosses_threads::<BooleanResult>();
+    crosses_threads::<BooleanRole>();
+    crosses_threads::<BooleanError>();
+    crosses_threads::<BooleanFault>();
+}

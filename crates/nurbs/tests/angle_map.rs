@@ -8,7 +8,7 @@ use crate::arcs;
 use arcs::{EPS, angle_size, arc, samples, standard_arcs, tilted};
 use geometry::{Circle, Curve, GeometryError, ParameterRange, Point3};
 use numeric::Tolerance;
-use nurbs::{AngleMap, NurbsError};
+use rcad_nurbs::{AngleMap, NurbsError};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 const ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);

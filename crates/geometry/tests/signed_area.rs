@@ -12,7 +12,7 @@
 //! The decision rule (spec 1.1): `value > bound` is anticlockwise,
 //! `-value > bound` is clockwise, everything else is `None`.
 
-use geometry::{Point2, SignedArea, Winding};
+use rcad_geometry::{Point2, SignedArea, Winding};
 
 const CCW: Option<Winding> = Some(Winding::CounterClockwise);
 const CW: Option<Winding> = Some(Winding::Clockwise);

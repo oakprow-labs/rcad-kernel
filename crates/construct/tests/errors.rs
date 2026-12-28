@@ -4,9 +4,9 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, Extrusion, extrude_circle, extrude_line, extrude_spline};
 use geometry::{GeometryError, Vector3};
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{ConstructError, Extrusion, extrude_circle, extrude_line, extrude_spline};
 use std::f64::consts::FRAC_PI_2;
 
 type Extruder = fn(Vector3, f64) -> Result<Extrusion, ConstructError>;

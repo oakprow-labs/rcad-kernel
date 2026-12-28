@@ -5,7 +5,7 @@
 
 use geometry::{Curve, Curve2, GeometryError, ParameterRange, Point2, Point3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 /// The rounding allowed between two ways to the same point, for a curve of
 /// unit size, as in `split_restrict`.

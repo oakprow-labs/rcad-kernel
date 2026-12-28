@@ -1,7 +1,7 @@
 //! Behavioural tests for `KnotVector`: validation at every threshold, span
 //! lookup at, just below and just above every knot, and multiplicity.
 
-use nurbs::{KnotVector, MAX_DEGREE, MAX_KNOT, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, MAX_KNOT, NurbsError};
 
 /// Clamped uniform knots of the given degree with `interior` distinct
 /// interior knots, on [0, interior + 1].

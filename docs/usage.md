@@ -13,17 +13,22 @@ here, and run as doctests of `kernel` instead.
 
 | Crate | What it holds |
 |---|---|
-| `numeric` | `Tolerance`, the linear and angular tolerances every comparison uses, and the exact predicates `orient2d`, `orient3d` and `coincident`, and `compare_dot_sums`, which orders two sums of dot products exactly. |
-| `geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
-| `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry`, except `Sphere`, and the splines in `nurbs` have one. |
-| `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
-| `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
-| `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. Also `intersect_surfaces`, which finds where two `Plane`s, or a `Plane` and a `Cylinder`, meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
-| `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Will hold operations that build and change whole bodies. Today it holds `Report`, the change report that every operation will return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. See [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
+| `rcad-numeric` | `Tolerance`, the linear and angular tolerances every comparison uses, and the exact predicates `orient2d`, `orient3d` and `coincident`, and `compare_dot_sums`, which orders two sums of dot products exactly. |
+| `rcad-geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
+| `rcad-records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry` and the splines in `nurbs` have one. |
+| `rcad-nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
+| `rcad-fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
+| `rcad-construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis: a line gives a `Plane`, a `Cylinder` or a `Cone`, a circle or arc a `Sphere` or a `Torus`, and a spline a `NurbsSurface`, each with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
+| `rcad-intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or, for the pairs it covers, two `Cylinder`s meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
+| `rcad-topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
+| `rcad-kernel` | Operations that build and change whole bodies. It holds `Report`, the change report that the operations return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. `boolean` unites, intersects and subtracts two solids. See [Booleans](#booleans), [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
+
+Code writes a package's name with an underscore: `rcad_topology` for
+`rcad-topology`. The examples here are built inside this repository, which
+gives the other packages short names as well, so they write `geometry::` where
+a project that depends on the packages writes `rcad_geometry::`.
 
 Units are millimetres and radians. `Tolerance::default()` is 1e-5 mm and
 1e-11 rad.
@@ -103,7 +108,7 @@ values are coincident with each other. After loosening a vertex with
 use geometry::{Frame, ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Entity, Fault, IdSource};
+use rcad_topology::{Body, Entity, Fault, IdSource};
 
 let t = Tolerance::default(); // 1e-5 mm
 let frame = Frame::new(
@@ -821,7 +826,7 @@ A curve with a zero or negative weight, or the wrong number of points, is
 refused with a `NurbsError`.
 
 Both can be held by a `Body`, as `Arc<dyn Curve>` or `Arc<dyn Curve2>`.
-`validate()` skips the winding of a loop with a NURBS p-curve (see
+`validate()` judges the winding of a loop with NURBS p-curves by its area (see
 [Checking a body](#checking-a-body)). Both have records, so a body that holds
 one can be saved (see [Saving and loading](#saving-and-loading)).
 
@@ -1290,8 +1295,11 @@ surfaces as the patches their domains cover, and returns a
 or `Found` with curves, each with its p-curve on both surfaces and its error,
 and isolated points.
 
-It is solved for two planes, and for a plane with a cylinder. Two cylinders
-are `IntersectError::UnsupportedSurface`, never an empty result.
+It is solved for two planes, for a plane with a cylinder, and for two
+cylinders. Two cylinders have closed forms if they are one surface, have
+parallel axes, or have equal radii and axes that meet, and fitted curves
+otherwise. Of those others, a pair that touches or nearly does is
+`IntersectError::SingularIntersection`, never an empty result.
 
 Every rule is a distance against the linear tolerance `T`:
 
@@ -1327,10 +1335,141 @@ plane it is exact. An ellipse so long that its points round by `T` or more is
 under 45 degrees from its axis, and a circle or an ellipse on a cylinder of
 radius less than `T`, are `IntersectError::UnsupportedSurface`.
 
+Two cylinders are judged in this order:
+
+- they are one surface if either patch is everywhere less than `T` from the
+  other's carrier, and the result is `Coincident`. Its facing is that of the
+  normals, which point away from the axes: `Same` for one axis, and
+  `Opposite` for a patch along the outside of the other cylinder;
+- their axes are parallel if they are less than 45 degrees apart and
+  `s (h + s d) < T`, with `s` the sine of the angle between them, `h` the
+  height of the shorter patch and `d` the larger diameter. With `g` the gap
+  between the two circles of the cross-section: nothing if `g >= T`, one
+  touching line if `|g| < T`, and two lines if `g <= -T`. A touch that still
+  cuts goes by the rules of a plane along the axis, above;
+- otherwise, if the radii differ by less than `T`, are `T` or more, and the
+  axes, taken as lines, pass less than `T` from each other, two ellipses with
+  the mean radius `r`, in the two planes that halve the angle between the
+  axes. With `a` that angle their radii are `r / sin(a / 2)` and `r`, and
+  `r / cos(a / 2)` and `r`. The two points where they cross are points of
+  kind `Crossing` where two curves of the result go through them;
+- any other pair, with radii `r <= s` and `h` the distance of the axes taken
+  as lines: nothing if `h - r - s >= T`; two closed curves if
+  `h + r - s <= -T`, so that every ruling of the thinner cylinder reaches `T`
+  or more into the wider; and one closed curve if `h + r - s >= T` and
+  `h - r - s <= -T`, so that only some rulings do. In between the pair touches,
+  or nearly does, and it could be none, one or two curves:
+  `IntersectError::SingularIntersection`. With `r < T` it is
+  `IntersectError::UnsupportedSurface`.
+
+The error's `point` is where they touch, halfway between the two surfaces. The
+rule is one for the whole cylinders, so that point can be outside the patches.
+For axes close to parallel `h` rounds by more than `T`. Then `64 *
+f64::EPSILON` times how far the patches reach, over the sine of the angle
+between the axes, takes the place of `T` in the rule: about 8.5 `T` for patches
+that end 300 m out with axes 1e-4 radians apart.
+
+The two curves are where the rulings of the thinner cylinder enter the wider and
+where they leave it, and the one curve is both, joined where it turns back. None
+has a closed form, so each is a cubic `NurbsCurve`: one of two is fitted over the
+angle on the thinner cylinder, and the one over a parameter `t` that gives the
+angle as `middle + half * cos(t)`. Before its p-curves
+are made, a curve is within `T / 4` of both surfaces all the way along, not
+only where it was sampled: the squared distance of a Bezier piece from an axis
+is a polynomial, and its Bernstein coefficients bound it.
+
+That `T / 4` is a distance to each surface, and where the two cross at a flat
+angle a point near both can still be far along them from the exact curve. So the
+curve is also held to at most `T / 2` from the exact one halfway between its
+samples, plus the rounding of the shapes over the sine of the angle between the
+axes. Where that takes more knots or samples than are allowed, it is held to
+`4 T`, and as a last step only to the surfaces. The result does not say which.
+
+Measured at the default tolerance, on whole cylinders of random radii, angles,
+offsets and seams, the largest distance from a point of the exact curve was
+
+- under `T` in all of 830 pairs with the axes 0.01 radians or more apart and
+  thinner radii of 0.5 mm to 3 m, radii that nearly agree included;
+- `3.3 T` in 168 pairs with thinner radii of 1 to 10 m, over `T` in 3 of them,
+  all with radii of 5 or 10 m that are within 1% of each other;
+- `46 T` with axes 1e-4 to 1e-2 radians apart: in one set of 100 such pairs
+  27 were over `T`, the worst `37 T`, and in another of 40 pairs 11 were, the
+  worst `46 T`. There the rounding is most of it, since the cylinders have to be
+  long for the curves to be whole. Thin pairs, about 1 mm in radius, can also be
+  held only to `4 T`, and have been `2.3 T` off.
+
+Those pairs all have two curves. Of 160 with one and axes 0.1 radians or more
+apart, 2 were over `T`, the worst `3.2 T`, both with thinner radii of some metres
+and less than 100 `T` from having two. 30 pairs with one curve and axes 1e-4 to
+1e-2 radians apart were all under `T`.
+
+These figures are for the default tolerance. Of 60 pairs with radii of 0.5 to
+50 mm and tolerances of 1e-8 to 1e-6 mm, 5 were over `T`, one of them by
+`176 T`, held only to the surfaces; a second set of 40 had none over `T`.
+
+Moving both cylinders moves the curves with them: to within `0.5 T` in 300 pairs
+with axes 0.01 radians or more apart, and in 56 pairs closer to parallel to within
+`0.3 T` but for one, which moved by `3.3 T`.
+
+So do not look for the curves of nearly parallel cylinders, of two pipes some
+metres wide with nearly one radius, or those made at a tolerance finer than the
+default, by their place to within `T`.
+
+Where no such curve or p-curve can be had, the pair is
+`IntersectError::ToleranceNotMet`. That happens to wide pairs that barely pass
+one through the other, with a thinner radius from about 5 m and the thinner only
+a few `T` inside the wider: the p-curves need more samples than are allowed. Of
+40 random pairs with thinner radii of 1 to 10 m, 1 to 5 `T` inside, 9 were
+refused, none under 6 m; another such set of 80 had 20 refused, from 4.9 m. For
+example radii of 9000 and 12000 mm at a right angle, the axes 2999.99998 mm
+apart, are refused after about half a minute. It also happens where a rim or
+the end of a turn passes a curve at its highest or lowest point and that rounding
+over the sine is about `T` or more: 4 of 70 such rims with axes 1e-4 to 3.5e-4
+radians apart, and none of 340 with axes 0.1 to 15 degrees apart.
+
+Wide pairs, nearly parallel ones and those with nearly one radius are slow. In a
+release build most pairs of a few millimetres take under a second. Half of those
+with thinner radii of 1 to 10 m take 7 to 24 s, and the slowest took 71 s. Nearly
+parallel ones take 11 s and up to 114 s, and radii of 80 to 400 mm within 5% of
+each other 16 s and up to 31 s. Pairs with one curve take less, but where they
+almost have two, half of those of 100 mm to 10 m took over 21 s and the slowest
+111 s.
+
+Radii that differ by less than `T` are one radius here. Circles of one radius
+that are not outside each other are nearest where they cross, and neither side
+of the offset between them is the nearer one. So where they cut by less than
+`T`, and by more than the distances round by, the result is the lines of the
+cut that are inside both patches. If neither is, there is a `Tangent` line on
+each side of the offset where that line is inside both and the surfaces are
+less than `T` apart. Towards the axis of the larger radius they are the
+distance of the axes and the difference of the radii apart, which has to be
+less than `T`; on the other side they always are that near. A very shallow cut
+of a thin pair is the exception: where both of its lines are less than `T` from
+the `Tangent` line on the side away from the axis of the larger radius, that
+line is the result, if it is inside both patches.
+
+Where one cylinder of a different radius is inside the other, the lines that a
+touching line stands for can be much further from it than for a plane: with
+radii `r` and `s`, up to about `sqrt(2 r s T / |r - s|)` to each side, and at
+most about the smaller radius. With `T` of 1e-5 mm that is 0.4 mm for radii of
+10 and 9.99 mm, and 141 mm for radii of 10000 and 9999.9 mm, each still one
+`Tangent` line.
+
+The ellipses of two cylinders are up to about half the sum of the radius
+difference and the miss from a surface. Once that sum is about `T`, a rim that
+cuts an ellipse can leave its p-curve half of `T`, which is then not enough,
+and the pair is `IntersectError::ToleranceNotMet`.
+
 A curve is cut to the part inside both patches, up to rounding, so that a line
-can be outside one by up to twice `T` at the most, and a circle or an ellipse
-by up to `T`. A part shorter than `T` is an isolated point. A curve whose ends
+can be outside one by up to twice `T` at the most, and any other curve by up
+to `T`. A part shorter than `T` is an isolated point. A curve whose ends
 are less than `T` apart is closed.
+
+On a fitted curve of two cylinders, a stretch further than `T / 2` outside the
+patches is not added to one that is inside them or nearer. Where two rims cut a
+curve a little apart, as on two pipes that stand on one plane with a slight
+lean, the two are not run together. On its own, within `T`, such a stretch is
+still reported, as a short curve or as points.
 
 An arc ends at the edge of the patch itself. A conic that passes an edge by
 rounding alone is not cut there, and one that stops that little short of it
@@ -1608,10 +1747,12 @@ one are different questions.
 ### A p-curve for an edge
 
 `fit_pcurve` gives an edge's curve `C` a p-curve `p` on a surface `S`, at the same
-parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane and on a cylinder it works
-out `(u, v)` from the curve's points. First try `closed_form_pcurve`, which is exact where
-there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An ellipse cut
-obliquely from a cylinder has none:
+parameter: `S(p(t))` is near `C(t)` for each `t`. On a plane, a cylinder, a cone, a sphere
+and a torus it works out `(u, v)` from the curve's points. A curve may end at a pole of a
+sphere or the apex of a cone, but one through either is `GeometryError::AmbiguousNearest`,
+since `u` jumps there: split it first. First try `closed_form_pcurve`, which is exact
+where there is a closed form (see [Closed-form p-curves](#closed-form-p-curves)). An
+ellipse cut obliquely from a cylinder has none:
 
 ```rust
 use fit::{FitTolerance, PcurveLimits, fit_pcurve};
@@ -1651,14 +1792,14 @@ assert!(fit.bound < stored);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-On a cylinder a point gives `u` only up to whole turns. The path goes the right way round
-however fast the curve is, and it is on the lowest turn that has none of it before the
-start of the domain. A curve that meets the axis has no angle there, and the error is
-`GeometryError::AmbiguousNearest`.
+About an axis a point gives `u` only up to whole turns, and about the tube of a torus `v`
+too. The path goes the right way round however fast the curve is, and it is on the lowest
+turn that has none of it before the start of the domain. A curve that passes through the axis
+has no angle there, and the error is `GeometryError::AmbiguousNearest`.
 
 On a spline surface the caller gives a function from `t` to `(u, v)`, by what it knows of
 the shapes. Without one the error is `FitError::NoParameterMap`. A function can be given on
-a plane and on a cylinder too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
+the other surfaces too: here it is `Some(&|t| Point2::new(t, 10.0 * t.cos()))`.
 
 `fit.bound` is a bound on the distance over the whole domain, not the largest at
 the samples, and it is measured against the curve, so a function that is off shows
@@ -1667,6 +1808,10 @@ are two exceptions to the second. The bound of a p-curve that is already exact i
 8 times what is allowed for rounding, or less. And the bound can be far above the
 error where it comes down slowly, as it does along a join of the surface, and at a
 corner or a jump in the curve's speed if the tolerance is tight.
+
+`u` and `v` are fitted to one figure. Where that runs out of knots, as on a wide
+cylinder, where a radian is far longer than a millimetre, each is fitted as the
+length it covers on the surface.
 
 `PcurveLimits::new` allows a cubic with up to 1,000 interior knots, fitted to up to
 10,000 samples. `with_degree`, `with_max_interior_knots` and `with_max_samples`
@@ -1768,8 +1913,8 @@ the domain and the knots of both curves. More of them bring the bound down towar
 the largest error.
 
 The curve may be a line, a circle, an ellipse or a spline, and the surface a
-plane, a cylinder or a spline surface. Any other is `FitError::UnsupportedCurve`
-or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
+plane, a cylinder, a cone, a sphere, a torus or a spline surface. Any other is
+`FitError::UnsupportedCurve` or `FitError::UnsupportedSurface`. Beside a break of the surface the bound comes
 down more slowly, so a p-curve that runs along one needs many samples.
 
 ```rust
@@ -2136,27 +2281,52 @@ clockwise turn is a turn about the reversed direction.
 A line whose angle to the axis is within the angular tolerance of 0 or pi
 (`<`) gives a `Cylinder`, where `u` is the angle and `v` runs along the axis
 from the foot of the line's start on the axis. A line within the angular tolerance of a
-right angle (`<`) gives a `Plane`, whose domain holds the swept sector widened
-by the linear tolerance, as import widens one, and whose map is polar: the
-`(u, v)` of a point are its coordinates in the plane's axes. Any other line, a
-circle and a spline give a `NurbsSurface` of degree 2 in `u`, where `u` goes
-round the axis and `v` along the profile, and `u` is the parameter of the spline
-`NurbsCurve::from_circle` makes of a circle over `[0, angle]`, not the angle (see
-`AngleMap`), and `v` is the profile's own parameter. For a circle that is the
-parameter of its spline, and `AngleMap::from_circle` gives it from the angle.
-The row of the net at `u = 0` is the profile's control points, bit for bit. A
-full turn closes to rounding.
+right angle (`<`) gives a `Plane`, whose domain holds the swept sector widened by the
+linear tolerance, as import widens one, and whose map is polar: the `(u, v)` of a
+point are its coordinates in the plane's axes. Any other line gives a `Cone` through
+its two ends. Its `z` is the axis, or the axis reversed where the line gets farther
+from the axis that way, since a `Cone` widens along its `z`. `u` is the angle, or its
+negative when `z` is reversed, and `v` runs along that `z` from the foot of the line's
+start. A line whose ends are out of the profile's plane by different amounts is skew
+to the axis: what it goes sideways widens nothing, so unless it is within the
+tolerance of along or square to the axis by its direction, its angle is the one in
+that plane, which can make it a `Cylinder` too. An end that would be a cone's apex
+(below) counts as on the axis for that angle.
+
+An arc whose centre is less than the linear tolerance from the axis (`<`) gives a
+`Sphere`, and any other a `Torus`, whose ring radius is the centre's distance. Both have
+the axis for their `z` and the angle for `u`, and `v` is the angle round the arc, up
+from the side away from the axis. Out of the profile's plane by less than the tolerance,
+the arc is judged in that plane. The tube of a torus may be as wide as its ring or wider
+if the arc stays on the outer part. An arc that gets to the linear tolerance from the axis
+or nearer, with its centre off the axis, is `Geometry(TorusReachesAxis)`, and so is one
+with its centre the tolerance or more past the axis, which is all on the inner part. That
+includes a gently bulged side, as of a barrel, however far it is from the axis. The arc's
+spline, from `NurbsCurve::from_circle`, can be turned instead if its control points stay
+on the profile's side, as a barrel's do. A sphere whose centre was a little off the axis
+still goes through the ends of the arc, so its radius can differ from the arc's, for a
+short arc near a pole by far more than the centre was off.
+
+A spline gives a `NurbsSurface` of degree 2 in `u`, where `u` goes round the axis and `v`
+along the profile, and `u` is the parameter of the spline `NurbsCurve::from_circle` makes
+of a circle over `[0, angle]`, not the angle (see `AngleMap`), and `v` is the profile's
+own parameter. The row of the net at `u = 0` is the profile's control points, bit for
+bit. A full turn closes to rounding.
 
 `RevolutionMap::apply(t, angle)` gives the surface's `(u, v)` for the profile's
 point at `t`, turned by `angle`. It fails with `Geometry(ParameterOutOfDomain)`
 for an angle outside `[0, turn]` (both ends are inside), and for a circle, whose
 `t` is its angle, for a `t` off the arc. For a line or a spline `t` is not
 checked: the surface refuses a `v` outside its domain when it is evaluated.
-`collapsed` says which ends of the profile, less than the linear tolerance from
-the axis, make a side of the surface a single point: a cone's apex, or the poles
-of a sphere. A cylinder and a plane have none. The surface is not moved onto the axis. For a line within the
-angular tolerance of parallel or perpendicular, `deviation` is the most a point
-can be off the true revolution.
+`collapsed` says which ends of the profile, less than the linear tolerance from the axis,
+make a side of the surface a single point: a cone's apex, or the poles of a sphere. A
+cone also has its apex at an end that is past the axis in the profile's plane, though out
+of that plane by enough to be further from it, and so has a sphere its pole. A cylinder,
+a plane and a torus have none. A spline surface is not moved onto the axis, but a cone's
+apex and a sphere's pole are on it exactly. For a line within the angular tolerance of
+parallel or perpendicular, for an end of a cone's line that is put on the axis or is out
+of the profile's plane, and for an arc that is out of that plane or has its centre or an
+end put on the axis, `deviation` is the most a point can be off the true revolution.
 
 The checks run in this order. The axis direction must not be zero or non-finite
 (`Geometry(InvalidDirection)`) and the origin must be finite
@@ -2195,7 +2365,7 @@ assert!((point - Point3::new(0.0, 2.0, 2.5)).length() < 1e-12);
 // A slanted line from the axis is a cone, and its apex side is collapsed.
 let slant = Line::between(origin, Point3::new(3.0, 0.0, 4.0), tolerance)?;
 let cone = revolve_line(&slant, origin, z, PI, tolerance)?;
-assert!(matches!(cone.surface, RevolvedSurface::Spline(_)));
+assert!(matches!(cone.surface, RevolvedSurface::Cone(_)));
 assert!(cone.collapsed.v_start && !cone.collapsed.v_end);
 
 // A half circle about a centre on the axis is a sphere, collapsed at both
@@ -2203,10 +2373,19 @@ assert!(cone.collapsed.v_start && !cone.collapsed.v_end);
 let frame = Frame::new(origin, Vector3::new(0.0, 1.0, 0.0), z, tolerance)?;
 let arc = Circle::new(frame, 2.0, ParameterRange::new(0.0, PI)?, tolerance)?;
 let sphere = revolve_circle(&arc, origin, z, PI, tolerance)?;
+assert!(matches!(sphere.surface, RevolvedSurface::Sphere(_)));
 assert!(sphere.collapsed.v_start && sphere.collapsed.v_end);
 let (u, v) = sphere.map.apply(FRAC_PI_2, FRAC_PI_2)?;
 let point = sphere.surface.as_surface().evaluate(u, v)?;
 assert!((point - Point3::new(0.0, 2.0, 0.0)).length() < 1e-12);
+
+// About an axis 5 away from the centre a whole circle is a torus.
+let ring = Circle::new(frame, 2.0, ParameterRange::FULL_TURN, tolerance)?;
+let torus = revolve_circle(&ring, Point3::new(5.0, 0.0, 0.0), z, PI, tolerance)?;
+let RevolvedSurface::Torus(torus) = torus.surface else {
+    panic!("an arc off the axis gives a torus");
+};
+assert_eq!([torus.major_radius(), torus.minor_radius()], [5.0, 2.0]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -2226,13 +2405,28 @@ samples that depend on the path and the tolerance only: each smooth piece starts
 as 4 equal steps (`INITIAL_STEPS_PER_PIECE`), and a step is halved while one
 step differs by more than `STEP_ERROR` (1e-12 rad) from two steps through its
 midpoint, or from two through a point 0.382 of the way along it (a difference of
-exactly `STEP_ERROR` is accepted), unless its chord is at most the linear
-tolerance. The second point keeps a step that holds
-whole turns of a helix from reading as no twist. A frame at a parameter between two
-samples is one step from the sample before it, so a frame never depends on which
-other parameters were asked, or in what order, and a second `PathFrames` on the
-same input gives the same frames bit for bit. `samples()` lists the parameters.
-More than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
+exactly `STEP_ERROR` is accepted). The second point keeps a step that holds
+whole turns of a helix from reading as no twist. A step whose ends do not fix the
+turn between them, because its chord is at most the linear tolerance or all but
+square to the two tangents, is halved too, unless its end and both those points
+are within that tolerance of its start.
+
+A frame at a parameter between two samples is one step from the sample before it.
+Where the ends of that step do not fix the turn well, as just past a sample, it
+comes by whichever fixes it best: that step, one from the sample after, or two from
+the sample before through a point between. So a frame never depends on which other
+parameters were asked, or in what order, and a second `PathFrames` on the same
+input gives the same frames bit for bit. `samples()` lists the parameters. More
+than `MAX_STEPS` (2^18) steps is `FrameError::TooManySteps`.
+
+What a path does inside the linear tolerance is not followed. After a cusp, or a
+bend tighter than the tolerance, every later frame of a path that is not plane is
+off, by any angle where the bend is all but a cusp. On a plane path these frames
+are right but for rounding, up to 1.2e-3 rad measured 1 km from the origin, with
+two exceptions. Where the tangent is reversed from one sample to the next, `x`
+stays instead of turning half round in the plane, or ends on either side if rounding
+decides. And a corner between knots a few ulps apart can turn every later frame by
+up to 0.01 rad for each step that goes round it.
 
 Failures are `FrameError`s. `new` checks, in order: the rule's vector (zero or
 not finite is `Geometry(InvalidDirection)`), then creases of the path at the
@@ -2245,7 +2439,9 @@ parameter, and `Geometry(ParameterOutOfDomain)` for a parameter off the path.
 The Frenet frame is refused where the size of the part of the second derivative
 square to the tangent, times the domain's length squared over two, is at most
 the linear tolerance. `frenet_frame`, `fixed_direction_frame` and `double_reflection`
-(one step) are also public.
+(one step) are also public. A single step can turn `x` by any angle where its
+chord is only rounding or is square to the two tangents; `PathFrames` goes round
+such steps.
 
 ```rust
 use construct::{FrameRule, PathFrames};
@@ -3110,14 +3306,16 @@ the face it bounds. `EdgeGeometry` carries them. The p-curve has the same
 parameter as the curve, so on a plane a line's p-curve is a `Line2` with unit
 velocity over the same domain.
 
-This builds a square sheet: one square face on each side of the plane, sharing
-four edges.
+This builds a square sheet: one square face, with four free edges. The Euler
+operators get there through a two-sided square, one face on each side of the
+plane, and `remove_face` then takes the back face away. A two-sided square is a
+valid body, but a finished sheet is stored with one side.
 
 ```rust
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 
 let t = Tolerance::default();
 // The plane z = 0, with u along x and v along y.
@@ -3193,6 +3391,16 @@ assert_eq!(body.vertices().len(), 4);
 assert_eq!(body.edges().len(), 4);
 assert_eq!(body.faces().len(), 2);
 assert!(body.validate(t).is_ok());
+
+// Remove the back face, which frees its side of the four edges, and say that
+// the body is a sheet.
+body.remove_face(back)?;
+body.set_kind(rcad_topology::BodyKind::Sheet);
+assert_eq!(body.faces().len(), 1);
+assert_eq!(body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none()).count(), 4);
+assert_eq!(body.kind(), rcad_topology::BodyKind::Sheet);
+assert_eq!((body.vertices().len(), body.edges().len()), (4, 4));
+assert!(body.validate(t).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -3216,13 +3424,14 @@ face of its own again, in the same shell. It refuses a loop that is not a hole
 (`ShellWouldSplit`). Neither operator joins or splits shells; faces of two
 shells are `DifferentShells`.
 
-On the square sheet above, the front face becomes a hole in the back:
+On the two-sided square above, before its back face is removed, the front face
+becomes a hole in the back:
 
 ```rust
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, Corner, EdgeGeometry, IdSource};
+# use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0), t)?;
 # let side = geometry::ParameterRange::new(-10.0, 10.0)?;
@@ -3295,7 +3504,7 @@ round the first four; of these five, it refuses only the last.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -3325,7 +3534,7 @@ let edge = |a: Point3, b: Point3| -> Result<EdgeGeometry, geometry::GeometryErro
     })
 };
 
-// The square sheet of "Building a body": two faces, four edges.
+// The two-sided square of "Building a body": two faces, four edges.
 let corners = [
     Point3::new(0.0, 0.0, 0.0),
     Point3::new(1.0, 0.0, 0.0),
@@ -3376,7 +3585,7 @@ let front_loop = body.halfedges().get(front)?.parent_loop().ok_or("free")?;
 let front_face = body.loops().get(front_loop)?.face();
 assert_eq!(
     body.remove_face(front_face),
-    Err(topology::TopologyError::OnlyFaceOfShell)
+    Err(rcad_topology::TopologyError::OnlyFaceOfShell)
 );
 assert_eq!(body.faces().len(), 1);
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -3411,7 +3620,7 @@ gives the body back, apart from the IDs of the edges and halfedges.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3452,7 +3661,7 @@ gives the body back, apart from the IDs of the edges and halfedges.
 # let back = body.halfedges().get(body.halfedges().get(front)?.twin())?.parent_loop();
 # let back = body.loops().get(back.ok_or("no face on that side")?)?.face();
 # body.set_face_sense(back, false)?;
-// The square sheet above, with its back face turned: split its edge from
+// The two-sided square above, with its back face turned: split its edge from
 // corner 0 to corner 1 halfway.
 let old = body.halfedges().get(first)?.edge();
 let old_id = body.edges().id(old)?;
@@ -3508,7 +3717,7 @@ halfedges run the same way: naming `keep`'s own two vertices always passes.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3616,7 +3825,7 @@ as `gone`, `keep`'s vertices end first as survivors, and no p-curve.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3734,11 +3943,12 @@ and `NurbsCurve2` pieces, such as a slot or a half disc, is judged by its signed
 area with a bound on rounding: an area no larger than its bound fails with
 `Fault::LoopTooThin`, so a loop that cannot be certified is refused, never judged the wrong way. A
 spline whose area cannot be had (overflow, or weights too far apart) counts as
-too thin. A loop with any other p-curve (or one with no record) and a loop with
-no edges are skipped, not failed. Where a side of the face is collapsed to a
+too thin. A loop with a p-curve of any other type, which has no record, and a
+loop with no edges are skipped, not failed. Where a side of the face is collapsed to a
 point, as at a cone's apex or a sphere's pole, the loop follows the path of the
-marker set there with `set_collapsed_side`. The path must be a `Line2`, or the
-loop is skipped. A whole sphere without its markers encloses no area in (u, v)
+marker set there with `set_collapsed_side`. The path is one more piece of the
+loop and may be of any of those four types; a curved one adds its area. A path
+of another type leaves the loop skipped. A whole sphere without its markers encloses no area in (u, v)
 and fails with `Fault::DegenerateLoop`. It does not check
 that edges lie on their faces' surfaces; `validate_geometry` does (see
 [Geometric validity](#geometric-validity)).
@@ -3863,7 +4073,7 @@ body, and then changes nothing.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::Fault;
+use rcad_topology::Fault;
 
 let t = Tolerance::default();
 let mut body = block([1.0, 2.0, 3.0], &world(), t)?.body;
@@ -3909,11 +4119,11 @@ is left as it was: every moved shape is made before any is stored.
 use geometry::{Frame, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::TopologyError;
+use rcad_topology::TopologyError;
 
 let t = Tolerance::default();
 let mut body = block([2.0, 3.0, 5.0], &world(), t)?.body;
-let corners = |body: &topology::Body| -> Vec<Point3> {
+let corners = |body: &rcad_topology::Body| -> Vec<Point3> {
     body.vertices().iter().map(|(_, v)| v.position()).collect()
 };
 let before = corners(&body);
@@ -3952,12 +4162,15 @@ assert_eq!(body.record()?, record);
 mm², as a `Measure`: `value()` and `error()`, the most the exact area can be
 from it. The area is an integral on the exact surfaces, not a sum over a mesh:
 Green's theorem turns the integral of `|S_u × S_v|` over a face's region in
-`(u, v)` into one along its loops, taken as they are. A seam needs no special
+`(u, v)` into one along its loops. A seam needs no special
 case. A side collapsed to a point is followed along the path of its marker
 (`set_collapsed_side`). At constant `v`, as at the pole of a sphere or the apex
 of a cone, the path adds nothing and the result is the same without a marker. At
-constant `u` the marker is needed: without it the result can be wrong and the
-error does not show it. A sheet or an open shell has an area. A face whose loops
+constant `u` the step left by a missing marker is closed like any other (below),
+but not one of more than half a turn of a surface that closes on itself in `v`,
+which is taken as no gap: there the marker is needed, and without it the result
+can be wrong and the error does not show it. A sheet or an open shell has an
+area. A face whose loops
 wind the other way for its sense has a negative one.
 
 On a surface with breaks, such as a spline's knot lines, each p-curve is cut
@@ -3985,13 +4198,47 @@ fails the whole.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::MeasureOptions;
+use rcad_topology::MeasureOptions;
 
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let area = made.body.area(&MeasureOptions::default().with_error(1e-9))?;
 assert!((area.value() - 22.0).abs() <= area.error());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+A loop whose p-curves do not quite meet in `(u, v)`, as a boolean of bodies
+that miss each other by under a tolerance can leave one, is closed for an area
+or a volume by the straight segment from each p-curve's end to the next one's
+start. A step of more than half a domain round a surface that closes on itself
+goes round the surface. The error still does not cover p-curves that are off
+their edges by less than the tolerance, so that faces do not quite meet. A
+volume takes what is between them times its distance from the origin. For two
+boxes of 1.5 to 36 mm sides that nearly miss, a vertex or an edge of one near a
+face or an edge of the other, the largest differences found from the volume of
+the exact boxes were, about 1 m out, 2e-8 mm³ at the default tolerance and
+1.5e-4 mm³ at a tolerance of 2^-10 mm, and within 8 mm of the origin 5e-10 and
+5e-6 mm³. These are the largest of random samples and not bounds. About 1 m out
+the errors returned were up to 7e-10 mm³ for sides of 1.5 to 6 mm and 2.3e-8 mm³
+for sides of 9 to 36 mm. It grows with the distance from the origin and, faster
+than in proportion, with the tolerance. Measure near the origin where that
+matters. Areas are off too: for intersections of two boxes at general angles
+the largest differences found in samples, not a bound, were about 4e-8 mm² at a
+tolerance of 1e-5 mm and 6e-5 mm² at 2^-10 mm, against returned errors of about
+2e-12 mm². The samples leave out boxes tilted against each other by about a
+tolerance over their size, where the boolean itself drops slivers within
+tolerance.
+`signed_shell_volume` does not add the segments.
+
+An ordinary oblique cut is off by far more than those boxes. For a cylinder of
+radius `r` and height `3r`, cut through its middle by a plane tilted towards +y,
+the volume about 1.6 m from the origin was off by 6e-4 mm³ for `r` = 1 mm and a
+tilt of 0.3 rad, 1.1e-2 mm³ for `r` = 10 mm and 45 degrees, and 9e-2 mm³ for
+`r` = 50 mm and 0.3 rad, all at the default tolerance, and by 0.16 mm³ for
+`r` = 1 mm at a tolerance of 2^-10 mm. Other directions of the tilt give other
+amounts. The error returned does not cover it. To measure such a body, copy it
+with `Body::duplicate`, move the copy home with `Body::transform` and measure
+the copy. That leaves a far smaller difference, which the error returned may
+still not cover.
 
 ### Volume
 
@@ -4010,10 +4257,16 @@ a volume. A sheet, and a solid or
 shell with a free halfedge, has none, and `volume` and `shell_volume` fail with
 `MeasureError::NoVolume`. The options are checked first.
 
+The default target is an absolute 1e-6 mm³, and the error includes a bound on
+rounding that grows with the volume. A body of about 1e8 mm³ or more can
+therefore fail with `ErrorNotReached`, as a cube 700 mm on a side does, although
+the value is right to about 1e-15 of itself. Pass a target that fits the size of
+the body with `with_error`.
+
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::MeasureOptions;
+use rcad_topology::MeasureOptions;
 
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let volume = made.body.volume(&MeasureOptions::default().with_error(1e-9))?;
@@ -4076,7 +4329,7 @@ is inside out:
 use geometry::{Frame, Point3, Vector3};
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::GeometricError;
+use rcad_topology::GeometricError;
 
 let t = Tolerance::default();
 let mut body = block([10.0; 3], &world(), t)?.body;
@@ -4130,7 +4383,7 @@ string, a number or `null` is a `serde` error.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, Entity, Fault, IdSource};
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, Entity, Fault, IdSource};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -4155,7 +4408,7 @@ let edge = |a: Point3, b: Point3| -> Result<EdgeGeometry, geometry::GeometryErro
     })
 };
 
-// The square sheet of "Building a body": two faces, four edges.
+// The two-sided square of "Building a body": two faces, four edges.
 let corners = [
     Point3::new(0.0, 0.0, 0.0),
     Point3::new(1.0, 0.0, 0.0),
@@ -4260,7 +4513,7 @@ field `tolerance`, so a struct literal needs it.
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::{Tolerance, ToleranceError};
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource, TopologyError};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource, TopologyError};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -4322,7 +4575,7 @@ A box with one vertex at the limit, then one step above it:
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::{Entity, Fault};
+use rcad_topology::{Entity, Fault};
 
 let t = Tolerance::default();
 let mut body = block([2.0, 3.0, 5.0], &world(), t)?.body;
@@ -4348,7 +4601,7 @@ tolerance)` rebuilds the body with the same IDs and checks its structure with
 `validate_structure`, not its winding.
 
 ```rust
-use topology::{Body, IdSource};
+use rcad_topology::{Body, IdSource};
 use numeric::Tolerance;
 
 let body = Body::new(IdSource::new());
@@ -4382,11 +4635,11 @@ so one that is not along an axis can come back with its last bit changed,
 and again on each reload. Compare such geometry within tolerance.
 
 Only `Line`, `Circle`, `Ellipse`, `NurbsCurve`, `Line2`, `Circle2`, `Ellipse2`,
-`NurbsCurve2`, `Plane`, `Cylinder`, `Cone`, `Torus` and `NurbsSurface` have
-records, so a body on a `Sphere` cannot be saved yet: `records` recognises a
-shape by downcasting it through `as_any()`, and a shape it does not know has
-none. A body that uses another `Curve`, `Curve2` or `Surface` cannot be saved,
-and `record()` fails with `TopologyError::NoGeometryRecord`.
+`NurbsCurve2`, `Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus` and `NurbsSurface`
+have records. `records` recognises a shape by downcasting it through
+`as_any()`, and a shape it does not know has none. A body that uses another
+`Curve`, `Curve2` or `Surface` cannot be saved, and `record()` fails with
+`TopologyError::NoGeometryRecord`.
 
 A spline comes back bit for bit: its degree, knots, points and weights are
 stored as given and rebuilt by the same constructor. `build` fails with a
@@ -4458,7 +4711,7 @@ crate, in its `//!` docs. `crates/kernel/tests/usage.rs` checks that the two
 copies match.
 
 ```text
-use kernel::{EntityRef, Entry, Fate, Inventory, Report};
+use rcad_kernel::{EntityRef, Entry, Fate, Inventory, Report};
 use topology::StableId;
 
 let face = |n| EntityRef::face(StableId::new(n).unwrap());
@@ -4494,6 +4747,81 @@ both.check(&[inventory(&[1, 2])], &inventory(&[2, 3, 5]), 0)?;
 assert_eq!(both.entry(face(3)), Some(&Entry::Piece(face(1))));
 assert_eq!(both.fates()[&face(1)], [Fate::InPieces].into());
 ```
+
+### Parent records
+
+Each entity of a body may name the entities it came from, its parents, by
+stable ID. They are history: a parent need not exist any more.
+`Body::set_parents(entity, &ids)` replaces the list, an empty one clears it, and
+`Body::parents(entity)` reads it. The list is kept as given: in its order, with
+an ID named twice still there twice, and of any length. `validate_structure`
+and `validate`, and so loading, read it only to refuse an entity that names
+itself, with `Fault::SelfParent`.
+
+```rust
+use rcad_topology::{Body, Entity, IdSource, StableId};
+use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
+use numeric::Tolerance;
+use std::sync::Arc;
+
+let tolerance = Tolerance::default();
+let origin = Point3::new(0.0, 0.0, 0.0);
+let frame = Frame::new(origin, Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0), tolerance)?;
+let side = ParameterRange::new(-1.0, 1.0)?;
+let mut body = Body::new(IdSource::new());
+body.make_vertex_face_shell(origin, Arc::new(Plane::new(frame, side, side, tolerance)?))?;
+let (handle, _) = body.vertices().iter().next().ok_or("no vertex")?;
+let vertex = Entity::Vertex(handle);
+
+let parents = [StableId::new(900).ok_or("zero")?, StableId::new(901).ok_or("zero")?];
+body.set_parents(vertex, &parents)?;
+assert_eq!(body.parents(vertex)?, parents);
+let loaded = Body::from_record(&body.record()?, IdSource::new(), tolerance)?;
+assert_eq!(loaded.record()?, body.record()?);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+In JSON a body without parents has no `"parents"` key, so it is written as
+before and a file from before parents loads with none. With them, the body has
+one more key, after `shells`, with an entry for each entity that has any, in
+order of the entity's ID:
+
+```json
+"parents": [
+  { "id": 1, "parents": [900, 901] }
+]
+```
+
+Loading refuses two entries for one `id` (`LoadError::DuplicateId`), an `id`
+that no entity of the body has (`LoadError::UnknownId`), and an entity that
+names itself (`LoadError::Invalid`). An empty list, or an empty `"parents"`,
+is accepted and not written back. The JSON has no version number: a key that
+may be absent has a default and is left out when it holds it, as this one is.
+An older build ignores the key, and drops the history without saying so.
+
+What each operator of `Body` does to the lists. No operator of `Body` writes a
+list of its own: the caller that knows where an entity came from does, as the
+split steps of the boolean in `kernel` do for the pieces of an edge or a face.
+A piece names the entity that was split, not that entity's parents.
+
+| Operator | Lists |
+|---|---|
+| `invert`, `transform` | All kept. |
+| `split_edge_make_vertex` | The old edge's and its halfedges' go; the vertex and the halves have none. |
+| `join_edges_kill_vertex` | Those of the two edges, their halfedges and the vertex go; the new edge has none. |
+| `sew_edges` | Those of the two halfedges, the edge of `gone` and any merged vertex or shell go; the rest are kept. |
+| `cut_edge` | All kept; the new edge, halfedges, vertices and shell have none. |
+| `make_vertex_face_shell`, `make_edge_vertex`, `make_edge_face`, `cap_boundary` | All kept; what is made has none. |
+| `kill_vertex_face_shell`, `kill_edge_vertex`, `kill_edge_face`, `remove_face` | Those of what is removed go. |
+| `kill_edge_make_hole`, `make_edge_kill_hole` | Those of what is removed go; the new loop or edge has none. |
+| `kill_face_make_handle` | The face's goes; the loop keeps its own. |
+| `make_face_kill_handle` | All kept; the new face has none. |
+| `remove_faces` | Those of what is removed go; a new shell has none. |
+| `renew_id` | The entity keeps its list under the new ID. |
+| `duplicate`, `copy_from` | Copied as they are. |
+| `copy_from_with_new_ids` | Parents that were in the copied body take their new IDs; the others are dropped. |
+
+An operation that fails leaves every list as it was.
 
 ## Extruded bodies
 
@@ -4558,7 +4886,7 @@ the outer loop or another hole, or that is not inside the outer loop.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{GeometryError, Line, Point3, Vector3};
-use kernel::{Entry, LayeredRole, extrude_solid};
+use rcad_kernel::{Entry, LayeredRole, extrude_solid};
 use numeric::Tolerance;
 use std::collections::BTreeSet;
 use topology::{IdSource, MeasureOptions};
@@ -4600,32 +4928,49 @@ and gives a solid, as a `LayeredBody`. The angle is in radians, and the turn is
 anticlockwise seen against the axis's direction. For the other way, reverse the
 direction. For a full turn, pass exactly `TAU`.
 
-The profile is made of lines along the axis, which sweep a `Cylinder`, and lines
-square to it, which sweep a `Plane`. For a full turn it can also have splines, which
-sweep a `NurbsSurface`, if it has an edge on the axis or is one closed spline. A
-spline can be next to another or to a line square to the axis, but not yet to one
-along it. Circles, slanted lines and holes are errors for now; a circle or a slanted
-line given as a spline is not.
+The profile is made of lines along the axis, which sweep a `Cylinder`, lines
+square to it, which sweep a `Plane`, and slanted lines, which sweep a `Cone`. An arc
+about a centre on the axis sweeps a `Sphere`, and any other arc a `Torus`. It can also
+have splines, which sweep a `NurbsSurface`. Any of them can be next to any other. Holes
+are errors for now. An arc that would make a torus reaching its own axis is an error too,
+but given as a spline it is not.
 
-A part turn has two caps: one on the profile's plane, and one on that plane turned
-by the angle. Each corner of the profile goes round on a `Circle` whose parameter
-is the angle. A full turn has no caps. Its cylinders have their seam where the
-profile was, and so do the sides of its splines. Its planes have no seam. A corner
-at the end of a spline goes round on a spline as well, whose parameter is the `u` of
-that side's surface and not the angle, so every p-curve on both of its sides is exact.
+A part turn has two caps: one on the profile's plane, and one on that plane turned by
+the angle. Each corner of the profile goes round on a `Circle` whose parameter is the
+angle, or on a spline between a spline side and another or a plane (below). A full
+turn has no caps. Its sides have their seam where the profile was, but for its planes,
+which have none. A corner at the end of a spline goes round on a spline as well, unless it
+meets an arc, a line along the axis or a slanted one.
+That spline's parameter is the `u` of the side's surface and not the angle, so every
+p-curve on both of its sides is exact.
+
+Where a spline meets an arc, a line along the axis or a slanted one, the corner stays on
+a `Circle`, and the side of the arc or line stays exact. The p-curve of the circle on the
+spline side is fitted, at the angle, with a knot where the arcs of the circle's spline
+meet. The fit aims at a hundredth of the linear tolerance, or at 4 times the gap between
+the spline and the other edge if that is more. If that would take too long, which it does
+on a radius very large against the tolerance, it may use up to 10 times the tolerance. If
+its bound on the distance is the linear tolerance or more, the edge stores it (the next
+`f64` above the bound).
 
 A full turn of a profile that is clear of the axis is a ring, which has a hole
-through it. A rectangle makes a washer, with two flat faces and two walls. A closed
+through it. A rectangle makes a washer, with two flat faces and two walls. A whole circle
+makes one face, a whole `Torus`, with two seams. A closed
 spline makes one face with two seams: the spline itself, and the circle where it
 closes, which is a spline as well. It may have a corner where it closes, but not
-elsewhere: `Profile::new` cuts a spline at its creases, and several pieces with none
-on the axis are an error for now. Far from the origin, rounding alone can look like a crease at the
-angular tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
+elsewhere: `Profile::new` cuts a spline at its creases, and each piece then makes its
+own face. Far from the origin, rounding alone can look like a crease at the angular
+tolerance. A larger `crease_angle`, such as `1e-6`, keeps the spline whole.
 
 An edge of the profile is on the axis if both its ends are less than the linear
 tolerance from it. It sweeps nothing. The caps of a part turn share it. After a
 full turn it is gone, and a plane that reaches the axis is a disc with one edge.
 The profile need not be exact there: the solid has such an edge on the axis itself.
+
+A cone that reaches the axis has its apex there, with a pole as described below for a
+spline. An end of its line less than the linear tolerance from the axis goes on to it.
+The same goes for a sphere and its arc: half a circle about a centre on the axis makes a
+ball with one face, one edge and two poles.
 
 Where a spline side reaches the axis next to such an edge it has a pole: one vertex,
 with a `CollapsedSideMarker` on the face for the side of its (u, v) that is that point.
@@ -4635,6 +4980,8 @@ it the control points next to it that are as near, of which there can be at most
 fewer than the spline's degree. If the spline ends farther off than that, there is no
 pole, also when the next edge starts on the axis across a gap. All other control points
 have to stay the tolerance or more away, so a side cannot touch the axis at its middle.
+A part turn can also meet the axis at a single corner of a spline, with no edge along the
+axis: the two caps share that vertex. A full turn of such a profile is an error.
 
 The report has the same roles and positions as an extrusion's, with the circles as
 its uprights. What the two ends of a turn share is in ring 0, and so are the seams
@@ -4644,11 +4991,13 @@ A `RevolveError` is one of:
 
 - `Holes`: the profile has holes;
 - `UnsupportedSide`: the side of an edge is not built yet, with its position. That is
-  a circle or a slanted line, and a spline next to a line that sweeps a `Cylinder`,
-  in a part turn, or among several edges with none on the axis;
+  a line within the angular tolerance of along or square to the axis that is too long to
+  be taken as exactly so, an arc as far as that out of the profile's plane, or an arc
+  of a sphere with an end past the axis that is out of the plane and clear of the axis;
 - `Construct`: the axis has no direction, the angle is not above 0 or is over a
   full turn, or the profile is not in a plane that holds the axis or reaches
-  across it. For a spline its control points are what counts;
+  across it. For a spline its control points are what counts, and for an arc the points
+  where it is nearest to the axis and farthest from it;
 - `CapsTooClose`: a corner off the axis ends up less than the linear tolerance
   from where it started, with its position and the distance. A very small turn
   does that, and so does one just short of a full turn;
@@ -4664,7 +5013,12 @@ A `RevolveError` is one of:
   that error with that length. So does a line along the axis and clear of it that
   is itself shorter than the tolerance; only a line made with a finer tolerance
   is that short. A spline gives it for a control point less than the tolerance from
-  the axis that does not go on to it with an end, with that distance;
+  the axis that does not go on to it with an end, with that distance. An arc that is not
+  about a centre on the axis and gets that near it, or to that distance, gives
+  `Geometry(TorusReachesAxis)`, and so does one whose centre is past the axis by that
+  distance or more, such as a barrel's side: give it as a spline. A p-curve next to a
+  side with the angle that cannot be brought within 10 times the linear tolerance gives
+  `Fit` here, with the spline's position;
 - `Layered` and `Invalid`, as for an extrusion.
 
 `ClearOfAxis` is no longer returned. It was for a full turn of a profile clear of
@@ -4675,7 +5029,7 @@ A profile that crosses itself is not found.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
-use kernel::revolve_solid;
+use rcad_kernel::revolve_solid;
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -4798,11 +5152,23 @@ A `LoftError` is one of:
 - `Cap`: an end section is out of its plane by a tenth of the linear tolerance or
   more, or bounds no area. Only for a solid: the end sections of a sheet, and any
   section between, need not be flat, and a point has no cap;
+- `CrossesCap`: a side of a solid passes through the flat cap on an end section,
+  as beside two nearly coincident sections: it goes from more than the linear
+  tolerance on one side of the cap's plane to more than that on the other, all
+  the while more than the tolerance inside the cap's outline. A side that, where
+  it passes through the plane, is outside the outline or no more than the
+  tolerance inside it is built, and so is one that comes to the plane and goes
+  back. Between the two, where the side is that far to one side of the plane only
+  outside the outline or near it, either can happen;
+- `CapUndecided`: whether a side passes through a cap was not decided within the
+  work allowed. Straight outlines are not affected. It takes a curved outline
+  that is very large next to the tolerance: with the default tolerance, a circle
+  of radius 10 000 whose side passes through the plane right at the rim;
 - `NoInside`: the volume is less than the area of the sides times the linear
   tolerance, as when all sections are in one plane;
 - `Layered` and `Invalid`, as for an extrusion.
 
-A loft that crosses itself or folds back is not found.
+Apart from the caps, a loft that crosses itself or folds back is not found.
 
 A side is one face, so it may not have a crease inside. What to do about a `Crease`
 depends on where it comes from:
@@ -4834,7 +5200,7 @@ at a slant of 45 degrees or more, with its start at the tip of the cut, can be
 ```text
 use construct::LoftSection;
 use geometry::{Line, Point3};
-use kernel::{LoftBodyOptions, loft_solid};
+use rcad_kernel::{LoftBodyOptions, loft_solid};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use topology::{IdSource, MeasureOptions};
@@ -4927,10 +5293,7 @@ crossed. The report has the same roles as an extrusion's.
 
 A spiral given as one curve takes sections in proportion to its turns, and time
 that grows with their square. A tolerance much coarser than the profile can leave
-a solid inside out, which is `Invalid`; a sheet has no inside and is built. For
-now a path away from the origin, or a spline with uneven knots, can also be
-refused without cause, as `SweepToleranceNotMet` or `SweepFolds`, because of a
-fault in `PathFrames` that is being fixed separately.
+a solid inside out, which is `Invalid`; a sheet has no inside and is built.
 
 A `SweepError` is one of:
 
@@ -4953,7 +5316,7 @@ passes the centre of curvature by a little between those places is not found.
 use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
 use fit::FitTolerance;
 use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
-use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+use rcad_kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
 use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{IdSource, MeasureOptions};
@@ -4988,6 +5351,86 @@ assert!((volume.value() - 0.75 * PI * 10.0 * FRAC_PI_2).abs() < 0.05);
 assert_eq!(pipe.body().faces().len(), 4);
 ```
 
+## Booleans
+
+**Not supported yet**, each a typed error: faces on one surface that touch or overlap (so a box
+on a box, or a boss standing on a face), an edge in a face, tangent contact,
+equal cylinders that cross, a sheet, a cavity in an operand or in the result,
+and any face that is on neither a plane nor a cylinder, even one far from the
+other body. Nor is an edge on a curve type of the caller's own: a call with one
+may be refused. A later version may give a body for the same call.
+
+A call can also be refused, as `BooleanFault::Unsolved`, where two cylinder
+walls cross at a small angle, even far from every vertex. Where a result is built
+from several bodies, combining them in another order may work. See "New arcs" in
+[enhancements.md](enhancements.md).
+
+`boolean(first, second, operation, options)` makes the `Operation::Union`,
+`Intersection` or `Subtraction` of two solids. `first` is the target and
+`second` the tool: a subtraction is `first` minus `second`. An empty result is a
+body with no shells, separate pieces are one body with several shells, and a
+tool that misses leaves the target as it was. The result has passed
+`validate_geometry` at the tolerance of the `BooleanOptions`, which does not find
+faces that cross each other. Features within 100 tolerances of each other may be
+refused.
+
+Give every body of a model a clone of one `IdSource`: bodies numbered apart may
+be refused. Both operands are taken by value. Copy one first with
+`Body::duplicate` to keep it. A failed call hands both back, through
+`BooleanError::into_operands`, with the same entities, IDs and geometry, though
+the ID counter that they share may have moved on.
+
+`BooleanResult::report` says what became of each entity of both operands. What
+is of neither is made with a `BooleanRole`: an edge where two faces cross, or a
+vertex where the two boundaries meet.
+
+```text
+use construct::{Profile, ProfileCurve};
+use geometry::{Circle, Frame, Line, ParameterRange, Point3, Vector3};
+use rcad_kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
+use numeric::Tolerance;
+use std::f64::consts::{PI, TAU};
+use topology::{IdSource, MeasureOptions};
+
+let tolerance = Tolerance::default();
+let up = Vector3::new(0.0, 0.0, 1.0);
+// Every body of a model takes its IDs from a clone of one source.
+let ids = IdSource::new();
+let extruded = |curves: Vec<ProfileCurve>, height: f64| -> Result<_, Box<dyn std::error::Error>> {
+    let profile = Profile::new(curves, vec![], tolerance.angular(), tolerance)?;
+    let made = extrude_solid(&profile, up * height, tolerance, ids.clone())?;
+    Ok(made.body().duplicate())
+};
+// A plate of 10 by 10 by 2 mm, and a drill of radius 1 mm right through it.
+let corners = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
+let corners = corners.map(|[x, y]| Point3::new(x, y, 0.0));
+let edge = |i: usize| Line::between(corners[i], corners[(i + 1) % 4], tolerance);
+let outline = (0..4).map(|i| edge(i).map(ProfileCurve::Line));
+let plate = extruded(outline.collect::<Result<_, _>>()?, 2.0)?;
+let x = Vector3::new(1.0, 0.0, 0.0);
+let below = Frame::new(Point3::new(0.0, 0.0, -1.0), up, x, tolerance)?;
+let turn = ParameterRange::new(0.0, TAU)?;
+let circle = Circle::new(below, 1.0, turn, tolerance)?;
+let drill = extruded(vec![ProfileCurve::Circle(circle)], 4.0)?;
+
+// The plate is the target and the drill the tool.
+let operands = [Inventory::of(&plate), Inventory::of(&drill)];
+let kept = plate.duplicate();
+let options = BooleanOptions::default();
+let made = boolean(plate, drill, Operation::Subtraction, options.clone())?;
+let volume = made.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - (200.0 - 2.0 * PI)).abs() < 1e-9);
+made.report().check(&operands, &Inventory::of(made.body()), 0)?;
+
+// A copy has the same numbers, so it is refused, and both come back.
+let copy = kept.duplicate();
+let error = boolean(kept, copy, Operation::Union, options).unwrap_err();
+assert!(matches!(error.fault(), BooleanFault::InvalidOperand { .. }));
+let (kept, _copy) = error.into_operands();
+assert_eq!(kept.faces().len(), 6);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ## Examples
 
 Two of the three runnable examples, in
@@ -4998,7 +5441,7 @@ bodies as JSON. Both need the `serde` feature.
 the Euler operators (and the older two-sided square, for files that still load), and writes each as pretty JSON into a directory:
 
 ```bash
-cargo run -p topology --features serde --example make_bodies -- out
+cargo run -p rcad-topology --features serde --example make_bodies -- out
 ```
 
 `modify` loads a body, splits its first four-sided planar face along a
@@ -5006,7 +5449,7 @@ diagonal with one MEF, validates, prints the counts before and after, and
 writes the result:
 
 ```bash
-cargo run -p topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
+cargo run -p rcad-topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
 ```
 
 The JSON output is checked in under

@@ -8,10 +8,10 @@ use geometry::{
     Frame, GeometryError, Line, ParameterRange, Plane, Point2, Point3, RigidTransform, Surface,
     Vector2, Vector3, closed_form_pcurve,
 };
-use intersect::{
+use numeric::Tolerance;
+use rcad_intersect::{
     Contact, CurveParameter, Facing, IntersectionCurve, IntersectionPoint, SurfaceIntersection,
 };
-use numeric::Tolerance;
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;

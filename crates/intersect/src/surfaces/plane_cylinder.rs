@@ -2,9 +2,11 @@
 //! nothing. Square to the axis: a circle. Leaning: an ellipse.
 
 use super::arcs::{Slack, Turn, Wave, inside};
-use super::clip::{Allowance, Span, farthest, on_plane, reach, rounding};
-use super::{Path, Piece, turned_by};
-use crate::curve_surface::{finite, shift_into};
+use super::clip::{
+    Allowance, Span, cylinder_reach, in_turn, on_plane, reach, rounding, touching_or_crossing,
+};
+use super::{Path, Piece};
+use crate::curve_surface::finite;
 use crate::{Contact, IntersectError};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, ParameterRange, Plane, Point3, Surface,
@@ -23,7 +25,84 @@ pub(super) struct Conic {
     round: bool,
 }
 
+/// A range that a coordinate of a conic is to stay in: how far it is from a
+/// point along a unit vector.
+pub(super) type Bound = (Vector3, Point3, ParameterRange);
+
 impl Conic {
+    /// The ellipse with these radii along the frame's x and y axes.
+    pub(super) fn ellipse(frame: Frame, x_radius: f64, y_radius: f64) -> Self {
+        Self {
+            frame,
+            x_radius,
+            y_radius,
+            round: false,
+        }
+    }
+
+    /// The turn of a cylinder that the conic goes round, with its centre
+    /// `off` from that cylinder's axis.
+    pub(super) fn turn(&self, cylinder: &Cylinder, off: Vector3) -> Turn {
+        let axes = [self.frame.x_axis(), self.frame.y_axis()];
+        // Seen along the axis the conic is the circle of its minor radius.
+        Turn::new(cylinder, axes, self.y_radius, off)
+    }
+
+    /// The parameter at the angle of `point` about the centre.
+    pub(super) fn parameter(&self, point: Point3) -> f64 {
+        let offset = point - self.frame.origin();
+        let up = offset.dot(self.frame.y_axis()) / self.y_radius;
+        up.atan2(offset.dot(self.frame.x_axis()) / self.x_radius)
+    }
+
+    /// Whether the conic's points are known to within the tolerance: they are
+    /// rounded in proportion to how far the conic reaches.
+    pub(super) fn placed(&self, tolerance: Tolerance) -> bool {
+        let extent = (self.frame.origin() - Point3::new(0.0, 0.0, 0.0)).length() + self.x_radius;
+        tolerance.is_zero(rounding(extent))
+    }
+
+    /// The pieces of the conic that are inside every bound and turn, with the
+    /// rounding of shapes `size` from the origin of space: `allowance` for a
+    /// cut at an end, and `standing` for how far a circle that stands for a
+    /// tilted cut is from it.
+    pub(super) fn inside(
+        &self,
+        bounds: &[Bound],
+        turns: &[Turn],
+        allowance: Allowance,
+        standing: f64,
+        size: f64,
+        tolerance: Tolerance,
+    ) -> Vec<Piece> {
+        let x = self.frame.x_axis() * self.x_radius;
+        let y = self.frame.y_axis() * self.y_radius;
+        let waves: Vec<Wave> = bounds
+            .iter()
+            .map(|&(along, from, bounds)| Wave {
+                mean: (self.frame.origin() - from).dot(along),
+                cos: x.dot(along),
+                sin: y.dot(along),
+                bounds,
+            })
+            .collect();
+        let short = (allowance.length + standing).min(tolerance.linear());
+        // Half the tolerance, so that a p-curve on the cylinder can take up
+        // what the conic goes past the heights.
+        let past = short.min(tolerance.linear() / 2.0);
+        let graze = (rounding(size) / 4.0 + standing).min(past);
+        let near = |a, b| tolerance.is_zero((self.point(b) - self.point(a)).length());
+        inside(&waves, turns, Slack { short, past, graze }, near)
+            .into_iter()
+            .map(|(from, to)| Piece {
+                path: Path::Conic(*self),
+                from,
+                to,
+                contact: Contact::Transversal,
+            })
+            .collect()
+    }
+
     pub(super) fn point(&self, t: f64) -> Point3 {
         let (sin, cos) = t.sin_cos();
         self.frame.origin()
@@ -97,15 +176,12 @@ fn across(
     let slope = leaning.length();
     // The height on the axis where the plane crosses it.
     let middle = finite((flat.origin() - round.origin()).dot(normal) / lean)?;
-    let size = reach(plane)
-        + (round.origin() - Point3::new(0.0, 0.0, 0.0)).length()
-        + radius
-        + farthest(heights);
+    let size = reach(plane) + cylinder_reach(cylinder);
     let allowance = Allowance::new(size, lean.abs(), tolerance);
     // Square to the axis if the plane's distance changes by less than the
     // tolerance over the diameter of the cylinder.
     let square = tolerance.is_zero(2.0 * radius * slope);
-    let (conic, phase) = if square {
+    let conic = if square {
         let held = middle.clamp(heights.start(), heights.end());
         // The cut goes this far above and below its height on the axis.
         if (middle - held).abs() > radius * slope / lean.abs() + allowance.length {
@@ -117,13 +193,12 @@ fn across(
             round.x_axis(),
             tolerance,
         )?;
-        let circle = Conic {
+        Conic {
             frame,
             x_radius: radius,
             y_radius: radius,
             round: true,
-        };
-        (circle, 0.0)
+        }
     } else {
         // The direction from the axis in which the plane falls or climbs most.
         let steepest = leaning * (1.0 / slope);
@@ -131,62 +206,27 @@ fn across(
         // The frame turns about the axis the way the cylinder's `u` does.
         let major = steepest * lean.abs() - axis * (slope * side);
         let centre = round.origin() + axis * middle;
-        let ellipse = Conic {
-            frame: Frame::new(centre, normal * side, major, tolerance)?,
-            x_radius: finite(radius / lean.abs())?,
-            y_radius: radius,
-            round: false,
-        };
-        let phase = steepest
-            .dot(round.y_axis())
-            .atan2(steepest.dot(round.x_axis()));
-        (ellipse, phase)
+        let frame = Frame::new(centre, normal * side, major, tolerance)?;
+        Conic::ellipse(frame, finite(radius / lean.abs())?, radius)
     };
-    let x = conic.frame.x_axis() * conic.x_radius;
-    let y = conic.frame.y_axis() * conic.y_radius;
-    let wave = |along: Vector3, from: Point3, bounds| Wave {
-        mean: (conic.frame.origin() - from).dot(along),
-        cos: x.dot(along),
-        sin: y.dot(along),
-        bounds,
-    };
-    let mut waves = vec![
-        wave(flat.x_axis(), flat.origin(), plane.u_domain()),
-        wave(flat.y_axis(), flat.origin(), plane.v_domain()),
+    let mut bounds = vec![
+        (flat.x_axis(), flat.origin(), plane.u_domain()),
+        (flat.y_axis(), flat.origin(), plane.v_domain()),
     ];
     // The circle is inside the heights as it is.
     if !square {
-        waves.push(wave(axis, round.origin(), heights));
+        bounds.push((axis, round.origin(), heights));
     }
     // The circle that stands for a tilted cut is within `r a^2` of it in the
     // plane.
     let standing = if square { radius * slope * slope } else { 0.0 };
-    let short = (allowance.length + standing).min(tolerance.linear());
-    // Half the tolerance, so that a p-curve on the cylinder can take up what
-    // the conic goes past the heights.
-    let past = short.min(tolerance.linear() / 2.0);
-    let graze = (rounding(size) / 4.0 + standing).min(past);
-    let turn = Turn {
-        domain: cylinder.u_domain(),
-        phase,
-    };
-    let near = |a, b| tolerance.is_zero((conic.point(b) - conic.point(a)).length());
-    let ranges = inside(&waves, &turn, Slack { short, past, graze }, near);
-    // A point of the ellipse is rounded in proportion to how far the ellipse
-    // reaches, and one rounded by the tolerance is on neither surface.
-    let extent = (conic.frame.origin() - Point3::new(0.0, 0.0, 0.0)).length() + conic.x_radius;
-    if !square && !ranges.is_empty() && !tolerance.is_zero(rounding(extent)) {
+    let turns = [conic.turn(cylinder, Vector3::ZERO)];
+    let pieces = conic.inside(&bounds, &turns, allowance, standing, size, tolerance);
+    // A point rounded by the tolerance is on neither surface.
+    if !square && !pieces.is_empty() && !conic.placed(tolerance) {
         return Err(IntersectError::ToleranceNotMet {});
     }
-    Ok(ranges
-        .into_iter()
-        .map(|(from, to)| Piece {
-            path: Path::Conic(conic),
-            from,
-            to,
-            contact: Contact::Transversal,
-        })
-        .collect())
+    Ok(pieces)
 }
 
 /// The lines of a plane along the axis.
@@ -211,21 +251,13 @@ fn along(
     // From the axis towards the plane, and square to that in the section.
     let towards = across * (-height.signum() / slope);
     let side = axis.cross(towards);
-    let size = reach(plane)
-        + (round.origin() - Point3::new(0.0, 0.0, 0.0)).length()
-        + radius
-        + farthest(heights);
-    let turn = cylinder.u_domain();
+    let size = reach(plane) + cylinder_reach(cylinder);
     // The part inside both patches of the line at `offset` from the axis.
     // `sine` is that of the angle at which the section's circle crosses the
     // plane there: rounding moves the lines of a shallow cut further.
     let cut = |offset: Vector3, contact, sine| {
         let allowance = Allowance::new(size, sine, tolerance);
-        let angle = offset.dot(round.y_axis()).atan2(offset.dot(round.x_axis()));
-        let on_edge = [turn.start(), turn.end()]
-            .iter()
-            .any(|&end| turned_by(angle, end) <= allowance.length / radius);
-        if shift_into(angle, turn).is_none() && !on_edge {
+        if !in_turn(cylinder, offset, allowance) {
             return None;
         }
         let origin = round.origin() + offset;
@@ -243,27 +275,8 @@ fn along(
             })
             .collect()
     };
-    if !tolerance.is_zero(gap) {
-        return Ok(crossings());
-    }
-    let touching = cut(towards * (radius + gap / 2.0), Contact::Tangent, 1.0);
-    // A cut no deeper than the distances round by is none, and lines of a cut
-    // that are less than the tolerance from the touching line are that line.
-    if -gap <= rounding(size) || tolerance.is_zero(half) {
-        return Ok(touching.into_iter().collect());
-    }
-    // Further off, the touching line stands for them only where it is inside
-    // wherever they are.
-    let lines = crossings();
-    let stands = |line: &Piece| {
-        touching.as_ref().is_some_and(|touching| {
-            let beyond = (touching.from - line.from).max(line.to - touching.to);
-            beyond < tolerance.linear()
-        })
-    };
-    Ok(if lines.iter().all(stands) {
-        touching.into_iter().collect()
-    } else {
-        lines
-    })
+    let touching = || cut(towards * (radius + gap / 2.0), Contact::Tangent, 1.0);
+    Ok(touching_or_crossing(
+        gap, half, size, tolerance, touching, crossings,
+    ))
 }

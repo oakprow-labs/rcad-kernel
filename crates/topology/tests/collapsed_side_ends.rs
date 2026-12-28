@@ -17,9 +17,9 @@ use crate::collapsed_bodies::{
 use geometry::ParameterRange;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve2};
+use rcad_topology::{Body, BodyKind, Entity, Fault, GeometricError, Misfit, MisfitKind};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
-use topology::{Body, BodyKind, Entity, Fault, GeometricError, Misfit, MisfitKind};
 
 /// The session's tolerance on the fan, exact in binary.
 const S: f64 = 1.0 / 4096.0;

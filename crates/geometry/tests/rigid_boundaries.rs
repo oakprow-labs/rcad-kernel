@@ -33,8 +33,8 @@
 //! Every error bound is checked with `<=`; handedness is checked with a strict
 //! `>`.
 
-use geometry::{Frame, GeometryError, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, GeometryError, Point3, RigidTransform, Vector3};
 
 const EPS: f64 = f64::EPSILON;
 const MAX: f64 = f64::MAX;

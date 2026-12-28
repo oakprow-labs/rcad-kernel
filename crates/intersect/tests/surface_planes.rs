@@ -5,7 +5,7 @@ use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, expect_lines, solve};
 use geometry::{ParameterRange, Plane, Point3, Sphere, Surface, Vector3};
-use intersect::{
+use rcad_intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
 
@@ -229,7 +229,7 @@ fn a_surface_that_is_not_covered_yet_is_an_error() {
     let round = cylinder(f, 2.0, ParameterRange::FULL_TURN, WIDE);
     let ball = Sphere::new(f, 2.0, ParameterRange::FULL_TURN, range(-1.0, 1.0), tol()).unwrap();
     let pairs: [(&dyn Surface, &dyn Surface); 3] =
-        [(&flat, &ball), (&ball, &flat), (&round, &round)];
+        [(&flat, &ball), (&ball, &flat), (&round, &ball)];
     for (first, second) in pairs {
         assert_eq!(
             intersect_surfaces(first, second, tol()).unwrap_err(),

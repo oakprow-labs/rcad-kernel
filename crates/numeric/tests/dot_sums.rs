@@ -5,7 +5,7 @@
 //! `oracle/dot_sums.py` (every `f64` is an exact `Fraction`), and the order each one prints is
 //! written next to the case.
 
-use numeric::compare_dot_sums;
+use rcad_numeric::compare_dot_sums;
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 
 const Z: [f64; 3] = [0.0, 0.0, 0.0];

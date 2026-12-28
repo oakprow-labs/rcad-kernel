@@ -1,10 +1,14 @@
 //! P5-18: where a point is with respect to a face, through the public API on
 //! the bodies of test support.
 
+use crate::extrude::{arc, at, line, solid, up};
+use crate::extrude_holes::with_holes;
+use construct::ProfileCurve;
 use geometry::{Cylinder, Frame, Plane, Point3, Vector3};
-use kernel::{LocateError, PointInFace, locate_in_face};
 use numeric::Tolerance;
+use rcad_kernel::{LocateError, PointInFace, locate_in_face};
 use std::f64::consts::{PI, TAU};
+use test_bodies::measure::face_integral;
 use test_bodies::{BlindHole, TestBody, block, block_with_blind_hole, cylinder, world};
 use topology::{Body, Edge, Face, Handle, IdSource, MeasureOptions, TopologyError, Vertex};
 
@@ -622,6 +626,44 @@ fn the_inside_of_a_face_has_the_area_of_the_face() {
     assert!(
         (counted - area).abs() <= perimeter * dx.max(dy),
         "counted {counted}, area {area}"
+    );
+}
+
+#[test]
+fn the_area_counted_on_a_face_is_the_area_that_test_support_integrates() {
+    // A square under a half disc, with a round hole.
+    let outer = vec![
+        line(at(-4.0, 0.0), at(4.0, 0.0)),
+        line(at(4.0, 0.0), at(4.0, 4.0)),
+        ProfileCurve::Circle(arc(at(0.0, 4.0), 4.0, 0.0, PI)),
+        line(at(-4.0, 4.0), at(-4.0, 0.0)),
+    ];
+    let hole = vec![ProfileCurve::Circle(arc(at(0.0, 3.5), 2.0, 0.0, TAU))];
+    let made = solid(&with_holes(outer, vec![hole]), up(1.0));
+    let body = made.body();
+    let top = plane_face(body, 2, 1.0);
+    let area = face_integral(body, top, &|_, normal| normal.length()).unwrap();
+    // A cell is counted wrongly only if the outline passes through it. A piece
+    // of a loop no longer than the side of a cell meets at most four cells, so
+    // an outline of this length meets at most `4 * (length / side + loops)`.
+    let (cells, side) = (128, 0.0625);
+    let (length, loops) = (16.0 + 8.0 * PI, 2.0);
+    let bound = 4.0 * side * (length + loops * side);
+    let mut inside = 0;
+    for i in 0..cells {
+        for j in 0..cells {
+            let x = -4.0 + (f64::from(i) + 0.5) * side;
+            let y = (f64::from(j) + 0.5) * side;
+            let found = locate_in_face(body, top, p(x, y, 1.0), Tolerance::default());
+            if found.unwrap() == PointInFace::Inside {
+                inside += 1;
+            }
+        }
+    }
+    let counted = f64::from(inside) * side * side;
+    assert!(
+        (counted - area).abs() <= bound,
+        "counted {counted}, area {area}, bound {bound}"
     );
 }
 

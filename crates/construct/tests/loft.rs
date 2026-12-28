@@ -12,10 +12,10 @@
 use crate::common;
 
 use common::*;
-use construct::{CompatibleCurve, Loft, LoftOptions, loft, make_compatible, ruled_surface};
 use fit::Parameterization;
 use geometry::Point3;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_construct::{CompatibleCurve, Loft, LoftOptions, loft, make_compatible, ruled_surface};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 
 // ---- helpers ----

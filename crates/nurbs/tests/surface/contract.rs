@@ -5,7 +5,7 @@ use super::fixtures::*;
 use geometry::{
     BoundingBox, GeometryError, ParameterRange, Point3, Side, Surface, SurfaceDerivatives, Vector3,
 };
-use nurbs::NurbsSurface;
+use rcad_nurbs::NurbsSurface;
 use shape_checks::surface_fault;
 use std::any::Any;
 use std::f64::consts::FRAC_PI_2;

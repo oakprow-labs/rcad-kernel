@@ -2,8 +2,8 @@
 //! whose faces are all planes.
 
 use crate::layered::{Prism, Stack, build_and_check, made, regular, stack, volume};
-use kernel::{Inventory, Kind, LayeredBody, LayeredError, LayeredPart, LayeredRole};
 use numeric::Tolerance;
+use rcad_kernel::{Inventory, Kind, LayeredBody, LayeredError, LayeredPart, LayeredRole};
 use topology::{
     Body, Entity, Fault, GeometricError, IdSource, MeasureOptions, MisfitKind, TopologyError,
 };

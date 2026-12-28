@@ -24,11 +24,11 @@
 
 use geometry::{Frame, ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
-use std::sync::Arc;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Edge, Entity, Fault, Handle, IdSource, LoadError, ValidationError, Vertex,
 };
+use std::sync::Arc;
+use test_bodies::{block, world};
 
 fn session(linear: f64) -> Tolerance {
     Tolerance::new(linear, 1e-11).unwrap()

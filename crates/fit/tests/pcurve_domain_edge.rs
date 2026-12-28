@@ -18,13 +18,13 @@
 use crate::pcurve_boundaries::{plane, range, xy_frame};
 use crate::pcurve_fit::{Oblique, Revolved, assert_promise, limits, true_error, upright};
 use crate::support::Random;
-use fit::{FitError, PcurveFit, fit_pcurve};
 use geometry::{
     Curve, Curve2, Cylinder, Ellipse, GeometryError, Line, ParameterRange, Plane, Point2, Point3,
     Surface,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_fit::{FitError, PcurveFit, fit_pcurve};
 use std::cell::Cell;
 use std::f64::consts::{PI, TAU};
 

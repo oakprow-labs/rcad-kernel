@@ -7,9 +7,9 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, make_compatible, ruled_surface};
 use geometry::Point3;
 use nurbs::NurbsCurve;
+use rcad_construct::{ConstructError, make_compatible, ruled_surface};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 // ---- two lines, in closed form -------------------------------------------
@@ -299,7 +299,7 @@ fn curves_of_different_degree_and_knots_give_the_higher_degree_in_u() {
 
 // ---- properties ------------------------------------------------------------
 
-fn along(s: &construct::RuledSurface, u: f64) -> [Point3; 2] {
+fn along(s: &rcad_construct::RuledSurface, u: f64) -> [Point3; 2] {
     [
         s.surface.point_at(u, 0.0).unwrap(),
         s.surface.point_at(u, 1.0).unwrap(),

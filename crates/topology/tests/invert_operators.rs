@@ -15,8 +15,8 @@ use geometry::{
     Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
+use rcad_topology::{Body, Corner, EdgeGeometry, HalfEdge, Handle, IdSource, Loop, LoopBoundary};
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, HalfEdge, Handle, IdSource, Loop, LoopBoundary};
 
 const A: Point3 = Point3::new(0.0, 0.0, 0.0);
 const B: Point3 = Point3::new(1.0, 0.0, 0.0);

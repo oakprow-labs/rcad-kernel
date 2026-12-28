@@ -20,9 +20,11 @@
 //! [`revolve_line`], [`revolve_circle`] and [`revolve_spline`] turn a profile
 //! about an axis. A line parallel to the axis gives a
 //! [`Cylinder`](geometry::Cylinder), a perpendicular one a
-//! [`Plane`](geometry::Plane) widened by the linear tolerance, and anything
-//! else a [`NurbsSurface`](nurbs::NurbsSurface) with `u` round the axis, the
-//! turn spline's own parameter (see `nurbs::AngleMap`), and `v` along the
+//! [`Plane`](geometry::Plane) widened by the linear tolerance, and any other a
+//! [`Cone`](geometry::Cone). An arc about a centre on the axis gives a
+//! [`Sphere`](geometry::Sphere) and any other a [`Torus`](geometry::Torus). A
+//! spline gives a [`NurbsSurface`](nurbs::NurbsSurface) with `u` round the axis,
+//! the turn spline's own parameter (see `nurbs::AngleMap`), and `v` along the
 //! profile. A [`RevolutionMap`] says where the turned profile lies, and
 //! [`CollapsedSides`] which ends of the profile are on the axis.
 //!
@@ -62,7 +64,7 @@
 //! the unit direction.
 //!
 //! ```
-//! use construct::{ExtrudedSurface, extrude_circle};
+//! use rcad_construct::{ExtrudedSurface, extrude_circle};
 //! use geometry::{Circle, Curve, Frame, ParameterRange, Point3, Surface, Vector3};
 //! use numeric::Tolerance;
 //!
@@ -91,7 +93,7 @@
 //! reversed.
 //!
 //! ```
-//! use construct::{Profile, ProfileCurve, ProfileEdge};
+//! use rcad_construct::{Profile, ProfileCurve, ProfileEdge};
 //! use geometry::{Curve2, Line, Point3};
 //! use numeric::Tolerance;
 //!
@@ -140,7 +142,7 @@
 //! domain.
 //!
 //! ```
-//! use construct::ruled_surface;
+//! use rcad_construct::ruled_surface;
 //! use geometry::Point3;
 //! use nurbs::{KnotVector, NurbsCurve, NurbsError};
 //! use numeric::Tolerance;

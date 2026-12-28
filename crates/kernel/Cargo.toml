@@ -1,9 +1,9 @@
 [package]
-name = "kernel"
+name = "rcad-kernel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = true
 readme.workspace = true
 repository.workspace = true
 description = "Operations that build and change whole bodies in the rcad CAD kernel: extrude, revolve, loft, sweep, booleans"
@@ -12,20 +12,20 @@ categories = ["mathematics", "graphics"]
 autotests = false
 
 [dependencies]
-construct = { path = "../construct", version = "0.8.0" }
-intersect = { path = "../intersect", version = "0.8.0" }
-topology = { path = "../topology", version = "0.8.0" }
+construct.workspace = true
+intersect.workspace = true
+topology.workspace = true
+fit.workspace = true
 geometry.workspace = true
 numeric.workspace = true
 nurbs.workspace = true
 
 [dev-dependencies]
-fit.workspace = true
 # The tests load the box fixture of `topology` as a real body.
-topology = { path = "../topology", version = "0.8.0", features = ["serde"] }
+topology = { workspace = true, features = ["serde"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # The bodies that the point-in-face tests ask about, with their closed forms.
-test-bodies = { path = "../test-bodies", version = "0.8.0" }
+test-bodies = { path = "../test-bodies" }
 
 [[test]]
 name = "kernel_tests"

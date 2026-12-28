@@ -1,6 +1,6 @@
 use super::{custom_tolerance_cases, non_finite_points, range};
-use geometry::{Curve, GeometryError, Line, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Curve, GeometryError, Line, Point3, Vector3};
 use shape_checks::{assert_points_near, check_curve};
 
 const ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);

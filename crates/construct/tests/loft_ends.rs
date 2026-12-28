@@ -28,11 +28,11 @@ use crate::common;
 use crate::ends_common;
 
 use common::*;
-use construct::{DomainMap, EndDerivatives, Loft, LoftEnds, LoftOptions, loft};
 use ends_common::*;
 use fit::Parameterization;
 use geometry::{Cylinder, Line2, Point2, Point3, Surface, Vector2, Vector3};
 use nurbs::{AngleMap, NurbsCurve, NurbsSurface};
+use rcad_construct::{DomainMap, EndDerivatives, Loft, LoftEnds, LoftOptions, loft};
 use std::f64::consts::TAU;
 
 // ---- fixtures ----

@@ -7,8 +7,8 @@
 //! Written before the implementation; the oracles are IEEE arithmetic worked
 //! by hand or with Python floats (`python3 -I`), noted where used.
 
-use fit::{FitError, Parameterization};
 use geometry::Point3;
+use rcad_fit::{FitError, Parameterization};
 
 const PRESETS: [Parameterization; 3] = [
     Parameterization::UNIFORM,

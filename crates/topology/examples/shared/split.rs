@@ -5,10 +5,10 @@
 
 use geometry::{Curve, Frame, Line, Line2, Point2, Point3, Vector2};
 use numeric::Tolerance;
+use rcad_topology::{Body, Corner, EdgeGeometry, HalfEdge, Handle, LoopBoundary};
 use records::SurfaceRecord;
 use std::error::Error;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, HalfEdge, Handle, LoopBoundary};
 
 /// Splits the first face that is a quadrilateral on a plane, with an edge
 /// from the start of its loop's first halfedge to the start of its third.

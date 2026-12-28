@@ -7,7 +7,7 @@ use geometry::{
     Curve, Curve2, GeometryError, MAX_DERIVATIVE_ORDER, ParameterRange, Point2, Point3, Side,
     Vector2, Vector3,
 };
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 fn knots(degree: usize, k: &[f64]) -> KnotVector {
     KnotVector::new(degree, k.to_vec()).unwrap()

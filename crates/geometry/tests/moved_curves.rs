@@ -11,11 +11,11 @@
 //! thirds). `n / 3.0` below is one correctly rounded division, the same f64
 //! as the oracle's `float(Fraction)`. Bounds are spec section 3, with `<=`.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Ellipse, Frame, GeometryError, Line, ParameterRange, Point3, RigidTransform,
     Vector3,
 };
-use numeric::Tolerance;
 use std::sync::Arc;
 
 const EPS: f64 = f64::EPSILON;

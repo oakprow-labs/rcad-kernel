@@ -5,12 +5,12 @@
 //! the two largest residuals are at least 0.08 apart, so no choice of knot
 //! depends on rounding, except the ties that a test names.
 
-use fit::{
+use geometry::{Point2, Point3, Vector2, Vector3};
+use nurbs::{MAX_KNOT, NurbsError};
+use rcad_fit::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, RANK_RATIO_MIN, StopReason,
     approximate_control_points, approximate_curve, approximate_curve_2d,
 };
-use geometry::{Point2, Point3, Vector2, Vector3};
-use nurbs::{MAX_KNOT, NurbsError};
 
 fn limits(tolerance: f64, max_interior_knots: usize) -> ApproximationLimits {
     ApproximationLimits {

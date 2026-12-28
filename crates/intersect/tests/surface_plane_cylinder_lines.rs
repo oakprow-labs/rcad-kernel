@@ -6,7 +6,7 @@ use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, expect_lines, solve};
 use geometry::{Cylinder, Line, ParameterRange, Plane, Point3, Surface};
-use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
+use rcad_intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
 /// The cylinder of radius 2 about the z axis, `u` over `turn`, z in `height`.

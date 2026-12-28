@@ -2,11 +2,11 @@
 //! plan names: the surface at the p-curve equals the curve at many
 //! parameters, each side evaluated by its own code.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Frame, Line, Line2,
     ParameterRange, Plane, Point3, Surface, Vector2, Vector3, Winding, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
@@ -293,25 +293,26 @@ struct Unknown(Line);
 impl Curve for Unknown {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Curve + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn rcad_geometry::Curve + Send + Sync>, rcad_geometry::GeometryError>
+    {
         unimplemented!("not moved in this test")
     }
 
     fn domain(&self) -> ParameterRange {
         self.0.domain()
     }
-    fn evaluate(&self, u: f64) -> Result<Point3, geometry::GeometryError> {
+    fn evaluate(&self, u: f64) -> Result<Point3, rcad_geometry::GeometryError> {
         self.0.evaluate(u)
     }
     fn derivatives(
         &self,
         u: f64,
         order: usize,
-    ) -> Result<geometry::CurveDerivatives, geometry::GeometryError> {
+    ) -> Result<rcad_geometry::CurveDerivatives, rcad_geometry::GeometryError> {
         self.0.derivatives(u, order)
     }
-    fn bounding_box(&self) -> Result<geometry::BoundingBox, geometry::GeometryError> {
+    fn bounding_box(&self) -> Result<rcad_geometry::BoundingBox, rcad_geometry::GeometryError> {
         self.0.bounding_box()
     }
     fn as_any(&self) -> &dyn std::any::Any {
@@ -320,9 +321,9 @@ impl Curve for Unknown {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
+        _: rcad_geometry::ParameterRange,
         _: numeric::Tolerance,
-    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, geometry::GeometryError> {
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }
@@ -337,7 +338,7 @@ impl Surface for UnknownSurface {
     fn v_domain(&self) -> ParameterRange {
         self.0.v_domain()
     }
-    fn evaluate(&self, u: f64, v: f64) -> Result<Point3, geometry::GeometryError> {
+    fn evaluate(&self, u: f64, v: f64) -> Result<Point3, rcad_geometry::GeometryError> {
         self.0.evaluate(u, v)
     }
     fn derivatives(
@@ -345,13 +346,13 @@ impl Surface for UnknownSurface {
         u: f64,
         v: f64,
         order: usize,
-    ) -> Result<geometry::SurfaceDerivatives, geometry::GeometryError> {
+    ) -> Result<rcad_geometry::SurfaceDerivatives, rcad_geometry::GeometryError> {
         self.0.derivatives(u, v, order)
     }
-    fn normal(&self, u: f64, v: f64) -> Result<Vector3, geometry::GeometryError> {
+    fn normal(&self, u: f64, v: f64) -> Result<Vector3, rcad_geometry::GeometryError> {
         self.0.normal(u, v)
     }
-    fn bounding_box(&self) -> Result<geometry::BoundingBox, geometry::GeometryError> {
+    fn bounding_box(&self) -> Result<rcad_geometry::BoundingBox, rcad_geometry::GeometryError> {
         self.0.bounding_box()
     }
     fn as_any(&self) -> &dyn std::any::Any {
@@ -359,8 +360,8 @@ impl Surface for UnknownSurface {
     }
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<Arc<dyn Surface + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<Arc<dyn Surface + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not moved in this test")
     }
 }

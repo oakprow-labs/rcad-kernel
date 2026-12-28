@@ -20,12 +20,12 @@
 
 use geometry::{Frame, ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
-use std::sync::Arc;
-use test_bodies::{block, cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Edge, Entity, Fault, Handle, IdSource, LoadError, StableId, ValidationError,
     Vertex,
 };
+use std::sync::Arc;
+use test_bodies::{block, cylinder, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()

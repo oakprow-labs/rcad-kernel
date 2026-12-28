@@ -8,8 +8,8 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, make_compatible};
 use nurbs::{KnotVector, NurbsCurve, NurbsError};
+use rcad_construct::{ConstructError, make_compatible};
 
 // ---- helpers local to this file ------------------------------------------
 

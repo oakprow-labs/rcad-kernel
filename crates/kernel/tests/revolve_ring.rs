@@ -12,10 +12,10 @@ use crate::revolve::{Axis, Section, sections, upright, washer};
 use crate::revolve_on_axis::{check_full, check_valid, each_placed};
 use crate::round_trip::{round_trip, round_trip_unmeasured};
 use construct::{Profile, ProfileCurve};
-use geometry::{Curve, Plane, Point3, RigidTransform, Vector3};
-use kernel::{Kind, LayeredBody, LayeredRole};
+use geometry::{Curve, Frame, Plane, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_kernel::{Kind, LayeredBody, LayeredRole};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::measure;
 use test_bodies::placements::Placements;
@@ -33,6 +33,22 @@ pub fn assert_volume_and_error(body: &Body, exact: f64, what: &str) {
 pub fn assert_area(body: &Body, exact: f64, what: &str) {
     let measured = body.area(&MeasureOptions::default()).unwrap();
     assert_measured(measured, exact, what);
+}
+
+/// The closed forms of a body moved to a tilted place, as it is and inverted.
+pub fn assert_moved_and_inverted(body: &Body, [volume, area]: [f64; 2], what: &str) {
+    let tolerance = Tolerance::default();
+    let up = Vector3::new(1.0, 2.0, 2.0);
+    let along = Vector3::new(2.0, 1.0, -2.0);
+    let frame = Frame::new(Point3::new(3.0, -2.0, 5.0), up, along, tolerance).unwrap();
+    let mut body = body.duplicate();
+    body.transform(&RigidTransform::new(frame), tolerance)
+        .unwrap();
+    for sign in [1.0, -1.0] {
+        assert_volume_and_error(&body, sign * volume, what);
+        assert_area(&body, area, what);
+        body.invert().unwrap();
+    }
 }
 
 /// Worked by hand: the washer from radius 1 to 3, 2 high.

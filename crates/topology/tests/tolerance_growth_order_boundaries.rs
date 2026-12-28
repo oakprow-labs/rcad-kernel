@@ -38,12 +38,12 @@ use geometry::{
     Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::sync::Arc;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, Corner, Edge, EdgeGeometry, Entity, Fault, Handle, IdSource,
     LoadError, ValidationError, Vertex,
 };
+use std::sync::Arc;
+use test_bodies::{block, world};
 
 fn prev(x: f64) -> f64 {
     f64::from_bits(x.to_bits() - 1)

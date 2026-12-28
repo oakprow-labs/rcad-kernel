@@ -9,8 +9,8 @@ use crate::right_way_out::{
 };
 use geometry::Point3;
 use nurbs::NurbsSurface;
+use rcad_topology::{Body, GeometricError, Measure, MeasureError, MeasureOptions};
 use std::sync::Arc;
-use topology::{Body, GeometricError, Measure, MeasureError, MeasureOptions};
 
 /// Up to `DECIDED`, each solid here has to be decided. Above it, it may not be.
 const WEIGHTS: [f64; 3] = [300.0, 1e3, 1e6];

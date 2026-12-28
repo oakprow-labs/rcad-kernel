@@ -6,9 +6,9 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, extrude_circle, extrude_spline};
 use geometry::{Circle, Curve, GeometryError, ParameterRange, Surface};
 use nurbs::{AngleMap, MAX_KNOT, NurbsCurve, NurbsError};
+use rcad_construct::{ConstructError, extrude_circle, extrude_spline};
 use shape_checks::check_surface;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI};
 

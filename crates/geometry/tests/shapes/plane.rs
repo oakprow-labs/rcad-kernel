@@ -1,6 +1,6 @@
 use super::{custom_tolerance_cases, range, tilted_frame, world_frame};
-use geometry::{BoundingBox, Frame, GeometryError, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{BoundingBox, Frame, GeometryError, Plane, Point3, Surface, Vector3};
 use shape_checks::check_surface;
 
 #[test]

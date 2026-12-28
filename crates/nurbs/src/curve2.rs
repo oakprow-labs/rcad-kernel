@@ -25,7 +25,7 @@ impl Coords<2> for Point2 {
 ///
 /// ```compile_fail
 /// use geometry::{Curve, Point2};
-/// use nurbs::{KnotVector, NurbsCurve2};
+/// use rcad_nurbs::{KnotVector, NurbsCurve2};
 ///
 /// fn model_space(_: &dyn Curve) {}
 ///

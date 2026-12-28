@@ -16,12 +16,12 @@ use geometry::{
     Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::any::Any;
-use std::sync::{Arc, Mutex};
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, Entity, Face, GeometricError, HalfEdge, Handle, IdSource, Misfit,
     MisfitKind,
 };
+use std::any::Any;
+use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------- spies
 
@@ -213,7 +213,7 @@ fn pillow(spied: Spied, plan: Plan) -> Pillow {
         .make_vertex_face_shell(at(CORNERS[0]), plane())
         .unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let mut sides = sides.into_iter();
     let mut last = Corner::LoneVertex(lone);
     let mut along = Vec::new();

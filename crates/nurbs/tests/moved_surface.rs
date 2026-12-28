@@ -13,7 +13,7 @@ use geometry::{
     Frame, GeometryError, MAX_DERIVATIVE_ORDER, Point3, RigidTransform, Surface, Vector3,
 };
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsSurface};
 
 const EPS: f64 = f64::EPSILON;
 

@@ -7,7 +7,7 @@
 //! `t` and `1 - t`.
 
 use crate::common::sections::*;
-use construct::{ConstructError, MatchPoint, MatchPoints, split_sections_at};
+use rcad_construct::{ConstructError, MatchPoint, MatchPoints, split_sections_at};
 
 fn pts(list: &[(usize, f64)]) -> MatchPoints {
     MatchPoints::new(list.iter().map(|&(s, p)| MatchPoint::new(s, p)).collect())

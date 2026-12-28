@@ -3,19 +3,21 @@
 use crate::extrude::{at, counts, edge_id, get, line, placed, profile};
 use crate::extrude_holes_boundaries::source_with;
 use crate::revolve::upright;
-use crate::revolve_boundaries::{
-    assert_short, assert_touches, assert_unsupported, construct_error, refused, revolve,
-};
-use crate::revolve_poles::{bead, bezier, dome, outlines, sphere, spire};
+use crate::revolve_boundaries::{assert_short, assert_touches, construct_error, refused, revolve};
+use crate::revolve_on_axis::named;
+use crate::revolve_poles::{assert_flux, bead, bezier, dome, outlines, sphere, spire};
+use crate::revolve_rims::{assert_rims, cylinder_radii, rims};
 use crate::revolve_ring::{assert_volume_and_error, integral_along};
 use construct::{ConstructError, Profile, ProfileCurve};
 use geometry::{Line, Point3, RigidTransform};
-use kernel::{LayeredBody, LayeredError, LayeredRole, RevolveError, revolve_solid};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_kernel::{Kind, LayeredBody, LayeredError, LayeredRole, RevolveError, revolve_solid};
 use std::f64::consts::{PI, TAU};
 use test_bodies::placements::Placements;
 use topology::{GeometricError, IdSource, MisfitKind, TopologyError};
+
+const SIDE: LayeredRole = LayeredRole::Side { layer: 0 };
 
 fn limit() -> f64 {
     Tolerance::default().linear()
@@ -57,7 +59,7 @@ fn round_side(start: f64, end: f64) -> Profile {
 }
 
 /// Ends `<` the linear tolerance from the axis are poles, on the axis itself. At the
-/// tolerance the edge between them is a thin wall, which a spline cannot meet yet.
+/// tolerance the edge between them is a thin wall, which makes a ring.
 #[test]
 fn a_profile_end_as_far_from_the_axis_as_the_linear_tolerance() {
     for near in near_the_axis() {
@@ -72,7 +74,11 @@ fn a_profile_end_as_far_from_the_axis_as_the_linear_tolerance() {
         assert_eq!([points[1].x, points[2].x], [2.0; 2]);
     }
     for near in [limit(), limit().next_up()] {
-        assert_unsupported(&refused(&round_side(near, near), TAU), 0);
+        // Built since P4-26a: a ring of the spline side and a cylinder that thin.
+        let ring = built(&round_side(near, near));
+        assert_eq!(counts(ring.body()), [2, 4, 2, 2, 1], "{near}");
+        assert_eq!(cylinder_radii(ring.body()), [near]);
+        assert_rims(ring.body(), TAU, 2, 2.0, "thin wall");
     }
     for past in [-limit(), -limit() * (1.0 + 1e-9)] {
         let crosses = construct_error(ConstructError::ProfileCrossesAxis);
@@ -117,7 +123,17 @@ fn a_profile_end_near_a_tilted_axis() {
         // The profile turns some of them round.
         let mut sources = over.outer().sources().iter();
         let side = sources.position(|&source| source == 0);
-        assert_unsupported(&turned(&over).unwrap_err(), side.unwrap());
+        // Built since P4-26a: a ring of the spline side and a cylinder that thin.
+        let ring = turned(&over).unwrap();
+        let checked = ring.body().validate_geometry(Tolerance::default());
+        checked.unwrap();
+        assert_eq!(counts(ring.body()), [2, 4, 2, 2, 1]);
+        let [radius] = cylinder_radii(ring.body())[..] else {
+            panic!("one cylinder")
+        };
+        assert!((radius - limit() * (1.0 + 1e-6)).abs() < 1e-12, "{radius}");
+        assert_eq!(rims(ring.body()).len(), 2);
+        assert!(named(&ring, Kind::Face, SIDE, side).is_some());
     }
 }
 
@@ -278,8 +294,8 @@ fn a_control_point_near_the_axis_apart_from_the_pole() {
     }
 }
 
-/// The error names the spline, whichever side of it the wall is on. With a flat ring
-/// between them the solid is built.
+/// Refused until P4-26a, whichever side of the spline the wall is on. With a flat ring
+/// between them the circles are still splines.
 #[test]
 fn a_spline_beside_a_cylinder_is_refused() {
     let base = line(at(0.0, 0.0), at(3.0, 0.0));
@@ -290,14 +306,23 @@ fn a_spline_beside_a_cylinder_is_refused() {
         bezier(&[[3.0, 2.0], [3.0, 4.0], [0.0, 4.0]]),
         line(at(0.0, 4.0), at(0.0, 0.0)),
     ];
-    assert_unsupported(&refused(&profile(bullet), TAU), 2);
+    // Built since P4-26a: as much volume as the cylinder and the dome.
+    let bullet = profile(bullet);
+    let dome = built(&bullet);
+    assert_eq!(counts(dome.body()), [3, 4, 3, 3, 1]);
+    assert_rims(dome.body(), TAU, 1, 3.0, "bullet");
+    assert_flux(dome.body(), TAU * 15.6, "bullet");
     let turned_over = vec![
         bezier(&[[0.0, -2.0], [3.0, -2.0], [3.0, 0.0]]),
         wall(2.0),
         line(at(3.0, 2.0), at(0.0, 2.0)),
         line(at(0.0, 2.0), at(0.0, -2.0)),
     ];
-    assert_unsupported(&refused(&profile(turned_over), TAU), 0);
+    let turned_over = profile(turned_over);
+    let cup = built(&turned_over);
+    assert_eq!(counts(cup.body()), [3, 4, 3, 3, 1]);
+    assert_rims(cup.body(), TAU, 1, 3.0, "turned over");
+    assert_flux(cup.body(), TAU * 15.6, "turned over");
     let shouldered = profile(vec![
         base,
         wall(2.0),
@@ -345,7 +370,8 @@ fn a_short_edge_on_the_axis_beside_the_sides_of_splines() {
             }
         }
         for profile in edges(near, 2.0, under) {
-            assert_unsupported(&refused(&profile, TAU), 2);
+            // The sides are built since P4-26a, so the short edge is what is wrong.
+            assert_short(&refused(&profile, TAU), 4, under);
         }
     }
 }

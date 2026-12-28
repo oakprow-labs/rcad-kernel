@@ -7,10 +7,10 @@ use crate::curve_roots::{
 };
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use geometry::{GeometryError, Plane, Point3, Surface};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 
 const T: f64 = BINARY;
 

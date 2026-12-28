@@ -6,12 +6,12 @@ use geometry::{
     ParameterRange, Plane, Point2, Point3, Surface, SurfaceDerivatives, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use records::{RecordError, SurfaceRecord};
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Corner, EdgeGeometry, Fault, HalfEdge, Handle, IdSource, LoadError, Loop,
     LoopBoundary, StableId, TopologyError,
 };
+use records::{RecordError, SurfaceRecord};
+use std::sync::Arc;
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -304,7 +304,7 @@ fn a_lone_vertex_boundary_survives() {
     let lone = saved
         .loops
         .iter()
-        .filter(|l| matches!(l.boundary, topology::BoundaryRecord::Vertex(_)))
+        .filter(|l| matches!(l.boundary, rcad_topology::BoundaryRecord::Vertex(_)))
         .count();
     // The hole and the second shell.
     assert_eq!(lone, 2);

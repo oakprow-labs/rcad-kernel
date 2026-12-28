@@ -2,7 +2,7 @@
 //! not yet: a curve with torsion, a degenerate boundary, and a limited
 //! derivative order.
 
-use geometry::{
+use rcad_geometry::{
     BoundingBox, Curve, CurveDerivatives, GeometryError, ParameterRange, Point3, Surface,
     SurfaceDerivatives, Vector3,
 };
@@ -15,8 +15,9 @@ struct Helix;
 impl Curve for Helix {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Curve + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn rcad_geometry::Curve + Send + Sync>, rcad_geometry::GeometryError>
+    {
         unimplemented!("not moved in this test")
     }
 
@@ -47,9 +48,9 @@ impl Curve for Helix {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
+        _: rcad_geometry::ParameterRange,
         _: numeric::Tolerance,
-    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, geometry::GeometryError> {
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }
@@ -61,8 +62,11 @@ struct Cone;
 impl Surface for Cone {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Surface + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<
+        std::sync::Arc<dyn rcad_geometry::Surface + Send + Sync>,
+        rcad_geometry::GeometryError,
+    > {
         unimplemented!("not moved in this test")
     }
 

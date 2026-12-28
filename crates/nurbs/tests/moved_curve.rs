@@ -16,7 +16,7 @@ use geometry::{
     Point3, RigidTransform, Surface, Vector3,
 };
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve};
+use rcad_nurbs::{KnotVector, NurbsCurve};
 
 const EPS: f64 = f64::EPSILON;
 

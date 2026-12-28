@@ -3,11 +3,11 @@
 //! direction is exactly square to the surface's has none, and the smallest
 //! step either side of square has one.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Frame, Line, Line2, ParameterRange, Plane,
     Point3, Surface, Vector2, Vector3, Winding, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::PI;
 
 /// The smallest positive `f64`.

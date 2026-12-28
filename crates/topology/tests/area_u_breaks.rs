@@ -12,12 +12,12 @@ use geometry::{
     SurfaceDerivatives, Vector3,
 };
 use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_topology::{
+    Body, BodyKind, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, MeasureOptions,
+};
 use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use topology::{
-    Body, BodyKind, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, MeasureOptions,
-};
 
 /// The height of every flat face above the origin, so that its volume
 /// contribution is `HEIGHT / 3` of its area.
@@ -148,7 +148,7 @@ fn image(surface: &Shape, side: &Pcurve) -> NurbsCurve {
 /// The solid between `surface` and `behind`, a face on each bounded by the
 /// same edges: by `sides`, end to end, on the one, and by the second list on
 /// the other. Also returns the halfedge along the first side.
-fn between(
+pub fn between(
     (surface, sides): (&Shape, &[Pcurve]),
     (behind, theirs): (&Shape, &[Pcurve]),
 ) -> (Body, Handle<HalfEdge>) {

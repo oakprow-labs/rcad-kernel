@@ -14,6 +14,9 @@ const SCORE_PREFIX: &str = "Overall score: ";
 const MAP_DARK: &str = "docs/progress/map-dark.svg";
 const MAP_LIGHT: &str = "docs/progress/map-light.svg";
 const BADGE: &str = "docs/progress/score.svg";
+/// Where the README loads the pictures from, so that they also show on a
+/// package page.
+const RAW: &str = "https://raw.githubusercontent.com/oakprow-labs/rcad-kernel/main/";
 const UPDATE: &str = "RCAD_UPDATE_PROGRESS";
 
 const WIDTH: f64 = 900.0;
@@ -422,7 +425,7 @@ fn check_file(path: &str, want: &str) {
     }
     assert!(
         repo_file(path) == want,
-        "{path} is out of date: run `{UPDATE}=1 cargo test -p topology --test topology_tests progress_map`"
+        "{path} is out of date: run `{UPDATE}=1 cargo test -p rcad-topology --test topology_tests progress_map`"
     );
 }
 
@@ -449,13 +452,13 @@ fn badge_matches_the_progress_table() {
 fn readme_map_matches_the_progress_table() {
     let readme = repo_file("README.md");
     assert!(
-        readme.contains(&format!(r#"<img src="{BADGE}""#)),
+        readme.contains(&format!(r#"<img src="{RAW}{BADGE}""#)),
         "README.md does not show {BADGE}"
     );
     let picture = between(&readme, "<picture>", "</picture>").expect("README.md has no <picture>");
     for path in [MAP_LIGHT, MAP_DARK] {
         assert!(
-            picture.contains(&format!("\"{path}\"")),
+            picture.contains(&format!("\"{RAW}{path}\"")),
             "README.md's <picture> does not show {path}"
         );
     }

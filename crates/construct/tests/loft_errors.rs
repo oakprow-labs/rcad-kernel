@@ -15,11 +15,11 @@
 //!
 //! Written before the implementation. Helpers are local to this file.
 
-use construct::{ConstructError, LoftOptions, loft};
 use fit::{FitError, Parameterization};
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsError};
+use rcad_construct::{ConstructError, LoftOptions, loft};
 
 // ---- helpers ---------------------------------------------------------------
 

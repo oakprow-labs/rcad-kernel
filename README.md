@@ -48,7 +48,7 @@ parametric feature history, then speed.
 | ✅ | `validate()`, saving and loading records, JSON | Phase 1 |
 | ✅ | Exact orientation, vertex coincidence and loop winding | Phase 2 |
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
-| 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the sphere, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, a check that a solid faces outward, p-curves fitted at their edge's parameter, the winding of every loop, and one-sided sheet fixtures. In progress: area and volume of faces, shells and bodies | Shared tracks |
+| ✅ | Open surfaces, a tolerance per entity, spheres and tori, area and volume: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the sphere, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, a check that a solid faces outward, p-curves fitted at their edge's parameter, the winding of every loop, one-sided sheet fixtures, and area and volume of faces, shells and bodies | Shared tracks |
 | ✅ | Extruded, revolved, lofted and swept bodies: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids from a profile without holes, by a part turn or a full one, with plane, cylinder, cone, sphere, torus and spline sides, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies, with a test that saves and loads a body from every operation | Phase 4 |
 | 🚧 | Booleans: `kernel::boolean` unites, intersects and subtracts solids of planes and cylinders that cross cleanly, and refuses the rest with a typed error. Touching shapes and shared faces come later | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
@@ -256,7 +256,7 @@ Every crate sets `publish = false`; none is released. Planned crates: `blend`, `
 flowchart LR
     p1["Phase 1<br/>structure ✅"] --> p2["Phase 2<br/>exact predicates ✅"]
     p1 --> p3["Phase 3<br/>NURBS and fitting ✅"]
-    p1 --> shared["Shared tracks<br/>tolerance, topology, geometry 🚧"]
+    p1 --> shared["Shared tracks<br/>tolerance, topology, geometry ✅"]
     shared --> p4
     p2 --> p5["Phase 5<br/>Booleans 🚧"]
     p3 --> p4["Phase 4<br/>lofts, sweeps ✅"]
@@ -268,7 +268,7 @@ flowchart LR
 Phases 1 to 4 are done (✅). Phase 4 builds surfaces from
 curves (including lofts and sweeps), planar profiles, path frames, the operator
 that makes a hole through a solid, and extruded, revolved, lofted and swept
-bodies. The shared tracks are in progress (🚧). Phase 5 has started (🚧): there
+bodies. The shared tracks are done (✅). Phase 5 has started (🚧): there
 is a public boolean for solids of planes and cylinders that cross cleanly.
 Shapes that touch or share a face come later.
 [docs/plan.md](docs/plan.md) lists every task and what it depends on.

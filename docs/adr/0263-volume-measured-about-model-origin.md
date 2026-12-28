@@ -8,3 +8,5 @@
 - The moved-tetrahedron test, new in this PR, has a target of 1e-7, not 1e-9; at 1000 mm the measured 8-point error is 0.7e-9 to 5.8e-9. The plan's "random boxes cut from integer tetrahedra" is read as random integer tetrahedra, since no cutting operation exists yet.
 
 Edit (2026-12-24): PR #397 adds `Body::signed_shell_volume`, which measures about a vertex of the shell. The reason above against a local point does not hold for it: it is given no target, so there is none to share between faces. The three functions of this entry still measure about the origin of the model.
+
+Edit (2026-12-28): Booleans can cut a body now, so the reason in the last point above is out of date. The reading stays: "random boxes cut from integer tetrahedra" is random tetrahedra with integer corners, whose volume is a determinant over six in exact integers. A box cut by such a tetrahedron would have no volume in whole numbers in general.

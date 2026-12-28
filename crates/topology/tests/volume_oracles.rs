@@ -1,6 +1,7 @@
 //! The closed forms that task M1 names, beside those of `area` and `volume`: an
 //! obliquely cut cylinder, the bodies with collapsed sides moved and inverted,
-//! and random boxes of whole millimetres.
+//! random boxes of whole millimetres, and an error that covers the true one at
+//! the targets that a count of points just reaches.
 
 use crate::collapsed_bodies::{line2, sound_bodies, tol, twin};
 use geometry::{
@@ -13,7 +14,12 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::placements::{Rng, quarter_turn};
 use test_bodies::{block, world};
-use topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource, MeasureOptions};
+use topology::{
+    Body, Corner, EdgeGeometry, Face, FaceGeometry, Handle, IdSource, Measure, MeasureError,
+    MeasureOptions,
+};
+
+type FaceMeasure = fn(&Body, Handle<Face>, &MeasureOptions) -> Result<Measure, MeasureError>;
 
 fn options() -> MeasureOptions {
     MeasureOptions::default().with_error(1e-9)
@@ -202,5 +208,54 @@ fn random_boxes_of_whole_millimetres_have_their_volumes_exactly() {
         assert_measures_however_placed(&body, [area, a * b * c], &what);
         let found = body.volume(&options()).unwrap();
         assert_eq!(found.value().round(), a * b * c, "{what}");
+    }
+}
+
+/// The cap of the cut cylinder is measured against its closed forms with the
+/// target at, just over and just under what 8, 16 and 32 points a piece reach.
+#[test]
+fn the_error_covers_the_true_one_at_over_and_under_what_n_points_reach() {
+    let [radius, height, rise] = [3.0, 5.0, -0.5];
+    let body = cut_cylinder(radius, height, rise);
+    let is_cap = |face: &Face| {
+        let plane = face.surface().as_any().downcast_ref::<Plane>();
+        plane.is_some_and(|plane| plane.frame().origin().z > 1.0)
+    };
+    let mut faces = body.faces().iter();
+    let (cap, _) = faces.find(|(_, face)| is_cap(face)).unwrap();
+    // On the cap `p · n` is the height of its plane over the origin.
+    let area = PI * radius * radius.hypot(rise);
+    let volume = PI * radius * radius * height / 3.0;
+    let measures: [(&str, f64, FaceMeasure); 2] = [
+        ("area", area, Body::face_area),
+        ("volume", volume, Body::face_volume),
+    ];
+    for (name, exact, measure) in measures {
+        let with = |target: f64, points: usize| {
+            let options = MeasureOptions::default()
+                .with_error(target)
+                .with_max_points(points);
+            match measure(&body, cap, &options) {
+                Ok(found) => (true, found),
+                Err(MeasureError::ErrorNotReached(best)) => (false, best),
+                Err(other) => panic!("{name}, {points} points: {other}"),
+            }
+        };
+        for points in [8, 16, 32] {
+            let (_, best) = with(0.0, points);
+            let reached = best.error();
+            for (target, met) in [
+                (reached.next_down(), false),
+                (reached, true),
+                (reached.next_up(), true),
+            ] {
+                let what = format!("{name}, {points} points, target {target:e}");
+                let (ok, found) = with(target, points);
+                assert_eq!(ok, met, "{what}");
+                assert_eq!(found.error() <= target, met, "{what}");
+                let off = (found.value() - exact).abs();
+                assert!(off <= found.error(), "{what}: off by {off}, {found:?}");
+            }
+        }
     }
 }

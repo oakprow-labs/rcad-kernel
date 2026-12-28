@@ -107,6 +107,8 @@ class Crates(unittest.TestCase):
         self.assertEqual(release.crates(metadata(base, package("user")))[1], ["user", "base"])
         base["dependencies"][0]["req"] = "*"
         self.assertEqual(release.crates(metadata(base, package("user", ["base"])))[1], ["base", "user"])
+        base["dependencies"][0]["kind"] = None
+        self.assertEqual(release.crates(metadata(base, package("user")))[1], ["user", "base"])
 
     def test_only_members_that_crates_io_may_have_are_released(self):
         found = metadata(

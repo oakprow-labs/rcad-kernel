@@ -5004,6 +5004,16 @@ Areas are off too: for intersections of two boxes at general angles the largest 
 
 The error returned does not cover it. The size of the effect depends on the direction from the origin, and on the direction of the tilt: straight up the axis of these cylinders there was none, and with the plane tilted towards +x the cut of r = 1 at (0, 1000, 0) was off by only 1.5e-5 at the default tolerance. **The way round it** is to move a copy of the body home with `Body::transform` and measure that. The result then matches the same cut built at the origin, although the error returned may still not cover what is left.
 
+**A sliver near the origin can be past both errors.** Measured for M1 on the lens that two parallel cylinders of radius 3 and 2 mm share, with their axes 5 - 2T apart, 7 mm high, at the tolerance T = 2^-17 mm. The lens is 1.5e-5 mm thick and its volume is 8.6e-7 mm³. Against the closed form, in ten placements of the seams and the feet (all with the first axis through the origin):
+
+| Measure | Off by, in mm³ | Its error |
+|---|---|---|
+| `volume`, where the lens is | 2.0e-15 to 8.2e-15 | 1.2e-15 |
+| `volume`, moved to have a vertex at the origin | up to 4.4e-17, past the error in 2 of the 10 | 3e-18 to 1.2e-17 |
+| `test_bodies::measure` | 2.6e-15 to 2.3e-14 | 8.6e-17 (relative 1e-10) |
+
+With both seams towards +x they are off by 5.1e-15 and 1.6e-14. That is `volume`'s limit above, and most of it goes with the move. `test_bodies::measure` is no better for the move: it asks no integral for less than a floor of rounding, which for a body this thin is more than 1e-10 of its volume (see the notes of crates/test-bodies/src/measure.rs). So the test that compares the two, crates/kernel/tests/measure_agrees.rs, leaves the lens out, and moves a copy of every other result as above before it compares volumes.
+
 **When it matters.** A body whose p-curves were fitted or snapped, more the farther it is from the origin and the larger the tolerance. It takes no special shape: an oblique cut of a cylinder is enough.
 
 **Options**

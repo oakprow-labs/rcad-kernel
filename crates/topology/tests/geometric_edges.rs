@@ -32,14 +32,14 @@ use geometry::{
     Vector3,
 };
 use numeric::Tolerance;
-use std::f64::consts::PI;
-use std::sync::Arc;
-use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, half_cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, Corner, Edge, EdgeGeometry, Entity, Face, Fault, HalfEdge, Handle, IdSource,
     ValidationError,
 };
-use topology::{GeometricError, Misfit, MisfitKind};
+use rcad_topology::{GeometricError, Misfit, MisfitKind};
+use std::f64::consts::PI;
+use std::sync::Arc;
+use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, half_cylinder, world};
 
 // ---------------------------------------------------------------- helpers
 
@@ -164,7 +164,7 @@ fn assemble(parts: Parts) -> Pillow {
     let mut body = Body::new(IdSource::new());
     let lone = body.make_vertex_face_shell(positions[0], surface).unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let closing = sides.pop().unwrap();
     let mut last = Corner::LoneVertex(lone);
     let mut along = Vec::new();
@@ -282,8 +282,8 @@ fn the_test_bodies_pass() {
 #[cfg(feature = "serde")]
 mod fixtures {
     use super::*;
+    use rcad_topology::BodyRecord;
     use std::path::PathBuf;
-    use topology::BodyRecord;
 
     // Every JSON fixture, so one added later is checked too: the box, the
     // cylinder and the sheets.
@@ -307,7 +307,7 @@ mod fixtures {
                 let found = body.validate_geometry(t);
                 let expected = matches!(found, Err(GeometricError::ShellUndecided { .. }));
                 assert!(expected, "{found:?}");
-                body.set_kind(topology::BodyKind::Sheet);
+                body.set_kind(rcad_topology::BodyKind::Sheet);
             }
             assert_eq!(body.validate_geometry(t), Ok(()), "{}", path.display());
             seen += 1;
@@ -878,7 +878,7 @@ fn free_halfedges_are_not_checked() {
     );
     let other = face_of(&pillow.body, pillow.against[0]);
     pillow.body.remove_face(other).unwrap();
-    pillow.body.set_kind(topology::BodyKind::Sheet);
+    pillow.body.set_kind(rcad_topology::BodyKind::Sheet);
     assert_eq!(pillow.body.validate(session(-12)), Ok(()));
     assert_eq!(pillow.body.validate_geometry(session(-12)), Ok(()));
 }

@@ -50,7 +50,7 @@ parametric feature history, then speed.
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | ✅ | Open surfaces, a tolerance per entity, spheres and tori, area and volume: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the sphere, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, a check that a solid faces outward, p-curves fitted at their edge's parameter, the winding of every loop, one-sided sheet fixtures, and area and volume of faces, shells and bodies | Shared tracks |
 | ✅ | Extruded, revolved, lofted and swept bodies: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids from a profile without holes, by a part turn or a full one, with plane, cylinder, cone, sphere, torus and spline sides, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies, with a test that saves and loads a body from every operation | Phase 4 |
-| 🚧 | Booleans: `kernel::boolean` unites, intersects and subtracts solids of planes and cylinders that cross cleanly, and refuses the rest with a typed error. Touching shapes and shared faces come later | Phase 5 |
+| 🚧 | Booleans: `rcad_kernel::boolean` unites, intersects and subtracts solids of planes and cylinders that cross cleanly, and refuses the rest with a typed error. Touching shapes and shared faces come later | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -122,7 +122,7 @@ straight line in the plane's `(u, v)` space, with the same parameter.
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 
 let t = Tolerance::default(); // 1e-5 mm, 1e-11 rad
 
@@ -162,6 +162,10 @@ assert!(body.validate_structure(t).is_ok()); // one edge: no area to wind yet
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+The package of `topology` is `rcad-topology`. The other two keep a short name
+inside this repository, where the block is built: a project that depends on
+`rcad-geometry` and `rcad-numeric` writes `rcad_geometry` and `rcad_numeric`.
+
 This block runs as a doctest, so it can't drift from the API. The
 [usage guide](docs/usage.md) carries on from here and closes a square with
 MEF.
@@ -171,13 +175,13 @@ MEF.
 Build a square sheet, a box and a cylinder, and write each as JSON:
 
 ```bash
-cargo run -p topology --features serde --example make_bodies -- out
+cargo run -p rcad-topology --features serde --example make_bodies -- out
 ```
 
 Load the box and split a face along its diagonal:
 
 ```bash
-cargo run -p topology --features serde --example modify -- crates/topology/examples/data/box.json out/split.json
+cargo run -p rcad-topology --features serde --example modify -- crates/topology/examples/data/box.json out/split.json
 ```
 
 ```text
@@ -248,7 +252,9 @@ joins two crates, a direct one is left out.
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
 | [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, lofts and sweeps profiles into solids and sheets, and builds layered solids and sheets from rings of given geometry. The sides of a turned profile are planes, cylinders, cones, spheres, tori and splines. It has the change report that each operation returns, with its checker and a join of two steps. `boolean` unites, intersects and subtracts two solids of planes and cylinders that cross cleanly. Whether a point is in a face is public too |
 
-Every crate sets `publish = false`; none is released. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
+The packages are named `rcad-numeric`, `rcad-geometry` and so on, and code
+writes `rcad_numeric`, `rcad_geometry`. `shape-checks` and `test-bodies` keep
+their names and are never published. None is released yet. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
 
 ## Roadmap
 

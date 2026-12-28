@@ -13,17 +13,22 @@ here, and run as doctests of `kernel` instead.
 
 | Crate | What it holds |
 |---|---|
-| `numeric` | `Tolerance`, the linear and angular tolerances every comparison uses, and the exact predicates `orient2d`, `orient3d` and `coincident`, and `compare_dot_sums`, which orders two sums of dot products exactly. |
-| `geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
-| `records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry` and the splines in `nurbs` have one. |
-| `nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
-| `fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
-| `construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis: a line gives a `Plane`, a `Cylinder` or a `Cone`, a circle or arc a `Sphere` or a `Torus`, and a spline a `NurbsSurface`, each with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
-| `intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or, for the pairs it covers, two `Cylinder`s meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
-| `topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
-| `kernel` | Operations that build and change whole bodies. It holds `Report`, the change report that the operations return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. `boolean` unites, intersects and subtracts two solids. See [Booleans](#booleans), [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
+| `rcad-numeric` | `Tolerance`, the linear and angular tolerances every comparison uses, and the exact predicates `orient2d`, `orient3d` and `coincident`, and `compare_dot_sums`, which orders two sums of dot products exactly. |
+| `rcad-geometry` | Points and vectors, and curves and surfaces behind the `Curve`, `Curve2` and `Surface` traits: `Line`, `Circle`, `Ellipse`, `Plane`, `Cylinder`, `Cone`, `Sphere` and `Torus` in model space, and the p-curves `Line2`, `Circle2` and `Ellipse2` in a surface's `(u, v)` space. Also `curvature_mismatch`, which compares two surfaces along a boundary, and `tangent_mismatch`, which measures their gap and the angle between their normals. Also `place_loops`, which moves a face's p-curves by whole turns round a periodic surface (see [Where a face lies round a periodic surface](#where-a-face-lies-round-a-periodic-surface)). See [Curvature across a boundary](#curvature-across-a-boundary) and [Position and tangent across a boundary](#position-and-tangent-across-a-boundary). Also `RigidTransform`, a rotation and translation, and `SignedArea`, an area in `(u, v)` with a rounding bound. See [Moving things](#moving-things) and [Signed areas](#signed-areas). |
+| `rcad-records` | Plain-data records of curves and surfaces, for saving and loading: `CurveRecord`, `Curve2Record`, `SurfaceRecord`. The shapes in `geometry` and the splines in `nurbs` have one. |
+| `rcad-nurbs` | `KnotVector`, and the rational B-spline curves `NurbsCurve` (a `Curve`) and `NurbsCurve2` (a p-curve, a `Curve2`), with knot insertion, splitting, reversing, joining, restarting and knot removal, creases, lines and circles as splines (`from_line`, `from_circle` and `AngleMap`), and `NurbsSurface` (a `Surface`), with knot insertion, splitting, creases and its curves at constant `u` or `v`. See [NURBS curves](#nurbs-curves-and-p-curves) and [NURBS surfaces](#nurbs-surfaces). |
+| `rcad-fit` | Fitting splines to points: `interpolate_curve` through every point, `interpolate_curve_local` through unevenly spaced ones, `least_squares_curve` near points, on given knots, `approximate_curve` within a tolerance of every point, `approximate_curves_shared` for several curves on one knot vector, and `curve_sag_bound`, all also in 2D, `fit_pcurve` for a p-curve at its edge's parameter and `pcurve_error_bound` for how far one is from its curve in space, `grid_parameters`, `least_squares_surface` and `approximate_surface` for a grid of points, and the parts they are made of, `Parameterization` (with `parameters_from_distances`), `BandedLeastSquares` and `check_schoenberg_whitney`. See [Fitting](#fitting). |
+| `rcad-construct` | Surfaces from curves. `extrude_line`, `extrude_circle` and `extrude_spline` push a profile along a direction and give a `Plane`, a `Cylinder` or a `NurbsSurface`, with the `ParameterMap` from the profile's parameter and the distance to the surface's `(u, v)`. `revolve_line`, `revolve_circle` and `revolve_spline` turn a profile about an axis: a line gives a `Plane`, a `Cylinder` or a `Cone`, a circle or arc a `Sphere` or a `Torus`, and a spline a `NurbsSurface`, each with a `RevolutionMap` from the profile's parameter and the angle to `(u, v)`. `PathFrames` gives the frame at each parameter of a path, rotation-minimising, along a fixed direction or Frenet. `Profile` is an outer loop and holes of lines, circles and splines in one plane, with each curve's p-curve on the plane, turned the right way round, with its area. `make_compatible` gives curves one domain, degree and knot vector, `ruled_surface` joins two of them with straight lines, `loft` fits a surface through a row of sections, `loft_sections` splits one at its sharp sections, and `loft_with_ends` also sets its tangent and curvature at the first and last. See [Extruding a curve](#extruding-a-curve), [Revolving a curve](#revolving-a-curve), [Frames along a path](#frames-along-a-path), [Planar profiles](#planar-profiles), [Compatible curves and ruled surfaces](#compatible-curves-and-ruled-surfaces), [Lofts](#lofts), [Sharp sections](#sharp-sections) and [Tangent and curvature at a loft's ends](#tangent-and-curvature-at-a-lofts-ends). |
+| `rcad-intersect` | `intersect_curve_surface`, which finds where a `Line`, `Circle`, `Ellipse` or `NurbsCurve` crosses or touches a `Plane` or a `Cylinder`, or whether it lies in it. `intersect_curve_curve`, which finds where two lines, circles or ellipses of one plane or cylinder cross or touch, and the stretches along which they run together; splines, two different ellipses on a plane, two ellipses of a cylinder where one stays within the tolerance of the other's plane, and loops that lie on a cylinder without going round it are not solved yet. Also `intersect_surfaces`, which finds where two `Plane`s, a `Plane` and a `Cylinder`, or, for the pairs it covers, two `Cylinder`s meet. Other kinds of curve or surface give an `IntersectError`. See [Intersecting two surfaces](#intersecting-two-surfaces). |
+| `rcad-topology` | `Body`, which owns the vertices, edges, loops, faces and shells, the Euler operators that change it, `invert` and `transform`, `validate()` and `validate_structure()`, and `BodyRecord` for saving and loading. |
+| `rcad-kernel` | Operations that build and change whole bodies. It holds `Report`, the change report that the operations return, with its checker and `Report::join`, and `build_layered`, which makes a solid with a cap at each end, or a sheet open at both, of one or more layers between rings of one or more edges, from geometry given to it, and returns its report. `extrude_solid` and `extrude_sheet` push a `Profile` along a vector, and `revolve_solid` turns one about an axis. `loft_solid` and `loft_sheet` go through a row of sections, and `sweep_solid` and `sweep_sheet` carry a profile along a path. `boolean` unites, intersects and subtracts two solids. See [Booleans](#booleans), [Change reports](#change-reports), [Extruded bodies](#extruded-bodies), [Revolved bodies](#revolved-bodies), [Lofted bodies](#lofted-bodies) and [Swept bodies](#swept-bodies). |
 | `shape-checks` | Test support: checks that a `Curve` or `Surface` keeps its contract. Never published, and not for use outside tests. |
 | `test-bodies` | Test support: builds small solids, a block, a block with a blind hole, a cylinder and half a cylinder, with their counts, area and volume. Never published, and not for use outside tests. |
+
+Code writes a package's name with an underscore: `rcad_topology` for
+`rcad-topology`. The examples here are built inside this repository, which
+gives the other packages short names as well, so they write `geometry::` where
+a project that depends on the packages writes `rcad_geometry::`.
 
 Units are millimetres and radians. `Tolerance::default()` is 1e-5 mm and
 1e-11 rad.
@@ -103,7 +108,7 @@ values are coincident with each other. After loosening a vertex with
 use geometry::{Frame, ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Entity, Fault, IdSource};
+use rcad_topology::{Body, Entity, Fault, IdSource};
 
 let t = Tolerance::default(); // 1e-5 mm
 let frame = Frame::new(
@@ -3310,7 +3315,7 @@ valid body, but a finished sheet is stored with one side.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 
 let t = Tolerance::default();
 // The plane z = 0, with u along x and v along y.
@@ -3390,10 +3395,10 @@ assert!(body.validate(t).is_ok());
 // Remove the back face, which frees its side of the four edges, and say that
 // the body is a sheet.
 body.remove_face(back)?;
-body.set_kind(topology::BodyKind::Sheet);
+body.set_kind(rcad_topology::BodyKind::Sheet);
 assert_eq!(body.faces().len(), 1);
 assert_eq!(body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none()).count(), 4);
-assert_eq!(body.kind(), topology::BodyKind::Sheet);
+assert_eq!(body.kind(), rcad_topology::BodyKind::Sheet);
 assert_eq!((body.vertices().len(), body.edges().len()), (4, 4));
 assert!(body.validate(t).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -3426,7 +3431,7 @@ becomes a hole in the back:
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, Corner, EdgeGeometry, IdSource};
+# use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0), t)?;
 # let side = geometry::ParameterRange::new(-10.0, 10.0)?;
@@ -3499,7 +3504,7 @@ round the first four; of these five, it refuses only the last.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -3580,7 +3585,7 @@ let front_loop = body.halfedges().get(front)?.parent_loop().ok_or("free")?;
 let front_face = body.loops().get(front_loop)?.face();
 assert_eq!(
     body.remove_face(front_face),
-    Err(topology::TopologyError::OnlyFaceOfShell)
+    Err(rcad_topology::TopologyError::OnlyFaceOfShell)
 );
 assert_eq!(body.faces().len(), 1);
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -3615,7 +3620,7 @@ gives the body back, apart from the IDs of the edges and halfedges.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3712,7 +3717,7 @@ halfedges run the same way: naming `keep`'s own two vertices always passes.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3820,7 +3825,7 @@ as `gone`, `keep`'s vertices end first as survivors, and no p-curve.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -4068,7 +4073,7 @@ body, and then changes nothing.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::Fault;
+use rcad_topology::Fault;
 
 let t = Tolerance::default();
 let mut body = block([1.0, 2.0, 3.0], &world(), t)?.body;
@@ -4114,11 +4119,11 @@ is left as it was: every moved shape is made before any is stored.
 use geometry::{Frame, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::TopologyError;
+use rcad_topology::TopologyError;
 
 let t = Tolerance::default();
 let mut body = block([2.0, 3.0, 5.0], &world(), t)?.body;
-let corners = |body: &topology::Body| -> Vec<Point3> {
+let corners = |body: &rcad_topology::Body| -> Vec<Point3> {
     body.vertices().iter().map(|(_, v)| v.position()).collect()
 };
 let before = corners(&body);
@@ -4193,7 +4198,7 @@ fails the whole.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::MeasureOptions;
+use rcad_topology::MeasureOptions;
 
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let area = made.body.area(&MeasureOptions::default().with_error(1e-9))?;
@@ -4261,7 +4266,7 @@ the body with `with_error`.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::MeasureOptions;
+use rcad_topology::MeasureOptions;
 
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let volume = made.body.volume(&MeasureOptions::default().with_error(1e-9))?;
@@ -4324,7 +4329,7 @@ is inside out:
 use geometry::{Frame, Point3, Vector3};
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::GeometricError;
+use rcad_topology::GeometricError;
 
 let t = Tolerance::default();
 let mut body = block([10.0; 3], &world(), t)?.body;
@@ -4378,7 +4383,7 @@ string, a number or `null` is a `serde` error.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, Entity, Fault, IdSource};
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, Entity, Fault, IdSource};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -4508,7 +4513,7 @@ field `tolerance`, so a struct literal needs it.
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::{Tolerance, ToleranceError};
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource, TopologyError};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource, TopologyError};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -4570,7 +4575,7 @@ A box with one vertex at the limit, then one step above it:
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::{Entity, Fault};
+use rcad_topology::{Entity, Fault};
 
 let t = Tolerance::default();
 let mut body = block([2.0, 3.0, 5.0], &world(), t)?.body;
@@ -4596,7 +4601,7 @@ tolerance)` rebuilds the body with the same IDs and checks its structure with
 `validate_structure`, not its winding.
 
 ```rust
-use topology::{Body, IdSource};
+use rcad_topology::{Body, IdSource};
 use numeric::Tolerance;
 
 let body = Body::new(IdSource::new());
@@ -4706,7 +4711,7 @@ crate, in its `//!` docs. `crates/kernel/tests/usage.rs` checks that the two
 copies match.
 
 ```text
-use kernel::{EntityRef, Entry, Fate, Inventory, Report};
+use rcad_kernel::{EntityRef, Entry, Fate, Inventory, Report};
 use topology::StableId;
 
 let face = |n| EntityRef::face(StableId::new(n).unwrap());
@@ -4754,7 +4759,7 @@ and `validate`, and so loading, read it only to refuse an entity that names
 itself, with `Fault::SelfParent`.
 
 ```rust
-use topology::{Body, Entity, IdSource, StableId};
+use rcad_topology::{Body, Entity, IdSource, StableId};
 use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
@@ -4881,7 +4886,7 @@ the outer loop or another hole, or that is not inside the outer loop.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{GeometryError, Line, Point3, Vector3};
-use kernel::{Entry, LayeredRole, extrude_solid};
+use rcad_kernel::{Entry, LayeredRole, extrude_solid};
 use numeric::Tolerance;
 use std::collections::BTreeSet;
 use topology::{IdSource, MeasureOptions};
@@ -5024,7 +5029,7 @@ A profile that crosses itself is not found.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
-use kernel::revolve_solid;
+use rcad_kernel::revolve_solid;
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -5195,7 +5200,7 @@ at a slant of 45 degrees or more, with its start at the tip of the cut, can be
 ```text
 use construct::LoftSection;
 use geometry::{Line, Point3};
-use kernel::{LoftBodyOptions, loft_solid};
+use rcad_kernel::{LoftBodyOptions, loft_solid};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use topology::{IdSource, MeasureOptions};
@@ -5311,7 +5316,7 @@ passes the centre of curvature by a little between those places is not found.
 use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
 use fit::FitTolerance;
 use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
-use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+use rcad_kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
 use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{IdSource, MeasureOptions};
@@ -5382,7 +5387,7 @@ vertex where the two boundaries meet.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Frame, Line, ParameterRange, Point3, Vector3};
-use kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
+use rcad_kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
 use numeric::Tolerance;
 use std::f64::consts::{PI, TAU};
 use topology::{IdSource, MeasureOptions};
@@ -5436,7 +5441,7 @@ bodies as JSON. Both need the `serde` feature.
 the Euler operators (and the older two-sided square, for files that still load), and writes each as pretty JSON into a directory:
 
 ```bash
-cargo run -p topology --features serde --example make_bodies -- out
+cargo run -p rcad-topology --features serde --example make_bodies -- out
 ```
 
 `modify` loads a body, splits its first four-sided planar face along a
@@ -5444,7 +5449,7 @@ diagonal with one MEF, validates, prints the counts before and after, and
 writes the result:
 
 ```bash
-cargo run -p topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
+cargo run -p rcad-topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
 ```
 
 The JSON output is checked in under

@@ -12,13 +12,13 @@ use geometry::{
     Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::collections::BTreeSet;
-use std::sync::Arc;
-use test_bodies::{block, cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, BoundaryRecord, Corner, EdgeGeometry, Entity, IdMap, IdSource,
     StableId, TopologyError,
 };
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use test_bodies::{block, cylinder, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()

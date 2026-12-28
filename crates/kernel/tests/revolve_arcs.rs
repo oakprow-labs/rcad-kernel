@@ -17,9 +17,9 @@ use geometry::{
     Circle, Cone, Curve, Frame, GeometryError, ParameterRange, Point3, RigidTransform, Sphere,
     Torus, Vector3,
 };
-use kernel::{LayeredBody, RevolveError, revolve_solid};
 use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_kernel::{LayeredBody, RevolveError, revolve_solid};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::placements::Placements;
 use topology::IdSource;

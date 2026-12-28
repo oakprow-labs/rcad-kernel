@@ -6,7 +6,7 @@
 //! bit for bit.
 
 use geometry::{Point2, Point3};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 const SUB: f64 = 5e-324;
 

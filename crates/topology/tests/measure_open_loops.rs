@@ -10,9 +10,9 @@ use crate::area_u_breaks::{
 use crate::collapsed_bodies::{Pcurve, clamped, path, tol};
 use geometry::{Frame, ParameterRange, Point3, Torus, Vector3};
 use nurbs::NurbsSurface;
+use rcad_topology::{Body, MeasureError};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
-use topology::{Body, MeasureError};
 
 /// 2^-10, a gap of one tolerance of the near misses in a boolean.
 const GAP: f64 = 1.0 / 1024.0;

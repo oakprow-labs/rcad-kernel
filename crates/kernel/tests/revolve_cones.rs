@@ -12,9 +12,9 @@ use crate::revolve_ring::{assert_area, assert_moved_and_inverted, assert_volume_
 use crate::round_trip::round_trip_unmeasured;
 use construct::{Profile, ProfileCurve};
 use geometry::{Cone, Cylinder, Point3, Surface, Vector3};
-use kernel::{LayeredBody, RevolveError, revolve_solid};
 use numeric::Tolerance;
 use nurbs::NurbsSurface;
+use rcad_kernel::{LayeredBody, RevolveError, revolve_solid};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{Body, IdSource};
 

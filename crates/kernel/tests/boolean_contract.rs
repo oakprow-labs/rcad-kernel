@@ -1,7 +1,7 @@
 //! The public side of the boolean contract: the operation names and the options.
 
-use kernel::{BooleanOptions, Operation};
 use numeric::Tolerance;
+use rcad_kernel::{BooleanOptions, Operation};
 
 #[test]
 fn the_default_tolerance_is_the_kernels() {

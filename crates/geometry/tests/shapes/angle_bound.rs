@@ -3,11 +3,11 @@
 //! full-turn check could pass a domain longer than a turn.
 
 use super::{range, world_frame};
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Cylinder, Ellipse, Ellipse2, GeometryError, ParameterRange, Point2, Vector2,
     Winding,
 };
-use numeric::Tolerance;
 
 const MAX: f64 = ParameterRange::MAX_ANGLE;
 

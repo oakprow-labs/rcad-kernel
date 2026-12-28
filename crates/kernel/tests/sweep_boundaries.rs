@@ -11,9 +11,9 @@ use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange,
     Point3, RigidTransform,
 };
-use kernel::{SweepBodyOptions, SweepError, SweepPlacement, sweep_sheet, sweep_solid};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_kernel::{SweepBodyOptions, SweepError, SweepPlacement, sweep_sheet, sweep_solid};
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;

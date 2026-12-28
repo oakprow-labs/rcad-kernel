@@ -12,9 +12,9 @@ use crate::sweep::{
 };
 use construct::{FrameRule, Profile};
 use geometry::{Curve, Point3, RigidTransform, Vector3};
-use kernel::{LayeredBody, LayeredRole};
 use numeric::Tolerance;
 use nurbs::NurbsSurface;
+use rcad_kernel::{LayeredBody, LayeredRole};
 use std::f64::consts::PI;
 use test_bodies::placements::Placements;
 use topology::BodyKind;

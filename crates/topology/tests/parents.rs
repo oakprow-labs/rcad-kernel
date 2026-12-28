@@ -5,11 +5,11 @@
 //! `validate` reads them only to refuse an entity that names itself.
 
 use numeric::Tolerance;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Entity, Fault, IdSource, LoadError, ParentsRecord, StableId, TopologyError,
     ValidationError,
 };
+use test_bodies::{block, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()

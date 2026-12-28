@@ -9,13 +9,13 @@
 
 use crate::support;
 
-use fit::{
+use geometry::{Curve, Point2, Point3, Vector2, Vector3};
+use nurbs::{KnotVector, MAX_KNOT, NurbsError};
+use rcad_fit::{
     EndCondition, FitError, INTERPOLATION_RESIDUAL_MAX, Parameterization,
     interpolate_control_points, interpolate_curve, interpolate_curve_2d, interpolation_knots,
     least_squares_control_points,
 };
-use geometry::{Curve, Point2, Point3, Vector2, Vector3};
-use nurbs::{KnotVector, MAX_KNOT, NurbsError};
 use support::{Random, column_bits, naive_spline};
 
 const EPS: f64 = f64::EPSILON;

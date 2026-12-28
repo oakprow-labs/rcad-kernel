@@ -5,7 +5,7 @@
 //! `-value > bound` is clockwise, everything else (`<=`, a NaN value, a
 //! non-finite bound) is "too thin to judge", `None`.
 
-use geometry::{Point2, SignedArea, Winding};
+use rcad_geometry::{Point2, SignedArea, Winding};
 
 const CCW: Option<Winding> = Some(Winding::CounterClockwise);
 const CW: Option<Winding> = Some(Winding::Clockwise);

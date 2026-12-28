@@ -7,14 +7,14 @@
 //! `(+-1, +-1)`, joint 0 at `(1, 1)`, counter-clockwise, so the vector area (side 2) is `(0, 0, 4)`.
 
 use crate::common::sections::*;
-use construct::{ConstructError, LineUpOptions, SectionChange, StartMove, line_up_sections};
+use rcad_construct::{ConstructError, LineUpOptions, SectionChange, StartMove, line_up_sections};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 fn t() -> numeric::Tolerance {
     tol(1e-5, 1e-11)
 }
 
-fn lined(sections: &[Section]) -> construct::LinedUp {
+fn lined(sections: &[Section]) -> rcad_construct::LinedUp {
     line_up_sections(sections, LineUpOptions::default(), t()).unwrap()
 }
 

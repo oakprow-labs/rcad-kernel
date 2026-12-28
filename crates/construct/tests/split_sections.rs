@@ -8,9 +8,9 @@
 //! `split_sections_errors.rs`.
 
 use crate::common::sections::*;
-use construct::{LoftOptions, MatchPoint, MatchPoints, loft, split_sections_at};
 use geometry::Point3;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{LoftOptions, MatchPoint, MatchPoints, loft, split_sections_at};
 use std::f64::consts::FRAC_1_SQRT_2;
 
 fn t() -> numeric::Tolerance {

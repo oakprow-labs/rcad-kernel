@@ -1,7 +1,7 @@
 //! Behavioural tests for the value types the `Curve` and `Surface`
 //! signatures are written in terms of.
 
-use geometry::{
+use rcad_geometry::{
     BoundingBox, CurveDerivatives, GeometryError, MAX_DERIVATIVE_ORDER, ParameterRange, Point3,
     Side, SurfaceDerivatives, Vector3,
 };

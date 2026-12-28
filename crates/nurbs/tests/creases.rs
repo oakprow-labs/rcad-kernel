@@ -12,7 +12,7 @@ use geometry::{
     Point3, Side, Vector3,
 };
 use numeric::Tolerance;
-use nurbs::{
+use rcad_nurbs::{
     Crease, CreaseError, KnotVector, NurbsCurve, NurbsError, angle_between, break_angle,
     find_creases,
 };

@@ -1,8 +1,8 @@
 //! The checks probe each end of a domain exactly. `start + (end - start)` can
 //! round to the number after `end`, which a correct surface refuses.
 
-use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 
 #[test]
 fn a_plane_whose_domain_end_is_rounded_past_passes() {

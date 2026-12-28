@@ -7,7 +7,9 @@ use geometry::{
     Surface, SurfaceDerivatives, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
-use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, RecordError, SurfaceRecord};
+use rcad_records::{
+    Curve2Record, CurveRecord, FrameRecord, RangeRecord, RecordError, SurfaceRecord,
+};
 use std::f64::consts::TAU;
 
 fn tolerance() -> Tolerance {

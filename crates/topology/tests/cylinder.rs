@@ -11,12 +11,12 @@ use geometry::{
     Surface, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
+use rcad_topology::{
+    Body, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, LoopBoundary,
+};
 use records::CurveRecord;
 use std::f64::consts::TAU;
 use std::sync::Arc;
-use topology::{
-    Body, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, LoopBoundary,
-};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -365,7 +365,7 @@ fn a_cylinder_survives_saving_and_loading() {
 fn a_cylinder_survives_json() {
     let saved = build(&UPRIGHT).record().unwrap();
     let text = serde_json::to_string(&saved).unwrap();
-    let read: topology::BodyRecord = serde_json::from_str(&text).unwrap();
+    let read: rcad_topology::BodyRecord = serde_json::from_str(&text).unwrap();
     assert_eq!(read, saved);
     let loaded = Body::from_record(&read, IdSource::new(), tolerance()).unwrap();
     check_cylinder(&loaded, &UPRIGHT);

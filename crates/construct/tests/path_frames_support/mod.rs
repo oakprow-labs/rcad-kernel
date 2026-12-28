@@ -5,11 +5,11 @@
 //! by the fourth-order Runge-Kutta rule from the path's derivatives, and the
 //! definitions of the two pointwise rules.
 
-use construct::{FrameRule, PathFrames};
 use geometry::{
     BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, ParameterRange, Point3, Vector3,
 };
 use numeric::Tolerance;
+use rcad_construct::{FrameRule, PathFrames};
 use std::any::Any;
 use std::f64::consts::TAU;
 

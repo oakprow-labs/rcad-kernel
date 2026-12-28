@@ -9,12 +9,12 @@
 //! public API; `dist` is `(a - b).length()`, the same expression `nurbs` uses for the distances
 //! in its own errors.
 
-use construct::{
-    ConstructError, LineUpOptions, LinedUp, SectionChange, StartMove, line_up_sections,
-};
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{
+    ConstructError, LineUpOptions, LinedUp, SectionChange, StartMove, line_up_sections,
+};
 
 pub type Section = Vec<NurbsCurve>;
 pub type Xyz = [f64; 3];

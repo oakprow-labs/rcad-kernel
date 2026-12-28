@@ -15,14 +15,14 @@ use geometry::{
     Vector3,
 };
 use numeric::Tolerance;
+use rcad_topology::{
+    Body, BodyRecord, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource, Loop,
+    LoopBoundary, StableId, Vertex,
+};
 use records::{Curve2Record, SurfaceRecord};
 use std::collections::HashSet;
 use std::sync::Arc;
 use test_bodies::{MAX_MM, TestBody, block, cylinder, world};
-use topology::{
-    Body, BodyRecord, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource, Loop,
-    LoopBoundary, StableId, Vertex,
-};
 
 fn tol() -> Tolerance {
     Tolerance::default()

@@ -9,9 +9,9 @@ use construct::{
     line_up_sections, split_sections_at,
 };
 use geometry::Point3;
-use kernel::{LayeredBody, LayeredError, LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, SurfaceCrease};
+use rcad_kernel::{LayeredBody, LayeredError, LoftBodyOptions, LoftError, loft_sheet, loft_solid};
 use std::f64::consts::PI;
 use topology::{
     Body, BodyKind, GeometricError, IdSource, MeasureError, MeasureOptions, StableId, TopologyError,

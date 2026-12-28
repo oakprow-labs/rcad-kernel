@@ -14,10 +14,10 @@
 use crate::common;
 
 use common::*;
-use construct::{CollapsedSides, LoftOptions, LoftPiece, LoftSection, loft, loft_sections};
 use fit::Parameterization;
 use geometry::Point3;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_construct::{CollapsedSides, LoftOptions, LoftPiece, LoftSection, loft, loft_sections};
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 // ---- helpers ----
@@ -131,8 +131,8 @@ fn assert_row_is_point(l: &LoftPiece, segment: usize, j: usize, q: Point3, w: &[
 /// neighbour's curve by copying.
 #[track_caller]
 fn assert_point_section(
-    cc: &construct::CompatibleCurve,
-    neighbour: &construct::CompatibleCurve,
+    cc: &rcad_construct::CompatibleCurve,
+    neighbour: &rcad_construct::CompatibleCurve,
     q: Point3,
     what: &str,
 ) {

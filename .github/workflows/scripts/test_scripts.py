@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 import yaml
@@ -250,10 +251,19 @@ class RepeatedTests(unittest.TestCase):
             "crates/shape-checks/src/lib.rs": ("shape-checks", "lib", ""),
         }
         for path, (crate, kind, module) in cases.items():
+            package = crate if crate in ("shape-checks", "test-bodies") else f"rcad-{crate}"
             with self.subTest(path):
                 self.assertEqual(
                     repeat_tests.filterset(path),
-                    f"package(={crate}) & kind({kind}) & test(/^{module}/)",
+                    f"package(={package}) & kind({kind}) & test(/^{module}/)",
+                )
+
+    def test_the_package_in_the_filter_is_the_one_in_the_manifest(self):
+        for folder, manifest in manifests().items():
+            with self.subTest(folder):
+                self.assertIn(
+                    f"package(={manifest['package']['name']}) &",
+                    repeat_tests.filterset(f"crates/{folder}/src/lib.rs"),
                 )
 
     def test_every_file_runs_and_a_failure_does_not_stop_the_rest(self):
@@ -324,6 +334,73 @@ class RepeatedTests(unittest.TestCase):
         self.assertIn("Repeated 10 times: 0 of 2 test files.", done.stdout)
         self.assertIn("::warning::Not repeated, no test in it runs here: crates/fit/tests/new.rs",
                       done.stdout)
+
+
+def manifests():
+    """The manifest of each crate, by the name of its folder."""
+    crates = HERE.parents[2] / "crates"
+    return {
+        path.parent.name: tomllib.loads(path.read_text())
+        for path in sorted(crates.glob("*/Cargo.toml"))
+    }
+
+
+class PublishSetUp(unittest.TestCase):
+    PUBLISHED = (
+        "numeric", "geometry", "records", "nurbs", "topology",
+        "fit", "construct", "intersect", "kernel",
+    )
+
+    def test_the_nine_crates_carry_the_prefix_and_may_be_published(self):
+        crates = manifests()
+        for folder in self.PUBLISHED:
+            with self.subTest(folder):
+                self.assertEqual(crates[folder]["package"]["name"], f"rcad-{folder}")
+                self.assertIs(crates[folder]["package"]["publish"], True)
+
+    def test_every_other_crate_may_not_be_published(self):
+        root = tomllib.loads((HERE.parents[2] / "Cargo.toml").read_text())
+        self.assertIs(root["workspace"]["package"]["publish"], False)
+        for folder, manifest in manifests().items():
+            if folder in self.PUBLISHED:
+                continue
+            with self.subTest(folder):
+                self.assertEqual(manifest["package"]["name"], folder)
+                self.assertEqual(manifest["package"]["publish"], {"workspace": True})
+
+    def test_no_published_crate_needs_test_support_from_the_registry(self):
+        root = tomllib.loads((HERE.parents[2] / "Cargo.toml").read_text())
+        shared = root["workspace"]["dependencies"]
+        for folder in self.PUBLISHED:
+            manifest = manifests()[folder]
+            for name in ("shape-checks", "test-bodies"):
+                with self.subTest(folder, dependency=name):
+                    self.assertNotIn(name, manifest.get("dependencies", {}))
+                    spec = manifest.get("dev-dependencies", {}).get(name)
+                    if spec is None:
+                        continue
+                    if spec.get("workspace"):
+                        spec = shared[name]
+                    self.assertIn("path", spec)
+                    self.assertNotIn("version", spec)
+
+    def test_cargo_deny_accepts_the_published_crates_and_nothing_wider(self):
+        settings = tomllib.loads((HERE.parents[2] / "deny.toml").read_text())
+        own = settings["licenses"]["exceptions"]
+        self.assertEqual(
+            sorted((entry["crate"], entry["allow"]) for entry in own),
+            sorted((f"rcad-{folder}", ["AGPL-3.0-only"]) for folder in self.PUBLISHED),
+        )
+        self.assertNotIn("AGPL-3.0-only", settings["licenses"]["allow"])
+        # A dev-dependency named by path only would count as a wildcard.
+        self.assertEqual(settings["bans"]["wildcards"], "deny")
+        self.assertIs(settings["bans"]["allow-wildcard-paths"], True)
+
+    def test_the_names_in_the_mutation_settings_are_packages(self):
+        settings = (HERE.parents[2] / ".cargo" / "mutants.toml").read_text()
+        packages = {manifest["package"]["name"] for manifest in manifests().values()}
+        named = re.findall(r"profile\.dev\.package\.([\w-]+)\.", settings)
+        self.assertEqual(set(named) - packages, set())
 
 
 class Workflow(unittest.TestCase):
@@ -515,8 +592,8 @@ class Nightly(unittest.TestCase):
                 f"--config-file {self.dir}/nextest.toml {entry['crates']}",
             )
             swept += entry["crates"].replace("-p ", "").split()
-        crates = (HERE.parents[2] / "crates").glob("*/Cargo.toml")
-        self.assertEqual(sorted(swept), sorted(path.parent.name for path in crates))
+        packages = [manifest["package"]["name"] for manifest in manifests().values()]
+        self.assertEqual(sorted(swept), sorted(packages))
 
     def test_no_setting_repeats_a_failed_test_or_leaves_tests_out(self):
         for setting in ("retries", "default-filter"):

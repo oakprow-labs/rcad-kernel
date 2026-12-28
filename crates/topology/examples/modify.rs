@@ -2,7 +2,7 @@
 //! the result and writes it back out:
 //!
 //! ```text
-//! cargo run -p topology --features serde --example modify -- <input.json> <output.json>
+//! cargo run -p rcad-topology --features serde --example modify -- <input.json> <output.json>
 //! ```
 //!
 //! The change is one MEF, in `shared/split.rs`: the first face that is a
@@ -16,8 +16,8 @@ mod json;
 mod split;
 
 use numeric::Tolerance;
+use rcad_topology::{Body, BodyRecord, IdSource};
 use std::error::Error;
-use topology::{Body, BodyRecord, IdSource};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();

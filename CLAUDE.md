@@ -144,9 +144,13 @@ a crate for anything small.
 
 - Never publish a crate, to crates.io or any other registry. That includes
   placeholder releases to reserve a name.
-- Every crate keeps `publish.workspace = true`, and the root Cargo.toml keeps
-  `publish = false`. A new crate gets the same line.
-- When to publish, and what the published crates are called, are mine to
+- The crates to be published are named `rcad-<folder>` and set
+  `publish = true`: numeric, geometry, records, nurbs, topology, fit,
+  construct, intersect and kernel. Test support (shape-checks, test-bodies)
+  keeps `publish.workspace = true`, and the root Cargo.toml keeps
+  `publish = false`. Ask me which of the two a new crate is.
+- `publish = true` only allows a publish. Nothing is published without my yes.
+- When to publish, and what a new published crate is called, are mine to
   decide. Don't propose published names or prepare a release unless I ask.
 - Names inside the repo are separate. Use the name the docs give. If they give
   none for something like a new crate, suggest one and ask me first.

@@ -12,14 +12,14 @@
 //! look at, not a test to loosen.
 
 use crate::local_interpolation::assert_promises;
-use fit::{
+use geometry::{Curve, GeometryError, Point3, Surface, Vector3};
+use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_fit::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, ParameterFault, Parameterization,
     RANK_RATIO_MIN, StopReason, SurfaceApproximation, SurfaceLimits, approximate_curve,
     approximate_surface, curve_sag_bound, grid_parameters, interpolate_curve,
     interpolate_curve_local, least_squares_surface, least_squares_surface_control_points,
 };
-use geometry::{Curve, GeometryError, Point3, Surface, Vector3};
-use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 
 fn knots(degree: usize, interior: &[f64]) -> KnotVector {
     let mut k = vec![0.0; degree + 1];
@@ -868,7 +868,7 @@ fn s3_lines_a_hair_apart_across_a_knot_are_refused_by_the_rank_check() {
     assert!(run(1e-3).is_ok() && run(1e-12).is_ok() && run(4e-13).is_ok());
     for gap in [3e-13, 1e-13] {
         let Err(FitError::GridParameters {
-            direction: fit::Direction::U,
+            direction: rcad_fit::Direction::U,
             fault: ParameterFault::RankDeficient { ratio, column },
         }) = run(gap)
         else {

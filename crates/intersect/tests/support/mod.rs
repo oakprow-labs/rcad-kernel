@@ -62,10 +62,10 @@
 use geometry::{
     Cylinder, GeometryError, ParameterRange, Plane, Point2, Point3, Surface, SurfaceNearest,
 };
-use intersect::{
+use numeric::Tolerance;
+use rcad_intersect::{
     CurveParameter, Facing, IntersectionCurve, IntersectionPoint, PointKind, SurfaceIntersection,
 };
-use numeric::Tolerance;
 use std::f64::consts::TAU;
 
 /// Which of the two surfaces a violation is about.

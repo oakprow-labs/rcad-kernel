@@ -8,7 +8,7 @@ use geometry::{
     curvature_mismatch,
 };
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsSurface};
 use std::f64::consts::FRAC_1_SQRT_2;
 use std::f64::consts::FRAC_PI_2 as H;
 

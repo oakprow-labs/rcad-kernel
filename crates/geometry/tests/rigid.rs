@@ -1,4 +1,4 @@
-//! Behavioural tests for `geometry::RigidTransform` (G1, part 1).
+//! Behavioural tests for `rcad_geometry::RigidTransform` (G1, part 1).
 //! Written before the implementation: it does not compile until the API lands.
 //!
 //! Target path: crates/geometry/tests/rigid.rs. Written before the
@@ -11,8 +11,8 @@
 //! operands, so it is the same f64 as the oracle's; that is how the thirds
 //! and sevenths below are written. Bounds are spec section 3, with `<=`.
 
-use geometry::{Frame, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, Point3, RigidTransform, Vector3};
 
 const EPS: f64 = f64::EPSILON;
 

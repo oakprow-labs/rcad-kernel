@@ -5,7 +5,7 @@ use crate::curve_roots::{BINARY, binary_tol};
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, expect_lines, solve};
 use geometry::{ParameterRange, Plane, Point3, Sphere, Surface, Vector3};
-use intersect::{
+use rcad_intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
 

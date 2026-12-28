@@ -10,7 +10,7 @@
 //! Where a rule has an edge, it is stated: `Less`, `Equal` and `Greater` are those of the exact
 //! sums (`<`, `==`, `>`); `None` is for a value that is not finite or for lengths that differ.
 
-use numeric::compare_dot_sums;
+use rcad_numeric::compare_dot_sums;
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 
 const M: f64 = f64::MAX;

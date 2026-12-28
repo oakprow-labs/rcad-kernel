@@ -2,7 +2,7 @@
 
 use geometry::{Circle, Curve, Frame, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
-use nurbs::{NurbsCurve, break_angle, find_creases};
+use rcad_nurbs::{NurbsCurve, break_angle, find_creases};
 use std::f64::consts::PI;
 
 fn circle(centre: Point3, range: ParameterRange, radius: f64) -> Circle {

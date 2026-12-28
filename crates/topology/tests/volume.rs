@@ -5,14 +5,14 @@ use geometry::{
     Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
+use rcad_topology::{
+    Body, BodyKind, Corner, EdgeGeometry, Face, FaceGeometry, Handle, IdSource, Measure,
+    MeasureError, MeasureOptions,
+};
 use std::f64::consts::PI;
 use std::sync::Arc;
 use test_bodies::world;
 use test_bodies::{BlindHole, TestBody, block, block_with_blind_hole, cylinder, half_cylinder};
-use topology::{
-    Body, BodyKind, Corner, EdgeGeometry, Face, FaceGeometry, Handle, IdSource, Measure,
-    MeasureError, MeasureOptions,
-};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -325,7 +325,9 @@ fn a_removed_face_is_a_stale_handle() {
     made.body.remove_face(face).unwrap();
     assert_eq!(
         made.body.face_volume(face, &options()),
-        Err(MeasureError::Topology(topology::TopologyError::StaleHandle))
+        Err(MeasureError::Topology(
+            rcad_topology::TopologyError::StaleHandle
+        ))
     );
 }
 

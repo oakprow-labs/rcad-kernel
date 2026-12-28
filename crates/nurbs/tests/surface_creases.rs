@@ -14,7 +14,7 @@ use geometry::{
     SurfaceDerivatives, Vector3,
 };
 use numeric::Tolerance;
-use nurbs::{
+use rcad_nurbs::{
     CREASE_SAMPLES_PER_SPAN, CreaseError, SurfaceCrease, SurfaceCreases, SurfaceDirection,
 };
 use std::cell::RefCell;
@@ -32,7 +32,7 @@ fn down(x: f64) -> f64 {
 /// tolerance: a normal is undefined where `|S_u x S_v| <= 1e-5`.
 fn find_surface_creases(surface: &dyn Surface, angle: f64) -> Result<SurfaceCreases, CreaseError> {
     let scale = NormalScale::new(1.0, 1.0, 1.0).unwrap();
-    nurbs::find_surface_creases(surface, angle, &scale, Tolerance::default())
+    rcad_nurbs::find_surface_creases(surface, angle, &scale, Tolerance::default())
 }
 
 /// `S_u` after the break, at a `v`.
@@ -181,7 +181,7 @@ fn after_x(_: f64) -> Vector3 {
     Vector3::new(0.0, 0.0, 1.0)
 }
 
-fn only(found: nurbs::SurfaceCreases) -> SurfaceCrease {
+fn only(found: rcad_nurbs::SurfaceCreases) -> SurfaceCrease {
     assert_eq!(found.creases.len(), 1, "{found:?}");
     found.creases[0]
 }
@@ -264,7 +264,8 @@ fn a_shear_of_the_parameters_is_not_a_crease() {
     let after = shear
         .derivatives_from(1.0, 1.0, 1, Side::After, Side::After)
         .unwrap();
-    let apart = nurbs::angle_between(before.get(1, 0).unwrap(), after.get(1, 0).unwrap()).unwrap();
+    let apart =
+        rcad_nurbs::angle_between(before.get(1, 0).unwrap(), after.get(1, 0).unwrap()).unwrap();
     assert_eq!(apart, FRAC_PI_4);
     let found = find_surface_creases(&shear, 5e-324).unwrap();
     assert!(found.creases.is_empty());
@@ -392,7 +393,7 @@ fn undefined_rule_boundary() {
     for (t, skipped) in [(down(4.0), 9), (4.0, 9), (up(4.0), 0)] {
         let mut surface = Fold::new(after_x);
         surface.sv = Vector3::new(0.0, t, 0.0);
-        let found = nurbs::find_surface_creases(&surface, 1.0, &scale, tolerance).unwrap();
+        let found = rcad_nurbs::find_surface_creases(&surface, 1.0, &scale, tolerance).unwrap();
         assert_eq!(found.skipped, skipped, "t {t}");
         assert_eq!(found.creases.len(), usize::from(skipped == 0), "t {t}");
     }

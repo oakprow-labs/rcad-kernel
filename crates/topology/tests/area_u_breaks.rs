@@ -12,12 +12,12 @@ use geometry::{
     SurfaceDerivatives, Vector3,
 };
 use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_topology::{
+    Body, BodyKind, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, MeasureOptions,
+};
 use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use topology::{
-    Body, BodyKind, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, MeasureOptions,
-};
 
 /// The height of every flat face above the origin, so that its volume
 /// contribution is `HEIGHT / 3` of its area.

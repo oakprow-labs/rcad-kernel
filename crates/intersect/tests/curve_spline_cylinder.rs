@@ -10,10 +10,10 @@ use crate::curve_spline_plane::graph_over;
 use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::splines::Twin;
 use geometry::{Circle, Cylinder, GeometryError, Line, ParameterRange, Surface};
-use intersect::Contact::{self, Tangent, Transversal};
-use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
+use rcad_intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use std::f64::consts::{FRAC_PI_2, PI, SQRT_2, TAU};
 
 const T: f64 = BINARY;

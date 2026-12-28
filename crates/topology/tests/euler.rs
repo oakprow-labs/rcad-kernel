@@ -10,13 +10,13 @@ use geometry::{
     Point3, Surface, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
-use std::collections::HashSet;
-use std::f64::consts::TAU;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
     TopologyError, Vertex,
 };
+use std::collections::HashSet;
+use std::f64::consts::TAU;
+use std::sync::Arc;
 
 const A: Point3 = Point3::new(0.0, 0.0, 0.0);
 const B: Point3 = Point3::new(1.0, 0.0, 0.0);

@@ -15,12 +15,12 @@ use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Cylinder, Frame, GeometryError, Line,
     ParameterRange, Plane, Point3, RigidTransform, Surface, Vector3,
 };
-use kernel::{
+use numeric::Tolerance;
+use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_kernel::{
     Inventory, Kind, LayeredBody, LayeredRole, SweepBodyOptions, SweepPlacement, revolve_solid,
     sweep_sheet, sweep_solid,
 };
-use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;

@@ -5,9 +5,9 @@ use crate::path_frames_support::{
     Custom, DISTANCES, Local, Waves, around, around_samples, assert_frame, check_every_rule,
     crossing_local, in_order, in_plane, integrated, on_plane, place, polynomial, sum_of, tol, v,
 };
-use construct::{FrameRule, PathFrames};
 use geometry::{Curve, ParameterRange, Vector3};
 use numeric::Tolerance;
+use rcad_construct::{FrameRule, PathFrames};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::hint::black_box;
 

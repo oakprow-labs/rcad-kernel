@@ -17,10 +17,10 @@ use geometry::{
     Point2, Point3, RigidTransform, Surface, SurfaceDerivatives, Vector2, Vector3,
 };
 use numeric::Tolerance;
+use rcad_topology::{Body, BodyKind, BodyRecord, Corner, EdgeGeometry, IdSource, TopologyError};
 use std::any::Any;
 use std::sync::Arc;
 use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, world};
-use topology::{Body, BodyKind, BodyRecord, Corner, EdgeGeometry, IdSource, TopologyError};
 
 const EPS: f64 = f64::EPSILON;
 

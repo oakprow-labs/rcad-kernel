@@ -29,14 +29,14 @@
 
 use geometry::{Curve, Curve2, Line, Line2, Point2, Point3, Vector2, Vector3, Winding};
 use numeric::Tolerance;
-use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
-use std::sync::Arc;
-use test_bodies::{MAX_MM, TestBody, block, cylinder, half_cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, BoundaryRecord, Corner, EdgeGeometry, EdgeRecord, Entity,
     FaceGeometry, FaceRecord, Fault, HalfEdge, HalfEdgeRecord, Handle, IdSource, LoopBoundary,
     LoopRecord, ShellRecord, StableId, TopologyError, ValidationError, VertexRecord,
 };
+use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
+use std::sync::Arc;
+use test_bodies::{MAX_MM, TestBody, block, cylinder, half_cylinder, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()
@@ -368,7 +368,7 @@ fn disc() -> BodyRecord {
     }
 }
 
-fn load(record: &BodyRecord) -> Result<Body, topology::LoadError> {
+fn load(record: &BodyRecord) -> Result<Body, rcad_topology::LoadError> {
     Body::from_record(record, IdSource::new(), tol())
 }
 
@@ -418,7 +418,7 @@ fn sized_block(size: f64) -> Body {
 }
 
 /// The halfedges of the outer loop of the face, from the one the loop names.
-fn outer_cycle(body: &Body, face: Handle<topology::Face>) -> Vec<Handle<HalfEdge>> {
+fn outer_cycle(body: &Body, face: Handle<rcad_topology::Face>) -> Vec<Handle<HalfEdge>> {
     let outer = body.faces().get(face).unwrap().outer_loop();
     let LoopBoundary::HalfEdges(first) = body.loops().get(outer).unwrap().boundary() else {
         panic!("a loop with edges");
@@ -439,7 +439,7 @@ fn cycle(body: &Body, first: Handle<HalfEdge>) -> Vec<Handle<HalfEdge>> {
 
 /// The face of a block whose corners are all at the greatest z. Exact,
 /// because the corners come from the same sizes.
-fn top(body: &Body) -> Handle<topology::Face> {
+fn top(body: &Body) -> Handle<rcad_topology::Face> {
     let z = |he: Handle<HalfEdge>| {
         let vertex = body.halfedges().get(he).unwrap().origin();
         body.vertices().get(vertex).unwrap().position().z
@@ -486,7 +486,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn of(body: &Body, face: Handle<topology::Face>) -> Self {
+    fn of(body: &Body, face: Handle<rcad_topology::Face>) -> Self {
         let data = body.faces().get(face).unwrap();
         let pcurves = outer_cycle(body, face)
             .iter()

@@ -26,16 +26,16 @@ use crate::common;
 use crate::ends_common;
 
 use common::*;
-use construct::{
-    EndDerivatives, EndSurfaceOptions, LoftEnd, LoftOptions, end_derivatives_from_surface,
-    loft_with_ends,
-};
 use ends_common::*;
 use geometry::{
     BoundarySide, Curve2, Cylinder, Line2, NormalScale, ParameterRange, PathSide, Plane, Point2,
     Surface, Vector2, Vector3, curvature_mismatch, tangent_mismatch,
 };
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsSurface};
+use rcad_construct::{
+    EndDerivatives, EndSurfaceOptions, LoftEnd, LoftOptions, end_derivatives_from_surface,
+    loft_with_ends,
+};
 use std::f64::consts::TAU;
 
 const HELPER_BOUND: f64 = 4e-12 * R;

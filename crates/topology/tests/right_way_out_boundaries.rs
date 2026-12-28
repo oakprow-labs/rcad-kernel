@@ -9,9 +9,9 @@ use crate::right_way_out::{
 };
 use geometry::{Frame, Point2, Point3, RigidTransform, Vector2, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, GeometricError, IdSource, Measure, MeasureOptions};
 use records::Curve2Record;
 use test_bodies::{block, cylinder, half_cylinder};
-use topology::{Body, GeometricError, IdSource, Measure, MeasureOptions};
 
 /// A thickness of 2^-40, about 1e-12 mm.
 const THIN: f64 = 1.0 / 1_099_511_627_776.0;

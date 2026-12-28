@@ -7,8 +7,8 @@
 use crate::common;
 
 use common::*;
-use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Curve, ParameterRange};
+use rcad_construct::{Profile, ProfileCurve};
 use std::f64::consts::{PI, TAU};
 
 /// The start the freeze stress test found: its negated domain is a rounding

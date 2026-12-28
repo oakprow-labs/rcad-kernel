@@ -21,10 +21,10 @@
 //! `loft_sections` and `ConstructError::SharpEndSection`). The names are
 //! provisional. Helpers are local to this file.
 
-use construct::{ConstructError, LoftOptions, LoftPiece, LoftSection, loft_sections};
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{ConstructError, LoftOptions, LoftPiece, LoftSection, loft_sections};
 
 // ---- helpers ---------------------------------------------------------------
 

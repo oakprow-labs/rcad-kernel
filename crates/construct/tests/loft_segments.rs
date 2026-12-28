@@ -15,10 +15,10 @@
 use crate::common;
 
 use common::*;
-use construct::{CompatibleCurve, Loft, LoftOptions, loft, make_compatible};
 use fit::Parameterization;
 use geometry::Point3;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_construct::{CompatibleCurve, Loft, LoftOptions, loft, make_compatible};
 
 fn run(sections: &[Vec<NurbsCurve>]) -> Loft {
     loft(sections, LoftOptions::default(), tolerance()).unwrap()

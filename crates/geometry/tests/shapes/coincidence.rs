@@ -1,8 +1,8 @@
 //! Task 18: `Point3::coincides_with` and `Line::between` decide coincidence
 //! exactly, through `numeric::coincident`, and always agree.
 
-use geometry::{Curve, GeometryError, Line, Point3};
 use numeric::Tolerance;
+use rcad_geometry::{Curve, GeometryError, Line, Point3};
 
 const ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);
 

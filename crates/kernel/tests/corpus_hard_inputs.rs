@@ -10,9 +10,9 @@ use crate::loft::{Section, build, circle, mapped, p, row, spline, square};
 use construct::{ConstructError, LineUpOptions, LoftSection, ProfileCurve, loft};
 use fit::{ApproximationLimits, EndCondition, FitTolerance, approximate_curve};
 use geometry::{Line, ParameterRange, Point3, Surface, Vector3};
-use kernel::{LayeredBody, LoftBodyOptions, LoftError, revolve_solid};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_kernel::{LayeredBody, LoftBodyOptions, LoftError, revolve_solid};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{BodyKind, GeometricError, IdSource, MeasureError, MeasureOptions};
 

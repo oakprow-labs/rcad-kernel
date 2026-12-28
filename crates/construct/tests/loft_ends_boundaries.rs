@@ -21,10 +21,10 @@ use crate::common;
 use crate::ends_common;
 
 use common::*;
-use construct::{ConstructError, EndDerivatives, LoftEnd, LoftEnds, LoftOptions};
 use ends_common::*;
 use geometry::Vector3;
 use nurbs::NurbsCurve;
+use rcad_construct::{ConstructError, EndDerivatives, LoftEnd, LoftEnds, LoftOptions};
 
 fn lines(n: usize) -> Vec<Vec<NurbsCurve>> {
     (0..n).map(line_section).collect()
@@ -63,7 +63,7 @@ fn run(
     sections: &[Vec<NurbsCurve>],
     ends: &LoftEnds,
     degree: Option<usize>,
-) -> Result<construct::Loft, ConstructError> {
+) -> Result<rcad_construct::Loft, ConstructError> {
     ends_loft(
         sections,
         ends,

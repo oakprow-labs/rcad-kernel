@@ -4,11 +4,11 @@
 //! whose only loop is the equator has no width in `v`.
 
 use super::fixtures::*;
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Cone, Curve, Cylinder, Frame, Line, Line2, LoopPcurve, ParameterRange, Point3, Sphere,
     Surface, Torus, Vector3, closed_form_pcurve, place_loops,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 fn t() -> Tolerance {

@@ -7,7 +7,7 @@
 
 use super::fixtures::*;
 use geometry::{Point3, Side, Surface};
-use nurbs::{KnotVector, MAX_DEGREE, NurbsError, NurbsSurface};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, NurbsError, NurbsSurface};
 
 /// The relative slack for rounding.
 const SLACK: f64 = 1e-12;

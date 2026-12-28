@@ -1,10 +1,10 @@
 use super::{
     assert_turn_limit, custom_tolerance_cases, invalid_radii, range, tilted_frame, world_frame,
 };
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Cylinder, Frame, GeometryError, ParameterRange, Point3, Surface, Vector3,
 };
-use numeric::Tolerance;
 use shape_checks::{assert_near, assert_points_near, check_surface};
 use std::f64::consts::{FRAC_PI_4, SQRT_2, TAU};
 

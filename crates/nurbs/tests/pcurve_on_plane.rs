@@ -8,7 +8,7 @@
 
 use geometry::{Frame, Point2, Point3, Vector3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsError};
 
 fn frame(origin: [f64; 3], z: [f64; 3], x: [f64; 3]) -> Frame {
     let [ox, oy, oz] = origin;

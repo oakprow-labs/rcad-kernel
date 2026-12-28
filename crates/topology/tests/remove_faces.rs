@@ -16,13 +16,13 @@ use geometry::{
     Vector3,
 };
 use numeric::Tolerance;
-use std::collections::HashSet;
-use std::sync::Arc;
-use test_bodies::{BlindHole, MAX_MM, TestBody, block, block_with_blind_hole, cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource, Loop,
     LoopBoundary, TopologyError, Vertex,
 };
+use std::collections::HashSet;
+use std::sync::Arc;
+use test_bodies::{BlindHole, MAX_MM, TestBody, block, block_with_blind_hole, cylinder, world};
 
 // ---------------------------------------------------------------- helpers
 

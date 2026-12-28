@@ -4,13 +4,13 @@
 
 use geometry::{Line, Line2, ParameterRange, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
-use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, BoundaryRecord, Corner, EdgeGeometry, EdgeRecord, Entity,
     FaceRecord, Fault, HalfEdgeRecord, IdSource, LoadError, LoopRecord, ShellRecord, StableId,
     TopologyError, ValidationError, VertexRecord,
 };
+use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
+use std::sync::Arc;
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

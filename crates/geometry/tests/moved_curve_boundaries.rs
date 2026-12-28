@@ -22,11 +22,11 @@
 //!
 //! Error bounds use `<=`.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Ellipse, Frame, GeometryError, Line, MAX_DERIVATIVE_ORDER, ParameterRange,
     Point3, RigidTransform, Vector3,
 };
-use numeric::Tolerance;
 use std::f64::consts::TAU;
 use std::sync::Arc;
 

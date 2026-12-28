@@ -24,7 +24,7 @@
 //! final result.
 //!
 //! ```
-//! use kernel::{EntityRef, Entry, Fate, Inventory, Report};
+//! use rcad_kernel::{EntityRef, Entry, Fate, Inventory, Report};
 //! use topology::StableId;
 //!
 //! let face = |n| EntityRef::face(StableId::new(n).unwrap());
@@ -70,7 +70,7 @@
 //! ```
 //! use construct::{Profile, ProfileCurve};
 //! use geometry::{GeometryError, Line, Point3, Vector3};
-//! use kernel::{Entry, LayeredRole, extrude_solid};
+//! use rcad_kernel::{Entry, LayeredRole, extrude_solid};
 //! use numeric::Tolerance;
 //! use std::collections::BTreeSet;
 //! use topology::{IdSource, MeasureOptions};
@@ -110,7 +110,7 @@
 //! ```
 //! use construct::{Profile, ProfileCurve};
 //! use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
-//! use kernel::revolve_solid;
+//! use rcad_kernel::revolve_solid;
 //! use numeric::Tolerance;
 //! use nurbs::NurbsCurve;
 //! use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -168,7 +168,7 @@
 //! ```
 //! use construct::LoftSection;
 //! use geometry::{Line, Point3};
-//! use kernel::{LoftBodyOptions, loft_solid};
+//! use rcad_kernel::{LoftBodyOptions, loft_solid};
 //! use numeric::Tolerance;
 //! use nurbs::NurbsCurve;
 //! use topology::{IdSource, MeasureOptions};
@@ -240,7 +240,7 @@
 //! use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
 //! use fit::FitTolerance;
 //! use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
-//! use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+//! use rcad_kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
 //! use numeric::Tolerance;
 //! use std::f64::consts::{FRAC_PI_2, PI, TAU};
 //! use topology::{IdSource, MeasureOptions};
@@ -283,7 +283,7 @@
 //! ```
 //! use construct::{Profile, ProfileCurve};
 //! use geometry::{Circle, Frame, Line, ParameterRange, Point3, Vector3};
-//! use kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
+//! use rcad_kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
 //! use numeric::Tolerance;
 //! use std::f64::consts::{PI, TAU};
 //! use topology::{IdSource, MeasureOptions};
@@ -335,7 +335,7 @@
 // The corpus of hard cases, which a unit test includes, names this crate as an
 // integration test does.
 #[cfg(test)]
-extern crate self as kernel;
+extern crate self as rcad_kernel;
 
 mod arc_edges;
 mod assemble;

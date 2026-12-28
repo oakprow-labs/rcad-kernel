@@ -7,16 +7,16 @@ use geometry::{
     Point3, RigidTransform, Surface, SurfaceDerivatives, Torus, Vector2, Vector3, Winding,
 };
 use nurbs::{KnotVector, NurbsSurface};
+use rcad_topology::{
+    Body, BodyKind, Corner, EdgeGeometry, FaceGeometry, Fault, GeometricError, Handle, IdSource,
+    Measure, MeasureError, MisfitKind, Shell, TopologyError,
+};
 use std::any::Any;
 use std::f64::consts::{PI, TAU};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, half_cylinder, world};
-use topology::{
-    Body, BodyKind, Corner, EdgeGeometry, FaceGeometry, Fault, GeometricError, Handle, IdSource,
-    Measure, MeasureError, MisfitKind, Shell, TopologyError,
-};
 
 pub type Shape = Arc<dyn Surface + Send + Sync>;
 

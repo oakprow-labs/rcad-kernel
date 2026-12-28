@@ -15,8 +15,8 @@
 
 use crate::boolean::{apart_boxes, boxed, boxed_at, corner_boxes, drum, frame, of_model, upright};
 use geometry::{Frame, RigidTransform};
-use kernel::{BooleanOptions, Operation, boolean};
 use numeric::Tolerance;
+use rcad_kernel::{BooleanOptions, Operation, boolean};
 use std::f64::consts::PI;
 use test_bodies::{block, measure};
 use topology::{Body, IdSource, MeasureOptions};

@@ -238,7 +238,7 @@ fn a_missing_line_is_rejected_against_the_sign_grid() {
 #[test]
 fn an_empty_result_for_a_crossing_is_rejected() {
     let case = fixtures::plane_cylinder_circle(0.0);
-    let found = violations_of(&case, &intersect::SurfaceIntersection::Empty);
+    let found = violations_of(&case, &rcad_intersect::SurfaceIntersection::Empty);
     assert!(
         has(&found, |v| matches!(v, Violation::BranchMissing { .. })),
         "{found:#?}"
@@ -254,7 +254,7 @@ fn a_crossing_where_the_surface_patch_ends_is_not_missing() {
 #[test]
 fn a_missing_touching_line_is_rejected() {
     let case = fixtures::plane_cylinder_touching_line();
-    let found = violations_of(&case, &intersect::SurfaceIntersection::Empty);
+    let found = violations_of(&case, &rcad_intersect::SurfaceIntersection::Empty);
     assert!(
         has(&found, |v| matches!(v, Violation::UnreportedContact { .. })),
         "{found:#?}"
@@ -289,7 +289,7 @@ fn a_curve_reported_twice_is_rejected() {
 fn a_found_result_with_nothing_in_it_is_rejected() {
     let case = fixtures::plane_plane_line();
     let mut result = case.result.clone();
-    if let intersect::SurfaceIntersection::Found { curves, points, .. } = &mut result {
+    if let rcad_intersect::SurfaceIntersection::Found { curves, points, .. } = &mut result {
         curves.clear();
         points.clear();
     }
@@ -354,7 +354,7 @@ fn a_surface_the_checker_has_no_closed_form_for_is_refused() {
 #[test]
 fn a_missing_zero_on_a_grid_node_is_a_missing_branch() {
     let case = fixtures::plane_plane_line();
-    let found = violations_of(&case, &intersect::SurfaceIntersection::Empty);
+    let found = violations_of(&case, &rcad_intersect::SurfaceIntersection::Empty);
     assert!(
         has(&found, |v| matches!(v, Violation::BranchMissing { .. })),
         "{found:#?}"

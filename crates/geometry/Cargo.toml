@@ -1,9 +1,9 @@
 [package]
-name = "geometry"
+name = "rcad-geometry"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = true
 readme.workspace = true
 repository.workspace = true
 description = "Geometry layer of the rcad CAD kernel: curves and surfaces, independent of how topology connects them"

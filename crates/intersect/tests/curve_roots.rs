@@ -5,8 +5,8 @@
 
 use crate::fixtures::{frame, plane, range, tol};
 use geometry::{Curve, Frame, Plane, Point3, Surface, Vector3};
-use intersect::{Contact, CurveSurfaceIntersection, intersect_curve_surface};
 use numeric::Tolerance;
+use rcad_intersect::{Contact, CurveSurfaceIntersection, intersect_curve_surface};
 
 /// 2^-10 mm: sums and differences of dyadic coordinates stay exact.
 pub const BINARY: f64 = 1.0 / 1024.0;

@@ -8,11 +8,11 @@
 use crate::common;
 
 use common::*;
-use construct::{LoftOptions, LoftSection, loft_sections};
 use geometry::{
     BoundarySide, Line2, NormalScale, PathSide, Point2, Point3, Vector2, tangent_mismatch,
 };
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_construct::{LoftOptions, LoftSection, loft_sections};
 use std::f64::consts::TAU;
 
 /// The bent polyline of loft_sharp.rs: steps (0,0,3), (0,4,3), (0,0,3),

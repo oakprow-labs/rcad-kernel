@@ -21,10 +21,10 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, LoopIndex, Profile, ProfileCurve, ProfileLoop};
 use geometry::{Circle, Line, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{ConstructError, LoopIndex, Profile, ProfileCurve, ProfileLoop};
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
 fn dyadic() -> Tolerance {

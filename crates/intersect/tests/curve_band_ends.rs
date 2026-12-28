@@ -10,9 +10,9 @@ use crate::curve_conic_cylinder::{Stream, cylinder_of};
 use crate::curve_roots::{domain, point, solve, vector};
 use crate::fixtures::{cylinder, frame, plane, range};
 use geometry::{Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Point3, Surface};
-use intersect::Contact::{self, Tangent, Transversal};
-use intersect::CurveSurfaceIntersection;
 use numeric::Tolerance;
+use rcad_intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 const LINEAR: f64 = 1e-6;

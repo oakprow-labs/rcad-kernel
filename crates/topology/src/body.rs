@@ -26,7 +26,7 @@ pub enum BodyKind {
 /// keep the links between entities consistent:
 ///
 /// ```compile_fail,E0596
-/// use topology::{Body, Handle, Vertex};
+/// use rcad_topology::{Body, Handle, Vertex};
 /// fn remove(body: &mut Body, handle: Handle<Vertex>) {
 ///     let _ = body.vertices().remove(handle);
 /// }

@@ -12,11 +12,11 @@
 //! nearest point and the distance are known without running the code under
 //! test. The ellipse is also checked against brute-force sampling.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, ParameterRange, Plane, Point3, Surface, Vector3,
 };
-use geometry::{Line, Vector3 as V};
-use numeric::Tolerance;
+use rcad_geometry::{Line, Vector3 as V};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const EPS: f64 = 1e-9;

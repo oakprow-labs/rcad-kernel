@@ -15,9 +15,9 @@ mod json;
 mod split;
 
 use numeric::Tolerance;
+use rcad_topology::{Body, BodyKind, BodyRecord, IdSource, LoadError, StableId};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use topology::{Body, BodyKind, BodyRecord, IdSource, LoadError, StableId};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

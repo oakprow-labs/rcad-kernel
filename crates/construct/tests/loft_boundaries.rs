@@ -14,11 +14,11 @@
 //! `LoftOptions`, the new `ConstructError` variants and `fit` as a dependency
 //! of `construct`). Helpers are local to this file.
 
-use construct::{ConstructError, LoftOptions, loft};
 use fit::Parameterization;
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve};
+use rcad_construct::{ConstructError, LoftOptions, loft};
 
 // ---- helpers ---------------------------------------------------------------
 

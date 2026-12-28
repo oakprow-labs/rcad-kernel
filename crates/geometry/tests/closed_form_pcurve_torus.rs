@@ -4,11 +4,11 @@
 //! patch round the p-curve's point, since `Torus::evaluate` checks its
 //! domains.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Curve2, Frame, Line2, ParameterRange, Point2, Point3, Surface, Torus, Vector2,
     Vector3, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 

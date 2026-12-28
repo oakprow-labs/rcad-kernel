@@ -12,13 +12,13 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
-use std::sync::Arc;
-use test_bodies::world;
-use topology::{
+use rcad_topology::{
     Body, BodyKind, CollapsedSideMarker, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge,
     Handle, IdSource,
 };
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::Arc;
+use test_bodies::world;
 
 pub type Pcurve = Arc<dyn Curve2 + Send + Sync>;
 pub type H = Handle<HalfEdge>;

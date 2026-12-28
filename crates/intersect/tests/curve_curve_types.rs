@@ -4,12 +4,12 @@ use crate::curve_curve_support::{binary, can, floor, round, segment, solve};
 use crate::curve_roots::{BINARY, JUST_UNDER, level_plane};
 use crate::fixtures::{frame, line, range, tol};
 use geometry::{Circle, Curve, Ellipse, GeometryError, ParameterRange, Point3, Sphere, Surface};
-use intersect::{
+use numeric::Tolerance;
+use nurbs::NurbsCurve;
+use rcad_intersect::{
     Contact, CurveCurveIntersection, CurveCurvePoint, CurveOverlap, IntersectError,
     intersect_curve_curve,
 };
-use numeric::Tolerance;
-use nurbs::NurbsCurve;
 
 #[test]
 fn no_points_and_no_stretches_is_an_empty_result() {

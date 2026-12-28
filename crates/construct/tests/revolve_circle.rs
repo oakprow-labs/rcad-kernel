@@ -5,10 +5,10 @@
 //! Rodrigues' rotation written in this file, the torus equation, the circle's own
 //! points and `NurbsCurve::from_circle`.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_spline};
 use geometry::{Circle, Curve, Frame, GeometryError, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve, NurbsSurface};
+use rcad_construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_spline};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 type V3 = [f64; 3];
@@ -698,7 +698,13 @@ fn an_arc_close_to_the_axis_that_the_circle_clears_is_accepted_though_its_spline
         assert_eq!((rev.collapsed.v_start, rev.collapsed.v_end), (false, false));
         let spline = NurbsCurve::from_circle(&circle).unwrap();
         assert!(matches!(
-            construct::revolve_spline(&spline, point(w.origin), vector(w.direction), 1.2, tol()),
+            rcad_construct::revolve_spline(
+                &spline,
+                point(w.origin),
+                vector(w.direction),
+                1.2,
+                tol()
+            ),
             Err(ConstructError::ProfileCrossesAxis)
         ));
     }

@@ -27,8 +27,8 @@
 use crate::common;
 
 use common::*;
-use construct::{CompatibleCurve, KNOT_MERGE_FRACTION, make_compatible};
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{CompatibleCurve, KNOT_MERGE_FRACTION, make_compatible};
 
 const INTERIOR: usize = 3;
 const DEGREES: [usize; 6] = [1, 2, 3, 4, 5, 8];

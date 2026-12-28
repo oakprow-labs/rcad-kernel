@@ -3,7 +3,7 @@
 //! Shared by the examples and `tests/examples.rs`, so that what the examples
 //! write is what the tests compare.
 
-use topology::Body;
+use rcad_topology::Body;
 
 /// `body` as pretty JSON, ending in a newline.
 pub fn to_json(body: &Body) -> Result<String, Box<dyn std::error::Error>> {

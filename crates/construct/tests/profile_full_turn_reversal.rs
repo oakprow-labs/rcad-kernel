@@ -5,8 +5,8 @@
 use crate::common;
 
 use common::*;
-use construct::{Profile, ProfileCurve};
 use geometry::{Circle, ParameterRange};
+use rcad_construct::{Profile, ProfileCurve};
 use std::f64::consts::{PI, TAU};
 
 /// Clockwise full-turn circles, `z` down, on domains `[s, s + TAU]` for many

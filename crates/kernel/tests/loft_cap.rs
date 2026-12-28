@@ -9,8 +9,8 @@
 use crate::loft::{Section, build, circle, mapped, p, polygon, row, spline, square, turned};
 use construct::{LoftOptions, loft};
 use fit::Parameterization;
-use kernel::{LayeredBody, LoftBodyOptions, LoftError};
 use numeric::Tolerance;
+use rcad_kernel::{LayeredBody, LoftBodyOptions, LoftError};
 use test_bodies::placements::Rng;
 use topology::BodyKind;
 

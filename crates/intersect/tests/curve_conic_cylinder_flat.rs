@@ -7,9 +7,9 @@ use crate::curve_conic_cylinder::{Stream, axis_cylinder, cylinder_of, from_axis}
 use crate::curve_roots::{domain, expect_points, solve};
 use crate::fixtures::{cylinder, frame};
 use geometry::{Curve, Cylinder, Ellipse, Frame, ParameterRange, Point3, Vector3};
-use intersect::Contact::{self, Tangent, Transversal};
-use intersect::CurveSurfaceIntersection;
 use numeric::Tolerance;
+use rcad_intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection;
 use std::f64::consts::{PI, TAU};
 
 /// A tenth of the default, so that the flat stretches are short.

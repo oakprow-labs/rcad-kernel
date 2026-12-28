@@ -9,15 +9,15 @@ use geometry::{
     GeometryError, Line, ParameterRange, Plane, Point2, Point3, RigidTransform, Vector2, Vector3,
     Winding,
 };
+use rcad_topology::{
+    Body, Corner, EdgeGeometry, Face, FaceGeometry, Handle, IdSource, Measure, MeasureError,
+    MeasureOptions,
+};
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::placements::{Rng, quarter_turn};
 use test_bodies::{block, world};
-use topology::{
-    Body, Corner, EdgeGeometry, Face, FaceGeometry, Handle, IdSource, Measure, MeasureError,
-    MeasureOptions,
-};
 
 type FaceMeasure = fn(&Body, Handle<Face>, &MeasureOptions) -> Result<Measure, MeasureError>;
 

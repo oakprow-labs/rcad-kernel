@@ -15,14 +15,14 @@ use std::num::NonZeroU32;
 /// Handles to different entity types do not mix:
 ///
 /// ```
-/// use topology::{Body, Handle, Vertex};
+/// use rcad_topology::{Body, Handle, Vertex};
 /// fn lookup(body: &Body, handle: Handle<Vertex>) {
 ///     let _ = body.vertices().get(handle);
 /// }
 /// ```
 ///
 /// ```compile_fail,E0308
-/// use topology::{Body, Face, Handle};
+/// use rcad_topology::{Body, Face, Handle};
 /// fn lookup(body: &Body, handle: Handle<Face>) {
 ///     let _ = body.vertices().get(handle);
 /// }

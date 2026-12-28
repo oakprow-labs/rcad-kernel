@@ -4,7 +4,7 @@
 use super::fixtures::{
     NONE, Random, assert_bound, assert_near, change, coords, curve, interior, random_curve,
 };
-use nurbs::NurbsCurve;
+use rcad_nurbs::NurbsCurve;
 
 const INF: f64 = f64::INFINITY;
 

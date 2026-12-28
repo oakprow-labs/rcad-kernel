@@ -8,9 +8,6 @@
 //! path at every parameter.
 
 use crate::common::{next_up, p, v};
-use construct::{
-    ConstructError, FrameRule, PathFrames, Sweep, SweepLimits, SweepStop, sweep, sweep_loops,
-};
 use fit::FitTolerance;
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, ParameterRange, Point3,
@@ -18,6 +15,9 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{
+    ConstructError, FrameRule, PathFrames, Sweep, SweepLimits, SweepStop, sweep, sweep_loops,
+};
 use std::any::Any;
 use std::f64::consts::TAU;
 use std::sync::Arc;

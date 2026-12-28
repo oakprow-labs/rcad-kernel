@@ -8,7 +8,7 @@
 use geometry::{Point3, Surface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsError, NurbsSurface};
-use records::{KnotVectorRecord, RecordError, SurfaceRecord};
+use rcad_records::{KnotVectorRecord, RecordError, SurfaceRecord};
 use std::sync::Arc;
 
 /// A surface as the test writes it: plain arrays.

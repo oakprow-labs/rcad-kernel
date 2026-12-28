@@ -8,7 +8,7 @@
 
 use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve};
+use rcad_nurbs::{KnotVector, NurbsCurve};
 
 fn p3(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(x, y, z)

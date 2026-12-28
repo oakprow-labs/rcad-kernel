@@ -12,12 +12,12 @@
 //! arithmetic (Python `fractions`) applied to the three steps of the rule;
 //! every number in them is binary-exact, so they are compared with `==`.
 
-use construct::{FrameError, double_reflection, fixed_direction_frame, frenet_frame};
 use geometry::{
     BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange, Point3,
     Vector3,
 };
 use numeric::Tolerance;
+use rcad_construct::{FrameError, double_reflection, fixed_direction_frame, frenet_frame};
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI};
 

@@ -5,7 +5,7 @@ use crate::curve_curve_support::{binary, can, circle, floor, round, segment, sol
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, range, tol};
 use geometry::{Curve, Ellipse, Line, Surface};
-use intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::Contact::{self, Tangent, Transversal};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 /// As drawn, and turned half a turn.

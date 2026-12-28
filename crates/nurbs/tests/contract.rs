@@ -7,7 +7,7 @@ use geometry::{
     BoundingBox, Curve, Curve2, CurveDerivatives, GeometryError, ParameterRange, Point2, Point3,
     Side, Vector3,
 };
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 use shape_checks::{check_curve, curve_fault};
 use std::any::Any;
 

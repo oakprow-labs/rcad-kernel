@@ -7,8 +7,8 @@
 use crate::common;
 
 use common::*;
-use construct::{DomainMap, make_compatible};
 use nurbs::{MAX_KNOT, NurbsCurve};
+use rcad_construct::{DomainMap, make_compatible};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 // ---- weights ----------------------------------------------------------

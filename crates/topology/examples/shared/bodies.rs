@@ -8,9 +8,9 @@
 
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, Face, Handle, IdSource};
 use std::error::Error;
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, Face, Handle, IdSource};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 

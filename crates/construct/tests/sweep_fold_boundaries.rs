@@ -11,11 +11,11 @@
 //!
 //! The name `SweepFolds { parameter, extent_ratio }` is provisional (PR #248).
 
-use construct::{ConstructError, FrameError, FrameRule, Sweep, SweepLimits, sweep};
 use fit::FitTolerance;
 use geometry::{Circle, Frame, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{ConstructError, FrameError, FrameRule, Sweep, SweepLimits, sweep};
 
 fn tol() -> Tolerance {
     Tolerance::default()

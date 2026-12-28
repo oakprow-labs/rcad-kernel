@@ -7,7 +7,7 @@ use crate::curve_curve_support::{
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use geometry::Curve;
-use intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::Contact::{Tangent, Transversal};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn base() -> geometry::Line {

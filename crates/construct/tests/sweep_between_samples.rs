@@ -5,7 +5,6 @@
 //! The oracles are the helix's own equation, and a path that leaves a straight
 //! line at that one parameter alone.
 
-use construct::{ConstructError, FrameRule, Sweep, SweepLimits, sweep};
 use fit::FitTolerance;
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, ParameterRange, Point3,
@@ -13,6 +12,7 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
+use rcad_construct::{ConstructError, FrameRule, Sweep, SweepLimits, sweep};
 use std::any::Any;
 use std::f64::consts::TAU;
 use std::sync::Arc;

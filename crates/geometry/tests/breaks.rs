@@ -1,12 +1,12 @@
 //! Behavioural tests for break lists and one-sided derivatives, on the smooth
 //! shapes (which have no breaks) and on a test-only piecewise curve.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     BoundingBox, Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Frame, GeometryError,
     Line, Line2, MAX_DERIVATIVE_ORDER, ParameterRange, Plane, Point2, Point3, Side, Surface,
     Vector2, Vector3, Winding,
 };
-use numeric::Tolerance;
 
 fn range(start: f64, end: f64) -> ParameterRange {
     ParameterRange::new(start, end).unwrap()
@@ -386,8 +386,9 @@ impl Kinked {
 impl Curve for Kinked {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Curve + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn rcad_geometry::Curve + Send + Sync>, rcad_geometry::GeometryError>
+    {
         unimplemented!("not moved in this test")
     }
 
@@ -413,7 +414,7 @@ impl Curve for Kinked {
         &self,
         u: f64,
         order: usize,
-    ) -> Result<geometry::CurveDerivatives, GeometryError> {
+    ) -> Result<rcad_geometry::CurveDerivatives, GeometryError> {
         // At a break: After, except at the domain end, where it is Before.
         let side = if u == self.domain().end() {
             Side::Before
@@ -428,7 +429,7 @@ impl Curve for Kinked {
         u: f64,
         order: usize,
         side: Side,
-    ) -> Result<geometry::CurveDerivatives, GeometryError> {
+    ) -> Result<rcad_geometry::CurveDerivatives, GeometryError> {
         let point = self.evaluate(u)?;
         let d = self.domain();
         if (side == Side::Before && u == d.start()) || (side == Side::After && u == d.end()) {
@@ -443,7 +444,7 @@ impl Curve for Kinked {
         // The branch is the one the chosen side lies on: At the knot, After
         // is the cubic branch and Before the zero branch.
         let after = u > 1.0 || (u == 1.0 && side == Side::After);
-        geometry::CurveDerivatives::from_fn(point, order, |k| Self::vector(u, k, after))
+        rcad_geometry::CurveDerivatives::from_fn(point, order, |k| Self::vector(u, k, after))
     }
 
     fn breaks(&self) -> Vec<f64> {
@@ -457,9 +458,9 @@ impl Curve for Kinked {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
+        _: rcad_geometry::ParameterRange,
         _: numeric::Tolerance,
-    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, geometry::GeometryError> {
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }

@@ -10,8 +10,8 @@
 use crate::common;
 
 use common::*;
-use construct::{CompatibleCurve, ConstructError, KNOT_MERGE_FRACTION, make_compatible};
 use nurbs::{MAX_KNOT, NurbsCurve, NurbsError};
+use rcad_construct::{CompatibleCurve, ConstructError, KNOT_MERGE_FRACTION, make_compatible};
 
 // ---- helpers local to this file ------------------------------------------
 

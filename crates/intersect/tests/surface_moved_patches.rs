@@ -6,7 +6,7 @@ use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::support::{CheckOptions, Violation, intersection_violations};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, expect_lines, solve};
 use geometry::{Cylinder, Ellipse, Plane, Point2, Point3, RigidTransform, Surface};
-use intersect::{Contact, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces};
+use rcad_intersect::{Contact, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI, TAU};
 
 const UP: [f64; 3] = [0.0, 0.0, 1.0];

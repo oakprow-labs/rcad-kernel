@@ -6,11 +6,13 @@
 //! three points of another, at every `v`, and the loops cannot cross.
 
 use crate::common::{p, v};
-use construct::{ConstructError, FrameRule, Sweep, SweepLimits, SweepStop, sweep, sweep_loops};
 use fit::FitTolerance;
 use geometry::{Circle, Frame, ParameterRange, Point3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_construct::{
+    ConstructError, FrameRule, Sweep, SweepLimits, SweepStop, sweep, sweep_loops,
+};
 use std::f64::consts::TAU;
 
 fn tol() -> Tolerance {

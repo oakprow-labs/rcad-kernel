@@ -4,8 +4,8 @@
 use crate::extrude::{assert_volume, counts};
 use crate::loft::{KINDS, Section, backwards, build, check, circle, mapped, p, row, square};
 use construct::{ConstructError, LoftOptions, LoftSection};
-use kernel::{LoftBodyOptions, LoftError};
 use numeric::Tolerance;
+use rcad_kernel::{LoftBodyOptions, LoftError};
 use std::f64::consts::PI;
 use topology::BodyKind;
 
@@ -22,7 +22,7 @@ fn built(
     sections: &[LoftSection],
     options: &LoftBodyOptions,
     kind: BodyKind,
-) -> Result<kernel::LayeredBody, LoftError> {
+) -> Result<rcad_kernel::LayeredBody, LoftError> {
     build(sections, options, kind, Tolerance::default())
 }
 

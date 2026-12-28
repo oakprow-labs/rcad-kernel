@@ -5,9 +5,9 @@ use crate::path_frames_support::{
     Custom, DISTANCES, angle, assert_frame, check_every_rule, helix, in_plane, integrated_by,
     on_plane, p, place, tol, v,
 };
-use construct::{FrameRule, PathFrames};
 use geometry::{Circle, Curve, Frame, Line, ParameterRange, Point3, Vector3};
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{FrameRule, PathFrames};
 
 fn arc(distance: f64) -> Circle {
     let frame = Frame::new(place(distance), v(1.0, 2.0, 2.0), v(2.0, 1.0, -2.0), tol()).unwrap();

@@ -9,13 +9,13 @@
 
 use geometry::{Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2};
 use numeric::Tolerance;
-use std::collections::HashSet;
-use std::sync::Arc;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource, StableId, TopologyError,
     Vertex,
 };
+use std::collections::HashSet;
+use std::sync::Arc;
+use test_bodies::{block, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()

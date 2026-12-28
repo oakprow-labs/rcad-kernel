@@ -3,7 +3,7 @@
 
 use crate::extrude::{arch, disc, profile, rectangle, solid, up};
 use construct::Profile;
-use kernel::{
+use rcad_kernel::{
     BooleanError, BooleanOptions, BooleanResult, ExtrudeError, LayeredBody, LayeredGeometry,
     LoftBodyOptions, LoftError, RevolveError,
 };

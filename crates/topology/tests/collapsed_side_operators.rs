@@ -9,12 +9,12 @@
 
 use geometry::{Curve2, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2};
 use numeric::Tolerance;
-use std::sync::Arc;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, CollapsedSideMarker, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge,
     Handle, TopologyError,
 };
+use std::sync::Arc;
+use test_bodies::{block, world};
 
 type Pcurve = Arc<dyn Curve2 + Send + Sync>;
 type H = Handle<HalfEdge>;

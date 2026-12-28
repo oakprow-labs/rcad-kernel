@@ -6,14 +6,14 @@ use geometry::{
     Point3, Sphere, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
+use rcad_topology::{
+    Body, CollapsedSideMarker, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource,
+    Vertex,
+};
 use std::collections::HashSet;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, TAU};
 use std::sync::Arc;
 use test_bodies::{cylinder, world};
-use topology::{
-    Body, CollapsedSideMarker, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource,
-    Vertex,
-};
 
 type Pcurve = Arc<dyn Curve2 + Send + Sync>;
 type H = Handle<HalfEdge>;

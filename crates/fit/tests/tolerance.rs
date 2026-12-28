@@ -1,7 +1,7 @@
 //! Behavioural tests for `FitTolerance`: a distance that must be positive
 //! and finite. Zero is refused (`> 0`, not `>= 0`).
 
-use fit::{FitError, FitTolerance};
+use rcad_fit::{FitError, FitTolerance};
 
 #[test]
 fn keeps_the_distance_it_was_given() {

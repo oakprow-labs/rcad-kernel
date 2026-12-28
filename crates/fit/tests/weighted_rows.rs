@@ -4,8 +4,8 @@
 
 use crate::support;
 
-use fit::{interpolate_control_points, interpolation_knots};
 use nurbs::KnotVector;
+use rcad_fit::{interpolate_control_points, interpolation_knots};
 use std::f64::consts::FRAC_1_SQRT_2;
 use support::{Random, column_bits, naive_spline};
 

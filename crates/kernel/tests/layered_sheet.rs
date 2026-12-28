@@ -4,8 +4,8 @@
 use crate::layered::{Parts, Stack, check_report, made};
 use crate::layered_stack::{assert_close, rectangle, straight, zigzag};
 use geometry::{Line2, ParameterRange, Point2, Vector2};
-use kernel::{Inventory, Kind, LayeredBody, LayeredError, LayeredPart, LayeredRole};
 use numeric::Tolerance;
+use rcad_kernel::{Inventory, Kind, LayeredBody, LayeredError, LayeredPart, LayeredRole};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use topology::{

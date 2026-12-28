@@ -2,8 +2,8 @@
 //! between an arc and its chord, positive where the arc bulges to the right of
 //! the chord's direction of travel.
 
-use geometry::{Circle2, Ellipse2, ParameterRange, Point2, Vector2, Winding};
 use numeric::Tolerance;
+use rcad_geometry::{Circle2, Ellipse2, ParameterRange, Point2, Vector2, Winding};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn range(a: f64, b: f64) -> ParameterRange {

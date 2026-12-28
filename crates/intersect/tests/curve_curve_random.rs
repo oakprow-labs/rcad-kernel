@@ -13,7 +13,7 @@ use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Plane, Point3, RigidTransform,
     Surface, Vector3,
 };
-use intersect::{Contact, CurveCurveIntersection};
+use rcad_intersect::{Contact, CurveCurveIntersection};
 use std::f64::consts::{PI, TAU};
 
 const SCALES: [f64; 4] = [0.01, 1.0, 100.0, 10_000.0];

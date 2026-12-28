@@ -7,13 +7,13 @@
 //! The frame convention: origin = the path's point, z = the unit tangent,
 //! x = the rule's normal, y = z x x.
 
-use construct::{double_reflection, fixed_direction_frame, frenet_frame};
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Ellipse, Frame, GeometryError, ParameterRange,
     Point3, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{double_reflection, fixed_direction_frame, frenet_frame};
 use std::any::Any;
 use std::f64::consts::PI;
 

@@ -2,7 +2,7 @@
 //! `NurbsCurve`, in the (u, v) parameter space.
 
 use geometry::{Curve, Curve2, Point2, Point3};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
 
 fn knots(degree: usize, k: &[f64]) -> KnotVector {
     KnotVector::new(degree, k.to_vec()).unwrap()

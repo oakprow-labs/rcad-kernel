@@ -20,15 +20,15 @@
 //! and what rounding does far from the origin in `pcurve_rounding.rs`.
 
 use crate::support::Random;
-use fit::{
-    ApproximationLimits, EndCondition, FitTolerance, approximate_curve_2d, pcurve_error_bound,
-};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Plane, Point2, Point3, Side,
     Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_fit::{
+    ApproximationLimits, EndCondition, FitTolerance, approximate_curve_2d, pcurve_error_bound,
+};
 use std::f64::consts::TAU;
 
 // ---- helpers ----

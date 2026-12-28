@@ -2,7 +2,7 @@
 //! closed-form cases, and agreement with de Boor evaluation.
 
 use geometry::Point3;
-use nurbs::{BasisValues, KnotVector, NurbsCurve, NurbsError};
+use rcad_nurbs::{BasisValues, KnotVector, NurbsCurve, NurbsError};
 
 fn sample_knots() -> Vec<KnotVector> {
     vec![

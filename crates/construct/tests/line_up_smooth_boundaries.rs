@@ -26,8 +26,8 @@
 
 use crate::common::section_limits::*;
 use crate::common::sections::conic_section;
-use construct::{ConstructError, LinedUp, SectionChange, StartMove};
 use nurbs::{NurbsCurve, NurbsError};
+use rcad_construct::{ConstructError, LinedUp, SectionChange, StartMove};
 
 fn parameter_of(lined: &LinedUp) -> f64 {
     assert!(!lined.changes[1].turned);

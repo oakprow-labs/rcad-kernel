@@ -316,7 +316,7 @@ fn with_a_short_tangent_the_loft_rises_past_its_apex() {
 #[test]
 fn the_same_sections_make_a_body_that_checks_and_saves() {
     for kind in KINDS {
-        let options = kernel::LoftBodyOptions::default();
+        let options = rcad_kernel::LoftBodyOptions::default();
         let built = build(&sections(), &options, kind, Tolerance::default()).unwrap();
         let body = built.body();
         body.validate(Tolerance::default()).unwrap();

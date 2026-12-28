@@ -7,12 +7,12 @@
 
 use crate::pcurve_boundaries::{range, tol};
 use crate::pcurve_fit::{assert_promise, limits, upright};
-use fit::{FitError, PcurveFit, fit_pcurve, pcurve_error_bound};
 use geometry::{
     Circle, Cone, Curve, Ellipse, Frame, GeometryError, Line, ParameterRange, Point2, Point3,
     Sphere, Surface, Torus, Vector3,
 };
 use nurbs::NurbsCurve2;
+use rcad_fit::{FitError, PcurveFit, fit_pcurve, pcurve_error_bound};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const WHOLE: ParameterRange = ParameterRange::FULL_TURN;

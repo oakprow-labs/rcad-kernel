@@ -19,8 +19,8 @@
 //!   five decimals with every closed form here.
 
 use super::{range, tilted_frame, world_frame};
-use geometry::{Frame, ParameterRange, Point3, Surface, Torus};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, ParameterRange, Point3, Surface, Torus};
 use shape_checks::{assert_points_near, check_surface};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 

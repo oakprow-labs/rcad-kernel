@@ -9,14 +9,14 @@ use crate::collapsed_bodies::{
     cone, dome, flip, half_ball, marked, path, sound_bodies, sphere, spline_sphere, tol,
 };
 use geometry::{Curve2, Curve2Derivatives, GeometryError, ParameterRange, Point2, Vector2};
+use rcad_topology::{
+    Body, BodyKind, BodyRecord, CollapsedSideMarker, CollapsedSideRecord, Fault, GeometricError,
+    HalfEdgeRecord, IdSource, LoadError, MisfitKind, StableId, TopologyError,
+};
 use records::{Curve2Record, CurveRecord, RangeRecord, RecordError};
 use std::any::Any;
 use std::sync::Arc;
 use test_bodies::{block, world};
-use topology::{
-    Body, BodyKind, BodyRecord, CollapsedSideMarker, CollapsedSideRecord, Fault, GeometricError,
-    HalfEdgeRecord, IdSource, LoadError, MisfitKind, StableId, TopologyError,
-};
 
 /// The marked bodies whose surfaces all have records.
 fn saved_bodies() -> [(&'static str, Body); 5] {

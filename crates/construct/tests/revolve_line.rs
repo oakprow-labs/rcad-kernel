@@ -3,12 +3,12 @@
 //! Rodrigues' rotation written in this file, the cone equation, the swept
 //! sector's bounding box worked out here, and the line's own points.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use geometry::{
     Circle, Cone, Curve, Frame, GeometryError, Line, ParameterRange, Point3, Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve};
+use rcad_construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 type V3 = [f64; 3];

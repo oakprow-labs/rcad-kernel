@@ -3,7 +3,7 @@
 //! and 3, checked against direct computations.
 
 use geometry::{Curve, Point3, Surface, Vector3};
-use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 
 const DEGREES: [usize; 6] = [1, 3, 7, 8, 9, 25];
 const PARAMETERS: [f64; 6] = [0.0, 0.1, 0.375, 0.5, 0.93, 1.0];

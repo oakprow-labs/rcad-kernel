@@ -8,10 +8,6 @@
 #![allow(dead_code)]
 
 use crate::common::*;
-use construct::{
-    ConstructError, DomainMap, EndDerivatives, Loft, LoftEnds, LoftOptions, LoftSection,
-    loft_with_ends,
-};
 use geometry::{
     BoundarySide, BoundingBox, Curve, Curve2, Curve2Derivatives, GeometryError, Line2, NormalScale,
     ParameterRange, PathSide, Point2, Point3, Surface, SurfaceDerivatives, Vector2, Vector3,
@@ -20,6 +16,10 @@ use geometry::{
 use numeric::Tolerance;
 use nurbs::NurbsSurface;
 use nurbs::{AngleMap, NurbsCurve};
+use rcad_construct::{
+    ConstructError, DomainMap, EndDerivatives, Loft, LoftEnds, LoftOptions, LoftSection,
+    loft_with_ends,
+};
 use std::any::Any;
 use std::f64::consts::TAU;
 

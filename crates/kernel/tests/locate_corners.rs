@@ -5,9 +5,9 @@ use geometry::{
     Circle, Curve, Cylinder, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface,
     Torus, Vector2, Vector3,
 };
-use kernel::{PointInFace, locate_in_face};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsSurface};
+use rcad_kernel::{PointInFace, locate_in_face};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use test_bodies::{BlindHole, block_with_blind_hole, cylinder, half_cylinder, world};

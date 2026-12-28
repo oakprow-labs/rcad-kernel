@@ -4,9 +4,9 @@
 use geometry::{Point3, Surface};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsSurface};
+use rcad_topology::{Body, BodyRecord, IdSource};
 use records::SurfaceRecord;
 use std::sync::Arc;
-use topology::{Body, BodyRecord, IdSource};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

@@ -9,8 +9,8 @@
 use crate::collapsed_bodies::{Pcurve, clamped, face, line2, path, tol, twin};
 use geometry::{ParameterRange, Point2, Point3, Surface};
 use nurbs::{NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource, MeasureOptions};
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource, MeasureOptions};
 
 /// The height of every face above the origin, so that its volume contribution
 /// is `HEIGHT / 3` of its area.

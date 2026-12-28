@@ -2,11 +2,11 @@
 //! `boolean_refusals`.
 
 use geometry::{Frame, Point3, Vector3};
-use kernel::{
+use numeric::Tolerance;
+use rcad_kernel::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, Entry, Fate, Inventory,
     Kind, Operand, Operation, boolean,
 };
-use numeric::Tolerance;
 use test_bodies::{block, cylinder};
 use topology::{Body, IdSource, MeasureOptions};
 

@@ -3,11 +3,11 @@
 //! inside the limit that still succeeds.
 
 use super::range;
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Frame, GeometryError, Line, Line2,
     Plane, Point2, Point3, Surface, Vector2, Vector3, Winding,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 const BIG: f64 = 1e308;

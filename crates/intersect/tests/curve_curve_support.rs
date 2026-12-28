@@ -5,8 +5,8 @@
 use crate::curve_roots::{BINARY, level_plane, point, vector};
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Cylinder, Ellipse, Line, ParameterRange, Plane, Point3, Surface};
-use intersect::{Contact, CurveCurveIntersection, intersect_curve_curve};
 use numeric::Tolerance;
+use rcad_intersect::{Contact, CurveCurveIntersection, intersect_curve_curve};
 use std::f64::consts::TAU;
 
 pub fn segment(a: [f64; 3], b: [f64; 3]) -> Line {

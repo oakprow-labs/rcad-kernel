@@ -8,11 +8,11 @@
 //! where points can be set anywhere; a box has its sides along the axes.
 
 use geometry::{Frame, Line, Line2, ParameterRange, Point3, Vector3};
-use kernel::{
+use numeric::Tolerance;
+use rcad_kernel::{
     BooleanError, BooleanFault, BooleanOptions, EntityRef, InvalidOperandCause, Operand,
     check_operands,
 };
-use numeric::Tolerance;
 use std::sync::Arc;
 use test_bodies::block;
 use topology::{Body, EdgeGeometry, GeometricError, IdSource};
@@ -451,8 +451,8 @@ fn a_guard_band_violation_names_the_two_vertices() {
         panic!("{first_fault:?}");
     };
     assert!(first.id < second.id);
-    assert_eq!(first.kind, kernel::Kind::Vertex);
-    assert_eq!(second.kind, kernel::Kind::Vertex);
+    assert_eq!(first.kind, rcad_kernel::Kind::Vertex);
+    assert_eq!(second.kind, rcad_kernel::Kind::Vertex);
     let at = |entity: EntityRef| ends.iter().find(|(id, _)| *id == entity.id).unwrap().1;
     let (p, q) = (at(first), at(second));
     assert_eq!((p.y, p.z), (q.y, q.z));

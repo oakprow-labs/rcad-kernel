@@ -271,7 +271,7 @@ pub struct PcurveFit {
 ///    domain at a point of the check or between samples.
 ///
 /// ```
-/// use fit::{FitTolerance, PcurveLimits, fit_pcurve};
+/// use rcad_fit::{FitTolerance, PcurveLimits, fit_pcurve};
 /// use geometry::{Circle, Cylinder, Frame, ParameterRange, Point2, Point3, Vector3};
 /// use numeric::Tolerance;
 ///

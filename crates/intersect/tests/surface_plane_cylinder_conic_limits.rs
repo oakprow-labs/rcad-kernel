@@ -9,8 +9,8 @@ use crate::surface_plane_cylinder_conics::{
     WIDE, is_circle, is_ellipse, level, only_curve, round_of, samples, tilted,
 };
 use geometry::{Cylinder, Ellipse, ParameterRange, Plane, Point3, Surface};
-use intersect::{IntersectError, PointKind, intersect_surfaces};
 use numeric::Tolerance;
+use rcad_intersect::{IntersectError, PointKind, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, TAU};
 
 #[test]

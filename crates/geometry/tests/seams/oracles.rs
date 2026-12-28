@@ -3,7 +3,7 @@
 //! a full turn.
 
 use super::fixtures::*;
-use geometry::Curve2;
+use rcad_geometry::Curve2;
 use std::f64::consts::{PI, TAU};
 
 const ERROR: f64 = 1e-10;
@@ -165,7 +165,7 @@ fn placing_twice_changes_nothing() {
         let mut window = case.window(4.0, 4.25, -0.2, 0.2);
         window[0] = case.turn_origin(&window[0], 3.0);
         let mut loops = vec![case.patch(1.0, 1.0 + TAU, -0.5, 0.5), window];
-        let mut points = vec![geometry::Point2::new(30.0, -30.0)];
+        let mut points = vec![rcad_geometry::Point2::new(30.0, -30.0)];
         let first = case.place(&mut loops, &mut points, tol(1e-6)).unwrap();
         let (kept, kept_points) = (loops.clone(), points.clone());
         let second = case.place(&mut loops, &mut points, tol(1e-6)).unwrap();

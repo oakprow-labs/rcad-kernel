@@ -5,7 +5,7 @@ use crate::fixtures::{cylinder, frame, plane, range, tol};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, solve};
 use crate::surface_moved_patches::motion;
 use geometry::{Circle, Cylinder, Ellipse, ParameterRange, Plane, Point2, Point3, Surface};
-use intersect::{Contact, IntersectionCurve, PointKind, SurfaceIntersection};
+use rcad_intersect::{Contact, IntersectionCurve, PointKind, SurfaceIntersection};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI, TAU};
 
 pub const WIDE: (f64, f64) = (-5.0, 5.0);

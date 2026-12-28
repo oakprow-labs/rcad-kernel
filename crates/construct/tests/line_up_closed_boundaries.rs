@@ -16,7 +16,7 @@
 //! joints of section 0 and `b_j` those of section 1, `C_k = sum_j a_j . b_{(j+k) % 4}`.
 
 use crate::common::section_limits::*;
-use construct::{ConstructError, LinedUp, SectionChange, StartMove};
+use rcad_construct::{ConstructError, LinedUp, SectionChange, StartMove};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 // ---------------------------------------------------------------- the area: no orientation

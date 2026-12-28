@@ -15,7 +15,7 @@
 //! them in the true direction.
 
 use crate::common::section_limits::*;
-use construct::{ConstructError, LinedUp, SectionChange, StartMove};
+use rcad_construct::{ConstructError, LinedUp, SectionChange, StartMove};
 
 fn open(n: usize, z: f64) -> Section {
     zigzag(n, z)

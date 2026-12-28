@@ -1,8 +1,8 @@
 //! The errors, in their order, and that an error changes nothing.
 
 use super::fixtures::*;
-use geometry::{GeometryError, LoopPcurve, Plane, Point2, SeamError, place_loops};
 use numeric::Tolerance;
+use rcad_geometry::{GeometryError, LoopPcurve, Plane, Point2, SeamError, place_loops};
 
 fn plane() -> Plane {
     let r = range(-10.0, 10.0);

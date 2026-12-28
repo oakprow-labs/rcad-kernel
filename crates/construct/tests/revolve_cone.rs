@@ -2,10 +2,10 @@
 //! out here, the line's own points turned by Rodrigues' formula in this file, and the
 //! spline surface of P4-8 for the same line.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use geometry::{Cone, Curve, GeometryError, Line, ParameterRange, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
+use rcad_construct::{ConstructError, Revolution, RevolvedSurface, revolve_line, revolve_spline};
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
 fn tol() -> Tolerance {

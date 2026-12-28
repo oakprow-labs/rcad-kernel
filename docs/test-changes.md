@@ -1258,8 +1258,9 @@ In `crates/kernel/tests`:
 - The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the tips clear of the axis are turned about the reversed axis as well, which makes the remade cone's `z` the other way. This only adds checks.
 - `revolve_ring_boundaries.rs`, `other_curved_sides_have_no_full_turn`: the circle clear of the axis is built, with the same checks and its volume by hand.
 
-Edit (2026-12-28): the owner approved #444 on 2026-12-27, and the first pick of that
-PR was these changes, so they are no longer provisional.
+Edit (2026-12-28): the owner approved #444 on 2026-12-27. Its first pick was the
+tests that now expect a sphere or a torus, and its second the arcs that are now
+refused, so these changes are no longer provisional.
 
 ## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
 

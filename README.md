@@ -162,6 +162,10 @@ assert!(body.validate_structure(t).is_ok()); // one edge: no area to wind yet
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+The package of `topology` is `rcad-topology`. The other two keep a short name
+inside this repository, where the block is built: a project that depends on
+`rcad-geometry` and `rcad-numeric` writes `rcad_geometry` and `rcad_numeric`.
+
 This block runs as a doctest, so it can't drift from the API. The
 [usage guide](docs/usage.md) carries on from here and closes a square with
 MEF.
@@ -248,7 +252,9 @@ joins two crates, a direct one is left out.
 | [`topology`](crates/topology) | Bodies, Euler operators, removing faces and capping a boundary, inverting a body, validation and saving |
 | [`kernel`](crates/kernel) 🚧 | Operations that build bodies. It extrudes a planar profile, with any holes, into a solid or a sheet, turns one without holes about an axis, part of the way or all of it, lofts and sweeps profiles into solids and sheets, and builds layered solids and sheets from rings of given geometry. The sides of a turned profile are planes, cylinders, cones, spheres, tori and splines. It has the change report that each operation returns, with its checker and a join of two steps. `boolean` unites, intersects and subtracts two solids of planes and cylinders that cross cleanly. Whether a point is in a face is public too |
 
-Every crate sets `publish = false`; none is released. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
+The packages are named `rcad-numeric`, `rcad-geometry` and so on, and code
+writes `rcad_numeric`, `rcad_geometry`. `shape-checks` and `test-bodies` keep
+their names and are never published. None is released yet. Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
 
 ## Roadmap
 

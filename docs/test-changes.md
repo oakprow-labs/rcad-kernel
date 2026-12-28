@@ -1326,3 +1326,17 @@ The test keeps its name and its checks, and its thin drum now has a radius of
 half the tolerance, on which no curve is fitted. It is made at a finer tolerance,
 since a drum thinner than its tolerance cannot be made. The old pair has a new
 test beside it, `drums_that_cross_have_three_arcs_on_one_side_and_one_on_the_other`.
+
+## The crates are named rcad-<crate> — 2026-12-28
+
+The integration tests, examples and doctests of each renamed crate now name it
+`rcad_<crate>`, and one unit-test alias in `crates/kernel/src/lib.rs` does too.
+Only the crate's name changed in them.
+
+In `.github/workflows/scripts/test_scripts.py`,
+`test_a_file_selects_the_tests_of_its_own_module` expects the package's name
+(`rcad-nurbs`), not the folder's, and
+`test_the_sweeps_run_every_crate_and_fail_with_nextest` compares the sweeps'
+`-p` list with the names in the manifests, not the folders. Both check what they
+checked before. New tests cover the publish set-up and the filter's names. No
+test was removed: the list of Rust test names is the same before and after.

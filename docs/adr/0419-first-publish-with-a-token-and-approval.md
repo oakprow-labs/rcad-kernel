@@ -42,3 +42,5 @@ The reasons are the author's own unless a source is linked.
 Revisit: if crates.io lets trusted publishing create a crate (RFC 3691 names this as a possible later step), remove `first-publish.yml`, the two `first_publish` scripts, the environment and the token. If `Cargo.lock` is committed, add `--locked` to the `cargo` commands in `first-publish.yml`.
 
 Edit (2026-12-28): PR #477 names the nine published crates `rcad-<crate>`, sets `publish = true` on them and names the test support by path only ([ADR 0477](0477-published-crates-are-named-rcad.md)). So the last point under Consequences and the sentence on `publish = false` no longer hold. Publishing is still the owner's decision.
+
+Edit (2026-12-28): PR #PRNUM adds `release.yml` for later versions, and CI's `check` job now runs `test_first_publish.py`. So the two points under Consequences that say otherwise no longer hold. `release.py` uses parts of `first_publish.py`: if the first publish workflow is ever removed, move them.

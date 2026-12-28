@@ -256,8 +256,9 @@ joins two crates, a direct one is left out.
 
 The packages are named `rcad-numeric`, `rcad-geometry` and so on, and code
 writes `rcad_numeric`, `rcad_geometry`. `shape-checks` and `test-bodies` keep
-their names and are never published. Released versions are on
-[crates.io](https://crates.io/search?q=rcad-). Planned crates: `blend`, `history`, `tessellate` and `mesh-files`.
+their names and are never published. Releases go to
+[crates.io](https://crates.io/search?q=rcad-). Planned crates: `blend`,
+`history`, `tessellate` and `mesh-files`.
 
 ## Roadmap
 

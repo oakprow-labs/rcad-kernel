@@ -110,6 +110,23 @@ fn closed(points: &[Point2]) -> Vec<Segment> {
         .collect()
 }
 
+/// The same segments with `u` and `v` swapped.
+fn turned(of: &[Segment]) -> Vec<Segment> {
+    let turn = |p: Point2| Point2::new(p.v, p.u);
+    of.iter().map(|&(a, b)| (turn(a), turn(b))).collect()
+}
+
+/// `n` segments in level runs of ten, one above another, each run two above the
+/// last and the first at `v = from`.
+fn level_runs(from: f64, n: usize) -> Vec<Segment> {
+    (0..n)
+        .map(|i| {
+            let (u, v) = ((i % 10) as f64, from + 2.0 * (i / 10) as f64);
+            (Point2::new(u, v), Point2::new(u + 1.0, v))
+        })
+        .collect()
+}
+
 fn ring(centre: [f64; 2], radius: f64, n: usize) -> Vec<Segment> {
     let points: Vec<_> = (0..n)
         .map(|i| {
@@ -159,10 +176,6 @@ fn polylines_that_touch_at_one_place_or_just_miss_get_the_answer_of_every_pair()
                 assert_eq!(any_meet(&teeth, &line, &mut 0, segments_meet), Ok(want));
                 agrees(&teeth, &line);
                 // The same on its side, so that the threshold is in `u`.
-                let turned = |of: &[Segment]| -> Vec<Segment> {
-                    let turn = |p: Point2| Point2::new(p.v, p.u);
-                    of.iter().map(|&(a, b)| (turn(a), turn(b))).collect()
-                };
                 agrees(&turned(&teeth), &turned(&line));
             }
         }
@@ -242,7 +255,7 @@ fn work(loops: Loops, n: usize) -> (usize, usize) {
 
 #[test]
 fn the_work_of_a_search_grows_nearly_linearly_with_the_segments() {
-    let cases: [(&str, Loops); 3] = [
+    let cases: [(&str, Loops); 5] = [
         ("rings within one another", |n| {
             [ring([0.0, 0.0], 1.0, n), ring([0.0, 0.0], 0.999, n)]
         }),
@@ -259,6 +272,14 @@ fn the_work_of_a_search_grows_nearly_linearly_with_the_segments() {
                     .collect();
                 points.windows(2).map(|p| (p[0], p[1])).collect()
             })
+        }),
+        // Only `v` tells a run of one from the runs of the other.
+        ("level runs, one above another", |n| {
+            [level_runs(1.0, n), level_runs(0.0, n)]
+        }),
+        // Only `u` does.
+        ("upright runs, side by side", |n| {
+            [1.0, 0.0].map(|from| turned(&level_runs(from, n)))
         }),
     ];
     for (name, loops) in cases {

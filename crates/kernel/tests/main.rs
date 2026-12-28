@@ -27,6 +27,7 @@ mod loft_cap;
 mod loft_point;
 mod loft_point_start;
 mod loft_sharp;
+mod measure_agrees;
 mod oblique_cuts;
 mod operands;
 mod report_bodies;

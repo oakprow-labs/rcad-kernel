@@ -294,6 +294,18 @@ fn run_on(
     Ok(Some((Shapes { curve, pcurves }, worst)))
 }
 
+/// Where the part of a closed spline past the end of its domain ends, for a range that
+/// ends at `end`: a turn back from there, or at the knot just before that if a join would
+/// move the two to one place. The parameters past the end are further apart, so a knot can
+/// be a rounding from an end that is meant to be at it.
+fn end_past_turn(knots: &[f64], domain: ParameterRange, end: f64) -> f64 {
+    let later = domain.start() + (end - domain.end());
+    // As a join moves them.
+    let moved = |t: f64| domain.end() + (t - domain.start());
+    let same = |&t: &f64| domain.start() < t && t < later && moved(t) >= moved(later);
+    knots.iter().copied().find(same).unwrap_or(later)
+}
+
 /// As [`across_end`], for the curve in space: the parts may be strictly
 /// closer than the tolerance, and no further.
 fn curve_across_end(
@@ -305,7 +317,7 @@ fn curve_across_end(
     if (domain.length() - TAU).abs() > TURN_SLACK {
         return Ok(None);
     }
-    let later = domain.start() + (range.end() - domain.end());
+    let later = end_past_turn(spline.knots().as_slice(), domain, range.end());
     let before = spline.restrict(ParameterRange::new(range.start(), domain.end())?)?;
     let after = spline.restrict(ParameterRange::new(domain.start(), later)?)?;
     let end = before.control_points()[before.control_points().len() - 1];
@@ -329,7 +341,7 @@ fn across_end(
     if (domain.length() - TAU).abs() > TURN_SLACK {
         return Ok(None);
     }
-    let later = domain.start() + (range.end() - domain.end());
+    let later = end_past_turn(spline.knots().as_slice(), domain, range.end());
     let before = spline.restrict(ParameterRange::new(range.start(), domain.end())?)?;
     let after = spline.restrict(ParameterRange::new(domain.start(), later)?)?;
     let end = before.control_points()[before.control_points().len() - 1];

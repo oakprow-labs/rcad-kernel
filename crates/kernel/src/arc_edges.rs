@@ -302,7 +302,7 @@ fn end_past_turn(knots: &[f64], domain: ParameterRange, end: f64) -> f64 {
     let later = domain.start() + (end - domain.end());
     // As a join moves them.
     let moved = |t: f64| domain.end() + (t - domain.start());
-    let same = |&t: &f64| domain.start() < t && t < later && moved(t) >= moved(later);
+    let same = |&t: &f64| t < later && moved(t) >= moved(later);
     knots.iter().copied().find(same).unwrap_or(later)
 }
 

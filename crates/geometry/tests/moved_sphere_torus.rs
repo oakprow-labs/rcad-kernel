@@ -4,10 +4,10 @@
 //! `M = |t.origin| + size of the shape`, and a moved unit vector within
 //! `16 EPS`. Every comparison is `<=`.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Frame, GeometryError, ParameterRange, Point3, RigidTransform, Sphere, Surface, Torus, Vector3,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const EPS: f64 = f64::EPSILON;

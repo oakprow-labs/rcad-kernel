@@ -16,8 +16,8 @@
 //! - `R = 6, r = 2, v in [0, 0.5]`: the `v` arc is `2 * 0.5 = 1` exactly.
 
 use super::{assert_turn_limit, custom_tolerance_cases, invalid_radii, range, world_frame};
-use geometry::{GeometryError, ParameterRange, Torus};
 use numeric::Tolerance;
+use rcad_geometry::{GeometryError, ParameterRange, Torus};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const FULL: ParameterRange = ParameterRange::FULL_TURN;

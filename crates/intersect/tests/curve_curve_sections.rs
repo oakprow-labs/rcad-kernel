@@ -11,9 +11,11 @@ use crate::curve_curve_support::{
 use crate::curve_roots::BINARY;
 use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange};
-use intersect::Contact::{self, Tangent, Transversal};
-use intersect::{CurveCurveIntersection, CurveCurvePoint, IntersectError, intersect_curve_curve};
 use numeric::Tolerance;
+use rcad_intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::{
+    CurveCurveIntersection, CurveCurvePoint, IntersectError, intersect_curve_curve,
+};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const SEAMS: [f64; 4] = [0.0, 1.0, PI, -2.0];

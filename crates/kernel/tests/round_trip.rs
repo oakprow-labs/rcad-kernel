@@ -12,9 +12,9 @@ use crate::loft_point::{apex, ending_at};
 use crate::sweep::{carried, options, ring, s_bend};
 use construct::{Profile, ProfileCurve};
 use geometry::{Cone, Cylinder, Frame, Plane, Point3, Sphere, Torus, Vector3};
-use kernel::{LayeredBody, LoftBodyOptions, revolve_solid, sweep_solid};
 use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_kernel::{LayeredBody, LoftBodyOptions, revolve_solid, sweep_solid};
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::same::{

@@ -7,9 +7,9 @@
 
 use geometry::{Frame, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_topology::MeasureOptions;
 use std::f64::consts::PI;
 use test_bodies::{TestBody, cylinder, half_cylinder};
-use topology::MeasureOptions;
 
 const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 const CASES: usize = 1500;

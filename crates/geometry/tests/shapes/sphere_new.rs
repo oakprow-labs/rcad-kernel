@@ -11,8 +11,8 @@
 //! libm.
 
 use super::{assert_turn_limit, custom_tolerance_cases, invalid_radii, range, world_frame};
-use geometry::{GeometryError, ParameterRange, Sphere};
 use numeric::Tolerance;
+use rcad_geometry::{GeometryError, ParameterRange, Sphere};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 const FULL: ParameterRange = ParameterRange::FULL_TURN;

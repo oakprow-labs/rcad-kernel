@@ -64,7 +64,7 @@
 //! the unit direction.
 //!
 //! ```
-//! use construct::{ExtrudedSurface, extrude_circle};
+//! use rcad_construct::{ExtrudedSurface, extrude_circle};
 //! use geometry::{Circle, Curve, Frame, ParameterRange, Point3, Surface, Vector3};
 //! use numeric::Tolerance;
 //!
@@ -93,7 +93,7 @@
 //! reversed.
 //!
 //! ```
-//! use construct::{Profile, ProfileCurve, ProfileEdge};
+//! use rcad_construct::{Profile, ProfileCurve, ProfileEdge};
 //! use geometry::{Curve2, Line, Point3};
 //! use numeric::Tolerance;
 //!
@@ -142,7 +142,7 @@
 //! domain.
 //!
 //! ```
-//! use construct::ruled_surface;
+//! use rcad_construct::ruled_surface;
 //! use geometry::Point3;
 //! use nurbs::{KnotVector, NurbsCurve, NurbsError};
 //! use numeric::Tolerance;

@@ -505,7 +505,7 @@ fn second_derivative(
 ///    between them.
 ///
 /// ```
-/// use fit::pcurve_error_bound;
+/// use rcad_fit::pcurve_error_bound;
 /// use geometry::{Frame, Line, ParameterRange, Plane, Point2, Point3, Vector3};
 /// use numeric::Tolerance;
 /// use nurbs::{KnotVector, NurbsCurve2};

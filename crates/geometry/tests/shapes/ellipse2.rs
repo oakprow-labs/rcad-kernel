@@ -1,10 +1,10 @@
 use super::curve2::{Flat, check_pcurve};
 use super::{assert_turn_limit, range, tilted_frame};
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Curve, Curve2, Ellipse, Ellipse2, GeometryError, ParameterRange, Plane,
     Point2, Point3, Surface, Vector2, Vector3, Winding,
 };
-use numeric::Tolerance;
 use shape_checks::{ROUNDING, check_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -134,7 +134,7 @@ fn the_pcurve_of_an_ellipse_on_a_plane() {
         // The x axis turned by 0.7 rad from the plane's.
         let hint = f.x_axis() * 0.7_f64.cos() + f.y_axis() * 0.7_f64.sin();
         for facing in [1.0, -1.0] {
-            let frame = geometry::Frame::new(origin, f.z_axis() * facing, hint, t()).unwrap();
+            let frame = rcad_geometry::Frame::new(origin, f.z_axis() * facing, hint, t()).unwrap();
             let (x, y) = (frame.x_axis(), frame.y_axis());
             let start = v(a * x.dot(f.x_axis()), a * x.dot(f.y_axis()));
             let quarter = v(b * y.dot(f.x_axis()), b * y.dot(f.y_axis()));
@@ -152,7 +152,7 @@ fn the_pcurve_of_an_ellipse_on_a_plane() {
 // points at 0 and a quarter turn gives start = (2, 0), quarter = (-0.5, 1).
 #[test]
 fn a_circle_through_a_shear() {
-    let flat = geometry::Frame::new(
+    let flat = rcad_geometry::Frame::new(
         Point3::new(0.0, 0.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
         Vector3::new(1.0, 0.0, 0.0),

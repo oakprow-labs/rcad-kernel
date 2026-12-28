@@ -7,16 +7,16 @@
 //! of the pointwise frames; and the sampling rule itself, which the spec gives
 //! step by step (so the stored chain can be rebuilt here, bit for bit).
 
-use construct::{
-    FrameError, FrameRule, INITIAL_STEPS_PER_PIECE, MAX_STEPS, PathFrames, STEP_ERROR,
-    double_reflection, fixed_direction_frame, frenet_frame,
-};
 use geometry::{
     BoundingBox, Circle, Curve, CurveDerivatives, Ellipse, Frame, GeometryError, Line,
     ParameterRange, Point3, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{
+    FrameError, FrameRule, INITIAL_STEPS_PER_PIECE, MAX_STEPS, PathFrames, STEP_ERROR,
+    double_reflection, fixed_direction_frame, frenet_frame,
+};
 use std::any::Any;
 use std::f64::consts::PI;
 

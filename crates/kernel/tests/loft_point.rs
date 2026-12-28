@@ -9,10 +9,10 @@ use crate::loft::{
 use construct::{LoftOptions, LoftSection};
 use fit::Parameterization;
 use geometry::{Point3, RigidTransform};
-use kernel::{
+use numeric::Tolerance;
+use rcad_kernel::{
     EntityRef, Entry, Inventory, Kind, LayeredBody, LayeredRole, LoftBodyOptions, LoftError,
 };
-use numeric::Tolerance;
 use std::collections::{BTreeSet, HashSet};
 use std::f64::consts::PI;
 use test_bodies::measure;

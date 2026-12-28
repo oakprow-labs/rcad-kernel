@@ -10,12 +10,12 @@ use geometry::{
     Circle, Circle2, Ellipse2, ParameterRange, Plane, Point2, Point3, SignedArea, Vector2, Winding,
 };
 use nurbs::{KnotVector, NurbsCurve2};
+use rcad_topology::{
+    Body, Corner, EdgeGeometry, Entity, Fault, Handle, IdSource, Loop, ValidationError,
+};
 use std::f64::consts::PI;
 use std::sync::Arc;
 use test_bodies::world;
-use topology::{
-    Body, Corner, EdgeGeometry, Entity, Fault, Handle, IdSource, Loop, ValidationError,
-};
 
 #[derive(Debug, Clone, Copy)]
 enum Kind {

@@ -3,7 +3,7 @@
 //! Each is the `f64` product of a constant and the linear value, rounded to
 //! nearest, as `max_entity_linear` is. Expected values are written out.
 
-use numeric::Tolerance;
+use rcad_numeric::Tolerance;
 
 fn session(linear: f64) -> Tolerance {
     Tolerance::new(linear, 3.0e-9).unwrap()

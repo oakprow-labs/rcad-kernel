@@ -3,11 +3,11 @@
 //! evaluated by its own code. Past the apex, where `Cone::evaluate` refuses,
 //! the surface is the cone's formula written out here instead.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Cone, Curve, Curve2, Frame, Line, Line2, ParameterRange, Point3, Surface, Vector2,
     Vector3, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 

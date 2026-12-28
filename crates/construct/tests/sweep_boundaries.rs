@@ -12,14 +12,14 @@
 //! - the order of the errors, each with two faults present.
 //!
 
-use construct::{
-    ConstructError, FrameError, FrameRule, INITIAL_STEPS_PER_PIECE, Sweep, SweepLimits, SweepStop,
-    sweep,
-};
 use fit::FitTolerance;
 use geometry::{Circle, Curve, Frame, Line, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{
+    ConstructError, FrameError, FrameRule, INITIAL_STEPS_PER_PIECE, Sweep, SweepLimits, SweepStop,
+    sweep,
+};
 use std::sync::mpsc;
 use std::time::Duration;
 

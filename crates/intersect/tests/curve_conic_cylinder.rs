@@ -7,9 +7,9 @@ use crate::fixtures::{cylinder, frame, range, tol};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, ParameterRange, Point3, Vector3,
 };
-use intersect::Contact::{Tangent, Transversal};
-use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use numeric::Tolerance;
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 use std::f64::consts::{PI, TAU};
 
 const DOMAINS: [(f64, f64); 5] = [
@@ -140,7 +140,7 @@ fn four_roots(t0: f64, start: f64, end: f64) -> Vec<f64> {
     roots
 }
 
-fn transversal(roots: &[f64]) -> Vec<(f64, intersect::Contact)> {
+fn transversal(roots: &[f64]) -> Vec<(f64, rcad_intersect::Contact)> {
     roots.iter().map(|&t| (t, Transversal)).collect()
 }
 

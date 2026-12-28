@@ -13,11 +13,11 @@ use crate::collapsed_bodies::{
 use geometry::{Curve2, Curve2Derivatives, GeometryError, ParameterRange, Point2, Point3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_topology::{Body, Entity, GeometricError, Misfit, MisfitKind};
 use std::any::Any;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::placements::Rng;
-use topology::{Body, Entity, GeometricError, Misfit, MisfitKind};
 
 /// The session's tolerance, exact in binary.
 const S: f64 = 1.0 / 4096.0;

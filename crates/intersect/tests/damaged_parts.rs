@@ -3,7 +3,7 @@
 use crate::fixtures::{self, Case, damaged, tol, violations_of};
 use crate::support::{Violation, Which};
 use geometry::{Point2, Point3};
-use intersect::{CurveParameter, Facing, PointKind, SurfaceIntersection};
+use rcad_intersect::{CurveParameter, Facing, PointKind, SurfaceIntersection};
 
 fn has(violations: &[Violation], wanted: impl Fn(&Violation) -> bool) -> bool {
     violations.iter().any(wanted)

@@ -50,7 +50,7 @@ parametric feature history, then speed.
 | ✅ | NURBS curves and surfaces with knot insertion, splitting of curves, and curves fitted through or near points. Splines of all three kinds are saved and loaded. Curves are fitted to a tolerance, alone or on shared knots, with a bound between the points. Surfaces are fitted to a grid of points, on given knots or to a tolerance | Phase 3 |
 | 🚧 | Open surfaces, a tolerance per entity, spheres and tori, area and volume. Done so far: free halfedges in the types, records and structure check, a tolerance on vertices and edges, the change report in the `kernel` crate with a join of two steps, test bodies, the cone, the sphere, the torus, operators that remove faces and cap a boundary, turning a body inside out, one seam rule for every periodic surface, a check that a solid faces outward, p-curves fitted at their edge's parameter, the winding of every loop, and one-sided sheet fixtures. In progress: area and volume of faces, shells and bodies | Shared tracks |
 | ✅ | Extruded, revolved, lofted and swept bodies: surfaces from curves (extruded, revolved, lofted, swept to a tolerance), planar profiles, frames along a path, the operator that makes a hole through a solid, a builder for layered solids and sheets from given geometry, extruded solids and sheets from a profile with any holes, revolved solids from a profile without holes, by a part turn or a full one, with plane, cylinder, cone, sphere, torus and spline sides, rings included, lofted and ruled bodies, with sharp sections and point ends, and swept bodies, with a test that saves and loads a body from every operation | Phase 4 |
-| 🚧 | Booleans: `kernel::boolean` unites, intersects and subtracts solids of planes and cylinders that cross cleanly, and refuses the rest with a typed error. Touching shapes and shared faces come later | Phase 5 |
+| 🚧 | Booleans: `rcad_kernel::boolean` unites, intersects and subtracts solids of planes and cylinders that cross cleanly, and refuses the rest with a typed error. Touching shapes and shared faces come later | Phase 5 |
 | 💤 | A feature tree, tessellation | Phases 6–7 |
 
 [docs/STATUS.md](docs/STATUS.md) has the numbers as of this branch. Work in
@@ -122,7 +122,7 @@ straight line in the plane's `(u, v)` space, with the same parameter.
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 
 let t = Tolerance::default(); // 1e-5 mm, 1e-11 rad
 
@@ -171,13 +171,13 @@ MEF.
 Build a square sheet, a box and a cylinder, and write each as JSON:
 
 ```bash
-cargo run -p topology --features serde --example make_bodies -- out
+cargo run -p rcad-topology --features serde --example make_bodies -- out
 ```
 
 Load the box and split a face along its diagonal:
 
 ```bash
-cargo run -p topology --features serde --example modify -- crates/topology/examples/data/box.json out/split.json
+cargo run -p rcad-topology --features serde --example modify -- crates/topology/examples/data/box.json out/split.json
 ```
 
 ```text

@@ -24,11 +24,11 @@
 //! defined wherever `rho > 0`, which `Torus::new` guarantees on the domain.
 
 use super::{range, tilted_frame, world_frame};
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Frame, GeometryError, MAX_DERIVATIVE_ORDER, NormalScale, ParameterRange, Point3, Surface,
     Torus, Vector3, normal_is_undefined,
 };
-use numeric::Tolerance;
 use shape_checks::{assert_near, assert_points_near, check_surface};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;

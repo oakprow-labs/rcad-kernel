@@ -1,10 +1,10 @@
 //! Shared by the extrusion tests.
 #![allow(dead_code)]
 
-use construct::{ExtrudedSurface, Extrusion};
 use geometry::{Circle, Curve, Cylinder, Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::NurbsSurface;
+use rcad_construct::{ExtrudedSurface, Extrusion};
 
 pub const EPS: f64 = f64::EPSILON;
 
@@ -213,7 +213,11 @@ pub fn size_of(curves: &[&nurbs::NurbsCurve]) -> f64 {
 /// The largest distance between the input curve's point at `u` and the
 /// output's point at `out.map.apply(u)`, over `n + 1` evenly spaced `u`
 /// (both ends included).
-pub fn shape_gap(input: &nurbs::NurbsCurve, out: &construct::CompatibleCurve, n: usize) -> f64 {
+pub fn shape_gap(
+    input: &nurbs::NurbsCurve,
+    out: &rcad_construct::CompatibleCurve,
+    n: usize,
+) -> f64 {
     let domain = input.domain();
     spaced(domain.start(), domain.end(), n)
         .into_iter()

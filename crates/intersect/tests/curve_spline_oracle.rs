@@ -8,9 +8,9 @@ use crate::curve_spline_plane::{floor, graph_over};
 use crate::fixtures::{frame, plane, range, tol};
 use crate::splines::{Random, Twin};
 use geometry::{Circle, Ellipse, Line, Plane};
-use intersect::Contact::{self, Tangent, Transversal};
-use intersect::CurveSurfaceIntersection::{self, LiesIn};
 use nurbs::NurbsCurve;
+use rcad_intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection::{self, LiesIn};
 use std::f64::consts::TAU;
 
 const T: f64 = BINARY;

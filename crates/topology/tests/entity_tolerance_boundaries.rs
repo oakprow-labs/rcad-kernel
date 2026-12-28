@@ -39,13 +39,13 @@ use geometry::{
     Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use records::CurveRecord;
-use std::sync::Arc;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Corner, Edge, EdgeGeometry, Entity, Fault, Handle, IdSource, LoadError,
     LoopBoundary, StableId, TopologyError, ValidationError, Vertex,
 };
+use records::CurveRecord;
+use std::sync::Arc;
+use test_bodies::{block, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()
@@ -678,7 +678,7 @@ fn order_vertices_are_checked_before_edges() {
 #[cfg(feature = "serde")]
 mod json {
     use super::*;
-    use topology::{EdgeRecord, VertexRecord};
+    use rcad_topology::{EdgeRecord, VertexRecord};
 
     /// The number after the last `,"tolerance":` of an object's text, which
     /// must be the object's last key.

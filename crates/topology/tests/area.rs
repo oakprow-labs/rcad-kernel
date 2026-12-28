@@ -3,10 +3,10 @@
 
 use geometry::{Frame, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
+use rcad_topology::{Body, Face, Handle, Measure, MeasureError, MeasureOptions};
 use std::f64::consts::PI;
 use test_bodies::world;
 use test_bodies::{BlindHole, TestBody, block, block_with_blind_hole, cylinder, half_cylinder};
-use topology::{Body, Face, Handle, Measure, MeasureError, MeasureOptions};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -241,7 +241,9 @@ fn a_removed_face_is_a_stale_handle() {
     made.body.remove_face(face).unwrap();
     assert_eq!(
         made.body.face_area(face, &options()),
-        Err(MeasureError::Topology(topology::TopologyError::StaleHandle))
+        Err(MeasureError::Topology(
+            rcad_topology::TopologyError::StaleHandle
+        ))
     );
 }
 

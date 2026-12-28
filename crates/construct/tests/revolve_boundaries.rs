@@ -17,10 +17,10 @@
 use crate::common;
 
 use common::*;
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_spline};
 use geometry::{Curve, GeometryError, Point3, Vector3};
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsError};
+use rcad_construct::{ConstructError, Revolution, RevolvedSurface, revolve_spline};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn z() -> Vector3 {

@@ -12,12 +12,12 @@
 
 use geometry::{Frame, Point3, Vector3};
 use numeric::Tolerance;
-use std::collections::HashSet;
-use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, half_cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Entities, Entity, Face, Fault, Handle, IdSource, LoopBoundary, StableId,
     ValidationError,
 };
+use std::collections::HashSet;
+use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, half_cylinder, world};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

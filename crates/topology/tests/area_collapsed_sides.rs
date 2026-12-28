@@ -10,9 +10,9 @@ use crate::collapsed_bodies::{
 };
 use geometry::{ParameterRange, Point3};
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource, Measure, MeasureOptions};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource, Measure, MeasureOptions};
 
 /// How far the apex of each sheet is above the model's origin, so that the
 /// face's contribution to the volume is not zero.

@@ -3,8 +3,8 @@
 //! The expected parameters are worked out by hand from the points, in the
 //! comments, never from the code under test.
 
-use fit::{Direction, FitError, ParameterFault, Parameterization, grid_parameters};
 use geometry::Point3;
+use rcad_fit::{Direction, FitError, ParameterFault, Parameterization, grid_parameters};
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 4e-16

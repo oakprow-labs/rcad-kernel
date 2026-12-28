@@ -7,9 +7,9 @@ use construct::{Profile, ProfileCurve, ProfileEdge};
 use geometry::{
     Circle, Curve, Cylinder, Frame, Line, ParameterRange, Plane, Point3, RigidTransform, Vector3,
 };
-use kernel::{Inventory, Kind, LayeredBody, LayeredRole, extrude_sheet, extrude_solid};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_kernel::{Inventory, Kind, LayeredBody, LayeredRole, extrude_sheet, extrude_solid};
 use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 use test_bodies::placements::Placements;

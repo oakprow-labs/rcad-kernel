@@ -3,7 +3,7 @@
 
 use geometry::{NormalScale, Point3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsSurface, SurfaceCrease, SurfaceDirection, find_surface_creases};
+use rcad_nurbs::{KnotVector, NurbsSurface, SurfaceCrease, SurfaceDirection, find_surface_creases};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4};
 
 fn tol() -> Tolerance {

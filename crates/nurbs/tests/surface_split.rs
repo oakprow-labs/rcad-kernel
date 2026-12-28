@@ -2,7 +2,7 @@
 
 use geometry::{NormalScale, Point3, Surface};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsError, NurbsSurface, find_surface_creases};
+use rcad_nurbs::{KnotVector, NurbsError, NurbsSurface, find_surface_creases};
 use std::f64::consts::FRAC_PI_4;
 
 const EPS: f64 = f64::EPSILON;

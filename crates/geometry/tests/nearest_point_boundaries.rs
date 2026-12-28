@@ -6,10 +6,10 @@
 //! (`<=` is an error, so exactly the tolerance fails), and at the centre of
 //! an ellipse. See `nearest_point.rs` for the rest of the assumed API.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point3, Vector3,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn tol() -> Tolerance {

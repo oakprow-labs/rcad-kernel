@@ -1,4 +1,4 @@
-//! Behavioural tests for `geometry::place_loops` (task G8), against the public
+//! Behavioural tests for `rcad_geometry::place_loops` (task G8), against the public
 //! API only, on every periodic direction: a cylinder's, a cone's and a
 //! sphere's `u`, and a torus's `u` and `v`. The loops are built by hand, so
 //! every end is an exact number, and the surfaces are evaluated from their

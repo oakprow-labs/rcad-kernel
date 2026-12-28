@@ -29,13 +29,13 @@ use geometry::{
     Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
+use rcad_topology::{
+    Body, Corner, EdgeGeometry, Entity, Face, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
+};
+use rcad_topology::{GeometricError, Misfit, MisfitKind};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 use test_bodies::{BlindHole, block_with_blind_hole, cylinder, half_cylinder, world};
-use topology::{
-    Body, Corner, EdgeGeometry, Entity, Face, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
-};
-use topology::{GeometricError, Misfit, MisfitKind};
 
 // ---------------------------------------------------------------- helpers
 
@@ -154,7 +154,7 @@ fn assemble(parts: Parts) -> Pillow {
     let mut body = Body::new(IdSource::new());
     let lone = body.make_vertex_face_shell(positions[0], surface).unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let closing = sides.pop().unwrap();
     let mut last = Corner::LoneVertex(lone);
     let mut along = Vec::new();
@@ -318,7 +318,7 @@ fn disc(r: f64) -> Body {
         .make_vertex_face_shell(pt(r, 0.0), plane(-4.0, 4.0))
         .unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let geometry = EdgeGeometry {
         curve: Arc::new(curve),
         along: pcurve.clone(),
@@ -523,7 +523,7 @@ fn the_wrong_arc_is_a_full_turn_apart_at_the_end_of_the_arc() {
     let mut pillow = assemble(half_side(false));
     let other = face_of(&pillow.body, pillow.against[0]);
     pillow.body.remove_face(other).unwrap();
-    pillow.body.set_kind(topology::BodyKind::Sheet);
+    pillow.body.set_kind(rcad_topology::BodyKind::Sheet);
     let t = Tolerance::default();
     assert_eq!(pillow.body.validate(t), Ok(()));
     let found = distance_of(pillow.body.validate_geometry(t));
@@ -547,7 +547,7 @@ fn the_wrong_arc_seen_from_the_other_face_names_the_halfedge_before_it() {
     let mut pillow = assemble(half_side(false));
     let ordered = face_of(&pillow.body, pillow.along[0]);
     pillow.body.remove_face(ordered).unwrap();
-    pillow.body.set_kind(topology::BodyKind::Sheet);
+    pillow.body.set_kind(rcad_topology::BodyKind::Sheet);
     let t = Tolerance::default();
     assert_eq!(pillow.body.validate(t), Ok(()));
     let found = distance_of(pillow.body.validate_geometry(t));
@@ -795,7 +795,7 @@ fn free_halfedges_have_no_corners_to_check() {
     assert!(pillow.body.validate_geometry(session(-12)).is_err());
     let other = face_of(&pillow.body, pillow.against[0]);
     pillow.body.remove_face(other).unwrap();
-    pillow.body.set_kind(topology::BodyKind::Sheet);
+    pillow.body.set_kind(rcad_topology::BodyKind::Sheet);
     assert_eq!(pillow.body.validate_geometry(session(-12)), Ok(()));
 }
 
@@ -805,7 +805,7 @@ fn a_lone_vertex_has_no_corners() {
     let mut body = Body::new(IdSource::new());
     body.make_vertex_face_shell(pt(1.0, 1.0), wide(1.0))
         .unwrap();
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let t = session(-12);
     assert_eq!(body.validate(t), Ok(()));
     assert_eq!(body.validate_geometry(t), Ok(()));

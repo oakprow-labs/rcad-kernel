@@ -4,12 +4,12 @@
 //! Expected values were worked in exact rationals: the control points of each
 //! Bezier piece were found by solving for its Bernstein coefficients.
 
-use fit::{
+use geometry::{Point2, Point3};
+use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_fit::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, approximate_curve_2d,
     curve_sag_bound, curve_sag_bound_2d,
 };
-use geometry::{Point2, Point3};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol

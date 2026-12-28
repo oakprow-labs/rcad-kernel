@@ -1,7 +1,7 @@
 //! Low orders are kept without a list on the heap. What is read back is what
 //! the list held, at each order to both sides of that.
 
-use geometry::{
+use rcad_geometry::{
     Curve2Derivatives, CurveDerivatives, Point2, Point3, SurfaceDerivatives, Vector2, Vector3,
 };
 

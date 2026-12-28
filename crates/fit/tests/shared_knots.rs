@@ -4,12 +4,12 @@
 //! go to the lower curve, then the lower point. Expected values were worked in
 //! exact rationals, apart from this crate.
 
-use fit::{
+use geometry::{Point2, Point3, Vector2, Vector3};
+use rcad_fit::{
     ApproximationLimits, EndCondition, FitError, FitTolerance, PointSet2, PointSet3, RowSet,
     StopReason, approximate_control_points, approximate_curves_shared,
     approximate_curves_shared_2d, approximate_shared_control_points,
 };
-use geometry::{Point2, Point3, Vector2, Vector3};
 
 fn limits(tolerance: f64, max_interior_knots: usize) -> ApproximationLimits {
     ApproximationLimits {

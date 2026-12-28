@@ -9,10 +9,10 @@ use crate::surface_common::{Rng, all_ends, assert_same_ends, checked, ends, solv
 use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
 use geometry::{Cylinder, Line, ParameterRange, Point3, RigidTransform, Surface};
-use intersect::{
+use numeric::Tolerance;
+use rcad_intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, PI, TAU};
 
 /// The facing and the deviation of a coincident result.

@@ -7,8 +7,8 @@ use crate::curve_roots::{
 };
 use crate::fixtures::{frame, plane, range, tol};
 use geometry::{GeometryError, Line, Plane, Point3, Surface, Vector3};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::{CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
 
 fn unit(v: [f64; 3]) -> Vector3 {
     vector(v).normalized().unwrap()

@@ -1,8 +1,8 @@
 //! The checker on real bodies: a box, loaded from `topology`'s fixture.
 
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
-use kernel::{EntityRef, Entry, Inventory, Kind, Report, ReportError};
 use numeric::Tolerance;
+use rcad_kernel::{EntityRef, Entry, Inventory, Kind, Report, ReportError};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use topology::{Body, BodyRecord, Corner, EdgeGeometry, IdSource, StableId};

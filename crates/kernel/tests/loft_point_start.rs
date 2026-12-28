@@ -13,9 +13,9 @@ use crate::loft_point::{
 use construct::{ConstructError, LoftOptions, LoftSection};
 use fit::Parameterization;
 use geometry::{Point3, RigidTransform};
-use kernel::{LayeredBody, LayeredRole, LoftBodyOptions, LoftError};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_kernel::{LayeredBody, LayeredRole, LoftBodyOptions, LoftError};
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use test_bodies::measure;

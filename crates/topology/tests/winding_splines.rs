@@ -14,12 +14,12 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_topology::{
+    Body, Corner, EdgeGeometry, Entity, Face, Fault, HalfEdge, Handle, IdSource, ValidationError,
+};
 use std::cell::Cell;
 use std::f64::consts::TAU;
 use std::sync::Arc;
-use topology::{
-    Body, Corner, EdgeGeometry, Entity, Face, Fault, HalfEdge, Handle, IdSource, ValidationError,
-};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -218,7 +218,7 @@ fn pillow(first: Point2, pieces: &[Piece]) -> (Body, Handle<Face>, Handle<Face>)
     unreachable!("a loop has pieces")
 }
 
-fn fault(fault: Fault, bound: Handle<topology::Loop>) -> Result<(), ValidationError> {
+fn fault(fault: Fault, bound: Handle<rcad_topology::Loop>) -> Result<(), ValidationError> {
     Err(ValidationError {
         fault,
         entity: Entity::Loop(bound),

@@ -2,7 +2,7 @@
 //! pretty JSON into a directory:
 //!
 //! ```text
-//! cargo run -p topology --features serde --example make_bodies -- <directory>
+//! cargo run -p rcad-topology --features serde --example make_bodies -- <directory>
 //! ```
 //!
 //! It writes `square_sheet.json`, `box.json`, `cylinder.json` and

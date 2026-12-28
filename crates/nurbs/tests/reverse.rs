@@ -5,7 +5,7 @@
 //! collide is decided by rounding to an `f64`, worked out by hand.
 
 use geometry::{Curve, Curve2, Point2, Point3, Vector3};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
 
 const POINT: f64 = 1e-12;
 
@@ -179,7 +179,7 @@ fn random_curve(random: &mut Random, degree: usize) -> NurbsCurve {
 #[test]
 fn the_reversed_curve_is_the_original_at_mirrored_parameters() {
     let mut random = Random(0x2545_f491_4f6c_dd1d);
-    for degree in [1, 2, 3, 5, nurbs::MAX_DEGREE] {
+    for degree in [1, 2, 3, 5, rcad_nurbs::MAX_DEGREE] {
         let c = random_curve(&mut random, degree);
         let r = c.reversed().unwrap();
         let (a, b) = (c.domain().start(), c.domain().end());
@@ -205,7 +205,7 @@ fn the_reversed_curve_is_the_original_at_mirrored_parameters() {
 #[test]
 fn reversing_twice_gives_the_original_when_the_knots_are_exact() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
-    for degree in [1, 2, 4, nurbs::MAX_DEGREE] {
+    for degree in [1, 2, 4, rcad_nurbs::MAX_DEGREE] {
         let c = random_curve(&mut random, degree);
         assert_eq!(c.reversed().unwrap().reversed().unwrap(), c);
     }

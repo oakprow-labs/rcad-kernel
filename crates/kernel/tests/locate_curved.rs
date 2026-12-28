@@ -6,8 +6,8 @@ use geometry::{
     Circle, Circle2, Cone, Curve, Curve2, Ellipse, Ellipse2, Frame, Line, Line2, ParameterRange,
     Plane, Point2, Point3, Sphere, Surface, Torus, Vector2, Vector3, Winding,
 };
-use kernel::{PointInFace, locate_in_face};
 use numeric::Tolerance;
+use rcad_kernel::{PointInFace, locate_in_face};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use topology::{Body, Corner, EdgeGeometry, Face, FaceGeometry, Handle, IdSource};

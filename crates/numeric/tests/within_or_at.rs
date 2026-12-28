@@ -9,7 +9,7 @@
 //! `f64`. The tolerance is then set to that distance, one ulp under it and one
 //! ulp over it.
 
-use numeric::{Tolerance, coincident, within_or_at};
+use rcad_numeric::{Tolerance, coincident, within_or_at};
 
 fn tol(linear: f64) -> Tolerance {
     Tolerance::new(linear, 1e-11).unwrap()

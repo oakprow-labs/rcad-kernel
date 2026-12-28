@@ -22,12 +22,12 @@
 use crate::common;
 
 use common::*;
-use construct::{
-    ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_line, revolve_spline,
-};
 use geometry::{Circle, GeometryError, Line, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use nurbs::{MAX_KNOT, NurbsCurve, NurbsError};
+use rcad_construct::{
+    ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_line, revolve_spline,
+};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 fn z() -> Vector3 {

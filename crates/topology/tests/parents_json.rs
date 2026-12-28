@@ -5,8 +5,8 @@
 #![cfg(feature = "serde")]
 
 use numeric::Tolerance;
+use rcad_topology::{Body, BodyRecord, Entity, IdSource, StableId};
 use test_bodies::{block, world};
-use topology::{Body, BodyRecord, Entity, IdSource, StableId};
 
 fn tol() -> Tolerance {
     Tolerance::default()

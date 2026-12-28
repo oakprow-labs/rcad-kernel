@@ -8,8 +8,8 @@ use crate::extrude::{
 use crate::revolve::{ANGLES, Axis, Section, starting_at, upright};
 use construct::Profile;
 use geometry::{Circle, Curve, Cylinder, Frame, Plane, Point3, RigidTransform, Vector3};
-use kernel::{Entry, Inventory, Kind, LayeredBody, LayeredRole};
 use numeric::Tolerance;
+use rcad_kernel::{Entry, Inventory, Kind, LayeredBody, LayeredRole};
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::placements::{Placements, Rng};

@@ -17,13 +17,13 @@ use geometry::{
     Surface, Vector2, Vector3, Winding,
 };
 use numeric::Tolerance;
-use std::collections::HashSet;
-use std::sync::Arc;
-use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, world};
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, Face, FaceGeometry, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
     Shell, TopologyError, Vertex,
 };
+use std::collections::HashSet;
+use std::sync::Arc;
+use test_bodies::{BlindHole, block, block_with_blind_hole, cylinder, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()

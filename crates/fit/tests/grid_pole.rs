@@ -8,13 +8,13 @@
 
 use crate::support;
 
-use fit::{
+use geometry::{GeometryError, Point3, Surface, Vector3};
+use nurbs::{KnotVector, NurbsSurface};
+use rcad_fit::{
     Direction, FitError, FitTolerance, ParameterFault, Parameterization, RANK_RATIO_MIN,
     StopReason, SurfaceLimits, approximate_surface, approximate_surface_control_points,
     grid_parameters, least_squares_surface, least_squares_surface_control_points,
 };
-use geometry::{GeometryError, Point3, Surface, Vector3};
-use nurbs::{KnotVector, NurbsSurface};
 use std::f64::consts::{FRAC_PI_2, PI};
 use support::{Random, naive_basis};
 

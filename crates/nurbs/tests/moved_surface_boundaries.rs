@@ -46,7 +46,7 @@ use geometry::{
     Frame, GeometryError, MAX_DERIVATIVE_ORDER, Point3, RigidTransform, Side, Surface, Vector3,
 };
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsSurface};
 use std::sync::Arc;
 
 const EPS: f64 = f64::EPSILON;

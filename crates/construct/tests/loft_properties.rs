@@ -16,11 +16,11 @@
 use crate::common;
 
 use common::*;
-use construct::{CompatibleCurve, Loft, LoftOptions, loft};
 use fit::Parameterization;
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{NurbsCurve, NurbsSurface};
+use rcad_construct::{CompatibleCurve, Loft, LoftOptions, loft};
 use std::f64::consts::FRAC_1_SQRT_2;
 
 fn scaled_curve(c: &NurbsCurve, f: f64) -> NurbsCurve {

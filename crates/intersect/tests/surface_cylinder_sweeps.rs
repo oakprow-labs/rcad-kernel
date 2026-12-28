@@ -8,7 +8,7 @@ use crate::support::{CheckOptions, check_intersection};
 use crate::surface_common::{Rng, all_ends, assert_same_ends, ends, solve};
 use crate::surface_plane_cylinder_conics::distance_to;
 use geometry::{Cylinder, ParameterRange, Point3, RigidTransform, Surface, Vector3};
-use intersect::{Contact, SurfaceIntersection};
+use rcad_intersect::{Contact, SurfaceIntersection};
 use std::f64::consts::{PI, TAU};
 
 /// How far past a bound a point may be, or must be short of one for the

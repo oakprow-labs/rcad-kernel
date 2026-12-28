@@ -1,7 +1,7 @@
 //! Joining the reports of two steps, with the answers worked out by hand, and
 //! random chains of steps.
 
-use kernel::{EntityRef, Entry, Fate, Inventory, JoinError, Report, ReportError};
+use rcad_kernel::{EntityRef, Entry, Fate, Inventory, JoinError, Report, ReportError};
 use std::collections::BTreeSet;
 use topology::StableId;
 

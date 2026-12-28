@@ -8,8 +8,8 @@ use crate::curve_curve_support::{
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, tol};
 use geometry::{Circle, Curve, Ellipse, Line, ParameterRange};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::{IntersectError, intersect_curve_curve};
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::{IntersectError, intersect_curve_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The ruling at `angle`, from height `from` to height `to`.
@@ -187,7 +187,7 @@ fn circles_that_keep_to_one_plane_cross_where_their_radii_agree() {
 /// The angle where the ellipse `cut(BINARY, 1.99 * BINARY / 8.0)` passes
 /// through the plane `z = 0`: it dips 0.99 of the tolerance below it at angle
 /// pi, and is three tolerances above it at angle 0.
-fn dip() -> (f64, [(f64, f64, intersect::Contact); 2]) {
+fn dip() -> (f64, [(f64, f64, rcad_intersect::Contact); 2]) {
     let slope = 1.99 * BINARY / 8.0;
     let t = (-1.0 / 1.99_f64).acos();
     (

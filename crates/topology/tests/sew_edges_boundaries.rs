@@ -8,11 +8,11 @@
 
 use geometry::{Curve, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2};
 use numeric::Tolerance;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, Corner, EdgeGeometry, Face, HalfEdge, Handle, IdSource,
     TopologyError, Vertex,
 };
+use std::sync::Arc;
 
 fn tol() -> Tolerance {
     Tolerance::default()

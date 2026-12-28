@@ -3,9 +3,9 @@
 use crate::extrude::{arch, at, disc, line, parabola, polygon, profile, rectangle, solid, up};
 use construct::{ConstructError, Profile, ProfileCurve, extrude_circle};
 use geometry::{Cylinder, GeometryError, Line, Point3, Vector3};
-use kernel::{ExtrudeError, LayeredBody, LayeredError, extrude_sheet, extrude_solid};
 use numeric::Tolerance;
 use nurbs::{MAX_KNOT, NurbsError, NurbsSurface};
+use rcad_kernel::{ExtrudeError, LayeredBody, LayeredError, extrude_sheet, extrude_solid};
 use std::f64::consts::FRAC_PI_4;
 use topology::{Body, GeometricError, IdSource, MisfitKind, StableId, TopologyError};
 

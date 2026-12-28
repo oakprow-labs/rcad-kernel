@@ -23,15 +23,15 @@
 //!
 //! The limits, the thresholds and the errors are in `pcurve_fit_boundaries.rs`.
 
-use fit::{
-    FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason, fit_pcurve, pcurve_error_bound,
-};
 use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, GeometryError, ParameterRange, Plane, Point2, Point3,
     Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsSurface};
+use rcad_fit::{
+    FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason, fit_pcurve, pcurve_error_bound,
+};
 use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
 

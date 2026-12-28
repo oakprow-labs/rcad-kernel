@@ -6,7 +6,7 @@
 //! point of the curve itself, which must become a control point.
 
 use geometry::{Curve, Curve2, Point2, Point3, Side};
-use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
 
 const SUB: f64 = 5e-324;
 

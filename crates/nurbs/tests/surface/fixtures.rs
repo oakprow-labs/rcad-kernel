@@ -1,7 +1,7 @@
 //! The surfaces the tests use, and the closed forms they are compared with.
 
 use geometry::Point3;
-use nurbs::{KnotVector, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsSurface};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
 /// The smallest positive `f64`, a subnormal.

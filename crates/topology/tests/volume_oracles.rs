@@ -8,12 +8,12 @@ use geometry::{
     GeometryError, Line, ParameterRange, Plane, Point2, Point3, RigidTransform, Vector2, Vector3,
     Winding,
 };
+use rcad_topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource, MeasureOptions};
 use std::any::Any;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 use test_bodies::placements::{Rng, quarter_turn};
 use test_bodies::{block, world};
-use topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource, MeasureOptions};
 
 fn options() -> MeasureOptions {
     MeasureOptions::default().with_error(1e-9)

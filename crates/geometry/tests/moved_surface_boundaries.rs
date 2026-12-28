@@ -27,11 +27,11 @@
 //!
 //! Error bounds use `<=`.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Cone, Cylinder, Frame, GeometryError, MAX_DERIVATIVE_ORDER, ParameterRange, Plane, Point3,
     RigidTransform, Surface, Vector3,
 };
-use numeric::Tolerance;
 use std::sync::Arc;
 
 const EPS: f64 = f64::EPSILON;

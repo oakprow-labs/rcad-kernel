@@ -20,10 +20,10 @@
 //!
 //! Written before the implementation. Helpers are local to this file.
 
-use construct::{ConstructError, Loft, LoftOptions, loft};
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{ConstructError, Loft, LoftOptions, loft};
 
 // ---- helpers ---------------------------------------------------------------
 

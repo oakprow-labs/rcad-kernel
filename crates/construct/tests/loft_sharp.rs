@@ -15,12 +15,12 @@
 use crate::common;
 
 use common::*;
-use construct::{
-    CompatibleCurve, LoftOptions, LoftPiece, LoftSection, loft, loft_sections, ruled_surface,
-};
 use fit::Parameterization;
 use geometry::{NormalScale, Point3, Side, Surface, Vector3};
 use nurbs::{NurbsCurve, NurbsSurface, SurfaceDirection, find_surface_creases};
+use rcad_construct::{
+    CompatibleCurve, LoftOptions, LoftPiece, LoftSection, loft, loft_sections, ruled_surface,
+};
 use std::f64::consts::TAU;
 
 // ---- helpers ----

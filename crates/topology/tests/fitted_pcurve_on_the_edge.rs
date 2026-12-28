@@ -25,9 +25,9 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, KnotVector, NurbsCurve, NurbsCurve2, NurbsSurface};
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
 use std::f64::consts::PI;
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
 
 /// The angle that the cone is swept through, from 0.
 const END: f64 = 2.0;

@@ -46,12 +46,12 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsSurface};
-use std::any::Any;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, Corner, Edge, EdgeGeometry, Entity, GeometricError, HalfEdge, Handle, IdSource,
     LoopBoundary, Misfit, MisfitKind,
 };
+use std::any::Any;
+use std::sync::Arc;
 // ===================================================================== builder
 //
 // A "pillow": one square of side 1 with corners V0 (0,0), V1 (1,0), V2 (1,1),
@@ -203,7 +203,7 @@ fn build(spec: &Spec) -> Built {
         .make_vertex_face_shell(point(spec.pos[0]), spec.surface.clone())
         .unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let twin = |body: &Body, h| body.halfedges().get(h).unwrap().twin();
     let h0 = body
         .make_edge_vertex(Corner::LoneVertex(rest), point(spec.pos[1]), geometry(0))
@@ -401,7 +401,7 @@ fn disc(
         .make_vertex_face_shell(Point3::new(x, 0.0, 0.0), plane)
         .unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let h = body
         .make_edge_face(
             Corner::LoneVertex(rest),

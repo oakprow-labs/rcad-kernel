@@ -9,10 +9,10 @@
 //! patches are checked against brute-force sampling, and each answer against
 //! its own neighbourhood.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Cone, Frame, ParameterRange, Point3, Sphere, Surface, SurfaceNearest, Torus, Vector3,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const EPS: f64 = 1e-9;

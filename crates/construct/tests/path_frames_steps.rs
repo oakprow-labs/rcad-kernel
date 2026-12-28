@@ -6,8 +6,8 @@
 //! at its threshold.
 
 use crate::path_frames_support::{Custom, angle, p, tol, v};
-use construct::{FrameRule, PathFrames, double_reflection};
 use geometry::{Curve, Frame, ParameterRange, Point3, Vector3};
+use rcad_construct::{FrameRule, PathFrames, double_reflection};
 
 /// The parameter asked of a path, inside its first step `[0, 1]`, and the two
 /// probes between the sample at 0 and it. No probe of the sampling is at them.

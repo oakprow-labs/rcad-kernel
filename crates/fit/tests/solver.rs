@@ -6,7 +6,7 @@
 //! The rank check refuses a ratio strictly below `RANK_RATIO_MIN` (`<`); a
 //! ratio exactly at it is accepted.
 
-use fit::{BandedLeastSquares, FitError, RANK_RATIO_MIN};
+use rcad_fit::{BandedLeastSquares, FitError, RANK_RATIO_MIN};
 
 fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol * (1.0 + b.abs())

@@ -2,11 +2,11 @@
 //! the same parameters. The oracle is the original curve at equal parameters,
 //! bit for bit, since no analytic curve inserts a knot.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Circle2, Curve, Curve2, Ellipse, Ellipse2, Frame, GeometryError, Line, Line2,
     ParameterRange, Point2, Point3, Vector2, Vector3, Winding,
 };
-use numeric::Tolerance;
 use std::f64::consts::{PI, TAU};
 
 fn range(start: f64, end: f64) -> ParameterRange {

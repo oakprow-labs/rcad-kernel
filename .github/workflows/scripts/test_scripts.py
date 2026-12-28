@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 import yaml
@@ -250,10 +251,19 @@ class RepeatedTests(unittest.TestCase):
             "crates/shape-checks/src/lib.rs": ("shape-checks", "lib", ""),
         }
         for path, (crate, kind, module) in cases.items():
+            package = crate if crate in ("shape-checks", "test-bodies") else f"rcad-{crate}"
             with self.subTest(path):
                 self.assertEqual(
                     repeat_tests.filterset(path),
-                    f"package(={crate}) & kind({kind}) & test(/^{module}/)",
+                    f"package(={package}) & kind({kind}) & test(/^{module}/)",
+                )
+
+    def test_the_package_in_the_filter_is_the_one_in_the_manifest(self):
+        for folder, manifest in manifests().items():
+            with self.subTest(folder):
+                self.assertIn(
+                    f"package(={manifest['package']['name']}) &",
+                    repeat_tests.filterset(f"crates/{folder}/src/lib.rs"),
                 )
 
     def test_every_file_runs_and_a_failure_does_not_stop_the_rest(self):
@@ -324,6 +334,15 @@ class RepeatedTests(unittest.TestCase):
         self.assertIn("Repeated 10 times: 0 of 2 test files.", done.stdout)
         self.assertIn("::warning::Not repeated, no test in it runs here: crates/fit/tests/new.rs",
                       done.stdout)
+
+
+def manifests():
+    """The manifest of each crate, by the name of its folder."""
+    crates = HERE.parents[2] / "crates"
+    return {
+        path.parent.name: tomllib.loads(path.read_text())
+        for path in sorted(crates.glob("*/Cargo.toml"))
+    }
 
 
 class Workflow(unittest.TestCase):
@@ -515,8 +534,8 @@ class Nightly(unittest.TestCase):
                 f"--config-file {self.dir}/nextest.toml {entry['crates']}",
             )
             swept += entry["crates"].replace("-p ", "").split()
-        crates = (HERE.parents[2] / "crates").glob("*/Cargo.toml")
-        self.assertEqual(sorted(swept), sorted(path.parent.name for path in crates))
+        packages = [manifest["package"]["name"] for manifest in manifests().values()]
+        self.assertEqual(sorted(swept), sorted(packages))
 
     def test_no_setting_repeats_a_failed_test_or_leaves_tests_out(self):
         for setting in ("retries", "default-filter"):

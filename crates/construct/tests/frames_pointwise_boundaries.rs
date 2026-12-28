@@ -7,12 +7,12 @@
 //! fixed direction is refused when the angle to the tangent is `<` the
 //! angular tolerance (exactly at it is accepted).
 
-use construct::{FrameError, double_reflection, fixed_direction_frame, frenet_frame};
 use geometry::{
     BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, Line, ParameterRange, Point3,
     Vector3,
 };
 use numeric::Tolerance;
+use rcad_construct::{FrameError, double_reflection, fixed_direction_frame, frenet_frame};
 use std::any::Any;
 use std::f64::consts::PI;
 

@@ -17,7 +17,7 @@
 //! The design's guard band is 100 times the session's tolerance, so for every
 //! finite limit `s < limit < 100 * s`.
 
-use numeric::Tolerance;
+use rcad_numeric::Tolerance;
 
 const ANGULAR: f64 = 1e-11;
 

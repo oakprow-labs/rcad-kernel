@@ -7,9 +7,9 @@ use crate::curve_roots::{
 };
 use crate::fixtures::{cylinder, frame, range, tol};
 use geometry::{Cylinder, Line, ParameterRange, Surface};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::CurveSurfaceIntersection;
 use numeric::Tolerance;
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection;
 use std::f64::consts::{PI, TAU};
 
 /// The unit cylinder about the z axis, 20 mm tall.

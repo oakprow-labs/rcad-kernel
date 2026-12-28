@@ -3,12 +3,12 @@
 //! own points turned by Rodrigues' formula in this file, and the spline surface of
 //! P4-8 for the same arc.
 
-use construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_spline};
 use geometry::{
     Circle, Curve, Frame, GeometryError, ParameterRange, Point3, Sphere, Surface, Torus, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{AngleMap, NurbsCurve};
+use rcad_construct::{ConstructError, Revolution, RevolvedSurface, revolve_circle, revolve_spline};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 const ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);

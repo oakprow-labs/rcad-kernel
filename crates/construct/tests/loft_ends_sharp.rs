@@ -11,11 +11,11 @@ use crate::common;
 use crate::ends_common;
 
 use common::*;
-use construct::{
-    ConstructError, LoftEnd, LoftEnds, LoftOptions, LoftSection, loft_sections, loft_with_ends,
-};
 use ends_common::*;
 use geometry::{Surface, Vector3};
+use rcad_construct::{
+    ConstructError, LoftEnd, LoftEnds, LoftOptions, LoftSection, loft_sections, loft_with_ends,
+};
 
 fn section(k: usize) -> LoftSection {
     LoftSection::curves(line_section(k))
@@ -38,15 +38,15 @@ fn up() -> Vector3 {
     v(0.0, 0.0, 2.0)
 }
 
-fn tangent(t: Vector3) -> construct::EndDerivatives {
+fn tangent(t: Vector3) -> rcad_construct::EndDerivatives {
     derivatives(vec![vec![t; 2]], None)
 }
 
-fn tangent_and_curvature(t: Vector3, c: Vector3) -> construct::EndDerivatives {
+fn tangent_and_curvature(t: Vector3, c: Vector3) -> rcad_construct::EndDerivatives {
     derivatives(vec![vec![t; 2]], Some(vec![vec![c; 2]]))
 }
 
-fn degrees(l: &construct::Loft) -> Vec<usize> {
+fn degrees(l: &rcad_construct::Loft) -> Vec<usize> {
     l.pieces()
         .iter()
         .map(|piece| piece.surfaces[0].v_degree())

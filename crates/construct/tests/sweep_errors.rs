@@ -1,8 +1,8 @@
 //! `ConstructError::Frame`: the one wrapper variant for the frame errors a
 //! sweep meets, and `FrameError` as a type that may grow.
 
-use construct::{ConstructError, FrameError};
 use geometry::GeometryError;
+use rcad_construct::{ConstructError, FrameError};
 
 fn all() -> [FrameError; 5] {
     [
@@ -49,8 +49,8 @@ fn a_frame_error_can_be_matched_with_a_wildcard() {
 
 #[test]
 fn limits_are_made_from_a_tolerance_and_grown_with_setters() {
-    use construct::SweepLimits;
     use fit::FitTolerance;
+    use rcad_construct::SweepLimits;
     let tolerance = FitTolerance::new(1e-4).unwrap();
     let base = SweepLimits::new(tolerance);
     assert_eq!(base.tolerance, tolerance);
@@ -62,7 +62,7 @@ fn limits_are_made_from_a_tolerance_and_grown_with_setters() {
 
 #[test]
 fn the_tolerance_not_met_error_says_what_was_reached() {
-    use construct::SweepStop;
+    use rcad_construct::SweepStop;
     let text = ConstructError::SweepToleranceNotMet {
         reason: SweepStop::Budget,
         achieved: 0.5,

@@ -11,10 +11,10 @@ use geometry::{
     Curve, Curve2, Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, FaceGeometry, HalfEdge, Handle, IdSource, Loop, LoopBoundary,
 };
+use std::sync::Arc;
 
 fn tolerance() -> Tolerance {
     Tolerance::default()
@@ -391,7 +391,7 @@ fn a_box_survives_json() {
     };
     let saved = build(&spec).record().unwrap();
     let text = serde_json::to_string(&saved).unwrap();
-    let read: topology::BodyRecord = serde_json::from_str(&text).unwrap();
+    let read: rcad_topology::BodyRecord = serde_json::from_str(&text).unwrap();
     assert_eq!(read, saved);
     let loaded = Body::from_record(&read, IdSource::new(), tolerance()).unwrap();
     check_box(&loaded, &spec);

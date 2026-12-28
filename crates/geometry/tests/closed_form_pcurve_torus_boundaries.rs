@@ -13,11 +13,11 @@
 //!   the offset `d` of its centre from the point at the major radius along
 //!   `±(z × n)`, the way that points to the centre.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Curve2, Ellipse, Frame, Line, Line2, ParameterRange, Point3, Torus, Vector2,
     Vector3, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::PI;
 use std::sync::Arc;
 

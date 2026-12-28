@@ -2,7 +2,7 @@
 
 use crate::fixtures::{self, exact_curve, line};
 use geometry::{Point2, Point3};
-use intersect::{
+use rcad_intersect::{
     Contact, CurveParameter, Facing, IntersectionPoint, PointKind, SurfaceIntersection,
 };
 

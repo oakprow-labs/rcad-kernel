@@ -6,11 +6,11 @@
 use super::{
     assert_turn_limit, custom_tolerance_cases, invalid_radii, range, tilted_frame, world_frame,
 };
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Cone, Curve, Frame, GeometryError, ParameterRange, Point3, Surface, SurfaceDerivatives,
     Vector3,
 };
-use numeric::Tolerance;
 use shape_checks::{ROUNDING, assert_near, assert_points_near, check_surface};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::sync::Arc;
@@ -295,7 +295,7 @@ fn the_apex_has_a_point_and_derivatives_but_no_normal() {
     );
     // The default rule over the same surface agrees at this exact apex: the
     // cross product is zero.
-    let scale = geometry::NormalScale::new(2.25, 2.25, 1.25).unwrap();
+    let scale = rcad_geometry::NormalScale::new(2.25, 2.25, 1.25).unwrap();
     assert_eq!(
         c.checked_normal(1.0, 0.0, &scale, 1e-5),
         Err(GeometryError::UndefinedNormal { u: 1.0, v: 0.0 })

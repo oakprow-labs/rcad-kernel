@@ -4,12 +4,12 @@
 //! comment beside it. Each success is also run with the two sides swapped,
 //! which must give an equal result, bit for bit.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     BoundarySide, BoundingBox, Curve2, GeometryError, Line2, NormalScale, ParameterRange, PathSide,
     Point2, Point3, Side, Surface, SurfaceDerivatives, TangentMismatch, Vector2, Vector3,
     curvature_mismatch, tangent_mismatch,
 };
-use numeric::Tolerance;
 use std::any::Any;
 use std::f64::consts::PI;
 
@@ -94,8 +94,11 @@ fn check_side(domain: ParameterRange, x: f64, side: Side) -> Result<(), Geometry
 impl Surface for Fx {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Surface + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<
+        std::sync::Arc<dyn rcad_geometry::Surface + Send + Sync>,
+        rcad_geometry::GeometryError,
+    > {
         unimplemented!("not moved in this test")
     }
 

@@ -3,7 +3,7 @@
 //! oracle, the same curve before the change.
 
 use geometry::{Curve, Point3};
-use nurbs::{KnotVector, NurbsCurve};
+use rcad_nurbs::{KnotVector, NurbsCurve};
 
 const XS: [f64; 4] = [0.0, 1.0, 3.0, 4.0];
 const YS: [f64; 4] = [0.0, 2.0, -1.0, 1.0];

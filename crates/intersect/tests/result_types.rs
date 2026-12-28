@@ -2,11 +2,11 @@
 //! hand-made geometry.
 
 use geometry::{Line, Line2, ParameterRange, Point2, Point3, Vector2, Vector3};
-use intersect::{
+use numeric::Tolerance;
+use rcad_intersect::{
     Contact, CurveParameter, CurveSurfaceIntersection, Facing, IntersectError, IntersectionCurve,
     IntersectionPoint, PointKind, SurfaceIntersection,
 };
-use numeric::Tolerance;
 use std::sync::Arc;
 
 fn range(end: f64) -> ParameterRange {

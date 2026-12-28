@@ -1,6 +1,6 @@
 use super::{non_finite_points, tilted_frame};
-use geometry::{Frame, GeometryError, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, GeometryError, Point3, Vector3};
 use shape_checks::ROUNDING;
 
 const ORIGIN: Point3 = Point3::new(0.0, 0.0, 0.0);

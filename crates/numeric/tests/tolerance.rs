@@ -1,4 +1,4 @@
-//! Behavioural tests for `numeric::Tolerance`, from docs/design.md's
+//! Behavioural tests for `rcad_numeric::Tolerance`, from docs/design.md's
 //! "Tolerance model".
 //!
 //! The public shape under test:
@@ -30,7 +30,7 @@
 //! tolerance is documented as "coincident below" the threshold, so exactly
 //! at the threshold is *not* within tolerance.
 
-use numeric::Tolerance;
+use rcad_numeric::Tolerance;
 use std::f64::consts::PI;
 
 mod constructor {

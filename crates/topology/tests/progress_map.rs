@@ -422,7 +422,7 @@ fn check_file(path: &str, want: &str) {
     }
     assert!(
         repo_file(path) == want,
-        "{path} is out of date: run `{UPDATE}=1 cargo test -p topology --test topology_tests progress_map`"
+        "{path} is out of date: run `{UPDATE}=1 cargo test -p rcad-topology --test topology_tests progress_map`"
     );
 }
 

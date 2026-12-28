@@ -7,16 +7,16 @@
 # three times as long. By estimate that costs what its tests gain, as most
 # mutants are caught early.
 additional_cargo_args = [
-    "--config", "profile.dev.package.numeric.opt-level=1",
-    "--config", "profile.dev.package.geometry.opt-level=1",
-    "--config", "profile.dev.package.records.opt-level=1",
+    "--config", "profile.dev.package.rcad-numeric.opt-level=1",
+    "--config", "profile.dev.package.rcad-geometry.opt-level=1",
+    "--config", "profile.dev.package.rcad-records.opt-level=1",
     "--config", "profile.dev.package.shape-checks.opt-level=1",
     "--config", "profile.dev.package.test-bodies.opt-level=1",
-    "--config", "profile.dev.package.nurbs.opt-level=1",
-    "--config", "profile.dev.package.topology.opt-level=1",
-    "--config", "profile.dev.package.fit.opt-level=1",
-    "--config", "profile.dev.package.intersect.opt-level=1",
-    "--config", "profile.dev.package.construct.opt-level=1",
+    "--config", "profile.dev.package.rcad-nurbs.opt-level=1",
+    "--config", "profile.dev.package.rcad-topology.opt-level=1",
+    "--config", "profile.dev.package.rcad-fit.opt-level=1",
+    "--config", "profile.dev.package.rcad-intersect.opt-level=1",
+    "--config", "profile.dev.package.rcad-construct.opt-level=1",
     "--config", "profile.dev.debug=0",
     # A mutant can make a test allocate without end. Each test process may use
     # 1.5 GiB of address space, so that the test aborts and not the runner.

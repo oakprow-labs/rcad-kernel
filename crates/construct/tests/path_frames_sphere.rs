@@ -10,9 +10,9 @@ use crate::path_frames_support::{
     Custom, DISTANCES, Waves, around, around_samples, assert_frame, in_order, p, place, spiral,
     sum_of, tol, v, viviani,
 };
-use construct::{FrameRule, PathFrames};
 use geometry::{Curve, ParameterRange, Point3, Vector3};
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{FrameRule, PathFrames};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The rotation-minimising `x` at each of `parameters`, from `start`, for a

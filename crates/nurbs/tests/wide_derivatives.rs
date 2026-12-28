@@ -6,7 +6,7 @@
 //! series. That shares no method with the recurrence under test.
 
 use geometry::{Curve, GeometryError, Point3, Side};
-use nurbs::{KnotVector, NurbsCurve};
+use rcad_nurbs::{KnotVector, NurbsCurve};
 
 const SUB: f64 = 5e-324;
 

@@ -5,16 +5,16 @@
 //! here, and a comment says whether the comparison is `<` or `<=`.
 
 use crate::pcurve_boundaries::{OpaqueCurve, OpaqueSurface, plane, range, tol, x_line, xy_frame};
-use fit::{
-    ApproximationLimits, EndCondition, FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason,
-    approximate_curve, fit_pcurve,
-};
 use geometry::{
     Curve, Cylinder, Ellipse, Frame, GeometryError, Line, ParameterRange, Plane, Point2, Point3,
     Surface, Vector3,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsError, NurbsSurface};
+use rcad_fit::{
+    ApproximationLimits, EndCondition, FitError, FitTolerance, PcurveFit, PcurveLimits, StopReason,
+    approximate_curve, fit_pcurve,
+};
 use std::cell::Cell;
 
 /// The samples of the first round on a curve without breaks: 8 intervals, for

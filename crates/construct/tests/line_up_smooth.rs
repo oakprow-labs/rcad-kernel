@@ -17,16 +17,16 @@
 //! `line_up_smooth_boundaries.rs`.
 
 use crate::common::sections::*;
-use construct::{
+use nurbs::{NurbsCurve, NurbsError};
+use rcad_construct::{
     ConstructError, LineUpOptions, LoftOptions, SectionChange, StartMove, line_up_sections, loft,
 };
-use nurbs::{NurbsCurve, NurbsError};
 
 fn t() -> numeric::Tolerance {
     tol(1e-5, 1e-11)
 }
 
-fn run(sections: &[Section]) -> Result<construct::LinedUp, ConstructError> {
+fn run(sections: &[Section]) -> Result<rcad_construct::LinedUp, ConstructError> {
     line_up_sections(sections, LineUpOptions::default(), t())
 }
 

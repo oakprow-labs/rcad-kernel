@@ -8,7 +8,7 @@
 //! 1, from logarithms as large as 2000.
 
 use geometry::{Curve, Point2, Point3};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 const SUB: f64 = 5e-324;
 

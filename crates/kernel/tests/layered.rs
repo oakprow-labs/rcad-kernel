@@ -4,11 +4,11 @@
 //! for `layered_small.rs`.
 
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
-use kernel::{
+use numeric::Tolerance;
+use rcad_kernel::{
     EntityRef, Entry, Inventory, Kind, LayeredBody, LayeredError, LayeredGeometry, LayeredPart,
     LayeredRing, LayeredRole, LayeredSides, LayeredSurface, build_layered,
 };
-use numeric::Tolerance;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use topology::{

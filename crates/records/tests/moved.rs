@@ -17,7 +17,7 @@ use geometry::{
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
-use records::{CurveRecord, SurfaceRecord};
+use rcad_records::{CurveRecord, SurfaceRecord};
 use std::mem::discriminant;
 use std::sync::Arc;
 

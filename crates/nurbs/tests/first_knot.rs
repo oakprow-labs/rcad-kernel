@@ -6,7 +6,7 @@
 //! first; an inline test in `knots.rs` covers it.
 
 use geometry::{Curve, Curve2, GeometryError, Point2, Point3, Side};
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2};
 
 /// Clamped knots of `degree` from `start`, with interior knots after it.
 fn knots(degree: usize, start: f64, interior: &[f64], end: f64) -> KnotVector {

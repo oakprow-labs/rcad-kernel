@@ -112,11 +112,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: construct, crates: "-p construct" }
-          - { name: topology, crates: "-p topology" }
-          - { name: geometry, crates: "-p geometry -p numeric -p records -p shape-checks" }
-          - { name: nurbs-fit, crates: "-p nurbs -p fit" }
-          - { name: kernel, crates: "-p kernel -p intersect -p test-bodies" }
+          - { name: construct, crates: "-p rcad-construct" }
+          - { name: topology, crates: "-p rcad-topology" }
+          - { name: geometry, crates: "-p rcad-geometry -p rcad-numeric -p rcad-records -p shape-checks" }
+          - { name: nurbs-fit, crates: "-p rcad-nurbs -p rcad-fit" }
+          - { name: kernel, crates: "-p rcad-kernel -p rcad-intersect -p test-bodies" }
     env:
       RCAD_SWEEP_SEED: ${{ needs.prepare.outputs.seed }}
       RCAD_SWEEP_SCALE: ${{ needs.prepare.outputs.scale }}

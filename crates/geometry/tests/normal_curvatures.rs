@@ -1,11 +1,11 @@
 //! Behavioural tests for `NormalCurvatures`. Every expected value is worked
 //! out by hand in the comment beside it.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Cylinder, Frame, GeometryError, NormalCurvatures, ParameterRange, Plane, Point3, Surface,
     SurfaceDerivatives, Vector2, Vector3,
 };
-use numeric::Tolerance;
 use std::f64::consts::FRAC_PI_2 as H;
 
 fn range(start: f64, end: f64) -> ParameterRange {

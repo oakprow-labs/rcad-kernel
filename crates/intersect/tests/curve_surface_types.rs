@@ -3,7 +3,7 @@
 
 use crate::fixtures::{cylinder, frame, tol};
 use geometry::{Cone, GeometryError, Line, ParameterRange, Plane, Point2, Point3, Sphere, Vector3};
-use intersect::{
+use rcad_intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
     intersect_surfaces,
 };

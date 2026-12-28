@@ -2,7 +2,7 @@
 //! the heap above. These tests stand on both sides of that width, against a
 //! Givens rotation of the whole row, written out directly.
 
-use fit::BandedLeastSquares;
+use rcad_fit::BandedLeastSquares;
 
 /// Rows of `width` values, some of them 0, on every `first` column in turn.
 fn rows(columns: usize, width: usize) -> Vec<(usize, Vec<f64>, [f64; 2])> {

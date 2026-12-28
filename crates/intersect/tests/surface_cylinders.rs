@@ -7,7 +7,7 @@ use crate::fixtures::{cylinder, cylinder_cylinder_lens, frame, range, tol};
 use crate::surface_common::{all_ends, assert_same_ends, checked, expect_lines, solve};
 use crate::surface_plane_cylinder_conics::{distance_to, samples};
 use geometry::{Cylinder, Ellipse, GeometryError, Line, ParameterRange, Point3, Surface};
-use intersect::{
+use rcad_intersect::{
     Contact, Facing, IntersectError, PointKind, SurfaceIntersection, intersect_surfaces,
 };
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI, TAU};

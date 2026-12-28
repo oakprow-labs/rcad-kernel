@@ -31,12 +31,12 @@ use geometry::{
     Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::f64::consts::PI;
-use std::sync::Arc;
-use topology::{
+use rcad_topology::{
     Body, Corner, EdgeGeometry, Entity, Face, GeometricError, HalfEdge, Handle, IdSource, Misfit,
     MisfitKind,
 };
+use std::f64::consts::PI;
+use std::sync::Arc;
 
 type SharedSurface = Arc<dyn Surface + Send + Sync>;
 
@@ -89,7 +89,7 @@ fn assemble(parts: Parts) -> Pillow {
     let mut body = Body::new(IdSource::new());
     let lone = body.make_vertex_face_shell(positions[0], surface).unwrap();
     // It encloses nothing, which a solid may not (S9).
-    body.set_kind(topology::BodyKind::Sheet);
+    body.set_kind(rcad_topology::BodyKind::Sheet);
     let closing = sides.pop().unwrap();
     let mut last = Corner::LoneVertex(lone);
     let mut along = Vec::new();

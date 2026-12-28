@@ -3,12 +3,12 @@
 //! p-curves come from how the input was made, not from the profile code.
 #![allow(dead_code)]
 
-use construct::{Profile, ProfileCurve, ProfileEdge, ProfileLoop};
 use geometry::{
     Circle, Curve, Frame, Line, ParameterRange, Plane, Point3, Surface, Vector3, Winding,
 };
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{Profile, ProfileCurve, ProfileEdge, ProfileLoop};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 pub fn tol() -> Tolerance {

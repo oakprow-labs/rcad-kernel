@@ -4,8 +4,8 @@
 use crate::fixtures::{frame, tol};
 use crate::support::{CheckOptions, check_intersection};
 use geometry::{Point3, RigidTransform, Surface, Vector3};
-use intersect::{IntersectionCurve, SurfaceIntersection, intersect_surfaces};
 use numeric::Tolerance;
+use rcad_intersect::{IntersectionCurve, SurfaceIntersection, intersect_surfaces};
 
 /// The result for the two surfaces at the given tolerance.
 pub fn solve(first: &dyn Surface, second: &dyn Surface, t: Tolerance) -> SurfaceIntersection {

@@ -3,7 +3,7 @@
 
 use crate::boolean::{drum, frame, of_model, tolerance};
 use geometry::Vector3;
-use kernel::{BooleanOptions, Operation, boolean};
+use rcad_kernel::{BooleanOptions, Operation, boolean};
 use std::f64::consts::{FRAC_PI_4, PI};
 use test_bodies::block;
 use topology::{Body, IdSource, MeasureOptions};

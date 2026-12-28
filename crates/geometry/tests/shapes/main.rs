@@ -22,8 +22,8 @@ mod torus;
 mod torus_box;
 mod torus_new;
 
-use geometry::{Frame, GeometryError, ParameterRange, Point3, Vector3};
 use numeric::Tolerance;
+use rcad_geometry::{Frame, GeometryError, ParameterRange, Point3, Vector3};
 use std::f64::consts::{PI, TAU};
 
 fn range(start: f64, end: f64) -> ParameterRange {

@@ -103,7 +103,7 @@ values are coincident with each other. After loosening a vertex with
 use geometry::{Frame, ParameterRange, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Entity, Fault, IdSource};
+use rcad_topology::{Body, Entity, Fault, IdSource};
 
 let t = Tolerance::default(); // 1e-5 mm
 let frame = Frame::new(
@@ -3310,7 +3310,7 @@ valid body, but a finished sheet is stored with one side.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 
 let t = Tolerance::default();
 // The plane z = 0, with u along x and v along y.
@@ -3390,10 +3390,10 @@ assert!(body.validate(t).is_ok());
 // Remove the back face, which frees its side of the four edges, and say that
 // the body is a sheet.
 body.remove_face(back)?;
-body.set_kind(topology::BodyKind::Sheet);
+body.set_kind(rcad_topology::BodyKind::Sheet);
 assert_eq!(body.faces().len(), 1);
 assert_eq!(body.halfedges().iter().filter(|(_, h)| h.parent_loop().is_none()).count(), 4);
-assert_eq!(body.kind(), topology::BodyKind::Sheet);
+assert_eq!(body.kind(), rcad_topology::BodyKind::Sheet);
 assert_eq!((body.vertices().len(), body.edges().len()), (4, 4));
 assert!(body.validate(t).is_ok());
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -3426,7 +3426,7 @@ becomes a hole in the back:
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, Corner, EdgeGeometry, IdSource};
+# use rcad_topology::{Body, Corner, EdgeGeometry, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0), t)?;
 # let side = geometry::ParameterRange::new(-10.0, 10.0)?;
@@ -3499,7 +3499,7 @@ round the first four; of these five, it refuses only the last.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
+use rcad_topology::{Body, Corner, EdgeGeometry, FaceGeometry, IdSource};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -3580,7 +3580,7 @@ let front_loop = body.halfedges().get(front)?.parent_loop().ok_or("free")?;
 let front_face = body.loops().get(front_loop)?.face();
 assert_eq!(
     body.remove_face(front_face),
-    Err(topology::TopologyError::OnlyFaceOfShell)
+    Err(rcad_topology::TopologyError::OnlyFaceOfShell)
 );
 assert_eq!(body.faces().len(), 1);
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -3615,7 +3615,7 @@ gives the body back, apart from the IDs of the edges and halfedges.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3712,7 +3712,7 @@ halfedges run the same way: naming `keep`'s own two vertices always passes.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -3820,7 +3820,7 @@ as `gone`, `keep`'s vertices end first as survivors, and no p-curve.
 # use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 # use numeric::Tolerance;
 # use std::sync::Arc;
-# use topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
+# use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, HalfEdge, Handle, IdSource};
 # let t = Tolerance::default();
 # let frame = Frame::new(
 #     Point3::new(0.0, 0.0, 0.0),
@@ -4068,7 +4068,7 @@ body, and then changes nothing.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::Fault;
+use rcad_topology::Fault;
 
 let t = Tolerance::default();
 let mut body = block([1.0, 2.0, 3.0], &world(), t)?.body;
@@ -4114,11 +4114,11 @@ is left as it was: every moved shape is made before any is stored.
 use geometry::{Frame, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::TopologyError;
+use rcad_topology::TopologyError;
 
 let t = Tolerance::default();
 let mut body = block([2.0, 3.0, 5.0], &world(), t)?.body;
-let corners = |body: &topology::Body| -> Vec<Point3> {
+let corners = |body: &rcad_topology::Body| -> Vec<Point3> {
     body.vertices().iter().map(|(_, v)| v.position()).collect()
 };
 let before = corners(&body);
@@ -4193,7 +4193,7 @@ fails the whole.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::MeasureOptions;
+use rcad_topology::MeasureOptions;
 
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let area = made.body.area(&MeasureOptions::default().with_error(1e-9))?;
@@ -4261,7 +4261,7 @@ the body with `with_error`.
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::MeasureOptions;
+use rcad_topology::MeasureOptions;
 
 let made = block([1.0, 2.0, 3.0], &world(), Tolerance::default())?;
 let volume = made.body.volume(&MeasureOptions::default().with_error(1e-9))?;
@@ -4324,7 +4324,7 @@ is inside out:
 use geometry::{Frame, Point3, Vector3};
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::GeometricError;
+use rcad_topology::GeometricError;
 
 let t = Tolerance::default();
 let mut body = block([10.0; 3], &world(), t)?.body;
@@ -4378,7 +4378,7 @@ string, a number or `null` is a `serde` error.
 use geometry::{Frame, Line, Line2, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
-use topology::{Body, BodyKind, Corner, EdgeGeometry, Entity, Fault, IdSource};
+use rcad_topology::{Body, BodyKind, Corner, EdgeGeometry, Entity, Fault, IdSource};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -4508,7 +4508,7 @@ field `tolerance`, so a struct literal needs it.
 use geometry::{Frame, Line, Line2, ParameterRange, Plane, Point2, Point3, Vector2, Vector3};
 use numeric::{Tolerance, ToleranceError};
 use std::sync::Arc;
-use topology::{Body, Corner, EdgeGeometry, IdSource, TopologyError};
+use rcad_topology::{Body, Corner, EdgeGeometry, IdSource, TopologyError};
 
 let t = Tolerance::default();
 let frame = Frame::new(
@@ -4570,7 +4570,7 @@ A box with one vertex at the limit, then one step above it:
 ```rust
 use numeric::Tolerance;
 use test_bodies::{block, world};
-use topology::{Entity, Fault};
+use rcad_topology::{Entity, Fault};
 
 let t = Tolerance::default();
 let mut body = block([2.0, 3.0, 5.0], &world(), t)?.body;
@@ -4596,7 +4596,7 @@ tolerance)` rebuilds the body with the same IDs and checks its structure with
 `validate_structure`, not its winding.
 
 ```rust
-use topology::{Body, IdSource};
+use rcad_topology::{Body, IdSource};
 use numeric::Tolerance;
 
 let body = Body::new(IdSource::new());
@@ -4706,7 +4706,7 @@ crate, in its `//!` docs. `crates/kernel/tests/usage.rs` checks that the two
 copies match.
 
 ```text
-use kernel::{EntityRef, Entry, Fate, Inventory, Report};
+use rcad_kernel::{EntityRef, Entry, Fate, Inventory, Report};
 use topology::StableId;
 
 let face = |n| EntityRef::face(StableId::new(n).unwrap());
@@ -4754,7 +4754,7 @@ and `validate`, and so loading, read it only to refuse an entity that names
 itself, with `Fault::SelfParent`.
 
 ```rust
-use topology::{Body, Entity, IdSource, StableId};
+use rcad_topology::{Body, Entity, IdSource, StableId};
 use geometry::{Frame, ParameterRange, Plane, Point3, Vector3};
 use numeric::Tolerance;
 use std::sync::Arc;
@@ -4881,7 +4881,7 @@ the outer loop or another hole, or that is not inside the outer loop.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{GeometryError, Line, Point3, Vector3};
-use kernel::{Entry, LayeredRole, extrude_solid};
+use rcad_kernel::{Entry, LayeredRole, extrude_solid};
 use numeric::Tolerance;
 use std::collections::BTreeSet;
 use topology::{IdSource, MeasureOptions};
@@ -5024,7 +5024,7 @@ A profile that crosses itself is not found.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Frame, GeometryError, Line, ParameterRange, Point3, Vector3};
-use kernel::revolve_solid;
+use rcad_kernel::revolve_solid;
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -5195,7 +5195,7 @@ at a slant of 45 degrees or more, with its start at the tip of the cut, can be
 ```text
 use construct::LoftSection;
 use geometry::{Line, Point3};
-use kernel::{LoftBodyOptions, loft_solid};
+use rcad_kernel::{LoftBodyOptions, loft_solid};
 use numeric::Tolerance;
 use nurbs::NurbsCurve;
 use topology::{IdSource, MeasureOptions};
@@ -5311,7 +5311,7 @@ passes the centre of curvature by a little between those places is not found.
 use construct::{FrameRule, Profile, ProfileCurve, SweepLimits};
 use fit::FitTolerance;
 use geometry::{Circle, Frame, GeometryError, ParameterRange, Point3, Vector3};
-use kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
+use rcad_kernel::{SweepBodyOptions, SweepPlacement, sweep_solid};
 use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use topology::{IdSource, MeasureOptions};
@@ -5382,7 +5382,7 @@ vertex where the two boundaries meet.
 ```text
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Frame, Line, ParameterRange, Point3, Vector3};
-use kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
+use rcad_kernel::{BooleanFault, BooleanOptions, Inventory, Operation, boolean, extrude_solid};
 use numeric::Tolerance;
 use std::f64::consts::{PI, TAU};
 use topology::{IdSource, MeasureOptions};
@@ -5436,7 +5436,7 @@ bodies as JSON. Both need the `serde` feature.
 the Euler operators (and the older two-sided square, for files that still load), and writes each as pretty JSON into a directory:
 
 ```bash
-cargo run -p topology --features serde --example make_bodies -- out
+cargo run -p rcad-topology --features serde --example make_bodies -- out
 ```
 
 `modify` loads a body, splits its first four-sided planar face along a
@@ -5444,7 +5444,7 @@ diagonal with one MEF, validates, prints the counts before and after, and
 writes the result:
 
 ```bash
-cargo run -p topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
+cargo run -p rcad-topology --features serde --example modify -- crates/topology/examples/data/square_sheet.json out/split.json
 ```
 
 The JSON output is checked in under

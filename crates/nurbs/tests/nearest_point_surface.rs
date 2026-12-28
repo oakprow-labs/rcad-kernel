@@ -8,7 +8,7 @@
 
 use geometry::{GeometryError, Point3, Surface};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsSurface};
 use std::f64::consts::FRAC_1_SQRT_2;
 
 fn p3(x: f64, y: f64, z: f64) -> Point3 {

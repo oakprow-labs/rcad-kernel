@@ -1,7 +1,7 @@
 //! Curves to remove knots from, and the change measured without the crate.
 
 use geometry::{Point2, Point3};
-use nurbs::{KnotRemoval, KnotVector, NurbsCurve, NurbsCurve2};
+use rcad_nurbs::{KnotRemoval, KnotVector, NurbsCurve, NurbsCurve2};
 
 /// Nothing came out.
 pub const NONE: KnotRemoval = KnotRemoval {

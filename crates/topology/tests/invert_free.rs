@@ -18,11 +18,11 @@
 
 use geometry::{Point2, Point3, Vector2, Vector3};
 use numeric::Tolerance;
-use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
-use topology::{
+use rcad_topology::{
     Body, BodyKind, BodyRecord, BoundaryRecord, EdgeRecord, FaceRecord, HalfEdgeRecord, IdSource,
     LoopRecord, ShellRecord, StableId, VertexRecord,
 };
+use records::{Curve2Record, CurveRecord, FrameRecord, RangeRecord, SurfaceRecord};
 
 fn tolerance() -> Tolerance {
     Tolerance::default()

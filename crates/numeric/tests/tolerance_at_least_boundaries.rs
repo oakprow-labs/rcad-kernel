@@ -30,7 +30,7 @@
 //!   different from the default.
 //! - coincidence off by one ulp: the three `coincidence_*` tests.
 
-use numeric::{Tolerance, ToleranceError, coincident};
+use rcad_numeric::{Tolerance, ToleranceError, coincident};
 
 const ANGULAR: f64 = 3.0e-9;
 

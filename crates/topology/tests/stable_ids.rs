@@ -1,8 +1,8 @@
 //! Behavioural tests for `StableId`, `IdSource` and the mapping `Entities`
 //! keeps between IDs and handles.
 
+use rcad_topology::{Entities, IdSource, StableId, TopologyError};
 use std::collections::HashSet;
-use topology::{Entities, IdSource, StableId, TopologyError};
 
 #[test]
 fn ids_and_handles_map_to_each_other() {

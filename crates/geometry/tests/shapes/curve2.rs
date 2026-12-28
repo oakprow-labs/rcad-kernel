@@ -2,12 +2,12 @@
 //! through a surface, they must trace the matching 3D curve.
 
 use super::{assert_turn_limit, range, tilted_frame};
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     BoundingBox, Circle, Circle2, Curve, Curve2, CurveDerivatives, Cylinder, Frame, GeometryError,
     Line, Line2, MAX_DERIVATIVE_ORDER, ParameterRange, Plane, Point2, Point3, Surface, Vector2,
     Vector3, Winding,
 };
-use numeric::Tolerance;
 use shape_checks::{ROUNDING, assert_near, check_curve};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -25,8 +25,9 @@ fn lift(v: Vector2) -> Vector3 {
 impl<T: Curve2 + 'static> Curve for Flat<T> {
     fn moved(
         &self,
-        _: &geometry::RigidTransform,
-    ) -> Result<std::sync::Arc<dyn geometry::Curve + Send + Sync>, geometry::GeometryError> {
+        _: &rcad_geometry::RigidTransform,
+    ) -> Result<std::sync::Arc<dyn rcad_geometry::Curve + Send + Sync>, rcad_geometry::GeometryError>
+    {
         unimplemented!("not moved in this test")
     }
 
@@ -62,9 +63,9 @@ impl<T: Curve2 + 'static> Curve for Flat<T> {
 
     fn restricted(
         &self,
-        _: geometry::ParameterRange,
+        _: rcad_geometry::ParameterRange,
         _: numeric::Tolerance,
-    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, geometry::GeometryError> {
+    ) -> Result<std::sync::Arc<dyn Curve + Send + Sync>, rcad_geometry::GeometryError> {
         unimplemented!("not restricted in this test")
     }
 }

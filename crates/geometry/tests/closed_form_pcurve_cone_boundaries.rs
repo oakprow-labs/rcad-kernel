@@ -8,11 +8,11 @@
 //!   square has one.
 //! - An ellipse has none.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Cone, Curve, Curve2, Ellipse, Frame, Line, Line2, ParameterRange, Point3, Surface,
     Vector2, Vector3, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 

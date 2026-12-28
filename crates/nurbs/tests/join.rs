@@ -8,7 +8,7 @@
 
 use geometry::{Point2, Point3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_KNOT, NurbsCurve, NurbsCurve2, NurbsError};
 
 const POINT: f64 = 1e-13;
 
@@ -365,7 +365,7 @@ fn a_second_curve_too_short_to_move_is_an_error() {
 
 #[test]
 fn the_result_may_end_exactly_at_the_largest_knot_and_not_above() {
-    let max = nurbs::MAX_KNOT;
+    let max = rcad_nurbs::MAX_KNOT;
     let long = |end: f64| {
         curve(
             1,

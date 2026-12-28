@@ -8,9 +8,9 @@ use crate::curve_roots::{
 };
 use crate::fixtures::{frame, plane, range, tol};
 use geometry::{Circle, Curve, Ellipse, Frame, ParameterRange, Plane};
-use intersect::Contact::{Tangent, Transversal};
-use intersect::CurveSurfaceIntersection;
 use numeric::Tolerance;
+use rcad_intersect::Contact::{Tangent, Transversal};
+use rcad_intersect::CurveSurfaceIntersection;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn circle_frame() -> Frame {

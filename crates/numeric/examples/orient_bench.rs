@@ -2,7 +2,7 @@
 //! stages can be compared by measurement. Run in release:
 //!
 //! ```text
-//! cargo run --release -p numeric --example orient_bench
+//! cargo run --release -p rcad-numeric --example orient_bench
 //! ```
 //!
 //! - **general**: random points, which the f64 filter settles;
@@ -13,7 +13,7 @@
 //!   at offsets up to 1e4 mm, so rounding leaves them a few ulps off it;
 //! - **extreme**: magnitudes outside 2^±300, which skip the filter.
 
-use numeric::{Sign, orient2d, orient3d};
+use rcad_numeric::{Sign, orient2d, orient3d};
 use std::hint::black_box;
 use std::time::Instant;
 

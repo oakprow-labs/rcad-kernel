@@ -16,7 +16,7 @@
 //!   refuses one is tested in `signed_area_boundaries.rs`.
 
 use Winding::{Clockwise, CounterClockwise};
-use geometry::{Point2, SignedArea, Winding};
+use rcad_geometry::{Point2, SignedArea, Winding};
 
 const ETA: f64 = 5e-324; // 2^-1074, the smallest positive subnormal
 

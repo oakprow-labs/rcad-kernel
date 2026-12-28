@@ -3,7 +3,7 @@
 //! creases between pieces, and a loft with no sharp section is one piece.
 
 use crate::common::*;
-use construct::{Loft, LoftOptions, LoftPiece, LoftSection, loft, loft_sections};
+use rcad_construct::{Loft, LoftOptions, LoftPiece, LoftSection, loft, loft_sections};
 
 fn stack(n: usize, flags: &[usize]) -> Vec<LoftSection> {
     (0..n)

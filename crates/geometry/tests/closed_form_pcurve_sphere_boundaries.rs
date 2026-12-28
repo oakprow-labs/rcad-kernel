@@ -14,11 +14,11 @@
 //! - A meridian's p-curve may pass a pole by an arc of the linear tolerance:
 //!   `|v| <= π/2 + linear / radius`, equal accepted.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Curve2, Ellipse, Frame, Line, Line2, ParameterRange, Point3, Sphere, Vector2,
     Vector3, closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 

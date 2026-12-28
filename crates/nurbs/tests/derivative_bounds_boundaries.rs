@@ -9,7 +9,7 @@
 //! polynomial curve entry `k` is the longest `Q[k][i]`.
 
 use geometry::{Curve, Point2, Point3, Side};
-use nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsError};
 
 /// The relative slack for rounding.
 const SLACK: f64 = 1e-12;

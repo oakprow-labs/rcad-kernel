@@ -20,12 +20,12 @@
 //! `CollapsedSides`, `Loft::collapsed` and `ConstructError::InnerPointSection`).
 //! The names are provisional. Helpers are local to this file.
 
-use construct::{
-    CollapsedSides, ConstructError, LoftOptions, LoftPiece, LoftSection, loft_sections,
-};
 use geometry::Point3;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{
+    CollapsedSides, ConstructError, LoftOptions, LoftPiece, LoftSection, loft_sections,
+};
 
 // ---- helpers ---------------------------------------------------------------
 

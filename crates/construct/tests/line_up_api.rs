@@ -1,8 +1,8 @@
 //! The public shape of `line_up_sections`' option and result types: built without struct
 //! literals, read through fields, matched with a wildcard arm.
 
-use construct::{LineUpOptions, LinedUp, SectionChange, StartMove, line_up_sections};
 use numeric::Tolerance;
+use rcad_construct::{LineUpOptions, LinedUp, SectionChange, StartMove, line_up_sections};
 
 #[test]
 fn the_options_default_to_lining_up() {

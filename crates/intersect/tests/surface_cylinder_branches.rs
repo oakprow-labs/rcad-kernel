@@ -11,7 +11,7 @@ use crate::surface_cylinder_sweeps::moved;
 use crate::surface_cylinders::{FULL, both_ways, upright};
 use crate::surface_plane_cylinder_conics::distance_to;
 use geometry::{Cylinder, GeometryError, Point3, Surface};
-use intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
+use rcad_intersect::{Contact, IntersectError, SurfaceIntersection, intersect_surfaces};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
 /// The cylinder of radius `radius` whose axis makes `angle` with z in the xz

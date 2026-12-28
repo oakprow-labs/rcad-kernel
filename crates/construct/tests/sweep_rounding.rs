@@ -3,10 +3,10 @@
 use crate::path_frames_support::{
     Custom, DISTANCES, Local, crossing_local, helix, in_plane, place, tol, v, viviani,
 };
-use construct::{FrameRule, PathFrames, SweepLimits, sweep};
 use fit::FitTolerance;
 use geometry::{Circle, Curve, ParameterRange, Vector3};
 use nurbs::{KnotVector, NurbsCurve};
+use rcad_construct::{FrameRule, PathFrames, SweepLimits, sweep};
 use std::f64::consts::TAU;
 
 /// Plane paths that cross their own start, which were refused as stalled.

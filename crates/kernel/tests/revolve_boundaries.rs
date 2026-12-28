@@ -9,8 +9,8 @@ use construct::{ConstructError, Profile, ProfileCurve, revolve_line};
 use geometry::{
     Cone, Cylinder, GeometryError, Line, ParameterRange, Point3, RigidTransform, Vector3,
 };
-use kernel::{LayeredBody, RevolveError, revolve_solid};
 use numeric::Tolerance;
+use rcad_kernel::{LayeredBody, RevolveError, revolve_solid};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use test_bodies::placements::Placements;
 use topology::{GeometricError, IdSource, MisfitKind};

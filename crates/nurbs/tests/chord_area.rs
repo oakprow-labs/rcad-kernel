@@ -22,7 +22,7 @@
 //! ideal arc: each such row adds a slack, stated in the row.
 
 use geometry::{Circle2, ParameterRange, Point2, SignedArea, Vector2, Winding};
-use nurbs::{KnotVector, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve2, NurbsError};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 const EPS: f64 = f64::EPSILON;

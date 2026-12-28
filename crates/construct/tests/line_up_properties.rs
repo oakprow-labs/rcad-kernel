@@ -6,11 +6,11 @@
 //! the exact sums are `C = [23, 13, 142, 232, 156]`, a unique maximum at shift 3.
 
 use crate::common::sections::*;
-use construct::{LineUpOptions, SectionChange, StartMove, line_up_sections};
+use rcad_construct::{LineUpOptions, SectionChange, StartMove, line_up_sections};
 
 const KEEP: SectionChange = SectionChange::new(false, StartMove::Unchanged);
 
-fn run(sections: &[Section]) -> construct::LinedUp {
+fn run(sections: &[Section]) -> rcad_construct::LinedUp {
     line_up_sections(sections, LineUpOptions::default(), tol(1e-5, 1e-11)).unwrap()
 }
 

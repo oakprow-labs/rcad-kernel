@@ -4,11 +4,11 @@
 //! slack the function allows, and `Sphere::evaluate` refuses, the surface is
 //! the sphere's formula written out here instead.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Circle, Curve, Curve2, Frame, Line2, ParameterRange, Point3, Sphere, Surface, Vector2, Vector3,
     closed_form_pcurve,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
@@ -212,7 +212,7 @@ fn the_equator_is_at_latitude_exactly_zero() {
         let circle = latitude(&world(), 2.0, 0.0, 0.0, turn, ParameterRange::FULL_TURN);
         let p = pcurve(&circle, &any_sphere(world(), 2.0));
         let l = as_line(&p);
-        assert_eq!(l.origin(), geometry::Point2::new(0.0, 0.0));
+        assert_eq!(l.origin(), rcad_geometry::Point2::new(0.0, 0.0));
         assert!(l.origin().u.is_sign_positive() && l.origin().v.is_sign_positive());
     }
     // Centred at negative zeros, the height above the centre is `-0`.
@@ -296,7 +296,7 @@ fn an_aligned_meridian_from_the_equator_to_a_pole_is_exact() {
         let surface = any_sphere(f, 2.0);
         let p = pcurve(&circle, &surface);
         let l = as_line(&p);
-        assert_eq!(l.origin(), geometry::Point2::new(0.0, 0.0));
+        assert_eq!(l.origin(), rcad_geometry::Point2::new(0.0, 0.0));
         assert!(l.origin().u.is_sign_positive() && l.origin().v.is_sign_positive());
         let end = p.evaluate(FRAC_PI_2).unwrap();
         assert_eq!(end.v, s * FRAC_PI_2);

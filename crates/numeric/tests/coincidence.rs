@@ -8,7 +8,7 @@
 //! handles values near the tolerance's scale, so the sweeps stay there; the
 //! extremes are worked out by hand.
 
-use numeric::{Tolerance, coincident};
+use rcad_numeric::{Tolerance, coincident};
 
 fn tol(linear: f64) -> Tolerance {
     Tolerance::new(linear, 1e-11).unwrap()

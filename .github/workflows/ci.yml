@@ -267,8 +267,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, name: geometry-side, crates: "-p nurbs -p shape-checks -p test-bodies -p construct -p geometry -p kernel -p intersect" }
-          - { os: macos-latest, name: topology-side, crates: "-p topology -p fit -p records -p numeric" }
+          - { os: macos-latest, name: geometry-side, crates: "-p rcad-nurbs -p shape-checks -p test-bodies -p rcad-construct -p rcad-geometry -p rcad-kernel -p rcad-intersect" }
+          - { os: macos-latest, name: topology-side, crates: "-p rcad-topology -p rcad-fit -p rcad-records -p rcad-numeric" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -299,9 +299,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: nurbs, crates: "-p nurbs -p shape-checks -p test-bodies -p records -p numeric", alone: "-p fit" }
-          - { os: windows-latest, name: construct, crates: "-p construct -p geometry -p kernel -p intersect" }
-          - { os: windows-latest, name: topology, crates: "-p topology" }
+          - { os: windows-latest, name: nurbs, crates: "-p rcad-nurbs -p shape-checks -p test-bodies -p rcad-records -p rcad-numeric", alone: "-p rcad-fit" }
+          - { os: windows-latest, name: construct, crates: "-p rcad-construct -p rcad-geometry -p rcad-kernel -p rcad-intersect" }
+          - { os: windows-latest, name: topology, crates: "-p rcad-topology" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -334,8 +334,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: geometry-side, crates: "-p nurbs -p shape-checks -p test-bodies -p construct -p geometry -p kernel -p intersect" }
-          - { name: topology-side, crates: "-p topology -p fit -p records -p numeric" }
+          - { name: geometry-side, crates: "-p rcad-nurbs -p shape-checks -p test-bodies -p rcad-construct -p rcad-geometry -p rcad-kernel -p rcad-intersect" }
+          - { name: topology-side, crates: "-p rcad-topology -p rcad-fit -p rcad-records -p rcad-numeric" }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

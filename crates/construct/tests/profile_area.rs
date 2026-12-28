@@ -7,9 +7,9 @@
 
 use crate::profile_support as support;
 
-use construct::{Profile, ProfileCurve, ProfileEdge};
 use geometry::{Circle, Curve, Winding};
 use nurbs::NurbsCurve;
+use rcad_construct::{Profile, ProfileCurve, ProfileEdge};
 use std::f64::consts::PI;
 use support::*;
 
@@ -286,7 +286,7 @@ const NAMES: [&str; 4] = ["rectangle", "slot", "spline loop", "mixed"];
 /// sources descending, each curve run the other way.
 #[track_caller]
 fn assert_is_reverse_of(
-    stored: &construct::ProfileLoop,
+    stored: &rcad_construct::ProfileLoop,
     input: &[ProfileCurve],
     scale: f64,
     what: &str,

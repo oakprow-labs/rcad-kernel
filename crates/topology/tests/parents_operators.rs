@@ -7,13 +7,13 @@ use geometry::{
     Curve, Frame, Line, Line2, Plane, Point2, Point3, RigidTransform, Surface, Vector2, Vector3,
 };
 use numeric::Tolerance;
-use std::collections::BTreeSet;
-use std::sync::Arc;
-use test_bodies::{block, world};
-use topology::{
+use rcad_topology::{
     Body, BodyRecord, Corner, EdgeGeometry, Entity, HalfEdge, Handle, IdSource, ParentsRecord,
     StableId, TopologyError,
 };
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use test_bodies::{block, world};
 
 fn tol() -> Tolerance {
     Tolerance::default()
@@ -218,17 +218,17 @@ fn removing_a_face_and_capping_it_again_gives_the_new_face_none() {
         }
     }
     follows(&mut body, 0, 2, |body| {
-        body.cap_boundary(boundary, topology::FaceGeometry { surface, pcurves })
+        body.cap_boundary(boundary, rcad_topology::FaceGeometry { surface, pcurves })
     });
 }
 
 /// The faces of a block whose vertices are not all at one height.
-fn sides(body: &Body) -> Vec<Handle<topology::Face>> {
+fn sides(body: &Body) -> Vec<Handle<rcad_topology::Face>> {
     body.faces()
         .iter()
         .filter(|(_, face)| {
             let outer = body.loops().get(face.outer_loop()).unwrap();
-            let topology::LoopBoundary::HalfEdges(first) = outer.boundary() else {
+            let rcad_topology::LoopBoundary::HalfEdges(first) = outer.boundary() else {
                 return false;
             };
             let second = body.halfedges().get(first).unwrap().next();
@@ -315,7 +315,7 @@ fn turning_a_face_into_a_hole_and_back_drops_only_the_face() {
     let mut body = sample();
     let faces: Vec<_> = body.faces().iter().map(|(face, _)| face).collect();
     let outer = body.faces().get(faces[0]).unwrap().outer_loop();
-    let topology::LoopBoundary::HalfEdges(start) = body.loops().get(outer).unwrap().boundary()
+    let rcad_topology::LoopBoundary::HalfEdges(start) = body.loops().get(outer).unwrap().boundary()
     else {
         panic!("a block's face has edges");
     };

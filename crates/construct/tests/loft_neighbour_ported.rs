@@ -8,16 +8,16 @@ use crate::common;
 use crate::ends_common;
 
 use common::*;
-use construct::{
-    ConstructError, EndDerivatives, EndSurfaceOptions, LoftEnd, LoftOptions,
-    end_derivatives_from_surface,
-};
 use ends_common::*;
 use geometry::{
     BoundingBox, Curve2, GeometryError, Line2, ParameterRange, Plane, Point2, Point3, Side,
     Surface, SurfaceDerivatives, Vector2, Vector3,
 };
 use nurbs::NurbsCurve;
+use rcad_construct::{
+    ConstructError, EndDerivatives, EndSurfaceOptions, LoftEnd, LoftOptions,
+    end_derivatives_from_surface,
+};
 use std::f64::consts::TAU;
 
 const ENDS: [LoftEnd; 2] = [LoftEnd::First, LoftEnd::Last];
@@ -209,7 +209,7 @@ fn on_sphere_at(end: LoftEnd, phi0: f64, across_v: f64) -> EndDerivatives {
 
 // ---- end to end: the fewest sections ----
 
-fn both_ends() -> (Vec<Vec<NurbsCurve>>, construct::LoftEnds) {
+fn both_ends() -> (Vec<Vec<NurbsCurve>>, rcad_construct::LoftEnds) {
     let eq = equator();
     let dom = eq.domain();
     let path_at =

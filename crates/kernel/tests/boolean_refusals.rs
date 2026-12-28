@@ -7,11 +7,11 @@ use geometry::{
     BoundingBox, Curve, CurveDerivatives, GeometryError, Line, Line2, ParameterRange, Point2,
     Point3, RigidTransform, Vector2, Vector3,
 };
-use kernel::{
+use numeric::Tolerance;
+use rcad_kernel::{
     BooleanFault, BooleanOptions, EntityRef, InvalidOperandCause, Kind, Operand, Operation,
     boolean, extrude_sheet, revolve_solid,
 };
-use numeric::Tolerance;
 use std::any::Any;
 use std::error::Error;
 use std::sync::Arc;
@@ -43,7 +43,9 @@ fn refused(a: Body, b: Body, operation: Operation) -> BooleanFault {
 
 /// Whether the name is of an entity of the body.
 fn has(body: &Body, entity: EntityRef) -> bool {
-    kernel::Inventory::of(body).iter().any(|of| of == entity)
+    rcad_kernel::Inventory::of(body)
+        .iter()
+        .any(|of| of == entity)
 }
 
 #[test]
@@ -276,7 +278,7 @@ fn box_with_an_own_diagonal(ids: &IdSource) -> (Body, EntityRef) {
         .unwrap();
     let edge = body.halfedges().get(made).unwrap().edge();
     let id = body.edges().id(edge).unwrap();
-    let named = kernel::Inventory::of(&body)
+    let named = rcad_kernel::Inventory::of(&body)
         .iter()
         .find(|of| of.kind == Kind::Edge && of.id == id)
         .unwrap();
@@ -288,7 +290,7 @@ fn box_with_an_own_diagonal(ids: &IdSource) -> (Body, EntityRef) {
 /// What a body with no record is made of, down to which curve and surface
 /// each edge and face holds.
 fn held(body: &Body) -> String {
-    let entities: Vec<_> = kernel::Inventory::of(body).iter().collect();
+    let entities: Vec<_> = rcad_kernel::Inventory::of(body).iter().collect();
     let vertices: Vec<_> = body
         .vertices()
         .iter()

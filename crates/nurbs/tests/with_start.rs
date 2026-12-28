@@ -8,7 +8,7 @@
 
 use geometry::{ParameterRange, Point2, Point3};
 use numeric::Tolerance;
-use nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsCurve2, NurbsError};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 
 const POINT: f64 = 1e-13;
@@ -271,7 +271,7 @@ fn closed_curve(degree: usize) -> NurbsCurve {
 #[test]
 fn curves_of_every_kind_of_degree_keep_their_shape() {
     // Between knots, at single knots and at the double one.
-    for degree in [1, 2, 3, 5, nurbs::MAX_DEGREE] {
+    for degree in [1, 2, 3, 5, rcad_nurbs::MAX_DEGREE] {
         let c = closed_curve(degree);
         for start in [-1.9, -1.25, 0.0, 0.5, 1.75, 2.75] {
             let m = c.with_start(start, tolerance(1e-7, 4.0)).unwrap();

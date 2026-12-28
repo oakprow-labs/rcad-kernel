@@ -101,7 +101,7 @@ pub struct TangentMismatch {
 /// stays 0 and the angle is the turn.
 ///
 /// ```
-/// use geometry::{
+/// use rcad_geometry::{
 ///     BoundarySide, Cylinder, Frame, Line2, NormalScale, ParameterRange, PathSide, Plane,
 ///     Point2, Point3, Vector2, Vector3, tangent_mismatch,
 /// };

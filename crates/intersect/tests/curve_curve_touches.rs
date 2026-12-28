@@ -12,7 +12,7 @@ use geometry::{
     Circle, Curve, Cylinder, Ellipse, Frame, Line, ParameterRange, Plane, Point3, RigidTransform,
     Surface, Vector3,
 };
-use intersect::Contact::{self, Tangent, Transversal};
+use rcad_intersect::Contact::{self, Tangent, Transversal};
 use std::f64::consts::{PI, TAU};
 
 const SIZES: [f64; 5] = [0.1, 1.0, 100.0, 1000.0, 10_000.0];

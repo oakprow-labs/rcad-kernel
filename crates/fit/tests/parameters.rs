@@ -2,8 +2,8 @@
 //! presets, hand-worked values, and the properties every result has (starts
 //! at exactly 0, ends at exactly 1, strictly increasing).
 
-use fit::{FitError, Parameterization};
 use geometry::{Point2, Point3};
+use rcad_fit::{FitError, Parameterization};
 
 fn p(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(x, y, z)

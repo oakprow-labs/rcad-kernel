@@ -11,11 +11,11 @@
 //! A torus point within the tolerance of the circle that the tube's centre
 //! follows is ambiguous too, as the centre of a circle is.
 
-use geometry::{
+use numeric::Tolerance;
+use rcad_geometry::{
     Cone, Frame, GeometryError, ParameterRange, Point3, Sphere, Surface, SurfaceNearest, Torus,
     Vector3,
 };
-use numeric::Tolerance;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const HALF_ANGLE: f64 = 0.5;

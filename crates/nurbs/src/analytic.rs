@@ -47,7 +47,7 @@ impl NurbsCurve {
     /// ```
     /// use geometry::{Circle, Curve, Frame, ParameterRange, Point3, Vector3};
     /// use numeric::Tolerance;
-    /// use nurbs::{AngleMap, NurbsCurve};
+    /// use rcad_nurbs::{AngleMap, NurbsCurve};
     ///
     /// let tolerance = Tolerance::default();
     /// let frame = Frame::new(
@@ -145,7 +145,7 @@ impl NurbsCurve {
     /// ```
     /// use geometry::{Frame, Point3, Vector3};
     /// use numeric::Tolerance;
-    /// use nurbs::{KnotVector, NurbsCurve};
+    /// use rcad_nurbs::{KnotVector, NurbsCurve};
     ///
     /// let knots = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0])?;
     /// let line = NurbsCurve::new(

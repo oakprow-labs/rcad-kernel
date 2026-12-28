@@ -13,7 +13,7 @@
 
 use super::fixtures::*;
 use geometry::{Point3, Side, Surface};
-use nurbs::{KnotVector, NurbsCurve, NurbsSurface};
+use rcad_nurbs::{KnotVector, NurbsCurve, NurbsSurface};
 use std::f64::consts::FRAC_PI_2;
 
 const SLACK: f64 = 1e-12;

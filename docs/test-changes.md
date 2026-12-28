@@ -1160,6 +1160,9 @@ Six tests in `crates/kernel/tests/` expected `RevolveError::UnsupportedSide` for
 - `a_profile_end_near_a_tilted_axis` (`revolve_poles_boundaries.rs`): the end just over the tolerance, on 50 tilted axes, is built. The geometric check, counts, radius, rims and the named side are checked.
 - `a_short_edge_on_the_axis_beside_the_sides_of_splines` (`revolve_poles_boundaries.rs`): with a wall beside the spline, the sides are built, so the edge on the axis just under the tolerance is now what is refused: `Side` with `ExtentBelowTolerance` of that length, at its own position, 4.
 
+Edit (2026-12-28): the owner approved #436 on 2026-12-26, and the first pick of that
+PR was these changes, so they are no longer provisional.
+
 ## The check of the guide's kernel examples covers two of them (P4-22) — 2026-12-23
 
 In `crates/kernel/tests/usage.rs`, the helper `guide_example` takes the heading to look under, so that the new `the_guides_extrusion_example_is_the_crates_doctest` can share it. `the_guides_report_example_is_the_crates_doctest` passes its own heading and asserts what it did before.
@@ -1226,6 +1229,9 @@ In `crates/kernel/tests`:
 - The same file, `errors_say_what_is_wrong`: the message of `UnsupportedSide` comes from an arc, since a slanted line has none.
 - `revolve_spline_sides.rs`, `a_part_turn_across_a_gap_from_a_spline_to_a_line_beside_the_axis`: in one case with a loose profile the line from 1e-3 to the axis was `UnsupportedSide`. It is a cone now, and the fit of the spline's p-curve refuses the 4e-3 gap to it, as next to a cylinder.
 
+Edit (2026-12-28): the owner approved #440 on 2026-12-26, and the first pick of that
+PR was these changes, so they are no longer provisional.
+
 ## An arc revolves into a Sphere or a Torus (P4-27, part 2) — 2026-12-26
 
 P4-8 gave an arc a spline surface, and `revolve_solid` refused it. It is a `Sphere` or a `Torus` now, so tests that asked for the spline or the refusal ask for those. Every test keeps its name and its inputs. These changes are provisional until the owner approves them.
@@ -1251,6 +1257,9 @@ In `crates/kernel/tests`:
 - The same file, `errors_say_what_is_wrong`: the quarter of a disc is built, with `validate()`, the geometric check, its counts and its volume by hand. The message of `UnsupportedSide` comes from a wall that leans too far.
 - The same file, `a_profile_that_meets_the_axis_at_one_point_has_no_full_turn`: the tips clear of the axis are turned about the reversed axis as well, which makes the remade cone's `z` the other way. This only adds checks.
 - `revolve_ring_boundaries.rs`, `other_curved_sides_have_no_full_turn`: the circle clear of the axis is built, with the same checks and its volume by hand.
+
+Edit (2026-12-28): the owner approved #444 on 2026-12-27, and the first pick of that
+PR was these changes, so they are no longer provisional.
 
 ## A fitted surface keeps a pole (case S2 of the fitting corpus) — 2026-12-24
 

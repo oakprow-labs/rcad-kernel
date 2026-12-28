@@ -17,13 +17,13 @@ Version 0.9.0.
 
 - **Breaking** (#477): the nine crates are renamed `rcad-<crate>`, and code writes `rcad_kernel`, `rcad_geometry` and so on where it wrote `kernel`, `geometry`. The folders keep their names. The nine are set so that they may be published; nothing is published.
 - **Breaking** (#465): the boolean of two solids is public: `rcad_kernel::boolean`, with `BooleanRole` and `BooleanResult::report`. `BooleanOptions` is no longer `Copy`. `BooleanFault` gains `UnsupportedPair` and `Unsolved`, and `InvalidOperandCause` gains `UnrelatedIdSources`.
-- **Breaking** (#440, #444): `construct::RevolvedSurface` gains `Cone`, `Sphere` and `Torus` and is now `#[non_exhaustive]`, so a `match` on it outside `construct` needs a `_` arm. A slanted line revolves into a `Cone` and an arc into a `Sphere` or a `Torus`, where both gave a spline surface; `revolve_circle` now refuses some arcs that it accepted, as `TorusReachesAxis`. `revolve_solid` builds both.
+- **Breaking** (#440, #444): `construct::RevolvedSurface` gains `Cone`, `Sphere` and `Torus` and is now `#[non_exhaustive]`, so a `match` on it outside `construct` needs a `_` arm. A slanted line revolves into a `Cone` and an arc into a `Sphere` or a `Torus`, where both gave a spline surface; `revolve_circle` now refuses some arcs that it accepted, as `TorusReachesAxis`. `revolve_solid` builds both, also next to a spline side.
 - **Breaking** (#437): `SurfaceRecord` gains `Sphere`, so a `match` that lists every variant needs one more arm, and a body on a sphere is now saved.
 - **Behaviour change** (#439): `loft_solid` refuses a side that passes through a flat cap, with the new `LoftError::CrossesCap` or `CapUndecided`.
 - **Behaviour change** (#460): `Body::validate`, and so `validate_geometry`, also judges the winding of a loop whose collapsed-side marker is a circle, ellipse or spline, so a badly wound body that passed is refused.
-- **Behaviour change** (#461, #467): area and volume cut spline p-curves at every surface break and close loops that are open in (u, v), so some values change. `fit_pcurve` needs no map on a cone, sphere or torus either.
+- **Behaviour change** (#461, #467): area and volume cut spline p-curves at every surface break and close loops that are open in (u, v), so some values change. `fit_pcurve` and `pcurve_error_bound` now take cones, spheres and tori, which were `UnsupportedSurface`; `fit_pcurve` needs no map on them.
 - **Behaviour change** (#424): path frames keep their direction where the step to them has none, so some frames of `PathFrames` differ from before.
-- **Behaviour change** (#418, #438, #441): `intersect_surfaces` answers pairs of cylinders that it refused, and gives the new `IntersectError::SingularIntersection` where two only touch.
+- **Behaviour change** (#418, #438, #441): `intersect_surfaces` answers pairs of cylinders that it refused, and gives the new `IntersectError::SingularIntersection` where two whose axes are not parallel touch, or nearly do.
 - #480 — sync of `main` (the nightly file, #479) back into `gpullela/dev`.
 - #478 — M1: `topology`'s area and volume and the independent measure are compared on boolean results; M1 is ticked.
 - #476 — the nightly's mutation checks run in sixteen jobs.
@@ -60,7 +60,7 @@ Version 0.9.0.
 - #440 — P4-27, part 1: a slanted line revolves into a cone (see above).
 - #438 — P5-15, part 1: two cylinders where one passes right through the other.
 - #437 — G6: a sphere is saved in records (see above).
-- #436 — P4-26a: `revolve_solid` builds a spline side next to a cylinder, cone, sphere or torus.
+- #436 — P4-26a: `revolve_solid` builds a spline side next to a cylinder.
 - #435 — P4-26: `revolve_solid` turns spline sides in part turns and rings.
 - #434 — the nightly's mutation checks run in six jobs.
 - #433 — P4-33: tests of the validation case and the hard inputs.

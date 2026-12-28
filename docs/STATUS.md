@@ -363,6 +363,9 @@ in).
   `CurveCurveIntersection`, `CurveCurvePoint` and `CurveOverlap`.
   `IntersectError` gains `CurveNotOnSurface` and `SingularIntersection`, and
   `intersect_surfaces` answers more pairs of cylinders (P5-14, P5-15).
+- `fit`: `fit_pcurve` and `pcurve_error_bound` take cones, spheres and tori,
+  which were `UnsupportedSurface`, and `fit_pcurve` needs no map on them (S7,
+  #461).
 - `topology`: behaviour: `validate()` judges loops with curved marker paths
   (S8), and some areas and volumes change (#461, #467).
 - Licence: AGPL-3.0-only (#415). Earlier commits and releases keep the licence

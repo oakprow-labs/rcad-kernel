@@ -1350,3 +1350,12 @@ In `.github/workflows/scripts/test_scripts.py`,
 `-p` list with the names in the manifests, not the folders. Both check what they
 checked before. New tests cover the publish set-up and the filter's names. No
 test was removed: the list of Rust test names is the same before and after.
+
+## The README's links are absolute — 2026-12-28
+
+`readme_map_matches_the_progress_table` in
+`crates/topology/tests/progress_map.rs` expects the score badge and the two
+treemaps at their full `raw.githubusercontent.com` addresses on `main`, where it
+expected relative paths, which a package page cannot show. It still names the
+same three files in the same places, so it checks as much as before. The new
+`package_contents` tests check that no link in the README is relative.

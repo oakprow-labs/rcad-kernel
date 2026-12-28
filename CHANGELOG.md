@@ -24,6 +24,7 @@ Version 0.9.0.
 - **Behaviour change** (#461, #467): area and volume cut spline p-curves at every surface break and close loops that are open in (u, v), so some values change. `fit_pcurve` and `pcurve_error_bound` now take cones, spheres and tori, which were `UnsupportedSurface`; `fit_pcurve` needs no map on them.
 - **Behaviour change** (#424): path frames keep their direction where the step to them has none, so some frames of `PathFrames` differ from before.
 - **Behaviour change** (#418, #438, #441): `intersect_surfaces` answers pairs of cylinders that it refused, and gives the new `IntersectError::SingularIntersection` where two whose axes are not parallel touch, or nearly do.
+- #PRNUM — fix: each published package carries `NOTICE`, the README's links work from a package page, and `rcad-topology` leaves out the `make_bodies` example, which did not build there.
 - #480 — sync of `main` (the nightly file, #479) back into `gpullela/dev`.
 - #478 — M1: `topology`'s area and volume and the independent measure are compared on boolean results; M1 is ticked.
 - #476 — the nightly's mutation checks run in sixteen jobs.

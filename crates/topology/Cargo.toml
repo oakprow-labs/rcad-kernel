@@ -10,6 +10,8 @@ description = "Topology layer of the rcad CAD kernel: how vertices, edges and fa
 keywords = ["cad", "topology", "brep", "geometry", "kernel"]
 categories = ["mathematics", "graphics"]
 autotests = false
+# `make_bodies` builds with `test-bodies`, which is never published.
+exclude = ["examples/make_bodies.rs", "examples/shared/bodies.rs"]
 
 [dependencies]
 geometry.workspace = true

@@ -254,10 +254,10 @@ it depends on is done · ⏳ waits on the tasks named
 
 ## Latest numbers
 
-- 7111 tests pass: CI's `cargo nextest run --workspace --all-features
-  --profile ci` (7013 tests) plus `cargo test --doc --workspace --all-features`
-  (98), from the `test (ubuntu-latest)` job of CI run 52235855670 on c0f68c20,
-  the merge queue run of #480.
+- 7115 tests pass: CI's `cargo nextest run --workspace --all-features
+  --profile ci` (7017 tests) plus `cargo test --doc --workspace --all-features`
+  (98), from the `test (ubuntu-latest)` job of CI run 52240753151 on 06803c82,
+  in #482.
 - Freeze checks for release 9: see the pull request into main.
 - Release 8: 6040 tests passed: CI's `cargo nextest run --workspace --all-features` (5944
   tests) plus `cargo test --doc --workspace --all-features` (96), from the

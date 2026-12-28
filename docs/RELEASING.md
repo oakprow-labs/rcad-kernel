@@ -21,6 +21,8 @@ The dev-dependencies on `shape-checks` and `test-bodies` name a path and no vers
 
 Before the first publish, `cargo package --workspace --exclude shape-checks --exclude test-bodies` packages the nine and builds each against the others' packages, without crates.io.
 
+Each published crate's folder has `LICENSE` and `NOTICE` links to the root files, so both are in its package. A new crate needs both. All packages carry the root `README.md`, so its links are absolute. The `rcad-topology` package leaves out the `make_bodies` example, which builds with `test-bodies`. `crates/topology/tests/package_contents.rs` checks the files, the links and the example.
+
 ## A new crate's first publish
 crates.io only takes [trusted publishing](https://crates.io/docs/trusted-publishing) for a crate it already has, so a new crate needs a token once. The `First publish` workflow uses it for that one publish. It never adds a version to a crate that is already there.
 

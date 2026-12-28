@@ -55,6 +55,7 @@ mod mixed_coincidence;
 mod mixed_coincidence_boundaries;
 mod nurbs_records;
 mod nurbs_surface_records;
+mod package_contents;
 mod parents;
 mod parents_json;
 mod parents_operators;

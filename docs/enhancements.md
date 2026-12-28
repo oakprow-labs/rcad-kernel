@@ -5573,7 +5573,7 @@ None of them is refused; pairs that barely pass one through the other can be (ab
 
 ## Wide crossing cylinders: what is left of the time of a union
 
-**What.** The union of two cylinders that cross at right angles, radii 150k and 80k metres and 1000k metres long, at the default tolerance, took nearly all of its time in comparing every segment of one loop of a face with every segment of another (`loops_cross`; a loop 80 m in radius is some 280,000 segments). That search now goes through a tree of boxes (`crates/kernel/src/locate/pairs.rs`). In a release build, one run each, on a shared machine:
+**What.** The union of two cylinders that cross at right angles, radii 150k and 80k metres and 1000k metres long, at the default tolerance, took nearly all of its time in comparing every segment of one loop of a face with every segment of another (`loops_cross`; the two loops had 750,375 and 736,317 segments at k = 1, and 65,498 and 65,485 at k = 0.01). That search now goes through a tree of boxes (`crates/kernel/src/locate/pairs.rs`). In a release build, one run each, on a shared machine:
 
 | k | Before | After |
 |---|---|---|

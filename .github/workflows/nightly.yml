@@ -192,7 +192,7 @@ jobs:
 
   # cargo-mutants (MIT, version 27.1.0, MSRV 1.88) on the library code changed
   # since the last completed mutation run (the newest nightly-mutants-scanned-* tag),
-  # in 12 shards. A run that finishes with surviving or timed-out mutants
+  # in 16 shards. A run that finishes with surviving or timed-out mutants
   # (exit 2 or 3) passes the job: they are reported in the comment, but do
   # not hold back the nightly-good tag. Any other failure, a timeout of the
   # job included, fails the job, and so blocks the tag and the marker.
@@ -205,7 +205,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

@@ -77,14 +77,12 @@ impl Cut {
         let body = made.body();
         assert_eq!(body.shells().len(), 1, "{at}");
         assert_eq!(body.faces().len(), faces, "{at}");
-        let found = body.volume(&MeasureOptions::default()).unwrap().value();
         // The new edges are within the tolerance of the cut, which is this large.
-        let cut = PI * r * r / self.lean.cos();
+        let most = PI * r * r / self.lean.cos() * tolerance().linear();
+        let options = MeasureOptions::default().with_error(0.01 * most);
+        let found = body.volume(&options).unwrap().value();
         let off = (found - want).abs();
-        assert!(
-            off < cut * tolerance().linear(),
-            "{at}: {found}, not {want}"
-        );
+        assert!(off < most, "{at}: {found}, not {want}");
     }
 }
 

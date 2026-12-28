@@ -613,7 +613,7 @@ real p-curve and expect it kept on a side that has no face.
 ## Random pairs and chains: what `run` refuses, and a near miss that measures wrong
 
 **What.** Limits of `run` and of the measures, met by the random pairs and the chains of P5-35 (`crates/kernel/src/assemble/tests/random.rs` and `chains.rs`, at a tolerance of 2^-10 mm; a seed names the case).
-- A corner of one box 0.056 tolerances from a face of another (seed 2650, not in the committed set) gives six bodies that pass every check, but the p-curves at one corner of each are 0.074 tolerances apart. `Body::volume` ignores that gap (see "A loop that does not close in (u, v) is measured as given"), so volumes that should add up are 8.4e-4 mm³ apart, on solids of 73 and 117 mm³.
+- A corner of one box 0.056 tolerances from a face of another (seed 2650, not in the committed set) gives six bodies that pass every check, but the p-curves at one corner of each are 0.074 tolerances apart. `Body::volume` then ignored that gap, and volumes that should add up were 8.4e-4 mm³ apart, on solids of 73 and 117 mm³. PR #467 has since closed such a gap with a straight segment, and the figure was not measured again (see "The error of a measure does not cover p-curves that are off their edges").
 - At a unit of 0.125 mm, where the solids are 0.25 to 0.75 mm, most calls are `GuardBandViolation`: the guard band is 0.098 mm.
 - The kinds of `RunError::Failed`, which have no `BooleanFault`:
   - `Choose::Groups::NoInsidePoint`: a piece cut off has a mean width under 32 tolerances (pairs 1225, 3292, 3808), as "Groups of faces" has it.
@@ -1081,14 +1081,13 @@ caller that builds a body from `revolve_spline` can meet this.
 angle is within the angular tolerance, `1e-11` rad by default. The corners of a
 line made with `Line::between` are rounded to about `1e-10` mm at 1 km from the
 origin, which alone turns a line of a few millimetres by more than that. Its side
-is then a spline and not a `Cylinder` or a `Plane`, and `revolve_solid` refuses
-it with `RevolveError::UnsupportedSide`.
+is then a `Cone` and not a `Cylinder` or a `Plane`. `revolve_solid` builds it:
+200 random placements of a 2 mm square ring section, with coordinates up to
+1 km, all built (measured for release 9).
 
 **When it matters.** For small features far from the origin about an axis that is
-not one of the model's. With the default tolerance and 200 random placements, a
-2 mm square ring section made from its corners was refused 173 times with
-coordinates up to 1 km, and never up to 100 m. At ten times the size it was never
-refused.
+not one of the model's, where the kind of surface counts: `boolean` takes planes
+and cylinders only.
 
 **Options**
 

@@ -14,11 +14,26 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+# The published crates of this repository, under its own licence. No
+# dependency may carry it.
+exceptions = [
+    { crate = "rcad-numeric", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-geometry", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-records", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-nurbs", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-topology", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-fit", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-construct", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-intersect", allow = ["AGPL-3.0-only"] },
+    { crate = "rcad-kernel", allow = ["AGPL-3.0-only"] },
+]
 private = { ignore = true }
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Test support is a dev-dependency by path only, which `cargo publish` drops.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

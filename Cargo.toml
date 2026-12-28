@@ -31,4 +31,5 @@ numeric = { package = "rcad-numeric", path = "crates/numeric", version = "0.8.0"
 nurbs = { package = "rcad-nurbs", path = "crates/nurbs", version = "0.8.0" }
 records = { package = "rcad-records", path = "crates/records", version = "0.8.0" }
 topology = { package = "rcad-topology", path = "crates/topology", version = "0.8.0" }
-shape-checks = { path = "crates/shape-checks", version = "0.8.0" }
+# Test support is named by path only, so `cargo publish` leaves it out.
+shape-checks = { path = "crates/shape-checks" }

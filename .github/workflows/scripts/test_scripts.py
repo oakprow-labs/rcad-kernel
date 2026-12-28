@@ -345,6 +345,64 @@ def manifests():
     }
 
 
+class PublishSetUp(unittest.TestCase):
+    PUBLISHED = (
+        "numeric", "geometry", "records", "nurbs", "topology",
+        "fit", "construct", "intersect", "kernel",
+    )
+
+    def test_the_nine_crates_carry_the_prefix_and_may_be_published(self):
+        crates = manifests()
+        for folder in self.PUBLISHED:
+            with self.subTest(folder):
+                self.assertEqual(crates[folder]["package"]["name"], f"rcad-{folder}")
+                self.assertIs(crates[folder]["package"]["publish"], True)
+
+    def test_every_other_crate_may_not_be_published(self):
+        root = tomllib.loads((HERE.parents[2] / "Cargo.toml").read_text())
+        self.assertIs(root["workspace"]["package"]["publish"], False)
+        for folder, manifest in manifests().items():
+            if folder in self.PUBLISHED:
+                continue
+            with self.subTest(folder):
+                self.assertEqual(manifest["package"]["name"], folder)
+                self.assertEqual(manifest["package"]["publish"], {"workspace": True})
+
+    def test_no_published_crate_needs_test_support_from_the_registry(self):
+        root = tomllib.loads((HERE.parents[2] / "Cargo.toml").read_text())
+        shared = root["workspace"]["dependencies"]
+        for folder in self.PUBLISHED:
+            manifest = manifests()[folder]
+            for name in ("shape-checks", "test-bodies"):
+                with self.subTest(folder, dependency=name):
+                    self.assertNotIn(name, manifest.get("dependencies", {}))
+                    spec = manifest.get("dev-dependencies", {}).get(name)
+                    if spec is None:
+                        continue
+                    if spec.get("workspace"):
+                        spec = shared[name]
+                    self.assertIn("path", spec)
+                    self.assertNotIn("version", spec)
+
+    def test_cargo_deny_accepts_the_published_crates_and_nothing_wider(self):
+        settings = tomllib.loads((HERE.parents[2] / "deny.toml").read_text())
+        own = settings["licenses"]["exceptions"]
+        self.assertEqual(
+            sorted((entry["crate"], entry["allow"]) for entry in own),
+            sorted((f"rcad-{folder}", ["AGPL-3.0-only"]) for folder in self.PUBLISHED),
+        )
+        self.assertNotIn("AGPL-3.0-only", settings["licenses"]["allow"])
+        # A dev-dependency named by path only would count as a wildcard.
+        self.assertEqual(settings["bans"]["wildcards"], "deny")
+        self.assertIs(settings["bans"]["allow-wildcard-paths"], True)
+
+    def test_the_names_in_the_mutation_settings_are_packages(self):
+        settings = (HERE.parents[2] / ".cargo" / "mutants.toml").read_text()
+        packages = {manifest["package"]["name"] for manifest in manifests().values()}
+        named = re.findall(r"profile\.dev\.package\.([\w-]+)\.", settings)
+        self.assertEqual(set(named) - packages, set())
+
+
 class Workflow(unittest.TestCase):
     def test_only_the_test_and_build_jobs_can_be_skipped_on_proof(self):
         asks = {name for name, job in JOBS.items() if "outputs.proof" in str(job.get("if", ""))}

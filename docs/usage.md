@@ -4224,6 +4224,17 @@ tolerance over their size, where the boolean itself drops slivers within
 tolerance.
 `signed_shell_volume` does not add the segments.
 
+An ordinary oblique cut is off by far more than those boxes. For a cylinder of
+radius `r` and height `3r`, cut through its middle by a plane tilted towards +y,
+the volume about 1.6 m from the origin was off by 6e-4 mm³ for `r` = 1 mm and a
+tilt of 0.3 rad, 1.1e-2 mm³ for `r` = 10 mm and 45 degrees, and 9e-2 mm³ for
+`r` = 50 mm and 0.3 rad, all at the default tolerance, and by 0.16 mm³ for
+`r` = 1 mm at a tolerance of 2^-10 mm. Other directions of the tilt give other
+amounts. The error returned does not cover it. To measure such a body, copy it
+with `Body::duplicate`, move the copy home with `Body::transform` and measure
+the copy. That leaves a far smaller difference, which the error returned may
+still not cover.
+
 ### Volume
 
 `body.volume(&options)`, `body.shell_volume(shell, &options)` and
@@ -4240,6 +4251,12 @@ the contribution of one face, or of a face on an open shell or a sheet, is not
 a volume. A sheet, and a solid or
 shell with a free halfedge, has none, and `volume` and `shell_volume` fail with
 `MeasureError::NoVolume`. The options are checked first.
+
+The default target is an absolute 1e-6 mm³, and the error includes a bound on
+rounding that grows with the volume. A body of about 1e8 mm³ or more can
+therefore fail with `ErrorNotReached`, as a cube 700 mm on a side does, although
+the value is right to about 1e-15 of itself. Pass a target that fits the size of
+the body with `with_error`.
 
 ```rust
 use numeric::Tolerance;
@@ -5337,6 +5354,11 @@ equal cylinders that cross, a sheet, a cavity in an operand or in the result,
 and any face that is on neither a plane nor a cylinder, even one far from the
 other body. Nor is an edge on a curve type of the caller's own: a call with one
 may be refused. A later version may give a body for the same call.
+
+A call can also be refused, as `BooleanFault::Unsolved`, where two cylinder
+walls cross at a small angle, even far from every vertex. Where a result is built
+from several bodies, combining them in another order may work. See "New arcs" in
+[enhancements.md](enhancements.md).
 
 `boolean(first, second, operation, options)` makes the `Operation::Union`,
 `Intersection` or `Subtraction` of two solids. `first` is the target and

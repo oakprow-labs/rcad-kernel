@@ -2,7 +2,7 @@
 
 This file covers one thing: a crate's first publish to crates.io.
 
-Nothing is published today. Nine crates are set so that they may be published: `rcad-numeric`, `rcad-geometry`, `rcad-records`, `rcad-nurbs`, `rcad-topology`, `rcad-fit`, `rcad-construct`, `rcad-intersect` and `rcad-kernel`. `shape-checks` and `test-bodies` set `publish = false`, so the `First publish` workflow refuses them. When to publish is the project owner's decision ([CLAUDE.md](../CLAUDE.md), "Publishing"). Anyone with write access can start the workflow, but only the owner can approve the upload.
+Nine crates are set so that they may be published: `rcad-numeric`, `rcad-geometry`, `rcad-records`, `rcad-nurbs`, `rcad-topology`, `rcad-fit`, `rcad-construct`, `rcad-intersect` and `rcad-kernel`. `shape-checks` and `test-bodies` set `publish = false`, so the `First publish` workflow refuses them. When to publish is the project owner's decision ([CLAUDE.md](../CLAUDE.md), "Publishing"). Anyone with write access can start the workflow, but only the owner can approve the upload.
 
 ## The order for the nine
 Each crate comes after the ones it needs:

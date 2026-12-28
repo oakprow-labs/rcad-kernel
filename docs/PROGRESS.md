@@ -94,7 +94,7 @@ Overall score: 67%.
 | Construction | Swept bodies | P4-30 | verified | `crates/kernel/tests/sweep.rs:271` |
 | Booleans | Boolean contract types: Operation, BooleanOptions, BooleanError, BooleanResult (kernel) | P5-2, P5-74 | verified | `crates/kernel/tests/boolean_refusals.rs:68` |
 | Booleans | Union, intersection and subtraction of two solids of planes and cylinders that cross cleanly (`kernel::boolean`) | P5-32 to P5-35, P5-74; P5-36 to P5-43, P5-72 (open) | partial | `crates/kernel/tests/boolean.rs:120`; touching and shared faces are open |
-| Booleans | Steps of a boolean (kernel): operand checks and point in a face; inside the crate, face pairs, new vertices and arcs, split edges and faces, point in a solid, choosing and assembling faces, and the check of the result | P5-18, P5-19, P5-21 to P5-30 | verified | `crates/kernel/tests/locate.rs:107` |
+| Booleans | Steps of a boolean (kernel): operand checks and point in a face; inside the crate, face pairs, new vertices and arcs, split edges and faces, point in a solid, choosing and assembling faces, and the check of the result | P5-18, P5-19, P5-21 to P5-30 | verified | `crates/kernel/tests/locate.rs:107`, `crates/kernel/tests/boolean.rs:120` |
 | Booleans | Boolean building blocks in other crates: part of a curve, split an edge, two bodies in one, sew/cut edges | P5-3, P5-5 to P5-7 | unchecked | `crates/topology/tests/split_edge.rs:537` |
 | Booleans | intersect crate: curve with a plane or cylinder, planes and cylinders with each other, curve with curve on one of them, result types (checker in test support) | P5-11 to P5-17; P5-36 (open) | partial | `crates/intersect/tests/surface_planes.rs:52`; P5-36 open |
 | Booleans | Change report (kernel crate): record of what an operation did, checker, and join of two steps | P6-1 | unchecked | `crates/kernel/tests/report_check.rs:140` |
@@ -109,9 +109,10 @@ The largest gaps, by area. Smaller limits, each with its options, are in
 - **Booleans.** `kernel::boolean` takes solids of planes and cylinders that
   cross cleanly. It refuses, with a typed error, operands that touch, nearly
   touch or share a face (P5-36 to P5-43), other surfaces, and a result with a
-  closed cavity. A near miss within the tolerance can give a result whose volume
-  is off by more than the error reported ("Random pairs and chains" in
-  enhancements.md).
+  closed cavity. It may also refuse cylinder walls that cross at a small angle,
+  and features within 100 tolerances of each other. A near miss within the
+  tolerance can give a result whose volume is off by more than the error
+  reported ("Random pairs and chains" in enhancements.md).
 - **Construction.** Extruded, revolved, lofted and swept bodies are built.
   Revolved bodies take no holes, and a full turn that would leave a cavity is
   refused. A profile with a hole outside its outer loop, a loft that crosses
@@ -121,11 +122,10 @@ The largest gaps, by area. Smaller limits, each with its options, are in
   samples rather than proves.
 - **Saving and loading.** Loading checks structure but not winding ("Checking
   loaded records in full"). Every JSON fixture comes from rcad's own writer.
-- **Area and volume.** Far from
-  the origin, the volume of a small revolved body whose axis is slightly off
-  its profile's plane can be wrong by more than the error reported. On a
-  spline with weights far apart, a volume,
-  an area or a profile's area can be returned as `Ok` and be wrong.
+- **Area and volume.** Far from the origin, the volume of a small revolved body
+  whose axis is slightly off its profile's plane can be wrong by more than the
+  error reported. On a spline with weights far apart, a volume, an area or a
+  profile's area can be returned as `Ok` and be wrong.
 - **Fitting.** The hard-input corpus records overshoot and poor fits on very
   uneven, near-duplicate and near-cusp data.
 - **Feature tree and tessellation.** Phases 6 and 7 are not started.

@@ -6508,4 +6508,4 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Cost.** Option 1 changes where `README.md` and `docs/usage.md` run as doctests. Option 2 is a line per manifest.
 
-**Source.** The rename to `rcad-<crate>` (`docs/RELEASING.md`).
+**Source.** PR #477, the rename to `rcad-<crate>` (`docs/RELEASING.md`).

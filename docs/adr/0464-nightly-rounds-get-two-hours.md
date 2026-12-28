@@ -32,3 +32,5 @@ The mutation checks run in twelve jobs, each with its limit of 300 minutes.
   Revisit: if a job takes over 250 minutes; add jobs. Cheap.
 
 Sources: [run 52095480556](https://github.com/oakprow-labs/rcad-kernel/actions/runs/52095480556); GitHub Docs, [workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) (`timeout-minutes`, default 360) and [limits of Actions](https://docs.github.com/en/actions/reference/limits) (jobs at the same time).
+
+Edit (2026-12-28): PR #476. Twelve jobs were tried on a full backlog of 4,110 mutants ([run 52180691768](https://github.com/oakprow-labs/rcad-kernel/actions/runs/52180691768)): nine finished, in 3 to 5 hours, and three were cut off at 5. The ten rounds passed in 40 minutes. There are now sixteen jobs.

@@ -74,8 +74,7 @@ support has been removed and is not on the current roadmap. Not yet: booleans of
 shapes that touch or share a face or have other surfaces, revolved bodies from a
 profile with holes, a feature tree and tessellation.
 
-Current focus: phase 5, booleans, and next shapes that touch or share a face,
-alongside the shared tracks that feed it.
+Current focus: phase 5, booleans, and next shapes that touch or share a face.
 
 <p align="center">
   <a href="docs/PROGRESS.md"><img src="docs/progress/score.svg" alt="Progress score, from docs/PROGRESS.md"></a>

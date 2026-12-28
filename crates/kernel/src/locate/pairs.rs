@@ -24,3 +24,6 @@ pub(super) fn any_meet(
     }
     Ok(false)
 }
+
+#[cfg(test)]
+mod tests;

@@ -67,8 +67,8 @@ pub(crate) fn edge_contacts(
     Ok((vertices, contacts))
 }
 
-/// The edge of an operand that a stretch takes its tangent from: that of the
-/// first, if the stretch is on one there.
+/// The edge that a stretch is found along, which it takes its tangent from. The
+/// first operand is taken first, so it is its edge wherever that one finds it.
 type Along = (usize, Handle<Edge>);
 
 /// The ends of a stretch and what it is on of each operand, with the places, the
@@ -149,13 +149,9 @@ fn stretches(
             if side == 1 {
                 of.reverse();
             }
-            let along = match of[0] {
-                Place::On(first) => (0, first),
-                Place::In(_) => (side, handle),
-            };
             let ends = [first.min(last), first.max(last)];
             let names = [name(bodies[0], of[0])?, name(bodies[1], of[1])?];
-            found.entry((ends, names)).or_insert((of, along, middle));
+            found.entry((ends, names)).or_insert((of, (side, handle), middle));
         }
     }
     Ok(())
@@ -321,11 +317,11 @@ fn alternate(
     Ok(before(b[0], to) != before(b[1], to))
 }
 
-/// Points of the edges around a face: the ends of each, and more along a curve
-/// that turns.
-fn rim_of(body: &Body, face: Handle<Face>) -> Result<Vec<Point3>, NewVertexError> {
+/// The edges around a face as straight pieces: one for a line, and more along a
+/// curve that turns.
+fn rim_of(body: &Body, face: Handle<Face>) -> Result<Vec<[Point3; 2]>, NewVertexError> {
     const PARTS: u32 = 32;
-    let mut points = Vec::new();
+    let mut pieces = Vec::new();
     for halfedge in boundary_of(body, face)?.halfedges {
         let edge = body.halfedges().get(halfedge)?.edge();
         let curve = body.edges().get(edge)?.curve();
@@ -335,19 +331,73 @@ fn rim_of(body: &Body, face: Handle<Face>) -> Result<Vec<Point3>, NewVertexError
         } else {
             PARTS
         };
-        for i in 0..=parts {
+        let at = |i: u32| {
             let t = domain.start() + domain.length() * f64::from(i) / f64::from(parts);
-            points.push(curve.evaluate(t.min(domain.end()))?);
+            curve.evaluate(t.min(domain.end()))
+        };
+        for i in 0..parts {
+            pieces.push([at(i)?, at(i + 1)?]);
         }
     }
-    Ok(points)
+    Ok(pieces)
+}
+
+/// Whether `at`, moved square onto the whole surface of a face, is on the face.
+fn over(
+    body: &Body,
+    face: Handle<Face>,
+    at: Point3,
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let surface = body.faces().get(face)?.surface();
+    let any = surface.as_any();
+    // Not the nearest point of the patch, which stops at the patch's domain.
+    let on = if let Some(plane) = any.downcast_ref::<Plane>() {
+        let frame = plane.frame();
+        at - frame.z_axis() * (at - frame.origin()).dot(frame.z_axis())
+    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+        let frame = cylinder.frame();
+        let foot = frame.origin() + frame.z_axis() * (at - frame.origin()).dot(frame.z_axis());
+        // A point on the axis is over no one place of the wall.
+        let Ok(out) = (at - foot).normalized() else {
+            return Ok(false);
+        };
+        foot + out * cylinder.radius()
+    } else {
+        return Err(LocateError::UnsupportedSurface.into());
+    };
+    Ok(locate_in_face(body, face, on, tolerance)? != PointInFace::Outside)
+}
+
+/// The point of `one` where `seen` has two straight pieces cross. Pieces
+/// strictly within the angular tolerance of one direction do not: their ends
+/// tell enough.
+fn crossing(
+    one: [Point3; 2],
+    other: [Point3; 2],
+    seen: impl Fn(Point3) -> [f64; 2],
+    angular: f64,
+) -> Option<Point3> {
+    let [a, b] = one.map(&seen);
+    let [c, d] = other.map(&seen);
+    let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+    let from = |u: [f64; 2], v: [f64; 2]| [v[0] - u[0], v[1] - u[1]];
+    let (along, across, between) = (from(a, b), from(c, d), from(a, c));
+    let turn = cross(along, across);
+    let length = |u: [f64; 2]| u[0].hypot(u[1]);
+    if turn.abs() < angular * length(along) * length(across) {
+        return None;
+    }
+    let s = cross(between, across) / turn;
+    let t = cross(between, along) / turn;
+    ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t))
+        .then(|| one[0] + (one[1] - one[0]) * s)
 }
 
 /// Whether two faces that leave a contact at `from`, each in its direction of
-/// `ways`, lie on one another: both are planes, or both cylinders, and the one
-/// that reaches less far stays strictly less than the tolerance from the
-/// surface of the other. Faces that are tilted by that much differ by far more
-/// than the angular tolerance.
+/// `ways`, lie on one another: both are planes, or both cylinders, and wherever
+/// one is over the other they are strictly less than the tolerance apart. Faces
+/// that are tilted by that much differ by far more than the angular tolerance.
 fn overlapping(
     faces: [(&Body, Handle<Face>); 2],
     ways: [Vector3; 2],
@@ -364,24 +414,28 @@ fn overlapping(
         return Ok(false);
     }
     let rims = [rim_of(one, f)?, rim_of(other, g)?];
-    let width = |side: usize| {
-        let across = rims[side].iter().map(|&at| (at - from).dot(ways[side]));
-        across.fold(0.0, f64::max)
-    };
-    let widths = [width(0), width(1)];
-    for side in [0, 1] {
-        if widths[side] > widths[1 - side] {
-            continue;
-        }
-        let mut apart = 0.0_f64;
-        for &at in &rims[side] {
-            apart = apart.max(off_surface(surfaces[1 - side], at)?);
-        }
-        if apart < tolerance.linear() {
-            return Ok(true);
+    // The part that the two share has for corners those of either that are over
+    // the other, and the places where their sides cross.
+    let mut gaps = Vec::new();
+    for (side, rim) in rims.iter().enumerate() {
+        let (body, face) = faces[1 - side];
+        for &at in rim.iter().flatten() {
+            if over(body, face, at, tolerance)? {
+                gaps.push(off_surface(surfaces[1 - side], at)?);
+            }
         }
     }
-    Ok(false)
+    let normal = outward(one.faces().get(f)?, from, tolerance)?;
+    let across = normal.cross(ways[0]);
+    let seen = |at: Point3| [(at - from).dot(across), (at - from).dot(ways[0])];
+    for &a in &rims[0] {
+        for &b in &rims[1] {
+            if let Some(at) = crossing(a, b, seen, tolerance.angular()) {
+                gaps.push(off_surface(surfaces[1], at)?);
+            }
+        }
+    }
+    Ok(!gaps.is_empty() && gaps.iter().all(|&gap| gap < tolerance.linear()))
 }
 
 #[cfg(test)]

@@ -595,8 +595,10 @@ real p-curve and expect it kept on a side that has no face.
 - Every curved or closed contact is `EdgeOnFace`, whether the bodies touch or cross there. That takes in the rims of two drums that meet end to end with seams that do not line up, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
 - A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
 - A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, `edge_contacts` gives no fault, unlike the boolean of today.
+- Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a face is followed by 32 straight pieces.
+- Flush faces that are slightly tilted are often `TangentContact` from the step that finds the vertices, as in the boolean of today, and not `EdgeOnFace`.
 
-**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The last, when the boolean takes the contacts, which has to keep refusing what it refuses today.
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, when the boolean takes the contacts, which has to keep refusing what it refuses today. The fourth, for a face that is bent round or has arms. The last, for a caller who reads the kind of the refusal.
 
 **Options.**
 1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.

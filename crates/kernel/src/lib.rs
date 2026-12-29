@@ -342,6 +342,7 @@ mod assemble;
 mod boolean;
 mod cap_crossing;
 mod check;
+mod edge_contacts;
 mod extrude;
 mod face_groups;
 mod face_pairs;

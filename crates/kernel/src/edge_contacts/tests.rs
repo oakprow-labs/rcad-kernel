@@ -1,0 +1,595 @@
+//! Contacts along edges, listed by hand. The tolerance is `2^-10` mm and
+//! coordinates are whole numbers or multiples of it.
+
+use super::*;
+use crate::face_pairs::faces_by_id;
+use crate::locate::{foot_on, locate_in_face};
+use crate::new_vertices::EdgeAt;
+use crate::split_edges::split_edges;
+use crate::{BooleanFault, EntityRef, Operand, PointInFace};
+use construct::{Profile, ProfileCurve};
+use geometry::{Frame, Line, RigidTransform};
+use test_bodies::placements::Placements;
+use test_bodies::{block, cylinder};
+use topology::IdSource;
+
+const T: f64 = 1.0 / 1024.0;
+
+fn tolerance() -> Tolerance {
+    Tolerance::new(T, 1e-11).unwrap()
+}
+
+fn p(x: f64, y: f64, z: f64) -> Point3 {
+    Point3::new(x, y, z)
+}
+
+fn v(x: f64, y: f64, z: f64) -> Vector3 {
+    Vector3::new(x, y, z)
+}
+
+fn frame(origin: Point3, z: Vector3, x: Vector3) -> Frame {
+    Frame::new(origin, z, x, tolerance()).unwrap()
+}
+
+fn boxed(low: [f64; 3], high: [f64; 3]) -> Body {
+    let size = [0, 1, 2].map(|k| high[k] - low[k]);
+    let [x, y, z] = low;
+    let place = frame(p(x, y, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    block(size, &place, tolerance()).unwrap().body
+}
+
+fn cube() -> Body {
+    boxed([0.0; 3], [8.0; 3])
+}
+
+/// The polygon with these corners pushed along `by`.
+fn prism(corners: &[[f64; 3]], by: [f64; 3]) -> Body {
+    let at = |i: usize| {
+        let [x, y, z] = corners[i % corners.len()];
+        p(x, y, z)
+    };
+    let curves = (0..corners.len())
+        .map(|i| Line::between(at(i), at(i + 1), tolerance()).unwrap())
+        .map(ProfileCurve::Line)
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let by = v(by[0], by[1], by[2]);
+    let made = crate::extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+/// The two bodies as copies on one ID source, so that they share no ID.
+fn pair(a: &Body, b: &Body) -> (Body, Body) {
+    let ids = IdSource::new();
+    let mut first = Body::new(ids.clone());
+    first.copy_from_with_new_ids(a).unwrap();
+    let mut second = Body::new(ids);
+    second.copy_from_with_new_ids(b).unwrap();
+    (first, second)
+}
+
+/// A square standing on its edge from `(4, 2, z)` to `(4, 6, z)`.
+fn diamond(z: f64) -> Body {
+    prism(
+        &[
+            [4.0, 2.0, z],
+            [6.0, 2.0, z + 2.0],
+            [4.0, 2.0, z + 4.0],
+            [2.0, 2.0, z + 2.0],
+        ],
+        [0.0, 4.0, 0.0],
+    )
+}
+
+/// A contact: its ends, whether it is in a face (`I`) or on an edge (`O`) of
+/// each operand, and whether the bodies cross there.
+type Want = ([[f64; 3]; 2], [char; 2], bool);
+
+/// Checks that the handles of a contact hold it, and gives what it is.
+fn seen(
+    bodies: [&Body; 2],
+    vertices: &[NewVertex],
+    contact: &EdgeContact,
+) -> ([Point3; 2], [char; 2], bool) {
+    let ends = contact.ends.map(|i| vertices[i].position);
+    let middle = p(
+        0.5 * (ends[0].x + ends[1].x),
+        0.5 * (ends[0].y + ends[1].y),
+        0.5 * (ends[0].z + ends[1].z),
+    );
+    let kinds = [0, 1].map(|side| match contact.of[side] {
+        Place::In(face) => {
+            let at = locate_in_face(bodies[side], face, middle, tolerance()).unwrap();
+            assert_eq!(at, PointInFace::Inside);
+            'I'
+        }
+        Place::On(edge) => {
+            let curve = bodies[side].edges().get(edge).unwrap().curve();
+            let foot = foot_on(curve, middle, tolerance()).unwrap();
+            assert!((foot - middle).length() < 2.0 * T);
+            'O'
+        }
+    });
+    (ends, kinds, contact.crosses)
+}
+
+/// The two bodies as they are and moved to each of eight places, in both
+/// orders, have exactly these contacts.
+#[track_caller]
+fn assert_contacts(a: &Body, b: &Body, want: &[Want]) {
+    let mut places = Placements::new(29, 50.0, tolerance()).unwrap();
+    let level = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let turned: Vec<_> = (0..8).map(|_| places.general()).collect();
+    for (number, place) in [level].into_iter().chain(turned).enumerate() {
+        let moved = RigidTransform::new(place);
+        let (mut a, mut b) = pair(a, b);
+        a.transform(&moved, tolerance()).unwrap();
+        b.transform(&moved, tolerance()).unwrap();
+        for swapped in [false, true] {
+            let what = format!("place {number}, swapped {swapped}");
+            let bodies = if swapped { [&b, &a] } else { [&a, &b] };
+            let (vertices, contacts) = edge_contacts(bodies[0], bodies[1], tolerance())
+                .unwrap_or_else(|error| panic!("{what}: {error:?}"));
+            let mut left: Vec<_> = contacts
+                .iter()
+                .map(|contact| seen(bodies, &vertices, contact))
+                .collect();
+            assert_eq!(left.len(), want.len(), "{what}: {left:?}");
+            for &(ends, mut kinds, crosses) in want {
+                if swapped {
+                    kinds.reverse();
+                }
+                let [from, to] = ends.map(|[x, y, z]| moved.apply_point(p(x, y, z)).unwrap());
+                let near = |a: Point3, b: Point3| (a - b).length() < 2.0 * T;
+                let found = left.iter().position(|&([a, b], k, c)| {
+                    (near(a, from) && near(b, to) || near(a, to) && near(b, from))
+                        && (k, c) == (kinds, crosses)
+                });
+                let found =
+                    found.unwrap_or_else(|| panic!("{what}: no {ends:?} {kinds:?} in {left:?}"));
+                left.remove(found);
+            }
+        }
+    }
+}
+
+fn fault(a: &Body, b: &Body) -> BooleanFault {
+    match edge_contacts(a, b, tolerance()) {
+        Err(NewVertexError::Fault(fault)) => fault,
+        other => panic!("not a fault: {other:?}"),
+    }
+}
+
+#[track_caller]
+fn assert_edge_on_face(a: &Body, b: &Body) {
+    let (a, b) = pair(a, b);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let found = fault(a, b);
+        assert!(
+            matches!(found, BooleanFault::EdgeOnFace { .. }),
+            "{found:?}"
+        );
+    }
+}
+
+// --- the judge ---------------------------------------------------------------
+
+/// The direction `eighth` eighths of a turn round z.
+fn way(eighth: usize) -> Vector3 {
+    const S: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    let [x, y] = [
+        [1.0, 0.0],
+        [S, S],
+        [0.0, 1.0],
+        [-S, S],
+        [-1.0, 0.0],
+        [-S, -S],
+        [0.0, -1.0],
+        [S, -S],
+    ][eighth];
+    v(x, y, 0.0)
+}
+
+/// Every pair of pairs of the eight directions, against the order in which they
+/// come round: the pairs cross if the owner changes at every one of the four.
+#[test]
+fn directions_cross_where_their_owners_alternate_round_the_edge() {
+    let mut counted = [0; 3];
+    for code in 0..8_usize.pow(4) {
+        let at = [0, 1, 2, 3].map(|k| code / 8_usize.pow(k) % 8);
+        let [a, b, c, d] = at;
+        if a == b || c == d {
+            continue;
+        }
+        let shared = [a, b].iter().any(|x| [c, d].contains(x));
+        let owners: Vec<bool> = (0..8)
+            .filter(|eighth| at.contains(eighth))
+            .map(|eighth| eighth == a || eighth == b)
+            .collect();
+        let found = alternate([way(a), way(b)], [way(c), way(d)], v(0.0, 0.0, 1.0), 1e-11);
+        if shared {
+            let [i, j] = found.unwrap_err();
+            assert_eq!([a, b][i], [c, d][j], "{at:?}");
+            counted[0] += 1;
+        } else {
+            let crosses = (0..4).all(|k| owners[k] != owners[(k + 1) % 4]);
+            assert_eq!(found, Ok(crosses), "{at:?}");
+            // The other way along the edge sees the same.
+            let back = alternate([way(a), way(b)], [way(c), way(d)], v(0.0, 0.0, -1.0), 1e-11);
+            assert_eq!(back, Ok(crosses), "{at:?}");
+            counted[1 + usize::from(crosses)] += 1;
+        }
+    }
+    // 8 * 7 * 8 * 7 choices, of which 8 * 7 * 6 * 5 are four directions, a
+    // third of them alternating.
+    assert_eq!(counted, [3136 - 1680, 1120, 560]);
+}
+
+#[test]
+fn directions_strictly_within_the_angular_tolerance_are_one() {
+    let angle: f64 = 1.0 / 1024.0 / 1024.0 / 1024.0 / 64.0;
+    // A step of `angle` from x, for which the sine that is measured is exact.
+    let near = v(1.0, angle, 0.0);
+    for (angular, apart) in [
+        (angle.next_down(), true),
+        (angle, true),
+        (angle.next_up(), false),
+    ] {
+        let found = alternate([way(0), way(2)], [near, way(4)], v(0.0, 0.0, 1.0), angular);
+        assert_eq!(found.is_ok(), apart, "{angular}");
+        if !apart {
+            assert_eq!(found, Err([0, 0]));
+        }
+    }
+}
+
+// --- where the contacts are --------------------------------------------------
+
+#[test]
+fn boxes_that_share_part_of_an_edge_line_touch_along_it() {
+    let other = boxed([8.0, 2.0, 8.0], [12.0, 6.0, 12.0]);
+    let want: [Want; 1] = [([[8.0, 2.0, 8.0], [8.0, 6.0, 8.0]], ['O', 'O'], false)];
+    assert_contacts(&cube(), &other, &want);
+    // The same two bodies built from other corners, with other IDs on the faces.
+    let half_turn = |x: f64, y: f64, z: f64| frame(p(x, y, z), v(0.0, 0.0, 1.0), v(-1.0, 0.0, 0.0));
+    let cube = block([8.0; 3], &half_turn(8.0, 8.0, 0.0), tolerance())
+        .unwrap()
+        .body;
+    let other = block([4.0; 3], &half_turn(12.0, 6.0, 8.0), tolerance())
+        .unwrap()
+        .body;
+    assert_contacts(&cube, &other, &want);
+}
+
+#[test]
+fn a_prism_on_its_edge_touches_the_face_along_it() {
+    let want: [Want; 1] = [([[4.0, 2.0, 8.0], [4.0, 6.0, 8.0]], ['I', 'O'], false)];
+    assert_contacts(&cube(), &diamond(8.0), &want);
+}
+
+#[test]
+fn a_prism_sunk_to_its_middle_crosses_the_face_along_two_edges() {
+    let want: [Want; 2] = [
+        ([[2.0, 2.0, 8.0], [2.0, 6.0, 8.0]], ['I', 'O'], true),
+        ([[6.0, 2.0, 8.0], [6.0, 6.0, 8.0]], ['I', 'O'], true),
+    ];
+    assert_contacts(&cube(), &diamond(6.0), &want);
+}
+
+#[test]
+fn a_box_in_the_inner_edge_of_an_l_shaped_block_touches_it() {
+    let block = prism(
+        &[
+            [0.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0],
+            [8.0, 0.0, 4.0],
+            [4.0, 0.0, 4.0],
+            [4.0, 0.0, 8.0],
+            [0.0, 0.0, 8.0],
+        ],
+        [0.0, 8.0, 0.0],
+    );
+    let inside = boxed([2.0, 2.0, 2.0], [4.0, 6.0, 4.0]);
+    let want: [Want; 1] = [([[4.0, 2.0, 4.0], [4.0, 6.0, 4.0]], ['O', 'O'], false)];
+    assert_contacts(&block, &inside, &want);
+}
+
+/// A plate 2 thick whose top is an L: `[0, 8] x [0, 4]` and `[0, 4] x [4, 8]`.
+fn l_plate() -> Body {
+    prism(
+        &[
+            [0.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0],
+            [8.0, 4.0, 0.0],
+            [4.0, 4.0, 0.0],
+            [4.0, 8.0, 0.0],
+            [0.0, 8.0, 0.0],
+        ],
+        [0.0, 0.0, 2.0],
+    )
+}
+
+// The edge from x = 2 to 10 at y = 4 is over the face, then along its edge,
+// then past the plate.
+#[test]
+fn an_edge_in_a_face_and_then_along_its_edge_has_a_contact_for_each() {
+    let square = prism(
+        &[
+            [2.0, 4.0, 2.0],
+            [2.0, 6.0, 4.0],
+            [2.0, 4.0, 6.0],
+            [2.0, 2.0, 4.0],
+        ],
+        [8.0, 0.0, 0.0],
+    );
+    let want: [Want; 2] = [
+        ([[2.0, 4.0, 2.0], [4.0, 4.0, 2.0]], ['I', 'O'], false),
+        ([[4.0, 4.0, 2.0], [8.0, 4.0, 2.0]], ['O', 'O'], false),
+    ];
+    assert_contacts(&l_plate(), &square, &want);
+    // With a face on each side of the top, it crosses the top and only touches
+    // the plate's edge.
+    let wedge = prism(
+        &[[2.0, 4.0, 2.0], [2.0, 6.0, 4.0], [2.0, 6.0, 1.0]],
+        [8.0, 0.0, 0.0],
+    );
+    let want: [Want; 2] = [
+        ([[2.0, 4.0, 2.0], [4.0, 4.0, 2.0]], ['I', 'O'], true),
+        ([[4.0, 4.0, 2.0], [8.0, 4.0, 2.0]], ['O', 'O'], false),
+    ];
+    assert_contacts(&l_plate(), &wedge, &want);
+}
+
+/// `body` with the edge through `at` cut there.
+fn cut(body: &Body, at: [f64; 3]) -> Body {
+    let [x, y, z] = at;
+    let at = p(x, y, z);
+    let (edge, parameter) = body
+        .edges()
+        .iter()
+        .find_map(|(handle, edge)| {
+            let line = edge.curve().as_any().downcast_ref::<Line>()?;
+            let found = line.nearest_point(at).ok()?;
+            (found.distance < T).then_some((handle, found.parameter))
+        })
+        .unwrap();
+    let vertex = NewVertex {
+        position: at,
+        tolerance: None,
+        old: Vec::new(),
+        edges: vec![EdgeAt {
+            side: Operand::First,
+            edge,
+            parameter,
+        }],
+        faces: Vec::new(),
+    };
+    split_edges(body, Operand::First, &[vertex], tolerance())
+        .unwrap()
+        .body
+}
+
+// Both edges at the vertex lie in the other's faces, so it is found by their
+// ends alone.
+#[test]
+fn an_edge_with_a_vertex_in_its_middle_has_a_contact_on_each_side() {
+    let square = cut(&diamond(8.0), [4.0, 4.0, 8.0]);
+    let want: [Want; 2] = [
+        ([[4.0, 2.0, 8.0], [4.0, 4.0, 8.0]], ['I', 'O'], false),
+        ([[4.0, 4.0, 8.0], [4.0, 6.0, 8.0]], ['I', 'O'], false),
+    ];
+    assert_contacts(&cube(), &square, &want);
+    let cube = cut(&cube(), [8.0, 4.0, 8.0]);
+    let other = boxed([8.0, 2.0, 8.0], [12.0, 6.0, 12.0]);
+    let want: [Want; 2] = [
+        ([[8.0, 2.0, 8.0], [8.0, 4.0, 8.0]], ['O', 'O'], false),
+        ([[8.0, 4.0, 8.0], [8.0, 6.0, 8.0]], ['O', 'O'], false),
+    ];
+    assert_contacts(&cube, &other, &want);
+}
+
+// A drum lying with its seam in the top of the cube.
+#[test]
+fn a_seam_in_a_face_crosses_it() {
+    let place = frame(p(4.0, 2.0, 8.0), v(0.0, 1.0, 0.0), v(1.0, 0.0, 0.0));
+    let drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
+    let want: [Want; 1] = [([[6.0, 2.0, 8.0], [6.0, 6.0, 8.0]], ['I', 'O'], true)];
+    assert_contacts(&cube(), &drum, &want);
+}
+
+// `meet` calls the rims of such a drum tangent before any contact is judged, so
+// the judge is asked directly.
+#[test]
+fn a_wall_along_a_face_on_another_surface_is_tangent() {
+    let place = frame(p(4.0, 2.0, 10.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, -1.0));
+    let drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
+    let (cube, drum) = pair(&cube(), &drum);
+    let middle = p(4.0, 4.0, 8.0);
+    let top = faces_by_id(&cube)
+        .into_iter()
+        .find(|&f| locate_in_face(&cube, f, middle, tolerance()).unwrap() == PointInFace::Inside)
+        .unwrap();
+    let seam = drum
+        .edges()
+        .iter()
+        .find(|(_, edge)| edge.curve().as_any().is::<Line>())
+        .unwrap()
+        .0;
+    let wall = faces_by_id(&drum)
+        .into_iter()
+        .find(|&f| {
+            locate_in_face(&drum, f, middle, tolerance()).unwrap() != PointInFace::Outside
+                && drum
+                    .faces()
+                    .get(f)
+                    .unwrap()
+                    .surface()
+                    .as_any()
+                    .is::<geometry::Cylinder>()
+        })
+        .unwrap();
+    let found = judged(
+        [&cube, &drum],
+        [Place::In(top), Place::On(seam)],
+        middle,
+        tolerance(),
+    );
+    let fault = BooleanFault::TangentContact {
+        first: EntityRef::face(cube.faces().id(top).unwrap()),
+        second: EntityRef::face(drum.faces().id(wall).unwrap()),
+    };
+    assert_eq!(found, Err(NewVertexError::Fault(fault)));
+}
+
+// --- what is refused ---------------------------------------------------------
+
+#[test]
+fn faces_that_overlap_are_refused_as_an_edge_on_a_face() {
+    for other in [
+        boxed([2.0, 2.0, 8.0], [6.0, 6.0, 12.0]),
+        boxed([8.0, 2.0, 2.0], [12.0, 6.0, 6.0]),
+        boxed([4.0, 4.0, 8.0], [12.0, 12.0, 12.0]),
+        cube(),
+    ] {
+        assert_edge_on_face(&cube(), &other);
+    }
+}
+
+#[test]
+fn curved_contacts_are_refused() {
+    let up = |x, y, z| frame(p(x, y, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = |radius, at: Frame| cylinder(radius, 4.0, &at, tolerance()).unwrap().body;
+    // Standing on the top, and end to end with rims that touch or cross.
+    assert_edge_on_face(&cube(), &drum(2.0, up(4.0, 4.0, 8.0)));
+    let low = drum(2.0, up(0.0, 0.0, 0.0));
+    assert_edge_on_face(&low, &drum(2.0, up(0.0, 0.0, 4.0)));
+    assert_edge_on_face(&low, &drum(1.0, up(0.0, 0.0, 4.0)));
+}
+
+// An edge 2 T over the face that stores 3 T: within what it stores only.
+#[test]
+fn a_contact_that_only_a_stored_tolerance_makes_is_refused() {
+    let mut square = diamond(8.0 + 2.0 * T);
+    let edges: Vec<_> = square.edges().iter().map(|(edge, _)| edge).collect();
+    for edge in edges {
+        square.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
+    }
+    assert_edge_on_face(&cube(), &square);
+}
+
+// --- boundaries --------------------------------------------------------------
+
+/// The largest height over 8 that is strictly under the tolerance.
+fn under() -> f64 {
+    (8.0 + T).next_down() - 8.0
+}
+
+#[test]
+fn an_edge_over_a_face_is_a_contact_only_below_the_tolerance() {
+    for over in [0.5 * T, under()] {
+        let z = 8.0 + over;
+        let want: [Want; 1] = [([[4.0, 2.0, z], [4.0, 6.0, z]], ['I', 'O'], false)];
+        assert_contacts(&cube(), &diamond(z), &want);
+    }
+    let (a, b) = pair(&cube(), &diamond(8.0 + T));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert!(edge_contacts(a, b, tolerance()).unwrap().1.is_empty());
+    }
+}
+
+// The edges lean by just under T over their length, so each body's own edges
+// point another way than the other's: the four directions share one tangent.
+#[test]
+fn edges_that_lean_by_just_under_the_tolerance_are_still_contacts() {
+    let lean = 0.99 * T;
+    let square = |corners: [[f64; 3]; 4]| prism(&corners, [0.0, 4.0, lean]);
+    let on = square([
+        [4.0, 2.0, 8.0],
+        [6.0, 2.0, 10.0],
+        [4.0, 2.0, 12.0],
+        [2.0, 2.0, 10.0],
+    ]);
+    let want: [Want; 1] = [([[4.0, 2.0, 8.0], [4.0, 6.0, 8.0 + lean]], ['I', 'O'], false)];
+    assert_contacts(&cube(), &on, &want);
+    let sunk = square([
+        [2.0, 2.0, 8.0],
+        [4.0, 2.0, 10.0],
+        [6.0, 2.0, 8.0],
+        [4.0, 2.0, 6.0],
+    ]);
+    let want: [Want; 2] = [
+        ([[2.0, 2.0, 8.0], [2.0, 6.0, 8.0 + lean]], ['I', 'O'], true),
+        ([[6.0, 2.0, 8.0], [6.0, 6.0, 8.0 + lean]], ['I', 'O'], true),
+    ];
+    assert_contacts(&cube(), &sunk, &want);
+    let beside = square([
+        [8.0, 2.0, 8.0],
+        [10.0, 2.0, 10.0],
+        [8.0, 2.0, 12.0],
+        [6.0, 2.0, 10.0],
+    ]);
+    let want: [Want; 1] = [([[8.0, 2.0, 8.0], [8.0, 6.0, 8.0 + lean]], ['O', 'O'], false)];
+    assert_contacts(&cube(), &beside, &want);
+}
+
+/// A block over the top whose bottom rises by `rise` from x = 2 to x = 6.
+fn wedge(rise: f64) -> Body {
+    prism(
+        &[
+            [2.0, 2.0, 8.0],
+            [6.0, 2.0, 8.0 + rise],
+            [6.0, 2.0, 10.0],
+            [2.0, 2.0, 10.0],
+        ],
+        [0.0, 4.0, 0.0],
+    )
+}
+
+/// The face of `body` that `at` is inside.
+fn face_at(body: &Body, at: Point3) -> Handle<Face> {
+    faces_by_id(body)
+        .into_iter()
+        .find(|&f| locate_in_face(body, f, at, tolerance()).unwrap() == PointInFace::Inside)
+        .unwrap()
+}
+
+#[test]
+fn faces_overlap_if_they_stay_strictly_under_the_tolerance_apart() {
+    for (rise, held) in [(under(), true), (T, false), (2.0 * T, false)] {
+        let (cube, wedge) = pair(&cube(), &wedge(rise));
+        let faces = [
+            (&cube, face_at(&cube, p(4.0, 4.0, 8.0))),
+            (&wedge, face_at(&wedge, p(4.0, 4.0, 8.0 + 0.5 * rise))),
+        ];
+        // From the edge at x = 2, both faces go towards x = 6.
+        let ways = [v(1.0, 0.0, 0.0), v(4.0, 0.0, rise).normalized().unwrap()];
+        let from = p(2.0, 4.0, 8.0);
+        assert_eq!(
+            overlapping(faces, ways, from, tolerance()).unwrap(),
+            held,
+            "{rise}"
+        );
+        let swapped = [faces[1], faces[0]];
+        let ways = [ways[1], ways[0]];
+        assert_eq!(
+            overlapping(swapped, ways, from, tolerance()).unwrap(),
+            held,
+            "{rise}"
+        );
+    }
+}
+
+#[test]
+fn a_flush_face_tilted_by_under_the_tolerance_is_refused() {
+    // About the edge at x = 2.
+    assert_edge_on_face(&cube(), &wedge(under()));
+    assert_edge_on_face(&cube(), &wedge(0.99 * T));
+    // About a diagonal of the bottom: two corners stay, one rises and one sinks.
+    let tilted = |rise: f64| {
+        let z = v(-rise / 4.0, rise / 4.0, 1.0);
+        let x = v(1.0, 0.0, rise / 4.0);
+        let place = frame(p(2.0, 2.0, 8.0), z, x);
+        block([4.0; 3], &place, tolerance()).unwrap().body
+    };
+    assert_edge_on_face(&cube(), &tilted(0.99 * T));
+}

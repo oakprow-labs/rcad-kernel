@@ -8,7 +8,7 @@ use crate::curve_curve_support::{
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, range, tol};
-use geometry::{Circle, Curve, Ellipse, ParameterRange, Point3, Surface};
+use geometry::{Circle, Curve, Ellipse, ParameterRange, Surface};
 use numeric::Tolerance;
 use rcad_intersect::Contact::{Tangent, Transversal};
 use rcad_intersect::{Contact, IntersectError, intersect_curve_curve};
@@ -16,12 +16,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// An ellipse of `z = 0` about `(x, y)`, turned by `turn`, with radii `radii`
 /// and the parameters of `domain`.
-fn ellipse(
-    (x, y): (f64, f64),
-    turn: f64,
-    radii: (f64, f64),
-    domain: (f64, f64),
-) -> Ellipse {
+fn ellipse((x, y): (f64, f64), turn: f64, radii: (f64, f64), domain: (f64, f64)) -> Ellipse {
     let (sin, cos) = turn.sin_cos();
     let f = frame([x, y, 0.0], [0.0, 0.0, 1.0], [cos, sin, 0.0]);
     Ellipse::new(f, radii.0, radii.1, range(domain.0, domain.1), tol()).unwrap()
@@ -139,28 +134,20 @@ fn ellipses_turned_by_a_small_angle_cross_on_the_bisectors() {
     only_points(&result, &expected);
 }
 
-/// Very flat and at right angles: the four crossings are within 0.02 of each
-/// other, and the curves part by the tolerance between them. Flatter, they do
-/// not.
+/// Very flat and at right angles: the four crossings are close together, and
+/// stay four even closer than the tolerance, as each is on its own pass of the
+/// one through the other.
 #[test]
 fn flat_ellipses_at_right_angles_cross_four_times_close_together() {
     for (size, at) in [(1.0, (0.0, 0.0)), (1000.0, (3.0e6, -2.0e6))] {
-        let first = whole(at, 0.0, (4.0 * size, 0.01));
-        let second = whole(at, 0.0, (0.01, 4.0 * size));
-        let expected = about_one_centre((4.0 * size, 0.01), (0.01, 4.0 * size));
-        let result = solve(&first, &second, &floor(), binary());
-        only_points(&result, &expected);
+        for flat in [0.01, 0.4 * BINARY] {
+            let first = whole(at, 0.0, (4.0 * size, flat));
+            let second = whole(at, 0.0, (flat, 4.0 * size));
+            let expected = about_one_centre((4.0 * size, flat), (flat, 4.0 * size));
+            let result = solve(&first, &second, &floor(), binary());
+            only_points(&result, &expected);
+        }
     }
-    let flat = 0.4 * BINARY;
-    let first = whole((0.0, 0.0), 0.0, (4.0, flat));
-    let second = whole((0.0, 0.0), 0.0, (flat, 4.0));
-    let result = solve(&first, &second, &floor(), binary());
-    assert!(result.overlaps().is_empty(), "{result:?}");
-    let [one] = result.points() else {
-        panic!("{result:?}");
-    };
-    assert_eq!(one.contact, Tangent);
-    assert!((one.point - Point3::new(0.0, 0.0, 0.0)).length() < 2.0 * BINARY);
 }
 
 /// A short arc of one ellipse beside a larger one that is nearer than the
@@ -172,9 +159,10 @@ fn an_overlap_as_long_as_the_tolerance_is_a_stretch() {
     let arc = ellipse((0.0, 0.0), 0.0, (8.0, 4.0), (-half, half));
     let ends = [arc.evaluate(-half).unwrap(), arc.evaluate(half).unwrap()];
     let length = (ends[1] - ends[0]).length();
+    // The seam of the larger one is kept off the arc: it would cut the stretch.
     let wider = |tolerance: f64| {
         let e = 0.75 * tolerance;
-        whole((0.0, 0.0), 0.0, (8.0 + e, 4.0 + e))
+        ellipse((0.0, 0.0), 0.0, (8.0 + e, 4.0 + e), (1.0, 1.0 + TAU))
     };
     for (tolerance, is_stretch) in [
         (length.next_down(), true),
@@ -197,13 +185,9 @@ fn arcs_of_two_ellipses_that_end_where_they_cross_meet_there_once() {
     let x: f64 = 3.0;
     let t = (x / 4.0).acos();
     let first = ellipse((0.0, 0.0), 0.0, (4.0, 2.0), (0.0, t));
-    let second = ellipse((6.0, 0.0), 0.0, (4.0, 2.0), (PI, PI + t));
+    let second = ellipse((6.0, 0.0), 0.0, (4.0, 2.0), (PI - t, PI));
     let result = solve(&first, &second, &floor(), binary());
-    assert!(result.overlaps().is_empty(), "{result:?}");
-    let [one] = result.points() else {
-        panic!("{result:?}");
-    };
-    assert!((one.parameter_first - t).abs() < 1e-6, "{result:?}");
+    only_points(&result, &[(t, PI - t, Transversal)]);
 }
 
 /// The seam moves and nothing else does.
@@ -225,6 +209,66 @@ fn two_ellipses_meet_alike_wherever_their_seams_are() {
     }
 }
 
+/// The second is turned and moved so that they cross three times about angle 0,
+/// within the tolerance of each other all the way between, and once at angle pi.
+/// The one point of the three is the middle one, wherever the seams are.
+#[test]
+fn of_three_crossings_in_one_part_the_middle_one_is_the_point() {
+    let apart = 3.0 * BINARY;
+    let first = |seam: f64| ellipse((0.0, 0.0), 0.0, (8.0, 7.0), (seam, seam + TAU));
+    let second = |seam: f64| {
+        let centre = (0.0, -apart * 0.6_f64.cos());
+        ellipse(centre, apart / 2.0, (8.0, 7.0), (seam, seam + TAU))
+    };
+    for seam in [0.0, 0.1, -0.1, 0.25, -0.25, 1.0, 2.0, PI, -2.0] {
+        let result = solve(&first(seam), &second(0.7 * seam), &floor(), binary());
+        assert_eq!(result.points().len(), 2, "{seam} {result:?}");
+        for angle in [0.0, PI] {
+            let found = result.points().iter().any(|p| {
+                let off = (p.parameter_first - angle + PI).rem_euclid(TAU) - PI;
+                off.abs() < 0.05 && p.contact == Transversal
+            });
+            assert!(found, "{angle} {seam} {result:?}");
+        }
+    }
+}
+
+/// Sections a shift apart along the axis touch where they are steep: the
+/// nearest places are about the shift over `sqrt(1 + 10^2)` apart.
+#[test]
+fn steep_sections_touch_under_the_tolerance() {
+    let reach = 101.0_f64.sqrt() * BINARY;
+    let first = cut(4.0, 10.0);
+    let result = solve(&first, &cut(4.0 + 0.999 * reach, 10.0), &can(), binary());
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    nothing(&first, &cut(4.0 + 1.001 * reach, 10.0), &can(), binary());
+}
+
+#[test]
+fn arcs_that_end_where_two_ellipses_touch_meet_under_the_tolerance() {
+    let first = ellipse((0.0, 0.0), 0.0, (4.0, 2.0), (-1.0, 0.0));
+    let at = |gap: f64| ellipse((8.0 + gap, 0.0), 0.0, (4.0, 2.0), (PI, PI + 1.0));
+    for gap in [0.0, JUST_UNDER] {
+        let result = solve(&first, &at(gap), &floor(), binary());
+        only_points(&result, &[(0.0, PI, Tangent)]);
+    }
+    nothing(&first, &at(BINARY), &floor(), binary());
+    nothing(&first, &at(JUST_OVER), &floor(), binary());
+}
+
+/// Ellipses of 40 m that run 15 times the tolerance apart, which is 1.5e-4 mm.
+#[test]
+fn what_takes_too_long_to_settle_is_refused() {
+    let tolerance = Tolerance::new(1e-5, 1e-11).unwrap();
+    let first = whole((0.0, 0.0), 0.0, (4e4, 2e4));
+    let second = whole((0.0, 0.0), 0.0, (4e4 + 1.5e-4, 2e4 - 1.5e-4));
+    let result = intersect_curve_curve(&first, &second, &floor(), tolerance);
+    assert!(
+        matches!(result, Err(IntersectError::BudgetExceeded { .. })),
+        "{result:?}"
+    );
+}
+
 /// Apart by `rise` along the axis and `tilt` more towards angle 0, at slope
 /// 10: the second stays within the tolerance of the first's plane all round,
 /// and they are at one height where `rise + 8 tilt cos t = 0`.
@@ -238,7 +282,10 @@ fn steep_sections_cross_where_their_heights_agree() {
         binary(),
     );
     let t = (-1.0_f64 / 3.0).acos();
-    only_points(&result, &[(t, t, Transversal), (TAU - t, TAU - t, Transversal)]);
+    only_points(
+        &result,
+        &[(t, t, Transversal), (TAU - t, TAU - t, Transversal)],
+    );
 }
 
 /// Moved along the axis by 2 of the tolerance, at slope 10, or by 1.05 of it
@@ -311,11 +358,8 @@ fn a_loop_on_a_cylinder_crosses_the_ring_through_its_centre() {
 
 #[test]
 fn a_kind_of_curve_that_is_not_solved_is_still_refused_beside_an_ellipse() {
-    let other = crate::fixtures::UnevaluableCurve(std::sync::Arc::new(oval(
-        [1.0, 0.0, 0.0],
-        8.0,
-        4.0,
-    )));
+    let other =
+        crate::fixtures::UnevaluableCurve(std::sync::Arc::new(oval([1.0, 0.0, 0.0], 8.0, 4.0)));
     let error = intersect_curve_curve(&other, &oval([0.0, 1.0, 0.0], 8.0, 4.0), &floor(), tol());
     assert_eq!(error.unwrap_err(), IntersectError::UnsupportedCurve);
 }

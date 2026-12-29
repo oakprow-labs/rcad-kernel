@@ -37,6 +37,13 @@ pub(super) struct Strand {
     pub forward: bool,
 }
 
+impl Strand {
+    /// The piece of the first curve, or of the second if `k` is 1.
+    pub fn of(&self, k: usize) -> usize {
+        if k == 0 { self.piece } else { self.other }
+    }
+}
+
 /// Two curves, the first of which is followed.
 pub(super) struct Search<'a> {
     pub first: &'a Track<'a>,

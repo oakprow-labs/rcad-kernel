@@ -1,14 +1,16 @@
-//! The one point of a part.
+//! The one point of a part without a stretch.
 
 use super::CurveCurvePoint;
 use super::carrier::Shared;
 use super::parts::{Parts, Place};
-use super::strands::Strand;
+use super::strands::{Search, Strand};
+use super::track::Track;
 use crate::{Contact, IntersectError};
 use geometry::{Point3, Vector3};
 
-/// How many places of a part are looked at for where the curves touch in it.
-const SAMPLES: usize = 64;
+/// How many places of a part are looked at for where the curves touch in it, and
+/// for how far one of them counts.
+pub(super) const SAMPLES: usize = 64;
 
 /// How the walked curve lies to the other at a place.
 struct Aside {
@@ -39,7 +41,7 @@ impl Parts<'_> {
 
     /// How the walked curve lies at `t` to the other in a part.
     fn aside(&self, part: &[usize], t: f64) -> Result<Aside, IntersectError> {
-        let nearest = self.nearest(part, t)?;
+        let nearest = self.nearest(part, 0, t)?;
         let (strand, foot, distance) = nearest.ok_or(IntersectError::BudgetExceeded {})?;
         let Strand { piece, other, .. } = self.strands[strand];
         let p = self.walked().at(t)?;
@@ -61,30 +63,77 @@ impl Parts<'_> {
         })
     }
 
-    /// The parameters over which a part goes along the walked curve.
+    /// The parameters over which a part goes along the walked curve. The second
+    /// is past the end of a closed curve if the part leads over the seam.
     fn span(&self, part: &[usize]) -> (f64, f64) {
-        let strands = part.iter().map(|&i| self.strands[i]);
-        strands.fold((f64::INFINITY, f64::NEG_INFINITY), |(from, to), s| {
-            (from.min(s.from), to.max(s.to))
-        })
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        let mut strands: Vec<Strand> = part.iter().map(|&i| self.strands[i]).collect();
+        strands.sort_by(|a, b| a.from.total_cmp(&b.from));
+        for s in strands {
+            match spans.last_mut() {
+                Some(last) if s.from <= last.1 => last.1 = last.1.max(s.to),
+                _ => spans.push((s.from, s.to)),
+            }
+        }
+        let domain = self.walked().side.curve.domain();
+        let (first, last) = (spans[0], spans[spans.len() - 1]);
+        let over = spans.len() > 1 && first.0 == domain.start() && last.1 == domain.end();
+        if self.walked().closed && over {
+            (last.0, first.1 + domain.length())
+        } else {
+            (first.0, last.1)
+        }
     }
 
-    /// The one point of a part: where the curves cross, or are furthest past each
-    /// other if they come back, or are nearest.
-    pub fn point(&self, part: &[usize]) -> Result<CurveCurvePoint, IntersectError> {
-        let (place, contact) = match self.crossed(part)? {
-            Some(t) => (self.crossing_beside(part, t)?, Contact::Transversal),
-            None => (self.touch(part)?, Contact::Tangent),
+    /// A parameter of the walked curve, taken back over its seam if it is past it.
+    fn folded(&self, t: f64) -> f64 {
+        let domain = self.walked().side.curve.domain();
+        if t > domain.end() {
+            (t - domain.length()).max(domain.start())
+        } else {
+            t
+        }
+    }
+
+    /// The one point of a part without a stretch: at an end of a curve if there is
+    /// one, and else where the curves cross, or are furthest past each other if they
+    /// come back, or are nearest. If one runs along the other, they do not cross.
+    pub fn point(
+        &self,
+        part: &[usize],
+        one_runs_along: bool,
+    ) -> Result<CurveCurvePoint, IntersectError> {
+        let crossed = if one_runs_along {
+            None
+        } else {
+            self.crossed(part)?
         };
+        let cuts = self.cuts(part, true)?;
+        let mut ends = cuts.iter().filter(|c| self.walked().ends_at(c.walked));
+        let place = if let Some(end) = ends.next().or(cuts.first()) {
+            self.at_end(*end)?
+        } else {
+            match crossed {
+                Some(t) => self.crossing_beside(part, t)?,
+                None => self.touch(part)?,
+            }
+        };
+        let contact = crossed.map_or(Contact::Tangent, |_| Contact::Transversal);
         let p = self.walked().at(place.walked)?;
         Ok(CurveCurvePoint::new(p, place.walked, place.other, contact))
     }
 
-    /// Where in a part the curves cross, as seen square to the surface:
+    /// Where in a part without ends the curves cross, as seen square to the surface:
     /// beside `t` of the walked curve, which is nearly there.
     fn crossing_beside(&self, part: &[usize], t: f64) -> Result<Place, IntersectError> {
         let (from, to) = self.span(part);
-        let at = |t: f64| self.aside(part, t);
+        let at = |t: f64| self.aside(part, self.folded(t));
+        let once_round = t + self.walked().side.curve.domain().length();
+        let t = if t < from && once_round <= to {
+            once_round
+        } else {
+            t
+        };
         let mut step = (to - from) * f64::EPSILON;
         loop {
             let (low, high) = ((t - step).max(from), (t + step).min(to));
@@ -100,11 +149,11 @@ impl Parts<'_> {
         }
     }
 
-    /// Where in a part the curves touch: where they are furthest past
+    /// Where in a part without ends the curves touch: where they are furthest past
     /// each other, if they come back, or are nearest.
     fn touch(&self, part: &[usize]) -> Result<Place, IntersectError> {
         let (from, to) = self.span(part);
-        let at = |t: f64| self.aside(part, t);
+        let at = |t: f64| self.aside(part, self.folded(t));
         let mut places = Vec::new();
         for i in 0..=SAMPLES {
             let t = (from + (to - from) * i as f64 / SAMPLES as f64).min(to);
@@ -128,6 +177,28 @@ impl Parts<'_> {
             }
         }
         Ok(least(&|a| (a.distance, a.parting))?.place)
+    }
+
+    /// Whether either curve is all less than the tolerance from the other.
+    pub fn one_runs_along(&self) -> Result<bool, IntersectError> {
+        let (walked, other) = (self.search.first, self.search.second);
+        if covers(walked, &self.strands) {
+            return Ok(true);
+        }
+        // Most curves end or go somewhere far from the other.
+        for (i, piece) in other.pieces.iter().enumerate() {
+            for end in [piece.from, piece.to] {
+                let mut is_near = false;
+                for s in self.strands.iter().filter(|s| s.other == i) {
+                    is_near |= self.beside_end(s.piece, i, end)?.is_some();
+                }
+                if !is_near {
+                    return Ok(false);
+                }
+            }
+        }
+        let back = Search::new(other, walked, self.tolerance());
+        Ok(covers(other, &back.strands()?))
     }
 
     /// Points less than the tolerance apart on both curves are one.
@@ -175,4 +246,20 @@ fn end_of(
             high = half;
         }
     }
+}
+
+/// Whether the strands take in the whole of the curve that they are of.
+fn covers(track: &Track, strands: &[Strand]) -> bool {
+    track.pieces.iter().enumerate().all(|(i, piece)| {
+        let mut own: Vec<&Strand> = strands.iter().filter(|s| s.piece == i).collect();
+        own.sort_by(|a, b| a.from.total_cmp(&b.from));
+        let reached = own.iter().fold(piece.from, |reached, s| {
+            if s.from <= reached {
+                reached.max(s.to)
+            } else {
+                reached
+            }
+        });
+        reached >= piece.to
+    })
 }

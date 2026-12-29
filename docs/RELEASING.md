@@ -1,8 +1,8 @@
 # Releasing
 
-This file covers one thing: a crate's first publish to crates.io.
+How a crate gets to crates.io: its [first version](#a-new-crates-first-publish) through the `First publish` workflow, every [later version](#later-versions) through `Release`. A publish cannot be undone: a yanked version still exists, but new projects no longer pick it.
 
-Nothing is published today. Nine crates are set so that they may be published: `rcad-numeric`, `rcad-geometry`, `rcad-records`, `rcad-nurbs`, `rcad-topology`, `rcad-fit`, `rcad-construct`, `rcad-intersect` and `rcad-kernel`. `shape-checks` and `test-bodies` set `publish = false`, so the `First publish` workflow refuses them. When to publish is the project owner's decision ([CLAUDE.md](../CLAUDE.md), "Publishing"). Anyone with write access can start the workflow, but only the owner can approve the upload.
+Nine crates are set so that they may be published: `rcad-numeric`, `rcad-geometry`, `rcad-records`, `rcad-nurbs`, `rcad-topology`, `rcad-fit`, `rcad-construct`, `rcad-intersect` and `rcad-kernel`. `shape-checks` and `test-bodies` set `publish = false`, so neither workflow publishes them. When to publish is the project owner's decision ([CLAUDE.md](../CLAUDE.md), "Publishing"). Anyone with write access can start the workflows, but only the owner can approve an upload.
 
 ## The order for the nine
 Each crate comes after the ones it needs:
@@ -44,6 +44,44 @@ The workflow refuses to go on if the environment is missing or set up otherwise,
 3. Every crate of ours that it depends on, also for development with a version, must already be ours on crates.io at that version. So publish in dependency order. The new crate is built against those published crates, not against the code on `main`.
 4. Run `First publish` by hand on `main` and give the crate's name. It checks everything, does a dry run and then waits for approval. Approve it.
 5. If the run fails at or after the upload, look on crates.io before you run it again: the crate may be there.
-6. This repository has no `release.yml` yet, so there is no way here to publish later versions. That workflow is separate work. Once it exists, do this for every crate that is on crates.io: open the crate's settings there, add it as a trusted publisher (owner `oakprow-labs`, repository `rcad-kernel`, its file name and environment), turn on the setting that allows trusted publishing only, and add the crate to the release list.
+6. Add the trusted publisher for it on crates.io, as in [Set up once](#set-up-once-1) below. Without it, its next version cannot go out.
 
 crates.io lets one user create five new crates at once, then [one every ten minutes](https://github.com/rust-lang/crates.io/blob/main/src/rate_limiter.rs).
+
+A new crate and the raised version usually reach `main` together, and then the two workflows wait for each other: `Release` stops because the crate is missing, and `First publish` fails because the crates it needs are not out at that version. So release a new crate with `publish.workspace = true` first, while no published crate needs it. After that release set `publish = true` on `main` without raising the version, and run `First publish`. Published crates may need it from the next version on.
+
+## Later versions
+[release.yml](../.github/workflows/release.yml) publishes the new version of all the crates, each after the ones it needs. It uses trusted publishing: crates.io gives the run a token for 30 minutes, and none is stored.
+
+### Set up once
+Make the environment before the first `v*` tag is pushed, also if that tag has nothing left to publish.
+
+1. In the repository settings, under Environments, make `crates-io`:
+   - Required reviewers: `gpullela` and nobody else. Leave "Prevent self-review" off.
+   - Deployment branches and tags: "Selected branches and tags", with one rule: ref type "Tag", name pattern `v*`.
+   - Turn off "Allow administrators to bypass configured protection rules". This workflow does check it.
+2. For each crate, after its first publish, open its page on crates.io, then Settings:
+   - Under "Trusted Publishing", click "Add". Publisher `GitHub`, repository owner `oakprow-labs`, repository name `rcad-kernel`, workflow filename `release.yml`, environment name `crates-io`.
+   - Then tick "Require trusted publishing for all new versions".
+3. Recommended: in the repository settings, under Rules, Rulesets, make a tag ruleset for `v*` that restricts creations, updates and deletions, with only the owner on the bypass list. Without it anyone with write access can push a version tag. The upload would still wait for the owner.
+
+The workflow cannot see step 2. A crate without it fails at its upload.
+
+### Each release
+1. Raise `version` in the root `Cargo.toml`, and the versions of our crates under `[workspace.dependencies]`. Get that into `main` and wait until CI on `main` is green.
+2. Run `Release` by hand on `main`. This rehearsal does every check and the dry run, and uploads nothing. If the environment is wrong it shows the error and goes on; a tag stops there.
+3. The owner pushes the tag, `v` and the version, on that commit.
+4. `Release` checks the tag, `main`, CI and the environment, and asks crates.io about each crate. A crate that crates.io does not have at all stops the run before any upload: it needs its first publish. If every crate has this version already, the run ends green and asks for nothing.
+5. It does the dry run of the crates that are left. Only if that passes does it ask for the approval. Look at the list of crates on the run's page, then approve.
+
+`Cargo.lock` is not committed, so each job picks the newest dependency versions that fit. The upload does not build, so a dependency version released after the dry run is not tested with ours. The code in the packages is the same, and a project that uses them picks its own versions anyway.
+
+### If it stops half way
+Crates that are out stay out, and they work, because each went out after the ones it needs. Fix the cause (a missing trusted publisher, crates.io not answering), then click "Re-run failed jobs" and approve again. The run asks crates.io about each crate and skips what is out. GitHub allows a re-run for 30 days.
+
+If the fix needs a new commit, this version cannot be finished: raise the version and release that.
+
+### A security fix
+1. Work on the fix in the private advisory, not in a public branch.
+2. Release it as a new version, by the same steps and checks. There is no faster way round them. The fix is public once it is in a pull request here, so do the rest without a break.
+3. Once it is on crates.io, publish the advisory with the fixed version in it. If the hole is serious, the owner yanks the affected versions: on crates.io, or `cargo yank --version <version> <crate>`.

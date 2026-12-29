@@ -5,7 +5,8 @@ The task checklist is [plan.md](plan.md). Known limits and possible
 improvements are in [enhancements.md](enhancements.md). How to use the kernel as it
 stands is in [usage.md](usage.md).
 
-Release 9, version 0.9.0 (2026-12-28). The one before is release 8, 0.8.0.
+Release 9, version 0.9.1 (2026-12-29): the code of 0.9.0 (2026-12-28) with newer
+documentation. The release before is release 8, 0.8.0.
 
 ## Milestones
 
@@ -256,8 +257,8 @@ it depends on is done · ⏳ waits on the tasks named
 
 - 7115 tests pass: CI's `cargo nextest run --workspace --all-features
   --profile ci` (7017 tests) plus `cargo test --doc --workspace --all-features`
-  (98), from the `test (ubuntu-latest)` job of CI run 52240753151 on 06803c82,
-  in #482.
+  (98), from the `test (ubuntu-latest)` job of CI run 52316521381 on 76f7f04c,
+  the merge queue run of #485.
 - Freeze checks for release 9: see the pull request into main.
 - Release 8: 6040 tests passed: CI's `cargo nextest run --workspace --all-features` (5944
   tests) plus `cargo test --doc --workspace --all-features` (96), from the

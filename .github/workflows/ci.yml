@@ -210,6 +210,11 @@ jobs:
       - name: Tests of the CI scripts
         run: python3 .github/workflows/scripts/test_scripts.py
 
+      # The publish workflows run these too, but only when they are used.
+      - name: Tests of the publish scripts
+        run: python3 -B -m unittest test_first_publish test_release
+        working-directory: .github/workflows/scripts
+
   # The full suite with nextest, plus the doctests, on Linux x86_64 in one
   # job. The other platforms run it split by crate group in test-split and
   # test-i686, so every platform still runs every test once.

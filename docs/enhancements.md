@@ -6479,29 +6479,57 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **Source.** P5-13, part 2 (`crates/intersect/src/surfaces/arcs.rs`).
 
-## The first publish of a crate is only half of releasing it
+## A release is not checked for breaking changes
 
-**Limit.** There is no `release.yml`, so after the `First publish` workflow has published a crate, no later version of it can be published from this repository. CI runs `test_scripts.py` but not `test_first_publish.py`, which only the `First publish` workflow runs. `Cargo.lock` is not committed, so the dry run and the upload each pick dependency versions, and they can differ.
+**Limit.** `release.yml` does not compare the public API with the last published version, so nothing stops a breaking change in a version whose number does not allow it.
 
-**When it matters.** When the owner decides to publish: the first missing piece is felt at a crate's second version. A change that breaks `first_publish.py` is found only when the workflow is next run.
+**When it matters.** At the first patch release, such as `0.10.1`. Before 1.0 cargo reads a new minor version as breaking, so those may change anything.
 
 **Options**
-1. **Add `release.yml` with trusted publishing before the first publish, and run `test_first_publish` in CI's `check` job.** Recommended. Leave `Cargo.lock` uncommitted: the upload does not build, and the package holds the same code.
-2. **Also commit `Cargo.lock` and pass `--locked`.** Both jobs then use the same versions, and every pull request that changes a dependency carries the lock file.
-3. **Leave all three** until a crate is to be published.
+1. **A separate workflow that runs cargo-semver-checks before the tag.** Recommended. The owner reads its result before he approves.
+2. **The same check as a job that the publish needs.** It then also stops a release when the tool itself fails.
+3. **Leave it**, and compare by hand.
 
-**Cost.** Both parts of option 1 are under `.github/workflows/`, a protected folder, so they need the owner's OK. Option 2 also changes `.gitignore`, which is protected.
+**Cost.** Options 1 and 2 add a workflow or a job under `.github/workflows/`, a protected folder, and a tool to install in CI.
 
-**Source.** The `First publish` workflow (`.github/workflows/first-publish.yml`; [RELEASING.md](RELEASING.md)).
+**Source.** The `Release` workflow (`.github/workflows/release.yml`; [RELEASING.md](RELEASING.md)).
+
+## The dry run of a release pins no dependency versions
+
+**Limit.** `Cargo.lock` is not committed, so the dry run and the upload each pick dependency versions, and they can differ.
+
+**When it matters.** When a dependency releases a broken version between the two. The packages hold the same code either way.
+
+**Options**
+1. **Leave `Cargo.lock` uncommitted.** Recommended: the upload does not build, and a project that uses the crates picks its own versions.
+2. **Commit `Cargo.lock` and pass `--locked`.** Every pull request that changes a dependency then carries the lock file.
+
+**Cost.** Option 2 changes `.gitignore` and the publish workflows, which are protected.
+
+**Source.** The `First publish` and `Release` workflows ([RELEASING.md](RELEASING.md)).
+
+## A new crate cannot be released together with a raised version
+
+**Limit.** `Release` stops when crates.io does not have one of the crates, and `First publish` needs the new crate's own dependencies on crates.io at the same version. So a new crate that arrives with a raised version blocks both.
+
+**When it matters.** At the next new crate that is to be published, such as `blend`.
+
+**Options**
+1. **Two steps:** release without the new crate, then publish it at the same version. Recommended while new crates are rare. [RELEASING.md](RELEASING.md) has the steps.
+2. **Let `Release` publish the crates that come before the missing one and then stop.** After the first publish, a re-run does the rest. A release is then half out for a while on purpose.
+
+**Cost.** Option 1 needs one more merge into `main` for each new crate. Option 2 changes `release.py` and its tests, in a protected folder.
+
+**Source.** The `Release` workflow (`.github/workflows/release.yml`).
 
 ## The published packages are not yet what a reader of them expects
 
 **Limit.** The tests of a published package do not all build from the package alone: some use `shape-checks` or `test-bodies`, which are never published, and some read files outside the crate's folder (`docs/usage.md`, the fixtures in `crates/topology/examples/data`). The examples in `README.md` and `docs/usage.md` write `geometry::` and the like where a project that depends on the packages writes `rcad_geometry::`. All nine packages carry the repository's one README.
 
-**When it matters.** At the first publish: someone who runs a package's tests, or copies an example into their own project.
+**When it matters.** Once the packages are published: someone who runs a package's tests, or copies an example into their own project.
 
 **Options**
-1. **Make the examples use the `rcad_` names before the first publish.** Recommended. They then need a place to run as doctests where the packages have no short names.
+1. **Make the examples use the `rcad_` names.** Recommended. They then need a place to run as doctests where the packages have no short names.
 2. **Keep the tests out of the packages** with `exclude` in each manifest, which also makes the packages smaller.
 3. **Leave it.** The libraries build and work as they are.
 

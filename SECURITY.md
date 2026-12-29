@@ -9,13 +9,18 @@ reporting:
 request or discussion for a security problem.
 
 Include what you found, the input or call sequence that triggers it, and the
-commit you tested. A minimal reproducing input or test is the most useful
-thing you can send.
+crate version or commit you tested. A minimal reproducing input or test is the
+most useful thing you can send.
 
 ## Supported versions
 
-rcad's crates are unpublished and pre-1.0. Only the latest commit on `main` is
-supported; earlier versions get no patches.
+rcad is pre-1.0. These are supported:
+
+- the latest version, if any, of each of our `rcad-` crates on crates.io
+- the latest commit on `main`
+
+Earlier versions get no patches. A fix for a published crate comes out as a new
+version, and we may yank a version with a serious vulnerability.
 
 ## What is in scope
 

@@ -2,8 +2,11 @@
 //! those that share a stretch.
 
 use super::*;
-use geometry::RigidTransform;
-use std::f64::consts::FRAC_1_SQRT_2;
+use crate::face_pairs::faces_by_id;
+use crate::locate::boundary_of;
+use crate::new_vertices::lying::shares_only_points;
+use geometry::{Circle, Curve, ParameterRange, RigidTransform};
+use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 /// The two bodies as they are, and both moved to each of eight places.
 fn everywhere(a: &Body, b: &Body, check: impl Fn(&Body, &Body, &RigidTransform, &str)) {
@@ -152,4 +155,95 @@ fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
         let (a, b) = pair(&cube(), &other);
         assert_edge_on_face(&a, &b);
     }
+}
+
+/// What `shares_only_points` says of `curve` and the top of the cube
+/// `[-8, 0] x [0, 8] x [0, 8]`, which has a corner at `(0, 0, 8)`.
+fn only_points(curve: &(dyn Curve + Send + Sync), contacts: &[Point3], reach: f64) -> bool {
+    let cube = boxed([-8.0, 0.0, 0.0], [0.0, 8.0, 8.0]);
+    let inside = p(-4.0, 4.0, 8.0);
+    let top = faces_by_id(&cube)
+        .into_iter()
+        .find(|&face| {
+            locate_in_face(&cube, face, inside, tolerance()).unwrap() != PointInFace::Outside
+        })
+        .unwrap();
+    let bounds: Vec<&Edge> = boundary_of(&cube, top)
+        .unwrap()
+        .halfedges
+        .iter()
+        .map(|&h| cube.halfedges().get(h).unwrap().edge())
+        .map(|edge| cube.edges().get(edge).unwrap())
+        .collect();
+    let reach = Tolerance::new(reach, 1e-11).unwrap();
+    shares_only_points((&cube, top), curve, &bounds, contacts, tolerance(), reach).unwrap()
+}
+
+fn segment(from: Point3, to: Point3) -> Line {
+    Line::between(from, to, tolerance()).unwrap()
+}
+
+#[test]
+fn an_overlap_with_an_edge_of_the_face_is_a_point_only_below_the_tolerance() {
+    let corner = p(0.0, 0.0, 8.0);
+    for (over, want) in [
+        (0.5 * T, true),
+        (T.next_down(), true),
+        (T, false),
+        (2.0 * T, false),
+    ] {
+        let start = p(-over, 0.0, 8.0);
+        let line = segment(start, p(4.0, 0.0, 8.0));
+        assert_eq!(only_points(&line, &[start, corner], T), want, "{over}");
+    }
+}
+
+#[test]
+fn a_closed_rim_cut_once_at_its_seam_is_not_taken_for_a_short_piece() {
+    // It touches the edge on x = 0 from inside, and starts there.
+    let centre = p(-2.0, 4.0, 8.0);
+    let z = Vector3::new(0.0, 0.0, 1.0);
+    let place = frame(centre, z, Vector3::new(1.0, 0.0, 0.0));
+    let turn = ParameterRange::new(0.0, TAU).unwrap();
+    let rim = Circle::new(place, 2.0, turn, tolerance()).unwrap();
+    assert!(!only_points(&rim, &[p(0.0, 4.0, 8.0)], T));
+}
+
+#[test]
+fn the_middle_of_a_piece_is_held_to_the_reach_and_not_to_the_tolerance() {
+    // From the corner out beside the edge on y = 0: the middle is 4 T off it.
+    let corner = p(0.0, 0.0, 8.0);
+    let line = segment(corner, p(-16.0 * T, -8.0 * T, 8.0));
+    assert!(only_points(&line, &[corner], T));
+    assert!(!only_points(&line, &[corner], 8.0 * T));
+}
+
+#[test]
+fn a_contact_is_explained_only_by_a_meeting_within_the_tolerance() {
+    let s = FRAC_1_SQRT_2;
+    // Across the corner, `out` from it and away from the face.
+    let across = |out: f64| {
+        let [x, y] = [out * s, -out * s];
+        segment(p(x - 4.0, y - 4.0, 8.0), p(x + 4.0, y + 4.0, 8.0))
+    };
+    let corner = p(0.0, 0.0, 8.0);
+    // Met at the reach and not at the tolerance: across the corner, and an end
+    // that stops short of the edge on x = 0.
+    assert!(!only_points(&across(2.0 * T), &[corner], 8.0 * T));
+    let end = p(2.0 * T, 4.0, 8.0);
+    let stops = segment(p(4.0, 4.0, 8.0), end);
+    assert!(!only_points(&stops, &[end], 8.0 * T));
+    // Met at the corner, with a contact along the line away from the meeting.
+    let through = across(0.0);
+    assert!(only_points(&through, &[corner], 8.0 * T));
+    for gap in [T, 2.0 * T] {
+        let contact = p(gap, gap, 8.0);
+        assert!(!only_points(&through, &[contact], 8.0 * T), "{gap}");
+    }
+}
+
+#[test]
+fn a_curve_that_cannot_be_intersected_is_not_taken_for_points() {
+    let line = segment(p(-4.0, 4.0, 8.0 + 2.0 * T), p(4.0, 4.0, 8.0 + 2.0 * T));
+    assert!(!only_points(&line, &[], T));
 }

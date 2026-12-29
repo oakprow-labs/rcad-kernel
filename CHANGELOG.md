@@ -11,6 +11,14 @@ Earlier history is in `docs/adr/` and the git log.
 
 ## Unreleased
 
+## Release 9, patch 1 — 2026-12-29
+
+Version 0.9.1. The code of the crates is that of 0.9.0. The README on each
+package page now says that the crates are released.
+
+- #485 — sync of `main` (release 9, #483) back into `gpullela/dev`.
+- #484 — later versions are published by a workflow with trusted publishing, after a dry run and the owner's approval; `SECURITY.md` says which versions are supported.
+
 ## Release 9 — 2026-12-28
 
 Version 0.9.0.

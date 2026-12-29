@@ -801,6 +801,22 @@ fn a_face_that_reaches_far_behind_a_contact_still_overlaps() {
     }
 }
 
+#[test]
+fn pieces_strictly_within_the_angular_tolerance_of_one_direction_do_not_cross() {
+    let angle: f64 = 1.0 / 1024.0 / 1024.0 / 1024.0;
+    let one = [p(0.0, 0.0, 0.0), p(1.0, 0.0, 0.0)];
+    // For pieces 1 long the sine of the angle between them is `angle`, exactly.
+    let other = [p(0.0, -0.5 * angle, 0.0), p(1.0, 0.5 * angle, 0.0)];
+    for (angular, met) in [
+        (angle.next_down(), true),
+        (angle, true),
+        (angle.next_up(), false),
+    ] {
+        let found = crossing(one, other, |at| [at.x, at.y], angular);
+        assert_eq!(found, met.then(|| p(0.5, 0.0, 0.0)), "{angular}");
+    }
+}
+
 /// A half disc of radius 4 from x = 0, its top at z = 8.
 fn half_disc() -> Body {
     let place = frame(p(0.0, 0.0, 6.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
@@ -843,7 +859,7 @@ fn a_face_with_a_curved_side_is_compared_as_far_as_the_curve_goes() {
 }
 
 // An upright face over the top, longer than it: seen from above it is a line,
-// and only where that line crosses the top's sides is it seen to stand 2 high.
+// and it is no part of the top.
 #[test]
 fn an_upright_face_does_not_lie_on_a_level_one() {
     let wall = boxed([4.0, -1.0, 8.0], [6.0, 9.0, 10.0]);

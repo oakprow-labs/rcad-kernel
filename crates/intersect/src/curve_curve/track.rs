@@ -444,6 +444,7 @@ impl<'a> Track<'a> {
         }
         let (mut low, mut high) = (from, to);
         let mut t = 0.5 * (from + to);
+        let mut before = to - from;
         loop {
             let (over, square) = past(t)?;
             if over < 0.0 {
@@ -452,7 +453,10 @@ impl<'a> Track<'a> {
                 high = t;
             }
             let step = t - over / square;
-            let next = if low < step && step < high {
+            // Beside a place twice the radius of a bend from its centre the steps go
+            // to and fro and hardly get shorter.
+            let is_closing = (step - t).abs() <= 0.5 * before;
+            let next = if low < step && step < high && is_closing {
                 step
             } else {
                 0.5 * (low + high)
@@ -464,6 +468,7 @@ impl<'a> Track<'a> {
             if (next - t).abs() <= 2.0 * f64::EPSILON * from.abs().max(to.abs()) {
                 return found(next);
             }
+            before = (next - t).abs();
             t = next;
         }
     }

@@ -589,6 +589,21 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-37, the point contacts.
 
+## Contacts along edges: curved ones are refused, and some straight ones are not found
+
+**What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body. The boolean does not take them yet. It has these limits.
+- Every curved or closed contact is `EdgeOnFace`, whether the bodies touch or cross there. That takes in the rims of two drums that meet end to end with seams that do not line up, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
+- A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
+- A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, `edge_contacts` gives no fault, unlike the boolean of today.
+
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The last, when the boolean takes the contacts, which has to keep refusing what it refuses today.
+
+**Options.**
+1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
+2. Cut an edge where it leaves the tolerance of a face, so that the part that is within it is a contact.
+
+**Source.** P5-37, the contacts along edges.
+
 ## A box and a drum: flush faces, and near misses
 
 **What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).

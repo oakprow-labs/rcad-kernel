@@ -64,6 +64,61 @@ fn level_block(corner: [f64; 3], [x, y]: [f64; 2], size: [f64; 3]) -> Body {
     block(size, &place, tolerance()).unwrap().body
 }
 
+/// The edge of `body` from y = `from` to y = `to` along the line x = z = 8.
+fn along_the_line(shape: &Shape, from: f64, to: f64) -> StableId {
+    let found = shape.edges.iter().find(|(_, bound)| {
+        let curve = shape.body.edges().get(bound.handle).unwrap().curve();
+        let domain = curve.domain();
+        let mut ends = [domain.start(), domain.end()].map(|t| curve.evaluate(t).unwrap());
+        ends.sort_by(|a, b| a.y.total_cmp(&b.y));
+        ends == [p(8.0, from, 8.0), p(8.0, to, 8.0)]
+    });
+    *found.unwrap().0
+}
+
+/// The cube and a box that shares the line x = z = 8 with it from y = 2 to 6.
+fn sharing_a_line() -> (Body, Body) {
+    pair(&cube(), &boxed([8.0, 2.0, 8.0], [12.0, 6.0, 12.0]))
+}
+
+#[test]
+fn a_lying_edge_has_a_hit_at_each_of_its_ends() {
+    let (a, b) = sharing_a_line();
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let (_, lying, _) = meet(&shapes, tolerance()).unwrap();
+    let edge = along_the_line(&shapes[1], 2.0, 6.0);
+    let found: Vec<_> = lying.iter().filter(|l| (l.0, l.1) == (1, edge)).collect();
+    assert!(!found.is_empty());
+    for &one in found {
+        let hits = lying_ends(&shapes, &[one], tolerance()).unwrap();
+        let mut at: Vec<_> = hits.iter().map(|hit| hit.at.y).collect();
+        at.sort_by(f64::total_cmp);
+        assert_eq!(at, [2.0, 6.0]);
+    }
+}
+
+#[test]
+fn edges_that_run_together_pass_nowhere_if_either_of_them_lies() {
+    let (a, b) = sharing_a_line();
+    let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
+    let (_, _, todo) = meet(&shapes, tolerance()).unwrap();
+    let edges = [
+        along_the_line(&shapes[0], 0.0, 8.0),
+        along_the_line(&shapes[1], 2.0, 6.0),
+    ];
+    let face = *shapes[0].faces.keys().next().unwrap();
+    let passed = |lying: &[(usize, StableId, StableId)]| {
+        let hits = passing(&shapes, &todo, &[], lying, tolerance()).unwrap();
+        hits.iter()
+            .filter(|hit| (hit.side, hit.edge) == (0, edges[0]))
+            .filter(|hit| hit.on_edge.map(|on| on.0) == Some(edges[1]))
+            .count()
+    };
+    assert!(passed(&[]) > 0);
+    assert_eq!(passed(&[(0, edges[0], face)]), 0);
+    assert_eq!(passed(&[(1, edges[1], face)]), 0);
+}
+
 #[test]
 fn boxes_that_share_one_corner_have_one_vertex_old_on_both() {
     let (a, b) = pair(&cube(), &boxed([8.0; 3], [12.0; 3]));

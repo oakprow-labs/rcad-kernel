@@ -8,7 +8,7 @@ use crate::new_vertices::EdgeAt;
 use crate::split_edges::split_edges;
 use crate::{BooleanFault, EntityRef, Operand, PointInFace};
 use construct::{Profile, ProfileCurve};
-use geometry::{Frame, Line, RigidTransform};
+use geometry::{Circle, Frame, Line, ParameterRange, RigidTransform};
 use test_bodies::placements::Placements;
 use test_bodies::{block, cylinder};
 use topology::IdSource;
@@ -738,6 +738,167 @@ fn a_flush_face_tilted_by_under_the_tolerance_is_refused() {
         block([4.0; 3], &place, tolerance()).unwrap().body
     };
     assert_edge_on_face(&cube(), &tilted(0.99 * T));
+}
+
+// A block from x = 6 to 14 whose bottom rises from the top of one that ends at
+// x = 8, so that they share a quarter of its length, `gap` apart at x = 8. Its
+// sides run level, or slant along y.
+#[test]
+fn faces_that_overlap_in_part_are_compared_only_where_they_do() {
+    let long = boxed([0.0; 3], [8.0, 20.0, 8.0]);
+    let over = |y: f64, gap: f64| {
+        let far = 8.0 + 4.0 * gap;
+        let corners = [
+            [6.0, 4.0, 8.0],
+            [14.0, y, far],
+            [14.0, y + 6.0, far],
+            [6.0, 10.0, 8.0],
+        ];
+        prism(&corners, [0.0, 0.0, 4.0])
+    };
+    for y in [4.0, 8.0] {
+        for gap in [0.9 * T, 0.99 * T] {
+            assert_edge_on_face(&long, &over(y, gap));
+        }
+        let (a, b) = pair(&long, &over(y, 1.1 * T));
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = edge_contacts(a, b, tolerance()).unwrap().1;
+            assert!(!found.is_empty(), "{y}");
+        }
+    }
+}
+
+// The top of the block reaches behind the edge at x = 2, where the other block
+// is not: how far makes no difference.
+#[test]
+fn a_face_that_reaches_far_behind_a_contact_still_overlaps() {
+    let wide = prism(
+        &[
+            [2.0, 2.0, 8.0],
+            [14.0, 2.0, 8.0 + 1.5 * T],
+            [14.0, 2.0, 10.0],
+            [2.0, 2.0, 10.0],
+        ],
+        [0.0, 4.0, 0.0],
+    );
+    let ways = [v(1.0, 0.0, 0.0), v(8.0, 0.0, T).normalized().unwrap()];
+    let from = p(2.0, 4.0, 8.0);
+    for low in [0.0, -6.0, -7.0, -20.0] {
+        let (long, wide) = pair(&boxed([low, 0.0, 0.0], [8.0; 3]), &wide);
+        let faces = [
+            (&long, face_at(&long, p(4.0, 4.0, 8.0))),
+            (&wide, face_at(&wide, p(8.0, 4.0, 8.0 + 0.75 * T))),
+        ];
+        assert!(
+            overlapping(faces, ways, from, tolerance()).unwrap(),
+            "{low}"
+        );
+        let swapped = [faces[1], faces[0]];
+        assert!(
+            overlapping(swapped, [ways[1], ways[0]], from, tolerance()).unwrap(),
+            "{low}"
+        );
+    }
+}
+
+/// A half disc of radius 4 from x = 0, its top at z = 8.
+fn half_disc() -> Body {
+    let place = frame(p(0.0, 0.0, 6.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let turn = std::f64::consts::FRAC_PI_2;
+    let half = ParameterRange::new(-turn, turn).unwrap();
+    let arc = Circle::new(place, 4.0, half, tolerance()).unwrap();
+    let back = Line::between(p(0.0, 4.0, 6.0), p(0.0, -4.0, 6.0), tolerance()).unwrap();
+    let curves = vec![ProfileCurve::Circle(arc), ProfileCurve::Line(back)];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = v(0.0, 0.0, 2.0);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+// The block over the disc is farthest from it at the middle of the arc, five
+// times as far as at the chord.
+#[test]
+fn a_face_with_a_curved_side_is_compared_as_far_as_the_curve_goes() {
+    for (most, held) in [(0.99 * T, true), (1.5 * T, false)] {
+        let far = 8.0 + most * 9.0 / 5.0;
+        let block = prism(
+            &[
+                [-1.0, -6.0, 8.0],
+                [8.0, -6.0, far],
+                [8.0, -6.0, 10.0],
+                [-1.0, -6.0, 10.0],
+            ],
+            [0.0, 12.0, 0.0],
+        );
+        let (disc, block) = pair(&half_disc(), &block);
+        let faces = [
+            (&disc, face_at(&disc, p(2.0, 0.0, 8.0))),
+            (&block, face_at(&block, p(2.0, 0.0, 8.0 + most * 0.6))),
+        ];
+        let ways = [v(1.0, 0.0, 0.0), v(9.0, 0.0, far - 8.0).normalized().unwrap()];
+        let from = p(-1.0, 0.0, 8.0);
+        let found = overlapping(faces, ways, from, tolerance()).unwrap();
+        assert_eq!(found, held, "{most}");
+    }
+}
+
+// An upright face over the top, longer than it: seen from above it is a line,
+// and only where that line crosses the top's sides is it seen to stand 2 high.
+#[test]
+fn an_upright_face_does_not_lie_on_a_level_one() {
+    let wall = boxed([4.0, -1.0, 8.0], [6.0, 9.0, 10.0]);
+    let (cube, wall) = pair(&cube(), &wall);
+    let faces = [
+        (&cube, face_at(&cube, p(4.0, 4.0, 8.0))),
+        (&wall, face_at(&wall, p(4.0, 4.0, 9.0))),
+    ];
+    let ways = [v(1.0, 0.0, 0.0), v(T, 0.0, 1.0).normalized().unwrap()];
+    let found = overlapping(faces, ways, p(4.0, 4.0, 8.0), tolerance()).unwrap();
+    assert!(!found);
+}
+
+/// The cube less its quarter past x = 4 and over z = 4: an L, two of whose faces
+/// run against their surfaces.
+fn notched() -> Body {
+    let (cube, tool) = pair(&cube(), &boxed([4.0, -1.0, 4.0], [12.0, 9.0, 12.0]));
+    let options = crate::BooleanOptions::default();
+    let made = crate::boolean(cube, tool, crate::Operation::Subtraction, options).unwrap();
+    let body = made.into_body();
+    assert!(body.faces().iter().any(|(_, face)| !face.same_sense()));
+    body
+}
+
+#[test]
+fn faces_that_a_subtraction_makes_are_judged_from_outside_the_solid() {
+    let inside = boxed([2.0, 2.0, 2.0], [4.0, 6.0, 4.0]);
+    let want: [Want; 1] = [([[4.0, 2.0, 4.0], [4.0, 6.0, 4.0]], ['O', 'O'], false)];
+    assert_contacts(&notched(), &inside, &want);
+    // One side into what was cut away and one into the solid.
+    let through = prism(
+        &[[4.0, 2.0, 4.0], [6.0, 2.0, 6.0], [2.0, 2.0, 3.0]],
+        [0.0, 4.0, 0.0],
+    );
+    let want: [Want; 1] = [([[4.0, 2.0, 4.0], [4.0, 6.0, 4.0]], ['O', 'O'], true)];
+    assert_contacts(&notched(), &through, &want);
+}
+
+// Over the face by exactly the tolerance, on edges that store more: within what
+// they store only.
+#[test]
+fn a_contact_the_tolerance_off_its_face_is_refused() {
+    let loose = |z: f64| {
+        let mut square = diamond(z);
+        let edges: Vec<_> = square.edges().iter().map(|(edge, _)| edge).collect();
+        for edge in edges {
+            square.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
+        }
+        square
+    };
+    assert_edge_on_face(&cube(), &loose(8.0 + T));
+    let (a, b) = pair(&cube(), &loose(8.0 + under()));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert_eq!(edge_contacts(a, b, tolerance()).unwrap().1.len(), 1);
+    }
 }
 
 /// A prism on the line `x`, `z = 8` at `y = 2` that has risen by `rise` at

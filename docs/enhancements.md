@@ -557,7 +557,7 @@ real p-curve and expect it kept on a side that has no face.
 ## Boxes end to end: what the tests leave out
 
 **What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits, and one of `run` itself showed in their review.
-- Every one of the 1267 pairs in which the boxes touch is refused, as `EdgeOnFace`, for all three operations in both orders: none of those 7602 calls gives a body. P5-37 and P5-38 take them.
+- Of the 1267 pairs in which the boxes touch, only the 8 that share one corner and nothing else are answered: 32 of the 7602 calls give a body and 16, the unions, are `NonManifoldResult`. The other 1259 pairs are refused, as `EdgeOnFace`, for all three operations in both orders. P5-37 and P5-38 take them.
 - The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
 - They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
 - Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
@@ -572,6 +572,21 @@ real p-curve and expect it kept on a side that has no face.
 **Cost.** Option 2 is one constant, `MEASURED`, and some minutes of test time in a debug build.
 
 **Source.** P5-32.
+
+## Edges in a face that only touch it: what is still refused
+
+**What.** `run` goes on with an edge that lies in the plane or cylinder of a face and reaches the face only where `intersect_curve_curve` finds it meeting the edges around it, at the tolerance of the call. Everything else is `EdgeOnFace`, and some of that is more cautious than it needs to be.
+- A contact that a stored tolerance alone makes, as at a loose corner or edge, is refused, though it is a single point.
+- So is an edge that leans on an edge of the face at so small an angle that the meeting found is the tolerance or more from where the two were seen to be near, and a pair of curves that `intersect_curve_curve` cannot intersect.
+- A rim that touches an edge at a point gets past this check, and is then refused as `TangentContact` where the walls of the two bodies touch there.
+
+**When it matters.** The first two, for bodies with loose entities or faces at a slight angle. Nothing is wrong: the call hands the operands back.
+
+**Options.**
+1. **Leave them.** Recommended: a refusal costs little, and a contact read wrongly would make a wrong body.
+2. Judge a loose contact at the stored tolerance, which needs the later steps to take the same vertex.
+
+**Source.** P5-37, the point contacts.
 
 ## A box and a drum: flush faces, and near misses
 

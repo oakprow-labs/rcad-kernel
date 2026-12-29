@@ -1120,6 +1120,21 @@ the loop is off the cylinder, so the nearest point in space is not quite the one
 square to the surface. Sections 1.2 tolerances apart are still expected not to
 meet. No other test changed.
 
+## Boxes that share one corner are answered (P5-37, point contacts) — 2026-12-29
+
+`assert_touching` in `crates/kernel/src/assemble/tests/end_to_end.rs`, which the
+twelve tests `touching_along_the_axes::a` to `f` and `touching_turned::a` to `f`
+run, expected every call on two boxes that touch to be refused as `EdgeOnFace`,
+and counted no bodies and six refusals for each pair. It now takes the expected
+answer from the relation. For the 8 pairs that share one corner and nothing
+else: a body that is what the cells have for the intersection and both
+subtractions, and `NonManifoldResult` for the union. For the other 1259 pairs it
+is `EdgeOnFace` as before, and every call is still checked by itself. The count
+in each part is replaced by
+`the_relations_that_touch_are_counted_by_what_they_share`, which pins 8, 108 and
+1151 pairs, and so 32 bodies, 16 `NonManifoldResult` and 7554 `EdgeOnFace`. No
+test name is gone.
+
 ## A plate cut through its hole is split now (P5-25, part 2) — 2026-12-26
 
 A face with holes was refused with `FaceHasHoles`. The second part of P5-25 splits it where chains join its holes to the loop that is split, so one half of a test in `crates/kernel/src/split_faces/tests.rs` changes.

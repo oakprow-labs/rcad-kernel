@@ -5354,11 +5354,16 @@ assert_eq!(pipe.body().faces().len(), 4);
 ## Booleans
 
 **Not supported yet**, each a typed error: faces on one surface that touch or overlap (so a box
-on a box, or a boss standing on a face), an edge in a face, tangent contact,
+on a box, or a boss standing on a face), an edge that shares a stretch with a
+face it lies in, tangent contact,
 equal cylinders that cross, a sheet, a cavity in an operand or in the result,
 and any face that is on neither a plane nor a cylinder, even one far from the
 other body. Nor is an edge on a curve type of the caller's own: a call with one
 may be refused. A later version may give a body for the same call.
+
+An edge in the plane of a face may touch it at points, as where two boxes share
+one corner only. Their intersection is then empty, a subtraction is the first
+body, and their union is `BooleanFault::NonManifoldResult`.
 
 A call can also be refused, as `BooleanFault::Unsolved`, where two cylinder
 walls cross at a small angle, even far from every vertex. Where a result is built

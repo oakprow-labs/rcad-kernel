@@ -142,6 +142,26 @@ fn prisms_that_share_only_a_corner_are_not_manifold() {
     assert_counts(&solid, expected);
 }
 
+/// Two hollows that share one corner. Inside the solid the quarters round that
+/// corner are still connected; only those of the hollows are not. The outer
+/// sphere and one for each hollow give 6, and the shared corner takes 1 away.
+#[test]
+fn hollows_that_touch_at_a_corner_are_not_manifold() {
+    let block = prism(&[[0, 6], [12, 6], [12, 14], [0, 14]], 2, 10);
+    let low = prism(&DIAMOND, 3, 6);
+    let high = prism(&[[8, 8], [10, 10], [8, 12], [6, 10]], 6, 9);
+    assert!(block.difference(&low).is_manifold());
+    assert!(block.difference(&high).is_manifold());
+    let expected = Counts {
+        volume: 720.0,
+        area: 544.0 + 48.0 * SQRT_2,
+        lumps: 1,
+        euler: 5,
+        manifold: false,
+    };
+    assert_counts(&block.difference(&low).difference(&high), expected);
+}
+
 fn cube_of_eight() -> DiagonalCells {
     DiagonalCells::block([0, 0, 0], [8, 8, 8])
 }

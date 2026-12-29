@@ -6012,7 +6012,7 @@ Under that limit:
 
 **Cost.** Option 2 changes `strands` in `crates/intersect/src/curve_curve/strands.rs` and how crossings are counted in such a place. Option 3 is small.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/runs.rs`).
+**Source.** PR #489, P5-36 (`crates/intersect/src/curve_curve/runs.rs`).
 
 ## Splines that run together, but not to rounding, up to a knot have a point and no stretch
 
@@ -6026,7 +6026,7 @@ Under that limit:
 
 **Cost.** Option 2 is one comparison in `is_one` in `crates/intersect/src/curve_curve/runs.rs`, and a rule for the crossings.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/runs.rs`).
+**Source.** PR #489, P5-36 (`crates/intersect/src/curve_curve/runs.rs`).
 
 ## Inside the tolerance some answers for a pair with a spline are not certain
 
@@ -6048,7 +6048,7 @@ Under that limit:
 
 **Cost.** Option 2 changes `foot` in `crates/intersect/src/curve_curve/track.rs` and `aside_at_edge` and `last_aside` in `crossings.rs` beside it.
 
-**Source.** PR #487, PR #488 and PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
+**Source.** PR #487, PR #488 and PR #489, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
 
 ## The contact of a very shallow meeting can be up to rounding
 

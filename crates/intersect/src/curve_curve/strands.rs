@@ -11,7 +11,7 @@
 
 use super::track::{Chord, Track};
 use crate::IntersectError;
-use geometry::Point3;
+use geometry::{ParameterRange, Point3};
 use numeric::Tolerance;
 use std::cell::Cell;
 
@@ -61,6 +61,7 @@ struct Tile {
     chord: Chord,
     feet: [(f64, f64); 2],
     chords: Vec<Chord>,
+    is_first: bool,
 }
 
 /// Adds a stretch to those before it, as one with the last if they meet.
@@ -140,17 +141,29 @@ impl<'a> Search<'a> {
         let mut found = Vec::new();
         let limit = within.linear() + self.rounding;
         let foot = |p: Point3| self.second.foot(other, p);
-        let mut waiting = vec![Tile {
-            chord: Chord::of(own),
-            feet: [foot(own.start)?, foot(own.end)?],
-            chords: vec![Chord::of(across)],
-        }];
+        // Cut first beside the ends of the other piece, so that a tile of a curve
+        // and of a copy of it are one polynomial.
+        let sides = self
+            .first
+            .chords(piece, (own.from, own.to), &[across.start, across.end])?;
+        let mut waiting = Vec::new();
+        for chord in sides.into_iter().rev() {
+            waiting.push(Tile {
+                chord,
+                feet: [foot(chord.start)?, foot(chord.end)?],
+                chords: vec![Chord::of(across)],
+                is_first: true,
+            });
+        }
         while let Some(mut tile) = waiting.pop() {
             self.step()?;
             let Chord { from, to, sag, .. } = tile.chord;
             let [before, after] = tile.feet;
             let at_ends = before.1.max(after.1);
-            let most = at_ends + sag + across.sag(before.0, after.0);
+            let mut most = at_ends + sag + across.sag(before.0, after.0);
+            if tile.is_first && !within.is_zero(most) {
+                most = most.min(self.copied((from, to), (before.0, after.0)));
+            }
             if within.is_zero(most) {
                 if is_coarse {
                     return Err(IntersectError::BudgetExceeded {});
@@ -181,11 +194,13 @@ impl<'a> Search<'a> {
                 chord: right,
                 feet: [between, after],
                 chords: tile.chords.clone(),
+                is_first: false,
             });
             waiting.push(Tile {
                 chord: left,
                 feet: [before, between],
                 chords: tile.chords,
+                is_first: false,
             });
         }
         self.joined((piece, other), found)
@@ -216,6 +231,48 @@ impl<'a> Search<'a> {
             waiting.extend(self.second.halves(other, &chord)?);
         }
         Ok(least)
+    }
+
+    /// A bound on the distance between two stretches at even shares of them, if
+    /// both are splines of one degree: that of their control points. It is
+    /// rounding if one is a copy of the other, however long they are.
+    fn copied(&self, own: (f64, f64), across: (f64, f64)) -> f64 {
+        let part = |track: &Track, (from, to): (f64, f64)| {
+            let range = ParameterRange::new(from.min(to), from.max(to)).ok()?;
+            track.spline()?.restrict(range).ok()
+        };
+        let (Some(a), Some(b)) = (part(self.first, own), part(self.second, across)) else {
+            return f64::INFINITY;
+        };
+        let points = |curve: &nurbs::NurbsCurve| -> Vec<(Point3, f64)> {
+            let weights = curve.weights().iter().copied();
+            curve
+                .control_points()
+                .iter()
+                .copied()
+                .zip(weights)
+                .collect()
+        };
+        let (a, mut b) = (points(&a), points(&b));
+        if across.1 < across.0 {
+            b.reverse();
+        }
+        if a.len() != b.len() {
+            return f64::INFINITY;
+        }
+        // Weights that differ by a share of `uneven` move a point by up to that
+        // share of the size of its hull.
+        let (mut apart, mut size, mut uneven) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for (p, q) in a.iter().zip(&b) {
+            apart = apart.max((p.0 - q.0).length());
+            size = size.max((q.0 - b[0].0).length());
+            uneven = uneven.max(((p.1 / a[0].1) / (q.1 / b[0].1) - 1.0).abs());
+        }
+        if uneven < 0.5 {
+            apart + 4.0 * uneven * size
+        } else {
+            f64::INFINITY
+        }
     }
 
     /// How fast the distance from a piece of the second curve grows at `t` of one

@@ -139,16 +139,9 @@ impl CurveCurveIntersection {
 /// [`Cylinder`], of which only the carrier counts and not its domains. Each curve
 /// is to lie in it, as [`intersect_curve_surface`] judges that.
 ///
-/// Some pairs are not solved yet. With a spline that is so if the curves may run
-/// together up to a place that is no end of either: while they stay less than the
-/// tolerance apart they get to two places that are the tolerance or more apart, and
-/// at one of the two or both is a knot, the seam of a closed curve, or a place where a
-/// spline stands still. A crossing so shallow that it takes in two such places is
-/// refused with them.
-///
-/// Without a spline it is so for the pairs below, unless the two whole curves are
-/// taken for one: that is if a bound on how far apart they get, which can be about
-/// twice the real distance, is less than the tolerance.
+/// Some pairs without a spline are not solved yet, unless the two whole curves are
+/// taken for one: that is if a bound on how far apart they get, which can be about twice the
+/// real distance, is less than the tolerance.
 ///
 /// - two ellipses on a plane;
 /// - two ellipses on a cylinder, where one stays less than the tolerance from
@@ -209,6 +202,11 @@ impl CurveCurveIntersection {
 ///   fast, it touches. Which way it heads is taken from where it is a 1,024th of
 ///   the tolerance from its end: a few control points in one place there change
 ///   nothing.
+/// - A stretch is also bounded where a spline changes from one polynomial to
+///   another, if the two curves are one from there on, to rounding: a spline with
+///   a straight part runs along a line for that part. A knot that changes nothing
+///   bounds nothing. A place where the spline goes straight back, and the seam of
+///   a closed one, count as knots here.
 /// - A part is as long as it gets far: it is a stretch if some place of it is the
 ///   tolerance or more from one of its ends, on each curve.
 /// - A spline whose ends are less than the tolerance apart is closed, and those
@@ -251,13 +249,16 @@ impl CurveCurveIntersection {
 ///
 /// - The search takes more than about a million steps. That is so for curves that
 ///   bend and stay about the tolerance apart, or a few times that, for a long way.
+///   It is so too for two that each go to and fro hundreds of times within the
+///   tolerance of the other.
 ///   First every piece of one curve is held against every piece of the other,
 ///   which is not counted: two splines of 6,000 control points take seconds.
 /// - Rounding is a sixteenth of the tolerance or more where the curves are near
 ///   each other. It is taken as 2^-52 of a parameter times the speed of the curve
 ///   there, or 2^-48 of the distance from the origin. At a tolerance of 1e-5 mm the
 ///   first is so for a curve that goes 2,800 km for each unit of the parameter at
-///   1, or 280 m at 10,000.
+///   1, or 280 m at 10,000. Less than that can still hide whether two curves are
+///   one up to a knot.
 pub fn intersect_curve_curve(
     first: &dyn Curve,
     second: &dyn Curve,

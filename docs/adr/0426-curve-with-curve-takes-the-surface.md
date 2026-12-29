@@ -83,3 +83,5 @@ Edit (2026-12-29): PR #487 solves pairs with a spline that meet away from the en
 
 Edit (2026-12-29): PR #488 solves pairs with a spline that meet at an end or at a seam, and finds the stretches along which they run together between ends.
 `UnsupportedCurve` still covers a pair with a spline that may run together up to a knot. The contact of a curve that ends on the other without a clear way through rests on samples as well: on which side of the other it was last is looked for among 64 places, so that of a curve that weaves between those inside the tolerance can be wrong (docs/enhancements.md).
+
+Edit (2026-12-29): PR #489 lets a knot of a spline, the seam of a closed one, or a place where it goes straight back bound a stretch too, if the curves are the same beside it to rounding. So `UnsupportedCurve` no longer covers splines. The other pairs named above are still refused.

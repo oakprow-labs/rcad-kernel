@@ -133,6 +133,21 @@ fn splines_on_a_cylinder_meet_as_the_same_curves_in_closed_form() {
     assert!(points > 100, "{points}");
 }
 
+#[test]
+fn splines_that_nearly_touch_do_as_the_same_curves_in_closed_form() {
+    let mut random = Random(363);
+    let mut points = 0;
+    for case in 0..200 {
+        let on = world(&mut random);
+        let size = random.pick(&SCALES);
+        // Away from where the last bits decide.
+        let by = random.pick(&[-9.0, -3.0, -0.7, 0.0, 0.7, 1.4, 5.0]) + random.between(0.0, 0.2);
+        let (a, b) = nearly_touching(&mut random, on, size, by * tol().linear(), true);
+        points += compare_twins(&*a, &*b, &plane_of(on), size, case);
+    }
+    assert!(points > 100, "{points}");
+}
+
 /// Away from its knots, so that the touch is not beside one of them.
 #[test]
 fn a_large_circle_that_touches_a_line_between_its_knots_has_one_point() {

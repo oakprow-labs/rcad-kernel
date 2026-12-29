@@ -73,6 +73,73 @@ fn a_corner_of_repeated_control_points_is_met_as_its_arms_lie() {
     assert!(seen.iter().all(|&count| count > 40), "{seen:?}");
 }
 
+/// Four ways off to the rim, from bends that are all less than the tolerance from
+/// the origin. The curves cross if their ends take turns around the rim.
+fn tangled(random: &mut Random, angles: [f64; 2], within: f64, degree: usize) -> NurbsCurve {
+    let far = |angle: f64, r: f64| [r * angle.cos(), r * angle.sin(), 0.0];
+    let mut points: Vec<[f64; 3]> = [2.0, 1.5, 1.0].map(|r| far(angles[0], r)).to_vec();
+    for i in 0..2 + random.below(3) {
+        let last = points[points.len() - 1];
+        points.push(if i > 0 && random.below(4) == 0 {
+            last
+        } else {
+            [0; 3].map(|_| 0.45 * within * random.between(-1.0, 1.0))
+        });
+        let last = points.len() - 1;
+        points[last][2] = 0.0;
+    }
+    points.extend([1.0, 1.5, 2.0].map(|r| far(angles[1], r)));
+    let mut knots = vec![0.0; degree + 1];
+    for _ in 0..points.len() - degree - 1 {
+        knots.push(knots[knots.len() - 1] + random.between(0.3, 1.5));
+    }
+    knots.extend(vec![knots[knots.len() - 1] + 1.0; degree + 1]);
+    let weights = points.iter().map(|_| random.between(0.4, 2.0)).collect();
+    let points = points.iter().map(|&p| point(p)).collect();
+    NurbsCurve::new(KnotVector::new(degree, knots).unwrap(), points, weights).unwrap()
+}
+
+/// Whether two curves cross is decided by where they come from and go to, however
+/// they bend on the way inside the tolerance.
+#[test]
+fn curves_that_bend_inside_the_tolerance_cross_as_their_ends_lie() {
+    let mut random = Random(391);
+    let within = binary().linear();
+    let mut seen = [0, 0];
+    for case in 0..45 {
+        let start = random.between(0.0, TAU);
+        // Ends a quarter radian or more apart, so that each arm leaves on its own.
+        let mut ends = [0.0; 4];
+        for i in 1..4 {
+            ends[i] = ends[i - 1] + random.between(0.25, 1.7);
+        }
+        if ends[3] > TAU - 0.25 {
+            continue;
+        }
+        let ends = ends.map(|angle| start + angle);
+        let (one, two, crosses) = match random.below(3) {
+            0 => ([ends[0], ends[2]], [ends[3], ends[1]], true),
+            1 => ([ends[0], ends[1]], [ends[2], ends[3]], false),
+            _ => ([ends[3], ends[0]], [ends[1], ends[2]], false),
+        };
+        let degree = 1 + random.below(3);
+        let curve = tangled(&mut random, one, within, degree);
+        let degree = 1 + random.below(3);
+        let other = tangled(&mut random, two, within, degree);
+        let result = solve(&curve, &other, &floor(), binary());
+        let what = format!("case {case}, {crosses}: {result:?}");
+        assert!(result.overlaps().is_empty(), "{what}");
+        let odd = result.points().iter().filter(|p| p.contact == Transversal);
+        assert_eq!(odd.clone().count() % 2, usize::from(crosses), "{what}");
+        for crossing in odd {
+            let across = other.evaluate(crossing.parameter_second).unwrap();
+            assert!((across - crossing.point).length() < 1e-9, "{what}");
+        }
+        seen[usize::from(crosses)] += 1;
+    }
+    assert!(seen.iter().all(|&count| count > 9), "{seen:?}");
+}
+
 /// A V on a cylinder with its tip at the angle `turn` and height 0, or a bend
 /// `near` wide and deep in place of the tip.
 #[test]
@@ -397,6 +464,44 @@ fn an_end_goes_on_through_a_place_with_several_control_points() {
             }
         }
     }
+}
+
+/// It gets half the tolerance through the line, and back to it with no way through
+/// at its end.
+#[test]
+fn a_curve_that_crosses_and_ends_along_the_other_has_crossed() {
+    let deep = 0.5 * BINARY;
+    let points = [
+        [-4.0, 3.0],
+        [-2.0, 0.5 * (3.0 - deep)],
+        [0.0, -deep],
+        [2.0, 0.0],
+        [4.0, 0.0],
+    ];
+    let points = points.map(|[x, y]| point([x, y, 0.0])).to_vec();
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0]).unwrap();
+    let curve = NurbsCurve::new(knots, points, vec![1.0; 5]).unwrap();
+    for curve in [&curve, &curve.reversed().unwrap()] {
+        for way in straight([-6.0, 0.0, 0.0], [6.0, 0.0, 0.0]) {
+            let what = format!("{:?}", way.domain());
+            assert_eq!(contact(curve, &*way, &what), Transversal, "{what}");
+        }
+    }
+}
+
+/// After they cross, both turn away and come within the tolerance once more, less
+/// than it from the crossing along each: one point, and they have crossed.
+#[test]
+fn a_touch_beside_a_crossing_is_one_point_with_it() {
+    let of = |up: f64| {
+        let points = [[-2000.0, -1000.0], [0.0; 2], [0.0, 0.8], [0.6, 0.3]];
+        let points = [&points[..], &[[2000.0, 1000.0]]].concat();
+        let points = points
+            .iter()
+            .map(|[x, y]| [x * BINARY, up * y * BINARY, 0.0]);
+        polyline(&points.collect::<Vec<_>>())
+    };
+    assert_eq!(contact(&of(1.0), &of(-1.0), "one"), Transversal);
 }
 
 #[test]

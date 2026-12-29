@@ -1,16 +1,18 @@
 //! Splines that run fast over their parameter, far from 0, so that the steps
-//! between neighbouring parameters count beside the tolerance.
+//! between neighbouring parameters count beside the tolerance; and long curves
+//! that are one up to a knot.
 
-use crate::curve_curve_splines::{graph, polyline};
-use crate::curve_curve_support::{binary, floor, only_points, round, segment, solve};
+use crate::curve_curve_splines::{graph, polyline, product_of};
+use crate::curve_curve_support::{binary, circle, floor, only_points, round, segment, solve};
 use crate::curve_roots::{BINARY, JUST_OVER, point};
-use crate::fixtures::tol;
+use crate::fixtures::{range, tol};
 use crate::splines::{Random, Twin};
-use geometry::Curve;
+use geometry::{Curve, Point3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
 use rcad_intersect::Contact::{Tangent, Transversal};
-use rcad_intersect::{Contact, IntersectError, intersect_curve_curve};
+use rcad_intersect::{Contact, CurveCurveIntersection, IntersectError, intersect_curve_curve};
+use std::time::{Duration, Instant};
 
 /// One Bezier curve over `at` to `at + width`.
 fn over(at: f64, width: f64, points: &[[f64; 2]], weights: &[f64]) -> NurbsCurve {
@@ -182,6 +184,56 @@ fn random_uneven_splines_meet_alike_over_any_parameters() {
     assert!(met > 60, "{met}");
 }
 
+/// An arc of `turn` as a spline that goes on straight for `tail`, over one
+/// parameter more.
+fn with_tail(radius: f64, turn: f64, tail: f64) -> (NurbsCurve, f64) {
+    let arc = circle([0.0; 3], [1.0, 0.0, 0.0], radius, (0.0, turn));
+    let along = arc.derivatives(turn, 1).unwrap().get(1).unwrap();
+    let end = arc.evaluate(turn).unwrap();
+    let spline = Twin::circle(arc).spline;
+    let mut knots = spline.knots().as_slice().to_vec();
+    let last = knots[knots.len() - 1];
+    knots.pop();
+    knots.extend([last + 1.0; 3]);
+    let mut points: Vec<Point3> = spline.control_points().to_vec();
+    let mut weights = spline.weights().to_vec();
+    let weight = weights[weights.len() - 1];
+    for share in [0.5, 1.0] {
+        points.push(end + along * (share * tail / radius));
+        weights.push(weight);
+    }
+    let knots = KnotVector::new(2, knots).unwrap();
+    (NurbsCurve::new(knots, points, weights).unwrap(), last)
+}
+
+#[test]
+fn a_long_arc_with_a_tail_runs_along_its_circle_up_to_the_knot() {
+    for (radius, turns) in [(8.0, [0.5, 3.0]), (1e3, [1.5, 3.0]), (1e4, [0.5, 1.5])] {
+        for turn in turns {
+            let (curve, knot) = with_tail(radius, turn, 0.3 * radius);
+            let start = curve.domain().start();
+            let ring = round(0.0, 0.0, radius);
+            let spline = Twin::circle(ring).spline;
+            for other in [&ring as &dyn Curve, &spline] {
+                let one = intersect_curve_curve(&curve, other, &floor(), tol()).unwrap();
+                let two = intersect_curve_curve(other, &curve, &floor(), tol()).unwrap();
+                let shared = [
+                    (&one, one.overlaps()[0].range_first),
+                    (&two, two.overlaps()[0].range_second),
+                ];
+                for (result, range) in shared {
+                    assert!(result.points().is_empty(), "{radius} {turn}: {result:?}");
+                    assert_eq!(result.overlaps().len(), 1, "{radius} {turn}: {result:?}");
+                    assert_eq!((range.start(), range.end()), (start, knot), "{result:?}");
+                }
+            }
+            let along = intersect_curve_curve(&curve, &ring, &floor(), tol()).unwrap();
+            let on_ring = along.overlaps()[0].range_second;
+            assert!((on_ring.end() - turn).abs() < 1e-9, "{along:?}");
+        }
+    }
+}
+
 /// A circle of 10 m, and one that is wider by a share of the tolerance or a part of it.
 #[test]
 fn large_splines_side_by_side_share_a_stretch_or_are_refused() {
@@ -192,7 +244,15 @@ fn large_splines_side_by_side_share_a_stretch_or_are_refused() {
         let result = intersect_curve_curve(&ring, other, &floor(), tol());
         matches!(result, Err(IntersectError::BudgetExceeded { .. }))
     };
-    assert!(is_refused(&wider(0.9)));
+    let near = wider(0.9);
+    let part = near.restrict(range(0.1, 6.2)).unwrap();
+    for other in [&near, &part] {
+        let result = intersect_curve_curve(&ring, other, &floor(), tol()).unwrap();
+        assert!(result.points().is_empty(), "{result:?}");
+        assert_eq!(result.overlaps().len(), 1, "{result:?}");
+        assert_eq!(result.overlaps()[0].range_second, other.domain());
+    }
+    assert!(is_refused(&wider(1.1)));
 }
 
 /// The parabola would touch the axis `short` after its end. Straight on from
@@ -244,6 +304,37 @@ fn an_end_crosses_only_if_it_would_while_it_bent_twice_as_fast() {
     }
 }
 
+/// The other passes at `by` over a side that is 2 mm long, and crosses it. Beside
+/// a fast one that is no more than rounding may be, so it could be one with it.
+#[test]
+fn a_side_that_may_be_one_with_a_line_by_its_steps_is_refused() {
+    let points = [[-1.0, 5.0, 0.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]].map(point);
+    let sides = |width: f64| {
+        let end = 8192.0;
+        let knots = vec![end - 2.0 * width, end - 2.0 * width, end - width, end, end];
+        let knots = KnotVector::new(1, knots).unwrap();
+        NurbsCurve::new(knots, points.to_vec(), vec![1.0; 3]).unwrap()
+    };
+    let slanted = |by: f64| segment([-1.0, -by, 0.0], [1.0, by, 0.0]);
+    let wide = |by: f64| segment([-2.0, -2.0 * by, 0.0], [2.0, 2.0 * by, 0.0]);
+    let (slow, quick) = (sides(1.0), sides(2f64.powi(-15)));
+    let by = 0.25 * tol().linear();
+    assert_eq!(contacts(&slow, &wide(by)).len(), 1);
+    assert!(is_refused(&quick, &wide(by), tol()));
+    // At one end this is too far to be one, whatever the other end is.
+    let aside = segment([-2.0, -0.4 * by, 0.0], [3.0, 6.6 * by, 0.0]);
+    for curve in [&slow, &quick] {
+        assert_eq!(contacts(curve, &aside).len(), 1);
+    }
+    // Ends of both bound what they share, however fast one is.
+    for curve in [&slow, &quick] {
+        let along = intersect_curve_curve(curve, &slanted(0.0), &floor(), tol()).unwrap();
+        assert_eq!(along.overlaps().len(), 1, "{along:?}");
+        let along = intersect_curve_curve(curve, &wide(0.0), &floor(), tol()).unwrap();
+        assert_eq!(along.overlaps().len(), 1, "{along:?}");
+    }
+}
+
 /// The rounding of a place counts as `2^-48` of its distance from the origin,
 /// which at `2^34` mm is a sixteenth of this tolerance.
 #[test]
@@ -259,4 +350,107 @@ fn places_that_round_by_a_sixteenth_of_the_tolerance_are_refused() {
     for end in [limit, limit + 1.0, 64.0 * limit] {
         assert!(is_refused(&level(end), &steep(end), tolerance), "{end}");
     }
+}
+
+/// The spline meets the line at nine even places up to its knot at 8, by half the
+/// tolerance on either side between them, and then leaves it.
+#[test]
+fn a_spline_that_weaves_about_a_line_up_to_a_knot_shares_no_stretch() {
+    let roots: Vec<f64> = (0..=8).map(f64::from).collect();
+    let height = |x: f64| roots.iter().map(|root| x - root).product::<f64>();
+    let highest = (0..=800).map(|i| height(f64::from(i) / 100.0).abs());
+    let lead = 0.5 * tol().linear() / highest.fold(0.0, f64::max);
+    let mut points: Vec<Point3> = graph(&product_of(lead, &roots, 9))
+        .control_points()
+        .to_vec();
+    points.extend((1..=9).map(|i| point([8.0 + f64::from(i), f64::from(i), 0.0])));
+    let knots = [vec![0.0; 10], vec![8.0; 9], vec![16.0; 10]].concat();
+    let count = points.len();
+    let knots = KnotVector::new(9, knots).unwrap();
+    let curve = NurbsCurve::new(knots, points, vec![1.0; count]).unwrap();
+    let line = segment([-4.0, 0.0, 0.0], [20.0, 0.0, 0.0]);
+    assert_eq!(contacts(&curve, &line).len(), 1);
+}
+
+/// The result, if it comes in time. Each pair below takes up to about 10 seconds in a
+/// debug build. Without a sorted lookup for each knot each takes over five minutes.
+fn in_time(a: &NurbsCurve, b: &NurbsCurve) -> Result<CurveCurveIntersection, IntersectError> {
+    let start = Instant::now();
+    let result = intersect_curve_curve(a, b, &floor(), tol());
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(150), "{elapsed:?}");
+    result
+}
+
+/// Many knots, at each of which the two could part.
+#[test]
+fn long_polylines_that_share_their_middle_are_solved_in_time() {
+    let count = 2000;
+    let middle = (0..count).map(|i| {
+        let angle = 6.0 * f64::from(i) / f64::from(count);
+        [100.0 * angle.cos(), 70.0 * angle.sin(), 0.0]
+    });
+    let middle: Vec<[f64; 3]> = middle.collect();
+    let between = |start: [f64; 3], end: [f64; 3]| {
+        let mut points = vec![start];
+        points.extend(&middle);
+        points.push(end);
+        polyline(&points)
+    };
+    let one = between([110.0, 8.0, 0.0], [120.0, -40.0, 0.0]);
+    let two = between([130.0, 5.0, 0.0], [118.0, -27.0, 0.0]);
+    let result = in_time(&one, &two).unwrap();
+    assert!(result.points().is_empty(), "{:?}", result.points());
+    let shared = range(1.0, f64::from(count));
+    let overlaps = result.overlaps();
+    assert_eq!(overlaps.len(), 1, "{overlaps:?}");
+    assert_eq!(
+        (overlaps[0].range_first, overlaps[0].range_second),
+        (shared, shared)
+    );
+}
+
+/// Each piece of one is near each of the other, so they join in 90,000 places.
+#[test]
+fn two_tangles_inside_the_tolerance_are_solved_in_time() {
+    let mut random = Random(384);
+    let half = 0.45 * tol().linear();
+    let mut place = || {
+        [
+            random.between(-half, half),
+            random.between(-half, half),
+            0.0,
+        ]
+    };
+    let tangle: Vec<[f64; 3]> = (0..14).map(|_| place()).collect();
+    let knots: Vec<f64> = (0..=13).map(f64::from).collect();
+    let knots = KnotVector::new(3, [vec![0.0; 3], knots, vec![13.0; 3]].concat()).unwrap();
+    let between = |start: [f64; 3], end: [f64; 3]| {
+        let mut points = vec![point(start)];
+        points.extend(tangle.iter().copied().map(point));
+        points.push(point(end));
+        NurbsCurve::new(knots.clone(), points, vec![1.0; 16]).unwrap()
+    };
+    let one = between([-10.0, 3.0, 0.0], [10.0, 4.0, 0.0]);
+    let two = between([-9.0, -5.0, 0.0], [8.0, 7.0, 0.0]);
+    let result = in_time(&one, &two).unwrap();
+    assert_eq!(result.points().len(), 1, "{result:?}");
+    assert!(result.overlaps().is_empty(), "{result:?}");
+}
+
+/// Every side of one is on every side of the other.
+#[test]
+fn polylines_to_and_fro_over_one_side_are_solved_or_refused_in_time() {
+    let folded = |count: usize| -> NurbsCurve {
+        let points = (0..count).map(|i| [if i % 2 == 0 { 0.0 } else { 5.0 }, 0.0, 0.0]);
+        polyline(&points.collect::<Vec<_>>())
+    };
+    let result = in_time(&folded(40), &folded(41)).unwrap();
+    assert!(result.points().is_empty(), "{:?}", result.points());
+    assert_eq!(result.overlaps().len(), 78);
+    let refused = in_time(&folded(300), &folded(301));
+    assert!(matches!(
+        refused,
+        Err(IntersectError::BudgetExceeded { .. })
+    ));
 }

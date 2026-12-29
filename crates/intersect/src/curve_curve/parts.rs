@@ -3,8 +3,7 @@
 //! The pairs of parameters at which the curves are nearer than the tolerance
 //! make up parts of the plane of the two parameters. Each strand is one piece of
 //! such a part, and strands that meet at an end of a piece are of one part. A
-//! part is a point, or holds the stretches that run through it. Curves that may run
-//! together up to a place that is no end of either are refused.
+//! part is a point, or holds the stretches that run through it.
 
 use super::carrier::{Shared, past};
 use super::strands::{Search, Strand};
@@ -49,8 +48,9 @@ pub(super) fn meet(
     let parts = Parts::new(&walked, &other, on, tolerance)?;
     let (mut points, mut overlaps) = (Vec::new(), Vec::new());
     let mut one_runs_along = None;
+    let runs = parts.runs()?;
     for part in parts.groups() {
-        let stretches = parts.stretches(&part)?;
+        let stretches = parts.stretches(&runs, &part)?;
         if stretches.is_empty() {
             let along = match one_runs_along {
                 Some(along) => along,

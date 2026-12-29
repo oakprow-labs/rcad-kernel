@@ -74,27 +74,18 @@ impl Parts<'_> {
             cuts.extend(over_seams.map(|(_, place)| place));
             cuts.extend(&ends[i]);
             let cuts = self.nearest_of_each(cuts)?;
-            let is_bounded = |from: &Place, to: &Place| {
-                bounds.is_some_and(|(low, high)| {
-                    low.walked <= from.walked && to.walked <= high.walked
-                })
+            let (Some(&first), Some(&last)) = (cuts.first(), cuts.last()) else {
+                continue;
             };
-            for beyond in cuts.chunk_by(|from, to| !is_bounded(from, to)) {
-                if self.may_run_together(beyond)? {
-                    return Err(IntersectError::UnsupportedCurve);
-                }
-            }
-            let mut open: Option<(Place, Place)> = None;
-            for pair in cuts.windows(2) {
-                let (from, to) = (pair[0], pair[1]);
-                if is_bounded(&from, &to) {
-                    open = Some((open.map_or(from, |(start, _)| start), to));
-                } else if let Some((from, to)) = open.take() {
-                    found.extend(self.stretch(from, to)?);
-                }
-            }
-            if let Some((from, to)) = open {
-                found.extend(self.stretch(from, to)?);
+            // A run is taken as a whole: what goes on past its bounds can be part of
+            // the stretch.
+            let is_bounded = bounds.is_some_and(|(low, high)| {
+                low.walked <= first.walked && last.walked <= high.walked
+            });
+            if is_bounded {
+                found.extend(self.stretch(first, last)?);
+            } else if self.may_run_together(&cuts)? {
+                return Err(IntersectError::UnsupportedCurve);
             }
         }
         Ok(found)

@@ -851,7 +851,10 @@ fn a_face_with_a_curved_side_is_compared_as_far_as_the_curve_goes() {
             (&disc, face_at(&disc, p(2.0, 0.0, 8.0))),
             (&block, face_at(&block, p(2.0, 0.0, 8.0 + most * 0.6))),
         ];
-        let ways = [v(1.0, 0.0, 0.0), v(9.0, 0.0, far - 8.0).normalized().unwrap()];
+        let ways = [
+            v(1.0, 0.0, 0.0),
+            v(9.0, 0.0, far - 8.0).normalized().unwrap(),
+        ];
         let from = p(-1.0, 0.0, 8.0);
         let found = overlapping(faces, ways, from, tolerance()).unwrap();
         assert_eq!(found, held, "{most}");

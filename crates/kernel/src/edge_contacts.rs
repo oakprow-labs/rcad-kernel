@@ -151,7 +151,9 @@ fn stretches(
             }
             let ends = [first.min(last), first.max(last)];
             let names = [name(bodies[0], of[0])?, name(bodies[1], of[1])?];
-            found.entry((ends, names)).or_insert((of, (side, handle), middle));
+            found
+                .entry((ends, names))
+                .or_insert((of, (side, handle), middle));
         }
     }
     Ok(())
@@ -390,8 +392,7 @@ fn crossing(
     }
     let s = cross(between, across) / turn;
     let t = cross(between, along) / turn;
-    ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t))
-        .then(|| one[0] + (one[1] - one[0]) * s)
+    ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t)).then(|| one[0] + (one[1] - one[0]) * s)
 }
 
 /// Whether two faces that leave a contact at `from`, each in its direction of

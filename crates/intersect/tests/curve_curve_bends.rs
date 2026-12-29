@@ -123,6 +123,35 @@ fn a_bend_crosses_a_line_that_its_chord_does_not_reach() {
     }
 }
 
+/// Each bends over its chord between two knots by 0.6 of the tolerance, towards the
+/// other. The curves are `over` apart in the middle and cross twice, and the chords
+/// do not.
+#[test]
+fn two_bends_cross_though_their_chords_do_not() {
+    let wide = (0.6 * BINARY).sqrt();
+    for over in [1.05, 1.1, 1.19] {
+        let bent = |up: f64| {
+            let heights = product_of(-up, &[4.0, 4.0], 2);
+            let heights: Vec<f64> = heights
+                .iter()
+                .map(|y| y + 0.5 * up * over * BINARY)
+                .collect();
+            let curve = graph(&heights).insert_knot(4.0 - wide, 1).unwrap();
+            curve.insert_knot(4.0 + wide, 1).unwrap()
+        };
+        let half = (0.5 * over * BINARY).sqrt();
+        let result = solve(&bent(1.0), &bent(-1.0), &floor(), binary());
+        assert_eq!(result.points().len(), 2, "{over}: {result:?}");
+        for (point, x) in result.points().iter().zip([4.0 - half, 4.0 + half]) {
+            assert!(
+                (point.parameter_first - x).abs() < 1e-9,
+                "{over}: {result:?}"
+            );
+            assert_eq!(point.contact, Transversal, "{over}: {result:?}");
+        }
+    }
+}
+
 /// After they cross, both turn away and come within the tolerance once more, less
 /// than it from the crossing along each. All their corners there are near each other.
 #[test]

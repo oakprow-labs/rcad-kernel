@@ -158,7 +158,16 @@ fn an_overlap_as_long_as_the_tolerance_is_a_stretch() {
     let half = 1.0 / 4096.0;
     let arc = ellipse((0.0, 0.0), 0.0, (8.0, 4.0), (-half, half));
     let ends = [arc.evaluate(-half).unwrap(), arc.evaluate(half).unwrap()];
-    let length = (ends[1] - ends[0]).length();
+    // The largest tolerance that the ends are apart by or more, told as the
+    // solver tells it and not by a rounded length.
+    let apart = |t: f64| !ends[0].coincides_with(ends[1], Tolerance::new(t, 1e-11).unwrap());
+    let mut length = (ends[1] - ends[0]).length();
+    while !apart(length) {
+        length = length.next_down();
+    }
+    while apart(length.next_up()) {
+        length = length.next_up();
+    }
     // The seam of the larger one is kept off the arc: it would cut the stretch.
     let wider = |tolerance: f64| {
         let e = 0.75 * tolerance;

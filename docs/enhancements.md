@@ -5972,7 +5972,7 @@ One pair of 300 m splines, a curve and its copy moved by 1.5 times the tolerance
 
 **Cost.** Option 2 changes `near` in `crates/intersect/src/curve_curve/strands.rs`, with a bound on how the curvature changes, and tests of it.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
+**Source.** PR #487, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
 
 ## Splines that move or lie so far that rounding counts beside the tolerance are refused
 
@@ -5990,7 +5990,7 @@ Under that limit:
 
 **Cost.** Option 2 changes how `Track` in `crates/intersect/src/curve_curve/track.rs` evaluates a spline.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
+**Source.** PR #487, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
 
 ## Two splines tangled inside the tolerance take seconds, or are refused
 
@@ -6038,6 +6038,7 @@ Under that limit:
 - Where a curve ends on the other and it is not clear which way it heads through, 64 places of the part are looked at for where it is last a 1,024th of the tolerance to one side. One that weaves through between two of those can have the wrong contact.
 - A place in the gap between the ends of a closed spline, where those are under the tolerance apart, is off the curve. Another curve beside it that ends in the gap, at almost the tolerance to one side, can have a point where a circle has a stretch.
 - A spline that goes straight back within twice the tolerance of its ends can share a point with its copy and no stretch, because each arm is judged by itself.
+- A curve that starts on the end of the other, runs straight on past it for less than the tolerance and only then turns off touches it. Which side it is on until then is up to rounding, so the contact can come out as `Transversal`. In 4,000 random pairs of this kind it did for 15.
 
 **When it matters.** Only inside design.md's guard band, which asks for 100 times the tolerance between features that are not coincident.
 
@@ -6047,7 +6048,7 @@ Under that limit:
 
 **Cost.** Option 2 changes `foot` in `crates/intersect/src/curve_curve/track.rs` and `aside_at_edge` and `last_aside` in `crossings.rs` beside it.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
+**Source.** PR #487 and PR #488, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
 
 ## The contact of a very shallow meeting can be up to rounding
 

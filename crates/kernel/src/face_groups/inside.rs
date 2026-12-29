@@ -125,8 +125,8 @@ impl<'a> Outline<'a> {
     }
 
     /// A point that is at least [`WELL_INSIDE`] tolerances from the boundary and
-    /// from what is kept off, and as far from `other`. `None` if there is none, or if the places that are
-    /// looked at do not find one.
+    /// from what is kept off, and as far from `other`. `None` if there is none,
+    /// or if the places that are looked at do not find one.
     ///
     /// It looks at the middle of the box around the face in (u, v), and then of
     /// halves of it, across the longer side. From one place to another the

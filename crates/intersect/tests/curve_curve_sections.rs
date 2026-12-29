@@ -322,21 +322,21 @@ fn cross_at(
 }
 
 /// Where the loop of `flat` about `(y, 0)` passes through the height of the
-/// section of `radius` whose heights are `slope * radius * (cos - 1)`: the
-/// parameter of the loop and the angle about the axis, beside `from`.
+/// section of `radius` whose heights are `rise + slope * radius * (cos - 1)`:
+/// the parameter of the loop and the angle about the axis, beside `from`.
 fn through_section(
     radius: f64,
     y: f64,
     (long, short): (f64, f64),
     tilt: f64,
-    slope: f64,
+    (rise, slope): (f64, f64),
     from: f64,
 ) -> (f64, f64) {
     let lean = tilt.hypot(1.0);
     let angle = |s: f64| (y + long * s.cos()).atan2(radius - short * s.sin() * tilt / lean);
     let above = |s: f64| {
         let half = (0.5 * angle(s)).sin();
-        short * s.sin() / lean + 2.0 * slope * radius * half * half
+        short * s.sin() / lean - rise + 2.0 * slope * radius * half * half
     };
     let (mut low, mut high) = (from - 0.5, from + 0.5);
     let below = above(low) < 0.0;
@@ -365,7 +365,7 @@ fn loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree() {
         let through_centre = section(radius, z - 0.3 * radius, 0.3, 0.0);
         let level = circle([0.0, 0.0, z], [1.0, 0.0, 0.0], radius, (0.0, TAU));
         let within = (1e-6, 1e-6 * size / radius);
-        for tilt in [0.0, 1e-4 * size] {
+        for tilt in [0.0, 1e-4 * size, -1e-4 * size] {
             let round = flat(radius, (0.0, z), (size, size), tilt, tolerance);
             let oval = flat(radius, (0.0, z), (size, size / 2.0), tilt, tolerance);
             let small = flat(
@@ -377,8 +377,8 @@ fn loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree() {
             );
             let across = flat(radius, (0.3 * size, z), (0.5 * size, size), tilt, tolerance);
             for (loop_, short) in [(&round, size), (&oval, size / 2.0)] {
-                let sloped =
-                    [0.0, PI].map(|s| through_section(radius, 0.0, (size, short), tilt, 0.3, s));
+                let sloped = [0.0, PI]
+                    .map(|s| through_section(radius, 0.0, (size, short), tilt, (0.0, 0.3), s));
                 let pair: (&dyn Curve, &dyn Curve) = (&**loop_, &through_centre);
                 // The loop is off the cylinder, so the point of it nearest one
                 // of the section is not quite the one square to the surface
@@ -409,6 +409,62 @@ fn loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree() {
                 })
                 .collect();
             cross_at((&*oval, &*across), &on, tolerance, &expected, loose);
+        }
+    }
+}
+
+/// The loop is two tolerances high and the circle is at three quarters of its
+/// height, so they cross where the sine of the loop's parameter is a half.
+#[test]
+fn a_flat_loop_beside_a_level_circle_crosses_it_twice() {
+    let (radius, long, short, height) = (1e4, 2.0, 0.002, 0.001);
+    let on = drum(radius);
+    let coarse = Tolerance::new(1e-3, 1e-11).unwrap();
+    let loop_ = flat(radius, (0.0, 0.0), (long, short), 0.0, coarse);
+    let level = circle([0.0, 0.0, height], [1.0, 0.0, 0.0], radius, (0.0, TAU));
+    let expected = [PI / 6.0, 5.0 * PI / 6.0].map(|s| (s, (long * s.cos() / radius).atan()));
+    let pair: (&dyn Curve, &dyn Curve) = (&*loop_, &level);
+    cross_at(pair, &on, coarse, &expected, (1e-6, 1e-10));
+}
+
+/// A cylinder only three tolerances in radius, and a tall loop beside its axis,
+/// less than two radii of the loop from it as seen along it. The loop is at
+/// height 0 at the two ends of its x radius.
+#[test]
+fn a_loop_close_beside_the_axis_of_a_thin_cylinder_crosses_a_level_circle_twice() {
+    let coarse = Tolerance::new(1e-3, 1e-11).unwrap();
+    let (radius, inside, long, short) = (3e-3, 1e-4, 1.4e-3, 8e-3);
+    let on = drum(radius);
+    let out = radius - inside;
+    let f = frame([out, 0.0, 0.0], [1.0, 0.0, 0.1], [0.0, 1.0, 0.0]);
+    let loop_ = Ellipse::new(f, long, short, ParameterRange::FULL_TURN, coarse).unwrap();
+    let level = circle([0.0; 3], [1.0, 0.0, 0.0], radius, (0.0, TAU));
+    let aside = (long / out).atan();
+    let expected = [(0.0, aside), (PI, -aside)];
+    cross_at((&loop_, &level), &on, coarse, &expected, (1e-9, 1e-9));
+}
+
+/// The section passes over the centre of the loop at 0.8 of the loop's height
+/// there. The loop leans either way out of the plane that touches the cylinder.
+#[test]
+fn a_section_near_the_top_of_a_tilted_loop_crosses_it_twice() {
+    let (radius, slope) = (1e4, 0.3);
+    let on = drum(radius);
+    let coarse = Tolerance::new(1e-3, 1e-11).unwrap();
+    let up = 0.8_f64.asin();
+    for (long, short) in [(2.0, 1.0), (1.0, 2.0)] {
+        let rise = 0.8 * short;
+        let sloped = section(radius, rise - slope * radius, slope, 0.0);
+        for steep in [1e-9, 1e-7, 1e-5, 1e-4, 3e-4] {
+            for tilt in [steep, -steep] {
+                let loop_ = flat(radius, (0.0, 0.0), (long, short), tilt, coarse);
+                let expected = [up, PI - up].map(|s| {
+                    let size = (long, short);
+                    through_section(radius, 0.0, size, tilt, (rise, slope), s)
+                });
+                let pair: (&dyn Curve, &dyn Curve) = (&*loop_, &sloped);
+                cross_at(pair, &on, coarse, &expected, (1e-5, 1e-10));
+            }
         }
     }
 }

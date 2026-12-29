@@ -5928,7 +5928,7 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Cost.** Option 2 is a bound of its own in `crates/intersect/src/curve_curve/strands.rs`.
 
-**Source.** P5-36, ellipses (PR #PRNUM).
+**Source.** P5-36, ellipses (PR #492).
 
 ## A short stretch across the seam of the curve followed is lost
 
@@ -5942,7 +5942,7 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Cost.** Option 1 changes `between_ends` in `crates/intersect/src/curve_curve.rs` and the runs in `crates/intersect/src/curve_curve/runs.rs`.
 
-**Source.** Found in P5-36, ellipses (PR #PRNUM); the rule is from PR #426.
+**Source.** Found in P5-36, ellipses (PR #492); the rule is from PR #426.
 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 

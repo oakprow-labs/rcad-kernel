@@ -1949,7 +1949,7 @@ Coincident, tangent and singular cases return their errors here.
 
 ### Stage 3: touching and coincident
 
-- [ ] **P5-36. Curve with curve.** On a shared plane or cylinder: crossings, touches
+- [x] **P5-36. Curve with curve.** On a shared plane or cylinder: crossings, touches
   and overlapping stretches of lines, circles, ellipses and fitted edges. First
   needed here. Closed forms and fitted curves may be two PRs.
   **Oracle:** crossings chosen first. Boundaries: touching at the tolerance; an

@@ -1101,6 +1101,24 @@ In `crates/kernel/src/assemble/tests.rs`, what `assert_membership` asks at one p
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
 
+## Pairs of ellipses and of loops that were refused are answered (P5-36, ellipses) — 2026-12-29
+
+Three tests expect `UnsupportedCurve` for pairs that are solved now. They are
+left as they were, and fail, until an independent check says what becomes of
+them. Each name says that the pairs are not solved, and none of them has a pair
+that is still refused.
+
+| Test, in `crates/intersect/tests` | Pairs it expects to be refused | What they give now |
+|---|---|---|
+| `two_different_ellipses_on_a_plane_are_not_solved_yet`, `curve_curve_conics.rs` | radii 8 and 4 beside radii 8 + 2 tolerances and 4, and beside the same ellipse a quarter turn on | two points, and four |
+| `ellipses_that_are_within_the_tolerance_in_parts_are_not_solved`, `curve_curve_cylinder.rs` | two sections 1.05 tolerances apart along the axis | two points that touch |
+| `loops_that_do_not_go_round_the_axis_are_not_solved`, `curve_curve_sections.rs` | small loops beside a large cylinder, with sections, a level circle and each other | points |
+
+The last check of the second test, that sections 1.2 tolerances apart along the
+axis do not meet, comes after the refusal and so is not reached. The answers for
+the pairs are tested in `curve_curve_ellipses.rs`; of the loops, on a cylinder of
+radius 1e4 only. No other test changed.
+
 ## A plate cut through its hole is split now (P5-25, part 2) — 2026-12-26
 
 A face with holes was refused with `FaceHasHoles`. The second part of P5-25 splits it where chains join its holes to the loop that is split, so one half of a test in `crates/kernel/src/split_faces/tests.rs` changes.

@@ -762,6 +762,38 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
     });
     let points = [on(-far), beside(-3.8 * far * far, 2.4 * far * far), on(far)];
     let parabola = spline(2, &[-far, -far, -far, far, far, far], &points);
+    // From their common start straight on for 1.25 of the tolerance, where one turns off.
+    let from_start = |corners: &[[f64; 2]]| {
+        let points = corners.iter().map(|&[x, y]| beside(x, y));
+        polyline(&points.collect::<Vec<_>>())
+    };
+    let turns_off = from_start(&[[0.0, 0.0], [0.5, 0.0], [1.25, 0.0], [500.0, -500.0]]);
+    let goes_on = from_start(&[[0.0, 0.0], [0.75, 0.0], [500.0, 0.0]]);
+    let (turns_off_back, goes_on_back) =
+        (turns_off.reversed().unwrap(), goes_on.reversed().unwrap());
+    // One over the tolerance wide bend between two knots, and from there to a third
+    // that is less than the tolerance from all of it, not quite on each other.
+    let hook = |start: [f64; 2], turn: f64, third: f64, end: [f64; 2]| {
+        let points = [
+            start,
+            [0.5 * start[0], 0.5 * start[1]],
+            [0.0, 0.0],
+            [-1.6, 1.2],
+            [0.6, 0.0],
+            [0.9, turn],
+            [0.0, third],
+            [0.5 * end[0], 0.5 * end[1]],
+            end,
+        ];
+        let points = points.map(|[x, y]| beside(x, y));
+        let knots = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0];
+        spline(2, &knots, &points)
+    };
+    let hooks = (
+        hook([4000.0, -3000.0], -0.5, 0.05, [-4000.0, 1000.0]),
+        hook([0.0, -4000.0], -0.55, 0.0, [-4000.0, 4000.0]),
+    );
+    let hooks_back = (hooks.0.reversed().unwrap(), hooks.1.reversed().unwrap());
     let unknown = UnevaluableCurve(std::sync::Arc::new(axis));
     type Case<'a> = (
         &'a str,
@@ -841,6 +873,42 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
             None,
             &between,
             &long_spline,
+        ),
+        (
+            "a stretch just over the tolerance from an end to a corner",
+            None,
+            &turns_off,
+            &goes_on,
+        ),
+        (
+            "a stretch just over the tolerance from an end to a corner, one curve reversed",
+            None,
+            &turns_off_back,
+            &goes_on,
+        ),
+        (
+            "a stretch just over the tolerance from an end to a corner, the other reversed",
+            None,
+            &turns_off,
+            &goes_on_back,
+        ),
+        (
+            "a stretch just over the tolerance from an end to a corner, both reversed",
+            None,
+            &turns_off_back,
+            &goes_on_back,
+        ),
+        (
+            "a bend over the tolerance wide before a knot that is near all of it",
+            None,
+            &hooks.0,
+            &hooks.1,
+        ),
+        (
+            "that bend after the knot",
+            None,
+            &hooks_back.0,
+            &hooks_back.1,
         ),
     ];
     for &(what, expected, a, b) in cases {

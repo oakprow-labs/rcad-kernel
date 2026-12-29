@@ -428,8 +428,10 @@ fn loops_that_lean_apart_cross_twice() {
     }
 }
 
-/// The loop is two tolerances high and the circle is at three quarters of its
-/// height, so they cross where the sine of the loop's parameter is a half.
+/// The loop reaches two tolerances above and below its centre, and the circle
+/// is half way up from the centre, so they cross where the sine of the loop's
+/// parameter is a half. At the top of the loop they part by exactly the
+/// tolerance, which counts as apart.
 #[test]
 fn a_flat_loop_beside_a_level_circle_crosses_it_twice() {
     let (radius, long, short, height) = (1e4, 2.0, 0.002, 0.001);
@@ -443,8 +445,8 @@ fn a_flat_loop_beside_a_level_circle_crosses_it_twice() {
 }
 
 /// A cylinder only three tolerances in radius, and a tall loop beside its axis,
-/// less than two radii of the loop from it as seen along it. The loop is at
-/// height 0 at the two ends of its x radius.
+/// less than four of the radius that points at the axis from it, as seen along
+/// the axis. The loop is at height 0 at the two ends of its x radius.
 #[test]
 fn a_loop_close_beside_the_axis_of_a_thin_cylinder_crosses_a_level_circle_twice() {
     let coarse = Tolerance::new(1e-3, 1e-11).unwrap();

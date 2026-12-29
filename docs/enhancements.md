@@ -5970,7 +5970,7 @@ A refusal takes up to a second in a release build, and up to about six for two s
 
 **Cost.** Option 2 changes `near` in `crates/intersect/src/curve_curve/strands.rs`, with a bound on how the curvature changes, and tests of it.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
+**Source.** PR #487, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
 
 ## Splines that move or lie so far that rounding counts beside the tolerance are refused
 
@@ -5986,7 +5986,7 @@ Under that limit a distance is that between places at `f64` parameters. Beside a
 
 **Cost.** Option 2 changes how `Track` in `crates/intersect/src/curve_curve/track.rs` evaluates a spline.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
+**Source.** PR #487, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
 
 ## Inside the tolerance some answers for a pair with a spline are not certain
 
@@ -6007,7 +6007,7 @@ Under that limit a distance is that between places at `f64` parameters. Beside a
 
 **Cost.** Option 2 changes `foot` in `crates/intersect/src/curve_curve/track.rs` and `aside_at_edge` and `last_aside` in `crossings.rs` beside it.
 
-**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
+**Source.** PR #487, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
 
 ## The contact of a very shallow meeting can be up to rounding
 

@@ -213,6 +213,9 @@ impl CurveCurveIntersection {
 ///   ends are its seam. A place near neither end is off the curve, though it is
 ///   between them.
 /// - A spline that passes one place twice has a point there for each pass.
+/// - Where a spline stands still counts beside its knots only if it goes straight
+///   back there. If it goes on, or turns in a bend however tight, the place changes
+///   nothing.
 /// - The curves cross at a point if they do so an odd number of times where they
 ///   stay less than the tolerance apart, however they bend there: at a corner, a
 ///   cusp, a hairpin or a loop. The two arms of a tip are on one side of what

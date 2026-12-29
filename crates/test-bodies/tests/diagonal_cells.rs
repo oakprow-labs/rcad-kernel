@@ -167,7 +167,9 @@ fn a_prism_half_in_a_cube_is_counted() {
 }
 
 /// A ridge under the top of a cube, its crest in the top, longer than the cube.
-/// Taking it away leaves a tunnel that touches the top along a line.
+/// Taking it away leaves a tunnel that touches the top along a line. The ring
+/// round the tunnel would give 0; the crest and the line in the top are one, and
+/// their ends are one already, which adds 1.
 #[test]
 fn a_tunnel_that_touches_a_face_is_not_manifold() {
     let a = cube_of_eight();
@@ -176,7 +178,7 @@ fn a_tunnel_that_touches_a_face_is_not_manifold() {
         volume: 480.0,
         area: 384.0 - 8.0 + 32.0 + 32.0 * SQRT_2,
         lumps: 1,
-        euler: -1,
+        euler: 1,
         manifold: false,
     };
     assert_counts(&a.difference(&b), tunnel);

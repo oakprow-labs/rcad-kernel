@@ -222,9 +222,10 @@ impl CurveCurveIntersection {
 /// - The curves cross at a point if they do so an odd number of times where they
 ///   stay less than the tolerance apart, however they bend there: at a corner, a
 ///   cusp, a hairpin or a loop. Of three or more crossings of two circles or
-///   ellipses in one such part, the point is at the middle one. The two arms of a tip are on one side of what
-///   passes in front of it, and a curve that ends short of a corner and would go
-///   through both arms within the tolerance touches it.
+///   ellipses in one such part, the point is at the middle one. The two arms of
+///   a tip are on one side of what passes in front of it, and a curve that ends
+///   short of a corner and would go through both arms within the tolerance
+///   touches it.
 /// - The search bounds the distance from both sides, so no crossing is lost
 ///   between samples. Two things about the contact do rest on samples, and it can be
 ///   wrong for a curve that weaves between them inside the tolerance: if a curve

@@ -242,6 +242,58 @@ fn of_three_crossings_in_one_part_the_middle_one_is_the_point() {
     }
 }
 
+/// To first order in their differences, the second is further out than the first
+/// by `k sin(t) (1 - cos(t - beside)) - dip`: the two cross just past angle 0,
+/// and at `beside` the first gets past the second by `dip` only and comes back.
+/// Both are in one part. The crossing is solved for with the second's equation.
+#[test]
+fn a_slight_graze_beside_a_crossing_does_not_move_the_point() {
+    let within = Tolerance::new(1e-7, 1e-11).unwrap();
+    let (k, beside) = (20.0 * within.linear(), 0.5_f64);
+    let dip = within.linear() / 2000.0;
+    let turn = beside / 2.0 - FRAC_PI_2 / 2.0;
+    let first = whole((0.0, 0.0), turn, (8.0 - k / 4.0, 8.0 + k / 4.0));
+    let out = 8.0 - k * beside.sin() / 2.0 - dip;
+    let second = whole((0.0, k), turn, (out + k / 4.0, out - k / 4.0));
+    // How far the point of the first at angle `t` is outside the second.
+    let outside = |t: f64| {
+        let p = first.evaluate(t - turn).unwrap() - second.frame().origin();
+        let (a, b) = (second.x_radius(), second.y_radius());
+        let (x, y) = (
+            p.dot(second.frame().x_axis()),
+            p.dot(second.frame().y_axis()),
+        );
+        -((x / a).hypot(y / b) - 1.0) * (x * x + y * y).sqrt()
+    };
+    let least = (-200..=200)
+        .map(|i| outside(beside + f64::from(i) * 1e-4))
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        least < 0.0 && least > -within.linear() / 1024.0,
+        "{least:e} {dip:e}"
+    );
+    let (mut low, mut high) = (-0.1, 0.1);
+    assert!(outside(low) < 0.0 && outside(high) > 0.0);
+    for _ in 0..100 {
+        let middle = 0.5 * (low + high);
+        if outside(middle) < 0.0 {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let result = solve(&first, &second, &floor(), within);
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), 2, "{result:?}");
+    for (angle, near) in [(low, 1e-3), (PI, 0.05)] {
+        let found = result.points().iter().any(|p| {
+            let off = (p.parameter_first + turn - angle + PI).rem_euclid(TAU) - PI;
+            off.abs() < near && p.contact == Transversal
+        });
+        assert!(found, "{angle} {result:?}");
+    }
+}
+
 /// Sections a shift apart along the axis touch where they are steep: the
 /// nearest places are about the shift over `sqrt(1 + 10^2)` apart.
 #[test]

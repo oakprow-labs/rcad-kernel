@@ -5964,6 +5964,8 @@ A very small curve that only touches the plane can give the error too, though a 
 
 A refusal takes up to a second in a release build, and up to about six for two splines. Curves that lie on each other up to a knot are not refused for this.
 
+One pair of 300 m splines, a curve and its copy moved by 1.5 times the tolerance, gives `BudgetExceeded` though it has two crossings.
+
 **Options**
 1. **Leave it.** Recommended: design.md's guard band asks for 100 times the tolerance between curves that are not one.
 2. **Compare the curves at matching places** instead of their chords. What is left then falls as `h^3`, which is some ten times fewer steps.

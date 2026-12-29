@@ -1,15 +1,15 @@
-//! The points of two curves of which at least one is a spline.
+//! The points and stretches of two curves of which at least one is a spline.
 //!
 //! The pairs of parameters at which the curves are nearer than the tolerance
 //! make up parts of the plane of the two parameters. Each strand is one piece of
 //! such a part, and strands that meet at an end of a piece are of one part. A
-//! part is a point. What is not solved yet is refused: curves that meet at an end
-//! or at a seam, or that may run together.
+//! part is a point, or holds the stretches that run through it. Curves that may run
+//! together up to a place that is no end of either are refused.
 
 use super::carrier::{Shared, past};
 use super::strands::{Search, Strand};
 use super::track::Track;
-use super::{CurveCurvePoint, Side};
+use super::{CurveCurvePoint, CurveOverlap, Side};
 use crate::IntersectError;
 use numeric::Tolerance;
 
@@ -20,13 +20,20 @@ pub(super) struct Place {
     pub other: f64,
 }
 
+/// Two strands that go on into each other at an end of a piece: `before` comes
+/// first along the walked curve. Its place there and that of `after` differ
+/// where the way leads over a seam.
+pub(super) struct Join {
+    pub before: (usize, Place),
+    pub after: (usize, Place),
+    pub seam: bool,
+}
+
 pub(super) struct Parts<'a> {
     pub search: Search<'a>,
     pub on: &'a Shared,
     pub strands: Vec<Strand>,
-    /// The strands that go on into each other at an end of a piece, the one that
-    /// comes first along the walked curve before the other.
-    pub joins: Vec<(usize, usize)>,
+    pub joins: Vec<Join>,
 }
 
 /// Where `walked` and `other`, curves of the surface `on`, meet.
@@ -35,35 +42,48 @@ pub(super) fn meet(
     other: &Side,
     on: &Shared,
     tolerance: Tolerance,
-) -> Result<Vec<CurveCurvePoint>, IntersectError> {
+) -> Result<(Vec<CurveCurvePoint>, Vec<CurveOverlap>), IntersectError> {
     let still = past(tolerance).linear();
-    let walked = Track::new(walked, still)?;
-    let other = Track::new(other, still)?;
-    if ends_near(&walked, &other, tolerance)? || ends_near(&other, &walked, tolerance)? {
-        return Err(IntersectError::UnsupportedCurve);
-    }
+    let walked = Track::new(walked, still, tolerance)?;
+    let other = Track::new(other, still, tolerance)?;
     let parts = Parts::new(&walked, &other, on, tolerance)?;
-    let mut points = Vec::new();
+    let (mut points, mut overlaps) = (Vec::new(), Vec::new());
+    let mut one_runs_along = None;
     for part in parts.groups() {
-        if parts.may_run_together(&part)? {
-            return Err(IntersectError::UnsupportedCurve);
+        let stretches = parts.stretches(&part)?;
+        if stretches.is_empty() {
+            let along = match one_runs_along {
+                Some(along) => along,
+                None => parts.one_runs_along()?,
+            };
+            one_runs_along = Some(along);
+            points.push(parts.point(&part, along)?);
         }
-        points.push(parts.point(&part)?);
+        overlaps.extend(stretches);
     }
-    parts.merged(points)
+    let points = parts.merged(points)?;
+    Ok((points, overlaps))
 }
 
-/// Whether an end of the curve, or its seam, is near the other.
-fn ends_near(track: &Track, other: &Track, tolerance: Tolerance) -> Result<bool, IntersectError> {
-    let last = track.pieces.len() - 1;
-    for end in [track.pieces[0].start, track.pieces[last].end] {
-        for piece in 0..other.pieces.len() {
-            if tolerance.is_zero(other.foot(piece, end)?.1) {
-                return Ok(true);
-            }
+/// The numbers up to `count` in groups that the joins connect.
+pub(super) fn groups<'j>(count: usize, joins: impl Iterator<Item = &'j Join>) -> Vec<Vec<usize>> {
+    let mut group: Vec<usize> = (0..count).collect();
+    let mut members: Vec<Vec<usize>> = (0..count).map(|i| vec![i]).collect();
+    for join in joins {
+        let (a, b) = (group[join.before.0], group[join.after.0]);
+        let (keep, gone) = if members[a].len() < members[b].len() {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        if keep != gone {
+            let moved = std::mem::take(&mut members[gone]);
+            moved.iter().for_each(|&i| group[i] = keep);
+            members[keep].extend(moved);
         }
     }
-    Ok(false)
+    members.retain(|group| !group.is_empty());
+    members
 }
 
 impl<'a> Parts<'a> {
@@ -86,25 +106,8 @@ impl<'a> Parts<'a> {
     }
 
     /// The parts, each as its strands.
-    fn groups(&self) -> Vec<Vec<usize>> {
-        let count = self.strands.len();
-        let mut group: Vec<usize> = (0..count).collect();
-        let mut members: Vec<Vec<usize>> = (0..count).map(|i| vec![i]).collect();
-        for &(one, two) in &self.joins {
-            let (a, b) = (group[one], group[two]);
-            let (keep, gone) = if members[a].len() < members[b].len() {
-                (b, a)
-            } else {
-                (a, b)
-            };
-            if keep != gone {
-                let moved = std::mem::take(&mut members[gone]);
-                moved.iter().for_each(|&i| group[i] = keep);
-                members[keep].extend(moved);
-            }
-        }
-        members.retain(|group| !group.is_empty());
-        members
+    pub fn groups(&self) -> Vec<Vec<usize>> {
+        groups(self.strands.len(), self.joins.iter())
     }
 
     /// Whether the part of a curve between two parameters is shorter than the
@@ -138,22 +141,25 @@ impl<'a> Parts<'a> {
         nearest.map(|(i, _)| start + i)
     }
 
-    /// The strand of a part whose pieces are nearest each other at `t` of the walked
-    /// curve, with the point of the other piece nearest it there and its distance.
+    /// The strand of a part whose pieces are nearest each other at `t` of the first
+    /// curve, or of the second if `k` is 1, with the point of the other piece nearest
+    /// it there and its distance.
     pub fn nearest(
         &self,
         part: &[usize],
+        k: usize,
         t: f64,
     ) -> Result<Option<(usize, f64, f64)>, IntersectError> {
-        let p = self.walked().at(t)?;
+        let tracks = [self.walked(), self.other()];
+        let p = tracks[k].at(t)?;
         let mut nearest: Option<(usize, f64, f64)> = None;
         for &i in part {
             let s = self.strands[i];
-            let own = &self.walked().pieces[s.piece];
+            let own = &tracks[k].pieces[s.of(k)];
             if t < own.from || t > own.to {
                 continue;
             }
-            let (foot, distance) = self.other().foot(s.other, p)?;
+            let (foot, distance) = tracks[1 - k].foot(s.of(1 - k), p)?;
             if nearest.is_none_or(|(.., least)| distance < least) {
                 nearest = Some((i, foot, distance));
             }
@@ -161,48 +167,73 @@ impl<'a> Parts<'a> {
         Ok(nearest)
     }
 
-    /// The parameter of a piece of the walked curve beside the end of a piece of the
+    /// The place on a piece of the walked curve beside the end of a piece of the
     /// other at `end`, with the strand it is on, if the two are near there.
     pub fn beside_end(
         &self,
         piece: usize,
         other: usize,
         end: f64,
-    ) -> Result<Option<(usize, f64)>, IntersectError> {
+    ) -> Result<Option<(usize, Place)>, IntersectError> {
         let (t, distance) = self.walked().foot(piece, self.other().at(end)?)?;
         if !self.tolerance().is_zero(distance) {
             return Ok(None);
         }
-        Ok(self.strand(piece, other, t).map(|i| (i, t)))
+        let place = Place {
+            walked: t,
+            other: end,
+        };
+        Ok(self.strand(piece, other, t).map(|i| (i, place)))
     }
 
     fn join(&mut self) -> Result<(), IntersectError> {
         let mut joins = Vec::new();
         let (walked, other) = (self.search.first, self.search.second);
-        for (one, two) in walked.steps() {
-            let t = walked.pieces[two].from;
+        for (one, two, seam) in walked.steps() {
+            let (end, start) = (walked.pieces[one].to, walked.pieces[two].from);
             for across in 0..other.pieces.len() {
-                let at = |piece| {
+                let at = |piece, t| -> Result<Option<(usize, Place)>, IntersectError> {
                     let strand = self.strand(piece, across, t);
-                    strand.filter(|&i| [self.strands[i].from, self.strands[i].to].contains(&t))
+                    let meets =
+                        |&i: &usize| [self.strands[i].from, self.strands[i].to].contains(&t);
+                    let Some(i) = strand.filter(meets) else {
+                        return Ok(None);
+                    };
+                    let (foot, _) = other.foot(across, walked.at(t)?)?;
+                    let place = Place {
+                        walked: t,
+                        other: foot,
+                    };
+                    Ok(Some((i, place)))
                 };
-                joins.extend(at(one).zip(at(two)));
+                if let (Some(before), Some(after)) = (at(one, end)?, at(two, start)?) {
+                    joins.push(Join {
+                        before,
+                        after,
+                        seam,
+                    });
+                }
             }
         }
-        for (one, two) in other.steps() {
-            let start = other.pieces[two].from;
+        for (one, two, seam) in other.steps() {
+            let (end, start) = (other.pieces[one].to, other.pieces[two].from);
             for piece in 0..walked.pieces.len() {
                 if self.strand(piece, one, 0.0).is_none() || self.strand(piece, two, 0.0).is_none()
                 {
                     continue;
                 }
-                let low = self.beside_end(piece, one, start)?;
+                let low = self.beside_end(piece, one, end)?;
                 let high = self.beside_end(piece, two, start)?;
-                if let (Some((low, _)), Some((high, _))) = (low, high) {
-                    joins.push(if self.strands[low].forward {
+                if let (Some(low), Some(high)) = (low, high) {
+                    let (before, after) = if self.strands[low.0].forward {
                         (low, high)
                     } else {
                         (high, low)
+                    };
+                    joins.push(Join {
+                        before,
+                        after,
+                        seam,
                     });
                 }
             }
@@ -211,47 +242,74 @@ impl<'a> Parts<'a> {
         Ok(())
     }
 
-    /// Where the walked curve is in these strands at the breaks of either curve.
-    fn cuts(&self, strands: &[usize]) -> Result<Vec<f64>, IntersectError> {
+    /// The places of these strands at the ends of open curves, or at the breaks
+    /// of a spline.
+    pub fn cuts(&self, strands: &[usize], at_ends: bool) -> Result<Vec<Place>, IntersectError> {
+        let counts = |track: &Track, t: f64| {
+            if at_ends {
+                track.ends_at(t)
+            } else {
+                track.breaks.contains(&t)
+            }
+        };
         let mut found = Vec::new();
         for &i in strands {
             let s = self.strands[i];
             let own = &self.walked().pieces[s.piece];
             for t in [own.from, own.to] {
-                if (t == s.from || t == s.to) && self.walked().breaks.contains(&t) {
-                    found.push(t);
+                if (t == s.from || t == s.to) && counts(self.walked(), t) {
+                    let (foot, _) = self.other().foot(s.other, self.walked().at(t)?)?;
+                    found.push(Place {
+                        walked: t,
+                        other: foot,
+                    });
                 }
             }
             let across = &self.other().pieces[s.other];
             for end in [across.from, across.to] {
-                if self.other().breaks.contains(&end)
-                    && let Some((strand, t)) = self.beside_end(s.piece, s.other, end)?
+                if counts(self.other(), end)
+                    && let Some((strand, place)) = self.beside_end(s.piece, s.other, end)?
                     && strand == i
                 {
-                    found.push(t);
+                    found.push(place);
                 }
             }
         }
-        Ok(found)
+        self.nearest_of_each(found)
     }
 
-    /// Whether the curves may be one along a stretch of a part. Without an end in it
-    /// that is between two breaks which are the tolerance or more apart. A shallow
-    /// crossing beside two knots counts too.
-    fn may_run_together(&self, part: &[usize]) -> Result<bool, IntersectError> {
-        let mut cuts = self.cuts(part)?;
-        cuts.sort_by(f64::total_cmp);
-        cuts.dedup();
-        let (Some(&first), Some(&last)) = (cuts.first(), cuts.last()) else {
-            return Ok(false);
-        };
-        // A place too far from one of two breaks is so from that one and the first or
-        // the last.
-        for t in cuts {
-            if !self.short(self.walked(), first, t)? || !self.short(self.walked(), t, last)? {
-                return Ok(true);
+    /// The distance between the curves at a place.
+    pub fn gap(&self, place: &Place) -> Result<f64, IntersectError> {
+        let (p, q) = (
+            self.walked().at(place.walked)?,
+            self.other().at(place.other)?,
+        );
+        Ok((p - q).length())
+    }
+
+    /// The places in order, without those that another stands for: one beside it
+    /// at the same parameter of either curve, with the two curves nearer. An end
+    /// of one curve is near two pieces of the other beside a cut between them.
+    pub fn nearest_of_each(&self, mut places: Vec<Place>) -> Result<Vec<Place>, IntersectError> {
+        places.sort_by(|a, b| a.walked.total_cmp(&b.walked));
+        let mut kept: Vec<Place> = Vec::new();
+        for place in places {
+            let mut like = None;
+            for (i, one) in kept.iter().enumerate() {
+                let same = one.walked == place.walked || one.other == place.other;
+                if same && self.short(self.walked(), one.walked, place.walked)? {
+                    like = Some(i);
+                }
+            }
+            match like {
+                Some(i) if self.gap(&place)? < self.gap(&kept[i])? => {
+                    kept.remove(i);
+                    kept.push(place);
+                }
+                Some(_) => {}
+                None => kept.push(place),
             }
         }
-        Ok(false)
+        Ok(kept)
     }
 }

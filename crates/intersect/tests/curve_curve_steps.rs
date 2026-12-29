@@ -1,15 +1,15 @@
 //! Splines that run fast over their parameter, far from 0, so that the steps
 //! between neighbouring parameters count beside the tolerance.
 
-use crate::curve_curve_splines::polyline;
-use crate::curve_curve_support::{floor, only_points, round, segment, solve};
-use crate::curve_roots::{BINARY, point};
+use crate::curve_curve_splines::{graph, polyline};
+use crate::curve_curve_support::{binary, floor, only_points, round, segment, solve};
+use crate::curve_roots::{BINARY, JUST_OVER, point};
 use crate::fixtures::tol;
 use crate::splines::{Random, Twin};
 use geometry::Curve;
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
-use rcad_intersect::Contact::Transversal;
+use rcad_intersect::Contact::{Tangent, Transversal};
 use rcad_intersect::{Contact, IntersectError, intersect_curve_curve};
 
 /// One Bezier curve over `at` to `at + width`.
@@ -75,6 +75,23 @@ fn a_fast_spline_far_from_zero_crosses_a_line_and_a_spline() {
     }
 }
 
+/// Here one step of the parameter is over the tolerance, so that no parameter may
+/// be near the crossing.
+#[test]
+fn a_spline_whose_steps_are_over_the_tolerance_is_refused() {
+    let mut random = Random(382);
+    for case in 0..60 {
+        let x = random.between(-7e3, 7e3);
+        let line = segment([x, -1e4, 0.0], [x + 2e3, 1e4, 0.0]);
+        for curve in fast(1e4, 1e4, 0.001) {
+            assert!(is_refused(&curve, &line, tol()), "{case}: {x}");
+        }
+    }
+    let [straight, _] = fast(1e4, 1e4, 0.001);
+    let along = segment([-1e4, 0.0, 0.0], [1e4, 0.0, 0.0]);
+    assert!(is_refused(&straight, &along, tol()));
+}
+
 /// A step counts as `2^-52` of the parameter: here `2^-39`, over which a curve of
 /// `length` in `2^-7` goes `length * 2^-32`.
 #[test]
@@ -112,6 +129,28 @@ fn a_spline_too_fast_where_the_other_is_not_is_solved() {
     assert!(solve(&curve, &beyond, &floor(), tol()).is_empty());
 }
 
+/// An end that stops short of a fast spline still gets there if it is less than
+/// the tolerance away. The nearest parameter is up to a 40th of the tolerance
+/// aside, which adds 0.0003 of the tolerance to that distance.
+#[test]
+fn an_end_beside_a_fast_spline_crosses_strictly_under_the_tolerance() {
+    let tolerance = Tolerance::new(BINARY, 1e-11).unwrap();
+    let [straight, _] = fast(102_400.0, 8192.0, 1.0 / 128.0);
+    for (short, crosses) in [
+        (0.9 * BINARY, true),
+        (0.99 * BINARY, true),
+        (0.999 * BINARY, true),
+        (BINARY, false),
+        (JUST_OVER, false),
+    ] {
+        let line = segment([3.0, 8.0, 0.0], [3.0, short, 0.0]);
+        let result = solve(&straight, &line, &floor(), tolerance);
+        let found: Vec<Contact> = result.points().iter().map(|p| p.contact).collect();
+        let expected = if crosses { vec![Transversal] } else { vec![] };
+        assert_eq!(found, expected, "{short}");
+    }
+}
+
 /// The parameters are the same curve's, `width` times as wide and `at` further on.
 #[test]
 fn random_uneven_splines_meet_alike_over_any_parameters() {
@@ -141,6 +180,68 @@ fn random_uneven_splines_meet_alike_over_any_parameters() {
         }
     }
     assert!(met > 60, "{met}");
+}
+
+/// A circle of 10 m, and one that is wider by a share of the tolerance or a part of it.
+#[test]
+fn large_splines_side_by_side_share_a_stretch_or_are_refused() {
+    let ring = Twin::circle(round(0.0, 0.0, 1e4)).spline;
+    let wider = |by: f64| Twin::circle(round(0.0, 0.0, 1e4 + by * tol().linear())).spline;
+    // Once each: a refusal takes a million steps.
+    let is_refused = |other: &NurbsCurve| {
+        let result = intersect_curve_curve(&ring, other, &floor(), tol());
+        matches!(result, Err(IntersectError::BudgetExceeded { .. }))
+    };
+    assert!(is_refused(&wider(0.9)));
+}
+
+/// The parabola would touch the axis `short` after its end. Straight on from
+/// there it would get to the axis in half of that, and through.
+#[test]
+fn an_end_that_bends_away_before_it_crosses_touches() {
+    for share in [0.25, 1.0, 1.9, 1.999] {
+        let short = share * BINARY;
+        let (low, high) = (4.0 - 2.0 * short.sqrt().max(1.0), 4.0 - short);
+        let height = |x: f64| (x - 4.0) * (x - 4.0);
+        let middle = (low - 4.0) * (high - 4.0);
+        let points = [
+            [low, height(low)],
+            [0.5 * (low + high), middle],
+            [high, height(high)],
+        ];
+        let curve = over(low, high - low, &points, &[1.0; 3]);
+        let tolerance = Tolerance::new(BINARY, 1e-11).unwrap();
+        let axis = segment([0.0; 3], [8.0, 0.0, 0.0]);
+        for other in [&axis as &dyn Curve, &graph(&[0.0; 3])] {
+            let result = solve(&curve, other, &floor(), tolerance);
+            only_points(&result, &[(high, high, Tangent)]);
+        }
+    }
+}
+
+/// The parabola gets `share` of its height at the end past the axis `short` after
+/// that. Bending on twice as fast it would get there with half of it.
+#[test]
+fn an_end_crosses_only_if_it_would_while_it_bent_twice_as_fast() {
+    for (share, expected) in [(0.99, Tangent), (1.01, Transversal)] {
+        for short in [0.5 * BINARY, 1.5 * BINARY] {
+            let (low, high) = (3.0, 4.0 - short);
+            let deep = 0.5 * share * short * short;
+            let height = |x: f64| (x - 4.0) * (x - 4.0) - deep;
+            let middle = (low - 4.0) * (high - 4.0) - deep;
+            let points = [
+                [low, height(low)],
+                [0.5 * (low + high), middle],
+                [high, height(high)],
+            ];
+            let curve = over(low, high - low, &points, &[1.0; 3]);
+            let axis = segment([0.0; 3], [8.0, 0.0, 0.0]);
+            for other in [&axis as &dyn Curve, &graph(&[0.0; 3])] {
+                let result = solve(&curve, other, &floor(), binary());
+                only_points(&result, &[(high, high, expected)]);
+            }
+        }
+    }
 }
 
 /// The rounding of a place counts as `2^-48` of its distance from the origin,

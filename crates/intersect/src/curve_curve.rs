@@ -5,6 +5,7 @@ mod carrier;
 mod crossings;
 mod meeting;
 mod parts;
+mod runs;
 mod strands;
 mod track;
 
@@ -138,14 +139,12 @@ impl CurveCurveIntersection {
 /// [`Cylinder`], of which only the carrier counts and not its domains. Each curve
 /// is to lie in it, as [`intersect_curve_surface`] judges that.
 ///
-/// Some pairs are not solved yet. With a spline that is so if:
-///
-/// - an end of either curve, or the seam of a closed one, is less than the
-///   tolerance from the other curve;
-/// - the curves may run together: while they stay less than the tolerance apart
-///   they get to two knots, or places where a spline stands still, that are the
-///   tolerance or more apart. A crossing so shallow that it takes in two knots is
-///   refused with them.
+/// Some pairs are not solved yet. With a spline that is so if the curves may run
+/// together up to a place that is no end of either: while they stay less than the
+/// tolerance apart they get to two places that are the tolerance or more apart, and
+/// at one of the two or both is a knot, the seam of a closed curve, or a place where a
+/// spline stands still. A crossing so shallow that it takes in two such places is
+/// refused with them.
 ///
 /// Without a spline it is so for the pairs below, unless the two whole curves are
 /// taken for one: that is if a bound on how far apart they get, which can be about
@@ -200,19 +199,36 @@ impl CurveCurveIntersection {
 ///   however far each is off the cylinder. If one stays less than the tolerance
 ///   from the plane of the other all the way round, they cross as on that plane.
 ///
-/// The same holds for the points of a pair with a spline, with these differences:
+/// The same holds for a pair with a spline, with these differences, as a spline
+/// has no whole curve that goes on past its ends:
 ///
-/// - Each curve is measured to the other itself.
+/// - Each curve is measured to the other itself. One that ends counts as going on
+///   straight for less than the tolerance, so it can still cross there. If it
+///   heads through so slowly that the two would not part by the tolerance over the
+///   length of either, or would turn away first if it went on bending twice as
+///   fast, it touches. Which way it heads is taken from where it is a 1,024th of
+///   the tolerance from its end: a few control points in one place there change
+///   nothing.
+/// - A part is as long as it gets far: it is a stretch if some place of it is the
+///   tolerance or more from one of its ends, on each curve.
+/// - A spline whose ends are less than the tolerance apart is closed, and those
+///   ends are its seam. A place near neither end is off the curve, though it is
+///   between them.
 /// - A spline that passes one place twice has a point there for each pass.
+/// - Where a spline stands still counts beside its knots only if it goes straight
+///   back there. If it goes on, or turns in a bend however tight, the place changes
+///   nothing.
 /// - The curves cross at a point if they do so an odd number of times where they
 ///   stay less than the tolerance apart, however they bend there: at a corner, a
 ///   cusp, a hairpin or a loop. The two arms of a tip are on one side of what
-///   passes in front of it.
+///   passes in front of it, and a curve that ends short of a corner and would go
+///   through both arms within the tolerance touches it.
 /// - The search bounds the distance from both sides, so no crossing is lost
-///   between samples. One thing about the contact does rest on samples: if the two
-///   are off the surface by different amounts, how near they get along it is looked
-///   at in three places of each piece. It can be wrong for a curve that weaves
-///   between them inside the tolerance.
+///   between samples. Two things about the contact do rest on samples, and it can be
+///   wrong for a curve that weaves between them inside the tolerance: if a curve
+///   ends on the other without a clear way through, on which side it was last, among
+///   64 places; and if the two are off the surface by different amounts, how near
+///   they get along it, at three places of each piece.
 /// - Beside a bend tighter than the tolerance, a distance can come out up to 1% too
 ///   long, so curves that come only just within the tolerance there can have no
 ///   point, or two for one.
@@ -279,7 +295,7 @@ pub fn intersect_curve_curve(
     let swapped = one.comes_before(&two);
     let (walked, other) = if swapped { (&two, &one) } else { (&one, &two) };
     let (mut points, mut overlaps) = if let Shape::Spline(_) = walked.shape {
-        (parts::meet(walked, other, &shared, tolerance)?, Vec::new())
+        parts::meet(walked, other, &shared, tolerance)?
     } else {
         closed_forms(walked, other, &shared, tolerance)?
     };

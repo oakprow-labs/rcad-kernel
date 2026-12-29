@@ -2,7 +2,7 @@
 //! and stretches that were chosen first, and moved, at scales from 0.01 mm to
 //! 10 m and up to 10 m from the origin.
 
-use crate::curve_curve_random::{SCALES, out, world, wrapped};
+use crate::curve_curve_random::{SCALES, flat, nearly_touching, out, world, wrapped};
 use crate::curve_curve_splines::{graph, polyline};
 use crate::curve_curve_support::solve;
 use crate::fixtures::{range, tol};
@@ -103,6 +103,19 @@ fn compare_twins(a: &dyn Curve, b: &dyn Curve, on: &dyn Surface, size: f64, case
 }
 
 #[test]
+fn splines_on_a_plane_meet_as_the_same_curves_in_closed_form() {
+    let mut random = Random(361);
+    let mut points = 0;
+    for case in 0..400 {
+        let on = world(&mut random);
+        let size = random.pick(&SCALES);
+        let (a, b) = (flat(&mut random, on, size), flat(&mut random, on, size));
+        points += compare_twins(&*a.curve, &*b.curve, &plane_of(on), size, case);
+    }
+    assert!(points > 100, "{points}");
+}
+
+#[test]
 fn splines_on_a_cylinder_meet_as_the_same_curves_in_closed_form() {
     let mut random = Random(362);
     let mut points = 0;
@@ -144,6 +157,51 @@ fn a_large_circle_that_touches_a_line_between_its_knots_has_one_point() {
             assert_eq!(result.points().len(), 1, "case {case}: {result:?}");
             assert_eq!(result.points()[0].contact, Contact::Tangent, "case {case}");
         }
+    }
+}
+
+/// Where a large curve leaves the tolerance its distance grows by less than its
+/// rounding from one place looked at to the next.
+#[test]
+fn large_splines_that_touch_have_one_point() {
+    touch_once(1e5, 300);
+}
+
+/// Here a place along a curve is only known to more than the tolerance.
+#[test]
+fn splines_half_a_kilometre_wide_that_touch_have_one_point() {
+    touch_once(5e5, 200);
+}
+
+fn touch_once(size: f64, cases: usize) {
+    let mut random = Random(369);
+    for case in 0..cases {
+        let on = world(&mut random);
+        let by = random.between(-0.95, 0.95) * tol().linear();
+        let (a, b) = nearly_touching(&mut random, on, size, by, true);
+        let (p, q) = (twin(&*a).spline, twin(&*b).spline);
+        for (a, b) in [(&p as &dyn Curve, &*b), (&*a, &q as &dyn Curve), (&p, &q)] {
+            let result = solve(a, b, &plane_of(on), tol());
+            let what = format!("case {case}, by {by}: {result:?}");
+            assert_eq!(result.points().len(), 1, "{what}");
+            assert_eq!(result.points()[0].contact, Contact::Tangent, "{what}");
+        }
+    }
+}
+
+#[test]
+fn splines_of_arcs_of_one_circle_or_ellipse_share_what_the_arcs_do() {
+    let mut random = Random(368);
+    for case in 0..40 {
+        let on = world(&mut random);
+        let size = random.pick(&[0.05, 1.0, 5.0]);
+        let short = size * random.pick(&[1.0, 0.6]);
+        let up = random.pick(&[1.0, -1.0]);
+        let turned = Frame::new(on.origin(), on.z_axis() * up, on.x_axis(), tol()).unwrap();
+        let (first, second) = (random.arc(), random.arc());
+        let a = Ellipse::new(on, size, short, first, tol()).unwrap();
+        let b = Ellipse::new(turned, size, short, second, tol()).unwrap();
+        compare_twins(&a, &b, &plane_of(on), size, case);
     }
 }
 
@@ -276,6 +334,51 @@ fn drawn(random: &mut Random) -> NurbsCurve {
         .collect();
     let weights = (0..count).map(|_| random.between(0.5, 2.0)).collect();
     NurbsCurve::new(KnotVector::new(degree, knots).unwrap(), points, weights).unwrap()
+}
+
+#[test]
+fn random_parts_of_one_spline_share_what_both_cover() {
+    let mut random = Random(365);
+    let mut stretches = 0;
+    for case in 0..150 {
+        let (on, scale) = (world(&mut random), random.pick(&[0.05, 1.0, 100.0]));
+        let whole = placed(&drawn(&mut random), on, scale);
+        let end = whole.domain().end();
+        let mut part = || {
+            let from = random.between(0.0, 0.7);
+            let to = from + random.between(0.1, 1.0 - from);
+            (from * end, to * end)
+        };
+        let (p, q) = (part(), part());
+        let (low, high) = (p.0.max(q.0), p.1.min(q.1));
+        if (low - high).abs() < 1e-3 {
+            continue;
+        }
+        let first = whole.restrict(range(p.0, p.1)).unwrap();
+        let second = whole.restrict(range(q.0, q.1)).unwrap();
+        let (a, b) = (random.between(0.1, 10.0), random.between(-50.0, 50.0));
+        let mut second = rewritten(&mut random, &second, a, b);
+        let backward = random.below(2) == 0;
+        if backward {
+            second = second.reversed().unwrap();
+        }
+        let result = solve(&first, &second, &plane_of(on), tol());
+        let what = format!("case {case}: {p:?} {q:?} {result:?}");
+        assert!(result.points().is_empty(), "{what}");
+        if low > high {
+            assert!(result.is_empty(), "{what}");
+            continue;
+        }
+        stretches += 1;
+        let [o] = result.overlaps() else {
+            panic!("{what}");
+        };
+        let close = |x: f64, y: f64| (x - y).abs() < 1e-6 / scale.min(1.0);
+        assert!(close(o.range_first.start(), low), "{what}");
+        assert!(close(o.range_first.end(), high), "{what}");
+        assert_eq!(o.same_direction, !backward, "{what}");
+    }
+    assert!(stretches > 60, "{stretches}");
 }
 
 /// Where two segments cross, as shares of both.

@@ -12,6 +12,10 @@ use nurbs::{NurbsCurve, NurbsError};
 /// as the share of its speed there that half of it can add.
 const TURN: f64 = 0.125;
 
+/// The cosine of the least turn at a place that counts as going straight back,
+/// a wedge of about 8 degrees or less.
+const BACK: f64 = -0.99;
+
 /// The most pieces of one curve.
 const PIECES: usize = 1 << 13;
 
@@ -69,6 +73,17 @@ impl Chord {
         }
     }
 
+    /// A straight way that stays at one parameter of its curve.
+    pub fn straight(at: f64, start: Point3, end: Point3) -> Self {
+        Self {
+            from: at,
+            to: at,
+            start,
+            end,
+            sag: 0.0,
+        }
+    }
+
     /// The parameter at a share of the way.
     pub fn at(&self, share: f64) -> f64 {
         (self.from + (self.to - self.from) * share).clamp(self.from, self.to)
@@ -109,8 +124,11 @@ impl Chord {
 pub(super) struct Track<'a> {
     pub side: &'a Side<'a>,
     pub pieces: Vec<Piece>,
+    /// Whether the two ends are one point, and the curve goes on from the last
+    /// piece to the first.
+    pub closed: bool,
     /// Where the curve may change from one way to another: the knots inside a
-    /// spline, and the ends of its dots, as at a cusp.
+    /// spline, its seam if it is closed, and where it goes straight back.
     pub breaks: Vec<f64>,
 }
 
@@ -121,24 +139,34 @@ fn overflow(_: NurbsError) -> IntersectError {
 
 impl<'a> Track<'a> {
     /// `still` is a distance under which a curve does not count as moved.
-    pub fn new(side: &'a Side<'a>, still: f64) -> Result<Self, IntersectError> {
+    pub fn new(
+        side: &'a Side<'a>,
+        still: f64,
+        tolerance: Tolerance,
+    ) -> Result<Self, IntersectError> {
         let domain = side.curve.domain();
         let mut track = Self {
             side,
             pieces: Vec::new(),
+            closed: side.is_closed(tolerance),
             breaks: Vec::new(),
         };
         let mut spans = vec![domain.start(), domain.end()];
         if let Shape::Spline(spline) = side.shape {
+            let points = spline.control_points();
+            let (first, last) = (points[0], points[points.len() - 1]);
+            let leaves = points.iter().any(|p| !p.coincides_with(first, tolerance));
+            track.closed = leaves && first.coincides_with(last, tolerance);
             spans = spline.knots().as_slice().to_vec();
             spans.dedup();
-            track.breaks = spans[1..spans.len() - 1].to_vec();
+            let last = spans.len() - 1;
+            let inside = if track.closed { 0..=last } else { 1..=last - 1 };
+            track.breaks = spans[inside].to_vec();
         }
         for span in spans.windows(2) {
             track.cut(span[0], span[1], still)?;
         }
-        let dots = track.pieces.iter().filter(|piece| piece.is_dot);
-        track.breaks.extend(dots.flat_map(|dot| [dot.from, dot.to]));
+        track.find_tips()?;
         Ok(track)
     }
 
@@ -179,6 +207,40 @@ impl<'a> Track<'a> {
                 end: self.at(to)?,
                 is_dot: speed * (to - from) <= still,
             });
+        }
+        Ok(())
+    }
+
+    /// Adds the places where the curve goes straight back to its breaks: a corner,
+    /// or the ends of some dots, as at a cusp.
+    fn find_tips(&mut self) -> Result<(), IntersectError> {
+        let count = self.pieces.len();
+        for one in 0..count {
+            if self.pieces[one].is_dot {
+                continue;
+            }
+            let after = (1..=count).map(|step| (one + step) % count);
+            let after = after.take_while(|&i| self.closed || i > one);
+            let mut over = Vec::new();
+            let mut next = None;
+            for i in after {
+                if !self.pieces[i].is_dot {
+                    next = Some(i);
+                    break;
+                }
+                over.push(i);
+            }
+            let Some(two) = next else {
+                continue;
+            };
+            let before = self.direction(one, self.pieces[one].to)?;
+            if before.dot(self.direction(two, self.pieces[two].from)?) < BACK {
+                let ends = over.iter().map(|&i| self.pieces[i].to);
+                let ends = [self.pieces[one].to, self.pieces[two].from]
+                    .into_iter()
+                    .chain(ends);
+                self.breaks.extend(ends);
+            }
         }
         Ok(())
     }
@@ -244,6 +306,83 @@ impl<'a> Track<'a> {
             curve.derivatives(t, 1)?
         };
         Ok((found.point(), found.get(1).unwrap_or(Vector3::ZERO)))
+    }
+
+    /// The first place, from the end at `end` inwards, that is `distance` from that
+    /// end, with its piece: the other end if there is none.
+    fn away(&self, end: f64, distance: f64) -> Result<(usize, f64), IntersectError> {
+        let is_start = end == self.pieces[0].from;
+        let last = self.pieces.len() - 1;
+        let tip = self.at(end)?;
+        let is_near = |t: f64| Ok::<_, IntersectError>((self.at(t)? - tip).length() < distance);
+        for i in 0..=last {
+            let i = if is_start { i } else { last - i };
+            let Piece { from, to, .. } = self.pieces[i];
+            let (mut near, mut far) = if is_start { (from, to) } else { (to, from) };
+            if is_near(far)? {
+                continue;
+            }
+            loop {
+                let half = 0.5 * (near + far);
+                if half <= near.min(far) || half >= near.max(far) {
+                    return Ok((i, far));
+                }
+                if is_near(half)? {
+                    near = half;
+                } else {
+                    far = half;
+                }
+            }
+        }
+        Ok(if is_start {
+            (last, self.pieces[last].to)
+        } else {
+            (0, self.pieces[0].from)
+        })
+    }
+
+    /// The unit way straight on from the end at `end`, and the way that the curve goes
+    /// `back` before that. What it does nearer than `still` to its end does not count:
+    /// a few control points in one place can head anywhere.
+    pub fn ways_on(&self, end: f64, still: f64, back: f64) -> Result<[Vector3; 2], IntersectError> {
+        let is_start = end == self.pieces[0].from;
+        let (piece, _) = self.away(end, still)?;
+        let Piece { from, to, .. } = self.pieces[piece];
+        let on = self.direction(piece, if is_start { from } else { to })?;
+        let (piece, at) = self.away(end, back)?;
+        let before = self.direction(piece, at)?;
+        Ok([on, before].map(|way| way * if is_start { -1.0 } else { 1.0 }))
+    }
+
+    fn chord(&self, piece: usize, from: f64, to: f64) -> Result<Chord, IntersectError> {
+        Ok(Chord {
+            from,
+            to,
+            start: self.at(from)?,
+            end: self.at(to)?,
+            sag: self.pieces[piece].sag(from, to),
+        })
+    }
+
+    /// The chords of a piece between two parameters in order, cut where it is
+    /// nearest each of `beside`.
+    pub fn chords(
+        &self,
+        piece: usize,
+        (from, to): (f64, f64),
+        beside: &[Point3],
+    ) -> Result<Vec<Chord>, IntersectError> {
+        let mut cuts = vec![from];
+        if from < to {
+            cuts.push(to);
+            for &p in beside {
+                cuts.push(self.foot(piece, p)?.0.clamp(from, to));
+            }
+            cuts.sort_by(f64::total_cmp);
+            cuts.dedup();
+        }
+        let sides = cuts.windows(2);
+        sides.map(|cut| self.chord(piece, cut[0], cut[1])).collect()
     }
 
     /// The two halves of a chord of a piece.
@@ -347,8 +486,17 @@ impl<'a> Track<'a> {
         Ok(way - along * way.dot(along))
     }
 
-    /// The pieces that follow each other.
-    pub fn steps(&self) -> impl Iterator<Item = (usize, usize)> {
-        (1..self.pieces.len()).map(|i| (i - 1, i))
+    /// The pieces that follow each other: the last piece of a closed curve comes
+    /// before its first, over the seam.
+    pub fn steps(&self) -> impl Iterator<Item = (usize, usize, bool)> {
+        let last = self.pieces.len() - 1;
+        let inside = (0..last).map(|i| (i, i + 1, false));
+        inside.chain(self.closed.then_some((last, 0, true)))
+    }
+
+    /// Whether the curve ends at `t`: an end of a closed curve is its seam.
+    pub fn ends_at(&self, t: f64) -> bool {
+        let domain = self.side.curve.domain();
+        !self.closed && (t == domain.start() || t == domain.end())
     }
 }

@@ -30,7 +30,7 @@ const FACES: [Point; 6] = [
 /// A finite set of unit cells: a solid, possibly empty, possibly non-manifold.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cells {
-    cells: BTreeSet<Point>,
+    pub(crate) cells: BTreeSet<Point>,
 }
 
 impl Cells {
@@ -92,7 +92,7 @@ impl Cells {
 
     /// The number of face-connected pieces.
     pub fn lumps(&self) -> usize {
-        components(&self.cells).len()
+        components(&self.cells, face_neighbours).len()
     }
 
     /// The number of face-connected pieces of the outside that cannot reach
@@ -113,7 +113,7 @@ impl Cells {
             }
         }
         let on_rim = |c: &Point| (0..3).any(|a| c[a] == lo[a] || c[a] == hi[a]);
-        components(&outside)
+        components(&outside, face_neighbours)
             .iter()
             .filter(|piece| !piece.iter().any(on_rim))
             .count()
@@ -222,7 +222,7 @@ fn add(a: Point, b: Point) -> Point {
 
 /// A count as `i64`. Counts are bounded by the number of cells in memory, far
 /// below `i64::MAX`, so the cast cannot wrap.
-fn signed(n: usize) -> i64 {
+pub(crate) fn signed(n: usize) -> i64 {
     n as i64
 }
 
@@ -256,8 +256,15 @@ fn linked(bits: u8) -> bool {
     reached == bits
 }
 
-/// The face-connected pieces of `set`.
-fn components(set: &BTreeSet<Point>) -> Vec<Vec<Point>> {
+fn face_neighbours(c: Point) -> [Point; 6] {
+    FACES.map(|step| add(c, step))
+}
+
+/// The pieces of `set` that are connected through `neighbours`.
+pub(crate) fn components<T: Copy + Ord, N: IntoIterator<Item = T>>(
+    set: &BTreeSet<T>,
+    neighbours: impl Fn(T) -> N,
+) -> Vec<Vec<T>> {
     let mut seen = BTreeSet::new();
     let mut pieces = Vec::new();
     for &start in set {
@@ -267,8 +274,7 @@ fn components(set: &BTreeSet<Point>) -> Vec<Vec<Point>> {
         let mut piece = vec![start];
         let mut queue = VecDeque::from([start]);
         while let Some(c) = queue.pop_front() {
-            for step in FACES {
-                let next = add(c, step);
+            for next in neighbours(c) {
                 if set.contains(&next) && seen.insert(next) {
                     piece.push(next);
                     queue.push_back(next);

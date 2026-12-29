@@ -413,6 +413,21 @@ fn loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree() {
     }
 }
 
+/// Two loops that lean opposite ways, and so lie in two planes, cross twice.
+#[test]
+fn loops_that_lean_apart_cross_twice() {
+    let radius = 1e4;
+    let on = drum(radius);
+    let coarse = Tolerance::new(1e-3, 1e-11).unwrap();
+    let aside = 3.0_f64.sqrt();
+    for tilt in [3e-4, -3e-4] {
+        let left = flat(radius, (-aside, 0.0), (2.0, 2.0), tilt, coarse);
+        let right = flat(radius, (aside, 0.0), (2.0, 2.0), -tilt, coarse);
+        let expected = [(PI / 6.0, 5.0 * PI / 6.0), (-PI / 6.0, -5.0 * PI / 6.0)];
+        cross_at((&*left, &*right), &on, coarse, &expected, (1e-6, 1e-6));
+    }
+}
+
 /// The loop is two tolerances high and the circle is at three quarters of its
 /// height, so they cross where the sine of the loop's parameter is a half.
 #[test]

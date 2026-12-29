@@ -139,15 +139,18 @@ impl CurveCurveIntersection {
 /// [`Cylinder`], of which only the carrier counts and not its domains. Each curve
 /// is to lie in it, as [`intersect_curve_surface`] judges that.
 ///
-/// Some pairs without a spline are not solved yet, unless the two whole curves are
-/// taken for one: that is if a bound on how far apart they get, which can be about twice the
-/// real distance, is less than the tolerance.
+/// Some pairs without a spline have no closed form, and are searched as a pair
+/// with a spline is, unless the two whole curves are taken for one: that is if a
+/// bound on how far apart they get, which can be about twice the real distance,
+/// is less than the tolerance. These are
 ///
 /// - two ellipses on a plane;
 /// - two ellipses on a cylinder, where one stays less than the tolerance from
 ///   the other's plane all the way round;
 /// - two circles or ellipses on a cylinder, where either does not go round its
 ///   axis: a small loop beside a large cylinder can lie on it and not go round.
+///
+/// What is said below of a pair with a spline holds for these too.
 ///
 /// Two places are one if they are less than the linear tolerance apart; every
 /// comparison is strict.
@@ -163,8 +166,8 @@ impl CurveCurveIntersection {
 ///   as the tolerance is a stretch, and a shorter one a point. The seam of a
 ///   whole circle or ellipse is no end: it cuts a stretch, as every end of
 ///   either curve does, so that each range is in one piece, and bounds none by
-///   itself. Two ellipses that are not one have a stretch only where ends of
-///   their arcs bound a part that stays that near.
+///   itself. Two ellipses that are not one have a stretch only where a part that
+///   stays that near is bounded by ends of their arcs, or is all of a whole one.
 /// - A **point** is anywhere else the curves are less than the tolerance apart:
 ///   where the whole curves cross or touch, and at an end of either curve. The
 ///   points of one part that stays that near are one, at an end of a curve if
@@ -218,7 +221,8 @@ impl CurveCurveIntersection {
 ///   nothing.
 /// - The curves cross at a point if they do so an odd number of times where they
 ///   stay less than the tolerance apart, however they bend there: at a corner, a
-///   cusp, a hairpin or a loop. The two arms of a tip are on one side of what
+///   cusp, a hairpin or a loop. Of three or more crossings of two circles or
+///   ellipses in one such part, the point is at the middle one. The two arms of a tip are on one side of what
 ///   passes in front of it, and a curve that ends short of a corner and would go
 ///   through both arms within the tolerance touches it.
 /// - The search bounds the distance from both sides, so no crossing is lost
@@ -236,16 +240,15 @@ impl CurveCurveIntersection {
 /// # Errors
 ///
 /// [`IntersectError::UnsupportedSurface`] if `on` is of another kind.
-/// [`IntersectError::UnsupportedCurve`] if a curve is, or for a pair that is
-/// not solved, as above.
+/// [`IntersectError::UnsupportedCurve`] if a curve is.
 /// [`IntersectError::CurveNotOnSurface`] if a curve is the tolerance or more
 /// from the surface somewhere. [`IntersectError::Geometry`] if a curve is larger
 /// or further from the origin than about 1e151 mm, where products of distances
 /// do not fit in an `f64`, or if a circle or an ellipse that bends more tightly
 /// than twice the tolerance has no single nearest point to a point near it.
 ///
-/// [`IntersectError::BudgetExceeded`], for a pair with a spline only, if the
-/// answer cannot be settled:
+/// [`IntersectError::BudgetExceeded`], for a pair with a spline or one searched
+/// as it, if the answer cannot be settled:
 ///
 /// - The search takes more than about a million steps. That is so for curves that
 ///   bend and stay about the tolerance apart, or a few times that, for a long way.
@@ -295,10 +298,14 @@ pub fn intersect_curve_curve(
     // nothing.
     let swapped = one.comes_before(&two);
     let (walked, other) = if swapped { (&two, &one) } else { (&one, &two) };
-    let (mut points, mut overlaps) = if let Shape::Spline(_) = walked.shape {
-        parts::meet(walked, other, &shared, tolerance)?
-    } else {
-        closed_forms(walked, other, &shared, tolerance)?
+    // A spline has no closed form, and nor do some circles and ellipses.
+    let closed = match walked.shape {
+        Shape::Spline(_) => None,
+        _ => closed_forms(walked, other, &shared, tolerance)?,
+    };
+    let (mut points, mut overlaps) = match closed {
+        Some(found) => found,
+        None => parts::meet(walked, other, &shared, tolerance)?,
     };
     if swapped {
         for p in &mut points {
@@ -316,14 +323,19 @@ pub fn intersect_curve_curve(
     Ok(CurveCurveIntersection::from_parts(points, overlaps))
 }
 
-/// The points and stretches of two lines, circles or ellipses.
+/// The points and stretches of the curves of one result.
+type Found = (Vec<CurveCurvePoint>, Vec<CurveOverlap>);
+
+/// Those of two lines, circles or ellipses, if they have a closed form.
 fn closed_forms(
     walked: &Side,
     other: &Side,
     shared: &Shared,
     tolerance: Tolerance,
-) -> Result<(Vec<CurveCurvePoint>, Vec<CurveOverlap>), IntersectError> {
-    let meeting = carrier::meet(&walked.shape, &other.shape, shared, tolerance)?;
+) -> Result<Option<Found>, IntersectError> {
+    let Some(meeting) = carrier::meet(&walked.shape, &other.shape, shared, tolerance)? else {
+        return Ok(None);
+    };
     let (mut points, overlaps) = assemble(walked, other, &meeting, tolerance)?;
     if points.iter().any(|p| p.contact == Contact::Transversal) {
         let walked = (&walked.shape, walked.curve);
@@ -334,7 +346,7 @@ fn closed_forms(
             }
         }
     }
-    Ok((points, overlaps))
+    Ok(Some((points, overlaps)))
 }
 
 /// A curve that is solved here.

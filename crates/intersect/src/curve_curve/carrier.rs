@@ -108,17 +108,18 @@ pub(super) fn past(tolerance: Tolerance) -> Tolerance {
     Tolerance::new(PAST * tolerance.linear(), tolerance.angular()).unwrap_or(tolerance)
 }
 
-/// How `walked` meets the whole curve of `other`. A line is never walked
-/// against a circle or an ellipse, nor a circle against an ellipse.
+/// How `walked` meets the whole curve of `other`, or `None` for the pairs that
+/// are left to the search of `parts`. A line is never walked against a circle
+/// or an ellipse, nor a circle against an ellipse.
 pub(super) fn meet<'a>(
     walked: &Shape<'a>,
     other: &Shape<'a>,
     on: &Shared,
     tolerance: Tolerance,
-) -> Result<Meeting<'a>, IntersectError> {
+) -> Result<Option<Meeting<'a>>, IntersectError> {
     match (walked, other) {
         (&Shape::Line(walked), &Shape::Line(other)) => {
-            Ok(lines(walked, other, across(other, on)?, tolerance))
+            Ok(Some(lines(walked, other, across(other, on)?, tolerance)))
         }
         (Shape::Conic(walked), &Shape::Line(line)) => {
             let (origin, normal) = (line.origin(), across(line, on)?);
@@ -129,12 +130,12 @@ pub(super) fn meet<'a>(
                 aside(tolerance)?,
                 plane::conic(&whole, origin, up, tolerance)?,
             ];
-            Ok(two_ways(
+            Ok(Some(two_ways(
                 whole,
                 crossings(tolerance, aside)?,
                 apart,
                 tolerance,
-            ))
+            )))
         }
         (Shape::Conic(walked), &Shape::Conic(other)) => conics(walked, other, on, tolerance),
         _ => Err(IntersectError::UnsupportedCurve),
@@ -146,20 +147,20 @@ fn conics<'a>(
     other: Conic<'a>,
     on: &Shared,
     tolerance: Tolerance,
-) -> Result<Meeting<'a>, IntersectError> {
+) -> Result<Option<Meeting<'a>>, IntersectError> {
     if tolerance.is_zero(walked.gap_to(&other)) {
-        return Ok(Meeting {
+        return Ok(Some(Meeting {
             points: Vec::new(),
             nearest: Vec::new(),
             near: Box::new(|_, _| true),
-        });
+        }));
     }
     // Two curves that go round a cylinder are followed round it. Others that lie
     // on it are small loops, whose meetings would be missed.
     if let Shared::Cylinder { origin, axis } = *on
         && !(walked.goes_round(origin, axis) && other.goes_round(origin, axis))
     {
-        return Err(IntersectError::UnsupportedCurve);
+        return Ok(None);
     }
     let whole = whole(walked)?;
     let (start, frame, size) = (whole.domain.start(), other.frame, other.x_radius);
@@ -170,19 +171,19 @@ fn conics<'a>(
         Shared::Cylinder { origin, axis } if !tolerance.is_zero(height) => {
             level(&whole, &other, (origin, axis), tolerance)
         }
-        // Two ellipses that are not one are not solved on a plane, nor on a
-        // cylinder where one keeps to the other's plane all the way round.
-        _ if !other.is_circle() => return Err(IntersectError::UnsupportedCurve),
+        // Two ellipses that are not one have no closed form on a plane, nor on
+        // a cylinder where one keeps to the other's plane all the way round.
+        _ if !other.is_circle() => return Ok(None),
         // Two curves of one plane cross where they do on it.
         _ => crossings(tolerance, across)?,
     };
     if other.is_circle() {
-        return Ok(two_ways(
+        return Ok(Some(two_ways(
             whole,
             roots,
             [across(tolerance)?, above],
             tolerance,
-        ));
+        )));
     }
     // Where a steep section is level it bends sharply, and its distance from
     // another changes as fast: so the places are spaced by its direction too.
@@ -199,7 +200,7 @@ fn conics<'a>(
     let turning = least(|t| -distance(t), &places).into_iter();
     let turning: Vec<(f64, f64)> = turning.map(|t| (t, distance(t))).collect();
     let near = move |from, to| tolerance.is_zero(farthest(distance, &turning, from, to));
-    Ok(around(whole, roots, nearest, Box::new(near)))
+    Ok(Some(around(whole, roots, nearest, Box::new(near))))
 }
 
 /// The meeting with a whole line or circle. The distance from it is made of two

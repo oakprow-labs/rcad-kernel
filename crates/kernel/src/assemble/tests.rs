@@ -32,6 +32,7 @@ mod near_miss;
 mod refused;
 mod same;
 mod touching;
+mod touching_edges;
 mod unrelated_ids;
 
 mod random;

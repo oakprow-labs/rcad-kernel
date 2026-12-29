@@ -1103,21 +1103,22 @@ The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about
 
 ## Pairs of ellipses and of loops that were refused are answered (P5-36, ellipses) — 2026-12-29
 
-Three tests expect `UnsupportedCurve` for pairs that are solved now. They are
-left as they were, and fail, until an independent check says what becomes of
-them. Each name says that the pairs are not solved, and none of them has a pair
-that is still refused.
+Three tests expected `UnsupportedCurve` for pairs that are solved now. Each is
+replaced, in the same file and place, by a test of the same configurations with
+their answers, in both orders, under a name that says what they are. The answers
+are worked out in each test from the equations of the curves.
 
-| Test, in `crates/intersect/tests` | Pairs it expects to be refused | What they give now |
+| Test that is gone, in `crates/intersect/tests` | Test in its place | What it expects |
 |---|---|---|
-| `two_different_ellipses_on_a_plane_are_not_solved_yet`, `curve_curve_conics.rs` | radii 8 and 4 beside radii 8 + 2 tolerances and 4, and beside the same ellipse a quarter turn on | two points, and four |
-| `ellipses_that_are_within_the_tolerance_in_parts_are_not_solved`, `curve_curve_cylinder.rs` | two sections 1.05 tolerances apart along the axis | two points that touch |
-| `loops_that_do_not_go_round_the_axis_are_not_solved`, `curve_curve_sections.rs` | small loops beside a large cylinder, with sections, a level circle and each other | points |
+| `two_different_ellipses_on_a_plane_are_not_solved_yet`, `curve_curve_conics.rs` | `different_ellipses_on_a_plane_meet_where_their_equations_agree` | two touches for radii 8 + 2 tolerances and 4 beside 8 and 4; four crossings for the quarter turn |
+| `ellipses_that_are_within_the_tolerance_in_parts_are_not_solved`, `curve_curve_cylinder.rs` | `ellipses_that_are_within_the_tolerance_in_parts_touch_in_each` | a touch in each of the two parts, for sections 1.05 tolerances apart along the axis; none at 1.2, as before |
+| `loops_that_do_not_go_round_the_axis_are_not_solved`, `curve_curve_sections.rs` | `loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree` | crossings of the same loops with the sloped section, the level circle and each other: two each, and four for the two ovals, on both cylinders, level and tilted |
 
-The last check of the second test, that sections 1.2 tolerances apart along the
-axis do not meet, comes after the refusal and so is not reached. The answers for
-the pairs are tested in `curve_curve_ellipses.rs`; of the loops, on a cylinder of
-radius 1e4 only. No other test changed.
+The helper `not_solved` gives way to `cross_at`, and `through_section` is new.
+Where a loop crosses the sloped section its parameter is held to 1e-5, not 1e-6:
+the loop is off the cylinder, so the nearest point in space is not quite the one
+square to the surface. Sections 1.2 tolerances apart are still expected not to
+meet. No other test changed.
 
 ## A plate cut through its hole is split now (P5-25, part 2) — 2026-12-26
 

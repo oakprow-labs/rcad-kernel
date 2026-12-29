@@ -10,7 +10,6 @@ use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Ellipse, Surface};
 use numeric::Tolerance;
 use rcad_intersect::Contact::{Tangent, Transversal};
-use rcad_intersect::{IntersectError, intersect_curve_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn nothing(a: &dyn Curve, b: &dyn Curve) {
@@ -206,16 +205,31 @@ fn ellipses_that_differ_by_less_than_the_tolerance_are_one() {
     }
 }
 
+/// Radii that differ along x only give `x = 0` in the difference of the two
+/// equations: the ellipses touch at the ends of the other axis. A quarter turn
+/// on, the equations agree where `x^2` and `y^2` are one.
 #[test]
-fn two_different_ellipses_on_a_plane_are_not_solved_yet() {
+fn different_ellipses_on_a_plane_meet_where_their_equations_agree() {
     let first = oval([1.0, 0.0, 0.0], 8.0, 4.0);
-    for second in [
-        oval([1.0, 0.0, 0.0], 8.0 + 2.0 * BINARY, 4.0),
-        oval([0.0, 1.0, 0.0], 8.0, 4.0),
-    ] {
-        let result = intersect_curve_curve(&first, &second, &floor(), binary());
-        assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
-    }
+    let longer = oval([1.0, 0.0, 0.0], 8.0 + 2.0 * BINARY, 4.0);
+    let result = solve(&first, &longer, &floor(), binary());
+    only_points(
+        &result,
+        &[
+            (FRAC_PI_2, FRAC_PI_2, Tangent),
+            (3.0 * FRAC_PI_2, 3.0 * FRAC_PI_2, Tangent),
+        ],
+    );
+
+    let turned = oval([0.0, 1.0, 0.0], 8.0, 4.0);
+    let result = solve(&first, &turned, &floor(), binary());
+    let side = (1.0 / (1.0 / 64.0 + 1.0 / 16.0_f64)).sqrt();
+    let expected = [(side, side), (-side, side), (-side, -side), (side, -side)].map(|(x, y)| {
+        // The turned one has its x axis along y, and its y axis along -x.
+        let on_turned = (-x / 4.0).atan2(y / 8.0);
+        ((y / 4.0).atan2(x / 8.0), on_turned, Transversal)
+    });
+    only_points(&result, &expected);
 }
 
 #[test]

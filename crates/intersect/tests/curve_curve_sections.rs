@@ -13,9 +13,7 @@ use crate::fixtures::{frame, range, tol};
 use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange};
 use numeric::Tolerance;
 use rcad_intersect::Contact::{self, Tangent, Transversal};
-use rcad_intersect::{
-    CurveCurveIntersection, CurveCurvePoint, IntersectError, intersect_curve_curve,
-};
+use rcad_intersect::{CurveCurveIntersection, CurveCurvePoint};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const SEAMS: [f64; 4] = [0.0, 1.0, PI, -2.0];
@@ -300,23 +298,73 @@ fn flat(
     }
 }
 
-fn not_solved(a: &dyn Curve, b: &dyn Curve, on: &Cylinder, tolerance: Tolerance) {
-    for (first, second) in [(a, b), (b, a)] {
-        let result = intersect_curve_curve(first, second, on, tolerance);
-        assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
+/// Crossings only, at these parameters of the two curves, in both orders. Each
+/// parameter is held to its own bound, as an angle of a large curve is small.
+fn cross_at(
+    (a, b): (&dyn Curve, &dyn Curve),
+    on: &Cylinder,
+    tolerance: Tolerance,
+    expected: &[(f64, f64)],
+    (within_a, within_b): (f64, f64),
+) {
+    let result = solve(a, b, on, tolerance);
+    assert!(result.overlaps().is_empty(), "{result:?}");
+    assert_eq!(result.points().len(), expected.len(), "{result:?}");
+    let near = |a: f64, b: f64, within: f64| ((a - b + PI).rem_euclid(TAU) - PI).abs() < within;
+    for &(t, u) in expected {
+        let found = result.points().iter().any(|p| {
+            near(p.parameter_first, t, within_a)
+                && near(p.parameter_second, u, within_b)
+                && p.contact == Transversal
+        });
+        assert!(found, "{result:?} lacks {t} {u}");
     }
 }
 
+/// Where the loop of `flat` about `(y, 0)` passes through the height of the
+/// section of `radius` whose heights are `slope * radius * (cos - 1)`: the
+/// parameter of the loop and the angle about the axis, beside `from`.
+fn through_section(
+    radius: f64,
+    y: f64,
+    (long, short): (f64, f64),
+    tilt: f64,
+    slope: f64,
+    from: f64,
+) -> (f64, f64) {
+    let lean = tilt.hypot(1.0);
+    let angle = |s: f64| (y + long * s.cos()).atan2(radius - short * s.sin() * tilt / lean);
+    let above = |s: f64| {
+        let half = (0.5 * angle(s)).sin();
+        short * s.sin() / lean + 2.0 * slope * radius * half * half
+    };
+    let (mut low, mut high) = (from - 0.5, from + 0.5);
+    let below = above(low) < 0.0;
+    assert_ne!(below, above(high) < 0.0);
+    for _ in 0..100 {
+        let middle = 0.5 * (low + high);
+        if (above(middle) < 0.0) == below {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (low, angle(low))
+}
+
 /// A small loop beside a large cylinder lies on it within the tolerance, at
-/// any turn about its own normal. It does not go round the axis, and its
-/// meetings are not solved.
+/// any turn about its own normal. It does not go round the axis. The loops here
+/// are all of one plane through `(radius, 0, 0)`, so two of them meet where
+/// their equations in it agree. A loop crosses the level circle at its two
+/// points of height 0, and a section where its height is that of the section.
 #[test]
-fn loops_that_do_not_go_round_the_axis_are_not_solved() {
+fn loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree() {
     for (radius, tolerance, size) in [(8.0, binary(), 0.1), (1e4, tol(), 0.0447)] {
         let on = drum(radius);
         let z = 0.0;
         let through_centre = section(radius, z - 0.3 * radius, 0.3, 0.0);
         let level = circle([0.0, 0.0, z], [1.0, 0.0, 0.0], radius, (0.0, TAU));
+        let within = (1e-6, 1e-6 * size / radius);
         for tilt in [0.0, 1e-4 * size] {
             let round = flat(radius, (0.0, z), (size, size), tilt, tolerance);
             let oval = flat(radius, (0.0, z), (size, size / 2.0), tilt, tolerance);
@@ -328,12 +376,39 @@ fn loops_that_do_not_go_round_the_axis_are_not_solved() {
                 tolerance,
             );
             let across = flat(radius, (0.3 * size, z), (0.5 * size, size), tilt, tolerance);
-            for loop_ in [&round, &oval] {
-                not_solved(&**loop_, &through_centre, &on, tolerance);
-                not_solved(&**loop_, &level, &on, tolerance);
+            for (loop_, short) in [(&round, size), (&oval, size / 2.0)] {
+                let sloped =
+                    [0.0, PI].map(|s| through_section(radius, 0.0, (size, short), tilt, 0.3, s));
+                let pair: (&dyn Curve, &dyn Curve) = (&**loop_, &through_centre);
+                // The loop is off the cylinder, so the point of it nearest one
+                // of the section is not quite the one square to the surface
+                // from it: by under 1e-7 mm here, 2e-6 of the loop's parameter.
+                cross_at(pair, &on, tolerance, &sloped, (1e-5, within.1));
+                let aside = (size / radius).atan();
+                let pair: (&dyn Curve, &dyn Curve) = (&**loop_, &level);
+                cross_at(pair, &on, tolerance, &[(0.0, aside), (PI, -aside)], within);
             }
-            not_solved(&*round, &*small, &on, tolerance);
-            not_solved(&*oval, &*across, &on, tolerance);
+
+            // In units of `size`, along the plane and up it.
+            let (other, apart) = (0.6_f64, 0.5_f64);
+            let x = (1.0 - other * other + apart * apart) / (2.0 * apart);
+            let y = (1.0 - x * x).sqrt();
+            let expected = [y, -y].map(|y| (y.atan2(x), y.atan2(x - apart)));
+            let loose = (1e-6, 1e-6);
+            cross_at((&*round, &*small), &on, tolerance, &expected, loose);
+
+            // `x^2 + 4 y^2 = 1` and `4 (x - 0.3)^2 + y^2 = 1`.
+            let (a, b, c) = (15.0_f64, -9.6_f64, -1.56_f64);
+            let spread = (b * b - 4.0 * a * c).sqrt();
+            let expected: Vec<_> = [-spread, spread]
+                .into_iter()
+                .flat_map(|root| {
+                    let x = (-b + root) / (2.0 * a);
+                    let y = 0.5 * (1.0 - x * x).sqrt();
+                    [y, -y].map(|y| ((2.0 * y).atan2(x), y.atan2((x - 0.3) / 0.5)))
+                })
+                .collect();
+            cross_at((&*oval, &*across), &on, tolerance, &expected, loose);
         }
     }
 }

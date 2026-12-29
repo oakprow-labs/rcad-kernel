@@ -1,5 +1,8 @@
 use super::*;
 use crate::BooleanFault;
+use crate::split_faces::Touch;
+use geometry::Cylinder;
+use topology::StableId;
 
 /// What is at `at` in the names of a refusal.
 fn not_manifold(found: Result<Assembled, AssembleError>) -> Vec<EntityRef> {
@@ -781,6 +784,15 @@ fn a_kept_face_in_reach_that_the_point_is_not_on_does_not_count() {
     }
 }
 
+/// The face on a cylinder, by its ID.
+fn side_of(body: &Body) -> StableId {
+    let mut found = body.faces().iter();
+    let (face, _) = found
+        .find(|(_, f)| f.surface().as_any().is::<Cylinder>())
+        .unwrap();
+    body.faces().id(face).unwrap()
+}
+
 #[test]
 fn a_loose_corner_rests_on_the_side_of_a_drum() {
     let (sin, cos) = 0.7_f64.sin_cos();
@@ -806,9 +818,19 @@ fn a_loose_corner_rests_on_the_side_of_a_drum() {
             edges,
         };
         let other = loosened(&boxed(&place, [0.0; 3], [1.0, 2.0, 3.0]).body, &loose);
-        for pair in [[&barrel, &other], [&other, &barrel]] {
+        for (pair, side) in [([&barrel, &other], 0), ([&other, &barrel], 1)] {
             let case = Case::build(on_one_source(pair, 0), None).unwrap();
             assert!(case.arcs.is_empty());
+            // Only the drum is told of the touch, with what the corner stores.
+            let at = case.vertices[0].position;
+            let wall = Touch {
+                face: side_of(&case.bodies[side]),
+                at,
+                tolerance: case.vertices[0].tolerance,
+            };
+            assert!(wall.tolerance.is_some_and(|t| t >= 4.0 * T));
+            assert_eq!(case.splits[side].touches, [wall]);
+            assert!(case.splits[1 - side].touches.is_empty());
             assert_eq!(not_manifold(case.make(Operation::Union)).len(), 2);
             for operation in [Operation::Intersection, Operation::Subtraction] {
                 assert_sound(&case, &case.make(operation).unwrap(), false);

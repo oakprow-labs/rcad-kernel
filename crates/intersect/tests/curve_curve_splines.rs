@@ -3,15 +3,18 @@
 //! from them.
 
 use crate::curve_curve_support::{
-    binary, expect_points, floor, only_points, oval, round, segment, solve,
+    binary, can, circle, cut, expect_points, floor, only_overlaps, only_points, oval, round,
+    segment, solve,
 };
-use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER, point};
-use crate::fixtures::{UnevaluableCurve, tol};
-use crate::splines::Twin;
+use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER, below, point};
+use crate::fixtures::{UnevaluableCurve, range, tol};
+use crate::splines::{Twin, shifted};
 use geometry::{Curve, Point3};
+use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
 use rcad_intersect::Contact::{Tangent, Transversal};
 use rcad_intersect::{IntersectError, intersect_curve_curve};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn spline(degree: usize, knots: &[f64], points: &[[f64; 3]]) -> NurbsCurve {
     let weights = vec![1.0; points.len()];
@@ -62,6 +65,26 @@ pub fn graph(heights: &[f64]) -> NurbsCurve {
 
 fn axis() -> geometry::Line {
     segment([0.0; 3], [8.0, 0.0, 0.0])
+}
+
+/// A bent curve with no two pieces alike, over 0 to 8.
+fn wavy() -> NurbsCurve {
+    let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 3.0, 4.0, 6.0, 8.0, 8.0, 8.0, 8.0];
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 2.0, 0.0],
+        [3.0, 3.0, 0.0],
+        [5.0, -1.0, 0.0],
+        [7.0, 0.0, 0.0],
+        [8.0, 4.0, 0.0],
+        [10.0, 4.5, 0.0],
+        [12.0, 2.0, 0.0],
+    ];
+    spline(3, &knots, &points)
+}
+
+fn whole(curve: &dyn Curve) -> (f64, f64) {
+    (curve.domain().start(), curve.domain().end())
 }
 
 #[test]
@@ -208,6 +231,176 @@ fn a_crossing_with_a_nearer_miss_beside_it_is_where_the_curves_cross() {
     }
 }
 
+/// Just before the seam or just after it.
+#[test]
+fn a_crossing_beside_a_seam_is_where_the_curves_cross() {
+    let ring = circle([0.0; 3], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+    for past in [-0.3 * BINARY, 0.3 * BINARY] {
+        let [x, y] = [8.0 * (past / 8.0).cos(), 8.0 * (past / 8.0).sin()];
+        for lean in [-0.5, 0.2] {
+            let way = segment([x - 1.0, y - lean, 0.0], [x + 1.0, y + lean, 0.0]);
+            let result = solve(&Twin::circle(ring).spline, &way, &floor(), binary());
+            assert_eq!(result.points().len(), 1, "{past} {lean} {result:?}");
+            let point = &result.points()[0];
+            assert_eq!(point.contact, Transversal, "{past} {lean} {result:?}");
+            assert!((point.point.y - y).abs() < 1e-9, "{past} {lean} {result:?}");
+        }
+    }
+}
+
+#[test]
+fn parallel_splines_meet_strictly_under_the_tolerance() {
+    let line = axis();
+    for height in [0.0, 0.5 * BINARY, JUST_UNDER, below(BINARY)] {
+        let result = solve(&graph(&[height; 4]), &line, &floor(), binary());
+        only_overlaps(&result, &[((0.0, 8.0), (0.0, 8.0), true)]);
+    }
+    for height in [BINARY, JUST_OVER, 2.0 * BINARY] {
+        let result = solve(&graph(&[height; 4]), &line, &floor(), binary());
+        assert!(result.is_empty(), "{result:?}");
+    }
+}
+
+#[test]
+fn an_overlap_as_long_as_the_tolerance_is_a_stretch() {
+    for length in [BINARY, JUST_OVER, 0.5] {
+        let low = polyline(&[[0.0; 3], [4.0, 0.0, 0.0]]);
+        let high = segment([4.0 - length, 0.0, 0.0], [8.0, 0.0, 0.0]);
+        let share = length / 4.0;
+        let expected = ((1.0 - share, 1.0), (0.0, length), true);
+        only_overlaps(&solve(&low, &high, &floor(), binary()), &[expected]);
+        let high = polyline(&[[8.0, 0.0, 0.0], [4.0 - length, 0.0, 0.0]]);
+        let share_high = length / (4.0 + length);
+        let expected = ((1.0 - share, 1.0), (1.0 - share_high, 1.0), false);
+        only_overlaps(&solve(&low, &high, &floor(), binary()), &[expected]);
+    }
+    let low = polyline(&[[0.0; 3], [4.0, 0.0, 0.0]]);
+    let high = segment([4.0 - JUST_UNDER, 0.0, 0.0], [8.0, 0.0, 0.0]);
+    let result = solve(&low, &high, &floor(), binary());
+    only_points(&result, &[(1.0, 0.0, Tangent)]);
+}
+
+#[test]
+fn curves_end_to_end_meet_strictly_under_the_tolerance() {
+    let low = graph(&[2.0, 1.0, 0.0, 0.0]);
+    for (gap, meets) in [
+        (0.0, true),
+        (JUST_UNDER, true),
+        (BINARY, false),
+        (JUST_OVER, false),
+    ] {
+        let next = shifted(&graph(&[0.0, 0.0, 1.0, 4.0]), [8.0 + gap, 0.0, 0.0]);
+        let line = segment([8.0 + gap, 0.0, 0.0], [16.0, 0.0, 0.0]);
+        for other in [&next as &dyn Curve, &line] {
+            let result = solve(&low, other, &floor(), binary());
+            if meets {
+                only_points(&result, &[(8.0, 0.0, Tangent)]);
+            } else {
+                assert!(result.is_empty(), "{gap}: {result:?}");
+            }
+        }
+    }
+}
+
+/// An end that comes to the other curve and stops counts as going on for the
+/// tolerance.
+#[test]
+fn an_end_beside_a_curve_crosses_if_it_heads_through() {
+    let across = segment([4.0, -4.0, 0.0], [4.0, 4.0, 0.0]);
+    for (short, meets) in [
+        (-JUST_UNDER, true),
+        (0.0, true),
+        (JUST_UNDER, true),
+        (BINARY, false),
+        (JUST_OVER, false),
+    ] {
+        let curve = shifted(&graph(&[3.0, 0.0, 0.0]), [-4.0 - short, 0.0, 0.0]);
+        let result = solve(&curve, &across, &floor(), binary());
+        if meets {
+            only_points(&result, &[(8.0, 4.0, Transversal)]);
+        } else {
+            assert!(result.is_empty(), "{result:?}");
+        }
+    }
+    // One that comes down to the other and is level there touches.
+    let result = solve(&graph(&[3.0, 0.0, 0.0]), &axis(), &floor(), binary());
+    only_points(&result, &[(8.0, 8.0, Tangent)]);
+}
+
+#[test]
+fn a_copy_of_a_part_overlaps_it_all_the_way() {
+    let base = wavy();
+    for (from, to) in [(0.0, 8.0), (0.5, 7.0), (3.0, 4.0), (3.25, 3.75), (1.0, 6.0)] {
+        let part = base.restrict(range(from, to)).unwrap();
+        let expected = ((from, to), (from, to), true);
+        only_overlaps(&solve(&base, &part, &floor(), tol()), &[expected]);
+        let back = part.reversed().unwrap();
+        let (start, end) = whole(&back);
+        let result = solve(&base, &back, &floor(), tol());
+        only_overlaps(&result, &[((from, to), (start, end), false)]);
+        // More knots, a higher degree and another scale of the parameter.
+        let finer = part.insert_knot(0.5 * (from + to), 2).unwrap();
+        only_overlaps(&solve(&base, &finer, &floor(), tol()), &[expected]);
+        let (higher, _) = part.elevate_degree().unwrap();
+        only_overlaps(&solve(&base, &higher, &floor(), tol()), &[expected]);
+        let knots = part.knots().as_slice().iter().map(|u| 3.0 * u - 20.0);
+        let knots = KnotVector::new(3, knots.collect()).unwrap();
+        let points = part.control_points().to_vec();
+        let scaled = NurbsCurve::new(knots, points, part.weights().to_vec()).unwrap();
+        let expected = ((from, to), (3.0 * from - 20.0, 3.0 * to - 20.0), true);
+        only_overlaps(&solve(&base, &scaled, &floor(), tol()), &[expected]);
+    }
+}
+
+/// An end of the part is less than the tolerance from the knot at 3.
+#[test]
+fn a_part_that_ends_beside_a_knot_ends_there() {
+    let base = wavy();
+    let beside = 1.0 / 16384.0;
+    for (from, to) in [(3.0 + beside, 8.0), (0.0, 3.0 - beside)] {
+        let part = base.restrict(range(from, to)).unwrap();
+        // Over parameters that put either curve first.
+        for shift in [0.0, -20.0] {
+            let knots = part.knots().as_slice().iter().map(|u| u + shift);
+            let knots = KnotVector::new(3, knots.collect()).unwrap();
+            let points = part.control_points().to_vec();
+            let part = NurbsCurve::new(knots, points, part.weights().to_vec()).unwrap();
+            let result = solve(&base, &part, &floor(), binary());
+            let expected = ((from, to), (from + shift, to + shift), true);
+            only_overlaps(&result, &[expected]);
+        }
+    }
+}
+
+#[test]
+fn a_copy_with_uneven_weights_overlaps_it_all_the_way() {
+    // The same parabola with the parameter `t` as `u / (2 - u)`.
+    let points = [[0.0, 0.0, 0.0], [2.0, 6.0, 0.0], [8.0, 0.0, 0.0]];
+    let plain = spline(2, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], &points);
+    let weights = vec![4.0, 2.0, 1.0];
+    let bent = NurbsCurve::new(
+        plain.knots().clone(),
+        plain.control_points().to_vec(),
+        weights,
+    )
+    .unwrap();
+    let result = solve(&plain, &bent, &floor(), tol());
+    only_overlaps(&result, &[((0.0, 1.0), (0.0, 1.0), true)]);
+}
+
+#[test]
+fn two_halves_of_a_spline_meet_at_the_split_and_overlap_the_whole() {
+    let base = wavy();
+    for at in [2.0, 4.0] {
+        let (low, high) = base.split(at).unwrap();
+        only_points(&solve(&low, &high, &floor(), tol()), &[(at, at, Tangent)]);
+        let result = solve(&base, &low, &floor(), tol());
+        only_overlaps(&result, &[((0.0, at), (0.0, at), true)]);
+        let result = solve(&high, &base, &floor(), tol());
+        only_overlaps(&result, &[((at, 8.0), (at, 8.0), true)]);
+    }
+}
+
 #[test]
 fn a_corner_on_a_curve_is_one_point() {
     let line = axis();
@@ -255,6 +448,126 @@ fn a_corner_on_a_curve_is_one_point() {
 }
 
 #[test]
+fn a_spline_through_itself_on_a_curve_has_a_point_for_each_pass() {
+    // It crosses itself at (0, 0) at 0.2 and 0.8 of its length.
+    let loop_of = |t: f64| {
+        let x = (t - 0.2) * (t - 0.8) * 10.0;
+        [x, x * (t - 0.5) * 5.0]
+    };
+    // Bernstein coefficients of a cubic from its values.
+    let fit = |axis: usize| {
+        let v = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].map(|t| loop_of(t)[axis]);
+        [
+            v[0],
+            (-5.0 * v[0] + 18.0 * v[1] - 9.0 * v[2] + 2.0 * v[3]) / 6.0,
+            (2.0 * v[0] - 9.0 * v[1] + 18.0 * v[2] - 5.0 * v[3]) / 6.0,
+            v[3],
+        ]
+    };
+    let (x, y) = (fit(0), fit(1));
+    let points = [0, 1, 2, 3].map(|i| [x[i], y[i], 0.0]);
+    let curve = spline(3, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], &points);
+    let line = segment([0.0, -4.0, 0.0], [0.0, 4.0, 0.0]);
+    let result = solve(&curve, &line, &floor(), tol());
+    only_points(&result, &[(0.2, 4.0, Transversal), (0.8, 4.0, Transversal)]);
+    // A line that ends there meets both passes at its end.
+    let line = segment([0.0; 3], [0.0, 4.0, 0.0]);
+    let result = solve(&curve, &line, &floor(), tol());
+    only_points(&result, &[(0.2, 0.0, Transversal), (0.8, 0.0, Transversal)]);
+}
+
+#[test]
+fn a_closed_spline_has_one_point_at_its_seam() {
+    let ring = Twin::circle(round(0.0, 0.0, 8.0)).spline;
+    let end = ring.domain().end();
+    let seam = |t: f64| t.min(end - t) < 1e-6;
+    let through = segment([4.0, 0.0, 0.0], [12.0, 0.0, 0.0]);
+    let beside = segment([8.0, -4.0, 0.0], [8.0, 4.0, 0.0]);
+    let ball = round(16.0, 0.0, 8.0);
+    for (other, contact) in [
+        (&through as &dyn Curve, Transversal),
+        (&beside, Tangent),
+        (&ball, Tangent),
+    ] {
+        let result = solve(&ring, other, &floor(), tol());
+        let [found] = result.points() else {
+            panic!("{result:?}");
+        };
+        assert!(seam(found.parameter_first), "{result:?}");
+        assert_eq!(found.contact, contact, "{result:?}");
+        assert!(result.overlaps().is_empty(), "{result:?}");
+    }
+    // A corner at the seam, pushed through a line.
+    let kite = |x: f64| {
+        polyline(&[
+            [x, 0.0, 0.0],
+            [x + 3.0, 2.0, 0.0],
+            [x + 6.0, 0.0, 0.0],
+            [x + 3.0, -2.0, 0.0],
+            [x, 0.0, 0.0],
+        ])
+    };
+    let wall = segment([0.0, -4.0, 0.0], [0.0, 4.0, 0.0]);
+    let touch = solve(&kite(0.0), &wall, &floor(), binary());
+    assert_eq!(touch.points().len(), 1, "{touch:?}");
+    assert_eq!(touch.points()[0].contact, Tangent);
+    let near = solve(&kite(JUST_UNDER), &wall, &floor(), binary());
+    assert_eq!(near.points().len(), 1, "{near:?}");
+    assert!(solve(&kite(BINARY), &wall, &floor(), binary()).is_empty());
+    let past = solve(&kite(-1.5), &wall, &floor(), binary());
+    only_points(&past, &[(0.5, 5.0, Transversal), (3.5, 3.0, Transversal)]);
+}
+
+#[test]
+fn splines_on_a_cylinder_meet_as_the_curves_they_are_made_from() {
+    let ruling = segment([8.0, 0.0, -10.0], [8.0, 0.0, 10.0]);
+    let level = circle([0.0, 0.0, 2.0], [0.0, 1.0, 0.0], 8.0, (0.0, TAU));
+    let steep = cut(1.0, 0.5);
+    let at = 3.0 * FRAC_PI_2;
+    let twin = Twin::circle(level);
+    let result = solve(&twin.spline, &ruling, &can(), tol());
+    only_points(&result, &[(twin.parameter(at), 12.0, Transversal)]);
+    let result = solve(&Twin::line(ruling).spline, &level, &can(), tol());
+    only_points(&result, &[(12.0, at, Transversal)]);
+    // `1 + x / 2 = 2` at `x = 2`, at the angles of cosine a quarter.
+    let angle = f64::acos(0.25);
+    let result = solve(&Twin::ellipse(steep).spline, &twin.spline, &can(), tol());
+    let tilted = Twin::ellipse(steep);
+    let level_at = |a: f64| twin.parameter((a - FRAC_PI_2).rem_euclid(TAU));
+    let expected = [angle, TAU - angle].map(|a| (tilted.parameter(a), level_at(a), Transversal));
+    only_points(&result, &expected);
+    // Two that touch where one is lowest, and miss a tolerance higher.
+    let low = |height: f64| circle([0.0, 0.0, height], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+    let bottom = tilted.parameter(PI);
+    let result = solve(&tilted.spline, &low(-3.0), &can(), tol());
+    only_points(&result, &[(bottom, PI, Tangent)]);
+    assert!(solve(&tilted.spline, &low(-3.00002), &can(), tol()).is_empty());
+    // Copies.
+    let result = solve(&tilted.spline, &steep, &can(), tol());
+    only_overlaps(&result, &[(whole(&tilted.spline), (0.0, TAU), true)]);
+}
+
+/// A short curve that crosses without getting the tolerance from the other.
+#[test]
+fn a_spline_that_never_leaves_the_tolerance_touches() {
+    let short = |half: f64| polyline(&[[4.0, -half, 0.0], [4.0, half, 0.0]]);
+    let long = graph(&[0.0; 3]);
+    for other in [&axis() as &dyn Curve, &long] {
+        for (half, contact) in [
+            (JUST_UNDER, Tangent),
+            (BINARY, Transversal),
+            (JUST_OVER, Transversal),
+        ] {
+            let result = solve(&short(half), other, &floor(), binary());
+            let [found] = result.points() else {
+                panic!("{result:?}");
+            };
+            assert_eq!(found.contact, contact, "{half}: {result:?}");
+        }
+    }
+}
+
+#[test]
 fn a_spline_that_stands_still_or_turns_on_the_spot_is_solved() {
     let still = spline(
         3,
@@ -289,6 +602,72 @@ fn a_spline_that_stands_still_or_turns_on_the_spot_is_solved() {
     assert_eq!(result.points().len(), 1, "{result:?}");
     assert_eq!(result.points()[0].contact, Tangent);
     assert!(solve(&cusp, &wall(-0.25), &floor(), tol()).is_empty());
+}
+
+/// The end of one segment is at 45 degrees to the other and 0.7 of the tolerance
+/// from where they cross, and the other stops `short` of that.
+#[test]
+fn a_crossing_counts_only_if_both_splines_reach_it() {
+    let near = -0.5 * BINARY;
+    let slanted = polyline(&[[-8.0, -8.0, 0.0], [near, near, 0.0]]);
+    for (short, contact) in [
+        (JUST_UNDER, Transversal),
+        (BINARY, Tangent),
+        (JUST_OVER, Tangent),
+    ] {
+        let upright = polyline(&[[0.0, -8.0, 0.0], [0.0, -short, 0.0]]);
+        let result = solve(&slanted, &upright, &floor(), binary());
+        let [found] = result.points() else {
+            panic!("{result:?}");
+        };
+        assert_eq!(found.contact, contact, "{short}: {result:?}");
+    }
+    // One goes on through the place, and the other comes up to it from below.
+    let through = polyline(&[[8.0, 8.0, 0.0], [-8.0, -8.0, 0.0]]);
+    for (short, contact) in [
+        (JUST_UNDER, Transversal),
+        (BINARY, Tangent),
+        (JUST_OVER, Tangent),
+    ] {
+        let upright = polyline(&[[0.0, -8.0, 0.0], [0.0, -short, 0.0]]);
+        let result = solve(&through, &upright, &floor(), binary());
+        assert_eq!(result.points().len(), 1, "{result:?}");
+        assert_eq!(result.points()[0].contact, contact, "{short}: {result:?}");
+    }
+    // End to end at a slight angle neither gets the tolerance from the other's
+    // line.
+    let level = polyline(&[[-20.0, 0.0, 0.0], [10.0, 0.0, 0.0]]);
+    for (rise, contact) in [(0.5 * BINARY, Tangent), (2.0 * BINARY, Transversal)] {
+        let next = polyline(&[[10.0, 0.0, 0.0], [20.0, rise, 0.0]]);
+        let result = solve(&level, &next, &floor(), binary());
+        only_points(&result, &[(1.0, 0.0, contact)]);
+    }
+}
+
+/// The circle passes over the line by `over` between two crossings that are
+/// 0.00003 radians apart, and is 0.2 of the tolerance higher.
+#[test]
+fn a_large_spline_that_parts_barely_from_a_line_meets_it_twice() {
+    let within = Tolerance::new(1e-6, 1e-11).unwrap();
+    let radius = 8000.0;
+    let line = Twin::line(segment([0.0, -100.0, 0.0], [0.0, 100.0, 0.0]));
+    for (over, count) in [(0.975e-6, 1), (0.985e-6, 2), (1.1e-6, 2)] {
+        let aside = f64::acos(1.0 - over / radius);
+        for seam in [0.0, 0.1 * aside, 9000.0 * aside] {
+            let centre = [over - radius, 0.0, 0.2e-6];
+            let round = circle(centre, [1.0, 0.0, 0.0], radius, (seam, seam + TAU));
+            let spline = Twin::circle(round).spline;
+            for (a, b) in [
+                (&spline as &dyn Curve, &*line.curve),
+                (&round, &line.spline),
+                (&spline, &line.spline),
+            ] {
+                let result = solve(a, b, &floor(), within);
+                assert!(result.overlaps().is_empty(), "{result:?}");
+                assert_eq!(result.points().len(), count, "{over} {seam}: {result:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -386,26 +765,31 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
         &'a dyn Curve,
     );
     let cases: &[Case] = &[
-        ("an end on a line", None, &steep, &axis),
+        ("an end on a line", Some((1, 0)), &steep, &axis),
         (
             "an end just under the tolerance from a line",
-            None,
+            Some((1, 0)),
             &under,
             &axis,
         ),
         ("an end the tolerance from a line", Some((0, 0)), &at, &axis),
-        ("a line that ends on a spline", None, &flat, &post),
-        ("end to end", None, &flat, &next),
-        ("a line through the seam of a spline", None, &ring, &spoke),
+        ("a line that ends on a spline", Some((1, 0)), &flat, &post),
+        ("end to end", Some((1, 0)), &flat, &next),
+        (
+            "a line through the seam of a spline",
+            Some((1, 0)),
+            &ring,
+            &spoke,
+        ),
         (
             "a spline through the seam of a circle",
-            None,
+            Some((1, 0)),
             &along,
             &circle,
         ),
-        ("a copy", None, &flat, &flat),
-        ("a closed copy", None, &ring, &circle),
-        ("a stretch between ends", None, &flat, &axis),
+        ("a copy", Some((0, 1)), &flat, &flat),
+        ("a closed copy", Some((0, 1)), &ring, &circle),
+        ("a stretch between ends", Some((0, 1)), &flat, &axis),
         ("a stretch up to a corner", None, &up_to_corner, &long),
         (
             "a stretch up to where a spline turns back",
@@ -459,6 +843,26 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
             };
             assert_eq!(found, expected, "{what}");
         }
+    }
+}
+
+/// Curves the tolerance apart all along a bend cannot be told to meet or not.
+#[test]
+fn what_cannot_be_settled_is_refused() {
+    let tolerance = tol().linear();
+    let ring = Twin::circle(round(0.0, 0.0, 8.0)).spline;
+    let wider = round(0.0, 0.0, 8.0 + tolerance);
+    let result = intersect_curve_curve(&ring, &wider, &floor(), tol());
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, IntersectError::BudgetExceeded { .. }),
+        "{error}"
+    );
+    for (by, meets) in [(0.5, true), (0.9, true), (1.1, false), (20.0, false)] {
+        let wider = round(0.0, 0.0, 8.0 + by * tolerance);
+        let result = solve(&ring, &wider, &floor(), tol());
+        assert_eq!(result.overlaps().len(), usize::from(meets), "{result:?}");
+        assert!(result.points().is_empty(), "{result:?}");
     }
 }
 

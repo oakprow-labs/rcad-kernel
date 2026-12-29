@@ -3,15 +3,15 @@
 //! how the bend is written nor how the other curve is.
 
 use crate::curve_curve_splines::{graph, polyline, product_of};
-use crate::curve_curve_support::{binary, circle, floor, solve};
+use crate::curve_curve_support::{binary, can, circle, floor, solve};
 use crate::curve_curve_tips::{cubic, left_of, straight};
-use crate::curve_roots::{BINARY, point};
+use crate::curve_roots::{BINARY, JUST_UNDER, point};
 use crate::fixtures::tol;
 use crate::splines::{Random, Twin};
 use geometry::Curve;
 use nurbs::{KnotVector, NurbsCurve};
 use rcad_intersect::Contact::{self, Tangent, Transversal};
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 /// The contact of the one point of two curves on the floor.
 fn contact(a: &dyn Curve, b: &dyn Curve, what: &str) -> Contact {
@@ -71,6 +71,108 @@ fn a_corner_of_repeated_control_points_is_met_as_its_arms_lie() {
         }
     }
     assert!(seen.iter().all(|&count| count > 40), "{seen:?}");
+}
+
+/// A V on a cylinder with its tip at the angle `turn` and height 0, or a bend
+/// `near` wide and deep in place of the tip.
+#[test]
+fn a_tight_corner_on_a_cylinder_is_met_as_its_arms_lie() {
+    // At a half turn an angle jumps.
+    for turn in [0.0, 1.0, PI, -1.5, PI + 1e-5] {
+        for near in [0.0, 0.05 * BINARY, 0.4 * BINARY] {
+            let wound = |x: f64, z: f64| {
+                let angle = turn + x / 8.0;
+                [8.0 * angle.cos(), 8.0 * angle.sin(), z]
+            };
+            let arm = |side: f64| {
+                (1..=30).map(move |i| {
+                    let x = f64::from(i) / 20.0;
+                    wound(side * (near + x), 2.0 * x)
+                })
+            };
+            let mut points: Vec<[f64; 3]> = arm(-1.0).rev().collect();
+            points.extend([wound(-near, 0.0), wound(0.0, -near), wound(near, 0.0)]);
+            points.extend(arm(1.0));
+            let curve = polyline(&points);
+            for share in [0.1, 0.5, 0.97] {
+                let what = format!("{turn} {near} {share}");
+                let meets = |other: &dyn Curve, contact: Contact| {
+                    let result = solve(&curve, other, &can(), binary());
+                    assert_eq!(result.points().len(), 1, "{what}: {result:?}");
+                    assert_eq!(result.points()[0].contact, contact, "{what}: {result:?}");
+                };
+                let below = -near - share * (BINARY - near);
+                let ring = circle([0.0, 0.0, below], [1.0, 0.0, 0.0], 8.0, (0.0, TAU));
+                meets(&ring, Tangent);
+                meets(&Twin::circle(ring).spline, Tangent);
+                // Beside the tip a ruling goes through one arm alone.
+                for x in [-1.0, 1.0] {
+                    let [a, b, _] = wound(x * share * BINARY, 0.0);
+                    for way in straight([a, b, -3.0], [a, b, 3.0]) {
+                        meets(&*way, Transversal);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The spline stops less than the tolerance from the line, and square to it: its last
+/// control points are in one place, or make a leg far shorter than the tolerance
+/// to any side.
+#[test]
+fn an_end_of_control_points_in_one_place_goes_on_as_the_curve_does() {
+    let before = [[0.0, -3.0, 0.0], [0.3, -2.0, 0.0], [0.0, -1.0, 0.0]];
+    for (short, legs_of) in [
+        (0.5 * BINARY, &[0.0, 1e-13, 1e-9, 1e-7][..]),
+        (0.9 * BINARY, &[0.0, 1e-13, 1e-9, 1e-7]),
+        (JUST_UNDER, &[0.0, 1e-13]),
+    ] {
+        for &apart in legs_of {
+            for (x, y) in [(0.0, 1.0), (1.0, 0.0), (-0.8, -0.6)] {
+                for legs in 1..=3 {
+                    let mut points = before.to_vec();
+                    points.extend((0..=legs).map(|i| {
+                        let along = apart * f64::from(i - legs);
+                        [along * x, along * y - short, 0.0]
+                    }));
+                    let count = points.len();
+                    let mut knots = vec![0.0; 4];
+                    knots.extend((1..count - 3).map(|i| i as f64));
+                    knots.extend([(count - 3) as f64; 4]);
+                    let bent = cubic(&knots, &points);
+                    for curve in [&bent, &polyline(&points)] {
+                        for way in straight([-4.0, 0.0, 0.0], [5.0, 0.0, 0.0]) {
+                            let what = format!("{short} {apart} {x} {y} {legs} {:?}", way.domain());
+                            assert_eq!(contact(curve, &*way, &what), Transversal, "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The way on from the end is along one arm of a corner, or half the tolerance
+/// inside it, where it has gone through the other arm.
+#[test]
+fn an_end_in_line_with_an_arm_of_a_corner_touches_it() {
+    let corner = polyline(&[[0.0, 4.0, 0.0], [0.0; 3], [4.0, 0.0, 0.0]]);
+    for short in [0.0, 0.25 / 1024.0, 1.0 / 1024.0, 0.5, 0.9] {
+        for (up, expected) in [
+            (0.0, Tangent),
+            (1e-13, Tangent),
+            (-1e-13, Tangent),
+            (-0.4 * BINARY, Tangent),
+            (0.4 * BINARY, Transversal),
+        ] {
+            let end = [-short * BINARY, up, 0.0];
+            for way in straight([-3.0, up, 0.0], end) {
+                let what = format!("{short} {up} {:?}", way.domain());
+                assert_eq!(contact(&corner, &*way, &what), expected, "{what}");
+            }
+        }
+    }
 }
 
 /// Two arcs are off the plane to its two sides, and cross as seen from above. Where
@@ -222,6 +324,70 @@ fn a_crossing_too_far_off_the_plane_does_not_count_for_another() {
     }
 }
 
+/// End to end they part by 1.8 of the tolerance, most of it off the plane. As lines
+/// they cross only if they part by a 1,024th of it to the side.
+#[test]
+fn segments_end_to_end_cross_as_lines_do_seen_from_above() {
+    let past = BINARY / 1024.0;
+    for (rise, expected) in [
+        (0.0, Tangent),
+        (0.999 * past, Tangent),
+        (1.001 * past, Transversal),
+        (20.0 * past, Transversal),
+    ] {
+        let off = 0.9 * BINARY;
+        let (a, b, c) = ([0.0, 0.0, off], [10.0, 0.0, 0.0], [20.0, rise, off]);
+        for (i, one) in straight(a, b).iter().enumerate() {
+            for (j, two) in straight(b, c).iter().enumerate() {
+                let what = format!("{rise} {i} {j}");
+                assert_eq!(contact(&**one, &**two, &what), expected, "{what}");
+            }
+        }
+    }
+}
+
+/// The way through is over legs that are far shorter than the tolerance and head
+/// along it.
+#[test]
+fn an_end_goes_on_through_a_place_with_several_control_points() {
+    for leg in [0.0, 1e-13, 1e-8] {
+        let side = [
+            [-4.0, 0.0, 0.0],
+            [0.0; 3],
+            [0.0, leg, 0.0],
+            [0.0; 3],
+            [4.0, 0.0, 0.0],
+        ];
+        let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+        for curve in [polyline(&side), cubic(&knots, &side)] {
+            for short in [0.5 * BINARY, 0.99 * BINARY] {
+                for way in straight([0.0, 3.0, 0.0], [0.0, short, 0.0]) {
+                    let what = format!("{leg} {short} {:?}", way.domain());
+                    assert_eq!(contact(&curve, &*way, &what), Transversal, "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_touch_at_the_seam_is_at_the_start_or_the_end() {
+    let kite = polyline(&[
+        [0.0; 3],
+        [3.0, 2.0, 0.0],
+        [6.0, 0.0, 0.0],
+        [3.0, -2.0, 0.0],
+        [0.0; 3],
+    ]);
+    for way in straight([0.0, -4.0, 0.0], [0.0, 4.0, 0.0]) {
+        let result = solve(&kite, &*way, &floor(), binary());
+        assert!(
+            [0.0, 4.0].contains(&result.points()[0].parameter_first),
+            "{result:?}"
+        );
+    }
+}
+
 /// A corner at the origin, both ways round, with its arms to the left at 30 degrees
 /// from the axis.
 fn tips() -> [NurbsCurve; 2] {
@@ -307,4 +473,57 @@ fn a_crossing_beside_a_spur_is_where_the_curves_meet() {
     let (contact, gap) = place(&corner, &spur);
     assert_eq!(contact, Transversal);
     assert!(gap < 1e-9, "{gap}");
+}
+
+/// The straight one is all within the tolerance of a zigzag whose legs go through it
+/// three quarters of the tolerance apart, and get three times the tolerance away. It
+/// crosses each leg if it goes on to where there are none, or if they are further
+/// apart.
+#[test]
+fn a_curve_all_near_the_legs_of_another_touches_them() {
+    for (share, last, expected) in [
+        (0.75, 7.5, Tangent),
+        (0.75, 10.0, Transversal),
+        (3.0, 7.5, Transversal),
+    ] {
+        let step = share * BINARY;
+        let corners = (0..=8).map(|i| {
+            let up = if i % 2 == 0 { -3.0 } else { 3.0 };
+            [step * f64::from(i), up * BINARY, 0.0]
+        });
+        let zigzag = polyline(&corners.collect::<Vec<_>>());
+        for way in straight([0.5 * step, 0.0, 0.0], [last * step, 0.0, 0.0]) {
+            let result = solve(&zigzag, &*way, &floor(), binary());
+            let contacts: Vec<Contact> = result.points().iter().map(|p| p.contact).collect();
+            assert_eq!(contacts, [expected; 8], "{share} {last} {:?}", way.domain());
+            assert!(result.overlaps().is_empty(), "{share} {last}");
+        }
+    }
+}
+
+/// The bend is far tighter than the tolerance, and the straight one passes inside
+/// it, nearer to one end: `share` of the tolerance from that, and further than the
+/// tolerance from the other.
+#[test]
+fn a_short_bend_is_measured_from_its_nearer_end() {
+    for (share, count) in [(0.99999, 1), (1.00001, 0)] {
+        for up in [1.0, -1.0] {
+            let (near, far) = (up * share * BINARY, up * 1.0015 * BINARY);
+            let wide = 0.04 * BINARY;
+            let top = up * 1.005 * BINARY;
+            for ends in [[far, near], [near, far]] {
+                let points = [[-wide, ends[0]], [0.0, top], [wide, ends[1]]];
+                let points = points.map(|[x, y]| point([x, y, 0.0])).to_vec();
+                for end in [1e-3, 1.0, 50.0] {
+                    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, end, end, end]).unwrap();
+                    let bend = NurbsCurve::new(knots, points.clone(), vec![1.0; 3]).unwrap();
+                    for way in straight([-3.0, 0.0, 0.0], [3.0, 0.0, 0.0]) {
+                        let result = solve(&bend, &*way, &floor(), binary());
+                        let what = format!("{share} {up} {ends:?} {end} {:?}", way.domain());
+                        assert_eq!(result.points().len(), count, "{what}: {result:?}");
+                    }
+                }
+            }
+        }
+    }
 }

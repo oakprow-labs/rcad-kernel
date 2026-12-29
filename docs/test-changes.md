@@ -1006,6 +1006,15 @@ Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of
 
 Some helpers in `crates/intersect/tests/curve_curve_random.rs` become `pub`, for the tests of splines. No other test changed.
 
+## Pairs with a spline that meet at an end are answered (P5-36, splines, part 2) — 2026-12-29
+
+`pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused` in `crates/intersect/tests/curve_curve_splines.rs` lists pairs with the number of points and stretches that each has, or `None` if it is refused with `UnsupportedCurve`. Part 1 refused all that meet at an end or run together. These are solved now, so their `None` is a count:
+
+- One point: an end on a line, one just under the tolerance from it, a line that ends on a spline, two curves end to end, and a line or a spline through the seam of a closed curve.
+- One stretch: a copy, a closed copy, and a spline along a line between ends.
+
+The pairs that run together up to a corner, a knot or a place where a spline turns back are still refused, as are curves of another kind that end on the spline or lie along it. No pair was taken out.
+
 ## How far a piece has to move to say where a spline heads at its end (P5-17, part 3) — 2026-12-24
 
 Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2, check the rounding at which a Bezier piece no longer says on which side the curve leaves its end. Part 2 asked for a largest move of `2^degree` times the rounding. That gave a straight line written at a high degree a `Tangent` where it goes through the surface, so now a first control point that moves by more than the rounding is enough. The pieces, the answers on either side and the names of the tests are the same. The rounding at which the answer changes is not:

@@ -306,34 +306,74 @@ fn assert_apart(which: usize, part: usize) {
 
 const TOUCHING_PARTS: usize = 6;
 
-/// No body comes of boxes that touch: every operation on them is refused, as an
-/// edge of one lies in a face of the other. A body that did come would have to
-/// be what the cells have.
+/// On how many axes the second box ends where the first begins, or begins
+/// where it ends: 3 if they share a corner and nothing else, 2 if a stretch of
+/// an edge line, and less if faces on one plane overlap.
+fn axes_that_only_meet(relation: &Relation) -> usize {
+    let meet = |&&[low, high]: &&[i32; 2]| high == LOW || low == HIGH;
+    relation.iter().filter(meet).count()
+}
+
+/// What boxes that touch give. At one corner there is a body, or for the union
+/// the two boxes that touch in a point, which no body can be. Any more in
+/// common is still refused, as an edge of one shares a stretch with a face of
+/// the other. A body that does come has to be what the cells have.
 fn assert_touching(which: usize, part: usize) {
     let mut rng = Rng::new(part as u64);
-    let (mut bodies, mut refused) = (0, 0);
     let dealt = [part, TOUCHING_PARTS];
-    let count = for_each_of_part(true, placed(which), dealt, |pairs, what| {
+    let mut mine = relations(true).into_iter().skip(part).step_by(TOUCHING_PARTS);
+    for_each_of_part(true, placed(which), dealt, |pairs, what| {
+        let corner = axes_that_only_meet(&mine.next().unwrap()) == 3;
         for (order, pair) in pairs.into_iter().enumerate() {
             for operation in OPERATIONS {
                 let what = format!("{what} {order} {operation:?}");
+                let one_point = corner && operation == Operation::Union;
                 match pair.run(operation) {
                     Ok(result) => {
+                        assert!(corner && !one_point, "{what}: a body");
                         pair.assert_right(&result, operation, &mut rng, &what);
-                        bodies += 1;
                     }
                     Err(RunError::Refused(error)) => {
-                        let fault = error.fault();
-                        let edge = matches!(fault, BooleanFault::EdgeOnFace { .. });
-                        assert!(edge, "{what}: {fault:?}");
-                        refused += 1;
+                        let right = match error.fault() {
+                            BooleanFault::NonManifoldResult { .. } => one_point,
+                            BooleanFault::EdgeOnFace { .. } => !corner,
+                            _ => false,
+                        };
+                        assert!(right, "{what}: {:?}", error.fault());
                     }
                     Err(error) => panic!("{what}: {error:?}"),
                 }
             }
         }
     });
-    assert_eq!((bodies, refused), (0, 6 * count));
+}
+
+#[test]
+fn the_relations_that_touch_are_counted_by_what_they_share() {
+    let mut counts = [0; 4];
+    for relation in relations(true) {
+        counts[axes_that_only_meet(&relation)] += 1;
+    }
+    let [one, two, edge_line, corner] = counts;
+    assert_eq!([corner, edge_line, one + two], [8, 108, 1151]);
+    // Three operations in two orders: the bodies, the unions that touch in a
+    // point, and the refusals.
+    let calls = [4 * corner, 2 * corner, 6 * (edge_line + one + two)];
+    assert_eq!(calls, [32, 16, 7554]);
+}
+
+#[test]
+fn a_box_that_touches_a_cube_at_one_corner_is_subtracted_whole() {
+    let cube = boxed(&world(), [0.0; 3], [8.0; 3]);
+    let small = boxed(&world(), [8.0; 3], [12.0; 3]);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    for (pair, volume) in [([&cube, &small], 512.0), ([&small, &cube], 64.0)] {
+        let [first, second] = on_one_source(pair.map(|solid| &solid.body), 0);
+        let result = run(Operation::Subtraction, first, second, options.clone()).unwrap();
+        assert_eq!(counts(result.body()), [8, 12, 6, 6, 1, 0]);
+        let [found, _] = measures(result.body(), 500.0);
+        assert!((found - volume).abs() < 1e-6, "{found}");
+    }
 }
 
 #[test]

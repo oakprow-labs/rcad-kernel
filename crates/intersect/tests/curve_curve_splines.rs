@@ -711,6 +711,11 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
         )
     };
     let (between, at_least, shorter) = (sides(6.0), sides(BINARY), sides(JUST_UNDER));
+    let long_spline = spline(
+        1,
+        &[10.0, 10.0, 26.0, 26.0],
+        &[[-4.0, 0.0, 0.0], [12.0, 0.0, 0.0]],
+    );
     let knotted = flat
         .insert_knot(3.9, 1)
         .unwrap()
@@ -831,6 +836,12 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
             &unknown,
         ),
         ("a curve of another kind along it", None, &flat, &unknown),
+        (
+            "a stretch between corners beside a spline without knots",
+            None,
+            &between,
+            &long_spline,
+        ),
     ];
     for &(what, expected, a, b) in cases {
         for (first, second) in [(a, b), (b, a)] {

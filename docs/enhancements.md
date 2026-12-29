@@ -5950,6 +5950,61 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
+## Two curves with a spline that stay about the tolerance apart along a bend are refused
+
+**What.** `intersect_curve_curve` halves a pair with a spline until chords of the two curves say that they are nearer than the tolerance or not. Over a bend of radius `r` a chord of length `h` is `h^2 / 8r` off its curve, so the halving stops at about `sqrt(4 r gap)`, where `gap` is how far the distance is from the tolerance. A pair that needs more than about a million steps gives `IntersectError::BudgetExceeded`.
+
+**When it matters.** For curves that run beside each other for a long way and are not well apart. Measured on a whole circle written as a spline, inside another circle, at the default tolerance of 1e-5 mm:
+
+| Radius | Beside a circle, solved from | Beside a circle as a spline, solved from |
+|---|---|---|
+| 100 mm | 1.1 of the tolerance apart | 1.8 times the tolerance |
+| 1 m | 1.5 times | 5 times |
+| 10 m | 5 times | 50 times |
+
+A refusal takes up to a second in a release build, and up to about six for two splines.
+
+**Options**
+1. **Leave it.** Recommended: design.md's guard band asks for 100 times the tolerance between curves that are not one.
+2. **Compare the curves at matching places** instead of their chords. What is left then falls as `h^3`, which is some ten times fewer steps.
+
+**Cost.** Option 2 changes `near` in `crates/intersect/src/curve_curve/strands.rs`, with a bound on how the curvature changes, and tests of it.
+
+**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
+
+## Splines that move or lie so far that rounding counts beside the tolerance are refused
+
+**What.** The points of `intersect_curve_curve` are at `f64` parameters. A spline that runs fast over its parameter, far from 0, can go past another curve between two of them. So a pair with a spline gives `IntersectError::BudgetExceeded` where the two are near each other and rounding is a sixteenth of the tolerance or more: 2^-52 of the parameter times the speed, or 2^-48 of the distance from the origin. The distance from the origin is that of the furthest place of either curve.
+
+Under that limit a distance is that between places at `f64` parameters. Beside an end it can come out a 2,000th of the tolerance too large, so a gap that much under the tolerance can count as over it.
+
+**When it matters.** At 1e-5 mm a 10 m spline is refused if it runs over less than 0.036 of the parameter at 10,000, and any curve further than 176 km from the origin. Splines over parameters near 0 or of about their length are far from it.
+
+**Options**
+1. **Leave it.** Recommended: such a spline is better given a longer domain.
+2. **Search over a parameter that starts at 0 in each piece**, and round only the answer. A point would then still be off by up to half a step.
+
+**Cost.** Option 2 changes how `Track` in `crates/intersect/src/curve_curve/track.rs` evaluates a spline.
+
+**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
+
+## Inside the tolerance some answers for a pair with a spline are not certain
+
+**What.** `intersect_curve_curve` bounds how far apart two curves are from both sides, and counts crossings with exact signs. A few things under the tolerance are not settled that way:
+
+- A spline that bends more tightly than the tolerance can come nearest to one point at two places inside one piece. The place found is then under 1% further than the nearest, so a gap just under the tolerance can count as over it. The point of a crossing inside such a bend can be beside the place where the curves cross, by less than the tolerance.
+- Curves off the surface to its two sides are nearer in the surface than the tolerance where they part. By how much is looked at in three places of each stretch of two pieces. If one is off by nearly the tolerance on less than a third of such a stretch only, the contact can be wrong.
+
+**When it matters.** Only inside design.md's guard band, which asks for 100 times the tolerance between features that are not coincident.
+
+**Options**
+1. **Leave it.** Recommended: such features are too near each other for a valid body anyway.
+2. **Bound both by halving,** as the search for near places does.
+
+**Cost.** Option 2 changes `foot` in `crates/intersect/src/curve_curve/track.rs` and `aside_at_edge` in `crossings.rs` beside it.
+
+**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
+
 ## The contact of a very shallow meeting can be up to rounding
 
 **What.** `intersect_curve_curve` counts a crossing if both curves reach it or end less than the tolerance short of it. Rounding moves the place where two curves cross by its own size over the angle between them, which 10 m from the origin is more than the default tolerance at angles under about 1e-6 radians. A curve that ends exactly on such a crossing has it or not by rounding, so its point is `Transversal` or `Tangent`, and can change when both curves are moved. In random checks at up to 10 m, with an end on the crossing, the contact changed for up to 12% of the pairs at angles under 1e-6 radians, and for none at larger ones. The number of points and stretches never changed.

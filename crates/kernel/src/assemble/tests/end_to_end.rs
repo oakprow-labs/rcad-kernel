@@ -321,7 +321,10 @@ fn axes_that_only_meet(relation: &Relation) -> usize {
 fn assert_touching(which: usize, part: usize) {
     let mut rng = Rng::new(part as u64);
     let dealt = [part, TOUCHING_PARTS];
-    let mut mine = relations(true).into_iter().skip(part).step_by(TOUCHING_PARTS);
+    let mut mine = relations(true)
+        .into_iter()
+        .skip(part)
+        .step_by(TOUCHING_PARTS);
     for_each_of_part(true, placed(which), dealt, |pairs, what| {
         let corner = axes_that_only_meet(&mine.next().unwrap()) == 3;
         for (order, pair) in pairs.into_iter().enumerate() {

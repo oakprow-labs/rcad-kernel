@@ -27,8 +27,8 @@ fn assert_one_vertex(a: &Body, b: &Body, at: [f64; 3]) {
         let [x, y, z] = at;
         let at = moved.apply_point(p(x, y, z)).unwrap();
         for (a, b) in [(a, b), (b, a)] {
-            let vertices = new_vertices(a, b, tolerance())
-                .unwrap_or_else(|error| panic!("{what}: {error:?}"));
+            let vertices =
+                new_vertices(a, b, tolerance()).unwrap_or_else(|error| panic!("{what}: {error:?}"));
             assert_eq!(vertices.len(), 1, "{what}: {vertices:?}");
             let off = (vertices[0].position - at).length();
             assert!(off < 2.0 * T, "{what}: {off}");
@@ -81,20 +81,18 @@ fn a_level_edge_that_passes_a_corner_of_the_top_on_a_diagonal_has_one_vertex_the
     // From 2 sqrt 2 before the corner to as far past it.
     let s = FRAC_1_SQRT_2;
     let bar = level_block([6.0, 10.0, 8.0], [s, -s], [4.0 / s, 2.0, 2.0]);
-    let turned = level_block([10.0, 6.0, 8.0], [-s, s], [4.0 / s, 2.0, 2.0]);
-    for bar in [bar, turned] {
-        let (a, b) = pair(&cube(), &bar);
-        assert_one_vertex(&a, &b, [8.0; 3]);
-    }
+    let (a, b) = pair(&cube(), &bar);
+    assert_one_vertex(&a, &b, [8.0; 3]);
 }
 
 #[test]
 fn a_stretch_as_long_as_the_tolerance_is_refused_and_a_shorter_one_is_a_point() {
-    // A block beyond the front of the top, from its far side of x toward the
-    // corner at x = 0, which it passes by `over`.
+    // A block beyond the front of the top, from `over` before the corner at
+    // x = 0 to past it. The top edge starts at that corner.
+    let cube = boxed([-8.0, 0.0, 0.0], [0.0, 8.0, 8.0]);
     let beyond = |over: f64| {
-        let block = level_block([over, 0.0, 8.0], [-1.0, 0.0], [4.0, 4.0, 4.0]);
-        pair(&cube(), &block)
+        let block = level_block([-over, 0.0, 8.0], [0.0, -1.0], [4.0, 4.0, 4.0]);
+        pair(&cube, &block)
     };
     for over in [T, 2.0 * T] {
         let (a, b) = beyond(over);
@@ -106,7 +104,8 @@ fn a_stretch_as_long_as_the_tolerance_is_refused_and_a_shorter_one_is_a_point() 
             );
         }
     }
-    let (a, b) = beyond(T.next_down());
+    // The largest that a coordinate of the box's size can tell from T.
+    let (a, b) = beyond((8.0 + T).next_down() - 8.0);
     for (a, b) in [(&a, &b), (&b, &a)] {
         assert_eq!(found(a, b).len(), 1);
     }

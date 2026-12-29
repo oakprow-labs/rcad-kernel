@@ -997,6 +997,15 @@ Part 1 of P5-17 solved only the crossings of a spline with a plane. Its tests of
 
 `judged` and `samples` in `curve_spline_oracle.rs` are now shared with the tests for cylinders. `samples` takes the function that measures a height, and `judged` the rounding of the heights, which is larger for a distance from an axis. For a plane both are what they were. Some helpers in `curve_conic_cylinder.rs` and `curve_conic_cylinder_flat.rs` become `pub` for the same reason. No other integration test changed, and no other expected value there.
 
+## The placeholder test for a spline with a line now expects the crossing (P5-36, splines) — 2026-12-29
+
+`a_spline_is_not_solved_yet` in `crates/intersect/tests/curve_curve_types.rs` (from #426) held the place of curve with curve for splines, by expecting `UnsupportedCurve` for a spline that crosses a line, in both orders. The pair is solved now, so the test is replaced, in the same place, by `a_spline_crosses_a_line_and_a_curve_of_another_kind_is_refused`:
+
+- The same two curves give one `Transversal` point at (5, 0, 0), at parameter 5 on both, and no stretch, in both orders. A second line that starts elsewhere tells the two parameters apart.
+- `UnsupportedCurve` is still expected, in both orders, for a kind of curve that is not solved, with the spline and with the line.
+
+Some helpers in `crates/intersect/tests/curve_curve_random.rs` become `pub`, for the tests of splines. No other test changed.
+
 ## How far a piece has to move to say where a spline heads at its end (P5-17, part 3) — 2026-12-24
 
 Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2, check the rounding at which a Bezier piece no longer says on which side the curve leaves its end. Part 2 asked for a largest move of `2^degree` times the rounding. That gave a straight line written at a high degree a `Tangent` where it goes through the surface, so now a first control point that moves by more than the rounding is enough. The pieces, the answers on either side and the names of the tests are the same. The rounding at which the answer changes is not:

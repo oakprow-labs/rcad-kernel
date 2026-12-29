@@ -485,7 +485,7 @@ real p-curve and expect it kept on a side that has no face.
 - Only planes and cylinders are searched. A face on another surface is `UnsupportedSurface`, as it is in the steps before.
 - Every face of a group is measured to find the largest, though two points are enough.
 
-**When it matters.** The first and the third, for a boolean that leaves nothing but slivers on one side, such as a cut that takes a skin off a large body at a slant. The last, for a body with thousands of faces.
+**When it matters.** The first and the fourth, for a boolean that leaves nothing but slivers on one side, such as a cut that takes a skin off a large body at a slant. The second, where the other body rests on a face with little room to spare, or in so many places that none is left beside them: a square face of 64 tolerances that is touched in its middle by a vertex that stores two has no point. The last, for a body with thousands of faces.
 
 **Options**
 1. **Leave it.** Recommended: it is an error that names the faces, and a group of the size of a real feature has a larger face.

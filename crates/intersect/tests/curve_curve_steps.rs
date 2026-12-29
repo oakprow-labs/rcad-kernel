@@ -11,7 +11,8 @@ use geometry::{Curve, Point3};
 use numeric::Tolerance;
 use nurbs::{KnotVector, NurbsCurve};
 use rcad_intersect::Contact::{Tangent, Transversal};
-use rcad_intersect::{Contact, IntersectError, intersect_curve_curve};
+use rcad_intersect::{Contact, CurveCurveIntersection, IntersectError, intersect_curve_curve};
+use std::time::{Duration, Instant};
 
 /// One Bezier curve over `at` to `at + width`.
 fn over(at: f64, width: f64, points: &[[f64; 2]], weights: &[f64]) -> NurbsCurve {
@@ -369,4 +370,87 @@ fn a_spline_that_weaves_about_a_line_up_to_a_knot_shares_no_stretch() {
     let curve = NurbsCurve::new(knots, points, vec![1.0; count]).unwrap();
     let line = segment([-4.0, 0.0, 0.0], [20.0, 0.0, 0.0]);
     assert_eq!(contacts(&curve, &line).len(), 1);
+}
+
+/// The result, if it comes in time. Each pair below takes up to about 10 seconds in a
+/// debug build. Without a sorted lookup for each knot each takes over five minutes.
+fn in_time(a: &NurbsCurve, b: &NurbsCurve) -> Result<CurveCurveIntersection, IntersectError> {
+    let start = Instant::now();
+    let result = intersect_curve_curve(a, b, &floor(), tol());
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(150), "{elapsed:?}");
+    result
+}
+
+/// Many knots, at each of which the two could part.
+#[test]
+fn long_polylines_that_share_their_middle_are_solved_in_time() {
+    let count = 2000;
+    let middle = (0..count).map(|i| {
+        let angle = 6.0 * f64::from(i) / f64::from(count);
+        [100.0 * angle.cos(), 70.0 * angle.sin(), 0.0]
+    });
+    let middle: Vec<[f64; 3]> = middle.collect();
+    let between = |start: [f64; 3], end: [f64; 3]| {
+        let mut points = vec![start];
+        points.extend(&middle);
+        points.push(end);
+        polyline(&points)
+    };
+    let one = between([110.0, 8.0, 0.0], [120.0, -40.0, 0.0]);
+    let two = between([130.0, 5.0, 0.0], [118.0, -27.0, 0.0]);
+    let result = in_time(&one, &two).unwrap();
+    assert!(result.points().is_empty(), "{:?}", result.points());
+    let shared = range(1.0, f64::from(count));
+    let overlaps = result.overlaps();
+    assert_eq!(overlaps.len(), 1, "{overlaps:?}");
+    assert_eq!(
+        (overlaps[0].range_first, overlaps[0].range_second),
+        (shared, shared)
+    );
+}
+
+/// Each piece of one is near each of the other, so they join in 90,000 places.
+#[test]
+fn two_tangles_inside_the_tolerance_are_solved_in_time() {
+    let mut random = Random(384);
+    let half = 0.45 * tol().linear();
+    let mut place = || {
+        [
+            random.between(-half, half),
+            random.between(-half, half),
+            0.0,
+        ]
+    };
+    let tangle: Vec<[f64; 3]> = (0..14).map(|_| place()).collect();
+    let knots: Vec<f64> = (0..=13).map(f64::from).collect();
+    let knots = KnotVector::new(3, [vec![0.0; 3], knots, vec![13.0; 3]].concat()).unwrap();
+    let between = |start: [f64; 3], end: [f64; 3]| {
+        let mut points = vec![point(start)];
+        points.extend(tangle.iter().copied().map(point));
+        points.push(point(end));
+        NurbsCurve::new(knots.clone(), points, vec![1.0; 16]).unwrap()
+    };
+    let one = between([-10.0, 3.0, 0.0], [10.0, 4.0, 0.0]);
+    let two = between([-9.0, -5.0, 0.0], [8.0, 7.0, 0.0]);
+    let result = in_time(&one, &two).unwrap();
+    assert_eq!(result.points().len(), 1, "{result:?}");
+    assert!(result.overlaps().is_empty(), "{result:?}");
+}
+
+/// Every side of one is on every side of the other.
+#[test]
+fn polylines_to_and_fro_over_one_side_are_solved_or_refused_in_time() {
+    let folded = |count: usize| -> NurbsCurve {
+        let points = (0..count).map(|i| [if i % 2 == 0 { 0.0 } else { 5.0 }, 0.0, 0.0]);
+        polyline(&points.collect::<Vec<_>>())
+    };
+    let result = in_time(&folded(40), &folded(41)).unwrap();
+    assert!(result.points().is_empty(), "{:?}", result.points());
+    assert_eq!(result.overlaps().len(), 78);
+    let refused = in_time(&folded(300), &folded(301));
+    assert!(matches!(
+        refused,
+        Err(IntersectError::BudgetExceeded { .. })
+    ));
 }

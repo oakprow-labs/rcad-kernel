@@ -48,8 +48,9 @@ pub(super) fn meet(
     let parts = Parts::new(&walked, &other, on, tolerance)?;
     let (mut points, mut overlaps) = (Vec::new(), Vec::new());
     let mut one_runs_along = None;
+    let runs = parts.runs()?;
     for part in parts.groups() {
-        let stretches = parts.stretches(&part)?;
+        let stretches = parts.stretches(&runs, &part)?;
         if stretches.is_empty() {
             let along = match one_runs_along {
                 Some(along) => along,

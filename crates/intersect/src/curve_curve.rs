@@ -249,6 +249,8 @@ impl CurveCurveIntersection {
 ///
 /// - The search takes more than about a million steps. That is so for curves that
 ///   bend and stay about the tolerance apart, or a few times that, for a long way.
+///   It is so too for two that each go to and fro hundreds of times within the
+///   tolerance of the other.
 ///   First every piece of one curve is held against every piece of the other,
 ///   which is not counted: two splines of 6,000 control points take seconds.
 /// - Rounding is a sixteenth of the tolerance or more where the curves are near

@@ -74,6 +74,27 @@ fn a_spline_crosses_a_line_at_the_chosen_places() {
     }
 }
 
+/// Seen from the start of the line, the circle bends towards it as fast as it turns
+/// away: a plain Newton step for the nearest place of the circle goes past it by as
+/// much as it was off, over and over.
+#[test]
+fn a_line_that_starts_a_radius_off_a_circle_has_an_answer() {
+    let ring = Twin::circle(round(0.0, 0.0, 4.0));
+    for i in 0..24 {
+        let angle = 0.1 + 0.26 * f64::from(i);
+        let out = |distance: f64| [distance * angle.cos(), distance * angle.sin(), 0.0];
+        let at = ring.parameter(angle);
+        let expected = [(at, 4.0, Transversal)];
+        let inwards = segment(out(8.0), out(2.0));
+        only_points(&solve(&ring.spline, &inwards, &floor(), tol()), &expected);
+        let inwards = polyline(&[out(8.0), out(2.0)]);
+        let expected = [(at, 2.0 / 3.0, Transversal)];
+        only_points(&solve(&ring.spline, &inwards, &floor(), tol()), &expected);
+        let outwards = segment(out(8.0), out(16.0));
+        only_points(&solve(&ring.spline, &outwards, &floor(), tol()), &[]);
+    }
+}
+
 #[test]
 fn two_splines_cross_at_the_chosen_places() {
     let chosen = [0.5, 2.0, 5.5, 7.25];

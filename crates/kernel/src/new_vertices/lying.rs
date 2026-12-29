@@ -13,9 +13,9 @@ type EdgeCurve<'a> = dyn Curve + Send + Sync + 'a;
 /// Whether `curve`, which reaches `face` of `body` at `contacts`, shares only
 /// points with the face. `bounds` are the edges around it.
 ///
-/// The curve is cut where `intersect_curve_curve` has it meet them, at
-/// `tolerance`, and no piece may have its middle in the face or on its
-/// boundary, judged at `reach`. A contact that no such meeting is strictly
+/// The curve may run along none of them. It is cut where
+/// `intersect_curve_curve` has it meet them, at `tolerance`, and no piece may
+/// have its middle in the face or on its boundary, judged at `reach`. A contact that no such meeting is strictly
 /// within `tolerance` of is made by a stored tolerance alone, and is not taken
 /// for a point; nor is anything about a pair that cannot be intersected.
 pub(super) fn shares_only_points(
@@ -36,12 +36,9 @@ pub(super) fn shares_only_points(
             }
             Err(_) => return Ok(false),
         };
-        for overlap in found.overlaps() {
-            let range = overlap.range_first;
-            if !is_short(curve, [range.start(), range.end()], tolerance)? {
-                return Ok(false);
-            }
-            met.extend([range.start(), range.end()]);
+        // A stretch is as long as the tolerance or more.
+        if !found.overlaps().is_empty() {
+            return Ok(false);
         }
         met.extend(found.points().iter().map(|point| point.parameter_first));
     }

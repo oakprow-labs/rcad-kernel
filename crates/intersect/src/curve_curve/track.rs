@@ -12,6 +12,10 @@ use nurbs::{NurbsCurve, NurbsError};
 /// as the share of its speed there that half of it can add.
 const TURN: f64 = 0.125;
 
+/// The cosine of the least turn at a place that counts as going straight back,
+/// a wedge of about 8 degrees or less.
+const BACK: f64 = -0.99;
+
 /// The most pieces of one curve.
 const PIECES: usize = 1 << 13;
 
@@ -124,7 +128,7 @@ pub(super) struct Track<'a> {
     /// piece to the first.
     pub closed: bool,
     /// Where the curve may change from one way to another: the knots inside a
-    /// spline, its seam if it is closed, and the ends of its dots, as at a cusp.
+    /// spline, its seam if it is closed, and where it goes straight back.
     pub breaks: Vec<f64>,
 }
 
@@ -162,8 +166,7 @@ impl<'a> Track<'a> {
         for span in spans.windows(2) {
             track.cut(span[0], span[1], still)?;
         }
-        let dots = track.pieces.iter().filter(|piece| piece.is_dot);
-        track.breaks.extend(dots.flat_map(|dot| [dot.from, dot.to]));
+        track.find_tips()?;
         Ok(track)
     }
 
@@ -204,6 +207,40 @@ impl<'a> Track<'a> {
                 end: self.at(to)?,
                 is_dot: speed * (to - from) <= still,
             });
+        }
+        Ok(())
+    }
+
+    /// Adds the places where the curve goes straight back to its breaks: a corner,
+    /// or the ends of some dots, as at a cusp.
+    fn find_tips(&mut self) -> Result<(), IntersectError> {
+        let count = self.pieces.len();
+        for one in 0..count {
+            if self.pieces[one].is_dot {
+                continue;
+            }
+            let after = (1..=count).map(|step| (one + step) % count);
+            let after = after.take_while(|&i| self.closed || i > one);
+            let mut over = Vec::new();
+            let mut next = None;
+            for i in after {
+                if !self.pieces[i].is_dot {
+                    next = Some(i);
+                    break;
+                }
+                over.push(i);
+            }
+            let Some(two) = next else {
+                continue;
+            };
+            let before = self.direction(one, self.pieces[one].to)?;
+            if before.dot(self.direction(two, self.pieces[two].from)?) < BACK {
+                let ends = over.iter().map(|&i| self.pieces[i].to);
+                let ends = [self.pieces[one].to, self.pieces[two].from]
+                    .into_iter()
+                    .chain(ends);
+                self.breaks.extend(ends);
+            }
         }
         Ok(())
     }

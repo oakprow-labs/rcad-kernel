@@ -3,8 +3,7 @@
 //! The pairs of parameters at which the curves are nearer than the tolerance
 //! make up parts of the plane of the two parameters. Each strand is one piece of
 //! such a part, and strands that meet at an end of a piece are of one part. A
-//! part is a point, or holds the stretches that run through it. Curves that may run
-//! together up to a place that is no end of either are refused.
+//! part is a point, or holds the stretches that run through it.
 
 use super::carrier::{Shared, past};
 use super::strands::{Search, Strand};

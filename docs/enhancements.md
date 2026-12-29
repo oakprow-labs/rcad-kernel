@@ -6048,7 +6048,7 @@ Under that limit:
 
 **Cost.** Option 2 changes `foot` in `crates/intersect/src/curve_curve/track.rs` and `aside_at_edge` and `last_aside` in `crossings.rs` beside it.
 
-**Source.** PR #487 and PR #488, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
+**Source.** PR #487, PR #488 and PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/track.rs` and `crossings.rs`).
 
 ## The contact of a very shallow meeting can be up to rounding
 

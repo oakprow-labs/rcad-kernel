@@ -431,6 +431,7 @@ fn a_wall_along_a_face_on_another_surface_is_tangent() {
     let found = judged(
         [&cube, &drum],
         [Place::In(top), Place::On(seam)],
+        (1, seam),
         middle,
         tolerance(),
     );
@@ -475,9 +476,84 @@ fn a_contact_that_only_a_stored_tolerance_makes_is_refused() {
         square.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
     }
     assert_edge_on_face(&cube(), &square);
+    // Beside the top's edge and in the top's plane: within what it stores of
+    // that edge only.
+    let mut beside = prism(
+        &[
+            [8.0 + 2.0 * T, 2.0, 8.0],
+            [10.0, 2.0, 10.0],
+            [8.0 + 2.0 * T, 2.0, 12.0],
+            [6.0, 2.0, 10.0],
+        ],
+        [0.0, 4.0, 0.0],
+    );
+    let inner = beside
+        .edges()
+        .iter()
+        .find(|(_, edge)| {
+            let curve = edge.curve();
+            let domain = curve.domain();
+            [domain.start(), domain.end()]
+                .iter()
+                .all(|&t| curve.evaluate(t).unwrap().x < 9.0 && curve.evaluate(t).unwrap().z < 9.0)
+        })
+        .unwrap()
+        .0;
+    beside.set_edge_tolerance(inner, Some(3.0 * T)).unwrap();
+    assert_edge_on_face(&cube(), &beside);
 }
 
 // --- boundaries --------------------------------------------------------------
+
+// Past the ridge of a roof, in the plane of one side and 0.7 T off the other:
+// 2 T from the ridge, which stores 3 T.
+#[test]
+fn a_contact_that_is_off_the_edge_and_near_both_faces_is_refused() {
+    let rise = 45.0 / 64.0;
+    let mut roof = prism(
+        &[
+            [0.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0],
+            [8.0, 0.0, 8.0],
+            [4.0, 0.0, 8.0 + rise],
+            [0.0, 0.0, 8.0],
+        ],
+        [0.0, 8.0, 0.0],
+    );
+    let ridge = roof
+        .edges()
+        .iter()
+        .find(|(_, edge)| {
+            let curve = edge.curve();
+            let domain = curve.domain();
+            [domain.start(), domain.end()].iter().all(|&t| {
+                let end = curve.evaluate(t).unwrap();
+                end.x == 4.0 && end.z > 8.0
+            })
+        })
+        .unwrap()
+        .0;
+    roof.set_edge_tolerance(ridge, Some(3.0 * T)).unwrap();
+    let (x, z) = (4.0 + 2.0 * T, 8.0 + rise + 2.0 * T * rise / 4.0);
+    // A second shallow roof upside down, whose sides leave its ridge at 5 and
+    // 200 degrees: the roof's ridge is within 0.4 T of both.
+    let out = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [x + 4.0 * cos, z + 4.0 * sin]
+    };
+    let ([ax, az], [bx, bz]) = (out(5.0), out(200.0));
+    let square = prism(
+        &[
+            [x, 2.0, z],
+            [ax, 2.0, az],
+            [ax, 2.0, z + 4.0],
+            [bx, 2.0, z + 4.0],
+            [bx, 2.0, bz],
+        ],
+        [0.0, 4.0, 0.0],
+    );
+    assert_edge_on_face(&roof, &square);
+}
 
 /// The largest height over 8 that is strictly under the tolerance.
 fn under() -> f64 {
@@ -486,14 +562,18 @@ fn under() -> f64 {
 
 #[test]
 fn an_edge_over_a_face_is_a_contact_only_below_the_tolerance() {
-    for over in [0.5 * T, under()] {
+    for over in [0.5 * T, 0.99 * T] {
         let z = 8.0 + over;
         let want: [Want; 1] = [([[4.0, 2.0, z], [4.0, 6.0, z]], ['I', 'O'], false)];
         assert_contacts(&cube(), &diamond(z), &want);
     }
-    let (a, b) = pair(&cube(), &diamond(8.0 + T));
-    for (a, b) in [(&a, &b), (&b, &a)] {
-        assert!(edge_contacts(a, b, tolerance()).unwrap().1.is_empty());
+    // Where the bodies are level, the heights are exact.
+    for (over, contacts) in [(under(), 1), (T, 0)] {
+        let (a, b) = pair(&cube(), &diamond(8.0 + over));
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = edge_contacts(a, b, tolerance()).unwrap().1;
+            assert_eq!(found.len(), contacts, "{over}");
+        }
     }
 }
 
@@ -579,6 +659,72 @@ fn faces_overlap_if_they_stay_strictly_under_the_tolerance_apart() {
     }
 }
 
+// From the edge at x = 2 the top of the cube reaches 6 and the block 12: the
+// block is off the top by 1.5 T at its own far side, and by 0.75 T at the cube's.
+#[test]
+fn faces_are_compared_over_the_width_of_the_narrower_one() {
+    let wide = prism(
+        &[
+            [2.0, 2.0, 8.0],
+            [14.0, 2.0, 8.0 + 1.5 * T],
+            [14.0, 2.0, 10.0],
+            [2.0, 2.0, 10.0],
+        ],
+        [0.0, 4.0, 0.0],
+    );
+    let (cube, wide) = pair(&cube(), &wide);
+    let faces = [
+        (&cube, face_at(&cube, p(4.0, 4.0, 8.0))),
+        (&wide, face_at(&wide, p(8.0, 4.0, 8.0 + 0.75 * T))),
+    ];
+    let ways = [v(1.0, 0.0, 0.0), v(8.0, 0.0, T).normalized().unwrap()];
+    let from = p(2.0, 4.0, 8.0);
+    assert!(overlapping(faces, ways, from, tolerance()).unwrap());
+    let swapped = [faces[1], faces[0]];
+    assert!(overlapping(swapped, [ways[1], ways[0]], from, tolerance()).unwrap());
+}
+
+// Walls of one cylinder lie on one another. A wall and a plane that leave a
+// line in one direction are on two surfaces, however near.
+#[test]
+fn walls_overlap_only_with_walls_of_their_own_cylinder() {
+    let drum = |radius| {
+        let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        cylinder(radius, 4.0, &place, tolerance()).unwrap().body
+    };
+    let wall = |body: &Body| {
+        faces_by_id(body)
+            .into_iter()
+            .find(|&f| {
+                let surface = body.faces().get(f).unwrap().surface();
+                surface.as_any().is::<geometry::Cylinder>()
+            })
+            .unwrap()
+    };
+    let ways = [v(0.0, 1.0, 0.0); 2];
+    let from = p(2.0, 0.0, 2.0);
+    let (one, same, wider) = (drum(2.0), drum(2.0), drum(2.0 + 2.0 * T));
+    let beside = boxed([2.0, 0.0, 0.0], [4.0, 4.0, 4.0]);
+    let flat = face_at(&beside, p(2.0, 2.0, 2.0));
+    for (other, face, held) in [
+        (&same, wall(&same), true),
+        (&wider, wall(&wider), false),
+        (&beside, flat, false),
+    ] {
+        let faces = [(&one, wall(&one)), (other, face)];
+        let found = overlapping(faces, ways, from, tolerance()).unwrap();
+        assert_eq!(found, held);
+    }
+    // A strip 1 wide is within T of a wall of radius 4096, and is not on it.
+    let (large, strip) = (drum(4096.0), boxed([4096.0, 0.0, 0.0], [4097.0, 1.0, 4.0]));
+    let faces = [
+        (&large, wall(&large)),
+        (&strip, face_at(&strip, p(4096.0, 0.5, 2.0))),
+    ];
+    let from = p(4096.0, 0.0, 2.0);
+    assert!(!overlapping(faces, ways, from, tolerance()).unwrap());
+}
+
 #[test]
 fn a_flush_face_tilted_by_under_the_tolerance_is_refused() {
     // About the edge at x = 2.
@@ -592,4 +738,67 @@ fn a_flush_face_tilted_by_under_the_tolerance_is_refused() {
         block([4.0; 3], &place, tolerance()).unwrap().body
     };
     assert_edge_on_face(&cube(), &tilted(0.99 * T));
+}
+
+/// A prism on the line `x`, `z = 8` at `y = 2` that has risen by `rise` at
+/// `y = 12`, and the cube, on one ID source.
+fn leaving(x: f64, rise: f64) -> (Body, Body) {
+    let long = prism(
+        &[
+            [x, 2.0, 8.0],
+            [x + 2.0, 2.0, 10.0],
+            [x, 2.0, 12.0],
+            [x - 2.0, 2.0, 10.0],
+        ],
+        [0.0, 10.0, rise],
+    );
+    pair(&cube(), &long)
+}
+
+/// Where the contacts start and end along y, in both orders.
+fn along_y((a, b): &(Body, Body)) -> [Vec<[f64; 2]>; 2] {
+    [(a, b), (b, a)].map(|(a, b)| {
+        let (vertices, contacts) = edge_contacts(a, b, tolerance()).unwrap();
+        contacts
+            .iter()
+            .map(|contact: &EdgeContact| {
+                assert!(!contact.crosses);
+                contact.ends.map(|i| vertices[i].position.y)
+            })
+            .collect::<Vec<_>>()
+    })
+}
+
+// The prism ends past the cube's side, T or more off the plane of its top: its
+// edge does not lie in that plane.
+#[test]
+fn a_long_edge_is_a_contact_up_to_the_side_it_leaves_by_within_the_tolerance() {
+    // In the top, and on the top's edge at x = 8, 0.9 T up where it leaves.
+    for x in [4.0, 8.0] {
+        for found in along_y(&leaving(x, 1.5 * T)) {
+            let [mut ends] = found[..] else {
+                panic!("{x}: {found:?}");
+            };
+            ends.sort_by(f64::total_cmp);
+            assert!(
+                (ends[0] - 2.0).abs() < T && (ends[1] - 8.0).abs() < T,
+                "{ends:?}"
+            );
+        }
+    }
+    // 1.2 T up where it leaves, and T at the middle of the whole edge: nothing
+    // in the face. On the top's edge the cube's edge still runs under it, with
+    // no vertex where the two part, which is refused.
+    assert_eq!(
+        along_y(&leaving(4.0, 2.0 * T)),
+        [const { Vec::<[f64; 2]>::new() }; 2]
+    );
+    let (a, b) = leaving(8.0, 2.0 * T);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let found = fault(a, b);
+        assert!(
+            matches!(found, BooleanFault::EdgeOnFace { .. }),
+            "{found:?}"
+        );
+    }
 }

@@ -5992,6 +5992,28 @@ Under that limit:
 
 **Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/strands.rs`).
 
+## Two splines tangled inside the tolerance take seconds, or are refused
+
+**What.** `intersect_curve_curve` looks at every piece of a spline against every piece of the other that is near it. If both go to and fro many times inside one tolerance, nearly every pair of pieces is near, and each place where they go on into the next pair is kept. Looking at the stretches between knots counts towards the million steps of the search, so such a pair is solved in seconds or gives `IntersectError::BudgetExceeded`. Measured in a release build:
+
+| Pair | Solved | Refused |
+|---|---|---|
+| Two cubic splines, the same random control points inside the tolerance, with other ends | 16 points in 1 s, 32 in 6 s | |
+| The same with straight sides | 300 points in 10 s | 600 points, after 30 s |
+| Straight sides to and fro over one segment | 200 sides in 1 s | 270 sides, after 1.5 s |
+| Two splines of degree 9 that share all but their first and last point | 5,500 points in 6 s | 7,000 points, after 8 s |
+
+**When it matters.** Not for the edges of a valid body. A damaged import can have the first three.
+
+**Options**
+1. **Leave it.** Recommended: the time is bounded, and design.md's guard band asks for 100 times the tolerance between features that are not coincident.
+2. **Take a tangle as one place** where whole stretches of both curves lie in a ball smaller than the tolerance.
+3. **Look at fewer places for high degrees**, by comparing control points in `is_one` as the search does. It helps the last row only.
+
+**Cost.** Option 2 changes `strands` in `crates/intersect/src/curve_curve/strands.rs` and how crossings are counted in such a place. Option 3 is small.
+
+**Source.** PR #PRNUM, P5-36 (`crates/intersect/src/curve_curve/runs.rs`).
+
 ## Splines that run together, but not to rounding, up to a knot have a point and no stretch
 
 **What.** `intersect_curve_curve` lets a knot of a spline bound a stretch only if the curves are one beside it: by rounding alone apart, at more places than two curves of their degrees can meet in. A spline that was fitted to a line for a part of its way, and then leaves it, is one point if the fit is off by more, as a shallow crossing is. A stretch between ends of open curves does not ask for that.

@@ -1019,7 +1019,7 @@ The pairs that run together up to a corner, a knot or a place where a spline tur
 
 `pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused` in `crates/intersect/tests/curve_curve_splines.rs` still had `None`, for a refusal, for the pairs that run together up to a corner or a knot. They are solved now, so their `None` is a count:
 
-- One stretch: a line with a spline's straight part up to a corner, between two corners, over two sides that are the tolerance long together, and between two places where the spline turns back; and two splines along one bend between two knots.
+- One stretch: a line with a spline's straight part up to a corner, between two corners (the line written as a spline too), over two sides that are the tolerance long together, and between two places where the spline turns back; two polylines from their common end to a corner just over the tolerance away, in either direction of each; and two splines along one bend between two knots, also with a third knot close by.
 - Two stretches: a line with a spline that goes along it and straight back.
 - One point: a shallow crossing over two knots.
 

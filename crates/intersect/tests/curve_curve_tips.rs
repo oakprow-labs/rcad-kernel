@@ -6,10 +6,10 @@ use crate::curve_curve_splines::polyline;
 use crate::curve_curve_support::{
     binary, expect_overlaps, floor, only_overlaps, only_points, segment, solve,
 };
-use crate::curve_roots::{BINARY, JUST_UNDER, point};
+use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER, point};
 use crate::fixtures::{range, tol};
 use crate::splines::Random;
-use geometry::Curve;
+use geometry::{Curve, Point3};
 use nurbs::{KnotVector, NurbsCurve};
 use rcad_intersect::Contact::{Tangent, Transversal};
 use rcad_intersect::{Contact, intersect_curve_curve};
@@ -89,6 +89,149 @@ fn a_curve_traced_twice_overlaps_its_copy_all_the_way_and_a_turn_on() {
         });
     }
     only_overlaps(&result, &expected);
+}
+
+/// The first side starts at the seam of the closed curve.
+#[test]
+fn a_side_that_starts_at_a_corner_at_the_seam_overlaps_a_line() {
+    let axis = segment([0.0; 3], [8.0, 0.0, 0.0]);
+    for x in [2.0, 4.0, 5.0, 8.0] {
+        let curve = polyline(&[
+            [4.0, 0.0, 0.0],
+            [6.0, 0.0, 0.0],
+            [x, 3.0, 0.0],
+            [4.0, 0.0, 0.0],
+        ]);
+        let first = ((0.0, 1.0), (4.0, 6.0), true);
+        only_overlaps(&solve(&curve, &axis, &floor(), tol()), &[first]);
+        let last = ((2.0, 3.0), (4.0, 6.0), false);
+        let back = curve.reversed().unwrap();
+        only_overlaps(&solve(&back, &axis, &floor(), tol()), &[last]);
+        let whole = ((0.0, 3.0), (0.0, 3.0), true);
+        only_overlaps(&solve(&curve, &curve, &floor(), tol()), &[whole]);
+    }
+}
+
+/// Out, back, out and back, so that the ends and the middle are one place.
+#[test]
+fn a_part_that_comes_back_is_as_long_as_it_gets_far() {
+    for (far, is_stretch) in [
+        (0.5 * BINARY, false),
+        (JUST_UNDER, false),
+        (BINARY, true),
+        (JUST_OVER, true),
+        (3.0, true),
+    ] {
+        let there = [4.0 + far, 0.0, 0.0];
+        let here = [4.0, 0.0, 0.0];
+        let curve = polyline(&[here, there, here, there, here]);
+        let result = solve(&curve, &curve, &floor(), binary());
+        let all = result.overlaps().iter().any(|o| {
+            let whole = range(0.0, 4.0);
+            o.same_direction && o.range_first == whole && o.range_second == whole
+        });
+        assert_eq!(all, is_stretch, "{far}: {result:?}");
+        if !is_stretch {
+            assert!(result.overlaps().is_empty(), "{far}: {result:?}");
+            assert_eq!(result.points().len(), 1, "{far}: {result:?}");
+        }
+    }
+    // A figure eight, whose farthest place is no end of a piece.
+    let plain = cubic(
+        eight(1.0).knots().as_slice(),
+        &[
+            [0.0, 0.0, 0.0],
+            [8.0, 6.0, 0.0],
+            [5.0, -8.0, 0.0],
+            [0.0, 0.0, 0.0],
+            [-7.0, 5.0, 0.0],
+            [-5.0, -6.0, 0.0],
+            [0.0, 0.0, 0.0],
+        ],
+    );
+    let steps = (0..=100_000).map(|i| f64::from(i) / 50_000.0);
+    let gets = steps.map(|t| {
+        let p = plain.evaluate(t).unwrap();
+        p.x.hypot(p.y)
+    });
+    let reach = gets.fold(0.0, f64::max);
+    for (far, is_stretch) in [(JUST_UNDER, false), (JUST_OVER, true)] {
+        let share = far / reach;
+        let points = plain.control_points().iter();
+        let points = points.map(|p| Point3::new(share * p.x, share * p.y, 0.0));
+        let knots = plain.knots().clone();
+        let small = NurbsCurve::new(knots, points.collect(), vec![1.0; 7]).unwrap();
+        let result = intersect_curve_curve(&small, &small, &floor(), binary()).unwrap();
+        if is_stretch {
+            expect_overlaps(&result, &[((0.0, 2.0), (0.0, 2.0), true)]);
+        } else {
+            assert!(result.overlaps().is_empty(), "{result:?}");
+        }
+    }
+}
+
+/// A copy is one stretch through its corners, however sharp they are.
+#[test]
+fn a_copy_is_one_stretch_through_sharp_corners() {
+    for side in [5.0, 0.5, 0.0, -0.5] {
+        let curve = polyline(&[
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [4.0 - 3.0, side, 0.0],
+            [4.0 - 3.0, side + 4.0, 0.0],
+        ]);
+        let result = solve(&curve, &curve, &floor(), tol());
+        let all = ((0.0, 3.0), (0.0, 3.0), true);
+        let found = result.overlaps().iter().filter(|o| o.same_direction);
+        assert_eq!(found.count(), 1, "{result:?}");
+        if side != 0.0 {
+            expect_overlaps(&result, &[all]);
+        }
+        let back = curve.reversed().unwrap();
+        let result = solve(&curve, &back, &floor(), tol());
+        if side != 0.0 {
+            expect_overlaps(&result, &[((0.0, 3.0), (0.0, 3.0), false)]);
+        }
+    }
+}
+
+/// Polylines with corners of any kind, some of them closed or traced twice, that
+/// go through their sides at uneven speeds.
+#[test]
+fn random_polylines_overlap_their_copies_all_the_way() {
+    let mut random = Random(372);
+    for case in 0..60 {
+        let mut corners: Vec<[f64; 3]> = (0..3 + random.below(4))
+            .map(|_| [random.between(-4.0, 4.0), random.between(-4.0, 4.0), 0.0])
+            .collect();
+        let shape = random.below(4);
+        if shape > 0 {
+            corners.push(corners[0]);
+        }
+        if shape > 1 {
+            corners.extend_from_within(1..);
+        }
+        let mut knots = vec![0.0, 0.0];
+        for _ in 1..corners.len() {
+            knots.push(knots[knots.len() - 1] + random.between(0.3, 2.0));
+        }
+        let end = knots[knots.len() - 1];
+        knots.push(end);
+        let points: Vec<Point3> = corners.iter().map(|&p| point(p)).collect();
+        let weights = vec![1.0; points.len()];
+        let knots = KnotVector::new(1, knots).unwrap();
+        let curve = NurbsCurve::new(knots, points, weights).unwrap();
+        let (higher, _) = curve.elevate_degree().unwrap();
+        let back = higher.reversed().unwrap();
+        for (copy, forward) in [(&curve, true), (&higher, true), (&back, false)] {
+            let result = intersect_curve_curve(&curve, copy, &floor(), tol()).unwrap();
+            let is_all = |r: geometry::ParameterRange| r.start() < 1e-6 && r.end() > end - 1e-6;
+            let all = result.overlaps().iter().any(|o| {
+                is_all(o.range_first) && is_all(o.range_second) && o.same_direction == forward
+            });
+            assert!(all, "case {case}, {forward}: {corners:?} {result:?}");
+        }
+    }
 }
 
 #[test]
@@ -184,6 +327,23 @@ fn tips() -> Vec<NurbsCurve> {
     ]
 }
 
+#[test]
+fn a_copy_is_one_stretch_over_a_cusp() {
+    for tip in tips().iter().take(5) {
+        let all = tip.domain();
+        let all = (all.start(), all.end());
+        only_overlaps(&solve(tip, tip, &floor(), tol()), &[(all, all, true)]);
+        for (from, to) in [(-0.5, 0.25), (-0.3, 0.6)] {
+            let part = tip.restrict(range(from, to)).unwrap();
+            let result = solve(tip, &part, &floor(), tol());
+            only_overlaps(&result, &[((from, to), (from, to), true)]);
+            let back = part.reversed().unwrap();
+            let result = solve(tip, &back, &floor(), tol());
+            only_overlaps(&result, &[((from, to), (from, to), false)]);
+        }
+    }
+}
+
 /// The two arms of a tip are on one side of what passes it.
 #[test]
 fn what_passes_a_tip_touches_it_however_it_is_given() {
@@ -205,6 +365,32 @@ fn what_passes_a_tip_touches_it_however_it_is_given() {
             for way in straight([-share * within, -3.0, 0.0], [-share * within, 3.0, 0.0]) {
                 assert!(solve(tip, &*way, &floor(), tol()).is_empty());
             }
+        }
+    }
+}
+
+/// Back by less than the tolerance, a tip has got past a curve and stays there.
+#[test]
+fn a_tip_that_ends_past_a_curve_crosses_it() {
+    for (back, contact) in [(0.25, Transversal), (4.0, Tangent)] {
+        let slanted = |x: f64, y: f64| [x * BINARY, y * BINARY, 0.0];
+        // To 0.75 of the tolerance past the line, and back almost along it.
+        let tip = polyline(&[
+            slanted(1000.0, 300.0),
+            slanted(0.0, 0.0),
+            slanted(back, 0.3 * back),
+        ]);
+        for way in straight(slanted(-2000.0, 0.75), slanted(2000.0, 0.75)) {
+            let line = solve(&tip, &*way, &floor(), binary());
+            let [found] = line.points() else {
+                panic!("{line:?}");
+            };
+            assert_eq!(
+                found.contact,
+                contact,
+                "{back}: {:?} {line:?}",
+                way.domain()
+            );
         }
     }
 }

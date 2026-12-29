@@ -3,8 +3,8 @@
 //! from them.
 
 use crate::curve_curve_support::{
-    binary, can, circle, cut, expect_points, floor, only_overlaps, only_points, oval, round,
-    segment, solve,
+    binary, can, circle, cut, expect_overlaps, expect_points, floor, only_overlaps, only_points,
+    oval, round, segment, solve,
 };
 use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER, below, point};
 use crate::fixtures::{UnevaluableCurve, range, tol};
@@ -401,6 +401,76 @@ fn two_halves_of_a_spline_meet_at_the_split_and_overlap_the_whole() {
     }
 }
 
+/// A copy with one control point moved is one with the curve up to the knot
+/// where that point starts to count.
+#[test]
+fn splines_that_part_at_a_knot_overlap_up_to_it() {
+    let base = wavy();
+    // At 3 m wide, far too long to compare in steps of a share of the tolerance.
+    for scale in [1.0, 256.0] {
+        let sized = |moved: f64| {
+            let points = base.control_points().iter().enumerate();
+            let points = points.map(|(i, p)| {
+                let y = if i == 6 { p.y + moved } else { p.y };
+                Point3::new(scale * p.x, scale * y, 0.0)
+            });
+            let weights = base.weights().to_vec();
+            NurbsCurve::new(base.knots().clone(), points.collect(), weights).unwrap()
+        };
+        let result = intersect_curve_curve(&sized(0.0), &sized(2.5), &floor(), tol()).unwrap();
+        // They come together again at the end.
+        expect_overlaps(&result, &[((0.0, 4.0), (0.0, 4.0), true)]);
+        expect_points(&result, &[(8.0, 8.0, Transversal)]);
+    }
+}
+
+#[test]
+fn a_spline_with_a_straight_part_overlaps_a_line_along_it() {
+    // Straight from x = 2 to x = 6, and off to `end` past that.
+    for end in [3.0, -3.0] {
+        let knots = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 3.0];
+        let points = [
+            [0.0, 3.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [6.0, 0.0, 0.0],
+            [7.0, 0.0, 0.0],
+            [8.0, end, 0.0],
+        ];
+        let curve = spline(2, &knots, &points);
+        let result = solve(&curve, &axis(), &floor(), tol());
+        only_overlaps(&result, &[((1.0, 2.0), (2.0, 6.0), true)]);
+        // A line that ends within the straight part.
+        let line = segment([5.0, 0.0, 0.0], [-3.0, 0.0, 0.0]);
+        let result = solve(&curve, &line, &floor(), tol());
+        only_overlaps(&result, &[((1.0, 1.75), (0.0, 3.0), false)]);
+    }
+}
+
+/// The straight part is cut into sides that are shorter than the tolerance, all of them
+/// or the first or the last.
+#[test]
+fn sides_shorter_than_the_tolerance_are_part_of_a_stretch() {
+    let half = 0.5 * BINARY;
+    let short: Vec<f64> = (0..=40).map(|i| half * f64::from(i)).collect();
+    for along in [
+        short,
+        vec![0.0, half, 4.0],
+        vec![0.0, 4.0, 4.0 + half],
+        vec![0.0, half, 4.0, 4.0 + half],
+    ] {
+        let last = along[along.len() - 1];
+        let mut points = vec![[-1.0, 3.0, 0.0]];
+        points.extend(along.iter().map(|&x| [x, 0.0, 0.0]));
+        points.push([last + 1.0, 3.0, 0.0]);
+        let line = segment([-4.0, 0.0, 0.0], [8.0, 0.0, 0.0]);
+        let result = solve(&polyline(&points), &line, &floor(), binary());
+        let sides = (1.0, along.len() as f64);
+        only_overlaps(&result, &[(sides, (4.0, 4.0 + last), true)]);
+    }
+}
+
 #[test]
 fn a_corner_on_a_curve_is_one_point() {
     let line = axis();
@@ -445,6 +515,44 @@ fn a_corner_on_a_curve_is_one_point() {
     let through = polyline(&[[4.0, 3.0, 0.0], [4.0, 0.0, 0.0], [5.0, -3.0, 0.0]]);
     let result = solve(&up, &through, &floor(), binary());
     only_points(&result, &[(1.0, 1.0, Transversal)]);
+}
+
+#[test]
+fn a_polyline_along_a_line_overlaps_it_between_its_corners() {
+    let curve = polyline(&[
+        [1.0, 2.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [5.0, 0.0, 0.0],
+        [6.0, -2.0, 0.0],
+        [7.0, 2.0, 0.0],
+    ]);
+    let result = solve(&curve, &axis(), &floor(), tol());
+    expect_overlaps(&result, &[((1.0, 2.0), (2.0, 5.0), true)]);
+    expect_points(&result, &[(3.5, 6.5, Transversal)]);
+    // There and back again.
+    let folded = polyline(&[[1.0, 0.0, 0.0], [5.0, 0.0, 0.0], [3.0, 0.0, 0.0]]);
+    let result = solve(&folded, &axis(), &floor(), tol());
+    let expected = [
+        ((0.0, 1.0), (1.0, 5.0), true),
+        ((1.0, 2.0), (3.0, 5.0), false),
+    ];
+    only_overlaps(&result, &expected);
+}
+
+/// A shallow crossing is one point, wherever knots that change nothing are.
+#[test]
+fn knots_that_change_nothing_do_not_bound_a_stretch() {
+    let slope = 1e-5;
+    let line = segment([0.0, -4.0 * slope, 0.0], [8.0, 4.0 * slope, 0.0]);
+    let flat = graph(&[0.0; 4]);
+    let mut finer = flat.clone();
+    for knot in [3.0, 3.5, 3.9, 4.0, 4.1, 4.5, 5.0] {
+        finer = finer.insert_knot(knot, 1).unwrap();
+    }
+    for curve in [&flat, &finer] {
+        let result = solve(curve, &line, &floor(), tol());
+        only_points(&result, &[(4.0, 4.0, Transversal)]);
+    }
 }
 
 #[test]
@@ -516,6 +624,46 @@ fn a_closed_spline_has_one_point_at_its_seam() {
     assert!(solve(&kite(BINARY), &wall, &floor(), binary()).is_empty());
     let past = solve(&kite(-1.5), &wall, &floor(), binary());
     only_points(&past, &[(0.5, 5.0, Transversal), (3.5, 3.0, Transversal)]);
+}
+
+#[test]
+fn the_seams_of_closed_curves_cut_a_stretch_and_do_not_end_it() {
+    let ring = Twin::circle(round(0.0, 0.0, 8.0));
+    let (start, end) = whole(&ring.spline);
+    let result = solve(&ring.spline, &round(0.0, 0.0, 8.0), &floor(), tol());
+    only_overlaps(&result, &[((start, end), (0.0, TAU), true)]);
+    // The other circle starts a quarter turn on.
+    let turned = circle([0.0; 3], [0.0, 1.0, 0.0], 8.0, (0.0, TAU));
+    let result = solve(&ring.spline, &turned, &floor(), tol());
+    let quarter = ring.parameter(FRAC_PI_2);
+    let expected = [
+        ((start, quarter), (TAU - FRAC_PI_2, TAU), true),
+        ((quarter, end), (0.0, TAU - FRAC_PI_2), true),
+    ];
+    only_overlaps(&result, &expected);
+    // An arc over the seam.
+    let arc = circle([0.0; 3], [0.0, -1.0, 0.0], 8.0, (0.0, PI));
+    let result = solve(&ring.spline, &arc, &floor(), tol());
+    let last = ring.parameter(TAU - FRAC_PI_2);
+    let expected = [
+        ((start, quarter), (FRAC_PI_2, PI), true),
+        ((last, end), (0.0, FRAC_PI_2), true),
+    ];
+    only_overlaps(&result, &expected);
+    // A closed polyline whose seam is within a side that a line runs along.
+    let square = polyline(&[
+        [4.0, 0.0, 0.0],
+        [6.0, 0.0, 0.0],
+        [6.0, 4.0, 0.0],
+        [2.0, 4.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [4.0, 0.0, 0.0],
+    ]);
+    let expected = [
+        ((0.0, 1.0), (4.0, 6.0), true),
+        ((4.0, 5.0), (2.0, 4.0), true),
+    ];
+    only_overlaps(&solve(&square, &axis(), &floor(), tol()), &expected);
 }
 
 #[test]
@@ -642,6 +790,22 @@ fn a_crossing_counts_only_if_both_splines_reach_it() {
         let result = solve(&level, &next, &floor(), binary());
         only_points(&result, &[(1.0, 0.0, contact)]);
     }
+}
+
+/// Two equal circles, one aside by twice the tolerance, stay under it for a
+/// third of a turn about each crossing, and are splines with a knot beside it.
+#[test]
+fn knots_beside_a_crossing_do_not_bound_a_stretch() {
+    let ring = Twin::circle(round(0.0, 0.0, 8.0));
+    let aside = Twin::circle(round(2.0 * BINARY, 0.0, 8.0));
+    let t = (BINARY / 8.0).acos();
+    let at = |angle: f64| ring.parameter(angle);
+    let expected = [
+        (at(t), at(PI - t), Transversal),
+        (at(TAU - t), at(PI + t), Transversal),
+    ];
+    let result = solve(&ring.spline, &aside.spline, &floor(), binary());
+    only_points(&result, &expected);
 }
 
 /// The circle passes over the line by `over` between two crossings that are
@@ -790,21 +954,31 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
         ("a copy", Some((0, 1)), &flat, &flat),
         ("a closed copy", Some((0, 1)), &ring, &circle),
         ("a stretch between ends", Some((0, 1)), &flat, &axis),
-        ("a stretch up to a corner", None, &up_to_corner, &long),
+        (
+            "a stretch up to a corner",
+            Some((0, 1)),
+            &up_to_corner,
+            &long,
+        ),
         (
             "a stretch up to where a spline turns back",
-            None,
+            Some((0, 2)),
             &back,
             &long,
         ),
         (
             "a stretch between two places where a spline turns back",
-            None,
+            Some((0, 1)),
             &twice_back,
             &long,
         ),
-        ("a stretch between corners", None, &between, &long),
-        ("sides the tolerance long in all", None, &at_least, &long),
+        ("a stretch between corners", Some((0, 1)), &between, &long),
+        (
+            "sides the tolerance long in all",
+            Some((0, 1)),
+            &at_least,
+            &long,
+        ),
         (
             "sides just under the tolerance long in all",
             Some((1, 0)),
@@ -813,17 +987,22 @@ fn pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused() {
         ),
         (
             "a shallow crossing over two knots",
-            None,
+            Some((1, 0)),
             &knotted,
             &shallow,
         ),
         (
             "a bend over the tolerance wide between knots less than it apart",
-            None,
+            Some((0, 1)),
             &bent,
             &parabola,
         ),
-        ("that bend the other way round", None, &bent_back, &parabola),
+        (
+            "that bend the other way round",
+            Some((0, 1)),
+            &bent_back,
+            &parabola,
+        ),
         (
             "a curve of another kind that ends on it",
             None,

@@ -1015,6 +1015,18 @@ Some helpers in `crates/intersect/tests/curve_curve_random.rs` become `pub`, for
 
 The pairs that run together up to a corner, a knot or a place where a spline turns back are still refused, as are curves of another kind that end on the spline or lie along it. No pair was taken out.
 
+## Pairs with a spline that run together up to a knot are answered (P5-36, splines, part 3) — 2026-12-29
+
+`pairs_that_meet_at_an_end_or_run_together_are_answered_or_refused` in `crates/intersect/tests/curve_curve_splines.rs` still had `None`, for a refusal, for the pairs that run together up to a corner or a knot. They are solved now, so their `None` is a count:
+
+- One stretch: a line with a spline's straight part up to a corner, between two corners, over two sides that are the tolerance long together, and between two places where the spline turns back; and two splines along one bend between two knots.
+- Two stretches: a line with a spline that goes along it and straight back.
+- One point: a shallow crossing over two knots.
+
+What is still refused stays in the list: curves of another kind that end on the spline or lie along it. No pair was taken out.
+
+`large_splines_side_by_side_share_a_stretch_or_are_refused` in `crates/intersect/tests/curve_curve_steps.rs` expected `BudgetExceeded` for a 10 m circle written as a spline beside one that is wider by 0.9 of the tolerance. Their control points settle them now, so they have one stretch, and so has a part of the wider one. One that is wider by 1.1 of the tolerance is still refused, and that is checked too.
+
 ## How far a piece has to move to say where a spline heads at its end (P5-17, part 3) — 2026-12-24
 
 Three unit tests in `crates/intersect/src/curve_surface/spline.rs`, from part 2, check the rounding at which a Bezier piece no longer says on which side the curve leaves its end. Part 2 asked for a largest move of `2^degree` times the rounding. That gave a straight line written at a high degree a `Tangent` where it goes through the surface, so now a first control point that moves by more than the rounding is enough. The pieces, the answers on either side and the names of the tests are the same. The rounding at which the answer changes is not:

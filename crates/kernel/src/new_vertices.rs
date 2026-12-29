@@ -13,7 +13,7 @@ use geometry::{Curve, GeometryError, Line, Point3, Surface, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
-use lying::shares_only_points;
+use lying::{shares_a_stretch, shares_only_points};
 use merge::{Group, Node, join};
 use numeric::Tolerance;
 use std::collections::{BTreeMap, BTreeSet};
@@ -422,9 +422,10 @@ fn touches(
     Ok(runs_along(along.dot(normal) / along.length()))
 }
 
-/// Refuses an edge that lies in the carrier of a face and shares a stretch
-/// with the face. One that reaches it, at an end, where it meets another face,
-/// or by passing an edge of the face, goes on if it only touches it at points.
+/// Refuses an edge that lies in the carrier of a face and reaches it, at an
+/// end, where it meets another face, or by passing an edge of the face, unless
+/// it only touches it at points, or is straight and runs along it at the
+/// session tolerance: such a stretch is judged as a contact.
 fn check_lying(
     shapes: &[Shape; 2],
     hits: &[Hit],
@@ -460,8 +461,10 @@ fn check_lying(
             }
         }
         let face = (other.body, face);
+        let curve = edge.curve();
         if !contacts.is_empty()
-            && !shares_only_points(face, edge.curve(), &bounds, &contacts, tolerance, at)?
+            && !shares_only_points(face, curve, &bounds, &contacts, tolerance, at)?
+            && !(curve.as_any().is::<Line>() && shares_a_stretch(face, curve, &bounds, tolerance)?)
         {
             return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
                 edge: EntityRef::edge(edge_id),
@@ -613,26 +616,23 @@ fn describe(
 /// of the operand and then the ID.
 ///
 /// Both bodies must have passed [`check_operands`](crate::check_operands) at
-/// `tolerance`.
+/// `tolerance`. These are what the boolean has before it looks at the
+/// contacts, and bodies that cross along a stretch are refused.
+#[cfg(test)]
 pub(crate) fn new_vertices(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<Vec<NewVertex>, NewVertexError> {
-    let shapes = [Shape::new(first)?, Shape::new(second)?];
-    let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
-    check_lying(&shapes, &hits, &lying, tolerance)?;
-    // No edge that is let through runs along another.
-    hits.extend(passing(&shapes, &todo, &hits, &[], tolerance)?);
-    vertices_of(&shapes, &hits, tolerance)
+    Ok(crate::edge_contacts::touching_contacts(first, second, tolerance)?.0)
 }
 
 /// For each operand, its edges with the faces of the other that each can meet.
 pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>)>; 2];
 
-/// The vertices as [`new_vertices`] has them, but with straight edges let run
-/// along faces and edges, and a vertex at each end of such a stretch. A curved
-/// edge that shares a stretch with a face is still refused.
+/// The vertices of a boolean, with straight edges let run along faces and
+/// edges, and a vertex at each end of such a stretch. A curved edge that shares
+/// a stretch with a face is refused.
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,
@@ -640,15 +640,7 @@ pub(crate) fn new_vertices_along(
 ) -> Result<(Vec<NewVertex>, Near), NewVertexError> {
     let shapes = [Shape::new(first)?, Shape::new(second)?];
     let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
-    let mut curved = Vec::new();
-    for &(side, edge, face) in &lying {
-        let shape = &shapes[side];
-        let curve = shape.body.edges().get(shape.edges[&edge].handle)?.curve();
-        if !curve.as_any().is::<Line>() {
-            curved.push((side, edge, face));
-        }
-    }
-    check_lying(&shapes, &hits, &curved, tolerance)?;
+    check_lying(&shapes, &hits, &lying, tolerance)?;
     hits.extend(lying_ends(&shapes, &lying, tolerance)?);
     hits.extend(passing(&shapes, &todo, &hits, &lying, tolerance)?);
     let near = [0, 1].map(|side| {

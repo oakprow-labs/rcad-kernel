@@ -119,8 +119,9 @@ pub(crate) fn choice(operation: Operation, operand: Operand, side: Side) -> Choi
 ///
 /// [`ChooseError`]. Nothing is chosen unless every group is placed. Faces of the
 /// two operands on one surface that lie on each other are only noticed here if a
-/// point is there; [`new_vertices`](crate::new_vertices::new_vertices) refuses
-/// them before.
+/// point is there;
+/// [`touching_contacts`](crate::edge_contacts::touching_contacts) refuses them
+/// before.
 pub(crate) fn choose_groups(
     operation: Operation,
     operands: [&Body; 2],

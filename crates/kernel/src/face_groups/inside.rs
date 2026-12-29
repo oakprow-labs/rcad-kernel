@@ -41,6 +41,8 @@ pub(super) struct Outline<'a> {
     /// The edges and the vertices, each with its tolerance.
     edges: Vec<(&'a (dyn Curve + Send + Sync), f64)>,
     vertices: Vec<(Point3, f64)>,
+    /// The straight stretches that are kept off.
+    stretches: Vec<([Point3; 2], f64)>,
     tolerance: Tolerance,
 }
 
@@ -88,6 +90,7 @@ impl<'a> Outline<'a> {
             whole,
             edges,
             vertices,
+            stretches: Vec::new(),
             tolerance,
         })
     }
@@ -96,6 +99,17 @@ impl<'a> Outline<'a> {
     pub(super) fn keep_off(&mut self, at: Point3, stored: Option<f64>) -> Result<(), LocateError> {
         let reach = widened(self.tolerance, stored)?;
         self.vertices.push((at, reach.linear()));
+        Ok(())
+    }
+
+    /// Keeps away from the straight stretch between `ends` too.
+    pub(super) fn keep_off_stretch(
+        &mut self,
+        ends: [Point3; 2],
+        stored: Option<f64>,
+    ) -> Result<(), LocateError> {
+        let reach = widened(self.tolerance, stored)?;
+        self.stretches.push((ends, reach.linear()));
         Ok(())
     }
 
@@ -120,6 +134,11 @@ impl<'a> Outline<'a> {
         for &(curve, reach) in &self.edges {
             let foot = foot_on(curve, at, self.tolerance)?;
             least = least.min((at - foot).length() / reach);
+        }
+        for &([from, to], reach) in &self.stretches {
+            let along = to - from;
+            let part = ((at - from).dot(along) / along.dot(along)).clamp(0.0, 1.0);
+            least = least.min((at - (from + along * part)).length() / reach);
         }
         Ok(least)
     }

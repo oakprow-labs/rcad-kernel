@@ -7,10 +7,10 @@
 use super::*;
 use crate::Operation;
 use crate::arc_edges::arc_edges;
+use crate::edge_contacts::{EdgeContact, keep_off, touching_contacts};
 use crate::face_groups::choose::{Choice, choose_groups};
 use crate::locate_solid::{self, PointInSolid};
 use crate::new_arcs::new_arcs;
-use crate::new_vertices::new_vertices;
 use crate::split_edges::split_edges;
 use crate::split_faces::split_faces;
 use geometry::{Frame, Point3, Vector3};
@@ -111,6 +111,7 @@ const OPERATIONS: [Operation; 3] = [
 struct Case {
     bodies: [Body; 2],
     vertices: Vec<NewVertex>,
+    contacts: Vec<EdgeContact>,
     arcs: Vec<ArcEdge>,
     splits: [SplitFaces; 2],
 }
@@ -132,8 +133,8 @@ impl Case {
             format!("{e:?}")
         }
         let [first, second] = &bodies;
-        let vertices = new_vertices(first, second, tolerance()).map_err(text)?;
-        let arcs = new_arcs(first, second, &vertices, tolerance()).map_err(text)?;
+        let (vertices, contacts) = touching_contacts(first, second, tolerance()).map_err(text)?;
+        let arcs = new_arcs(first, second, (&vertices, &contacts), tolerance()).map_err(text)?;
         let mut arcs = arc_edges(first, second, &arcs, tolerance()).map_err(text)?;
         if let Some(seed) = seed {
             let mut rng = Rng::new(seed);
@@ -145,10 +146,13 @@ impl Case {
             let cut = split_edges(&bodies[i], SIDES[i], &vertices, tolerance()).map_err(text)?;
             split_faces(&cut, SIDES[i], &arcs, &vertices, tolerance()).map_err(text)
         };
-        let splits = [split(0)?, split(1)?];
+        let [mut a, mut b] = [split(0)?, split(1)?];
+        keep_off([&mut a, &mut b], &contacts, &vertices).map_err(text)?;
+        let splits = [a, b];
         Ok(Self {
             bodies,
             vertices,
+            contacts,
             arcs,
             splits,
         })
@@ -173,7 +177,7 @@ impl Case {
             [a, b],
             [&chosen[0], &chosen[1]],
             &self.arcs,
-            &self.vertices,
+            (&self.vertices, &self.contacts),
             tolerance(),
         );
         assert!([first, second, &a.body, &b.body].map(record) == before);

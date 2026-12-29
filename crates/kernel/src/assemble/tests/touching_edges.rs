@@ -99,7 +99,7 @@ fn assert_cells(
     result: &BooleanResult,
     operands: [&Body; 2],
     want: &DiagonalCells,
-    unit: f64,
+    (built, unit): (usize, f64),
     what: &str,
 ) {
     let body = result.body();
@@ -110,7 +110,7 @@ fn assert_cells(
     for (found, want) in found.into_iter().zip(cells) {
         assert!((found - want).abs() < 1e-6, "{what}: {found} not {want}");
     }
-    let before = on_one_source(operands, 0);
+    let before = on_one_source(operands, built);
     let before = before.each_ref().map(Inventory::of);
     let checked = result.report().check(&before, &Inventory::of(body), 0);
     assert_eq!(checked, Ok(()), "{what}");
@@ -130,7 +130,7 @@ fn assert_oracle([a, b]: [&Operand; 2], unit: f64, what: &str) {
                 match go(operation, operands, built) {
                     Ok(result) => {
                         assert!(want.is_manifold(), "{what}: a body");
-                        assert_cells(&result, operands, &want, unit, &what);
+                        assert_cells(&result, operands, &want, (built, unit), &what);
                     }
                     Err(RunError::Refused(error)) => {
                         let fault = error.fault();
@@ -328,7 +328,7 @@ fn a_crossing_stretch_beside_a_touching_one_is_refused() {
     let grid = PLAIN();
     let mut plate = grid.block([0, 0, 0], [4, 8, 2]);
     plate.body = l_plate(&grid, &[[0, 0], [8, 0], [8, 4], [4, 4], [4, 8], [0, 8]]);
-    let wedge = grid.prism(&[[4, 2], [6, 4], [6, 1]], 2, 10);
+    let wedge = grid.prism(&[[4, 2], [6, 4], [6, 0]], 2, 10);
     assert_edge_on_face([&plate, &wedge]);
     let cube = grid.block(CUBE[0], CUBE[1]);
     let sunk = grid.prism(&[[4, 6], [6, 8], [4, 10], [2, 8]], 2, 6);
@@ -375,20 +375,24 @@ fn an_edge_strictly_within_the_tolerance_of_a_face_gives_the_bodies_of_one_on_it
 }
 
 // From the tolerance on, it is no contact: over the face the two are apart, and
-// sunk into it the prism cuts a sliver out.
+// sunk into it the prism would cut a sliver too narrow for its vertices.
 #[test]
 fn an_edge_the_tolerance_or_more_off_a_face_is_not_in_it() {
     let grid = PLAIN();
     let cube = grid.block(CUBE[0], CUBE[1]);
-    for rise in [T, T * (1.0 + 1.0 / 1024.0), -T, -T * (1.0 + 1.0 / 1024.0)] {
-        let prism = grid.raised(&DIAMOND, [2, 6], rise);
-        let found = go(Operation::Union, [&cube.body, &prism.body], 0);
-        let told = match found {
-            Ok(result) => format!("shells {}", counts(result.body())[4]),
-            Err(RunError::Refused(error)) => format!("{:?}", error.fault()),
-            Err(RunError::Failed { failure, .. }) => format!("{failure:?}"),
-        };
-        println!("{rise}: {told}");
+    for off in [T, T * (1.0 + 1.0 / 1024.0)] {
+        let over = grid.raised(&DIAMOND, [2, 6], off);
+        let union = made(Operation::Union, [&cube, &over]);
+        assert_eq!(counts(&union)[4], 2, "{off}");
+        let sunk = grid.raised(&DIAMOND, [2, 6], -off);
+        match go(Operation::Union, [&cube.body, &sunk.body], 0) {
+            Err(RunError::Refused(error)) => {
+                let fault = error.fault();
+                let near = matches!(fault, BooleanFault::GuardBandViolation { .. });
+                assert!(near, "{off}: {fault:?}");
+            }
+            other => panic!("{off}: {other:?}"),
+        }
     }
 }
 

@@ -10,7 +10,7 @@ mod inside;
 
 use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
-use crate::split_faces::{SplitFaces, Touch};
+use crate::split_faces::{SplitFaces, Touch, TouchedStretch};
 use crate::{BooleanFault, EntityRef, LocateError};
 use geometry::{GeometryError, Point3};
 use inside::Outline;
@@ -74,8 +74,8 @@ impl From<GeometryError> for FaceGroupError {
 ///
 /// Each point is at least 16 tolerances (`>=`) from every edge and vertex of its
 /// face, or 16 of those that the edge or the vertex stores, if they are larger.
-/// It is as far from the places where the other body touches the face, which is
-/// on that body though no arc runs there.
+/// It is as far from the places and the stretches where the other body touches
+/// the face, which are on that body though no arc runs there.
 /// They are on the two largest faces that have one, each at least half as far in
 /// as any point of its face is, or the best of 256 places. Two points on one
 /// face are 16 tolerances or more from each other too.
@@ -97,7 +97,7 @@ pub(crate) fn face_groups(
     pieces.check_sides(&groups, &split.arcs)?;
     let mut found = Vec::new();
     for faces in groups {
-        let inside = pieces.two_inside(&faces, &split.touches, tolerance)?;
+        let inside = pieces.two_inside(&faces, (&split.touches, &split.stretches), tolerance)?;
         found.push(FaceGroup { faces, inside });
     }
     Ok(found)
@@ -206,16 +206,19 @@ impl<'a> Pieces<'a> {
     fn two_inside(
         &self,
         faces: &[Handle<Face>],
-        touches: &[Touch],
+        (touches, stretches): (&[Touch], &[TouchedStretch]),
         tolerance: Tolerance,
     ) -> Result<[InsidePoint; 2], FaceGroupError> {
         let mut outlines = Vec::new();
         for &face in faces {
             let mut outline = Outline::of(self.body, face, tolerance)?;
-            if !touches.is_empty() {
+            if !touches.is_empty() || !stretches.is_empty() {
                 let id = self.name(face)?.id;
                 for touch in touches.iter().filter(|touch| touch.face == id) {
                     outline.keep_off(touch.at, touch.tolerance)?;
+                }
+                for stretch in stretches.iter().filter(|stretch| stretch.face == id) {
+                    outline.keep_off_stretch(stretch.ends, stretch.tolerance)?;
                 }
             }
             outlines.push(outline);

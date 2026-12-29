@@ -61,7 +61,7 @@ fn vertices_of(a: &Body, b: &Body) -> Vec<NewVertex> {
 }
 
 fn arcs_of(a: &Body, b: &Body, vertices: &[NewVertex]) -> Result<Vec<NewArc>, NewArcError> {
-    new_arcs(a, b, vertices, tolerance())
+    new_arcs(a, b, (vertices, &[]), tolerance())
 }
 
 fn arcs(a: &Body, b: &Body) -> (Vec<NewVertex>, Vec<NewArc>) {
@@ -711,7 +711,7 @@ fn extruded_bodies_off_the_grid_drop_what_their_caps_overhang() {
             let b = block([side; 3], &upright(corner), tolerance).unwrap().body;
             let (a, b) = pair(&a, &b);
             let vertices = new_vertices(&a, &b, tolerance).unwrap();
-            let found = new_arcs(&a, &b, &vertices, tolerance).unwrap();
+            let found = new_arcs(&a, &b, (&vertices, &[]), tolerance).unwrap();
             let far = [high[0], high[1], size];
             assert_straight(&found, &corner_arcs(far, corner), 1e-6);
         }
@@ -965,8 +965,14 @@ fn a_piece_is_judged_at_its_midpoint() {
         let mut arcs = Vec::new();
         let mut degrees = [0; 3];
         for curve in found.curves() {
-            line.arcs(curve, &vertices, tolerance(), &mut arcs, &mut degrees)
-                .unwrap();
+            line.arcs(
+                (curve, &[]),
+                &vertices,
+                tolerance(),
+                &mut arcs,
+                &mut degrees,
+            )
+            .unwrap();
         }
         let [from, to] = kept.map(|x| [x, 3.0, 0.0]);
         assert_eq!(listed(&arcs), vec![straight(from, to)], "{given:?}");

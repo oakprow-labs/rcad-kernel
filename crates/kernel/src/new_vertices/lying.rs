@@ -2,6 +2,7 @@
 //! shares a stretch with it, or only points.
 
 use super::NewVertexError;
+use crate::locate::foot_on;
 use crate::{BooleanFault, PointInFace, locate_in_face};
 use geometry::{Curve, GeometryError, Point3};
 use intersect::{IntersectError, intersect_curve_curve};
@@ -69,6 +70,55 @@ pub(super) fn shares_only_points(
         }
     }
     Ok(true)
+}
+
+/// Whether straight `curve` runs in `face` of `body`, or along one of the
+/// `bounds` around it, for the guard band or more (`>=`), with the middle of
+/// that stretch there at `tolerance` without what an edge stores. A shorter
+/// stretch has ends too near to be two vertices.
+pub(super) fn shares_a_stretch(
+    (body, face): (&Body, Handle<Face>),
+    curve: &EdgeCurve,
+    bounds: &[&Edge],
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let surface = body.faces().get(face)?.surface();
+    let domain = curve.domain();
+    let mut met = vec![domain.start(), domain.end()];
+    for on in bounds {
+        let found = match intersect_curve_curve(curve, on.curve(), surface, tolerance) {
+            Ok(found) => found,
+            Err(IntersectError::BudgetExceeded { .. }) => {
+                return Err(NewVertexError::Fault(BooleanFault::BudgetExceeded {}));
+            }
+            Err(_) => return Ok(false),
+        };
+        met.extend(found.points().iter().map(|point| point.parameter_first));
+        for overlap in found.overlaps() {
+            let range = overlap.range_first;
+            met.extend([range.start(), range.end()]);
+        }
+    }
+    met.sort_by(f64::total_cmp);
+    for piece in met.windows(2) {
+        let [from, to] = [curve.evaluate(piece[0])?, curve.evaluate(piece[1])?];
+        if (to - from).length() < tolerance.guard_band() {
+            continue;
+        }
+        let middle = curve.evaluate(0.5 * (piece[0] + piece[1]))?;
+        let there = match locate_in_face(body, face, middle, tolerance)? {
+            PointInFace::Inside => true,
+            PointInFace::OnEdge(on) => {
+                let foot = foot_on(body.edges().get(on)?.curve(), middle, tolerance)?;
+                foot.coincides_with(middle, tolerance)
+            }
+            _ => false,
+        };
+        if there {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the piece of `curve` between two parameters is strictly shorter than

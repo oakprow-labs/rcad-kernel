@@ -8,7 +8,7 @@ use crate::curve_curve_tips::{cubic, left_of, straight};
 use crate::curve_roots::{BINARY, JUST_UNDER, point};
 use crate::fixtures::tol;
 use crate::splines::{Random, Twin};
-use geometry::Curve;
+use geometry::{Curve, ParameterRange};
 use nurbs::{KnotVector, NurbsCurve};
 use rcad_intersect::Contact::{self, Tangent, Transversal};
 use std::f64::consts::{PI, TAU};
@@ -553,6 +553,52 @@ fn a_short_bend_is_measured_from_its_nearer_end() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The first turns back in a bend of a 500th of the tolerance, and both its arms run
+/// along the second.
+#[test]
+fn both_arms_of_a_tight_bend_run_along_a_curve_beside_them() {
+    let of = |points: [[f64; 2]; 4]| {
+        let points = points.map(|[x, y]| [x * BINARY, y * BINARY, 0.0]);
+        cubic(&[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], &points)
+    };
+    let bent = of([[-0.94, -1.29], [1.35, 1.28], [1.22, 0.94], [0.19, -0.16]]);
+    let beside = of([[0.45, 1.3], [0.75, -1.19], [0.08, -0.47], [-1.09, -1.01]]);
+    // The least radius of the bend is at 0.5658. Where the second arm starts to count
+    // is less exact than where the curves are nearest an end.
+    let arms = [
+        ([0.0, 0.520092], [0.0, 1.0]),
+        ([0.55, 1.0], [0.0, 0.315449]),
+    ];
+    for (first_back, second_back) in [(false, false), (true, false), (false, true), (true, true)] {
+        let turned = |curve: &NurbsCurve, back: bool| match back {
+            true => curve.reversed().unwrap(),
+            false => curve.clone(),
+        };
+        let (first, second) = (turned(&bent, first_back), turned(&beside, second_back));
+        let result = solve(&first, &second, &floor(), binary());
+        assert!(result.points().is_empty(), "{result:?}");
+        assert_eq!(result.overlaps().len(), 2, "{result:?}");
+        let ends = |range: ParameterRange, back: bool| match back {
+            true => [1.0 - range.end(), 1.0 - range.start()],
+            false => [range.start(), range.end()],
+        };
+        for (i, (along_first, along_second)) in arms.into_iter().enumerate() {
+            let found = &result.overlaps()[if first_back { 1 - i } else { i }];
+            let found_ends = [
+                (ends(found.range_first, first_back), along_first, 0.01),
+                (ends(found.range_second, second_back), along_second, 1e-5),
+            ];
+            for (found, expected, within) in found_ends {
+                for (a, b) in found.into_iter().zip(expected) {
+                    assert!((a - b).abs() < within, "{result:?}");
+                }
+            }
+            let is_same_way = (i == 1) != (first_back != second_back);
+            assert_eq!(found.same_direction, is_same_way, "{result:?}");
         }
     }
 }

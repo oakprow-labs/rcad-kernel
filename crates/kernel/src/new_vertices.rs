@@ -2,6 +2,7 @@
 //! of the other.
 
 mod approach;
+mod lying;
 mod merge;
 
 use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
@@ -12,6 +13,7 @@ use geometry::{GeometryError, Point3, Surface, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
+use lying::shares_only_points;
 use merge::{Group, Node, join};
 use numeric::Tolerance;
 use std::collections::{BTreeMap, BTreeSet};
@@ -346,8 +348,9 @@ fn touches(
     Ok(runs_along(along.dot(normal) / along.length()))
 }
 
-/// Refuses an edge that lies in the carrier of a face and reaches the face:
-/// at an end, where it meets another face, or by passing an edge of the face.
+/// Refuses an edge that lies in the carrier of a face and shares a stretch
+/// with the face. One that reaches it, at an end, where it meets another face,
+/// or by passing an edge of the face, goes on if it only touches it at points.
 fn check_lying(
     shapes: &[Shape; 2],
     hits: &[Hit],
@@ -357,6 +360,7 @@ fn check_lying(
     for &(side, edge_id, face_id) in lying {
         let (shape, other) = (&shapes[side], &shapes[1 - side]);
         let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
+        let face = other.faces[&face_id];
         let at = widened(tolerance, edge.tolerance())?;
         let domain = edge.curve().domain();
         let mut points = vec![
@@ -365,24 +369,30 @@ fn check_lying(
         ];
         let cuts = hits.iter().filter(|h| h.side == side && h.edge == edge_id);
         points.extend(cuts.map(|h| h.at));
-        let refused = || {
-            NewVertexError::Fault(BooleanFault::EdgeOnFace {
-                edge: EntityRef::edge(edge_id),
-                face: EntityRef::face(face_id),
-            })
-        };
+        let mut contacts = Vec::new();
         for point in points {
-            if locate_in_face(other.body, other.faces[&face_id], point, at)? != PointInFace::Outside
-            {
-                return Err(refused());
+            if locate_in_face(other.body, face, point, at)? != PointInFace::Outside {
+                contacts.push(point);
             }
         }
         // Both faces at an edge of the face may be crossed far from that edge.
-        for (_, bound) in other.bounding(face_id) {
-            let on = other.body.edges().get(bound.handle)?;
-            if !passes(edge.curve(), on.curve(), widened(at, on.tolerance())?)?.is_empty() {
-                return Err(refused());
+        let bounds = other
+            .bounding(face_id)
+            .map(|(_, bound)| other.body.edges().get(bound.handle))
+            .collect::<Result<Vec<_>, _>>()?;
+        for on in &bounds {
+            for (t, _) in passes(edge.curve(), on.curve(), widened(at, on.tolerance())?)? {
+                contacts.push(edge.curve().evaluate(t)?);
             }
+        }
+        let face = (other.body, face);
+        if !contacts.is_empty()
+            && !shares_only_points(face, edge.curve(), &bounds, &contacts, tolerance, at)?
+        {
+            return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
+                edge: EntityRef::edge(edge_id),
+                face: EntityRef::face(face_id),
+            }));
         }
     }
     Ok(())

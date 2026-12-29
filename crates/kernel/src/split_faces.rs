@@ -31,6 +31,19 @@ pub(crate) struct SplitFaces {
     pub(crate) vertices: Vec<Option<Handle<Vertex>>>,
     /// For each arc, the halfedge that runs the way its curve does.
     pub(crate) arcs: Vec<Handle<HalfEdge>>,
+    /// Where the other body touches a face and no arc runs: the new vertices
+    /// that have none here, once for each face they are listed on.
+    pub(crate) touches: Vec<Touch>,
+}
+
+/// A place on a face that the other body touches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Touch {
+    /// The ID that the face has in the operand, which its pieces name.
+    pub(crate) face: StableId,
+    pub(crate) at: Point3,
+    /// The tolerance that the new vertex stores.
+    pub(crate) tolerance: Option<f64>,
 }
 
 /// Why the faces were not split. Faces are named by their IDs in the operands,
@@ -692,7 +705,21 @@ pub(crate) fn split_faces(
     }
     // Without those of the arcs that had none.
     work.vertices.truncate(new.len());
+    let mut touches = Vec::new();
+    let elsewhere = new.iter().zip(&work.vertices);
+    for (vertex, _) in elsewhere.filter(|(_, here)| here.is_none()) {
+        for &(of, face) in &vertex.faces {
+            if usize::from(of == Operand::Second) == side {
+                touches.push(Touch {
+                    face: split.body.faces().id(face)?,
+                    at: vertex.position,
+                    tolerance: vertex.tolerance,
+                });
+            }
+        }
+    }
     Ok(SplitFaces {
+        touches,
         body: work.body,
         vertices: work.vertices,
         // Every arc is on one face, and that face took all of its arcs.

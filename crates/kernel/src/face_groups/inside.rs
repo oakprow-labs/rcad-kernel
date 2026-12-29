@@ -92,6 +92,13 @@ impl<'a> Outline<'a> {
         })
     }
 
+    /// Keeps away from `at` too, as from a vertex that stores `stored`.
+    pub(super) fn keep_off(&mut self, at: Point3, stored: Option<f64>) -> Result<(), LocateError> {
+        let reach = widened(self.tolerance, stored)?;
+        self.vertices.push((at, reach.linear()));
+        Ok(())
+    }
+
     /// How far in space it is from the middle of a cell to its corners, at most.
     fn reach(&self, cell: Cell) -> f64 {
         (self.speeds[0] * cell.half[0]).hypot(self.speeds[1] * cell.half[1])
@@ -117,8 +124,8 @@ impl<'a> Outline<'a> {
         Ok(least)
     }
 
-    /// A point that is at least [`WELL_INSIDE`] tolerances from the boundary, and
-    /// as far from `other`. `None` if there is none, or if the places that are
+    /// A point that is at least [`WELL_INSIDE`] tolerances from the boundary and
+    /// from what is kept off, and as far from `other`. `None` if there is none, or if the places that are
     /// looked at do not find one.
     ///
     /// It looks at the middle of the box around the face in (u, v), and then of

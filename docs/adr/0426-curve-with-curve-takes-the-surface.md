@@ -77,3 +77,6 @@ P5-36 (docs/plan.md) asks where lines, circles, ellipses and fitted edges on a s
 - docs/design.md, "Tolerance model".
 - ADR 0322, 0324 and 0353; crates/intersect/src/curve_surface.rs.
 - crates/numeric/src/tolerance.rs, `DYNAMIC_RANGE`.
+
+Edit (2026-12-29): PR #487 solves pairs with a spline that meet away from the ends of both curves and the seams of closed ones, by a search of its own in crates/intersect/src/curve_curve/parts.rs. Pairs without a spline keep their solution.
+`UnsupportedCurve` still covers a pair with a spline that meets at an end or a seam or that may run together, and the other pairs named above. A pair with a spline is `Transversal` if the curves cross an odd number of times where they stay less than the tolerance apart. That is counted from exact signs, but how near two curves off the surface by different amounts get along it rests on samples, so the contact of a curve that weaves between those inside the tolerance can be wrong (docs/enhancements.md).

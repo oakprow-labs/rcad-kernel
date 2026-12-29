@@ -16,12 +16,12 @@ use geometry::{
 use rcad_intersect::{Contact, CurveCurveIntersection};
 use std::f64::consts::{PI, TAU};
 
-const SCALES: [f64; 4] = [0.01, 1.0, 100.0, 10_000.0];
+pub const SCALES: [f64; 4] = [0.01, 1.0, 100.0, 10_000.0];
 
 /// A curve of a random kind, and its equation: zero on the whole line, circle
 /// or ellipse, and of opposite signs beside it.
-struct Drawn {
-    curve: Box<dyn Curve>,
+pub struct Drawn {
+    pub curve: Box<dyn Curve>,
     height: Box<dyn Fn(Point3) -> f64>,
     /// The parameter of a point of the whole curve, if the curve has it.
     at: Box<dyn Fn(Point3) -> Option<f64>>,
@@ -57,12 +57,12 @@ fn local(frame: Frame) -> impl Fn(Point3) -> [f64; 3] + Copy {
     }
 }
 
-fn out(frame: Frame, [u, v, w]: [f64; 3]) -> Point3 {
+pub fn out(frame: Frame, [u, v, w]: [f64; 3]) -> Point3 {
     frame.origin() + frame.x_axis() * u + frame.y_axis() * v + frame.z_axis() * w
 }
 
 /// A line, arc or elliptic arc on the plane of `on`, about `size` mm across.
-fn flat(random: &mut Random, on: Frame, size: f64) -> Drawn {
+pub fn flat(random: &mut Random, on: Frame, size: f64) -> Drawn {
     let centre = [0; 2].map(|_| random.between(-0.5, 0.5) * size);
     let turn = random.between(0.0, TAU);
     let into = local(on);
@@ -123,7 +123,7 @@ fn flat(random: &mut Random, on: Frame, size: f64) -> Drawn {
 
 /// A ruling, a circle or an ellipse on the cylinder of `radius` about the z
 /// axis of `on`.
-fn wrapped(random: &mut Random, on: Frame, radius: f64) -> Drawn {
+pub fn wrapped(random: &mut Random, on: Frame, radius: f64) -> Drawn {
     let into = local(on);
     let angle_of = move |p: Point3| {
         let [u, v, _] = into(p);
@@ -674,7 +674,7 @@ fn distance(curve: &dyn Curve, p: Point3) -> f64 {
 
 /// A circle or ellipse, and a line or circle that comes to `by` mm short of
 /// touching it at a random place, or `-by` mm past touching it.
-fn nearly_touching(
+pub fn nearly_touching(
     random: &mut Random,
     on: Frame,
     size: f64,

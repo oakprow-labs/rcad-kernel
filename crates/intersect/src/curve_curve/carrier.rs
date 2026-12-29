@@ -104,7 +104,7 @@ impl Conic<'_> {
 const PAST: f64 = 1.0 / 1024.0;
 
 /// The tolerance under which one curve is not past another.
-fn past(tolerance: Tolerance) -> Tolerance {
+pub(super) fn past(tolerance: Tolerance) -> Tolerance {
     Tolerance::new(PAST * tolerance.linear(), tolerance.angular()).unwrap_or(tolerance)
 }
 

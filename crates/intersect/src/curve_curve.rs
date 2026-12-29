@@ -2,6 +2,11 @@
 //! solver.
 
 mod carrier;
+mod crossings;
+mod meeting;
+mod parts;
+mod strands;
+mod track;
 
 use crate::curve_surface::{Conic, Shape, finite};
 use crate::{Contact, CurveSurfaceIntersection, IntersectError, intersect_curve_surface};
@@ -24,8 +29,8 @@ pub struct CurveCurvePoint {
     pub parameter_first: f64,
     /// The second curve's parameter, in its domain.
     pub parameter_second: f64,
-    /// Whether the whole lines, circles and ellipses cross or only touch
-    /// here.
+    /// Whether the whole lines, circles and ellipses, or the splines, cross or
+    /// only touch here.
     pub contact: Contact,
 }
 
@@ -128,14 +133,23 @@ impl CurveCurveIntersection {
 /// Where `first` and `second`, two curves lying in the surface `on`, meet, as
 /// a tolerant intersection.
 ///
-/// The curves are a [`Line`](geometry::Line), a [`Circle`] or an [`Ellipse`],
-/// and the surface a [`Plane`] or a [`Cylinder`], of which only the carrier
-/// counts and not its domains. Each curve is to lie in it, as
-/// [`intersect_curve_surface`] judges that.
+/// The curves are a [`Line`](geometry::Line), a [`Circle`], an [`Ellipse`] or a
+/// [`NurbsCurve`](nurbs::NurbsCurve), and the surface a [`Plane`] or a
+/// [`Cylinder`], of which only the carrier counts and not its domains. Each curve
+/// is to lie in it, as [`intersect_curve_surface`] judges that.
 ///
-/// Some pairs are not solved yet, unless the two whole curves are taken for one:
-/// that is if a bound on how far apart they get, which can be about twice the
-/// real distance, is less than the tolerance.
+/// Some pairs are not solved yet. With a spline that is so if:
+///
+/// - an end of either curve, or the seam of a closed one, is less than the
+///   tolerance from the other curve;
+/// - the curves may run together: while they stay less than the tolerance apart
+///   they get to two knots, or places where a spline stands still, that are the
+///   tolerance or more apart. A crossing so shallow that it takes in two knots is
+///   refused with them.
+///
+/// Without a spline it is so for the pairs below, unless the two whole curves are
+/// taken for one: that is if a bound on how far apart they get, which can be about
+/// twice the real distance, is less than the tolerance.
 ///
 /// - two ellipses on a plane;
 /// - two ellipses on a cylinder, where one stays less than the tolerance from
@@ -186,6 +200,23 @@ impl CurveCurveIntersection {
 ///   however far each is off the cylinder. If one stays less than the tolerance
 ///   from the plane of the other all the way round, they cross as on that plane.
 ///
+/// The same holds for the points of a pair with a spline, with these differences:
+///
+/// - Each curve is measured to the other itself.
+/// - A spline that passes one place twice has a point there for each pass.
+/// - The curves cross at a point if they do so an odd number of times where they
+///   stay less than the tolerance apart, however they bend there: at a corner, a
+///   cusp, a hairpin or a loop. The two arms of a tip are on one side of what
+///   passes in front of it.
+/// - The search bounds the distance from both sides, so no crossing is lost
+///   between samples. One thing about the contact does rest on samples: if the two
+///   are off the surface by different amounts, how near they get along it is looked
+///   at in three places of each piece. It can be wrong for a curve that weaves
+///   between them inside the tolerance.
+/// - Beside a bend tighter than the tolerance, a distance can come out up to 1% too
+///   long, so curves that come only just within the tolerance there can have no
+///   point, or two for one.
+///
 /// Swapping the curves swaps the parameters and gives the same result.
 ///
 /// # Errors
@@ -198,6 +229,19 @@ impl CurveCurveIntersection {
 /// or further from the origin than about 1e151 mm, where products of distances
 /// do not fit in an `f64`, or if a circle or an ellipse that bends more tightly
 /// than twice the tolerance has no single nearest point to a point near it.
+///
+/// [`IntersectError::BudgetExceeded`], for a pair with a spline only, if the
+/// answer cannot be settled:
+///
+/// - The search takes more than about a million steps. That is so for curves that
+///   bend and stay about the tolerance apart, or a few times that, for a long way.
+///   First every piece of one curve is held against every piece of the other,
+///   which is not counted: two splines of 6,000 control points take seconds.
+/// - Rounding is a sixteenth of the tolerance or more where the curves are near
+///   each other. It is taken as 2^-52 of a parameter times the speed of the curve
+///   there, or 2^-48 of the distance from the origin. At a tolerance of 1e-5 mm the
+///   first is so for a curve that goes 2,800 km for each unit of the parameter at
+///   1, or 280 m at 10,000.
 pub fn intersect_curve_curve(
     first: &dyn Curve,
     second: &dyn Curve,
@@ -219,7 +263,7 @@ pub fn intersect_curve_curve(
     let one = Side::of(first)?;
     let two = Side::of(second)?;
     // Products of distances are to fit in an `f64`.
-    for number in one.key().1.into_iter().chain(two.key().1) {
+    for number in one.sizes().into_iter().chain(two.sizes()) {
         let room = 1024.0 * number;
         finite(room * room)?;
     }
@@ -234,17 +278,11 @@ pub fn intersect_curve_curve(
     // nothing.
     let swapped = one.comes_before(&two);
     let (walked, other) = if swapped { (&two, &one) } else { (&one, &two) };
-    let meeting = carrier::meet(&walked.shape, &other.shape, &shared, tolerance)?;
-    let (mut points, mut overlaps) = assemble(walked, other, &meeting, tolerance)?;
-    if points.iter().any(|p| p.contact == Contact::Transversal) {
-        let walked = (&walked.shape, walked.curve);
-        let other = (&other.shape, other.curve);
-        if carrier::one_runs_along(walked, other, tolerance) {
-            for p in &mut points {
-                p.contact = Contact::Tangent;
-            }
-        }
-    }
+    let (mut points, mut overlaps) = if let Shape::Spline(_) = walked.shape {
+        (parts::meet(walked, other, &shared, tolerance)?, Vec::new())
+    } else {
+        closed_forms(walked, other, &shared, tolerance)?
+    };
     if swapped {
         for p in &mut points {
             (p.parameter_first, p.parameter_second) = (p.parameter_second, p.parameter_first);
@@ -261,6 +299,27 @@ pub fn intersect_curve_curve(
     Ok(CurveCurveIntersection::from_parts(points, overlaps))
 }
 
+/// The points and stretches of two lines, circles or ellipses.
+fn closed_forms(
+    walked: &Side,
+    other: &Side,
+    shared: &Shared,
+    tolerance: Tolerance,
+) -> Result<(Vec<CurveCurvePoint>, Vec<CurveOverlap>), IntersectError> {
+    let meeting = carrier::meet(&walked.shape, &other.shape, shared, tolerance)?;
+    let (mut points, overlaps) = assemble(walked, other, &meeting, tolerance)?;
+    if points.iter().any(|p| p.contact == Contact::Transversal) {
+        let walked = (&walked.shape, walked.curve);
+        let other = (&other.shape, other.curve);
+        if carrier::one_runs_along(walked, other, tolerance) {
+            for p in &mut points {
+                p.contact = Contact::Tangent;
+            }
+        }
+    }
+    Ok((points, overlaps))
+}
+
 /// A curve that is solved here.
 struct Side<'a> {
     curve: &'a dyn Curve,
@@ -270,20 +329,24 @@ struct Side<'a> {
 impl<'a> Side<'a> {
     fn of(curve: &'a dyn Curve) -> Result<Self, IntersectError> {
         match Shape::of(curve) {
-            Some(Shape::Spline(_)) | None => Err(IntersectError::UnsupportedCurve),
             Some(shape) => Ok(Self { curve, shape }),
+            None => Err(IntersectError::UnsupportedCurve),
         }
     }
 
     /// Whether this curve comes before `other`: a line before a circle before
-    /// an ellipse, then by radii and domain, which a rigid motion leaves as
+    /// an ellipse before a spline, then by radii and domain, which a rigid motion leaves as
     /// they are, and only then by where the curve lies.
     fn comes_before(&self, other: &Side) -> bool {
         let (rank, numbers) = self.key();
         let (other_rank, others) = other.key();
         let mut apart = numbers.iter().zip(&others).map(|(a, b)| a.total_cmp(b));
         let by_numbers = apart.find(|order| order.is_ne()).unwrap_or(Ordering::Equal);
-        rank.cmp(&other_rank).then(by_numbers).is_lt()
+        let by_count = numbers.len().cmp(&others.len());
+        rank.cmp(&other_rank)
+            .then(by_numbers)
+            .then(by_count)
+            .is_lt()
     }
 
     fn key(&self) -> (u8, Vec<f64>) {
@@ -300,12 +363,28 @@ impl<'a> Side<'a> {
                 let rank = if conic.is_circle() { 1 } else { 2 };
                 (rank, [conic.x_radius, conic.y_radius], place)
             }
-            Shape::Spline(_) => (3, [0.0; 2], Vec::new()),
+            Shape::Spline(spline) => {
+                let mut place = spline.knots().as_slice().to_vec();
+                place.extend(spline.weights());
+                place.extend(self.sizes());
+                (3, [0.0; 2], place)
+            }
         };
         let mut numbers = radii.to_vec();
         numbers.extend([domain.start(), domain.end()]);
         numbers.extend(place);
         (rank, numbers)
+    }
+
+    /// The numbers that say how large the curve is and how far from the origin.
+    fn sizes(&self) -> Vec<f64> {
+        match &self.shape {
+            Shape::Spline(spline) => {
+                let points = spline.control_points().iter();
+                points.flat_map(|p| [p.x, p.y, p.z]).collect()
+            }
+            _ => self.key().1,
+        }
     }
 
     /// Whether the two ends are one point after a turn: the ends of an arc

@@ -5997,6 +5997,7 @@ Under that limit a distance is that between places at `f64` parameters. Beside a
 - Curves off the surface to its two sides are nearer in the surface than the tolerance where they part. By how much is looked at in three places of each stretch of two pieces. If one is off by nearly the tolerance on less than a third of such a stretch only, the contact can be wrong.
 - Where a curve ends on the other and it is not clear which way it heads through, 64 places of the part are looked at for where it is last a 1,024th of the tolerance to one side. One that weaves through between two of those can have the wrong contact.
 - A place in the gap between the ends of a closed spline, where those are under the tolerance apart, is off the curve. Another curve beside it that ends in the gap, at almost the tolerance to one side, can have a point where a circle has a stretch.
+- A curve that starts on the end of the other, runs straight on past it for less than the tolerance and only then turns off touches it. Which side it is on until then is up to rounding, so the contact can come out as `Transversal`. In 4,000 random pairs of this kind it did for 15.
 
 **When it matters.** Only inside design.md's guard band, which asks for 100 times the tolerance between features that are not coincident.
 

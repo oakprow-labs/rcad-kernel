@@ -999,3 +999,54 @@ fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
         assert_eq!(error, NewVertexError::Fault(on_face(found[0])));
     }
 }
+
+/// The part of a cylinder of radius 4 about z from `start` radians, `turn` long,
+/// between two heights.
+fn sector(start: f64, turn: f64, [low, high]: [f64; 2]) -> Body {
+    let place = frame(p(0.0, 0.0, low), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let range = ParameterRange::new(start, start + turn).unwrap();
+    let arc = Circle::new(place, 4.0, range, tolerance()).unwrap();
+    let ends = [start, start + turn].map(|a| p(4.0 * a.cos(), 4.0 * a.sin(), low));
+    let axis = p(0.0, 0.0, low);
+    let out = Line::between(axis, ends[0], tolerance()).unwrap();
+    let back = Line::between(ends[1], axis, tolerance()).unwrap();
+    let curves = vec![
+        ProfileCurve::Line(out),
+        ProfileCurve::Circle(arc),
+        ProfileCurve::Line(back),
+    ];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = v(0.0, 0.0, high - low);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+fn wall_of(body: &Body) -> Handle<Face> {
+    faces_by_id(body)
+        .into_iter()
+        .find(|&f| {
+            let surface = body.faces().get(f).unwrap().surface();
+            surface.as_any().is::<geometry::Cylinder>()
+        })
+        .unwrap()
+}
+
+// The rims of each wall cross the rulings of the other between two of the places
+// along them that are looked at, where the chord is 1.4 to 2 T inside the wall.
+#[test]
+fn walls_of_one_cylinder_that_share_a_part_overlap_in_both_orders() {
+    let start: f64 = 0.97;
+    let one = sector(0.0, 2.0, [0.0, 8.0]);
+    let (sin, cos) = start.sin_cos();
+    let ways = [v(-sin, cos, 0.0); 2];
+    for heights in [[-2.0, 4.0], [4.0, 12.0], [-2.0, 12.0], [2.0, 6.0]] {
+        let (one, other) = pair(&one, &sector(start, 1.7, heights));
+        let faces = [(&one, wall_of(&one)), (&other, wall_of(&other))];
+        let height = 0.5 * (heights[0].max(0.0) + heights[1].min(8.0));
+        let from = p(4.0 * cos, 4.0 * sin, height);
+        for faces in [faces, [faces[1], faces[0]]] {
+            let found = overlapping(faces, ways, from, tolerance()).unwrap();
+            assert!(found, "{heights:?}");
+        }
+    }
+}

@@ -291,6 +291,34 @@ fn a_box_in_the_inner_edge_of_a_block_touches_it_from_inside() {
     assert_eq!(names, ["edge", "edge"]);
 }
 
+/// A U whose arms run along x, with an inner edge at `x = 4, z = 2`.
+const U_BLOCK: [[i32; 2]; 8] = [
+    [0, 0],
+    [0, 8],
+    [8, 8],
+    [8, 6],
+    [4, 6],
+    [4, 2],
+    [8, 2],
+    [8, 0],
+];
+
+/// A square bar with a face through `x = 4, z = 2` and a corner in the block.
+const SLANTED: [[i32; 2]; 4] = [[3, 3], [5, 5], [7, 3], [5, 1]];
+
+// Past an end of the block the face that slopes is split by it, and the edge
+// still runs inside one of its pieces.
+#[test]
+fn a_bar_that_touches_an_inner_edge_and_runs_past_the_block_is_answered() {
+    for grid in grids() {
+        let block = grid.prism(&U_BLOCK, 0, 8);
+        for [from, to] in [[5, 9], [-1, 5], [-1, 9]] {
+            let bar = grid.prism(&SLANTED, from, to);
+            assert_oracle([&block, &bar], grid.unit, &format!("bar {from} to {to}"));
+        }
+    }
+}
+
 // The edge at x = 4 runs over the top of the plate, then along an edge of it,
 // then past the plate, so two touching stretches share a vertex.
 #[test]

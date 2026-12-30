@@ -523,6 +523,38 @@ fn faces_that_are_touched_in_their_only_places_give_no_point() {
     assert_eq!((faces.len(), found), (6, 0));
 }
 
+// A square of 64 tolerances touched in its middle has places 18 from the touch
+// and its sides, and none 16 of a vertex's two from the touch.
+#[test]
+fn a_touch_is_kept_away_from_by_what_its_vertex_stores() {
+    let half = 32.0 * T;
+    let cube = boxed(&world(), [0.0; 3], [2.0 * half; 3]).body;
+    for (stored, held) in [(None, true), (Some(2.0 * T), false)] {
+        let mut split = whole(&cube);
+        for (face, _) in cube.faces().iter() {
+            let outline = loops(&cube, face)[0].clone();
+            let ends = outline.iter().map(|&h| {
+                let vertex = cube.halfedges().get(h).unwrap().origin();
+                cube.vertices().get(vertex).unwrap().position() - p([0.0; 3])
+            });
+            let sum = ends.fold(Vector3::new(0.0, 0.0, 0.0), |a, b| a + b);
+            split.touches.push(Touch {
+                face: cube.faces().id(face).unwrap(),
+                at: p([0.0; 3]) + sum * 0.25,
+                tolerance: stored,
+            });
+        }
+        let found = face_groups(&split, tolerance());
+        assert_eq!(found.is_ok(), held, "{stored:?}: {found:?}");
+        if !held {
+            assert!(matches!(
+                found,
+                Err(FaceGroupError::NoInsidePoint { found: 0, .. })
+            ));
+        }
+    }
+}
+
 #[test]
 fn a_group_of_small_faces_needs_one_that_reaches_well_inside() {
     // The middle of a square of 32 tolerances is 16 from its sides.

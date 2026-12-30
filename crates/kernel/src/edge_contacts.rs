@@ -1,0 +1,443 @@
+//! The stretches where an edge of one operand of a boolean runs along a face or
+//! an edge of the other, and whether the two bodies cross there or only touch.
+
+use crate::face_groups::face_of;
+use crate::locate::{boundary_of, foot_on, parameter_on, widened};
+use crate::new_vertices::{NewVertex, NewVertexError, new_vertices_along};
+use crate::{BooleanFault, EntityRef, Kind, LocateError, Operand, PointInFace, locate_in_face};
+use geometry::{Cylinder, Line, Plane, Point3, Surface, SurfaceNearest, Vector3};
+use numeric::Tolerance;
+use std::collections::BTreeMap;
+use topology::{Body, Edge, Face, Handle, StableId, TopologyError};
+
+const SIDES: [Operand; 2] = [Operand::First, Operand::Second];
+
+/// Where a contact is on one of the operands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    In(Handle<Face>),
+    On(Handle<Edge>),
+}
+
+/// A stretch between two new vertices that is on both bodies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub(crate) struct EdgeContact {
+    /// Indices into the new vertices, ascending.
+    pub(crate) ends: [usize; 2],
+    /// Where it is on the first operand and on the second.
+    pub(crate) of: [Place; 2],
+    /// Whether the boundaries cross there, or only touch.
+    pub(crate) crosses: bool,
+}
+
+/// The new vertices of a boolean of `first` and `second`, and the contacts
+/// between them, in the order of their ends. Straight edges have contacts: a
+/// curved one that shares a stretch with a face is `EdgeOnFace`, as are faces
+/// that overlap and a contact that only a stored tolerance makes.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the boolean takes it with the touching contacts")
+)]
+pub(crate) fn edge_contacts(
+    first: &Body,
+    second: &Body,
+    tolerance: Tolerance,
+) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
+    let (vertices, near) = new_vertices_along(first, second, tolerance)?;
+    let bodies = [first, second];
+    // One for each stretch, however many edges and faces see it.
+    let mut found = BTreeMap::new();
+    for (side, pairs) in near.iter().enumerate() {
+        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<Handle<Face>>)> = BTreeMap::new();
+        for &(edge, face) in pairs {
+            let id = bodies[side].edges().id(edge)?;
+            let entry = faces.entry(id).or_insert((edge, Vec::new()));
+            entry.1.push(face);
+        }
+        for (edge, faces) in faces.into_values() {
+            stretches(bodies, side, edge, &faces, &vertices, tolerance, &mut found)?;
+        }
+    }
+    let mut contacts = Vec::with_capacity(found.len());
+    for ((ends, _), (of, along, middle)) in found {
+        let crosses = judged(bodies, of, along, middle, tolerance)?;
+        contacts.push(EdgeContact { ends, of, crosses });
+    }
+    Ok((vertices, contacts))
+}
+
+/// The edge that a stretch is found along, which it takes its tangent from. The
+/// first operand is taken first, so it is its edge wherever that one finds it.
+type Along = (usize, Handle<Edge>);
+
+/// The ends of a stretch and what it is on of each operand, with the places, the
+/// edge for its tangent and a point in its middle.
+type Stretches = BTreeMap<([usize; 2], [(Kind, StableId); 2]), ([Place; 2], Along, Point3)>;
+
+/// Adds the stretches of a straight edge of operand `side` that are in or on
+/// one of `faces` of the other.
+fn stretches(
+    bodies: [&Body; 2],
+    side: usize,
+    handle: Handle<Edge>,
+    faces: &[Handle<Face>],
+    vertices: &[NewVertex],
+    tolerance: Tolerance,
+    found: &mut Stretches,
+) -> Result<(), NewVertexError> {
+    let (body, other) = (bodies[side], bodies[1 - side]);
+    let edge = body.edges().get(handle)?;
+    let curve = edge.curve();
+    if !curve.as_any().is::<Line>() {
+        return Ok(());
+    }
+    let reach = widened(tolerance, edge.tolerance())?;
+    let mut cuts = Vec::new();
+    for (index, vertex) in vertices.iter().enumerate() {
+        let on = vertex.edges.iter().filter(|on| on.edge == handle);
+        for on in on.filter(|on| on.side == SIDES[side]) {
+            let at = curve.evaluate(on.parameter)?;
+            cuts.push((on.parameter, at, Some(index)));
+        }
+    }
+    let domain = curve.domain();
+    for parameter in [domain.start(), domain.end()] {
+        let at = curve.evaluate(parameter)?;
+        if !cuts.iter().any(|cut| cut.1.coincides_with(at, reach)) {
+            cuts.push((parameter, at, None));
+        }
+    }
+    cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for piece in cuts.windows(2) {
+        let [(from, _, first), (to, _, last)] = [piece[0], piece[1]];
+        let middle = curve.evaluate(0.5 * (from + to))?;
+        for &face in faces {
+            let place = locate_in_face(other, face, middle, reach)?;
+            if place == PointInFace::Outside {
+                continue;
+            }
+            let refused = || -> Result<NewVertexError, TopologyError> {
+                Ok(NewVertexError::Fault(BooleanFault::EdgeOnFace {
+                    edge: EntityRef::edge(body.edges().id(handle)?),
+                    face: EntityRef::face(other.faces().id(face)?),
+                }))
+            };
+            // An end with no vertex, or a corner with none, is not a stretch
+            // that can be cut out.
+            let (Some(first), Some(last)) = (first, last) else {
+                return Err(refused()?);
+            };
+            let surface = other.faces().get(face)?.surface();
+            let off = off_surface(surface, middle)?;
+            let there = match place {
+                PointInFace::Inside => Place::In(face),
+                PointInFace::OnEdge(on) => {
+                    let curve = other.edges().get(on)?.curve();
+                    let foot = foot_on(curve, middle, tolerance)?;
+                    if !curve.as_any().is::<Line>() || !foot.coincides_with(middle, tolerance) {
+                        return Err(refused()?);
+                    }
+                    Place::On(on)
+                }
+                _ => return Err(refused()?),
+            };
+            if off >= tolerance.linear() {
+                return Err(refused()?);
+            }
+            let mut of = [Place::On(handle), there];
+            if side == 1 {
+                of.reverse();
+            }
+            let ends = [first.min(last), first.max(last)];
+            let names = [name(bodies[0], of[0])?, name(bodies[1], of[1])?];
+            found
+                .entry((ends, names))
+                .or_insert((of, (side, handle), middle));
+        }
+    }
+    Ok(())
+}
+
+fn name(body: &Body, place: Place) -> Result<(Kind, StableId), TopologyError> {
+    Ok(match place {
+        Place::In(face) => (Kind::Face, body.faces().id(face)?),
+        Place::On(edge) => (Kind::Edge, body.edges().id(edge)?),
+    })
+}
+
+/// The point of a plane or a cylinder nearest to `at`, in `(u, v)`. Contacts
+/// are on no other surface: `meet` refuses the pairs.
+fn foot(
+    surface: &(dyn Surface + Send + Sync),
+    at: Point3,
+    tolerance: Tolerance,
+) -> Result<SurfaceNearest, NewVertexError> {
+    let any = surface.as_any();
+    if let Some(plane) = any.downcast_ref::<Plane>() {
+        Ok(plane.nearest_point(at)?)
+    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+        Ok(cylinder.nearest_point(at, tolerance)?)
+    } else {
+        Err(LocateError::UnsupportedSurface.into())
+    }
+}
+
+/// How far `at` is from the whole plane or cylinder, on the patch or off it.
+fn off_surface(surface: &(dyn Surface + Send + Sync), at: Point3) -> Result<f64, NewVertexError> {
+    let any = surface.as_any();
+    if let Some(plane) = any.downcast_ref::<Plane>() {
+        let frame = plane.frame();
+        Ok((at - frame.origin()).dot(frame.z_axis()).abs())
+    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+        let frame = cylinder.frame();
+        let across = (at - frame.origin()).cross(frame.z_axis()).length();
+        Ok((across - cylinder.radius()).abs())
+    } else {
+        Err(LocateError::UnsupportedSurface.into())
+    }
+}
+
+/// The normal of a face at `at`, out of its solid.
+fn outward(face: &Face, at: Point3, tolerance: Tolerance) -> Result<Vector3, NewVertexError> {
+    let near = foot(face.surface(), at, tolerance)?;
+    let normal = face.surface().normal(near.u, near.v)?;
+    Ok(if face.same_sense() {
+        normal
+    } else {
+        normal * -1.0
+    })
+}
+
+/// The two faces of an operand at a contact, each with the direction from the
+/// edge into it, square to `along`. An edge has its two faces; a place in a
+/// face has it on both sides.
+fn ways(
+    body: &Body,
+    place: Place,
+    along: Vector3,
+    middle: Point3,
+    tolerance: Tolerance,
+) -> Result<[(Handle<Face>, Vector3); 2], NewVertexError> {
+    let into = |face: Handle<Face>, way: Vector3| -> Result<_, NewVertexError> {
+        let normal = outward(body.faces().get(face)?, middle, tolerance)?;
+        Ok((face, normal.cross(way).normalized()?))
+    };
+    match place {
+        Place::In(face) => Ok([into(face, along)?, into(face, along * -1.0)?]),
+        Place::On(edge) => {
+            let edge = body.edges().get(edge)?;
+            let curve = edge.curve();
+            let tangent = curve.tangent(parameter_on(curve, middle, tolerance)?, tolerance)?;
+            // The edge's own halfedge runs with its curve, the twin against it,
+            // and each has its face on its left.
+            let own = if tangent.dot(along) > 0.0 {
+                along
+            } else {
+                along * -1.0
+            };
+            let halfedge = edge.halfedge();
+            let twin = body.halfedges().get(halfedge)?.twin();
+            Ok([
+                into(face_of(body, halfedge)?, own)?,
+                into(face_of(body, twin)?, own * -1.0)?,
+            ])
+        }
+    }
+}
+
+/// Whether the boundaries cross at a contact.
+fn judged(
+    bodies: [&Body; 2],
+    of: [Place; 2],
+    (owner, edge): Along,
+    middle: Point3,
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    // One tangent for all four directions: edges that lean on one another
+    // differ by more than the angular tolerance.
+    let curve = bodies[owner].edges().get(edge)?.curve();
+    let tangent = curve.tangent(parameter_on(curve, middle, tolerance)?, tolerance)?;
+    let along = tangent.normalized()?;
+    let one = ways(bodies[0], of[0], along, middle, tolerance)?;
+    let two = ways(bodies[1], of[1], along, middle, tolerance)?;
+    for (f, a) in one {
+        for (g, b) in two {
+            let faces = [(bodies[0], f), (bodies[1], g)];
+            if overlapping(faces, [a, b], middle, tolerance)? {
+                return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
+                    edge: EntityRef::edge(bodies[owner].edges().id(edge)?),
+                    face: EntityRef::face(match owner {
+                        0 => bodies[1].faces().id(g)?,
+                        _ => bodies[0].faces().id(f)?,
+                    }),
+                }));
+            }
+        }
+    }
+    let [a, b] = [one, two].map(|ways| ways.map(|(_, way)| way));
+    match alternate(a, b, along, tolerance.angular()) {
+        Ok(crosses) => Ok(crosses),
+        Err([i, j]) => Err(NewVertexError::Fault(BooleanFault::TangentContact {
+            first: EntityRef::face(bodies[0].faces().id(one[i].0)?),
+            second: EntityRef::face(bodies[1].faces().id(two[j].0)?),
+        })),
+    }
+}
+
+/// Whether the directions `a` and `b`, all square to `along`, alternate round
+/// it: one of `b` is met on the way from the first of `a` to the second and the
+/// other is not. The error is the first of `a` and of `b` that are one
+/// direction, strictly within the angular tolerance.
+fn alternate(
+    a: [Vector3; 2],
+    b: [Vector3; 2],
+    along: Vector3,
+    angular: f64,
+) -> Result<bool, [usize; 2]> {
+    for (i, one) in a.iter().enumerate() {
+        for (j, two) in b.iter().enumerate() {
+            // For unit vectors the length of the cross product is the sine.
+            if one.dot(*two) > 0.0 && one.cross(*two).length() < angular {
+                return Err([i, j]);
+            }
+        }
+    }
+    let [from, to] = a;
+    // Whether `one` is met before `two`, turning round `along` from `from`.
+    let before = |one: Vector3, two: Vector3| {
+        let past_half = |way: Vector3| {
+            let side = from.cross(way).dot(along);
+            side < 0.0 || side == 0.0 && from.dot(way) < 0.0
+        };
+        match (past_half(one), past_half(two)) {
+            (false, true) => true,
+            (true, false) => false,
+            _ => one.cross(two).dot(along) > 0.0,
+        }
+    };
+    Ok(before(b[0], to) != before(b[1], to))
+}
+
+/// The edges around a face as straight pieces: one for a line, and more along a
+/// curve that turns.
+fn rim_of(body: &Body, face: Handle<Face>) -> Result<Vec<[Point3; 2]>, NewVertexError> {
+    const PARTS: u32 = 32;
+    let mut pieces = Vec::new();
+    for halfedge in boundary_of(body, face)?.halfedges {
+        let edge = body.halfedges().get(halfedge)?.edge();
+        let curve = body.edges().get(edge)?.curve();
+        let domain = curve.domain();
+        let parts = if curve.as_any().is::<Line>() {
+            1
+        } else {
+            PARTS
+        };
+        let at = |i: u32| {
+            let t = domain.start() + domain.length() * f64::from(i) / f64::from(parts);
+            curve.evaluate(t.min(domain.end()))
+        };
+        for i in 0..parts {
+            pieces.push([at(i)?, at(i + 1)?]);
+        }
+    }
+    Ok(pieces)
+}
+
+/// Whether `at`, moved square onto the whole surface of a face, is on the face.
+fn over(
+    body: &Body,
+    face: Handle<Face>,
+    at: Point3,
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let surface = body.faces().get(face)?.surface();
+    let any = surface.as_any();
+    // Not the nearest point of the patch, which stops at the patch's domain.
+    let on = if let Some(plane) = any.downcast_ref::<Plane>() {
+        let frame = plane.frame();
+        at - frame.z_axis() * (at - frame.origin()).dot(frame.z_axis())
+    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+        let frame = cylinder.frame();
+        let foot = frame.origin() + frame.z_axis() * (at - frame.origin()).dot(frame.z_axis());
+        // A point on the axis is over no one place of the wall.
+        let Ok(out) = (at - foot).normalized() else {
+            return Ok(false);
+        };
+        foot + out * cylinder.radius()
+    } else {
+        return Err(LocateError::UnsupportedSurface.into());
+    };
+    Ok(locate_in_face(body, face, on, tolerance)? != PointInFace::Outside)
+}
+
+/// The point of `one` where `seen` has two straight pieces cross. Pieces
+/// strictly within the angular tolerance of one direction do not: their ends
+/// tell enough.
+fn crossing(
+    one: [Point3; 2],
+    other: [Point3; 2],
+    seen: impl Fn(Point3) -> [f64; 2],
+    angular: f64,
+) -> Option<Point3> {
+    let [a, b] = one.map(&seen);
+    let [c, d] = other.map(&seen);
+    let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+    let from = |u: [f64; 2], v: [f64; 2]| [v[0] - u[0], v[1] - u[1]];
+    let (along, across, between) = (from(a, b), from(c, d), from(a, c));
+    let turn = cross(along, across);
+    let length = |u: [f64; 2]| u[0].hypot(u[1]);
+    if turn.abs() < angular * length(along) * length(across) {
+        return None;
+    }
+    let s = cross(between, across) / turn;
+    let t = cross(between, along) / turn;
+    ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t)).then(|| one[0] + (one[1] - one[0]) * s)
+}
+
+/// Whether two faces that leave a contact at `from`, each in its direction of
+/// `ways`, lie on one another: both are planes, or both cylinders, and wherever
+/// one is over the other they are strictly less than the tolerance apart. Faces
+/// that are tilted by that much differ by far more than the angular tolerance.
+fn overlapping(
+    faces: [(&Body, Handle<Face>); 2],
+    ways: [Vector3; 2],
+    from: Point3,
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let [(one, f), (other, g)] = faces;
+    let surfaces = [
+        one.faces().get(f)?.surface(),
+        other.faces().get(g)?.surface(),
+    ];
+    let flat = surfaces.map(|surface| surface.as_any().is::<Plane>());
+    if flat[0] != flat[1] || ways[0].dot(ways[1]) <= 0.0 {
+        return Ok(false);
+    }
+    let rims = [rim_of(one, f)?, rim_of(other, g)?];
+    // The part that the two share has for corners those of either that are over
+    // the other, and the places where their sides cross.
+    let mut gaps = Vec::new();
+    for (side, rim) in rims.iter().enumerate() {
+        let (body, face) = faces[1 - side];
+        for &at in rim.iter().flatten() {
+            if over(body, face, at, tolerance)? {
+                gaps.push(off_surface(surfaces[1 - side], at)?);
+            }
+        }
+    }
+    let normal = outward(one.faces().get(f)?, from, tolerance)?;
+    let across = normal.cross(ways[0]);
+    let seen = |at: Point3| [(at - from).dot(across), (at - from).dot(ways[0])];
+    for &a in &rims[0] {
+        for &b in &rims[1] {
+            if let Some(at) = crossing(a, b, seen, tolerance.angular()) {
+                gaps.push(off_surface(surfaces[1], at)?);
+            }
+        }
+    }
+    Ok(!gaps.is_empty() && gaps.iter().all(|&gap| gap < tolerance.linear()))
+}
+
+#[cfg(test)]
+mod tests;

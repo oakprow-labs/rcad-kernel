@@ -15,9 +15,10 @@ type EdgeCurve<'a> = dyn Curve + Send + Sync + 'a;
 ///
 /// The curve may run along none of them. It is cut where
 /// `intersect_curve_curve` has it meet them, at `tolerance`, and no piece may
-/// have its middle in the face or on its boundary, judged at `reach`. A contact that no such meeting is strictly
-/// within `tolerance` of is made by a stored tolerance alone, and is not taken
-/// for a point; nor is anything about a pair that cannot be intersected.
+/// have its middle in the face or on its boundary, judged at `reach`. A contact
+/// that no such meeting is strictly within `tolerance` of is made by a stored
+/// tolerance alone, and is not taken for a point; nor is anything about a pair
+/// that cannot be intersected.
 pub(super) fn shares_only_points(
     (body, face): (&Body, Handle<Face>),
     curve: &EdgeCurve,

@@ -485,7 +485,7 @@ real p-curve and expect it kept on a side that has no face.
 - Only planes and cylinders are searched. A face on another surface is `UnsupportedSurface`, as it is in the steps before.
 - Every face of a group is measured to find the largest, though two points are enough.
 
-**When it matters.** The first and the third, for a boolean that leaves nothing but slivers on one side, such as a cut that takes a skin off a large body at a slant. The last, for a body with thousands of faces.
+**When it matters.** The first and the fourth, for a boolean that leaves nothing but slivers on one side, such as a cut that takes a skin off a large body at a slant. The second, where the other body rests on a face with little room to spare, or in so many places that none is left beside them: a square face of 64 tolerances that is touched in its middle by a vertex that stores two has no point. The last, for a body with thousands of faces.
 
 **Options**
 1. **Leave it.** Recommended: it is an error that names the faces, and a group of the size of a real feature has a larger face.
@@ -588,6 +588,23 @@ real p-curve and expect it kept on a side that has no face.
 2. Judge a loose contact at the stored tolerance, which needs the later steps to take the same vertex.
 
 **Source.** P5-37, the point contacts.
+
+## Contacts along edges: curved ones are refused, and some straight ones are not found
+
+**What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body. The boolean does not take them yet. It has these limits.
+- Every curved or closed contact is `EdgeOnFace`, whether the bodies touch or cross there. That takes in the rims of two drums that meet end to end with seams that do not line up, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
+- A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
+- A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, `edge_contacts` gives no fault, unlike the boolean of today.
+- Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a face is followed by 32 straight pieces.
+- Flush faces that are slightly tilted are often `TangentContact` from the step that finds the vertices, as in the boolean of today, and not `EdgeOnFace`.
+
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, when the boolean takes the contacts, which has to keep refusing what it refuses today. The fourth, for a face that is bent round or has arms. The last, for a caller who reads the kind of the refusal.
+
+**Options.**
+1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
+2. Cut an edge where it leaves the tolerance of a face, so that the part that is within it is a contact.
+
+**Source.** P5-37, the contacts along edges.
 
 ## A box and a drum: flush faces, and near misses
 

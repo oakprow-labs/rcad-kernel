@@ -142,6 +142,25 @@ fn prisms_that_share_only_a_corner_are_not_manifold() {
     assert_counts(&solid, expected);
 }
 
+// The squares on the two sides of a corner are found for a corner at zero and
+// below it as for one above.
+#[test]
+fn a_shared_corner_at_zero_or_below_is_not_manifold() {
+    for x in [0, -4] {
+        let moved = |corners: [[i32; 2]; 4]| corners.map(|[a, z]| [a - 6 + x, z - 10 + x]);
+        let other = [[8, 8], [10, 10], [8, 12], [6, 10]];
+        let solid = prism(&moved(DIAMOND), 2, 6).union(&prism(&moved(other), 6, 10));
+        let expected = Counts {
+            volume: 64.0,
+            area: 32.0 + 64.0 * SQRT_2,
+            lumps: 2,
+            euler: 3,
+            manifold: false,
+        };
+        assert_counts(&solid, expected);
+    }
+}
+
 /// Two hollows that share one corner. Inside the solid the quarters round that
 /// corner are still connected; only those of the hollows are not. The outer
 /// sphere and one for each hollow give 6, and the shared corner takes 1 away.

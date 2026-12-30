@@ -6,10 +6,10 @@ mod lying;
 mod merge;
 
 use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
-use crate::locate::{boundary_of, parameter_on, widened};
+use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use approach::passes;
-use geometry::{GeometryError, Point3, Surface, Vector3};
+use geometry::{Curve, GeometryError, Line, Point3, Surface, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
@@ -239,31 +239,96 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                         second,
                     }));
                 }
-                let corner = match place {
-                    PointInFace::OnVertex(vertex) => Some(vertex),
-                    _ => None,
-                };
-                let on_edge = match place {
-                    PointInFace::OnEdge(on) => {
-                        let curve = other.body.edges().get(on)?.curve();
-                        Some((other.id_of(on)?, parameter_on(curve, hit.point, at)?))
-                    }
-                    _ => None,
-                };
-                hits.push(Hit {
-                    side,
-                    edge: edge_id,
-                    face: face_id,
-                    parameter: hit.parameter,
-                    at: hit.point,
-                    stored: edge.tolerance(),
-                    on_edge,
-                    corner,
-                });
+                let of = (side, edge_id, face_id);
+                let point = (hit.parameter, hit.point);
+                hits.push(hit_at(other, of, point, place, edge.tolerance(), at)?);
             }
         }
     }
     Ok((hits, lying, todo))
+}
+
+/// The hit of an edge on a face of `other` at a point that is at `place`.
+fn hit_at(
+    other: &Shape,
+    (side, edge, face): (usize, StableId, StableId),
+    (parameter, at): (f64, Point3),
+    place: PointInFace,
+    stored: Option<f64>,
+    reach: Tolerance,
+) -> Result<Hit, NewVertexError> {
+    let corner = match place {
+        PointInFace::OnVertex(vertex) => Some(vertex),
+        _ => None,
+    };
+    let on_edge = match place {
+        PointInFace::OnEdge(on) => {
+            let curve = other.body.edges().get(on)?.curve();
+            Some((other.id_of(on)?, parameter_on(curve, at, reach)?))
+        }
+        _ => None,
+    };
+    Ok(Hit {
+        side,
+        edge,
+        face,
+        parameter,
+        at,
+        stored,
+        on_edge,
+        corner,
+    })
+}
+
+/// A hit for each end of a lying edge that is not outside the face. Where two
+/// edges run along one another, no crossing gives the vertex at such an end.
+fn lying_ends(
+    shapes: &[Shape; 2],
+    lying: &[(usize, StableId, StableId)],
+    tolerance: Tolerance,
+) -> Result<Vec<Hit>, NewVertexError> {
+    let mut hits = Vec::new();
+    for &(side, edge_id, face_id) in lying {
+        let (shape, other) = (&shapes[side], &shapes[1 - side]);
+        let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
+        let at = widened(tolerance, edge.tolerance())?;
+        let domain = edge.curve().domain();
+        for parameter in [domain.start(), domain.end()] {
+            let point = edge.curve().evaluate(parameter)?;
+            let place = locate_in_face(other.body, other.faces[&face_id], point, at)?;
+            if place != PointInFace::Outside {
+                let of = (side, edge_id, face_id);
+                let end = (parameter, point);
+                hits.push(hit_at(other, of, end, place, edge.tolerance(), at)?);
+            }
+        }
+    }
+    Ok(hits)
+}
+
+/// Whether two straight edges are within `reach` of one another for a stretch
+/// that is as long as that or more.
+fn run_together(
+    one: &(dyn Curve + Send + Sync),
+    other: &(dyn Curve + Send + Sync),
+    reach: Tolerance,
+) -> Result<bool, NewVertexError> {
+    if !one.as_any().is::<Line>() || !other.as_any().is::<Line>() {
+        return Ok(false);
+    }
+    let mut shared: Vec<Point3> = Vec::new();
+    for (curve, onto) in [(one, other), (other, one)] {
+        let domain = curve.domain();
+        for end in [domain.start(), domain.end()] {
+            let point = curve.evaluate(end)?;
+            if point.coincides_with(foot_on(onto, point, reach)?, reach) {
+                shared.push(point);
+            }
+        }
+    }
+    Ok(shared
+        .iter()
+        .any(|&a| shared.iter().any(|&b| !a.coincides_with(b, reach))))
 }
 
 /// A point for each place where an edge passes within the tolerance of an edge
@@ -273,8 +338,10 @@ fn passing(
     shapes: &[Shape; 2],
     todo: &ToMeet,
     met: &[Hit],
+    lying: &[(usize, StableId, StableId)],
     tolerance: Tolerance,
 ) -> Result<Vec<Hit>, NewVertexError> {
+    let lies = |side, edge| lying.iter().any(|&(s, e, _)| (s, e) == (side, edge));
     let mut found = Vec::new();
     for (side, pairs) in todo.iter().enumerate() {
         let (shape, other) = (&shapes[side], &shapes[1 - side]);
@@ -287,6 +354,13 @@ fn passing(
             let edge = shape.body.edges().get(shape.edges[&edge_id].handle)?;
             let on = other.body.edges().get(other.edges[&on_id].handle)?;
             let reach = widened(widened(tolerance, edge.tolerance())?, on.tolerance())?;
+            // Two edges that run together have no one place where they pass,
+            // and the ends of the one that lies give their vertices.
+            if (lies(side, edge_id) || lies(1 - side, on_id))
+                && run_together(edge.curve(), on.curve(), reach)?
+            {
+                continue;
+            }
             for (parameter, on_parameter) in passes(edge.curve(), on.curve(), reach)? {
                 let at = edge.curve().evaluate(parameter)?;
                 if !crossed(shapes, met, (side, edge_id), on_id, at, reach) {
@@ -334,7 +408,7 @@ fn crossed(
 /// Whether a point marked as a touch is one. An end of an edge that only stops
 /// on a surface is marked so too, and is one only if the edge runs along it.
 fn touches(
-    curve: &(dyn geometry::Curve + Send + Sync),
+    curve: &(dyn Curve + Send + Sync),
     surface: &(dyn Surface + Send + Sync),
     hit: &CurveSurfacePoint,
     at: Tolerance,
@@ -548,8 +622,54 @@ pub(crate) fn new_vertices(
     let shapes = [Shape::new(first)?, Shape::new(second)?];
     let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
     check_lying(&shapes, &hits, &lying, tolerance)?;
-    hits.extend(passing(&shapes, &todo, &hits, tolerance)?);
-    let (nodes, old) = nodes(&shapes, &hits)?;
+    // No edge that is let through runs along another.
+    hits.extend(passing(&shapes, &todo, &hits, &[], tolerance)?);
+    vertices_of(&shapes, &hits, tolerance)
+}
+
+/// For each operand, its edges with the faces of the other that each can meet.
+pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>)>; 2];
+
+/// The vertices as [`new_vertices`] has them, but with straight edges let run
+/// along faces and edges, and a vertex at each end of such a stretch. A curved
+/// edge that shares a stretch with a face is still refused.
+pub(crate) fn new_vertices_along(
+    first: &Body,
+    second: &Body,
+    tolerance: Tolerance,
+) -> Result<(Vec<NewVertex>, Near), NewVertexError> {
+    let shapes = [Shape::new(first)?, Shape::new(second)?];
+    let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
+    let mut curved = Vec::new();
+    for &(side, edge, face) in &lying {
+        let shape = &shapes[side];
+        let curve = shape.body.edges().get(shape.edges[&edge].handle)?.curve();
+        if !curve.as_any().is::<Line>() {
+            curved.push((side, edge, face));
+        }
+    }
+    check_lying(&shapes, &hits, &curved, tolerance)?;
+    hits.extend(lying_ends(&shapes, &lying, tolerance)?);
+    hits.extend(passing(&shapes, &todo, &hits, &lying, tolerance)?);
+    let near = [0, 1].map(|side| {
+        let handles = |&(edge, face): &(StableId, StableId)| {
+            (
+                shapes[side].edges[&edge].handle,
+                shapes[1 - side].faces[&face],
+            )
+        };
+        todo[side].iter().map(handles).collect()
+    });
+    Ok((vertices_of(&shapes, &hits, tolerance)?, near))
+}
+
+/// The hits and the vertices of both operands, joined.
+fn vertices_of(
+    shapes: &[Shape; 2],
+    hits: &[Hit],
+    tolerance: Tolerance,
+) -> Result<Vec<NewVertex>, NewVertexError> {
+    let (nodes, old) = nodes(shapes, hits)?;
     let mut found = Vec::new();
     for group in join(&nodes, tolerance)? {
         let on: Vec<&Hit> = group.members.iter().filter_map(|&i| hits.get(i)).collect();
@@ -562,7 +682,7 @@ pub(crate) fn new_vertices(
             .iter()
             .all(|&side| olds.iter().any(|&(s, _)| s == side));
         if !on.is_empty() || of_both {
-            found.push(describe(&shapes, &group, &on, olds)?);
+            found.push(describe(shapes, &group, &on, olds)?);
         }
     }
     Ok(found)

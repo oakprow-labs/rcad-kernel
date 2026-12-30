@@ -9,6 +9,7 @@ use crate::{BooleanFault, BooleanResult, EntityRef, Entry, Fate};
 use construct::{Profile, ProfileCurve};
 use geometry::Line;
 use test_bodies::diagonal_cells::DiagonalCells;
+use test_bodies::half_cylinder;
 use topology::StableId;
 
 /// A square bar along y whose edges at `x = 2` and `x = 6` are in the top of
@@ -164,6 +165,110 @@ fn the_way_the_bodies_are_built_does_not_change_an_edge_in_a_face() {
         corners.rotate_left(which % 4);
         let bar = grid.prism(&corners, 2, 6);
         assert_oracle([&cube, &bar], 1.0, &format!("built {which}"));
+    }
+}
+
+/// The prism of the profile with these corners, pushed by `by`.
+fn extruded(corners: [[f64; 3]; 4], by: Vector3) -> Body {
+    let curves = (0..4)
+        .map(|i| Line::between(p(corners[i]), p(corners[(i + 1) % 4]), tolerance()).unwrap())
+        .map(ProfileCurve::Line)
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let made = crate::extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+    on_one_source([made.body(), made.body()], 0)[0].duplicate()
+}
+
+// The side of an extruded block is a patch that ends at its sides, so the arc
+// ends on the edge of the domain. A line through the two places rounds to just
+// outside it for these sizes.
+#[test]
+fn an_arc_that_ends_on_the_edge_of_a_patch_is_drawn_inside_it() {
+    let block = extruded(
+        [
+            [0.0, 0.0, 0.0],
+            [0.0, 3.6, 0.0],
+            [0.0, 3.6, 8.0],
+            [0.0, 0.0, 8.0],
+        ],
+        Vector3::new(8.0, 0.0, 0.0),
+    );
+    let bar = extruded(
+        [
+            [3.0, -1.8, 8.0],
+            [4.0, -1.8, 9.0],
+            [5.0, -1.8, 8.0],
+            [4.0, -1.8, 7.0],
+        ],
+        Vector3::new(0.0, 13.8, 0.0),
+    );
+    let expected = [
+        (Operation::Union, false, 254.4),
+        (Operation::Subtraction, false, 226.8),
+        (Operation::Intersection, false, 3.6),
+        (Operation::Subtraction, true, 24.0),
+    ];
+    for (operation, swapped, volume) in expected {
+        let mut pair = [&block, &bar];
+        if swapped {
+            pair.reverse();
+        }
+        let result = run_of(operation, pair);
+        let found = measures(result.body(), 512.0)[0];
+        assert!((found - volume).abs() < 1e-6, "{operation:?}: {found}");
+    }
+}
+
+// The vertices of the bar store more than the tolerance, so its far end, 1.5 of
+// it off the top, is still on the cube. The edge of the result has to store how
+// far the p-curve on the top is from it.
+#[test]
+fn an_edge_beyond_the_tolerance_from_a_face_stores_how_far_it_is() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    for rise in [1.5 * T, -1.5 * T] {
+        let mut bar = leaning(rise);
+        let vertices: Vec<_> = bar.vertices().iter().map(|(vertex, _)| vertex).collect();
+        for vertex in vertices {
+            bar.set_vertex_tolerance(vertex, Some(3.0 * T)).unwrap();
+        }
+        for operation in OPERATIONS {
+            for pair in [[&cube.body, &bar], [&bar, &cube.body]] {
+                let result = run_of(operation, pair);
+                let edges = result.body().edges().iter();
+                let stored: Vec<f64> = edges.filter_map(|(_, edge)| edge.tolerance()).collect();
+                assert_eq!(stored.len(), 2, "{operation:?}");
+                for found in stored {
+                    assert!((found / T - 1.5).abs() < 1e-9, "{operation:?}: {found}");
+                }
+            }
+        }
+    }
+}
+
+// The flat side and the wall of a half drum meet in two straight edges. Each is
+// put in a face of a box that is turned to have the one on one side of it and
+// the other on the other. The wall is not flat, so it is no arc.
+#[test]
+fn an_edge_of_a_cylinder_wall_in_a_face_that_it_crosses_is_still_refused() {
+    let round = half_cylinder(5.0, 8.0, &world(), tolerance()).unwrap().body;
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    for x in [5.0_f64, -5.0] {
+        let along = [half * x.signum(), half, 0.0];
+        let to = frame(&world(), [x, 0.0, 0.0], UP, along);
+        let side = boxed(&to, [-2.0, -2.0, 1.0], [0.0, 2.0, 3.0]);
+        for operation in OPERATIONS {
+            for pair in [[&side.body, &round], [&round, &side.body]] {
+                match go(operation, pair, 0) {
+                    Err(RunError::Refused(error)) => {
+                        let fault = error.fault();
+                        let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+                        assert!(on, "{x} {operation:?}: {fault:?}");
+                    }
+                    other => panic!("{x} {operation:?}: {other:?}"),
+                }
+            }
+        }
     }
 }
 

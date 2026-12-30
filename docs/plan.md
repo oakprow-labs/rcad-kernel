@@ -1956,7 +1956,7 @@ Coincident, tangent and singular cases return their errors here.
   overlap as long as the tolerance; end to end.
   _Depends on: P5-17._
 
-- [ ] **P5-37. Edges and vertices on faces.** An edge lying in a face, along an edge,
+- [x] **P5-37. Edges and vertices on faces.** An edge lying in a face, along an edge,
   or a vertex on either. The arc is then the existing edge, not a new curve.
   **Oracle:** cells. Boundary: an edge at the tolerance from the face at one end.
   _Depends on: P5-32, P5-36._

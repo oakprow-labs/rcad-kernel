@@ -105,7 +105,7 @@ below that, Missing at 0.
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
 | Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, revolved, lofted and swept bodies are built, the revolved ones from a profile without holes |
-| Booleans | Partial | Union, intersection and subtraction of solids of planes and cylinders that cross cleanly. Solids that only touch at points or along straight edges are answered. Shared faces, crossings along an edge, curved contacts, near misses, other surfaces and closed cavities are refused |
+| Booleans | Partial | Union, intersection and subtraction of solids of planes and cylinders that cross cleanly. Solids that only touch at points or along straight edges are answered. Shared faces, leaning edges on a cylinder, curved contacts, near misses, other surfaces and closed cavities are refused |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
 

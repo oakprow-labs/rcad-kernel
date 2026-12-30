@@ -48,9 +48,9 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 
 /// The new vertices of a boolean of `first` and `second`, and the stretches
 /// where the two touch without crossing, or cross along a straight edge of one
-/// that is inside a face of the other. Bodies that cross along an edge of each,
-/// or along one that leans where a face there is curved (see [`is_arc`]), are
-/// `EdgeOnFace`.
+/// that is inside a face of the other or on an edge of it. Bodies that cross
+/// along an edge that leans where a face there is curved (see [`is_arc`]), or
+/// along edges that part before the end of the stretch, are `EdgeOnFace`.
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
@@ -59,7 +59,7 @@ pub(crate) fn touching_contacts(
     let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
     let mut refused = Vec::new();
     for contact in contacts.iter().filter(|contact| contact.crosses) {
-        if !is_arc([first, second], contact.of, tolerance)? {
+        if !has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)? {
             refused.push(contact.found);
         }
     }
@@ -69,47 +69,76 @@ pub(crate) fn touching_contacts(
     Ok((vertices, contacts))
 }
 
+/// Whether each edge that a contact is on has both its vertices, so that it is
+/// cut there. A stretch is found along one edge, and another within the
+/// tolerance of its middle can part from it before the end.
+fn has_ends(contact: &EdgeContact, vertices: &[NewVertex]) -> bool {
+    contact.of.iter().zip(SIDES).all(|(place, side)| {
+        let Place::On(edge) = *place else {
+            return true;
+        };
+        let cuts = |end: usize| {
+            let mut edges = vertices[end].edges.iter();
+            edges.any(|at| at.side == side && at.edge == edge)
+        };
+        contact.ends.into_iter().all(cuts)
+    })
+}
+
 /// Whether a crossing contact can be an arc: an edge of one operand inside a
-/// face of the other. Where that face or one beside the edge is curved, the
-/// edge must also run along the face, strictly within the angular tolerance:
-/// one that leans by more is left by the lines in which the faces cross, and
-/// those are not solved.
+/// face of the other, or on an edge of it. Where a face at the contact is
+/// curved, the edge must also run along the face, or the two edges along each
+/// other, strictly within the angular tolerance: one that leans by more is left
+/// by the lines in which the faces cross, and those are not solved.
 fn is_arc(
     bodies: [&Body; 2],
     of: [Place; 2],
     tolerance: Tolerance,
 ) -> Result<bool, NewVertexError> {
-    let (side, edge, face) = match of {
-        [Place::On(edge), Place::In(face)] => (0, edge, face),
-        [Place::In(face), Place::On(edge)] => (1, edge, face),
-        _ => return Ok(false),
-    };
-    let body = bodies[side];
-    let edge = body.edges().get(edge)?;
-    let twin = body.halfedges().get(edge.halfedge())?.twin();
-    let surface = bodies[1 - side].faces().get(face)?.surface();
-    let mut flat = surface.as_any().is::<Plane>();
-    for halfedge in [edge.halfedge(), twin] {
-        let beside = body.faces().get(face_of(body, halfedge)?)?;
-        flat &= beside.surface().as_any().is::<Plane>();
+    let mut flat = true;
+    let mut runs = [None; 2];
+    for (side, place) in of.into_iter().enumerate() {
+        let body = bodies[side];
+        let faces = match place {
+            Place::In(face) => [face; 2],
+            Place::On(edge) => {
+                let edge = body.edges().get(edge)?;
+                let curve = edge.curve();
+                let domain = curve.domain();
+                let run = curve.evaluate(domain.end())? - curve.evaluate(domain.start())?;
+                runs[side] = Some(run.normalized()?);
+                let twin = body.halfedges().get(edge.halfedge())?.twin();
+                [face_of(body, edge.halfedge())?, face_of(body, twin)?]
+            }
+        };
+        for face in faces {
+            flat &= body.faces().get(face)?.surface().as_any().is::<Plane>();
+        }
     }
     if flat {
         return Ok(true);
     }
-    let curve = edge.curve();
-    let domain = curve.domain();
-    let run = curve.evaluate(domain.end())? - curve.evaluate(domain.start())?;
-    let along = run.normalized()?;
-    let any = surface.as_any();
-    // The sine of the angle between the edge and the face.
-    let lean = if let Some(plane) = any.downcast_ref::<Plane>() {
-        along.dot(plane.frame().z_axis()).abs()
-    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
-        along.cross(cylinder.frame().z_axis()).length()
-    } else {
-        return Err(LocateError::UnsupportedSurface.into());
+    // The sine of the angle between the edge and what it runs along.
+    let lean = match (runs, of) {
+        ([Some(one), Some(two)], _) => one.cross(two).length(),
+        ([Some(along), None], [_, Place::In(face)]) => lean(bodies[1], face, along)?,
+        ([None, Some(along)], [Place::In(face), _]) => lean(bodies[0], face, along)?,
+        _ => return Ok(false),
     };
     Ok(lean < tolerance.angular())
+}
+
+/// The sine of the angle between the unit vector `along` and a plane, or the
+/// axis of a cylinder.
+fn lean(body: &Body, face: Handle<Face>, along: Vector3) -> Result<f64, NewVertexError> {
+    let any = body.faces().get(face)?.surface().as_any();
+    if let Some(plane) = any.downcast_ref::<Plane>() {
+        Ok(along.dot(plane.frame().z_axis()).abs())
+    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+        Ok(along.cross(cylinder.frame().z_axis()).length())
+    } else {
+        Err(LocateError::UnsupportedSurface.into())
+    }
 }
 
 /// Tells each split operand the stretches that the other body touches inside

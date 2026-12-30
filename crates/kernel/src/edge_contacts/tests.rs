@@ -1004,13 +1004,18 @@ fn a_long_edge_is_a_contact_up_to_the_side_it_leaves_by_within_the_tolerance() {
     }
 }
 
-// Two edges of the prism are on edges of the cube, which it crosses there, each
-// with its own edge to name: the refusal names the one that comes first.
+// Two edges of the prism are on the straight edges of a half drum, which it
+// crosses there, leaning on them by more than the angular tolerance, each with
+// its own edge to name: the refusal names the one that comes first.
 #[test]
 fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
-    let corners = [[0.0, 8.0], [4.0, 10.0], [8.0, 8.0], [4.0, 6.0]];
-    let rhombus = prism(&corners.map(|[x, z]| [x, 2.0, z]), [0.0, 4.0, 0.0]);
-    let (a, b) = pair(&cube(), &rhombus);
+    let lean = 2.0 * tolerance().angular();
+    let corners = [[-5.0, 0.0], [0.0, -2.0], [5.0, 0.0], [0.0, 2.0]];
+    let corners = corners.map(|[x, y]| [x - 2.0 * lean, y, 2.0]);
+    let rhombus = prism(&corners, [4.0 * lean, 0.0, 4.0]);
+    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let round = test_bodies::half_cylinder(5.0, 8.0, &place, tolerance());
+    let (a, b) = pair(&round.unwrap().body, &rhombus);
     for (a, b) in [(&a, &b), (&b, &a)] {
         let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
         let crossing = contacts.iter().filter(|contact| contact.crosses);

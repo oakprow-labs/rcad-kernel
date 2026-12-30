@@ -546,7 +546,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **Options**
 1. **Leave them.** Recommended: each needs the step that fails to say more.
-2. **Give each near miss a fault of its own,** as P5-37 to P5-43 take the cases.
+2. **Give each near miss a fault of its own,** as P5-38 to P5-43 take the cases.
 3. **Name the operand entity that a piece is of.** The split steps know it.
 4. **Tell an unsupported curve as `UnsupportedPair` from every step that meets it,** with the edge or face that the step holds.
 
@@ -563,7 +563,7 @@ real p-curve and expect it kept on a side that has no face.
 - Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
 - Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` of that step's own; `kernel::boolean` tells either as `Unsolved`. It is a typed refusal that hands the operands back, not a wrong body.
 
-**When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The last, for a caller that wants to say what is wrong; P5-37 takes faces that near. The others, only if a fault hides where the tests do not look.
+**When it matters.** The first, until P5-38 lands: two boxes that share part of a face plane and meet cannot be combined. The last, for a caller that wants to say what is wrong; P5-38 takes faces that near. The others, only if a fault hides where the tests do not look.
 
 **Options**
 1. **Leave it.** Recommended: P5-35 takes random pairs, and P5-40 all 2197 with their answers.
@@ -591,13 +591,15 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Contacts along edges: curved and crossing ones are refused, and some straight ones are not found
 
-**What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body. The boolean takes those where the two bodies only touch, and those where they cross along an edge of one inside a face of the other. It has these limits.
+**What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body. The boolean takes those where the two bodies only touch, and those where they cross along an edge of one inside a face of the other or on an edge of it. It has these limits.
 - Every curved or closed contact is `EdgeOnFace`, whether the bodies touch or cross there. That takes in the rims of two drums that meet end to end with seams that do not line up, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
 - A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
 - A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, it gives no contact and the step that finds the vertices judges it as before.
 - Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a face is followed by 32 straight pieces.
 - Flush faces that are slightly tilted are often `TangentContact` from the step that finds the vertices, as in the boolean of today, and not `EdgeOnFace`.
-- A stretch where the bodies cross is `EdgeOnFace` if it is on an edge of both, as where an edge of a box is on a drum's seam. P5-37 takes those.
+- Where the bodies cross along an edge of each and a face at the contact is a cylinder's wall, the two edges must run along each other within the angular tolerance, or the call is `EdgeOnFace`. This is more cautious than it needs to be. In a random sweep, taking the leaning ones too gave no wrong body, answered about 5,800 more calls and turned about 400 from `EdgeOnFace` into `Unsolved`.
+- A crossing along an edge of each is `EdgeOnFace` where one edge is not cut at an end of the stretch: the two are within the tolerance at the middle and part before the end. Near the tolerance the order of the two operands can also decide between a body and `Unsolved`, as was seen in a random sweep for a half drum and a prism whose edges were about that far off and leaning.
+- A stretch where the bodies cross that is shorter than the guard band is often `EdgeOnFace`, as where one edge ends just past the start of the other.
 - A straight edge that the bodies cross along is `EdgeOnFace` if it leans across the face by the angular tolerance or more and that face, or one beside the edge, is a cylinder's wall. The lines in which the faces cross then leave the edge, and were seen to be `Unsolved` from a lean of a small part of the tolerance.
 - A crossing edge that runs along a cylinder's wall, or in a face beside one, can be `Unsolved`: where the faces meet at a few degrees (`OddVertex`), and where the edge is near the tolerance off the face, at a rim or a seam (`EndsApart`, `EndWithoutVertex`). Rarely it is `MidpointOnBoundary`, `NoInsidePoint`, or a `TangentContact` at a shallow angle.
 - Where a face meets the other's face further than the guard band from the contact, as with faces at under about a hundredth of a radian, the call is `EdgeOnFace`.
@@ -607,7 +609,7 @@ real p-curve and expect it kept on a side that has no face.
 - Whether the walls of two nearly equal cylinders are taken to overlap can depend on the order of the two. It was seen in a direct call of `overlapping`. No call of `edge_contacts` or of a boolean is known to differ.
 - The four directions at a contact are square to the tangent of one of the two bodies, so which body gives it can matter. It was seen in a direct call, with an edge turned a little in the plane of a face and tilted by the tolerance. No public call is known to differ.
 
-**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for bodies that cross along an edge of each, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls of two nearly equal cylinders, and the last, for edges both turned and tilted against each other by very little.
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges on a wall that are turned against each other by very little, the next two, for edges near the tolerance apart or very short stretches, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls of two nearly equal cylinders, and the last, for edges both turned and tilted against each other by very little.
 
 **Options.**
 1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
@@ -621,10 +623,10 @@ real p-curve and expect it kept on a side that has no face.
 - A drum flush with a face of a box is refused, as `EdgeOnFace`, for all three operations: a boss that stands on the face, a hole exactly as deep as the box, and a blind hole that starts at the face. Today such a feature is made by a drum that goes into or past the face, which for a boss or a blind hole gives the same body.
 - A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance it is `TangentContact`.
 
-**When it matters.** The first, for any feature drawn from the face it is on, until P5-37 and P5-38 land. The second, only where the boolean is to refuse every near miss inside the guard band.
+**When it matters.** The first, for any feature drawn from the face it is on, until P5-38 lands. The second, only where the boolean is to refuse every near miss inside the guard band.
 
 **Options**
-1. **Leave it to P5-37 and P5-38,** which take touching and coincident faces. Recommended.
+1. **Leave it to P5-38,** which takes coincident faces. Recommended.
 2. **Have a feature start its tool past the face** it is drawn on, when features are built.
 
 **Cost.** None now for option 1. Option 2 is in the code that will build features.
@@ -636,7 +638,7 @@ real p-curve and expect it kept on a side that has no face.
 **What.** Limits of `run` for two cylinders, which the tests of P5-34 pin (`crates/kernel/src/assemble/tests/cylinders.rs`), for drums of radius 3 and 2 or less at a unit of 1 mm.
 - Cylinders of one radius that cross are `SingularIntersection` (P5-42).
 - Walls that cross and touch at one point, from inside or outside, give no result: the failure holds the error of `intersect_surfaces`, and no `BooleanFault` (P5-41).
-- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-37 to P5-39).
+- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-38, P5-39).
 - At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error: `TangentContact`, `GuardBandViolation`, or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`, `MidpointOnBoundary`) or of `choose_groups` (`OnOther`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
 - Crossing walls that overlap from outside by about one tolerance (1 to 1.2 of it in the placements tried, and not at 1.5) give no result: `OnOther` of `choose_groups`, or `SingularIntersection` (P5-41).
@@ -667,7 +669,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 
 **Options**
-1. **Leave the refusals to the tasks for touching operands** (P5-37, P5-41), and the measure to its own fix. Recommended.
+1. **Leave the refusals to the tasks for touching operands** (P5-38, P5-39, P5-41), and the measure to its own fix. Recommended.
 2. **Hold faces and vertices apart by the guard band,** as vertices are, so that the near misses are `GuardBandViolation`.
 
 **Cost.** Option 2 is a change to `new_vertices`, and it refuses cases that give right bodies today.
@@ -6317,7 +6319,7 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first, where the boolean is to refuse every near miss inside the guard band: the corpus of P5-20 asks for `GuardBandViolation` for two cylinders side by side in it, and this step gives it only where vertices or points of the two come that near. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice within a few parts. The sixth, for P5-23: it cuts the curve of two faces at these vertices and takes an end with no vertex for an internal fault, and the curve from the vertex on the face's edge to the lost crossing has such an end (see "New arcs" below).
 
 **Options**
-1. **Leave the first five until P5-36, P5-37, P5-38 and P5-41.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
+1. **Leave the first five until P5-38 and P5-41.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
 2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
 3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended before the first public boolean: `new_arcs` is the first step that needs them.
 
@@ -6522,11 +6524,11 @@ An end of a curve does neither: it replaces the point of its stretch only if it 
 
 **What.** A spline can lie in a plane or a cylinder for part of its length and then leave it. `intersect_curve_surface` gives one point for that part, as for any stretch in the band, and nothing says how long the part is. Which point of such a part is named is up to rounding, and so is which of two equally deep dips in one stretch.
 
-**When it matters.** When P5-22 or P5-37 needs the piece of an edge that lies in a face: it gets one vertex where it needs two.
+**When it matters.** When P5-22, or the step that finds contacts, needs the piece of an edge that lies in a face: it gets one vertex where it needs two.
 
 **Options**
 1. **Add the stretch's two parameters to `CurveSurfacePoint`.** Recommended: the solver has them, and the type is `#[non_exhaustive]`, so no caller breaks.
-2. **Leave it**, and let P5-37 cut the edge at its knots first and ask about each piece. A part need not end at a knot.
+2. **Leave it**, and let the step that needs the piece cut the edge at its knots first and ask about each piece. A part need not end at a knot.
 
 **Cost.** Option 1 adds the ends of the stretch to `Root` in `crates/intersect/src/curve_surface.rs`, and bisection for where the curve enters and leaves the band.
 

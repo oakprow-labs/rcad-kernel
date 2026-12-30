@@ -139,7 +139,7 @@ fn a_closed_side_sewn_to_an_open_one_joins_all_four_ends() {
                 pair.reverse();
             }
             let olds = OldVertices(HashMap::from([(stays, 1)]));
-            let edge = sew(&mut body, pair, &olds).unwrap();
+            let edge = sew(&mut body, pair, &olds, None).unwrap();
             let halfedge = body.edges().get(edge).unwrap().halfedge();
             assert_eq!(ends_of(&body, halfedge).unwrap(), [stays; 2]);
         }

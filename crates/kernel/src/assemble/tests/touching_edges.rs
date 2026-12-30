@@ -2,6 +2,8 @@
 //! without crossing, through `run`, against the quarter cells and, on the wall
 //! of a drum, against volumes.
 
+use super::edge_in_face::faults;
+use super::edge_on_edge::pushed;
 use super::end_to_end::{round_trip_at, totals};
 use super::*;
 use crate::boolean::run::{RunError, run};
@@ -350,14 +352,66 @@ fn l_plate(grid: &Grid, corners: &[[i32; 2]]) -> Body {
     on_one_source([made.body(), made.body()], 0)[0].duplicate()
 }
 
-// The square's edge on the cube's edge at x = z = 8 crosses there, edge on edge,
-// and its corner at x = 8, z = 4 only touches the side of the cube from inside.
+// The prism's edge on the straight edge of the half drum at x = 5 crosses there,
+// edge on edge, and its corner at x = 1 only touches the flat side. The two that
+// cross lean on one another by more than the angular tolerance.
 #[test]
 fn a_crossing_stretch_beside_a_touching_one_is_refused() {
-    let grid = PLAIN();
-    let cube = grid.block(CUBE[0], CUBE[1]);
-    let corners = [[8, 8], [10, 6], [10, 2], [6, 2], [8, 4], [6, 6]];
-    assert_edge_on_face([&cube, &grid.prism(&corners, 2, 6)]);
+    let round = test_bodies::half_cylinder(5.0, 8.0, &world(), tolerance());
+    let round = round.unwrap().body;
+    let prism = hooked(2.0 * tolerance().angular());
+    for fault in faults([&prism, &round], "hook") {
+        let refused = matches!(fault, BooleanFault::EdgeOnFace { .. });
+        assert!(refused, "{fault:?}");
+    }
+}
+
+// The same without the lean.
+#[test]
+fn a_crossing_along_two_edges_is_answered_beside_a_touching_stretch() {
+    let round = test_bodies::half_cylinder(5.0, 8.0, &world(), tolerance());
+    let round = round.unwrap().body;
+    let prism = hooked(0.0);
+    // Above the flat side the prism has a triangle of area 2, and is 2 high.
+    let drum = 100.0 * std::f64::consts::PI;
+    for operation in OPERATIONS {
+        for pair in [[&prism, &round], [&round, &prism]] {
+            match go(operation, pair, 0) {
+                Ok(result) => {
+                    assert!(operation != Operation::Union);
+                    let volume = match operation {
+                        Operation::Intersection => 4.0,
+                        _ if std::ptr::eq(pair[0], &prism) => 36.0,
+                        _ => drum - 4.0,
+                    };
+                    let found = measures(result.body(), 512.0)[0];
+                    assert!((found - volume).abs() < 1e-5, "{operation:?}: {found}");
+                }
+                // The corner reaches the flat side from outside.
+                Err(RunError::Refused(error)) => {
+                    let fault = error.fault();
+                    let right = matches!(fault, BooleanFault::NonManifoldResult { .. });
+                    assert!(right && operation == Operation::Union, "{fault:?}");
+                }
+                Err(error) => panic!("{operation:?}: {error:?}"),
+            }
+        }
+    }
+}
+
+/// A prism with its edge at `(5, 0)` leaning in `x` by `lean`, and one at
+/// `(1, 0)` that reaches `y = 0` from below.
+fn hooked(lean: f64) -> Body {
+    let corners = [
+        [5.0, 0.0],
+        [3.0, 2.0],
+        [3.0, -2.0],
+        [1.0, 0.0],
+        [1.0, -4.0],
+        [7.0, -4.0],
+    ];
+    let low = corners.map(|[x, y]| [x - lean, y, 1.0]);
+    pushed(&PLAIN(), &low, [2.0 * lean, 0.0, 2.0])
 }
 
 // A face of the wedge is on each side of the top: it crosses the top inside it,

@@ -669,7 +669,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 
 **Options**
-1. **Leave the refusals to the tasks for touching operands** (P5-37, P5-41), and the measure to its own fix. Recommended.
+1. **Leave the refusals to the tasks for touching operands** (P5-38, P5-39, P5-41), and the measure to its own fix. Recommended.
 2. **Hold faces and vertices apart by the guard band,** as vertices are, so that the near misses are `GuardBandViolation`.
 
 **Cost.** Option 2 is a change to `new_vertices`, and it refuses cases that give right bodies today.

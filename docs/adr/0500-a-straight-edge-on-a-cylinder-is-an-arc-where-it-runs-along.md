@@ -36,3 +36,5 @@ ADR 499 took a crossing contact as an arc only where the face and the two faces 
 - docs/adr, the file of PR 499.
 - `crates/kernel/src/arc_edges.rs`, `crates/kernel/src/edge_contacts.rs`.
 - `crates/kernel/src/assemble/tests/edge_in_face.rs`, `crates/kernel/src/edge_contacts/tests.rs`.
+
+Edit (2026-12-30): The limit on a crossing along an edge of each operand is gone with PR #PRNUM: two straight edges on one line that the bodies cross along are now one edge.

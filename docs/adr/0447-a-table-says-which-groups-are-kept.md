@@ -48,4 +48,4 @@ Revisit: the error for a point on the other body, when P5-38 and P5-39 split fac
 - Tests: crates/kernel/src/face_groups/tests/choose.rs.
 - No other kernel was consulted.
 
-Edit (2026-12-30): PR #PRNUM gives a group two more sides, on with the solids on one side and on with one on each, and the table their rows. A point on a face of the other operand is accepted where that pair of faces is listed as overlapping. In a subtraction the two points must now give the same choice, not the same side. The two sides of an arc may be equal where faces are on one another.
+Edit (2026-12-30): PR #504 gives a group two more sides, on with the solids on one side and on with one on each, and the table their rows. A point on a face of the other operand is accepted where that pair of faces is listed as overlapping. In a subtraction the two points must now give the same choice, not the same side. The two sides of an arc may be equal where faces are on one another.

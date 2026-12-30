@@ -548,3 +548,99 @@ fn a_long_edge_that_leaves_a_face_with_no_vertex_there_is_answered() {
         }
     }
 }
+
+/// The volume of the bodies for the union, the intersection and the subtraction
+/// of one operand from the other, each way round, or none where the result
+/// would touch itself.
+type Volumes = [[Option<f64>; 3]; 2];
+
+/// That a drum of radius 5 and height 8 and a block give bodies of these volumes,
+/// with the seam of the drum at the line from the axis through `(3, 4)`, away
+/// from it and opposite the block, as given and turned.
+#[track_caller]
+fn assert_drum(low: [f64; 3], high: [f64; 3], volumes: Volumes) {
+    for (place, to) in near(1.0).into_iter().enumerate() {
+        let block = boxed(&to, low, high);
+        for seam in [4.0_f64.atan2(3.0), 1.0, PI] {
+            let round = drum(&to, [0.0; 3], [5.0, 8.0], seam);
+            let pair = [&round.body, &block.body];
+            let pairs = [pair, [pair[1], pair[0]]];
+            for (pair, volumes) in pairs.into_iter().zip(volumes) {
+                for (operation, want) in OPERATIONS.into_iter().zip(volumes) {
+                    let what = format!("{low:?} {place} seam {seam} {operation:?} {want:?}");
+                    match (go(operation, pair, 0), want) {
+                        (Ok(result), Some(want)) => {
+                            let body = result.body();
+                            let found = measures(body, 600.0)[0];
+                            assert!((found - want).abs() < 1e-6, "{what}: {found}");
+                            let before = on_one_source(pair, 0);
+                            let before = before.each_ref().map(Inventory::of);
+                            let report = result.report();
+                            let checked = report.check(&before, &Inventory::of(body), 0);
+                            assert_eq!(checked, Ok(()), "{what}");
+                            round_trip_at(body, false, tolerance());
+                        }
+                        (Err(RunError::Refused(error)), None) => {
+                            let fault = error.fault();
+                            let right = matches!(fault, BooleanFault::NonManifoldResult { .. });
+                            assert!(right, "{what}: {fault:?}");
+                        }
+                        (found, _) => panic!("{what}: {:?}", found.map(|_| ())),
+                    }
+                }
+            }
+        }
+    }
+}
+
+const DRUM_VOLUME: f64 = 200.0 * PI;
+
+/// The volumes of a drum and a block of volume `block` that only touch it from
+/// outside.
+fn apart(block: f64) -> Volumes {
+    [
+        [None, Some(0.0), Some(DRUM_VOLUME)],
+        [None, Some(0.0), Some(block)],
+    ]
+}
+
+#[test]
+fn a_box_edge_that_touches_a_drum_wall_from_outside_is_answered() {
+    assert_drum([3.0, 4.0, 2.0], [6.0, 7.0, 6.0], apart(36.0));
+    assert_drum([3.0, 4.0, -1.0], [6.0, 7.0, 9.0], apart(90.0));
+}
+
+// The wall has its second line in the plane of a side of the box as near as
+// twice `off` to the edge, under the guard band or over it, and off that side.
+#[test]
+fn a_box_edge_beside_which_the_wall_has_another_line_touches_it() {
+    for off in [8.0 * T, 49.0 * T, 64.0 * T] {
+        let x = (25.0 - off * off).sqrt();
+        assert_drum([x, off, 2.0], [x + 3.0, off + 3.0, 6.0], apart(36.0));
+    }
+}
+
+// Each pair of a side of the bar and the wall has two straight curves, and a
+// contact on each. Taking the drum less the bar leaves four walls that meet
+// along those lines.
+#[test]
+fn a_square_bar_inscribed_in_a_drum_touches_its_wall_along_four_lines() {
+    let union = Some(DRUM_VOLUME + 96.0);
+    let common = Some(384.0);
+    assert_drum(
+        [-3.0, -4.0, -1.0],
+        [3.0, 4.0, 9.0],
+        [[union, common, None], [union, common, Some(96.0)]],
+    );
+}
+
+#[test]
+fn a_box_with_one_edge_in_the_wall_of_a_drum_touches_it_from_inside() {
+    let union = Some(DRUM_VOLUME + 24.0);
+    let common = Some(96.0);
+    assert_drum(
+        [0.0, 0.0, -1.0],
+        [3.0, 4.0, 9.0],
+        [[union, common, None], [union, common, Some(24.0)]],
+    );
+}

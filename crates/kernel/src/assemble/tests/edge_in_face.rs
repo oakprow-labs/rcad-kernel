@@ -168,6 +168,30 @@ fn the_way_the_bodies_are_built_does_not_change_an_edge_in_a_face() {
     }
 }
 
+// The straight side of the half drum's end and its rim join the same two
+// vertices, and only the edge's ID tells them apart. The drum leans so that the
+// end goes into the cube and the flat side out of it.
+#[test]
+fn the_piece_of_an_edge_is_not_another_edge_between_its_vertices() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let lean = frame(&world(), [4.0, 4.0, 8.0], [0.0, half, half], RIGHT);
+    let round = half_cylinder(2.0, 3.0, &lean, tolerance()).unwrap().body;
+    let result = run_of(Operation::Intersection, [&cube.body, &round]);
+    let [_, round] = on_one_source([&cube.body, &round], 0);
+    let straight = round.edges().iter().find(|(_, edge)| {
+        let curve = edge.curve();
+        let start = curve.evaluate(curve.domain().start()).unwrap();
+        curve.as_any().is::<Line>() && (start - p([6.0, 4.0, 8.0])).length() < T
+    });
+    let id = round.edges().id(straight.unwrap().0).unwrap();
+    let entry = result.report().entry(EntityRef::edge(id));
+    assert_eq!(entry, Some(&Entry::Kept));
+    let found = measures(result.body(), 512.0)[0];
+    assert!((found - 16.0 / 3.0).abs() < 1e-3, "{found}");
+}
+
 /// The prism of the profile with these corners, pushed by `by`.
 fn extruded(corners: [[f64; 3]; 4], by: Vector3) -> Body {
     let curves = (0..4)

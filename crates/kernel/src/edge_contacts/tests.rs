@@ -503,6 +503,26 @@ fn a_contact_that_only_a_stored_tolerance_makes_is_refused() {
     assert_edge_on_face(&cube(), &beside);
 }
 
+// Leaving the top's edge at x = 8, 0.7 T beside it and rising 8 T in 10, on an
+// edge that stores 3 T: the stretch from y = 2.4 to 3.75 is strictly within the
+// tolerance of the top's plane and further than it from the top's edge.
+#[test]
+fn a_stretch_off_an_edge_by_more_than_the_tolerance_that_the_edge_stores_is_refused() {
+    let x = 8.0 + 0.7 * T;
+    let mut wedge = prism(
+        &[
+            [x, 2.0, 8.0],
+            [x + 2.0, 2.0, 9.0],
+            [x + 2.0, 2.0, 11.0],
+            [x + 1.0, 2.0, 10.0],
+        ],
+        [0.0, 10.0, 8.0 * T],
+    );
+    let long = edge_at(&wedge, p(x, 7.0, 8.0 + 4.0 * T));
+    wedge.set_edge_tolerance(long, Some(3.0 * T)).unwrap();
+    assert_edge_on_face(&cube(), &wedge);
+}
+
 // --- boundaries --------------------------------------------------------------
 
 // Past the ridge of a roof, in the plane of one side and 0.7 T off the other:

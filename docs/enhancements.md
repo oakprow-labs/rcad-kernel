@@ -557,7 +557,7 @@ real p-curve and expect it kept on a side that has no face.
 ## Boxes end to end: what the tests leave out
 
 **What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits, and one of `run` itself showed in their review.
-- Every one of the 1267 pairs in which the boxes touch is refused, as `EdgeOnFace`, for all three operations in both orders: none of those 7602 calls gives a body. P5-37 and P5-38 take them.
+- Of the 1267 pairs in which the boxes touch, only the 8 that share one corner and nothing else are answered: 32 of the 7602 calls give a body and 16, the unions, are `NonManifoldResult`. The other 1259 pairs are refused, as `EdgeOnFace`, for all three operations in both orders. P5-37 and P5-38 take them.
 - The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
 - They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
 - Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
@@ -572,6 +572,22 @@ real p-curve and expect it kept on a side that has no face.
 **Cost.** Option 2 is one constant, `MEASURED`, and some minutes of test time in a debug build.
 
 **Source.** P5-32.
+
+## Edges in a face that only touch it: what is still refused
+
+**What.** `run` goes on with an edge that lies in the plane or cylinder of a face and reaches the face only where `intersect_curve_curve` finds it meeting the edges around it, at the tolerance of the call. Everything else is `EdgeOnFace`, and some of that is more cautious than it needs to be.
+- A contact that a stored tolerance alone makes, as at a loose corner or edge, is refused, though it is a single point.
+- So is an edge that leans on an edge of the face at so small an angle that the meeting found is the tolerance or more from where the two were seen to be near, and a pair of curves that `intersect_curve_curve` cannot intersect.
+- A rim that touches an edge at a point gets past this check, and is then refused as `TangentContact` where the walls of the two bodies touch there.
+- Flat-sided bodies get past it too and can be refused later: as `AmbiguousVertices` or `GuardBandViolation` where the contact is a little off exact, and as `Unsolved` where no point inside a piece of a face is found (`NoInsidePoint`). The last happens on exact input: with units of 0.5 mm, the prism on the triangle (5,6,4), (3,3,4), (6,4,4) swept by (0,0,2) against the one on (1,2,4), (5,1,4), (3,3,4), (4,7,4) swept by (2,-2,1), at a tolerance of 2^-10 mm.
+
+**When it matters.** The first two, for bodies with loose entities or faces at a slight angle, and the last, for bodies that touch corner to face or edge. Nothing is wrong: the call hands the operands back.
+
+**Options.**
+1. **Leave them.** Recommended: a refusal costs little, and a contact read wrongly would make a wrong body.
+2. Judge a loose contact at the stored tolerance, which needs the later steps to take the same vertex.
+
+**Source.** P5-37, the point contacts.
 
 ## A box and a drum: flush faces, and near misses
 
@@ -6251,7 +6267,7 @@ Two more cases of the same kind were found in review:
 
 **What.** Six limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
 - Only vertices are held to the guard band. An edge that passes a face or an edge, or a vertex that stands over a face, at the tolerance or more and at most 100 tolerances away gives no point and no error. Under the tolerance each of these gives a point or a fault, with three exceptions: the two limits below on the sampled search and on a crossing inside a face, and a second place where the same two edges pass within the guard band of where they cross, which is taken for the same one. That band is 100 times the widest of the session's tolerance and the two edges' stored ones, so up to 1000 session tolerances. An edge is met with its own tolerance, so a vertex that only its larger stored tolerance would put on a face or on an edge gives no point either.
-- An edge that lies in the plane or cylinder of a face and reaches it, or passes within the tolerance of an edge of it, is `EdgeOnFace`, even where it only touches the face at one point, and for faces on one surface that overlap, which are `CoincidentFaces` by their meaning.
+- An edge that lies in the plane or cylinder of a face and shares a stretch with it is `EdgeOnFace`, also for faces on one surface that overlap, which are `CoincidentFaces` by their meaning. One that only touches the face at points goes on, but not every such contact: see "Edges in a face that only touch it: what is still refused".
 - A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
 - Two edges that cross less than the tolerance apart can still be refused, as `GuardBandViolation` or `AmbiguousVertices`. Each edge may cross a face of the other within the tolerance of the other edge, and where the faces are narrow or lean the two crossings are more than the tolerance apart.
 - The search for where two curves pass looks at a curve that turns in parts: at least 64, and 8 for each control point of a spline. A part of a circle is about a tenth of its radius, 10 mm on a radius of 100 mm. Of two places closer together than about two and a quarter parts, which is a fifth of the radius, the search can find only one, and where that is the one at the tolerance or more, the one under it gives no point.

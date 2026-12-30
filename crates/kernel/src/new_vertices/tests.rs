@@ -5,6 +5,7 @@
 //! Where the boxes cross is found by a second method, `brute_force`, that
 //! uses nothing of `kernel` or `intersect`.
 
+mod lying;
 mod near;
 
 use super::merge::{Group, Node, join};

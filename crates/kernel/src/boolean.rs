@@ -167,7 +167,9 @@ pub enum BooleanFault {
     /// faces overlap there, or the edge is curved. Bodies that only touch along
     /// a straight edge are answered, and so are bodies that cross along a
     /// straight edge of one that is inside a face of the other, such as a seam
-    /// of a cylinder in a flat face. Crossing along an edge of each is refused.
+    /// of a cylinder in a flat face. Where that face or one beside the edge is
+    /// curved, the edge must run along the face within the angular tolerance:
+    /// one that leans by more is refused. So is crossing along an edge of each.
     /// Lifted by P5-37, P5-38 and P5-39.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },

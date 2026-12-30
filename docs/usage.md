@@ -5374,7 +5374,10 @@ where a wedge is sunk into a block to the edges of one of its sides, a drum's
 seam lies in the side of a box, or an edge of a box is a line along a drum's
 wall. The edge keeps its ID in the result and is reported as kept, or, where it
 leaves the face, as a piece. The edge must be straight, and it must be inside
-that face, not on an edge of it.
+that face, not on an edge of it. Where that face or a face beside the edge is a
+cylinder's wall, the edge must also run along the face within the angular
+tolerance. An edge that leans by more is `EdgeOnFace`, even where all of it is
+within the linear tolerance of the face.
 
 A call can also be refused, as `BooleanFault::Unsolved`, where two cylinder
 walls cross at a small angle, even far from every vertex. Where a result is built

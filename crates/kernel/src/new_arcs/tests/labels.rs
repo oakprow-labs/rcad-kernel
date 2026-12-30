@@ -56,15 +56,32 @@ fn a_vertex_of_a_flush_corner_has_two_contacts_and_an_arc() {
     assert_eq!(ends.filter(|&end| end == corner).count(), 1);
 }
 
+// Left out, a contact is also no longer kept off the arcs of its faces, so it
+// is missed by the count or by the arc that then runs along it.
 #[test]
-fn a_contact_that_is_left_out_leaves_an_odd_count() {
+fn a_contact_that_is_left_out_is_an_error() {
     for other in flush() {
         let (a, b) = pair(&cube(), &other);
         let (vertices, contacts) = labelled(&a, &b);
         for i in 0..contacts.len() {
             let mut left = contacts.clone();
             left.remove(i);
-            assert!(odd(&a, &b, &(vertices.clone(), left)), "{i}");
+            let found = new_arcs(&a, &b, (&vertices, &left), tolerance());
+            assert!(found.is_err(), "{i}");
+        }
+    }
+}
+
+// A side that is on the other body is counted by neither sum.
+#[test]
+fn a_contact_that_is_not_counted_leaves_an_odd_count() {
+    for other in flush() {
+        let (a, b) = pair(&cube(), &other);
+        let (vertices, contacts) = labelled(&a, &b);
+        for i in 0..contacts.len() {
+            let mut uncounted = contacts.clone();
+            uncounted[i].sides = [[Lie::On { same: true }; 2]; 2];
+            assert!(odd(&a, &b, &(vertices.clone(), uncounted)), "{i}");
         }
     }
 }

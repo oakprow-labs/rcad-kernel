@@ -215,6 +215,29 @@ fn two_edges_on_one_line_are_labelled_along_the_first() {
     }
 }
 
+// Two bars on one line, one over the other: each has one face on the other.
+#[test]
+fn the_side_that_is_on_stays_with_its_face_however_two_edges_run() {
+    for [one, two] in [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]] {
+        let above = bar([[4.0, 8.0], [6.0, 8.0], [6.0, 10.0]], one);
+        let below = bar([[4.0, 8.0], [6.0, 6.0], [6.0, 8.0]], two);
+        let (above, below) = pair(&above, &below);
+        let turned = |mut sides: [Lie; 2], way: f64| {
+            if way < 0.0 {
+                sides.reverse();
+            }
+            sides
+        };
+        // Towards +y the lower angle is on the left.
+        let want = [[OPPOSITE, OUT], [OUT, OPPOSITE]];
+        let found = sides_at_the_line(&above, &below);
+        assert_eq!(found, want.map(|s| turned(s, one)), "{one} {two}");
+        let found = sides_at_the_line(&below, &above);
+        let want = [want[1], want[0]].map(|s| turned(s, two));
+        assert_eq!(found, want, "swapped {one} {two}");
+    }
+}
+
 /// Every wedge against every other direction, on the eighths of a turn. A wedge
 /// is solid from its left face to its right turning against the arc.
 #[test]

@@ -660,3 +660,27 @@ fn a_ruling_on_an_edge_of_both_and_a_seam_that_rests_on_a_face_are_refused() {
         assert!(tangent, "{fault:?}");
     }
 }
+
+// Two walls of one radius cross along two ellipses, and one of the drums is
+// cut off along one of them, as at a mitred pipe joint. An edge that is not
+// straight is no arc.
+#[test]
+fn a_mitred_drum_that_crosses_another_along_its_ellipse_is_refused() {
+    let along = |axis: [f64; 3], side: [f64; 3], from: [f64; 3]| {
+        let place = frame(&world(), from, axis, side);
+        cylinder(2.0, 16.0, &place, tolerance()).unwrap().body
+    };
+    let upright = along(UP, RIGHT, [0.0, 0.0, -8.0]);
+    let level = along(RIGHT, UP, [-8.0, 0.0, 0.0]);
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let slant = frame(&world(), [0.0; 3], [-half, 0.0, half], [half, 0.0, half]);
+    let above = boxed(&slant, [-20.0, -20.0, 0.0], [20.0, 20.0, 20.0]);
+    let mitred = match go(Operation::Subtraction, [&upright, &above.body], 0) {
+        Ok(result) => result.body().duplicate(),
+        Err(error) => panic!("{error:?}"),
+    };
+    for fault in faults([&mitred, &level], "mitred") {
+        let refused = matches!(fault, BooleanFault::EdgeOnFace { .. });
+        assert!(refused, "{fault:?}");
+    }
+}

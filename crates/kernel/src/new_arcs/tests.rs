@@ -1005,9 +1005,8 @@ fn crossing_at_the_top<'a>(a: &'a Body, b: &'a Body) -> (Pair<'a>, IntersectionC
     let [one, other] = surfaces.map(|face| face.unwrap().surface());
     let found = intersect_surfaces(one, other, tolerance()).unwrap();
     let curve = found.curves()[0].clone();
-    let [from, to] = [6.0, 7.0].map(|y| {
-        parameter_on(curve.curve.as_ref(), p([4.0, y, 8.0]), tolerance()).unwrap()
-    });
+    let [from, to] = [6.0, 7.0]
+        .map(|y| parameter_on(curve.curve.as_ref(), p([4.0, y, 8.0]), tolerance()).unwrap());
     (pair, curve, [from.min(to), from.max(to)])
 }
 
@@ -1039,7 +1038,10 @@ fn a_line_no_further_than_the_guard_band_from_a_contact_is_that_contact() {
     let stretch = contact_beside(&a, &pair, guard * (1.0 + 1.0 / 1024.0));
     let found = pair.is_contact(&curve, (from, to), &stretch, tolerance());
     assert!(
-        matches!(found, Err(NewArcError::Fault(BooleanFault::EdgeOnFace { .. }))),
+        matches!(
+            found,
+            Err(NewArcError::Fault(BooleanFault::EdgeOnFace { .. }))
+        ),
         "{found:?}"
     );
 }
@@ -1048,7 +1050,10 @@ fn a_line_no_further_than_the_guard_band_from_a_contact_is_that_contact() {
 // that is further off says only that this piece is not the contact.
 #[test]
 fn a_line_on_a_wall_far_from_a_contact_is_not_refused() {
-    let (a, b) = pair(&boxed([0.0; 3], [8.0; 3]), &drum(2.0, 8.0, &upright([8.0, 4.0, 0.0])));
+    let (a, b) = pair(
+        &boxed([0.0; 3], [8.0; 3]),
+        &drum(2.0, 8.0, &upright([8.0, 4.0, 0.0])),
+    );
     let flat = |face: &Face| {
         let surface = face.surface();
         let plane = surface.as_any().downcast_ref::<Plane>()?;
@@ -1075,9 +1080,8 @@ fn a_line_on_a_wall_far_from_a_contact_is_not_refused() {
     let curve = found.curves()[0].clone();
     let domain = curve.curve.domain();
     let at = curve.curve.evaluate(domain.start()).unwrap();
-    let [from, to] = [2.0, 3.0].map(|z| {
-        parameter_on(curve.curve.as_ref(), p([8.0, at.y, z]), tolerance()).unwrap()
-    });
+    let [from, to] = [2.0, 3.0]
+        .map(|z| parameter_on(curve.curve.as_ref(), p([8.0, at.y, z]), tolerance()).unwrap());
     let stretch = contact_beside(&a, &pair, 0.0);
     let range = (from.min(to), from.max(to));
     let found = pair.is_contact(&curve, range, &stretch, tolerance());

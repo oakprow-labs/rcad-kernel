@@ -99,8 +99,7 @@ pub(crate) fn edge_contacts(
     // One for each stretch, however many edges and faces see it.
     let mut found = BTreeMap::new();
     for (side, pairs) in near.iter().enumerate() {
-        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<(Handle<Face>, bool)>)> =
-            BTreeMap::new();
+        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<NearFace>)> = BTreeMap::new();
         for &(edge, face, lies) in pairs {
             let id = bodies[side].edges().id(edge)?;
             let entry = faces.entry(id).or_insert((edge, Vec::new()));
@@ -131,13 +130,16 @@ type Along = (usize, Handle<Edge>);
 /// edge for its tangent, a point in its middle and where it was first found.
 type Stretches = BTreeMap<([usize; 2], [(Kind, StableId); 2]), ([Place; 2], Along, Point3, Found)>;
 
+/// A face that an edge can meet, and whether the edge lies in its carrier.
+type NearFace = (Handle<Face>, bool);
+
 /// Adds the stretches of a straight edge of operand `side` that are in or on
-/// one of `faces` of the other, each with whether the edge lies in its carrier.
+/// one of `faces` of the other.
 fn stretches(
     bodies: [&Body; 2],
     side: usize,
     handle: Handle<Edge>,
-    faces: &[(Handle<Face>, bool)],
+    faces: &[NearFace],
     vertices: &[NewVertex],
     tolerance: Tolerance,
     found: &mut Stretches,

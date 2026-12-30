@@ -514,8 +514,7 @@ fn a_long_edge_that_leaves_a_face_with_no_vertex_there_is_answered() {
                 .map(|i| Line::between(corners[i], corners[(i + 1) % 4], tolerance).unwrap())
                 .map(ProfileCurve::Line)
                 .collect();
-            let profile =
-                Profile::new(curves, Vec::new(), tolerance.angular(), tolerance).unwrap();
+            let profile = Profile::new(curves, Vec::new(), tolerance.angular(), tolerance).unwrap();
             let by = Vector3::new(0.0, 10.0, rise * tolerance.linear());
             let long = crate::extrude_solid(&profile, by, tolerance, IdSource::new()).unwrap();
             let less = if x == 8.0 { cut_at_the_side } else { BOX };

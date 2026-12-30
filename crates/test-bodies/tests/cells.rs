@@ -247,7 +247,7 @@ fn boxes_at_a_cell_boundary() {
 }
 
 /// The 13 ways an interval can be related to [2, 5).
-const RELATIONS: [(i32, i32); 13] = [
+pub(crate) const RELATIONS: [(i32, i32); 13] = [
     (0, 1),
     (0, 2),
     (0, 3),

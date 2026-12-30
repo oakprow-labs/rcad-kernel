@@ -26,6 +26,7 @@ mod blind_hole;
 mod block;
 pub mod cells;
 mod cylinder;
+pub mod diagonal_cells;
 mod half_cylinder;
 pub mod measure;
 pub mod membership;

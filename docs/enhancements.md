@@ -5255,6 +5255,21 @@ A piece with a knot inside it can likely also stop halving too early.
 
 **Source.** P5-10, the cell oracle (`crates/test-bodies/src/cells.rs`).
 
+## The diagonal-cell oracle cuts quarters along y only
+
+**What.** `test_bodies::diagonal_cells` makes prisms along y on cross-sections in x and z with whole-number corners and edges at multiples of 45 degrees, and whole blocks. It has no prisms along x or z, so it has no solid with slanted faces about two axes. It counts no cavities and no genus. Like the cell oracle, it joins two quarters only when they share a face. It lists the faces of every quarter, so its cost grows with the volume.
+
+**When it matters.** When a test needs slanted edges about another axis without placing the bodies by a frame, or compares cavities or genus of a result with slanted faces.
+
+**Options**
+1. **Leave it.** Recommended: the tests of P5-37 turn the bodies with a frame, and the counts do not change.
+2. **Add the cavity count and genus**, walking the empty quarters as the cell oracle walks empty cells.
+3. **Cut each cell into 24 tetrahedra**, by all its face diagonals, for prisms along any axis.
+
+**Cost.** Option 2 is about thirty lines; option 3 is a new set of pieces and faces.
+
+**Source.** P5-37, the diagonal-cell oracle (`crates/test-bodies/src/diagonal_cells.rs`).
+
 ## Membership covers blocks and cylinders only, and rounds a general placement
 
 **What.** `test_bodies::membership` answers inside, outside or in the band for a block or a cylinder placed by a frame. Two limits. First, a point's local coordinates are its offset from the frame's origin dotted with the axes, so under a placement that is not a quarter turn they carry rounding of a few ulps of the coordinates (about `1e-10` mm at 1 km); a point nearer the boundary or the band edge than that rounding can get the wrong answer, and with a band narrower than it, inside for outside. Second, there is no membership for the other test bodies (the half cylinder, the block with a blind hole) or for cones, spheres and tori.

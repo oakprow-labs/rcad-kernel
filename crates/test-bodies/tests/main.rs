@@ -11,6 +11,7 @@ mod bodies;
 mod cells;
 mod closure;
 mod dev_only;
+mod diagonal_cells;
 mod integrals;
 mod membership;
 mod open_loops;

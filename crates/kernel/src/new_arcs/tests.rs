@@ -7,7 +7,7 @@
 use super::*;
 use crate::new_vertices::{EdgeAt, new_vertices};
 use construct::{Profile, ProfileCurve};
-use geometry::{Frame, Line, Vector3};
+use geometry::{Cylinder, Frame, Line, Vector3};
 use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 use test_bodies::placements::Placements;
@@ -61,7 +61,7 @@ fn vertices_of(a: &Body, b: &Body) -> Vec<NewVertex> {
 }
 
 fn arcs_of(a: &Body, b: &Body, vertices: &[NewVertex]) -> Result<Vec<NewArc>, NewArcError> {
-    new_arcs(a, b, vertices, tolerance())
+    new_arcs(a, b, (vertices, &[]), tolerance())
 }
 
 fn arcs(a: &Body, b: &Body) -> (Vec<NewVertex>, Vec<NewArc>) {
@@ -711,7 +711,7 @@ fn extruded_bodies_off_the_grid_drop_what_their_caps_overhang() {
             let b = block([side; 3], &upright(corner), tolerance).unwrap().body;
             let (a, b) = pair(&a, &b);
             let vertices = new_vertices(&a, &b, tolerance).unwrap();
-            let found = new_arcs(&a, &b, &vertices, tolerance).unwrap();
+            let found = new_arcs(&a, &b, (&vertices, &[]), tolerance).unwrap();
             let far = [high[0], high[1], size];
             assert_straight(&found, &corner_arcs(far, corner), 1e-6);
         }
@@ -965,10 +965,125 @@ fn a_piece_is_judged_at_its_midpoint() {
         let mut arcs = Vec::new();
         let mut degrees = [0; 3];
         for curve in found.curves() {
-            line.arcs(curve, &vertices, tolerance(), &mut arcs, &mut degrees)
-                .unwrap();
+            line.arcs(
+                (curve, &[]),
+                &vertices,
+                tolerance(),
+                &mut arcs,
+                &mut degrees,
+            )
+            .unwrap();
         }
         let [from, to] = kept.map(|x| [x, 3.0, 0.0]);
         assert_eq!(listed(&arcs), vec![straight(from, to)], "{given:?}");
     }
+}
+
+/// The top of the cube and the side at `x = 4` of a box that crosses it, with
+/// the curve of the two and the middle of it in both faces.
+fn crossing_at_the_top<'a>(a: &'a Body, b: &'a Body) -> (Pair<'a>, IntersectionCurve, [f64; 2]) {
+    let face = |body: &Body, axis: fn(Point3) -> f64, at: f64| {
+        let mut faces = body.faces().iter();
+        let found = faces.find(|(_, face)| {
+            let surface = face.surface();
+            let plane = surface.as_any().downcast_ref::<Plane>().unwrap();
+            let frame = plane.frame();
+            axis(frame.origin()) == at && axis(frame.origin() + frame.z_axis()) != at
+        });
+        found.unwrap().0
+    };
+    let faces = [face(a, |p| p.z, 8.0), face(b, |p| p.x, 4.0)];
+    let pair = Pair {
+        bodies: [a, b],
+        faces,
+        names: [
+            EntityRef::face(a.faces().id(faces[0]).unwrap()),
+            EntityRef::face(b.faces().id(faces[1]).unwrap()),
+        ],
+    };
+    let surfaces = [a.faces().get(faces[0]), b.faces().get(faces[1])];
+    let [one, other] = surfaces.map(|face| face.unwrap().surface());
+    let found = intersect_surfaces(one, other, tolerance()).unwrap();
+    let curve = found.curves()[0].clone();
+    let [from, to] = [6.0, 7.0]
+        .map(|y| parameter_on(curve.curve.as_ref(), p([4.0, y, 8.0]), tolerance()).unwrap());
+    (pair, curve, [from.min(to), from.max(to)])
+}
+
+/// A contact along y that is `off` further in x than the line at `x = 4`.
+fn contact_beside(a: &Body, pair: &Pair, off: f64) -> Stretch {
+    let ends = [p([4.0 + off, 6.0, 8.0]), p([4.0 + off, 7.0, 8.0])];
+    let edge = a.edges().iter().next().unwrap().0;
+    let found = (0, a.edges().id(edge).unwrap(), pair.names[1].id);
+    Stretch {
+        from: 0.0,
+        to: 1.0,
+        ends,
+        found,
+    }
+}
+
+#[test]
+fn a_line_no_further_than_the_guard_band_from_a_contact_is_that_contact() {
+    let (a, b) = cube_pair();
+    let (pair, curve, [from, to]) = crossing_at_the_top(&a, &b);
+    let guard = tolerance().guard_band();
+    for off in [0.0, guard] {
+        let stretch = contact_beside(&a, &pair, off);
+        let middle = point_of(&curve, 0.5 * (from + to)).unwrap();
+        assert_eq!(stretch.off(middle), off);
+        let found = pair.is_contact(&curve, (from, to), &stretch, tolerance());
+        assert!(found.unwrap(), "{off}");
+    }
+    let stretch = contact_beside(&a, &pair, guard * (1.0 + 1.0 / 1024.0));
+    let found = pair.is_contact(&curve, (from, to), &stretch, tolerance());
+    assert!(
+        matches!(
+            found,
+            Err(NewArcError::Fault(BooleanFault::EdgeOnFace { .. }))
+        ),
+        "{found:?}"
+    );
+}
+
+// A contact on a wall is over the line of the pair that is nearest to it, so one
+// that is further off says only that this piece is not the contact.
+#[test]
+fn a_line_on_a_wall_far_from_a_contact_is_not_refused() {
+    let (a, b) = pair(
+        &boxed([0.0; 3], [8.0; 3]),
+        &drum(2.0, 8.0, &upright([8.0, 4.0, 0.0])),
+    );
+    let flat = |face: &Face| {
+        let surface = face.surface();
+        let plane = surface.as_any().downcast_ref::<Plane>()?;
+        let frame = plane.frame();
+        (frame.origin().x == 8.0 && frame.z_axis().x.abs() == 1.0).then_some(())
+    };
+    let side = a.faces().iter().find(|(_, face)| flat(face).is_some());
+    let wall = b
+        .faces()
+        .iter()
+        .find(|(_, face)| face.surface().as_any().is::<Cylinder>());
+    let faces = [side.unwrap().0, wall.unwrap().0];
+    let pair = Pair {
+        bodies: [&a, &b],
+        faces,
+        names: [
+            EntityRef::face(a.faces().id(faces[0]).unwrap()),
+            EntityRef::face(b.faces().id(faces[1]).unwrap()),
+        ],
+    };
+    let surfaces = [a.faces().get(faces[0]), b.faces().get(faces[1])];
+    let [one, other] = surfaces.map(|face| face.unwrap().surface());
+    let found = intersect_surfaces(one, other, tolerance()).unwrap();
+    let curve = found.curves()[0].clone();
+    let domain = curve.curve.domain();
+    let at = curve.curve.evaluate(domain.start()).unwrap();
+    let [from, to] = [2.0, 3.0]
+        .map(|z| parameter_on(curve.curve.as_ref(), p([8.0, at.y, z]), tolerance()).unwrap());
+    let stretch = contact_beside(&a, &pair, 0.0);
+    let range = (from.min(to), from.max(to));
+    let found = pair.is_contact(&curve, range, &stretch, tolerance());
+    assert!(!found.unwrap());
 }

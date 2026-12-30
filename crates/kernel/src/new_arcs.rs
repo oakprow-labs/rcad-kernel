@@ -1,11 +1,13 @@
 //! The new arcs of a boolean: the pieces of the curves where a face of one body
 //! meets a face of the other, cut at the new vertices.
 
+use crate::edge_contacts::{EdgeContact, Found, Place, on_face};
+use crate::face_groups::face_of;
 use crate::face_pairs::{FacePairError, faces_that_can_meet};
 use crate::locate::{foot_on, parameter_on, widened};
 use crate::new_vertices::NewVertex;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
-use geometry::{GeometryError, Point3};
+use geometry::{GeometryError, Line, Plane, Point3};
 use intersect::{
     Contact, IntersectError, IntersectionCurve, PointKind, SurfaceIntersection, intersect_surfaces,
 };
@@ -125,6 +127,25 @@ struct Cut {
     needs: Option<f64>,
 }
 
+/// The part of a curve of a pair that is over a contact of its two faces.
+struct Stretch {
+    from: f64,
+    to: f64,
+    /// The ends of the contact.
+    ends: [Point3; 2],
+    found: Found,
+}
+
+impl Stretch {
+    /// How far `at` is from the line through the contact.
+    fn off(&self, at: Point3) -> f64 {
+        let [from, to] = self.ends;
+        let along = to - from;
+        let part = (at - from).dot(along) / along.dot(along);
+        (at - (from + along * part)).length()
+    }
+}
+
 /// The point at `t` of a curve, which on a closed one may be a turn past the
 /// end of the domain.
 fn point_of(curve: &IntersectionCurve, t: f64) -> Result<Point3, GeometryError> {
@@ -235,18 +256,117 @@ impl Pair<'_> {
         Ok(cuts)
     }
 
+    /// Whether a contact of one operand is on the face of this pair: in it, or
+    /// on an edge that bounds it.
+    fn holds(&self, side: usize, place: Place) -> Result<bool, TopologyError> {
+        let body = self.bodies[side];
+        Ok(match place {
+            Place::In(face) => face == self.faces[side],
+            Place::On(edge) => {
+                let halfedge = body.edges().get(edge)?.halfedge();
+                let twin = body.halfedges().get(halfedge)?.twin();
+                face_of(body, halfedge)? == self.faces[side]
+                    || face_of(body, twin)? == self.faces[side]
+            }
+        })
+    }
+
+    /// For each curve of the pair, the parts of it that are over contacts of
+    /// the two faces. A contact is over the straight curve nearest to it.
+    fn stretches(
+        &self,
+        curves: &[IntersectionCurve],
+        (vertices, contacts): (&[NewVertex], &[EdgeContact]),
+        tolerance: Tolerance,
+    ) -> Result<Vec<Vec<Stretch>>, NewArcError> {
+        let mut stretches: Vec<Vec<Stretch>> = curves.iter().map(|_| Vec::new()).collect();
+        for contact in contacts {
+            if !(self.holds(0, contact.of[0])? && self.holds(1, contact.of[1])?) {
+                continue;
+            }
+            let ends = contact.ends.map(|end| vertices[end].position);
+            let middle = ends[0] + (ends[1] - ends[0]) * 0.5;
+            let mut nearest: Option<(f64, usize)> = None;
+            for (index, curve) in curves.iter().enumerate() {
+                if curve.curve.as_any().is::<Line>() {
+                    let foot = foot_on(curve.curve.as_ref(), middle, tolerance)?;
+                    let off = (foot - middle).length();
+                    if nearest.is_none_or(|(least, _)| off < least) {
+                        nearest = Some((off, index));
+                    }
+                }
+            }
+            if let Some((_, index)) = nearest {
+                let curve = curves[index].curve.as_ref();
+                let a = parameter_on(curve, ends[0], tolerance)?;
+                let b = parameter_on(curve, ends[1], tolerance)?;
+                stretches[index].push(Stretch {
+                    from: a.min(b),
+                    to: a.max(b),
+                    ends,
+                    found: contact.found,
+                });
+            }
+        }
+        Ok(stretches)
+    }
+
+    /// Whether a piece over a contact is that contact, which is no arc. The
+    /// curve may be drawn off the edge where the faces are shallow, but not by
+    /// more than the guard band (`>`): then, inside both of two planes, it is
+    /// refused.
+    fn is_contact(
+        &self,
+        curve: &IntersectionCurve,
+        (from, to): (f64, f64),
+        stretch: &Stretch,
+        tolerance: Tolerance,
+    ) -> Result<bool, NewArcError> {
+        let at = point_of(curve, from + 0.5 * (to - from))?;
+        if stretch.off(at) <= tolerance.guard_band() {
+            return Ok(true);
+        }
+        let [a, b] = self.places(at, tolerance)?;
+        let mut flat = true;
+        for (body, face) in self.bodies.into_iter().zip(self.faces) {
+            flat &= body.faces().get(face)?.surface().as_any().is::<Plane>();
+        }
+        if flat && judged(a, b) != Some(false) {
+            return Err(NewArcError::Fault(on_face(stretch.found)));
+        }
+        Ok(false)
+    }
+
     /// The arcs of one curve of the pair. `degrees` counts, for each vertex,
     /// the pieces that end there.
     fn arcs(
         &self,
-        curve: &IntersectionCurve,
+        (curve, stretches): (&IntersectionCurve, &[Stretch]),
         vertices: &[NewVertex],
         tolerance: Tolerance,
         arcs: &mut Vec<NewArc>,
         degrees: &mut [usize],
     ) -> Result<(), NewArcError> {
         let cuts = self.cuts(curve, vertices, tolerance)?;
-        for (from, to, ends) in pieces(curve, &cuts) {
+        let mut left = pieces(curve, &cuts);
+        for stretch in stretches {
+            let mut outside = Vec::new();
+            for (from, to, ends) in left {
+                let (low, high) = (from.max(stretch.from), to.min(stretch.to));
+                if low >= high || !self.is_contact(curve, (low, high), stretch, tolerance)? {
+                    outside.push((from, to, ends));
+                    continue;
+                }
+                if from < low {
+                    outside.push((from, low, [ends[0], None]));
+                }
+                if high < to {
+                    outside.push((high, to, [None, ends[1]]));
+                }
+            }
+            left = outside;
+        }
+        for (from, to, ends) in left {
             if tolerance.is_zero(length(curve, from, to)?) {
                 // Its two vertices are as one, so it joins what ends at them.
                 if let [Some(a), Some(b)] = ends {
@@ -356,15 +476,17 @@ fn length(curve: &IntersectionCurve, from: f64, to: f64) -> Result<f64, Geometry
 /// whose midpoints are inside both faces. A piece shorter than the tolerance
 /// (`<`) is none, and nor is one with an end without a vertex that stays on a
 /// boundary. They are in the order of the first face's ID, then the
-/// second's, then the curve and the parameter on it.
+/// second's, then the curve and the parameter on it. What is over a contact of
+/// the two faces is that contact and no arc, and ends nowhere.
 ///
-/// `vertices` are what [`new_vertices`](crate::new_vertices::new_vertices)
-/// gave for these bodies at `tolerance`: it has refused the edges that lie in
-/// a face, so faces on one surface do not overlap here and make no arcs.
+/// `vertices` and `contacts` are what
+/// [`touching_contacts`](crate::edge_contacts::touching_contacts) gave for
+/// these bodies at `tolerance`: it has refused faces on one surface that
+/// overlap at a contact, so they make no arcs here.
 pub(crate) fn new_arcs(
     first: &Body,
     second: &Body,
-    vertices: &[NewVertex],
+    (vertices, contacts): (&[NewVertex], &[EdgeContact]),
     tolerance: Tolerance,
 ) -> Result<Vec<NewArc>, NewArcError> {
     let mut arcs = Vec::new();
@@ -406,8 +528,15 @@ pub(crate) fn new_arcs(
                 }));
             }
         }
-        for curve in found.curves() {
-            pair.arcs(curve, vertices, tolerance, &mut arcs, &mut degrees)?;
+        let stretches = pair.stretches(found.curves(), (vertices, contacts), tolerance)?;
+        for (curve, stretches) in found.curves().iter().zip(&stretches) {
+            pair.arcs(
+                (curve, stretches),
+                vertices,
+                tolerance,
+                &mut arcs,
+                &mut degrees,
+            )?;
         }
     }
     if let Some((vertex, _)) = vertices.iter().zip(degrees).find(|(_, n)| n % 2 == 1) {

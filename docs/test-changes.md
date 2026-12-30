@@ -1135,6 +1135,30 @@ in each part is replaced by
 1151 pairs, and so 32 bodies, 16 `NonManifoldResult` and 7554 `EdgeOnFace`. No
 test name is gone.
 
+## Boxes that share part of an edge line are answered (P5-37, touching edges) — 2026-12-29
+
+`assert_touching` in `crates/kernel/src/assemble/tests/end_to_end.rs`, which the
+twelve tests `touching_along_the_axes::a` to `f` and `touching_turned::a` to `f`
+run, now expects for the 108 pairs that share part of an edge line what it
+expects for the 8 that share one corner: a body that is what the cells have for
+the intersection and both subtractions, and `NonManifoldResult` for the union.
+The other 1151 pairs are `EdgeOnFace` as before.
+`the_relations_that_touch_are_counted_by_what_they_share` pins 464 bodies, 232
+`NonManifoldResult` and 6906 `EdgeOnFace` instead of 32, 16 and 7554.
+
+`edges_that_share_a_stretch_with_a_face_are_still_refused` in
+`crates/kernel/src/new_vertices/tests/lying.rs` had among its six boxes the one
+on [2, 6] x [8, 12] x [8, 12], which shares part of an edge line with the cube
+and only touches it. That box now gives two vertices, in both orders, and is
+checked by `a_box_on_part_of_an_edge_line_only_touches_it_and_is_answered`
+beside it. The other five are `EdgeOnFace` as before.
+
+Helpers in several test files changed for new parameters: `new_arcs` takes the
+contacts (none in the tests of the steps), `assemble` takes them, `SplitFaces`
+has a list of touched stretches, and the `Case` of `assemble/tests.rs` passes
+on what the boolean passes on. No case or expected value changed with them, and
+no test name is gone.
+
 ## A plate cut through its hole is split now (P5-25, part 2) — 2026-12-26
 
 A face with holes was refused with `FaceHasHoles`. The second part of P5-25 splits it where chains join its holes to the loop that is split, so one half of a test in `crates/kernel/src/split_faces/tests.rs` changes.

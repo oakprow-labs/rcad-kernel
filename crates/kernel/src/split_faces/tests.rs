@@ -89,7 +89,7 @@ impl Case {
         });
         let [first, second] = &bodies;
         let vertices = new_vertices(first, second, tolerance()).unwrap();
-        let arcs = new_arcs(first, second, &vertices, tolerance()).unwrap();
+        let arcs = new_arcs(first, second, (&vertices, &[]), tolerance()).unwrap();
         let edges = arc_edges(first, second, &arcs, tolerance()).unwrap();
         let cut =
             [0, 1].map(|i| split_edges(&bodies[i], SIDES[i], &vertices, tolerance()).unwrap());

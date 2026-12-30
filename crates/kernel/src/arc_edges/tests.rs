@@ -64,7 +64,7 @@ fn an_arc_from_seam_to_seam_is_one_edge_wherever_its_curve_starts() {
         for leans in [false, true] {
             let (a, b) = drum_and_box(seam, leans);
             let vertices = new_vertices(&a, &b, tolerance()).unwrap();
-            let arcs = new_arcs(&a, &b, &vertices, tolerance()).unwrap();
+            let arcs = new_arcs(&a, &b, (&vertices, &[]), tolerance()).unwrap();
             let edges = arc_edges(&a, &b, &arcs, tolerance()).unwrap();
             assert_eq!(edges.len(), 1);
             let edge = &edges[0];

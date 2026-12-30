@@ -34,6 +34,8 @@ pub(crate) struct SplitFaces {
     /// Where the other body touches a face and no arc runs: the new vertices
     /// that have none here, once for each face they are listed on.
     pub(crate) touches: Vec<Touch>,
+    /// Where an edge of the other body runs inside a face and only touches it.
+    pub(crate) stretches: Vec<TouchedStretch>,
 }
 
 /// A place on a face that the other body touches.
@@ -43,6 +45,16 @@ pub(crate) struct Touch {
     pub(crate) face: StableId,
     pub(crate) at: Point3,
     /// The tolerance that the new vertex stores.
+    pub(crate) tolerance: Option<f64>,
+}
+
+/// A straight stretch inside a face that the other body touches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TouchedStretch {
+    /// The ID that the face has in the operand, which its pieces name.
+    pub(crate) face: StableId,
+    pub(crate) ends: [Point3; 2],
+    /// The larger tolerance that the new vertices at its ends store.
     pub(crate) tolerance: Option<f64>,
 }
 
@@ -720,6 +732,7 @@ pub(crate) fn split_faces(
     }
     Ok(SplitFaces {
         touches,
+        stretches: Vec::new(),
         body: work.body,
         vertices: work.vertices,
         // Every arc is on one face, and that face took all of its arcs.

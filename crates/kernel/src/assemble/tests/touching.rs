@@ -149,7 +149,7 @@ fn a_closed_side_sewn_to_an_open_one_joins_all_four_ends() {
 /// The box from `low` to `high` in the axes of `to`, built in the `which`th of
 /// the 24 ways: from each corner along each of its edges. The body is the same
 /// but for the IDs and where each loop starts.
-fn built(to: &Frame, low: [f64; 3], high: [f64; 3], which: usize) -> Solid {
+pub(super) fn built(to: &Frame, low: [f64; 3], high: [f64; 3], which: usize) -> Solid {
     let (z, x) = (which / 4, which % 4);
     let way = |axis: usize, up: bool| {
         let mut way = [0.0; 3];

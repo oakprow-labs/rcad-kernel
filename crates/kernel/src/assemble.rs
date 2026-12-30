@@ -4,6 +4,7 @@
 pub(crate) mod history;
 
 use crate::arc_edges::ArcEdge;
+use crate::edge_contacts::{EdgeContact, Place};
 use crate::face_groups::choose::{Choice, ChosenGroup};
 use crate::face_groups::{Pieces, face_of};
 use crate::face_pairs::faces_by_id;
@@ -13,6 +14,7 @@ use crate::split_faces::SplitFaces;
 use crate::{
     BooleanFault, EntityRef, LocateError, Operand, PointInFace, ReportError, locate_in_face,
 };
+use geometry::Point3;
 use numeric::Tolerance;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use topology::{Body, Edge, Face, HalfEdge, Handle, StableId, TopologyError, Vertex};
@@ -308,6 +310,65 @@ struct Assembly<'a> {
 }
 
 impl Assembly<'_> {
+    /// Refuses a result that would touch itself along a stretch: where both
+    /// operands keep what they have there, four sides meet at it.
+    fn check_contacts(&self, contacts: &[EdgeContact]) -> Result<(), AssembleError> {
+        for contact in contacts {
+            let [a, b] = contact.ends.map(|end| self.new[end].position);
+            let middle = a + (b - a) * 0.5;
+            let reach = self.reach_to_faces(&self.new[contact.ends[0]])?;
+            if self.keeps_at(0, contact.of[0], middle, reach)?
+                && self.keeps_at(1, contact.of[1], middle, reach)?
+            {
+                let mut at = Vec::new();
+                for (operand, place) in self.operands.into_iter().zip(contact.of) {
+                    at.push(match place {
+                        Place::In(face) => EntityRef::face(operand.faces().id(face)?),
+                        Place::On(edge) => EntityRef::edge(operand.edges().id(edge)?),
+                    });
+                }
+                let fault = BooleanFault::NonManifoldResult { at };
+                return Err(AssembleError::Fault(fault));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the operand `rank` keeps a face, or a piece of one, that holds
+    /// `middle` of those at `place`: the face itself, or the two at the edge.
+    fn keeps_at(
+        &self,
+        rank: usize,
+        place: Place,
+        middle: Point3,
+        reach: Tolerance,
+    ) -> Result<bool, AssembleError> {
+        let operand = self.operands[rank];
+        let faces = match place {
+            Place::In(face) => vec![face],
+            Place::On(edge) => {
+                let halfedge = operand.edges().get(edge)?.halfedge();
+                let twin = operand.halfedges().get(halfedge)?.twin();
+                vec![face_of(operand, halfedge)?, face_of(operand, twin)?]
+            }
+        };
+        let names = faces
+            .into_iter()
+            .map(|face| operand.faces().id(face).map(EntityRef::face))
+            .collect::<Result<Vec<_>, _>>()?;
+        let part = &self.parts[rank];
+        let body = part.pieces.body;
+        for face in faces_by_id(body) {
+            if names.contains(&part.pieces.name(face)?)
+                && part.choice(face)? != Choice::Drop
+                && locate_in_face(body, face, middle, reach)? != PointInFace::Outside
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// For each operand, the side of each arc that is kept: of both or of none.
     fn pairs(&self, arcs: &[ArcEdge]) -> Result<[Vec<Option<KeptSide>>; 2], AssembleError> {
         let mut pairs = [Vec::new(), Vec::new()];
@@ -423,7 +484,8 @@ impl Assembly<'_> {
 /// those to be turned over seen from their other side.
 ///
 /// `operands` are the two bodies before they were split and `splits` after, by
-/// `arcs` and `new`, and `chosen` is what
+/// `arcs` and `new`, `contacts` are the stretches where the two touch without
+/// crossing, and `chosen` is what
 /// [`choose_groups`](crate::face_groups::choose::choose_groups) gives for them.
 /// All of these are only read.
 ///
@@ -440,7 +502,8 @@ impl Assembly<'_> {
 ///
 /// # Errors
 ///
-/// [`BooleanFault::NonManifoldResult`] if four kept sides meet along an arc, or if
+/// [`BooleanFault::NonManifoldResult`] if four kept sides meet along an arc or
+/// a contact, or if
 /// two parts of the boundary that is kept meet in one point and nowhere around
 /// it, as `new` has it: at the tolerances that the operands store, not only at
 /// `tolerance`. Any other number of kept sides but none and two, or two that do
@@ -453,7 +516,7 @@ pub(crate) fn assemble(
     splits: [&SplitFaces; 2],
     chosen: [&[ChosenGroup]; 2],
     arcs: &[ArcEdge],
-    new: &[NewVertex],
+    (new, contacts): (&[NewVertex], &[EdgeContact]),
     tolerance: Tolerance,
 ) -> Result<Assembled, AssembleError> {
     let parts = [
@@ -467,6 +530,7 @@ pub(crate) fn assemble(
         new,
         tolerance,
     };
+    assembly.check_contacts(contacts)?;
     let kept = assembly.pairs(arcs)?;
     let [first, second] = &assembly.parts;
     let (first_cut, first_free) = first.cut(&splits[0].arcs, &kept[0])?;

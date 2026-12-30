@@ -198,7 +198,6 @@ fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
         // Across the top, the same cube, and part of an edge line.
         boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]),
         cube(),
-        boxed([2.0, 8.0, 8.0], [6.0, 12.0, 12.0]),
         // Over the top from corner to corner, on its diagonal.
         level_block([-2.0, -2.0, 8.0], [s, s], [12.0 / s, 2.0, 2.0]),
         // Into the top from a corner.
@@ -209,6 +208,14 @@ fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
     for other in others {
         let (a, b) = pair(&cube(), &other);
         assert_edge_on_face(&a, &b);
+    }
+}
+
+#[test]
+fn a_box_on_part_of_an_edge_line_only_touches_it_and_is_answered() {
+    let (a, b) = pair(&cube(), &boxed([2.0, 8.0, 8.0], [6.0, 12.0, 12.0]));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert_eq!(found(a, b).len(), 2);
     }
 }
 

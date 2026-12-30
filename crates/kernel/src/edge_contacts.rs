@@ -4,6 +4,7 @@
 use crate::face_groups::face_of;
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::new_vertices::{NewVertex, NewVertexError, new_vertices_along};
+use crate::split_faces::{SplitFaces, TouchedStretch};
 use crate::{BooleanFault, EntityRef, Kind, LocateError, Operand, PointInFace, locate_in_face};
 use geometry::{Cylinder, Line, Plane, Point3, Surface, SurfaceNearest, Vector3};
 use numeric::Tolerance;
@@ -29,16 +30,66 @@ pub(crate) struct EdgeContact {
     pub(crate) of: [Place; 2],
     /// Whether the boundaries cross there, or only touch.
     pub(crate) crosses: bool,
+    /// The edge and the face it was first found on, which a refusal names.
+    pub(crate) found: Found,
+}
+
+/// An operand, an edge of it and a face of the other, as their places in the
+/// order of the operands and of the IDs.
+pub(crate) type Found = (usize, StableId, StableId);
+
+/// The names of the edge and the face of [`Found`], as `EdgeOnFace`.
+pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
+    BooleanFault::EdgeOnFace {
+        edge: EntityRef::edge(edge),
+        face: EntityRef::face(face),
+    }
+}
+
+/// The new vertices of a boolean of `first` and `second`, and the stretches
+/// where the two touch without crossing. Bodies that cross along a stretch are
+/// `EdgeOnFace`.
+pub(crate) fn touching_contacts(
+    first: &Body,
+    second: &Body,
+    tolerance: Tolerance,
+) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
+    let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
+    let crossing = contacts.iter().filter(|contact| contact.crosses);
+    if let Some(found) = crossing.map(|contact| contact.found).min() {
+        return Err(NewVertexError::Fault(on_face(found)));
+    }
+    Ok((vertices, contacts))
+}
+
+/// Tells each split operand the stretches that the other body touches inside
+/// its faces, where no arc runs, so that no point that places a group is there.
+pub(crate) fn keep_off(
+    operands: [&Body; 2],
+    splits: [&mut SplitFaces; 2],
+    contacts: &[EdgeContact],
+    vertices: &[NewVertex],
+) -> Result<(), TopologyError> {
+    for (side, split) in splits.into_iter().enumerate() {
+        for contact in contacts {
+            let Place::In(face) = contact.of[side] else {
+                continue;
+            };
+            let [a, b] = contact.ends.map(|end| &vertices[end]);
+            split.stretches.push(TouchedStretch {
+                face: operands[side].faces().id(face)?,
+                ends: [a.position, b.position],
+                tolerance: a.tolerance.into_iter().chain(b.tolerance).reduce(f64::max),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The new vertices of a boolean of `first` and `second`, and the contacts
 /// between them, in the order of their ends. Straight edges have contacts: a
 /// curved one that shares a stretch with a face is `EdgeOnFace`, as are faces
 /// that overlap and a contact that only a stored tolerance makes.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the boolean takes it with the touching contacts")
-)]
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
@@ -49,20 +100,25 @@ pub(crate) fn edge_contacts(
     // One for each stretch, however many edges and faces see it.
     let mut found = BTreeMap::new();
     for (side, pairs) in near.iter().enumerate() {
-        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<Handle<Face>>)> = BTreeMap::new();
-        for &(edge, face) in pairs {
+        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<NearFace>)> = BTreeMap::new();
+        for &(edge, face, lies) in pairs {
             let id = bodies[side].edges().id(edge)?;
             let entry = faces.entry(id).or_insert((edge, Vec::new()));
-            entry.1.push(face);
+            entry.1.push((face, lies));
         }
         for (edge, faces) in faces.into_values() {
             stretches(bodies, side, edge, &faces, &vertices, tolerance, &mut found)?;
         }
     }
     let mut contacts = Vec::with_capacity(found.len());
-    for ((ends, _), (of, along, middle)) in found {
+    for ((ends, _), (of, along, middle, found)) in found {
         let crosses = judged(bodies, of, along, middle, tolerance)?;
-        contacts.push(EdgeContact { ends, of, crosses });
+        contacts.push(EdgeContact {
+            ends,
+            of,
+            crosses,
+            found,
+        });
     }
     Ok((vertices, contacts))
 }
@@ -72,8 +128,11 @@ pub(crate) fn edge_contacts(
 type Along = (usize, Handle<Edge>);
 
 /// The ends of a stretch and what it is on of each operand, with the places, the
-/// edge for its tangent and a point in its middle.
-type Stretches = BTreeMap<([usize; 2], [(Kind, StableId); 2]), ([Place; 2], Along, Point3)>;
+/// edge for its tangent, a point in its middle and where it was first found.
+type Stretches = BTreeMap<([usize; 2], [(Kind, StableId); 2]), ([Place; 2], Along, Point3, Found)>;
+
+/// A face that an edge can meet, and whether the edge lies in its carrier.
+type NearFace = (Handle<Face>, bool);
 
 /// Adds the stretches of a straight edge of operand `side` that are in or on
 /// one of `faces` of the other.
@@ -81,7 +140,7 @@ fn stretches(
     bodies: [&Body; 2],
     side: usize,
     handle: Handle<Edge>,
-    faces: &[Handle<Face>],
+    faces: &[NearFace],
     vertices: &[NewVertex],
     tolerance: Tolerance,
     found: &mut Stretches,
@@ -112,7 +171,7 @@ fn stretches(
     for piece in cuts.windows(2) {
         let [(from, _, first), (to, _, last)] = [piece[0], piece[1]];
         let middle = curve.evaluate(0.5 * (from + to))?;
-        for &face in faces {
+        for &(face, lies) in faces {
             let place = locate_in_face(other, face, middle, reach)?;
             if place == PointInFace::Outside {
                 continue;
@@ -124,9 +183,13 @@ fn stretches(
                 }))
             };
             // An end with no vertex, or a corner with none, is not a stretch
-            // that can be cut out.
+            // that can be cut out. An edge that leaves the face's carrier has
+            // none there, and is not in the face.
             let (Some(first), Some(last)) = (first, last) else {
-                return Err(refused()?);
+                if lies {
+                    return Err(refused()?);
+                }
+                continue;
             };
             let surface = other.faces().get(face)?.surface();
             let off = off_surface(surface, middle)?;
@@ -151,9 +214,10 @@ fn stretches(
             }
             let ends = [first.min(last), first.max(last)];
             let names = [name(bodies[0], of[0])?, name(bodies[1], of[1])?];
+            let first_found = (side, body.edges().id(handle)?, other.faces().id(face)?);
             found
                 .entry((ends, names))
-                .or_insert((of, (side, handle), middle));
+                .or_insert((of, (side, handle), middle, first_found));
         }
     }
     Ok(())

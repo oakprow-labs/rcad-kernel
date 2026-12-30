@@ -760,6 +760,23 @@ fn a_leaning_seam_in_a_face_is_taken_strictly_within_the_angular_tolerance() {
     }
 }
 
+// The straight edges of a half drum have the flat side on one hand and the wall
+// on the other, so the face that leans from one is that of the box.
+#[test]
+fn an_edge_of_a_wall_that_leans_off_a_flat_face_is_refused() {
+    let round = half_cylinder(5.0, 8.0, &world(), tolerance()).unwrap().body;
+    let lean = 2.0 * tolerance().angular();
+    for x in [5.0_f64, -5.0] {
+        let to = at_side_of_half_drum(x);
+        let out = to.x_axis();
+        let origin = to.origin() - out * (2.0 * lean);
+        let z = to.z_axis() + out * lean;
+        let tilted = Frame::new(origin, z, to.x_axis(), tolerance()).unwrap();
+        let side = boxed(&tilted, [-2.0, -2.0, 1.0], [0.0, 2.0, 3.0]);
+        assert_edge_on_face([&side.body, &round], &format!("half drum at {x}"));
+    }
+}
+
 // The edge of the box is moved square to the wall, out of the drum and into it.
 // Exactly the tolerance off is not tested: the distance rounds either way there.
 #[test]

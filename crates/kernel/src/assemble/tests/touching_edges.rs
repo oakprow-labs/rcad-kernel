@@ -428,3 +428,65 @@ fn a_face_that_meets_the_other_far_from_a_contact_is_refused() {
         }
     }
 }
+
+// A square bar that stands on its edge from y = 2 to past the cube's side, its
+// far end `rise` higher: the edge is in the top where the two meet, and the
+// tolerance or more off its plane at the far end.
+#[test]
+fn a_long_edge_that_leaves_the_plane_of_a_face_is_answered_or_refused() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    for x in [4.0, 8.0] {
+        for rise in [1.5 * T, 2.0 * T] {
+            let corner = |[dx, dz]: [f64; 2]| p([x + dx, 2.0, 8.0 + dz]);
+            let corners = [[0.0, 0.0], [2.0, 2.0], [0.0, 4.0], [-2.0, 2.0]].map(corner);
+            let curves = (0..4)
+                .map(|i| Line::between(corners[i], corners[(i + 1) % 4], tolerance()).unwrap())
+                .map(ProfileCurve::Line)
+                .collect();
+            let profile =
+                Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+            let by = Vector3::new(0.0, 10.0, rise);
+            let long = crate::extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+            let what = format!("{x} {rise}");
+            // On the cube's edge and 1.2 T up where it leaves, the two edges
+            // part with no vertex.
+            let refused = x == 8.0 && rise == 2.0 * T;
+            // Up to 0.9 T there, the side edge is cut where the contact ends.
+            let less = if rise < 2.0 * T {
+                [9, 13, 6, 6, 1, 0]
+            } else {
+                BOX
+            };
+            let pairs = [
+                ([&cube.body, long.body()], 512.0),
+                ([long.body(), &cube.body], 80.0),
+            ];
+            for (pair, volume) in pairs {
+                for operation in OPERATIONS {
+                    match go(operation, pair, 0) {
+                        Ok(result) if operation == Operation::Intersection && !refused => {
+                            assert_eq!(counts(result.body()), NOTHING, "{what}");
+                        }
+                        Ok(result) if operation == Operation::Subtraction && !refused => {
+                            assert_eq!(counts(result.body()), less, "{what}");
+                            let found = measures(result.body(), 512.0)[0];
+                            assert!((found - volume).abs() < 1e-2, "{what}: {found}");
+                        }
+                        Err(RunError::Refused(error)) => {
+                            let right = match error.fault() {
+                                BooleanFault::EdgeOnFace { .. } => refused,
+                                BooleanFault::NonManifoldResult { .. } => {
+                                    !refused && operation == Operation::Union
+                                }
+                                _ => false,
+                            };
+                            assert!(right, "{what} {operation:?}: {:?}", error.fault());
+                        }
+                        other => panic!("{what} {operation:?}: {other:?}"),
+                    }
+                }
+            }
+        }
+    }
+}

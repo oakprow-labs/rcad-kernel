@@ -684,3 +684,29 @@ fn a_mitred_drum_that_crosses_another_along_its_ellipse_is_refused() {
         assert!(refused, "{fault:?}");
     }
 }
+
+// The edge of the box is moved square to the wall, out of the drum and into it.
+#[test]
+fn an_edge_near_a_wall_that_it_crosses_is_on_it_strictly_within_the_tolerance() {
+    let round = drum(&world(), [0.0; 3], [5.0, 8.0], PI).body;
+    let at = |off: f64| {
+        let [x, y] = [3.0 + 0.6 * off * T, 4.0 + 0.8 * off * T];
+        boxed(&world(), [x, 1.0, 2.0], [6.0, y, 6.0]).body
+    };
+    for off in [0.5, 1.0 - 1.0 / 1024.0] {
+        for off in [off, -off] {
+            let what = format!("{off}");
+            let found = answered([&round, &at(off)], 1.0, &what);
+            let common = found[0][1].1[0];
+            assert!((common - 4.0 * notch()).abs() < 1e-1, "{what}: {common}");
+        }
+    }
+    for off in [1.0 + 1.0 / 1024.0, 2.0] {
+        for off in [off, -off] {
+            for fault in faults([&round, &at(off)], &format!("{off}")) {
+                let near = matches!(fault, BooleanFault::GuardBandViolation { .. });
+                assert!(near, "{off}: {fault:?}");
+            }
+        }
+    }
+}

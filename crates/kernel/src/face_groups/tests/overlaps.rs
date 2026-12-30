@@ -261,6 +261,15 @@ fn a_point_on_a_face_that_is_not_listed_with_its_own_is_an_error() {
                     panic!("{operand}: {found:?}");
                 };
                 assert_eq!([face.id, on.id], pair);
+                // The same face listed with another one says nothing of this.
+                let another = [pair[0], pair[0]];
+                made.splits[operand].overlaps.insert(another, same);
+                let found = made.choose(Union);
+                assert!(
+                    matches!(found, Err(ChooseError::OnOther { .. })),
+                    "{operand}: {found:?}"
+                );
+                made.splits[operand].overlaps.remove(&another);
                 made.splits[operand].overlaps.insert(pair, same);
             }
         }

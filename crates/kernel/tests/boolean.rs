@@ -116,7 +116,7 @@ fn answer(a: Body, b: Body, operation: Operation) -> String {
     match run(a, b, operation) {
         Ok(result) => {
             let body = result.body();
-            let held = if body.shells().len() == 0 {
+            let held = if body.shells().is_empty() {
                 0.0
             } else {
                 volume(body)

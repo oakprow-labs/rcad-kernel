@@ -1087,3 +1087,31 @@ fn a_line_on_a_wall_far_from_a_contact_is_not_refused() {
     let found = pair.is_contact(&curve, range, &stretch, tolerance());
     assert!(!found.unwrap());
 }
+
+// The contact ends where the curve has no vertex, so what is left of the piece
+// past it is judged as any piece is, and is inside both faces.
+#[test]
+fn a_piece_that_runs_past_a_contact_is_kept_on_the_far_side() {
+    let (a, b) = cube_pair();
+    let (pair, curve, _) = crossing_at_the_top(&a, &b);
+    let vertices = vertices_of(&a, &b);
+    let at = |y| parameter_on(curve.curve.as_ref(), p([4.0, y, 8.0]), tolerance()).unwrap();
+    // The piece is from y = 4 to 8.
+    for covered in [[4.0, 6.0], [6.0, 8.0]] {
+        let [one, other] = covered.map(at);
+        let mut stretch = contact_beside(&a, &pair, 0.0);
+        (stretch.from, stretch.to) = (one.min(other), one.max(other));
+        let mut arcs = Vec::new();
+        let found = pair.arcs(
+            (&curve, &[stretch]),
+            &vertices,
+            tolerance(),
+            &mut arcs,
+            &mut vec![0; vertices.len()],
+        );
+        let Err(NewArcError::EndWithoutVertex { at, .. }) = found else {
+            panic!("{covered:?}: {found:?}");
+        };
+        assert_eq!(key(at), key(p([4.0, 6.0, 8.0])), "{covered:?}");
+    }
+}

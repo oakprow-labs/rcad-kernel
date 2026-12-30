@@ -408,6 +408,28 @@ fn rim_of(body: &Body, face: Handle<Face>) -> Result<Vec<[Point3; 2]>, NewVertex
     Ok(pieces)
 }
 
+/// `at` moved square onto the whole plane or cylinder, `None` on the axis of a
+/// cylinder, which is over no one place of the wall.
+fn onto(
+    surface: &(dyn Surface + Send + Sync),
+    at: Point3,
+) -> Result<Option<Point3>, NewVertexError> {
+    let any = surface.as_any();
+    // Not the nearest point of the patch, which stops at the patch's domain.
+    if let Some(plane) = any.downcast_ref::<Plane>() {
+        let frame = plane.frame();
+        let off = (at - frame.origin()).dot(frame.z_axis());
+        Ok(Some(at - frame.z_axis() * off))
+    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
+        let frame = cylinder.frame();
+        let foot = frame.origin() + frame.z_axis() * (at - frame.origin()).dot(frame.z_axis());
+        let out = (at - foot).normalized().ok();
+        Ok(out.map(|out| foot + out * cylinder.radius()))
+    } else {
+        Err(LocateError::UnsupportedSurface.into())
+    }
+}
+
 /// Whether `at`, moved square onto the whole surface of a face, is on the face.
 fn over(
     body: &Body,
@@ -415,22 +437,8 @@ fn over(
     at: Point3,
     tolerance: Tolerance,
 ) -> Result<bool, NewVertexError> {
-    let surface = body.faces().get(face)?.surface();
-    let any = surface.as_any();
-    // Not the nearest point of the patch, which stops at the patch's domain.
-    let on = if let Some(plane) = any.downcast_ref::<Plane>() {
-        let frame = plane.frame();
-        at - frame.z_axis() * (at - frame.origin()).dot(frame.z_axis())
-    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
-        let frame = cylinder.frame();
-        let foot = frame.origin() + frame.z_axis() * (at - frame.origin()).dot(frame.z_axis());
-        // A point on the axis is over no one place of the wall.
-        let Ok(out) = (at - foot).normalized() else {
-            return Ok(false);
-        };
-        foot + out * cylinder.radius()
-    } else {
-        return Err(LocateError::UnsupportedSurface.into());
+    let Some(on) = onto(body.faces().get(face)?.surface(), at)? else {
+        return Ok(false);
     };
     Ok(locate_in_face(body, face, on, tolerance)? != PointInFace::Outside)
 }
@@ -495,8 +503,11 @@ fn overlapping(
     let seen = |at: Point3| [(at - from).dot(across), (at - from).dot(ways[0])];
     for &a in &rims[0] {
         for &b in &rims[1] {
-            if let Some(at) = crossing(a, b, seen, tolerance.angular()) {
-                gaps.push(off_surface(surfaces[1], at)?);
+            // The piece is a chord of the rim, inside a wall that it is on.
+            if let Some(at) = crossing(a, b, seen, tolerance.angular())
+                && let Some(on) = onto(surfaces[0], at)?
+            {
+                gaps.push(off_surface(surfaces[1], on)?);
             }
         }
     }

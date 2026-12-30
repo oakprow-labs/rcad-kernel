@@ -617,6 +617,18 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-37, the contacts along edges.
 
+## Faces at a right angle can be taken to overlap
+
+**What.** `overlapping` asks that two faces leave a contact the same way by the sign of one dot product. For faces at a right angle that is zero but for rounding, so in a turned placement it can be positive. The only places then compared can lie on the line that the two faces share, and the faces are taken to be on one another. A prism with a notched section and one with a trapezium section, which touch along one line, are subtracted as they stand, but refused as `EdgeOnFace` in 166 of 500 turns about the origin. The labels of such a contact are wrong too: `On`, where every side is `Outside`.
+
+**When it matters.** For bodies in turned placements that touch along a line with faces at right angles. P5-38 must have this fixed before it lifts the refusal of an overlap, since the arcs of that pair of faces would be left out and their labels would be wrong.
+
+**Options.**
+1. **Ask that the two directions are near one another,** as with a dot product over one half, with a test on turned bodies. In its own change, since it turns refusals into answers. Recommended.
+2. Compare a place inside the shared part too, and not only its corners.
+
+**Source.** P5-38, part 1, its review. The test itself is older, from P5-37.
+
 ## A box and a drum: flush faces, and near misses
 
 **What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).

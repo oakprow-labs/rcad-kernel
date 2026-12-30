@@ -5916,22 +5916,33 @@ A very small curve that only touches the plane can give the error too, though a 
 
 **Source.** P5-16 (PR #324, `crates/intersect/src/curve_surface/plane.rs`).
 
-## Some pairs of circles and ellipses of one plane or cylinder are not solved
+## Circles and ellipses without a closed form are searched, and can be refused
 
-**What.** `intersect_curve_curve` takes two circles or ellipses for one if a bound on the distance between them, which can be about twice the real distance, is less than the tolerance. It returns `IntersectError::UnsupportedCurve` for two that it does not take for one, where
-1. both are ellipses and share a plane;
-2. both are ellipses of a cylinder, and the one that is followed stays less than the tolerance from the other's plane all the way round, which two steep sections can do while many tolerances apart where they are level;
-3. either is on a cylinder without going round its axis: a loop in or near a tangent plane, small enough to lie within the tolerance of the cylinder.
+**What.** `intersect_curve_curve` sends two ellipses of a plane, two ellipses of a cylinder of which one keeps within the tolerance of the other's plane, and loops on a cylinder to the search that splines use (`crates/intersect/src/curve_curve/parts.rs`). It halves them until their chords say that they are nearer than the tolerance or not, so two that are large for the tolerance and about the tolerance apart for a long way take more than its million steps and give `IntersectError::BudgetExceeded`. So does a pair so far from the origin that rounding is a sixteenth of the tolerance where they are near.
 
-**When it matters.** (3) takes a loop of radius under `sqrt(2 r tol)` on a cylinder of radius `r`: 4.5 mm on a 10 m cylinder at 0.001 mm. (2) takes two sections a small fraction of a degree apart, or a little further if they are steep.
+**When it matters.** Two ellipses of radii 40 m and 20 m that run 15 times 1e-5 mm apart are refused. In a release build the slowest refusal of about 1,100 pairs of nearly equal ellipses took 3.5 s on the development machine, with other work on it.
 
 **Options**
-1. **Leave it** until the last part of P5-36. Recommended: the search for splines (`crates/intersect/src/curve_curve/parts.rs`) can take these too.
-2. **Solve (2) as other sections are.** The distance between the two is already worked out without their planes; only the refusal and its tests remain.
+1. **Leave it.** Recommended: design.md asks for 100 times the tolerance between features that are not coincident, and such pairs are within a few of it.
+2. **Bound the distance from an ellipse in closed form,** as from a line or a circle, so that a long way needs few halvings.
 
-**Cost.** Option 2 is small, in `crates/intersect/src/curve_curve/carrier.rs`, with tests of steep sections.
+**Cost.** Option 2 is a bound of its own in `crates/intersect/src/curve_curve/strands.rs`.
 
-**Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
+**Source.** P5-36, ellipses (PR #492).
+
+## A short stretch across the seam of the curve followed is lost
+
+**What.** The seam of a whole circle or ellipse cuts a stretch so that each range is in one piece, and each piece is judged by itself. A stretch of 1.5 tolerances with the seam of the curve followed in its middle has two pieces shorter than the tolerance, and is reported as a point. With the seam elsewhere it is a stretch.
+
+**When it matters.** For arcs that run together for one to two tolerances, which design.md's guard band keeps out of a model.
+
+**Options**
+1. **Judge a stretch by its whole length** before cutting it at the seam. Recommended.
+2. **Leave it.**
+
+**Cost.** Option 1 changes `between_ends` in `crates/intersect/src/curve_curve.rs` and the runs in `crates/intersect/src/curve_curve/runs.rs`.
+
+**Source.** Found in P5-36, ellipses (PR #492); the rule is from PR #426.
 
 ## Curves off their surface by about the tolerance are judged by samples and bounds
 
@@ -5943,7 +5954,7 @@ A very small curve that only touches the plane can give the error too, though a 
 **When it matters.** Only where curves are off their surface by about the tolerance, or where two sections are nearly one. design.md's guard band asks for 100 times the tolerance between features that are not coincident.
 
 **Options**
-1. **Leave it** until the last part of P5-36. Recommended: the search for splines (`crates/intersect/src/curve_curve/parts.rs`) can take these pairs too.
+1. **Leave it.** Recommended: it matters only for curves that are nearly one.
 2. **Work out where the distance turns** as the zeros of a trigonometric polynomial.
 
 **Cost.** Option 2 changes `two_ways` and `conics` in `crates/intersect/src/curve_curve/carrier.rs`, and needs tests at the narrowest partings.
@@ -5951,6 +5962,8 @@ A very small curve that only touches the plane can give the error too, though a 
 **Source.** PR #426, P5-36, part 1 (`crates/intersect/src/curve_curve/carrier.rs`).
 
 ## Two curves with a spline that stay about the tolerance apart along a bend are refused
+
+This holds for the pairs of ellipses and of loops that are searched the same way.
 
 **What.** `intersect_curve_curve` halves a pair with a spline until chords of the two curves say that they are nearer than the tolerance or not. Over a bend of radius `r` a chord of length `h` is `h^2 / 8r` off its curve, so the halving stops at about `sqrt(4 r gap)`, where `gap` is how far the distance is from the tolerance. A pair that needs more than about a million steps gives `IntersectError::BudgetExceeded`. Where both are splines and one is a copy of the other, however it was split or its parameter scaled, their control points settle it at once.
 

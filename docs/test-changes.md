@@ -1101,6 +1101,25 @@ In `crates/kernel/src/assemble/tests.rs`, what `assert_membership` asks at one p
 
 The new unit tests in `crates/kernel/src/locate_solid/tests/corpus.rs` ask about points of one operand of each hard case in the other. The function they test is private to the crate, so they include `crates/kernel/tests/hard_cases.rs` as a module. `Piece`, its `build`, `Case` with its fields `name`, `tol`, `a` and `b`, `corpus`, `rotated` and `placements` become `pub(crate)` there. No case, `#[test]` function, assertion or expected value changed. The eight tests of the file now run twice, once in each test binary.
 
+## Pairs of ellipses and of loops that were refused are answered (P5-36, ellipses) — 2026-12-29
+
+Three tests expected `UnsupportedCurve` for pairs that are solved now. Each is
+replaced, in the same file and place, by a test of the same configurations with
+their answers, in both orders, under a name that says what they are. The answers
+are worked out in each test from the equations of the curves.
+
+| Test that is gone, in `crates/intersect/tests` | Test in its place | What it expects |
+|---|---|---|
+| `two_different_ellipses_on_a_plane_are_not_solved_yet`, `curve_curve_conics.rs` | `different_ellipses_on_a_plane_meet_where_their_equations_agree` | two touches for radii 8 + 2 tolerances and 4 beside 8 and 4; four crossings for the quarter turn |
+| `ellipses_that_are_within_the_tolerance_in_parts_are_not_solved`, `curve_curve_cylinder.rs` | `ellipses_that_are_within_the_tolerance_in_parts_touch_in_each` | a touch in each of the two parts, for sections 1.05 tolerances apart along the axis; none at 1.2, as before |
+| `loops_that_do_not_go_round_the_axis_are_not_solved`, `curve_curve_sections.rs` | `loops_that_do_not_go_round_the_axis_meet_where_their_equations_agree` | crossings of the same loops with the sloped section, the level circle and each other: two each, and four for the two ovals, on both cylinders, level and tilted |
+
+The helper `not_solved` gives way to `cross_at`, and `through_section` is new.
+Where a loop crosses the sloped section its parameter is held to 1e-5, not 1e-6:
+the loop is off the cylinder, so the nearest point in space is not quite the one
+square to the surface. Sections 1.2 tolerances apart are still expected not to
+meet. No other test changed.
+
 ## A plate cut through its hole is split now (P5-25, part 2) — 2026-12-26
 
 A face with holes was refused with `FaceHasHoles`. The second part of P5-25 splits it where chains join its holes to the loop that is split, so one half of a test in `crates/kernel/src/split_faces/tests.rs` changes.

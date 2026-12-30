@@ -9,7 +9,6 @@ use crate::curve_roots::{BINARY, JUST_OVER, JUST_UNDER};
 use crate::fixtures::{frame, tol};
 use geometry::{Circle, Curve, Ellipse, Line, ParameterRange};
 use rcad_intersect::Contact::{Tangent, Transversal};
-use rcad_intersect::{IntersectError, intersect_curve_curve};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The ruling at `angle`, from height `from` to height `to`.
@@ -128,13 +127,34 @@ fn ellipses_moved_along_the_axis_by_less_than_the_tolerance_are_one() {
     only_overlaps(&result, &[((0.0, TAU), (0.0, TAU), true)]);
 }
 
-/// Apart by less than the tolerance square to their planes, and by more along
-/// the axis: they are within it on some of the way only.
+/// Moved along the axis by `rise`, a section of slope 0.5 is about
+/// `rise / sqrt(1 + 0.25 sin^2 t)` from where it was: over the tolerance at
+/// angles 0 and pi, and nearest, within it, a quarter turn from them. There the
+/// curves fall at 0.5 across the gap, so the two nearest points are aside along
+/// the circle of the cylinder by `rise * 0.5 / 1.25` in all, half to each.
 #[test]
-fn ellipses_that_are_within_the_tolerance_in_parts_are_not_solved() {
-    let near = cut(4.0 + 1.05 * BINARY, 0.5);
-    let result = intersect_curve_curve(&cut(4.0, 0.5), &near, &can(), binary());
-    assert_eq!(result.unwrap_err(), IntersectError::UnsupportedCurve);
+fn ellipses_that_are_within_the_tolerance_in_parts_touch_in_each() {
+    let rise = 1.05 * BINARY;
+    let (low, near) = (cut(4.0, 0.5), cut(4.0 + rise, 0.5));
+    let apart = |t: f64| {
+        let p = low.evaluate(t).unwrap();
+        (-1000..=1000)
+            .map(|i| (t + f64::from(i) * 1e-6).rem_euclid(TAU))
+            .map(|u| near.evaluate(u).unwrap() - p)
+            .map(|d| d.length())
+            .fold(f64::INFINITY, f64::min)
+    };
+    assert!(apart(0.0) > BINARY && apart(PI) > BINARY);
+    assert!(apart(FRAC_PI_2) < BINARY && apart(3.0 * FRAC_PI_2) < BINARY);
+    let result = solve(&low, &near, &can(), binary());
+    let aside = 0.5 * rise * 0.5 / 1.25 / 8.0;
+    only_points(
+        &result,
+        &[
+            (FRAC_PI_2 - aside, FRAC_PI_2 + aside, Tangent),
+            (3.0 * FRAC_PI_2 + aside, 3.0 * FRAC_PI_2 - aside, Tangent),
+        ],
+    );
     nothing(&cut(4.0, 0.5), &cut(4.0 + 1.2 * BINARY, 0.5));
 }
 

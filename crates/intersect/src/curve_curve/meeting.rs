@@ -1,7 +1,7 @@
 //! The one point of a part without a stretch.
 
 use super::CurveCurvePoint;
-use super::carrier::Shared;
+use super::carrier::{Shared, past};
 use super::parts::{Parts, Place};
 use super::strands::{Search, Strand};
 use super::track::Track;
@@ -112,11 +112,19 @@ impl Parts<'_> {
         let mut ends = cuts.iter().filter(|c| self.walked().ends_at(c.walked));
         let place = if let Some(end) = ends.next().or(cuts.first()) {
             self.at_end(*end)?
-        } else {
-            match crossed {
-                Some(t) => self.crossing_beside(part, t)?,
-                None => self.touch(part)?,
+        } else if let Some(t) = crossed {
+            // Where the polygons cross says nothing of which of several
+            // crossings of two circles or ellipses is the middle one.
+            let middle = match self.walked().spline() {
+                None => self.middle_crossing(part)?,
+                Some(_) => None,
+            };
+            match middle {
+                Some(place) => place,
+                None => self.crossing_beside(part, t)?,
             }
+        } else {
+            self.touch(part)?
         };
         let contact = crossed.map_or(Contact::Tangent, |_| Contact::Transversal);
         let p = self.walked().at(place.walked)?;
@@ -147,6 +155,35 @@ impl Parts<'_> {
             }
             step *= 2.0;
         }
+    }
+
+    /// The middle one of the places of a part where the walked curve gets from
+    /// one side of the other to the other side, counted from where the part
+    /// starts and not from a seam. They are looked for among `SAMPLES` places.
+    fn middle_crossing(&self, part: &[usize]) -> Result<Option<Place>, IntersectError> {
+        let (from, to) = self.span(part);
+        let at = |t: f64| self.aside(part, self.folded(t));
+        let still = past(self.tolerance()).linear();
+        let mut before: Option<(f64, f64)> = None;
+        let mut changes = Vec::new();
+        for i in 0..=SAMPLES {
+            let t = (from + (to - from) * i as f64 / SAMPLES as f64).min(to);
+            let here = at(t)?;
+            if !here.is_square || here.left.abs() < still {
+                continue;
+            }
+            if let Some((low, side)) = before
+                && side * here.left < 0.0
+            {
+                changes.push((low, t, side));
+            }
+            before = Some((t, here.left));
+        }
+        let Some(&(low, high, side)) = changes.get(changes.len() / 2) else {
+            return Ok(None);
+        };
+        let is_before = |t: f64| Ok(at(t)?.left * side > 0.0);
+        Ok(Some(at(end_of(low, high, &is_before)?)?.place))
     }
 
     /// Where in a part without ends the curves touch: where they are furthest past

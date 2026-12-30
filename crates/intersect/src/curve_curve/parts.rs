@@ -1,4 +1,5 @@
-//! The points and stretches of two curves of which at least one is a spline.
+//! The points and stretches of two curves that have no closed form: a pair with
+//! a spline, two ellipses that no plane or height parts, or loops on a cylinder.
 //!
 //! The pairs of parameters at which the curves are nearer than the tolerance
 //! make up parts of the plane of the two parameters. Each strand is one piece of

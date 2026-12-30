@@ -10,8 +10,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum IntersectError {
-    /// The curve, or the pair of curves, is not of a kind the function is
-    /// solved for.
+    /// A curve is not of a kind the function is solved for.
     UnsupportedCurve,
     /// A curve that is to lie in a surface does not: it is the tolerance or
     /// more from it somewhere.
@@ -45,9 +44,7 @@ pub enum IntersectError {
 impl fmt::Display for IntersectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedCurve => {
-                write!(f, "this curve, or this pair of curves, is not supported")
-            }
+            Self::UnsupportedCurve => write!(f, "a curve of this kind is not supported"),
             Self::CurveNotOnSurface {} => write!(f, "a curve does not lie in the surface"),
             Self::UnsupportedSurface => write!(f, "this surface is not supported"),
             Self::SingularIntersection { point } => write!(

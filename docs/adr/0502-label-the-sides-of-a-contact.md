@@ -39,4 +39,4 @@ P5-38 answers booleans of bodies with faces on one plane. The later steps need t
 - `crates/kernel/src/new_arcs.rs` (`new_arcs`)
 - docs/plan.md, P5-38 and P5-39
 
-Edit (2026-12-30): PR #PRNUM sets a limit on the angle after all. Faces are on one another only if their directions at the contact are strictly within 60 degrees, which mends the case of faces at a right angle. See its file.
+Edit (2026-12-30): PR #503 sets a limit on the angle after all. Faces are on one another only if their directions at the contact are strictly within 60 degrees, which mends the case of faces at a right angle. See its file.

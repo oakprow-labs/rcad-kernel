@@ -592,16 +592,17 @@ real p-curve and expect it kept on a side that has no face.
 ## Contacts along edges: curved and crossing ones are refused, and some straight ones are not found
 
 **What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body. The boolean takes those where the two bodies only touch. It has these limits.
-- A stretch where the bodies cross is `EdgeOnFace`. P5-37 takes those next.
-- Where a face meets the other's face further than the guard band from the contact, as with faces at under about a hundredth of a radian, the call is `EdgeOnFace`.
-- Where the faces that cross a contact are drawn away from the edge, but by less than the guard band, they are taken to be the contact. A cylinder's wall with two lines that near the edge is judged by the nearer one.
 - Every curved or closed contact is `EdgeOnFace`, whether the bodies touch or cross there. That takes in the rims of two drums that meet end to end with seams that do not line up, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
 - A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
 - A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, it gives no contact and the step that finds the vertices judges it as before.
 - Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a face is followed by 32 straight pieces.
 - Flush faces that are slightly tilted are often `TangentContact` from the step that finds the vertices, as in the boolean of today, and not `EdgeOnFace`.
+- A stretch where the bodies cross is `EdgeOnFace`. P5-37 takes those next.
+- Where a face meets the other's face further than the guard band from the contact, as with faces at under about a hundredth of a radian, the call is `EdgeOnFace`.
+- Where the faces that cross a contact are drawn away from the edge, but by less than the guard band, they are taken to be the contact. A cylinder's wall with two lines that near the edge is judged by the nearer one.
+- Faces that lie nearly on one another, where an edge leaves the carrier of a face with no vertex there, can be `Unsolved`: the piece is no contact, and the point that places a group can then fall on the other body.
 
-**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The last, for a caller who reads the kind of the refusal.
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges that cross along one another, the seventh and the eighth, for thin wedges and small slivers, and the last, for faces that are nearly flush.
 
 **Options.**
 1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.

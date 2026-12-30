@@ -1149,8 +1149,9 @@ The other 1151 pairs are `EdgeOnFace` as before.
 `edges_that_share_a_stretch_with_a_face_are_still_refused` in
 `crates/kernel/src/new_vertices/tests/lying.rs` had among its six boxes the one
 on [2, 6] x [8, 12] x [8, 12], which shares part of an edge line with the cube
-and only touches it. That box now gives two vertices, in both orders. The other
-five are `EdgeOnFace` as before.
+and only touches it. That box now gives two vertices, in both orders, and is
+checked by `a_box_on_part_of_an_edge_line_only_touches_it_and_is_answered`
+beside it. The other five are `EdgeOnFace` as before.
 
 Helpers in several test files changed for new parameters: `new_arcs` takes the
 contacts (none in the tests of the steps), `assemble` takes them, `SplitFaces`

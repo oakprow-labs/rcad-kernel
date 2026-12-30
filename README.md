@@ -105,7 +105,7 @@ below that, Missing at 0.
 | NURBS | Works | Curves and surfaces: evaluation, derivatives, knot insertion and removal, splitting and joining |
 | Fitting | Mostly works | Curves and surfaces to a tolerance. Very uneven or near-duplicate points can fit badly, as a corpus of hard inputs records |
 | Construction | Works | Extruded, revolved, lofted and swept surfaces, profiles and path frames. Extruded, revolved, lofted and swept bodies are built, the revolved ones from a profile without holes |
-| Booleans | Partial | Union, intersection and subtraction of solids of planes and cylinders that cross cleanly. Touching, nearly touching and shared faces, other surfaces and closed cavities are refused |
+| Booleans | Partial | Union, intersection and subtraction of solids of planes and cylinders that cross cleanly. Solids that only touch at points or along straight edges are answered. Shared faces, crossings along an edge, curved contacts, near misses, other surfaces and closed cavities are refused |
 | Feature tree | Missing | Phase 6, not yet planned in detail |
 | Tessellation | Missing | Phase 7, not yet planned in detail |
 
@@ -279,8 +279,9 @@ Phases 1 to 4 are done (✅). Phase 4 builds surfaces from
 curves (including lofts and sweeps), planar profiles, path frames, the operator
 that makes a hole through a solid, and extruded, revolved, lofted and swept
 bodies. The shared tracks are done (✅). Phase 5 has started (🚧): there
-is a public boolean for solids of planes and cylinders that cross cleanly.
-Shapes that touch or share a face come later.
+is a public boolean for solids of planes and cylinders that cross cleanly, or
+only touch at points or along straight edges. Shapes that share a face come
+later.
 [docs/plan.md](https://github.com/oakprow-labs/rcad-kernel/blob/main/docs/plan.md) lists every task and what it depends on.
 
 ## Building and testing

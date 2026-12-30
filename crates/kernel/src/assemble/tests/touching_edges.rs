@@ -1,5 +1,6 @@
 //! Edges that run along a face or an edge of the other body and touch it there
-//! without crossing, through `run`, against the quarter cells.
+//! without crossing, through `run`, against the quarter cells and, on the wall
+//! of a drum, against volumes.
 
 use super::end_to_end::{round_trip_at, totals};
 use super::*;

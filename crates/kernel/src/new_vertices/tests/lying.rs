@@ -209,7 +209,10 @@ fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
         let (a, b) = pair(&cube(), &other);
         assert_edge_on_face(&a, &b);
     }
-    // Part of an edge line: the two only touch there, which is answered.
+}
+
+#[test]
+fn a_box_on_part_of_an_edge_line_only_touches_it_and_is_answered() {
     let (a, b) = pair(&cube(), &boxed([2.0, 8.0, 8.0], [6.0, 12.0, 12.0]));
     for (a, b) in [(&a, &b), (&b, &a)] {
         assert_eq!(found(a, b).len(), 2);

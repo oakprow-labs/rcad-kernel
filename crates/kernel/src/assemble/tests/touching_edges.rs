@@ -490,3 +490,61 @@ fn a_long_edge_that_leaves_the_plane_of_a_face_is_answered_or_refused() {
         }
     }
 }
+
+// The same bar where it has no vertex at the side it leaves by: its edge does
+// not lie in the plane of the top, so it is no contact, and the two are
+// answered as bodies that meet at its near end.
+#[test]
+fn a_long_edge_that_leaves_a_face_with_no_vertex_there_is_answered() {
+    let cube = boxed(&world(), [0.0; 3], [8.0; 3]);
+    let fine = Tolerance::new(1e-5, 1e-11).unwrap();
+    let cut_at_the_side = [9, 13, 6, 6, 1, 0];
+    for (tolerance, x, rises) in [
+        (tolerance(), 4.0, &[1.7, 2.5, 3.0][..]),
+        (tolerance(), 8.0, &[2.5, 3.0]),
+        (fine, 4.0, &[1.7, 2.0, 2.5, 3.0]),
+        (fine, 8.0, &[2.5, 3.0]),
+    ] {
+        for &rise in rises {
+            let what = format!("{:e} {x} {rise}", tolerance.linear());
+            let corner = |[dx, dz]: [f64; 2]| p([x + dx, 2.0, 8.0 + dz]);
+            let corners = [[0.0, 0.0], [2.0, 2.0], [0.0, 4.0], [-2.0, 2.0]].map(corner);
+            let curves = (0..4)
+                .map(|i| Line::between(corners[i], corners[(i + 1) % 4], tolerance).unwrap())
+                .map(ProfileCurve::Line)
+                .collect();
+            let profile =
+                Profile::new(curves, Vec::new(), tolerance.angular(), tolerance).unwrap();
+            let by = Vector3::new(0.0, 10.0, rise * tolerance.linear());
+            let long = crate::extrude_solid(&profile, by, tolerance, IdSource::new()).unwrap();
+            let less = if x == 8.0 { cut_at_the_side } else { BOX };
+            let pairs = [
+                ([&cube.body, long.body()], less, 512.0),
+                ([long.body(), &cube.body], BOX, 80.0),
+            ];
+            for (pair, shape, volume) in pairs {
+                for operation in OPERATIONS {
+                    let [a, b] = on_one_source(pair, 0);
+                    let options = BooleanOptions::default().with_tolerance(tolerance);
+                    match run(operation, a, b, options) {
+                        Ok(result) if operation == Operation::Intersection => {
+                            assert_eq!(counts(result.body()), NOTHING, "{what}");
+                        }
+                        Ok(result) if operation == Operation::Subtraction => {
+                            assert_eq!(counts(result.body()), shape, "{what}");
+                            let found = measures(result.body(), 512.0)[0];
+                            assert!((found - volume).abs() < 1e-2, "{what}: {found}");
+                        }
+                        Err(RunError::Refused(error)) => {
+                            let fault = error.fault();
+                            let right = matches!(fault, BooleanFault::NonManifoldResult { .. });
+                            let right = right && operation == Operation::Union;
+                            assert!(right, "{what} {operation:?}: {fault:?}");
+                        }
+                        other => panic!("{what} {operation:?}: {other:?}"),
+                    }
+                }
+            }
+        }
+    }
+}

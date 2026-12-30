@@ -602,7 +602,7 @@ real p-curve and expect it kept on a side that has no face.
 - Where the faces that cross a contact are drawn away from the edge, but by less than the guard band, they are taken to be the contact. A cylinder's wall with two lines that near the edge is judged by the nearer one.
 - Faces that lie nearly on one another, where an edge leaves the carrier of a face with no vertex there, can be `Unsolved`: the piece is no contact, and the point that places a group can then fall on the other body.
 
-**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges that cross along one another, the seventh and the eighth, for thin wedges and small slivers, and the last, for faces that are nearly flush.
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for bodies that cross along an edge, the seventh and the eighth, for faces at very flat angles, and the last, for faces that are nearly flush.
 
 **Options.**
 1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.

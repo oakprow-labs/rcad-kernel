@@ -44,6 +44,113 @@ fn the_table_of_what_is_kept_and_turned_over() {
     }
 }
 
+#[test]
+fn the_table_of_what_is_kept_where_faces_are_on_one_another() {
+    use Choice::{Drop, Keep};
+    use Operand::{First, Second};
+    use Operation::{Intersection, Subtraction, Union};
+    use Side::{OnOpposite, OnSame};
+    for (operation, operand, side, want) in [
+        (Union, First, OnSame, Keep),
+        (Union, First, OnOpposite, Drop),
+        (Union, Second, OnSame, Drop),
+        (Union, Second, OnOpposite, Drop),
+        (Intersection, First, OnSame, Keep),
+        (Intersection, First, OnOpposite, Drop),
+        (Intersection, Second, OnSame, Drop),
+        (Intersection, Second, OnOpposite, Drop),
+        (Subtraction, First, OnSame, Drop),
+        (Subtraction, First, OnOpposite, Keep),
+        (Subtraction, Second, OnSame, Drop),
+        (Subtraction, Second, OnOpposite, Drop),
+    ] {
+        let found = choice(operation, operand, side);
+        assert_eq!(found, want, "{operation:?} {operand:?} {side:?}");
+    }
+}
+
+/// A solid at an edge: the eighths of a turn from `from` on, `span` of them.
+#[derive(Clone, Copy)]
+struct Wedge {
+    from: u32,
+    span: u32,
+}
+
+impl Wedge {
+    fn holds(self, eighth: u32) -> bool {
+        (eighth + 8 - self.from) % 8 < self.span
+    }
+
+    /// Its two faces: the way each goes, and whether the solid is the way round
+    /// from it.
+    fn faces(self) -> [(u32, bool); 2] {
+        [(self.from, true), ((self.from + self.span) % 8, false)]
+    }
+}
+
+/// The side of `other` that a face of a wedge is on.
+fn side_at((way, ahead): (u32, bool), other: Wedge) -> Side {
+    match other.faces().iter().find(|face| face.0 == way) {
+        Some(face) if face.1 == ahead => Side::OnSame,
+        Some(_) => Side::OnOpposite,
+        None if other.holds(way) => Side::Inside,
+        None => Side::Outside,
+    }
+}
+
+// What is kept of the two faces of each is the boundary of the regularised set
+// operation of the two solids, facing the way it faces.
+#[test]
+fn the_table_keeps_the_boundary_of_every_two_wedges_round_an_edge() {
+    let wedges: Vec<_> = (0..8)
+        .flat_map(|from| (1..8).map(move |span| Wedge { from, span }))
+        .collect();
+    let mut overlapped = 0;
+    for &a in &wedges {
+        for &b in &wedges {
+            let sides = [
+                a.faces().map(|f| side_at(f, b)),
+                b.faces().map(|f| side_at(f, a)),
+            ];
+            let on = sides[0]
+                .iter()
+                .any(|side| matches!(side, Side::OnSame | Side::OnOpposite));
+            overlapped += u32::from(on);
+            for operation in OPERATIONS {
+                let mut kept = [Vec::new(), Vec::new()];
+                for (i, (wedge, operand)) in [(a, Operand::First), (b, Operand::Second)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    for ((way, ahead), side) in wedge.faces().into_iter().zip(sides[i]) {
+                        match choice(operation, operand, side) {
+                            Choice::Keep => kept[i].push((way, ahead)),
+                            Choice::TurnOver => kept[i].push((way, !ahead)),
+                            Choice::Drop => {}
+                        }
+                    }
+                }
+                let inside = |eighth| match operation {
+                    Operation::Union => a.holds(eighth) || b.holds(eighth),
+                    Operation::Intersection => a.holds(eighth) && b.holds(eighth),
+                    Operation::Subtraction => a.holds(eighth) && !b.holds(eighth),
+                };
+                let boundary: Vec<_> = (0..8)
+                    .filter(|&way| inside(way) != inside((way + 7) % 8))
+                    .map(|way| (way, inside(way)))
+                    .collect();
+                if on {
+                    assert!(kept[1].len() < 2, "{operation:?}");
+                }
+                let mut all = kept.concat();
+                all.sort_unstable();
+                assert_eq!(all, boundary, "{operation:?}");
+            }
+        }
+    }
+    assert!(overlapped > 0);
+}
+
 /// Two solids, and what is known of them.
 struct Known {
     solids: [Solid; 2],

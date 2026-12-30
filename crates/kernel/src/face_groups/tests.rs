@@ -18,9 +18,10 @@ use std::sync::Arc;
 use test_bodies::membership::{Membership, Primitive};
 use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder};
-use topology::{Body, HalfEdge, IdSource, LoopBoundary, MeasureOptions};
+use topology::{Body, HalfEdge, IdSource, LoopBoundary, MeasureOptions, RigidTransform};
 
 mod choose;
+mod overlaps;
 mod search;
 
 const T: f64 = 1.0 / 1024.0;
@@ -498,6 +499,8 @@ fn whole(body: &Body) -> SplitFaces {
         arcs: Vec::new(),
         touches: Vec::new(),
         stretches: Vec::new(),
+        labels: Vec::new(),
+        overlaps: Default::default(),
     }
 }
 

@@ -288,6 +288,14 @@ fn an_unsolved_failure_names_the_operand_entities_that_it_has() {
             vec![a],
         ),
         (
+            Failure::Choose(ChooseError::Mislabelled {
+                face: a,
+                label: Side::OnSame,
+                side: Side::Outside,
+            }),
+            vec![a],
+        ),
+        (
             Failure::Assemble(AssembleError::Unpaired { faces, kept: 1 }),
             vec![a, b],
         ),

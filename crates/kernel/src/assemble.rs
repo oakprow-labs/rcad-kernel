@@ -251,7 +251,8 @@ fn ends_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<[Handle<Vertex>; 2
     Ok([start.origin(), end.origin()])
 }
 
-/// Sews the free halfedges with these IDs together. The edge is that of the first.
+/// Sews the free halfedges with these IDs together. The edge is that of the
+/// first, with the larger of the two stored tolerances.
 fn sew(
     body: &mut Body,
     pair: [StableId; 2],
@@ -313,7 +314,7 @@ impl Assembly<'_> {
     /// Refuses a result that would touch itself along a stretch: where both
     /// operands keep what they have there, four sides meet at it.
     fn check_contacts(&self, contacts: &[EdgeContact]) -> Result<(), AssembleError> {
-        for contact in contacts {
+        for contact in contacts.iter().filter(|contact| !contact.crosses) {
             let [a, b] = contact.ends.map(|end| self.new[end].position);
             let middle = a + (b - a) * 0.5;
             let reach = self.reach_to_faces(&self.new[contact.ends[0]])?;
@@ -538,9 +539,16 @@ pub(crate) fn assemble(
     let mut joined = Joined::new(&assembly.parts, [&first_cut, &second_cut])?;
     let old = OldVertices::of(&joined, operands, new)?;
     let mut edges = Vec::with_capacity(arcs.len());
-    for pair in first_free.into_iter().zip(second_free) {
+    for (arc, pair) in arcs.iter().zip(first_free.into_iter().zip(second_free)) {
         edges.push(match pair {
-            (Some(a), Some(b)) => Some(sew(&mut joined.body, [a, b], &old)?),
+            (Some(a), Some(b)) => {
+                // An arc that is an operand's edge keeps that edge and its ID.
+                let mut pair = [a, b];
+                if arc.held.is_some_and(|(side, _)| side == 1) {
+                    pair.reverse();
+                }
+                Some(sew(&mut joined.body, pair, &old)?)
+            }
             _ => None,
         });
     }

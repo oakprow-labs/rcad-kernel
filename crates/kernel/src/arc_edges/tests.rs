@@ -1,6 +1,9 @@
 use super::*;
+use crate::Operand;
+use crate::edge_contacts::touching_contacts;
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::new_vertices;
+use crate::split_edges::split_edges;
 use geometry::{Frame, Line, Vector2, Vector3};
 use nurbs::NurbsCurve;
 use std::f64::consts::PI;
@@ -387,5 +390,53 @@ fn a_part_of_a_spline_is_inside_its_patch_to_the_last_bit() {
         for t in [domain.start(), domain.end()] {
             assert!(!held.outside(surfaces, t).unwrap(), "{i}");
         }
+    }
+}
+
+// A boolean has no `NonManifoldResult` that names such an arc, as each operand
+// keeps one side of an arc where they cross, so its names are read here.
+#[test]
+fn an_arc_that_is_an_edge_names_the_edge_and_the_face_it_is_in() {
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let base = block(
+        [8.0; 3],
+        &frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        tolerance(),
+    );
+    // One face at the edge on the y axis of the wedge rises and one falls.
+    let place = frame([4.0, 2.0, 8.0], [half, 0.0, half], [half, 0.0, -half]);
+    let wedge = block([2.0, 4.0, 1.0], &place, tolerance());
+    let ids = IdSource::new();
+    let [base, wedge] = [base.unwrap().body, wedge.unwrap().body].map(|from| {
+        let mut body = Body::new(ids.clone());
+        body.copy_from_with_new_ids(&from).unwrap();
+        body
+    });
+    let top = base.faces().iter().find(|(_, face)| {
+        let plane = face.surface().as_any().downcast_ref::<Plane>().unwrap();
+        plane.frame().origin().z == 8.0 && plane.frame().z_axis().z == 1.0
+    });
+    let top = EntityRef::face(base.faces().id(top.unwrap().0).unwrap());
+    let ridge = wedge.edges().iter().find(|(_, edge)| {
+        let domain = edge.curve().domain();
+        [domain.start(), domain.end()].iter().all(|&t| {
+            let end = edge.curve().evaluate(t).unwrap();
+            (end.x - 4.0).abs() < T && (end.z - 8.0).abs() < T
+        })
+    });
+    let ridge = EntityRef::edge(wedge.edges().id(ridge.unwrap().0).unwrap());
+    for (operands, want) in [
+        ([&base, &wedge], [top, ridge]),
+        ([&wedge, &base], [ridge, top]),
+    ] {
+        let [first, second] = operands;
+        let (new, contacts) = touching_contacts(first, second, tolerance()).unwrap();
+        let cuts = [
+            split_edges(first, Operand::First, &new, tolerance()).unwrap(),
+            split_edges(second, Operand::Second, &new, tolerance()).unwrap(),
+        ];
+        let edges = contact_edges(operands, [&cuts[0], &cuts[1]], &contacts, tolerance()).unwrap();
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].names, want);
     }
 }

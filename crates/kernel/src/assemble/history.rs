@@ -175,7 +175,10 @@ pub(crate) fn record_history(
     let mut sewn = BTreeSet::new();
     for (arc, edge) in arcs.iter().zip(edges) {
         if let Some(edge) = edge {
-            history.tell_arc(arc, edge)?;
+            // An operand's own edge is kept or a piece of one, not made.
+            if arc.held.is_none() {
+                history.tell_arc(arc, edge)?;
+            }
             sewn.extend(arc.ends.into_iter().flatten());
         }
     }

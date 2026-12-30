@@ -165,7 +165,9 @@ pub enum BooleanFault {
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: the two cross along it, or
     /// faces overlap there, or the edge is curved. Bodies that only touch along
-    /// a straight edge are answered. Lifted by P5-37, P5-38 and P5-39.
+    /// a straight edge are answered, and so are bodies that cross along a
+    /// straight edge inside a face, where that face and the two beside the edge
+    /// are flat. Lifted by P5-37, P5-38 and P5-39.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch
@@ -424,9 +426,10 @@ pub(crate) fn counts(body: &Body) -> String {
 /// # Not supported yet
 ///
 /// These are a typed error: faces on one surface that touch or overlap, an edge
-/// in a face, tangent contact, equal cylinders that cross, a sheet, a cavity,
-/// and any face that is on neither a plane nor a cylinder, even one far from the
-/// other body.
+/// in a face but for the cases that
+/// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact,
+/// equal cylinders that cross, a sheet, a cavity, and any face that is on
+/// neither a plane nor a cylinder, even one far from the other body.
 /// Nor is an edge on a curve type of the caller's own: a call with one may be
 /// refused. A later version may give a body for the same call. Which fault a
 /// case gives, and the order of the checks, are not promised.

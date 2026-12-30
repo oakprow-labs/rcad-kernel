@@ -503,6 +503,27 @@ fn a_contact_that_only_a_stored_tolerance_makes_is_refused() {
     assert_edge_on_face(&cube(), &beside);
 }
 
+// Leaving the top's edge at x = 8, 0.7 T beside it and rising 8 T in 10, on an
+// edge that stores 3 T: the middle of the stretch from y = 2.4 to 3.75 is
+// strictly within the tolerance of the top's plane and further than it from the
+// top's edge.
+#[test]
+fn a_stretch_off_an_edge_by_more_than_the_tolerance_that_the_edge_stores_is_refused() {
+    let x = 8.0 + 0.7 * T;
+    let mut wedge = prism(
+        &[
+            [x, 2.0, 8.0],
+            [x + 2.0, 2.0, 9.0],
+            [x + 2.0, 2.0, 11.0],
+            [x + 1.0, 2.0, 10.0],
+        ],
+        [0.0, 10.0, 8.0 * T],
+    );
+    let long = edge_at(&wedge, p(x, 7.0, 8.0 + 4.0 * T));
+    wedge.set_edge_tolerance(long, Some(3.0 * T)).unwrap();
+    assert_edge_on_face(&cube(), &wedge);
+}
+
 // --- boundaries --------------------------------------------------------------
 
 // Past the ridge of a roof, in the plane of one side and 0.7 T off the other:
@@ -983,11 +1004,15 @@ fn a_long_edge_is_a_contact_up_to_the_side_it_leaves_by_within_the_tolerance() {
     }
 }
 
-// The prism crosses the top along two edges, each with its own face of the cube
-// to name: the refusal names the one that comes first.
+// Two edges of the prism are rulings of the drum's wall, which it crosses there,
+// each with its own edge to name: the refusal names the one that comes first.
 #[test]
 fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
-    let (a, b) = pair(&cube(), &diamond(6.0));
+    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = cylinder(5.0, 8.0, &place, tolerance()).unwrap().body;
+    let corners = [[0.0, 0.0], [3.0, 4.0], [3.0, 8.0], [-3.0, 8.0], [-3.0, 4.0]];
+    let prism = prism(&corners.map(|[x, y]| [x, y, 2.0]), [0.0, 0.0, 4.0]);
+    let (a, b) = pair(&drum, &prism);
     for (a, b) in [(&a, &b), (&b, &a)] {
         let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
         let crossing = contacts.iter().filter(|contact| contact.crosses);
@@ -997,6 +1022,16 @@ fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
         assert_ne!(on_face(found[0]), on_face(found[1]));
         let error = touching_contacts(a, b, tolerance()).unwrap_err();
         assert_eq!(error, NewVertexError::Fault(on_face(found[0])));
+    }
+}
+
+// The prism crosses the top along two edges that are inside it: both are arcs.
+#[test]
+fn two_edges_that_are_crossed_inside_a_flat_face_are_not_refused() {
+    let (a, b) = pair(&cube(), &diamond(6.0));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let (_, contacts) = touching_contacts(a, b, tolerance()).unwrap();
+        assert_eq!(contacts.iter().filter(|contact| contact.crosses).count(), 2);
     }
 }
 
@@ -1221,6 +1256,7 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
             body: cube.duplicate(),
             vertices: Vec::new(),
             arcs: Vec::new(),
+            faces: Default::default(),
             touches: Vec::new(),
             stretches: Vec::new(),
         };

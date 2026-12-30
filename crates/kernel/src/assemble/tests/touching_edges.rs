@@ -12,36 +12,36 @@ use test_bodies::diagonal_cells::DiagonalCells;
 
 /// Where the grid of the quarter cells is, and the length of its unit.
 #[derive(Clone, Copy)]
-struct Grid {
-    to: Frame,
-    unit: f64,
+pub(super) struct Grid {
+    pub(super) to: Frame,
+    pub(super) unit: f64,
 }
 
-const PLAIN: fn() -> Grid = || Grid {
+pub(super) const PLAIN: fn() -> Grid = || Grid {
     to: world(),
     unit: 1.0,
 };
 
 /// Every grid the bodies are tried on: as given and turned, at three units.
-fn grids() -> impl Iterator<Item = Grid> {
+pub(super) fn grids() -> impl Iterator<Item = Grid> {
     [0.125, 1.0, 1000.0]
         .into_iter()
         .flat_map(|unit| near(unit).into_iter().map(move |to| Grid { to, unit }))
 }
 
 /// A body and the same as quarter cells.
-struct Operand {
-    body: Body,
-    cells: DiagonalCells,
+pub(super) struct Operand {
+    pub(super) body: Body,
+    pub(super) cells: DiagonalCells,
 }
 
 impl Grid {
-    fn point(&self, [x, y, z]: [f64; 3]) -> Point3 {
+    pub(super) fn point(&self, [x, y, z]: [f64; 3]) -> Point3 {
         let way = self.to.x_axis() * x + self.to.y_axis() * y + self.to.z_axis() * z;
         self.to.origin() + way * self.unit
     }
 
-    fn block(&self, low: [i32; 3], high: [i32; 3]) -> Operand {
+    pub(super) fn block(&self, low: [i32; 3], high: [i32; 3]) -> Operand {
         let at = |c: [i32; 3]| c.map(|x| f64::from(x) * self.unit);
         Operand {
             body: boxed(&self.to, at(low), at(high)).body,
@@ -51,12 +51,12 @@ impl Grid {
 
     /// The polygon with these `[x, z]` corners from `y = from` to `y = to`,
     /// with its edges in the order of the corners.
-    fn prism(&self, corners: &[[i32; 2]], from: i32, to: i32) -> Operand {
+    pub(super) fn prism(&self, corners: &[[i32; 2]], from: i32, to: i32) -> Operand {
         self.raised(corners, [from, to], 0.0)
     }
 
     /// The same, with the body `rise` further along z than its cells.
-    fn raised(&self, corners: &[[i32; 2]], [from, to]: [i32; 2], rise: f64) -> Operand {
+    pub(super) fn raised(&self, corners: &[[i32; 2]], [from, to]: [i32; 2], rise: f64) -> Operand {
         let at = |i: usize| {
             let [x, z] = corners[i % corners.len()].map(f64::from);
             self.point([x, f64::from(from), z + rise / self.unit])
@@ -75,7 +75,7 @@ impl Grid {
     }
 }
 
-fn go(
+pub(super) fn go(
     operation: Operation,
     [first, second]: [&Body; 2],
     built: usize,
@@ -96,7 +96,7 @@ fn of_cells(operation: Operation, [a, b]: [&DiagonalCells; 2]) -> DiagonalCells 
 /// That `result` of these operands is what the cells have, with its report, and
 /// is loaded from what it saves.
 #[track_caller]
-fn assert_cells(
+pub(super) fn assert_cells(
     result: &BooleanResult,
     operands: [&Body; 2],
     want: &DiagonalCells,
@@ -121,7 +121,7 @@ fn assert_cells(
 /// The three operations in both orders of the operands and of their building:
 /// the body that the cells have, or a refusal where that would touch itself.
 #[track_caller]
-fn assert_oracle([a, b]: [&Operand; 2], unit: f64, what: &str) {
+pub(super) fn assert_oracle([a, b]: [&Operand; 2], unit: f64, what: &str) {
     for [one, two] in [[a, b], [b, a]] {
         for operation in OPERATIONS {
             let want = of_cells(operation, [&one.cells, &two.cells]);
@@ -146,7 +146,7 @@ fn assert_oracle([a, b]: [&Operand; 2], unit: f64, what: &str) {
 }
 
 #[track_caller]
-fn made(operation: Operation, [a, b]: [&Operand; 2]) -> Body {
+pub(super) fn made(operation: Operation, [a, b]: [&Operand; 2]) -> Body {
     match go(operation, [&a.body, &b.body], 0) {
         Ok(result) => result.body().duplicate(),
         Err(error) => panic!("{operation:?}: {error:?}"),
@@ -173,7 +173,7 @@ fn touching_names(operation: Operation, [a, b]: [&Operand; 2]) -> Vec<&'static s
 }
 
 #[track_caller]
-fn assert_edge_on_face([a, b]: [&Operand; 2]) {
+pub(super) fn assert_edge_on_face([a, b]: [&Operand; 2]) {
     for pair in [[a, b], [b, a]] {
         for operation in OPERATIONS {
             match go(operation, pair.map(|o| &o.body), 0) {
@@ -188,7 +188,7 @@ fn assert_edge_on_face([a, b]: [&Operand; 2]) {
     }
 }
 
-const CUBE: [[i32; 3]; 2] = [[0; 3], [8; 3]];
+pub(super) const CUBE: [[i32; 3]; 2] = [[0; 3], [8; 3]];
 
 /// A square standing on its edge from `(4, 2, 8)` to `(4, 6, 8)`.
 const DIAMOND: [[i32; 2]; 4] = [[4, 8], [6, 10], [4, 12], [2, 10]];
@@ -350,18 +350,30 @@ fn l_plate(grid: &Grid, corners: &[[i32; 2]]) -> Body {
     on_one_source([made.body(), made.body()], 0)[0].duplicate()
 }
 
-// The same with a face of the wedge on each side of the top: it crosses the top
-// and only touches the plate's edge, and a crossing stretch is still refused.
+// The square's edge on the cube's edge at x = z = 8 crosses there, edge on edge,
+// and its corner at x = 8, z = 4 only touches the side of the cube from inside.
 #[test]
 fn a_crossing_stretch_beside_a_touching_one_is_refused() {
     let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    let corners = [[8, 8], [10, 6], [10, 2], [6, 2], [8, 4], [6, 6]];
+    assert_edge_on_face([&cube, &grid.prism(&corners, 2, 6)]);
+}
+
+// A face of the wedge is on each side of the top: it crosses the top inside it,
+// which is an arc, and only touches the plate's edge. The sunk prism crosses the
+// cube's top along two edges.
+#[test]
+fn a_crossing_stretch_inside_a_face_is_answered_beside_a_touching_one() {
+    let grid = PLAIN();
     let mut plate = grid.block([0, 0, 0], [4, 8, 2]);
+    plate.cells = plate.cells.union(&grid.block([0, 0, 0], [8, 4, 2]).cells);
     plate.body = l_plate(&grid, &[[0, 0], [8, 0], [8, 4], [4, 4], [4, 8], [0, 8]]);
     let wedge = grid.prism(&[[4, 2], [6, 4], [6, 0]], 2, 10);
-    assert_edge_on_face([&plate, &wedge]);
+    assert_oracle([&plate, &wedge], 1.0, "beside a touching one");
     let cube = grid.block(CUBE[0], CUBE[1]);
     let sunk = grid.prism(&[[4, 6], [6, 8], [4, 10], [2, 8]], 2, 6);
-    assert_edge_on_face([&cube, &sunk]);
+    assert_oracle([&cube, &sunk], 1.0, "sunk to its middle");
 }
 
 // The first boolean leaves two vertices in the middle of a straight edge of the

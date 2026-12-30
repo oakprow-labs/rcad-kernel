@@ -6,7 +6,7 @@
 use super::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, Operation, counts,
 };
-use crate::arc_edges::arc_edges;
+use crate::arc_edges::{arc_edges, contact_edges};
 use crate::assemble::history::record_history;
 use crate::assemble::{AssembleError, Assembled, assemble};
 use crate::edge_contacts::{keep_off, touching_contacts};
@@ -15,7 +15,7 @@ use crate::face_groups::choose::{ChooseError, choose_groups};
 use crate::new_arcs::{NewArcError, new_arcs};
 use crate::new_vertices::NewVertexError;
 use crate::split_edges::{SplitError, split_edges};
-use crate::split_faces::{SplitFaceError, SplitFaces, split_faces};
+use crate::split_faces::{SplitFaceError, split_faces};
 use crate::{Operand, Report, check_operands};
 use numeric::Tolerance;
 use std::fmt;
@@ -155,14 +155,17 @@ fn steps(
     let [first, second] = operands;
     let (new, contacts) = touching_contacts(first, second, tolerance)?;
     let arcs = new_arcs(first, second, (&new, &contacts), tolerance)?;
-    let arcs = arc_edges(first, second, &arcs, tolerance)?;
-    let split = |body, side| -> Result<SplitFaces, Why> {
-        let cut = split_edges(body, side, &new, tolerance)?;
-        Ok(split_faces(&cut, side, &arcs, &new, tolerance)?)
-    };
+    let mut arcs = arc_edges(first, second, &arcs, tolerance)?;
+    let cuts = [
+        split_edges(first, Operand::First, &new, tolerance)?,
+        split_edges(second, Operand::Second, &new, tolerance)?,
+    ];
+    let cut = [&cuts[0], &cuts[1]];
+    arcs.extend(contact_edges(operands, cut, &contacts, tolerance)?);
+    let split = |cut, side| split_faces(cut, side, &arcs, &new, tolerance);
     let [mut a, mut b] = [
-        split(first, Operand::First)?,
-        split(second, Operand::Second)?,
+        split(&cuts[0], Operand::First)?,
+        split(&cuts[1], Operand::Second)?,
     ];
     keep_off(operands, [&mut a, &mut b], &contacts, &new).map_err(SplitFaceError::from)?;
     let splits = [&a, &b];

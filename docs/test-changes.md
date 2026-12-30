@@ -1120,6 +1120,28 @@ the loop is off the cylinder, so the nearest point in space is not quite the one
 square to the surface. Sections 1.2 tolerances apart are still expected not to
 meet. No other test changed.
 
+## Edges inside a flat face that the bodies cross along are answered (P5-37, edge as arc) — 2026-12-30
+
+Two tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps its
+name and its assertions on an input that is still refused, and its old input is a
+case with its new answer beside it.
+
+- `a_crossing_stretch_beside_a_touching_one_is_refused` in
+  `crates/kernel/src/assemble/tests/touching_edges.rs` takes a prism that crosses
+  an edge of the cube along one of its own edges and touches its side with
+  another. The plate with the wedge, and the sunk prism, are now held to the
+  quarter cells in
+  `a_crossing_stretch_inside_a_face_is_answered_beside_a_touching_one`. The
+  union of the plate and the wedge is `NonManifoldResult`.
+- `bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them` in
+  `crates/kernel/src/edge_contacts/tests.rs` takes a prism with two rulings of a
+  drum's wall. The old pair is in
+  `two_edges_that_are_crossed_inside_a_flat_face_are_not_refused`.
+
+The `Case` of `assemble/tests.rs` makes the arcs that are edges too, and three
+tests' `SplitFaces` and `ArcEdge` values have the new fields. No expected value
+changed with them, and no test name is gone.
+
 ## Boxes that share one corner are answered (P5-37, point contacts) — 2026-12-29
 
 `assert_touching` in `crates/kernel/src/assemble/tests/end_to_end.rs`, which the

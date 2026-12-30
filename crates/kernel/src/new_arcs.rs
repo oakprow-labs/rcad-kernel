@@ -477,7 +477,8 @@ fn length(curve: &IntersectionCurve, from: f64, to: f64) -> Result<f64, Geometry
 /// (`<`) is none, and nor is one with an end without a vertex that stays on a
 /// boundary. They are in the order of the first face's ID, then the
 /// second's, then the curve and the parameter on it. What is over a contact of
-/// the two faces is that contact and no arc, and ends nowhere.
+/// the two faces is that contact and no arc of theirs. A contact where the
+/// bodies cross still counts as an arc ending at each of its vertices.
 ///
 /// `vertices` and `contacts` are what
 /// [`touching_contacts`](crate::edge_contacts::touching_contacts) gave for
@@ -537,6 +538,12 @@ pub(crate) fn new_arcs(
                 &mut arcs,
                 &mut degrees,
             )?;
+        }
+    }
+    // An edge that the bodies cross along is an arc too, made from the edge.
+    for contact in contacts.iter().filter(|contact| contact.crosses) {
+        for end in contact.ends {
+            degrees[end] += 1;
         }
     }
     if let Some((vertex, _)) = vertices.iter().zip(degrees).find(|(_, n)| n % 2 == 1) {

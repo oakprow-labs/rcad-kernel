@@ -47,19 +47,49 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 }
 
 /// The new vertices of a boolean of `first` and `second`, and the stretches
-/// where the two touch without crossing. Bodies that cross along a stretch are
-/// `EdgeOnFace`.
+/// where the two touch without crossing, or cross along a straight edge of one
+/// that is inside a face of the other, between planes. Bodies that cross along
+/// any other stretch are `EdgeOnFace`.
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
     let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
-    let crossing = contacts.iter().filter(|contact| contact.crosses);
-    if let Some(found) = crossing.map(|contact| contact.found).min() {
+    let mut refused = Vec::new();
+    for contact in contacts.iter().filter(|contact| contact.crosses) {
+        if !is_arc([first, second], contact.of)? {
+            refused.push(contact.found);
+        }
+    }
+    if let Some(&found) = refused.iter().min() {
         return Err(NewVertexError::Fault(on_face(found)));
     }
     Ok((vertices, contacts))
+}
+
+/// Whether a crossing contact can be an arc: an edge of one operand inside a
+/// face of the other, with that face and the two at the edge flat.
+fn is_arc(bodies: [&Body; 2], of: [Place; 2]) -> Result<bool, TopologyError> {
+    let (side, edge, face) = match of {
+        [Place::On(edge), Place::In(face)] => (0, edge, face),
+        [Place::In(face), Place::On(edge)] => (1, edge, face),
+        _ => return Ok(false),
+    };
+    let body = bodies[side];
+    let halfedge = body.edges().get(edge)?.halfedge();
+    let twin = body.halfedges().get(halfedge)?.twin();
+    let faces = [
+        (bodies[1 - side], face),
+        (body, face_of(body, halfedge)?),
+        (body, face_of(body, twin)?),
+    ];
+    for (body, face) in faces {
+        if !body.faces().get(face)?.surface().as_any().is::<Plane>() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Tells each split operand the stretches that the other body touches inside
@@ -71,7 +101,7 @@ pub(crate) fn keep_off(
     vertices: &[NewVertex],
 ) -> Result<(), TopologyError> {
     for (side, split) in splits.into_iter().enumerate() {
-        for contact in contacts {
+        for contact in contacts.iter().filter(|contact| !contact.crosses) {
             let Place::In(face) = contact.of[side] else {
                 continue;
             };

@@ -389,3 +389,19 @@ fn a_very_long_strip_across_the_grid_is_given_up() {
     let (body, face) = up_and_down(1.0);
     assert_eq!(find(&body, face, None), None);
 }
+
+// The strip is well inside on its middle line only, which the stretch is on as
+// far as y = 2: the line beyond its end is not kept off.
+#[test]
+fn a_stretch_that_is_touched_is_kept_off_only_between_its_ends() {
+    let (body, top) = strip(32.0 * T);
+    let middle = 16.0 * T;
+    let ends = [p([middle, 0.0, 8.0]), p([middle, 2.0, 8.0])];
+    for ends in [ends, [ends[1], ends[0]]] {
+        let mut outline = Outline::of(&body, top, tolerance()).unwrap();
+        outline.keep_off_stretch(ends, None).unwrap();
+        let found = outline.find(None).unwrap().unwrap();
+        assert_eq!(found.x, middle);
+        assert!(found.y >= 2.0 + 16.0 * T, "{found:?}");
+    }
+}

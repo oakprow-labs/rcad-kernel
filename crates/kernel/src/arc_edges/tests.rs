@@ -440,3 +440,57 @@ fn an_arc_that_is_an_edge_names_the_edge_and_the_face_it_is_in() {
         assert_eq!(edges[0].names, want);
     }
 }
+
+// The far end of the prism's edge at x = 0 is half a tolerance off the edge of
+// the cube. No contact is found further off than the tolerance, so the arcs are
+// made at tighter ones than the one the contact was found at.
+#[test]
+fn a_merged_edge_stores_a_gap_from_the_tolerance_up_to_the_growth_limit() {
+    let corners = [[0.0, 8.0], [2.0, 10.0], [4.0, 8.0], [2.0, 6.0]];
+    let at = |i: usize| {
+        let [x, z] = corners[i % 4];
+        Point3::new(x, 2.0, z)
+    };
+    let curves = (0..4)
+        .map(|i| Line::between(at(i), at(i + 1), tolerance()).unwrap())
+        .map(construct::ProfileCurve::Line)
+        .collect();
+    let angle = tolerance().angular();
+    let profile = construct::Profile::new(curves, Vec::new(), angle, tolerance()).unwrap();
+    let by = Vector3::new(0.0, 4.0, T / 2.0);
+    let prism = crate::extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let cube = block([8.0; 3], &place, tolerance()).unwrap().body;
+    let ids = IdSource::new();
+    // The prism is first, so the gap is measured on the faces of the cube.
+    let [a, b] = [prism.body(), &cube].map(|from| {
+        let mut body = Body::new(ids.clone());
+        body.copy_from_with_new_ids(from).unwrap();
+        body
+    });
+    let (new, contacts) = touching_contacts(&a, &b, tolerance()).unwrap();
+    let cuts = [
+        split_edges(&a, Operand::First, &new, tolerance()).unwrap(),
+        split_edges(&b, Operand::Second, &new, tolerance()).unwrap(),
+    ];
+    let made = |linear: f64| {
+        let at = Tolerance::new(linear, angle).unwrap();
+        let edges = contact_edges([&a, &b], [&cuts[0], &cuts[1]], &contacts, at);
+        edges.map(|edges| {
+            let both = |edge: &&ArcEdge| matches!(edge.held, Some(Held::Both { .. }));
+            edges.iter().find(both).unwrap().tolerance
+        })
+    };
+    let gap = T / 2.0;
+    assert_eq!(made(gap.next_up()).unwrap(), None);
+    assert_eq!(made(gap).unwrap(), Some(gap.next_up()));
+    assert_eq!(made(T / 19.0).unwrap(), Some(gap.next_up()));
+    let past = made(T / 21.0);
+    let fault = matches!(
+        past,
+        Err(SplitFaceError::Fault(
+            BooleanFault::ToleranceExceeded { .. }
+        ))
+    );
+    assert!(fault, "{:?}", past.map(|_| ()));
+}

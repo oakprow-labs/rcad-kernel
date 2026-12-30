@@ -273,18 +273,19 @@ fn an_edge_beyond_the_tolerance_from_a_face_stores_how_far_it_is() {
 /// The frame turned 45 degrees to one side or the other, at `(x, 0, 0)`, where
 /// the flat side and the wall of a half drum of radius 5 meet in a straight
 /// edge.
-fn at_side_of_half_drum(x: f64) -> Frame {
+pub(super) fn at_side_of_half_drum(x: f64) -> Frame {
     let half = std::f64::consts::FRAC_1_SQRT_2;
     let along = [half * x.signum(), half, 0.0];
     frame(&world(), [x, 0.0, 0.0], UP, along)
 }
 
-// The wall edge is on an edge of the box too, which crosses the half drum there.
+// The wall edge is on an edge of the box too, which crosses the half drum there,
+// and the two lean on one another.
 #[test]
 fn an_edge_of_a_cylinder_wall_in_a_face_that_it_crosses_is_still_refused() {
     let round = half_cylinder(5.0, 8.0, &world(), tolerance()).unwrap().body;
     for (x, [low, high]) in [(5.0, [0.0, 2.0]), (-5.0, [-2.0, 0.0])] {
-        let side = boxed(&at_side_of_half_drum(x), [-2.0, low, 1.0], [0.0, high, 3.0]);
+        let side = boxed(&leaning_side(x), [-2.0, low, 1.0], [0.0, high, 3.0]);
         for fault in faults([&side.body, &round], &format!("{x}")) {
             assert!(
                 matches!(fault, BooleanFault::EdgeOnFace { .. }),
@@ -397,12 +398,13 @@ fn an_edge_the_tolerance_or_more_off_a_face_that_it_crosses_is_refused() {
     }
 }
 
-// The seam is on an edge of the box too, which crosses the wall there.
+// The seam is on an edge of the box too, which crosses the wall there, and the
+// two lean on one another.
 #[test]
 fn a_seam_in_a_face_that_it_crosses_is_still_refused() {
-    let side = boxed(&world(), [3.0, 1.0, 2.0], [6.0, 4.0, 6.0]);
+    let side = leaning_round(2.0 * tolerance().angular());
     let round = drum(&world(), [0.0; 3], [5.0, 8.0], 4.0_f64.atan2(3.0));
-    for fault in faults([&side.body, &round.body], "seam on an edge") {
+    for fault in faults([&side, &round.body], "seam on an edge") {
         assert!(
             matches!(fault, BooleanFault::EdgeOnFace { .. }),
             "{fault:?}"
@@ -614,7 +616,7 @@ fn a_seam_strictly_within_the_tolerance_of_a_face_that_it_crosses_is_in_it() {
 
 /// The fault of each of the six calls on `pair`.
 #[track_caller]
-fn faults(pair: [&Body; 2], what: &str) -> Vec<BooleanFault> {
+pub(super) fn faults(pair: [&Body; 2], what: &str) -> Vec<BooleanFault> {
     let mut found = Vec::new();
     for operation in OPERATIONS {
         for pair in [pair, [pair[1], pair[0]]] {
@@ -641,12 +643,12 @@ fn a_seam_the_tolerance_or_more_off_a_face_that_it_crosses_is_refused() {
     }
 }
 
-// A crossing along an edge of each is not solved, and a drum that rests on its
-// seam touches the face along a tangent.
+// A crossing along an edge of each that lean on a wall is not solved, and a drum
+// that rests on its seam touches the face along a tangent.
 #[test]
 fn a_ruling_on_an_edge_of_both_and_a_seam_that_rests_on_a_face_are_refused() {
     let at = |seam| drum(&world(), [0.0; 3], [5.0, 8.0], seam).body;
-    let block = boxed(&world(), [3.0, 1.0, 2.0], [6.0, 4.0, 6.0]).body;
+    let block = leaning_round(2.0 * tolerance().angular());
     for fault in faults([&at(4.0_f64.atan2(3.0)), &block], "edge on seam") {
         assert!(
             matches!(fault, BooleanFault::EdgeOnFace { .. }),
@@ -687,7 +689,7 @@ fn a_mitred_drum_that_crosses_another_along_its_ellipse_is_refused() {
 
 /// The box with an edge on the ruling at `(3, 4)` of the drum of radius 5, but
 /// with that edge leaning round the wall by `angle`.
-fn leaning_round(angle: f64) -> Body {
+pub(super) fn leaning_round(angle: f64) -> Body {
     let by = Vector3::new(-0.8, 0.6, 0.0) * (4.0 * angle);
     let corners = [[3.0, 1.0], [6.0, 1.0], [6.0, 4.0], [3.0, 4.0]];
     let at = corners.map(|[x, y]| p([x, y, 2.0]) - by * 0.5);
@@ -760,19 +762,24 @@ fn a_leaning_seam_in_a_face_is_taken_strictly_within_the_angular_tolerance() {
     }
 }
 
+/// [`at_side_of_half_drum`] tilted by twice the angular tolerance out of the
+/// flat side, about the place at `z = 2`.
+fn leaning_side(x: f64) -> Frame {
+    let lean = 2.0 * tolerance().angular();
+    let to = at_side_of_half_drum(x);
+    let out = to.x_axis();
+    let origin = to.origin() - out * (2.0 * lean);
+    let z = to.z_axis() + out * lean;
+    Frame::new(origin, z, to.x_axis(), tolerance()).unwrap()
+}
+
 // The straight edges of a half drum have the flat side on one hand and the wall
 // on the other, so the face that leans from one is that of the box.
 #[test]
 fn an_edge_of_a_wall_that_leans_off_a_flat_face_is_refused() {
     let round = half_cylinder(5.0, 8.0, &world(), tolerance()).unwrap().body;
-    let lean = 2.0 * tolerance().angular();
     for x in [5.0_f64, -5.0] {
-        let to = at_side_of_half_drum(x);
-        let out = to.x_axis();
-        let origin = to.origin() - out * (2.0 * lean);
-        let z = to.z_axis() + out * lean;
-        let tilted = Frame::new(origin, z, to.x_axis(), tolerance()).unwrap();
-        let side = boxed(&tilted, [-2.0, -2.0, 1.0], [0.0, 2.0, 3.0]);
+        let side = boxed(&leaning_side(x), [-2.0, -2.0, 1.0], [0.0, 2.0, 3.0]);
         assert_edge_on_face([&side.body, &round], &format!("half drum at {x}"));
     }
 }

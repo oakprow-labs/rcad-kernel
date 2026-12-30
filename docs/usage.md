@@ -5355,7 +5355,8 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 **Not supported yet**, each a typed error: faces on one surface that touch or overlap (so a box
 on a box, or a boss standing on a face), an edge along which the two bodies
-cross while it lies in a face, a curved edge that shares a stretch with a face,
+cross while it lies in a face, unless it is a straight edge between two flat
+faces inside a third, a curved edge that shares a stretch with a face,
 tangent contact,
 equal cylinders that cross, a sheet, a cavity in an operand or in the result,
 and any face that is on neither a plane nor a cylinder, even one far from the
@@ -5367,6 +5368,12 @@ where two boxes share one corner or part of an edge line, or a wedge stands on
 its edge on a face. A subtraction and an intersection give their bodies, and a
 result that would touch itself there, as the union of two such bodies would, is
 `BooleanFault::NonManifoldResult`.
+
+Bodies may cross along a straight edge that lies in a flat face of the other,
+as where a wedge is sunk into a block to the edges of one of its sides. The
+edge keeps its ID in the result and is reported as kept, or, where it leaves the
+face, as a piece. The edge and the two faces beside it must be flat on both
+sides of it, and it must be inside the other's face, not on an edge of it.
 
 A call can also be refused, as `BooleanFault::Unsolved`, where two cylinder
 walls cross at a small angle, even far from every vertex. Where a result is built

@@ -300,6 +300,7 @@ fn round_the_wall(parts: usize) -> Drawn {
             pcurves: [on.clone(), on],
             tolerance: None,
             held: None,
+            sides: None,
         });
     }
     let cut = split_edges(&body, Operand::First, &[], tolerance()).unwrap();
@@ -521,6 +522,7 @@ fn window_in_a_ball() -> Drawn {
             pcurves: [on.clone(), on],
             tolerance: None,
             held: None,
+            sides: None,
         }
     });
     let edges = edges.collect();

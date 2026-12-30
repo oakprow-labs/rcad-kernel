@@ -21,6 +21,7 @@ use test_bodies::{block, cylinder};
 use topology::{Body, HalfEdge, IdSource, LoopBoundary, MeasureOptions};
 
 mod choose;
+mod overlaps;
 mod search;
 
 const T: f64 = 1.0 / 1024.0;
@@ -498,6 +499,8 @@ fn whole(body: &Body) -> SplitFaces {
         arcs: Vec::new(),
         touches: Vec::new(),
         stretches: Vec::new(),
+        labels: Vec::new(),
+        overlaps: Default::default(),
     }
 }
 

@@ -1301,6 +1301,8 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
             faces: Default::default(),
             touches: Vec::new(),
             stretches: Vec::new(),
+            labels: Vec::new(),
+            overlaps: Default::default(),
         };
         let mut splits = [split(), split()];
         let [one, other] = &mut splits;

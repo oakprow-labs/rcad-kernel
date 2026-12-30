@@ -1126,6 +1126,16 @@ meet. No other test changed.
 `EdgeContact` out by hand, so it gives the two new fields: all sides
 `Outside`, and no faces on one another. What it asserts is unchanged.
 
+## Split faces written out by hand gain their labels (P5-38, table) — 2026-12-30
+
+A split operand now carries the labels of its contact arcs and the pairs of its
+faces that are on faces of the other, and an arc carries its labels. Where
+tests write these out by hand (two helpers in `split_faces/tests`, `whole` in
+`face_groups/tests.rs`, and the literal in
+`a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices`), the new
+fields are empty. `an_unsolved_failure_names_the_operand_entities_that_it_has` has one
+more row, for the new failure. What each test asserted is unchanged.
+
 ## Two edges on one line that the bodies cross along are answered (P5-37, two edges as one) — 2026-12-30
 
 Five tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps

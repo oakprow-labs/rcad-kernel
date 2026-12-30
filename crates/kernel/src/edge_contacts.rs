@@ -168,7 +168,8 @@ fn lean(body: &Body, face: Handle<Face>, along: Vector3) -> Result<f64, NewVerte
 }
 
 /// Tells each split operand the stretches that the other body touches inside
-/// its faces, where no arc runs, so that no point that places a group is there.
+/// its faces, where no arc runs, so that no point that places a group is there,
+/// and which of its faces are on which of the other's.
 pub(crate) fn keep_off(
     operands: [&Body; 2],
     splits: [&mut SplitFaces; 2],
@@ -176,6 +177,20 @@ pub(crate) fn keep_off(
     vertices: &[NewVertex],
 ) -> Result<(), TopologyError> {
     for (side, split) in splits.into_iter().enumerate() {
+        for contact in contacts {
+            for (index, pair) in contact.on.iter().enumerate() {
+                // The first operand's labels are never turned round, so the
+                // face of the pair on its left is the one of index 0.
+                let (Some(mut faces), Lie::On { same }) = (*pair, contact.sides[0][index / 2])
+                else {
+                    continue;
+                };
+                faces.swap(0, side);
+                let other = operands[1 - side].faces().id(faces[1])?;
+                let pair = [operands[side].faces().id(faces[0])?, other];
+                split.overlaps.insert(pair, same);
+            }
+        }
         for contact in contacts.iter().filter(|contact| !contact.crosses) {
             let Place::In(face) = contact.of[side] else {
                 continue;

@@ -140,6 +140,15 @@ fn prisms_that_touch_along_a_line_answer_alike_however_they_are_turned() {
     let trapezium = [[4.0, 2.0], [6.0, 2.0], [8.0, 0.0], [2.0, 0.0]];
     let a = prism(&ids, &notched, 3.0, 2.0);
     let b = prism(&ids, &trapezium, 0.0, 3.0);
+    // Areas 12 and 8 by hand, heights 2 and 3: a volume of 24 each, which
+    // neither loses to the other.
+    for (a, b, faces) in [(&a, &b, 7), (&b, &a, 6)] {
+        let [union, both, less] =
+            OPERATIONS.map(|operation| answer(a.duplicate(), b.duplicate(), operation));
+        assert_eq!(union, "NonManifoldResult");
+        assert_eq!(both, "0 faces, 0 shells, 0.000000");
+        assert_eq!(less, format!("{faces} faces, 1 shells, 24.000000"));
+    }
     let mut places = Placements::new(31, 1.0, tolerance()).unwrap();
     for number in 0..24 {
         let at = places.general();

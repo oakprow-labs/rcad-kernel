@@ -222,6 +222,35 @@ fn labels_left_and_right_the_wrong_way_round_are_an_error_that_names_the_face() 
     }
 }
 
+// A square bar tilted along the top of the cube, with two of its long edges in
+// the top face. Those contacts cross, and no face is on another.
+#[test]
+fn labels_the_wrong_way_round_where_no_faces_are_on_one_another_are_an_error() {
+    let cube = cube_of_8();
+    let tilted = frame(&world(), [4.0, 4.0, 8.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0]);
+    let half = 2.0_f64.sqrt();
+    let bar = boxed(&tilted, [-half, -2.0, -half], [half, 2.0, half]);
+    let mut made = split([&cube, &bar], &world());
+    for operand in [0, 1] {
+        assert!(made.splits[operand].overlaps.is_empty());
+        assert!(!made.splits[operand].labels.is_empty());
+        for arc in 0..made.splits[operand].labels.len() {
+            let (halfedge, [left, right]) = made.splits[operand].labels[arc];
+            assert!(![left, right].iter().any(|l| matches!(l, Lie::On { .. })));
+            assert_ne!(left, right);
+            made.splits[operand].labels[arc].1 = [right, left];
+            for operation in OPERATIONS {
+                let found = made.choose(operation);
+                assert!(
+                    matches!(found, Err(ChooseError::Mislabelled { .. })),
+                    "{operation:?} {operand} {arc}: {found:?}"
+                );
+            }
+            made.splits[operand].labels[arc] = (halfedge, [left, right]);
+        }
+    }
+}
+
 // What is left of the outline does not part the region from the rest.
 #[test]
 fn a_contact_left_out_of_a_box_on_a_cube_or_a_flush_pocket_is_an_error() {

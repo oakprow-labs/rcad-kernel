@@ -2,13 +2,13 @@
 //! a p-curve on each of its two faces, on exactly the range of the arc.
 
 use crate::EntityRef;
-use crate::edge_contacts::{EdgeContact, Place};
+use crate::edge_contacts::{EdgeContact, Place, foot};
 use crate::new_arcs::NewArc;
 use crate::split_edges::SplitEdges;
 use crate::split_faces::SplitFaceError;
 use geometry::{
-    Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Plane,
-    Point2, Point3, Surface, Vector2,
+    Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Point2,
+    Point3, Surface, Vector2,
 };
 use intersect::IntersectionCurve;
 use numeric::{Tolerance, coincident};
@@ -155,7 +155,7 @@ pub(crate) fn arc_edges(
 }
 
 /// The arcs of the contacts where the bodies cross along an edge of one that is
-/// inside a flat face of the other, in the order of the contacts. Each takes the
+/// inside a face of the other, in the order of the contacts. Each takes the
 /// curve and range of the piece of that edge in `cuts`, which are the two
 /// operands with their edges cut at the new vertices.
 ///
@@ -184,7 +184,7 @@ pub(crate) fn contact_edges(
         let mut names = [EntityRef::face(other.faces().id(face)?); 2];
         names[side] = EntityRef::edge(id);
         let surface = other.faces().get(face)?.surface();
-        let (pcurve, off) = line_on(surface, &curve, names)?;
+        let (pcurve, off) = line_on(surface, &curve, names, tolerance)?;
         edges.push(ArcEdge {
             // Only the other operand's face is split, so only it is read.
             faces: [face; 2],
@@ -227,19 +227,24 @@ fn piece(
     Err(TopologyError::StaleHandle)
 }
 
-/// The straight p-curve on a plane between the places of the two ends of a
-/// straight `curve`, and how far in space it is from the curve.
+/// The straight p-curve on a plane or a cylinder between the places of the two
+/// ends of a straight `curve`, and how far in space it is from the curve. On a
+/// cylinder the curve is a ruling, inside the face, so both places are on the
+/// turn that the face has.
 fn line_on(
     surface: &(dyn Surface + Send + Sync),
     curve: &SharedCurve,
     names: [EntityRef; 2],
+    tolerance: Tolerance,
 ) -> Result<(SharedPcurve, f64), SplitFaceError> {
-    let plane = surface.as_any().downcast_ref::<Plane>();
-    let plane = plane.ok_or(SplitFaceError::UnsupportedCurve { faces: names })?;
     let domain = curve.domain();
     let ends = [domain.start(), domain.end()];
     let at = [curve.evaluate(ends[0])?, curve.evaluate(ends[1])?];
-    let near = [plane.nearest_point(at[0])?, plane.nearest_point(at[1])?];
+    let unsupported = |_| SplitFaceError::UnsupportedCurve { faces: names };
+    let near = [
+        foot(surface, at[0], tolerance).map_err(unsupported)?,
+        foot(surface, at[1], tolerance).map_err(unsupported)?,
+    ];
     let places = near.map(|near| Point2::new(near.u, near.v));
     // A line through two places on the edge of the domain can round to just
     // outside it, so the places are drawn in by what it can be rounded by.
@@ -249,20 +254,20 @@ fn line_on(
     for _ in 0..8 {
         let within = |x: f64, on: ParameterRange| x.max(on.start() + pad).min(on.end() - pad);
         let [from, to] = places.map(|p| {
-            let u = within(p.u, plane.u_domain());
-            Point2::new(u, within(p.v, plane.v_domain()))
+            let u = within(p.u, surface.u_domain());
+            Point2::new(u, within(p.v, surface.v_domain()))
         });
         let run = ends[1] - ends[0];
         let velocity = Vector2::new((to.u - from.u) / run, (to.v - from.v) / run);
         let origin = Point2::new(from.u - velocity.u * ends[0], from.v - velocity.v * ends[0]);
         let line = Line2::new(origin, velocity, domain)?;
         let drawn = [line.evaluate(ends[0])?, line.evaluate(ends[1])?];
-        let inside = drawn
-            .iter()
-            .all(|d| plane.u_domain().check(d.u).is_ok() && plane.v_domain().check(d.v).is_ok());
+        let inside = drawn.iter().all(|d| {
+            surface.u_domain().check(d.u).is_ok() && surface.v_domain().check(d.v).is_ok()
+        });
         if inside {
             let gap = |i: usize| -> Result<f64, geometry::GeometryError> {
-                Ok((plane.evaluate(drawn[i].u, drawn[i].v)? - at[i]).length())
+                Ok((surface.evaluate(drawn[i].u, drawn[i].v)? - at[i]).length())
             };
             return Ok((Arc::new(line), gap(0)?.max(gap(1)?)));
         }

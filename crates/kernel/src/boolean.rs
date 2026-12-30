@@ -166,8 +166,9 @@ pub enum BooleanFault {
     /// An edge lies in a face of the other operand: the two cross along it, or
     /// faces overlap there, or the edge is curved. Bodies that only touch along
     /// a straight edge are answered, and so are bodies that cross along a
-    /// straight edge inside a face, where that face and the two beside the edge
-    /// are flat. Lifted by P5-37, P5-38 and P5-39.
+    /// straight edge of one that is inside a face of the other, such as a seam
+    /// of a cylinder in a flat face. Crossing along an edge of each is refused.
+    /// Lifted by P5-37, P5-38 and P5-39.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch

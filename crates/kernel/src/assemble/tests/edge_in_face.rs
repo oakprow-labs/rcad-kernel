@@ -1,4 +1,4 @@
-//! Edges that lie in a flat face of the other body while the body crosses it
+//! Edges that lie in a face of the other body while the body crosses it
 //! there, through `run`, against the quarter cells.
 
 use super::end_to_end::{round_trip_at, totals};
@@ -270,29 +270,40 @@ fn an_edge_beyond_the_tolerance_from_a_face_stores_how_far_it_is() {
     }
 }
 
-// The flat side and the wall of a half drum meet in two straight edges. Each is
-// put in a face of a box that is turned to have the one on one side of it and
-// the other on the other. The wall is not flat, so it is no arc.
+/// The frame turned 45 degrees to one side or the other, at `(x, 0, 0)`, where
+/// the flat side and the wall of a half drum of radius 5 meet in a straight
+/// edge.
+fn at_side_of_half_drum(x: f64) -> Frame {
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let along = [half * x.signum(), half, 0.0];
+    frame(&world(), [x, 0.0, 0.0], UP, along)
+}
+
+// The wall edge is on an edge of the box too, which crosses the half drum there.
 #[test]
 fn an_edge_of_a_cylinder_wall_in_a_face_that_it_crosses_is_still_refused() {
     let round = half_cylinder(5.0, 8.0, &world(), tolerance()).unwrap().body;
-    let half = std::f64::consts::FRAC_1_SQRT_2;
-    for x in [5.0_f64, -5.0] {
-        let along = [half * x.signum(), half, 0.0];
-        let to = frame(&world(), [x, 0.0, 0.0], UP, along);
-        let side = boxed(&to, [-2.0, -2.0, 1.0], [0.0, 2.0, 3.0]);
-        for operation in OPERATIONS {
-            for pair in [[&side.body, &round], [&round, &side.body]] {
-                match go(operation, pair, 0) {
-                    Err(RunError::Refused(error)) => {
-                        let fault = error.fault();
-                        let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
-                        assert!(on, "{x} {operation:?}: {fault:?}");
-                    }
-                    other => panic!("{x} {operation:?}: {other:?}"),
-                }
-            }
+    for (x, [low, high]) in [(5.0, [0.0, 2.0]), (-5.0, [-2.0, 0.0])] {
+        let side = boxed(&at_side_of_half_drum(x), [-2.0, low, 1.0], [0.0, high, 3.0]);
+        for fault in faults([&side.body, &round], &format!("{x}")) {
+            assert!(
+                matches!(fault, BooleanFault::EdgeOnFace { .. }),
+                "{fault:?}"
+            );
         }
+    }
+}
+
+// Each straight edge of the half drum is put inside a face of a box that is
+// turned to have the flat side on one side of it and the wall on the other.
+#[test]
+fn an_edge_of_a_wall_inside_a_flat_face_that_it_crosses_is_answered() {
+    let round = half_cylinder(5.0, 8.0, &world(), tolerance()).unwrap().body;
+    for x in [5.0_f64, -5.0] {
+        let side = boxed(&at_side_of_half_drum(x), [-2.0, -2.0, 1.0], [0.0, 2.0, 3.0]);
+        let what = format!("half drum at {x}");
+        let found = answered([&side.body, &round], 1.0, &what);
+        assert_identities(&found, [&side.body, &round], 1.0);
     }
 }
 
@@ -386,23 +397,26 @@ fn an_edge_the_tolerance_or_more_off_a_face_that_it_crosses_is_refused() {
     }
 }
 
-// The drum's seam is in the side of the box, which the wall crosses there.
+// The seam is on an edge of the box too, which crosses the wall there.
 #[test]
 fn a_seam_in_a_face_that_it_crosses_is_still_refused() {
+    let side = boxed(&world(), [3.0, 1.0, 2.0], [6.0, 4.0, 6.0]);
+    let round = drum(&world(), [0.0; 3], [5.0, 8.0], 4.0_f64.atan2(3.0));
+    for fault in faults([&side.body, &round.body], "seam on an edge") {
+        assert!(
+            matches!(fault, BooleanFault::EdgeOnFace { .. }),
+            "{fault:?}"
+        );
+    }
+}
+
+#[test]
+fn a_seam_inside_the_side_of_a_box_that_it_crosses_is_answered() {
     let side = boxed(&world(), [-4.0, 0.0, 1.0], [4.0, 4.0, 3.0]);
     let round = drum(&world(), [0.0; 3], [2.0, 4.0], 0.0);
-    for operation in OPERATIONS {
-        for pair in [[&side.body, &round.body], [&round.body, &side.body]] {
-            match go(operation, pair, 0) {
-                Err(RunError::Refused(error)) => {
-                    let fault = error.fault();
-                    let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
-                    assert!(on, "{operation:?}: {fault:?}");
-                }
-                other => panic!("{operation:?}: {other:?}"),
-            }
-        }
-    }
+    let found = answered([&side.body, &round.body], 1.0, "seam in a side");
+    assert_identities(&found, [&side.body, &round.body], 1.0);
+    assert_volume(found[0][1].1[0], 4.0 * PI, "half of the drum, 2 high");
 }
 
 /// The three units, each with the places near the origin.
@@ -539,7 +553,7 @@ fn a_box_edge_that_is_a_ruling_of_a_wall_that_it_crosses_gives_the_bodies() {
     let pocketed = [8, 12, 7, 8, 1, 0];
     let prism = [6, 9, 5, 5, 1, 0];
     for (to, unit) in units() {
-        for seam in [1.0, PI, 4.0] {
+        for seam in [2.0, PI, 4.0] {
             let round = drum(&to, [0.0; 3], [5.0 * unit, 8.0 * unit], seam).body;
             let at = |v: [f64; 3]| v.map(|x| x * unit);
             let block = boxed(&to, at([3.0, 1.0, 2.0]), at([6.0, 4.0, 6.0])).body;
@@ -567,7 +581,7 @@ fn a_seam_that_is_a_ruling_of_another_wall_that_it_crosses_gives_the_bodies() {
     let lens = 50.0 * 0.6_f64.acos() - 24.0;
     let [first, second] = [4.0_f64.atan2(3.0), 4.0_f64.atan2(-3.0)];
     for (to, unit) in units() {
-        for (one, two) in [(first, 1.0), (first, -second), (1.0, second)] {
+        for (one, two) in [(first, 2.0), (first, -second), (2.0, second)] {
             let a = drum(&to, [0.0; 3], [5.0 * unit, 8.0 * unit], one).body;
             let low = [6.0 * unit, 0.0, -unit];
             let b = drum(&to, low, [5.0 * unit, 10.0 * unit], two).body;

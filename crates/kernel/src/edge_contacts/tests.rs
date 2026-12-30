@@ -1004,15 +1004,13 @@ fn a_long_edge_is_a_contact_up_to_the_side_it_leaves_by_within_the_tolerance() {
     }
 }
 
-// Two edges of the prism are rulings of the drum's wall, which it crosses there,
-// each with its own edge to name: the refusal names the one that comes first.
+// Two edges of the prism are on edges of the cube, which it crosses there, each
+// with its own edge to name: the refusal names the one that comes first.
 #[test]
 fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
-    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
-    let drum = cylinder(5.0, 8.0, &place, tolerance()).unwrap().body;
-    let corners = [[0.0, 0.0], [3.0, 4.0], [3.0, 8.0], [-3.0, 8.0], [-3.0, 4.0]];
-    let prism = prism(&corners.map(|[x, y]| [x, y, 2.0]), [0.0, 0.0, 4.0]);
-    let (a, b) = pair(&drum, &prism);
+    let corners = [[0.0, 8.0], [4.0, 10.0], [8.0, 8.0], [4.0, 6.0]];
+    let rhombus = prism(&corners.map(|[x, z]| [x, 2.0, z]), [0.0, 4.0, 0.0]);
+    let (a, b) = pair(&cube(), &rhombus);
     for (a, b) in [(&a, &b), (&b, &a)] {
         let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
         let crossing = contacts.iter().filter(|contact| contact.crosses);
@@ -1022,6 +1020,21 @@ fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
         assert_ne!(on_face(found[0]), on_face(found[1]));
         let error = touching_contacts(a, b, tolerance()).unwrap_err();
         assert_eq!(error, NewVertexError::Fault(on_face(found[0])));
+    }
+}
+
+// Two edges of the prism are rulings of the drum's wall, which it crosses there:
+// both are arcs.
+#[test]
+fn two_rulings_that_are_crossed_inside_a_wall_are_not_refused() {
+    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = cylinder(5.0, 8.0, &place, tolerance()).unwrap().body;
+    let corners = [[0.0, 0.0], [3.0, 4.0], [3.0, 8.0], [-3.0, 8.0], [-3.0, 4.0]];
+    let prism = prism(&corners.map(|[x, y]| [x, y, 2.0]), [0.0, 0.0, 4.0]);
+    let (a, b) = pair(&drum, &prism);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let (_, contacts) = touching_contacts(a, b, tolerance()).unwrap();
+        assert_eq!(contacts.iter().filter(|contact| contact.crosses).count(), 2);
     }
 }
 

@@ -48,48 +48,22 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 
 /// The new vertices of a boolean of `first` and `second`, and the stretches
 /// where the two touch without crossing, or cross along a straight edge of one
-/// that is inside a face of the other, between planes. Bodies that cross along
-/// any other stretch are `EdgeOnFace`.
+/// that is inside a face of the other. Bodies that cross along an edge of each
+/// are `EdgeOnFace`.
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
     let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
-    let mut refused = Vec::new();
-    for contact in contacts.iter().filter(|contact| contact.crosses) {
-        if !is_arc([first, second], contact.of)? {
-            refused.push(contact.found);
-        }
-    }
-    if let Some(&found) = refused.iter().min() {
+    // An edge of each crossing along one line is not solved.
+    let refused = contacts
+        .iter()
+        .filter(|contact| contact.crosses && matches!(contact.of, [Place::On(_), Place::On(_)]));
+    if let Some(found) = refused.map(|contact| contact.found).min() {
         return Err(NewVertexError::Fault(on_face(found)));
     }
     Ok((vertices, contacts))
-}
-
-/// Whether a crossing contact can be an arc: an edge of one operand inside a
-/// face of the other, with that face and the two at the edge flat.
-fn is_arc(bodies: [&Body; 2], of: [Place; 2]) -> Result<bool, TopologyError> {
-    let (side, edge, face) = match of {
-        [Place::On(edge), Place::In(face)] => (0, edge, face),
-        [Place::In(face), Place::On(edge)] => (1, edge, face),
-        _ => return Ok(false),
-    };
-    let body = bodies[side];
-    let halfedge = body.edges().get(edge)?.halfedge();
-    let twin = body.halfedges().get(halfedge)?.twin();
-    let faces = [
-        (bodies[1 - side], face),
-        (body, face_of(body, halfedge)?),
-        (body, face_of(body, twin)?),
-    ];
-    for (body, face) in faces {
-        if !body.faces().get(face)?.surface().as_any().is::<Plane>() {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// Tells each split operand the stretches that the other body touches inside
@@ -262,7 +236,7 @@ fn name(body: &Body, place: Place) -> Result<(Kind, StableId), TopologyError> {
 
 /// The point of a plane or a cylinder nearest to `at`, in `(u, v)`. Contacts
 /// are on no other surface: `meet` refuses the pairs.
-fn foot(
+pub(crate) fn foot(
     surface: &(dyn Surface + Send + Sync),
     at: Point3,
     tolerance: Tolerance,

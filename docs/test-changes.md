@@ -1130,7 +1130,8 @@ meet. No other test changed.
 
 A split operand now carries the labels of its contact arcs and the pairs of its
 faces that are on faces of the other, and an arc carries its labels. Where
-tests write these out by hand (two helpers in `split_faces/tests`, `whole` in
+tests write these out by hand (three literals in the `split_faces` tests, one in
+`split_faces/tests.rs` and two in `split_faces/tests/holes/closed.rs`, `whole` in
 `face_groups/tests.rs`, and the literal in
 `a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices`), the new
 fields are empty. `an_unsolved_failure_names_the_operand_entities_that_it_has` has one

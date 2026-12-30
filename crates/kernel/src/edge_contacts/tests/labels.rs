@@ -215,6 +215,30 @@ fn two_edges_on_one_line_are_labelled_along_the_first() {
     }
 }
 
+// The stretch can be found along either edge. The labels are those of the
+// first operand's, also when the second's, which runs the other way, gave it.
+#[test]
+fn the_labels_are_along_the_first_edge_whichever_edge_found_the_stretch() {
+    let low = bar([[4.0, 8.0], [5.0, 8.0], [4.0, 9.0]], 1.0);
+    let high = bar([[4.0, 8.0], [6.0, 10.0], [2.0, 10.0]], -1.0);
+    let (low, high) = pair(&low, &high);
+    let (vertices, contacts) = labelled(&low, &high);
+    let middle = p(4.0, 4.0, 8.0);
+    let contact = contacts
+        .iter()
+        .find(|c| {
+            let [a, b] = c.ends.map(|end| vertices[end].position);
+            (a + (b - a) * 0.5 - middle).length() < T
+        })
+        .unwrap();
+    let [Place::On(_), Place::On(second)] = contact.of else {
+        panic!("{:?}", contact.of);
+    };
+    let bodies = [&low, &high];
+    let found = judged(bodies, contact.of, (1, second), middle, tolerance()).unwrap();
+    assert_eq!(found, (contact.sides, contact.on));
+}
+
 // Two bars on one line, one over the other: each has one face on the other.
 #[test]
 fn the_side_that_is_on_stays_with_its_face_however_two_edges_run() {

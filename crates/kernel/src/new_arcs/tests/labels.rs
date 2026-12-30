@@ -111,7 +111,7 @@ fn assert_misread_is_odd(sides: &[usize], read: Lie, others: &[Body]) {
 #[test]
 fn an_overlap_read_as_outside_leaves_an_odd_count() {
     for sides in [&[0][..], &[1], &[0, 1]] {
-        assert_misread_is_odd(sides, Lie::Outside, &flush()[..2]);
+        assert_misread_is_odd(sides, Lie::Outside, &flush());
     }
 }
 
@@ -119,7 +119,7 @@ fn an_overlap_read_as_outside_leaves_an_odd_count() {
 #[test]
 fn an_overlap_read_as_inside_leaves_an_odd_count() {
     for sides in [&[0][..], &[1]] {
-        assert_misread_is_odd(sides, Lie::Inside, &flush()[..2]);
+        assert_misread_is_odd(sides, Lie::Inside, &flush());
     }
 }
 
@@ -198,4 +198,65 @@ fn faces_that_are_on_one_another_have_no_arc_of_their_planes() {
             assert!((middle.z - 8.0).abs() > 2.0 * T, "{middle:?}");
         }
     }
+}
+
+/// The polygon with these corners in z and x, pushed along y from `from` to
+/// `to`.
+fn section(corners: &[[f64; 2]], from: f64, to: f64) -> Body {
+    let at = |i: usize| {
+        let [z, x] = corners[i % corners.len()];
+        p([x, from, z])
+    };
+    let curves = (0..corners.len())
+        .map(|i| Line::between(at(i), at(i + 1), tolerance()).unwrap())
+        .map(ProfileCurve::Line)
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let by = Vector3::new(0.0, to - from, 0.0);
+    let made = extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+/// In both orders, a face that is on one face of the other body still has arcs
+/// with other faces of it: only the pair that is on one another has none.
+#[track_caller]
+fn assert_only_the_pair_has_no_arcs(a: &Body, b: &Body) {
+    let (a, b) = pair(a, b);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let (vertices, contacts) = labelled(a, b);
+        let on: Vec<_> = contacts.iter().flat_map(|c| c.on.iter().flatten()).collect();
+        assert!(!on.is_empty());
+        let arcs = new_arcs(a, b, (&vertices, &contacts), tolerance()).unwrap();
+        let shares = |arc: &NewArc| {
+            on.iter()
+                .any(|pair| pair[0] == arc.faces[0] || pair[1] == arc.faces[1])
+        };
+        assert!(arcs.iter().any(shares));
+    }
+}
+
+#[test]
+fn a_face_that_is_on_one_face_still_has_its_arcs_with_the_others() {
+    let first = [[6.0, 4.0], [6.0, 8.0], [2.0, 8.0], [2.0, 4.0]];
+    let second = [
+        [4.0, 5.0],
+        [3.0, 5.0],
+        [3.0, 4.0],
+        [2.0, 4.0],
+        [2.0, 3.0],
+        [4.0, 3.0],
+    ];
+    assert_only_the_pair_has_no_arcs(&section(&first, 1.0, 3.0), &section(&second, 1.0, 2.0));
+    let first = [
+        [6.0, 2.0],
+        [6.0, 8.0],
+        [2.0, 8.0],
+        [2.0, 6.0],
+        [4.0, 6.0],
+        [4.0, 4.0],
+        [2.0, 4.0],
+        [2.0, 2.0],
+    ];
+    let block = boxed([1.0, 1.0, 4.0 + 0.5 * T], [7.0, 5.0, 6.0 + 0.5 * T]);
+    assert_only_the_pair_has_no_arcs(&section(&first, 2.0, 3.0), &block);
 }

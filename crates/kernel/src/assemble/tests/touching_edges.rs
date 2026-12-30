@@ -372,10 +372,21 @@ fn a_crossing_along_two_edges_is_answered_beside_a_touching_stretch() {
     let round = test_bodies::half_cylinder(5.0, 8.0, &world(), tolerance());
     let round = round.unwrap().body;
     let prism = hooked(0.0);
+    // Above the flat side the prism has a triangle of area 2, and is 2 high.
+    let drum = 100.0 * std::f64::consts::PI;
     for operation in OPERATIONS {
         for pair in [[&prism, &round], [&round, &prism]] {
             match go(operation, pair, 0) {
-                Ok(_) => assert!(operation != Operation::Union),
+                Ok(result) => {
+                    assert!(operation != Operation::Union);
+                    let volume = match operation {
+                        Operation::Intersection => 4.0,
+                        _ if std::ptr::eq(pair[0], &prism) => 36.0,
+                        _ => drum - 4.0,
+                    };
+                    let found = measures(result.body(), 512.0)[0];
+                    assert!((found - volume).abs() < 1e-5, "{operation:?}: {found}");
+                }
                 // The corner reaches the flat side from outside.
                 Err(RunError::Refused(error)) => {
                     let fault = error.fault();

@@ -521,3 +521,63 @@ fn an_edge_on_the_wall_of_a_hole_that_it_crosses_gives_the_bodies() {
         assert_close(found, [plate, 250.0 * PI, common], &what);
     }
 }
+
+#[test]
+fn a_merged_edge_keeps_the_tolerance_that_either_edge_stored() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]).body;
+    let prism = grid.prism(&PRISM, 2, 6).body;
+    let ends = [
+        [[0.0, 0.0, 8.0], [0.0, 8.0, 8.0]],
+        [[0.0, 2.0, 8.0], [0.0, 6.0, 8.0]],
+    ];
+    for stored in [0, 1] {
+        let mut bodies = [cube.duplicate(), prism.duplicate()];
+        let id = edge_between(&grid, &bodies[stored], ends[stored]);
+        let edge = bodies[stored].edges().handle(id).unwrap();
+        bodies[stored]
+            .set_edge_tolerance(edge, Some(3.0 * T))
+            .unwrap();
+        for operation in OPERATIONS {
+            for swapped in [false, true] {
+                let mut pair = [&bodies[0], &bodies[1]];
+                if swapped {
+                    pair.reverse();
+                }
+                let result = run_of(operation, pair);
+                let sewn = edge_between(&grid, result.body(), ends[1]);
+                let edge = result.body().edges().handle(sewn).unwrap();
+                let found = result.body().edges().get(edge).unwrap().tolerance();
+                assert_eq!(found, Some(3.0 * T), "{stored} {operation:?} {swapped}");
+            }
+        }
+    }
+}
+
+// The edge of a union of edges `off` apart is on the curve of the cube's, and the
+// face from the prism is `off` from it. A third edge as far on the other side of
+// the curve is strictly within the tolerance of the edge, and twice as far from
+// that face. Built from its far end it takes the two faces in the other order.
+#[test]
+fn a_merged_edge_stores_the_gap_of_the_farther_of_its_faces() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]).body;
+    let off = 0.6 * T;
+    let union = run_of(Operation::Union, [&cube, &moved([off, 0.0], [0.0; 2])]);
+    let union = union.body();
+    let below = [[0, 8], [2, 6], [0, 4], [-2, 6]];
+    for [from, to] in [[3.0, 5.0], [5.0, 3.0]] {
+        let corners = below.map(|[x, z]| [f64::from(x) - off, from, f64::from(z)]);
+        let third = pushed(&grid, &corners, [0.0, to - from, 0.0]);
+        for operation in OPERATIONS {
+            let what = format!("{from} {operation:?}");
+            let result = run_of(operation, [&third, union]);
+            let edges = result.body().edges().iter();
+            let stored: Vec<f64> = edges.filter_map(|(_, edge)| edge.tolerance()).collect();
+            assert!(!stored.is_empty(), "{what}");
+            for found in stored {
+                assert!((found / T - 1.2).abs() < 1e-9, "{what}: {found}");
+            }
+        }
+    }
+}

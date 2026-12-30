@@ -72,6 +72,25 @@ fn a_contact_that_is_left_out_is_an_error() {
     }
 }
 
+// The line that the contact covered is where two faces cross, and its middle is
+// on the boundary of both. The count does not see it: every label of these
+// contacts is `On`, which neither sum counts.
+#[test]
+fn a_contact_left_out_between_a_box_and_its_copy_has_its_middle_on_a_boundary() {
+    let (a, b) = pair(&cube(), &cube());
+    let (vertices, contacts) = labelled(&a, &b);
+    assert!(!contacts.is_empty());
+    for i in 0..contacts.len() {
+        let mut left = contacts.clone();
+        left.remove(i);
+        let found = new_arcs(&a, &b, (&vertices, &left), tolerance());
+        assert!(
+            matches!(found, Err(NewArcError::MidpointOnBoundary { .. })),
+            "{i}: {found:?}"
+        );
+    }
+}
+
 // A side that is on the other body is counted by neither sum.
 #[test]
 fn a_contact_that_is_not_counted_leaves_an_odd_count() {

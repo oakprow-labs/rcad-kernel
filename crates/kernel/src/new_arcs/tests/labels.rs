@@ -224,7 +224,10 @@ fn assert_only_the_pair_has_no_arcs(a: &Body, b: &Body) {
     let (a, b) = pair(a, b);
     for (a, b) in [(&a, &b), (&b, &a)] {
         let (vertices, contacts) = labelled(a, b);
-        let on: Vec<_> = contacts.iter().flat_map(|c| c.on.iter().flatten()).collect();
+        let on: Vec<_> = contacts
+            .iter()
+            .flat_map(|c| c.on.iter().flatten())
+            .collect();
         assert!(!on.is_empty());
         let arcs = new_arcs(a, b, (&vertices, &contacts), tolerance()).unwrap();
         let shares = |arc: &NewArc| {

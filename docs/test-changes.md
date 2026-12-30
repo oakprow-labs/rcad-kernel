@@ -1136,6 +1136,61 @@ tests write these out by hand (two helpers in `split_faces/tests`, `whole` in
 fields are empty. `an_unsolved_failure_names_the_operand_entities_that_it_has` has one
 more row, for the new failure. What each test asserted is unchanged.
 
+## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
+
+Flat faces that lie on one another with one body on each side are not refused
+any more. Each test below asked for a refusal of such a pair, keeps its name, and
+asks it of a pair that is still refused, with both bodies on one side of the
+plane. The old pair is in the test named after it, with its new answer.
+
+- `what_a_step_refuses_hands_the_operands_back` (`assemble/tests/checked.rs`): a
+  box flush in a side of the cube. `a_box_beside_a_cube_is_joined_to_it`.
+- `a_stretch_shorter_than_the_guard_band_is_refused`
+  (`assemble/tests/edge_on_edge.rs`): the length of `1 - 1/1024` tolerances, at
+  which the end of the prism is on the side of the cube, is replaced by
+  `1 + 1/1024`. `a_prism_that_ends_under_the_tolerance_inside_a_side_is_joined_to_it`.
+- `faces_that_overlap_are_refused_as_an_edge_on_a_face`
+  (`edge_contacts/tests.rs`): boxes sunk into the cube.
+  `faces_that_overlap_with_one_solid_on_each_side_are_taken`.
+- `a_flush_face_tilted_by_under_the_tolerance_is_refused`, in the same file:
+  wedges and a block sunk into the cube.
+  `a_face_that_stands_tilted_by_under_the_tolerance_is_taken`.
+- `faces_that_overlap_in_part_are_compared_only_where_they_do`, in the same
+  file: the prism goes down into the long box.
+  `faces_that_stand_on_one_another_in_part_are_taken`.
+- `the_refusal_of_a_contact_names_an_edge_and_the_face_that_is_on_the_other`
+  (`edge_contacts/tests/labels.rs`): a body that is both on the top and flush
+  inside replaces the box on the top.
+- `faces_that_are_on_one_another_stay_so_however_the_bodies_are_turned`, in the
+  same file: the same four pairs, but the box on the top is expected to be taken.
+- `faces_on_one_surface_are_refused_before_a_choice_is_made`
+  (`face_groups/tests/choose.rs`): a box sunk into the top.
+  `a_box_that_stands_on_a_cube_has_its_vertices_found`.
+- `an_edge_in_a_face_is_refused` and
+  `an_edge_that_runs_across_a_face_in_its_plane_is_refused`
+  (`new_vertices/tests.rs`): a box and a bar sunk into the top.
+  `an_edge_in_the_face_that_its_body_stands_on_is_no_refusal`.
+- `edges_that_share_a_stretch_with_a_face_are_still_refused`
+  (`new_vertices/tests/lying.rs`): the three blocks on the top are sunk into it.
+  `edges_of_a_body_that_stands_on_a_face_are_no_refusal`.
+- `faces_with_acute_edges_less_than_a_tolerance_apart_are_refused`
+  (`new_vertices/tests/near.rs`): the second wedge is turned down into the first
+  and drawn in from its sides.
+  `faces_with_acute_edges_that_stand_that_near_are_no_refusal`.
+- `flush_and_stacked_bodies_are_refused` (`tests/boolean_refusals.rs`): a box
+  flush inside, and a body that is both flush and stacked. `stacked_bodies_are_joined`.
+
+Two expected answers change in place. `assert_touching`, which the twelve
+`touching_` tests of `assemble/tests/end_to_end.rs` run, expects a body that is
+what the cells have for the 486 pairs that stand on one another, and
+`EdgeOnFace` for the 665 flush pairs.
+`the_relations_that_touch_are_counted_by_what_they_share` pins 3380 bodies, 232
+`NonManifoldResult` and 3990 `EdgeOnFace` instead of 464, 232 and 6906, and now
+also the 665 and 486.
+
+`Case::build` of `assemble/tests.rs` takes the step that a subtraction takes, in
+`Case::build_for`. No test name is gone.
+
 ## Two edges on one line that the bodies cross along are answered (P5-37, two edges as one) — 2026-12-30
 
 Five tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps

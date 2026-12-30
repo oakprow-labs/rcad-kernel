@@ -601,7 +601,7 @@ real p-curve and expect it kept on a side that has no face.
 - Where a face meets the other's face further than the guard band from the contact, as with faces at under about a hundredth of a radian, the call is `EdgeOnFace`.
 - Where the faces that cross a contact are drawn away from the edge, but by less than the guard band, they are taken to be the contact. A cylinder's wall with two lines that near the edge is judged by the nearer one. Where a face beside an edge that touches a wall meets the wall again within the guard band, the call can be `Unsolved` and name nothing.
 - Faces that lie nearly on one another, where an edge leaves the carrier of a face with no vertex there, can be `Unsolved`: the piece is no contact, and the point that places a group can then fall on the other body.
-- A sloping face that meets a face of the other exactly one tolerance from a contact can be `Unsolved` too, on turned bodies.
+- A sloping face that meets a face of the other about one tolerance from a contact can be `Unsolved` too, on turned bodies.
 
 **When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for bodies that cross along an edge, the seventh and the eighth, for faces at very flat angles, the ninth, for faces that are nearly flush, and the last, for bodies that are exactly at the tolerance.
 

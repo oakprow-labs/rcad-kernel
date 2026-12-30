@@ -2,18 +2,21 @@
 //! a p-curve on each of its two faces, on exactly the range of the arc.
 
 use crate::EntityRef;
+use crate::edge_contacts::{EdgeContact, Place};
+use crate::face_groups::face_of;
 use crate::new_arcs::NewArc;
+use crate::split_edges::SplitEdges;
 use crate::split_faces::SplitFaceError;
 use geometry::{
-    Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Point2,
-    Point3, Surface,
+    Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Plane,
+    Point2, Point3, Surface, Vector2,
 };
 use intersect::IntersectionCurve;
 use numeric::{Tolerance, coincident};
 use nurbs::{NurbsCurve, NurbsCurve2};
 use std::f64::consts::TAU;
 use std::sync::Arc;
-use topology::{Body, Face, Handle};
+use topology::{Body, Entity, Face, HalfEdge, Handle, StableId, TopologyError};
 
 type SharedCurve = Arc<dyn Curve + Send + Sync>;
 type SharedPcurve = Arc<dyn Curve2 + Send + Sync>;
@@ -40,6 +43,10 @@ pub(crate) struct ArcEdge {
     pub(crate) pcurves: [SharedPcurve; 2],
     /// The tolerance that the edge must store, if it needs one.
     pub(crate) tolerance: Option<f64>,
+    /// For an arc that is already an edge of one operand: which operand, and the
+    /// halfedge of its cut body that runs the way `curve` does. Its face there
+    /// is not split, and its name is that of the edge.
+    pub(crate) held: Option<(usize, Handle<HalfEdge>)>,
 }
 
 /// A curve and its two p-curves on one range.
@@ -142,9 +149,131 @@ pub(crate) fn arc_edges(
             curve,
             pcurves,
             tolerance: arc.tolerance.into_iter().chain(loose).reduce(f64::max),
+            held: None,
         });
     }
     Ok(edges)
+}
+
+/// The arcs of the contacts where the bodies cross along an edge of one that is
+/// inside a flat face of the other, in the order of the contacts. Each takes the
+/// curve and range of the piece of that edge in `cuts`, which are the two
+/// operands with their edges cut at the new vertices.
+///
+/// `contacts` are those that
+/// [`touching_contacts`](crate::edge_contacts::touching_contacts) gave.
+pub(crate) fn contact_edges(
+    operands: [&Body; 2],
+    cuts: [&SplitEdges; 2],
+    contacts: &[EdgeContact],
+    tolerance: Tolerance,
+) -> Result<Vec<ArcEdge>, SplitFaceError> {
+    let mut edges = Vec::new();
+    for contact in contacts.iter().filter(|contact| contact.crosses) {
+        let (side, edge, face) = match contact.of {
+            [Place::On(edge), Place::In(face)] => (0, edge, face),
+            [Place::In(face), Place::On(edge)] => (1, edge, face),
+            _ => continue,
+        };
+        let (cut, other) = (cuts[side], operands[1 - side]);
+        let id = operands[side].edges().id(edge)?;
+        let (halfedge, ends) = piece(cut, id, contact.ends)?;
+        let body = &cut.body;
+        let curve = body.edges().get(body.halfedges().get(halfedge)?.edge())?;
+        let whole = curve.curve();
+        let curve = whole.restricted(whole.domain(), tolerance)?;
+        let mut names = [EntityRef::face(other.faces().id(face)?); 2];
+        names[side] = EntityRef::edge(id);
+        let mut faces = [face; 2];
+        faces[side] = face_of(body, halfedge)?;
+        let surface = other.faces().get(face)?.surface();
+        let (pcurve, off) = line_on(surface, &curve, names)?;
+        edges.push(ArcEdge {
+            faces,
+            names,
+            ends: Some(ends),
+            curve,
+            // The one of the operand that has the edge is not used.
+            pcurves: [pcurve.clone(), pcurve],
+            tolerance: (off >= tolerance.linear()).then(|| off.next_up()),
+            held: Some((side, halfedge)),
+        });
+    }
+    Ok(edges)
+}
+
+/// The halfedge that runs along the curve of the piece of the edge `id` between
+/// the two new vertices, and their places in the order it runs.
+fn piece(
+    cut: &SplitEdges,
+    id: StableId,
+    ends: [usize; 2],
+) -> Result<(Handle<HalfEdge>, [usize; 2]), TopologyError> {
+    let body = &cut.body;
+    let [a, b] = ends.map(|end| cut.vertices[end]);
+    for (handle, edge) in body.edges().iter() {
+        let of = Entity::Edge(handle);
+        if body.edges().id(handle)? != id && !body.parents(of)?.contains(&id) {
+            continue;
+        }
+        let first = body.halfedges().get(edge.halfedge())?;
+        let from = Some(first.origin());
+        let to = Some(body.halfedges().get(first.twin())?.origin());
+        if [from, to] == [a, b] {
+            return Ok((edge.halfedge(), ends));
+        }
+        if [from, to] == [b, a] {
+            return Ok((edge.halfedge(), [ends[1], ends[0]]));
+        }
+    }
+    Err(TopologyError::StaleHandle)
+}
+
+/// The straight p-curve on a plane between the places of the two ends of a
+/// straight `curve`, and how far in space it is from the curve.
+fn line_on(
+    surface: &(dyn Surface + Send + Sync),
+    curve: &SharedCurve,
+    names: [EntityRef; 2],
+) -> Result<(SharedPcurve, f64), SplitFaceError> {
+    let plane = surface.as_any().downcast_ref::<Plane>();
+    let plane = plane.ok_or(SplitFaceError::UnsupportedCurve { faces: names })?;
+    let domain = curve.domain();
+    let ends = [domain.start(), domain.end()];
+    let at = [curve.evaluate(ends[0])?, curve.evaluate(ends[1])?];
+    let near = [plane.nearest_point(at[0])?, plane.nearest_point(at[1])?];
+    let places = near.map(|near| Point2::new(near.u, near.v));
+    // A line through two places on the edge of the domain can round to just
+    // outside it, so the places are drawn in by what it can be rounded by.
+    let reach = places.iter().flat_map(|p| [p.u.abs(), p.v.abs()]);
+    let reach = reach.chain(ends.map(f64::abs)).fold(1.0, f64::max);
+    let mut pad = 0.0;
+    for _ in 0..8 {
+        let within = |x: f64, on: ParameterRange| x.max(on.start() + pad).min(on.end() - pad);
+        let [from, to] = places.map(|p| {
+            let u = within(p.u, plane.u_domain());
+            Point2::new(u, within(p.v, plane.v_domain()))
+        });
+        let run = ends[1] - ends[0];
+        let velocity = Vector2::new((to.u - from.u) / run, (to.v - from.v) / run);
+        let origin = Point2::new(from.u - velocity.u * ends[0], from.v - velocity.v * ends[0]);
+        let line = Line2::new(origin, velocity, domain)?;
+        let drawn = [line.evaluate(ends[0])?, line.evaluate(ends[1])?];
+        let inside = drawn
+            .iter()
+            .all(|d| plane.u_domain().check(d.u).is_ok() && plane.v_domain().check(d.v).is_ok());
+        if inside {
+            let gap = |i: usize| -> Result<f64, geometry::GeometryError> {
+                Ok((plane.evaluate(drawn[i].u, drawn[i].v)? - at[i]).length())
+            };
+            return Ok((Arc::new(line), gap(0)?.max(gap(1)?)));
+        }
+        pad = (2.0 * pad).max(4.0 * f64::EPSILON * reach);
+    }
+    Err(SplitFaceError::OffPatch {
+        faces: names,
+        at: at[0],
+    })
 }
 
 /// The shapes of an arc on its range, on the turn of a cylinder that its face

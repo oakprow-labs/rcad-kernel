@@ -1221,6 +1221,7 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
             body: cube.duplicate(),
             vertices: Vec::new(),
             arcs: Vec::new(),
+            faces: Default::default(),
             touches: Vec::new(),
             stretches: Vec::new(),
         };

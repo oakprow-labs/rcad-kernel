@@ -299,6 +299,7 @@ fn round_the_wall(parts: usize) -> Drawn {
             curve: Arc::new(curve),
             pcurves: [on.clone(), on],
             tolerance: None,
+            held: None,
         });
     }
     let cut = split_edges(&body, Operand::First, &[], tolerance()).unwrap();
@@ -519,6 +520,7 @@ fn window_in_a_ball() -> Drawn {
             curve: Arc::new(chord),
             pcurves: [on.clone(), on],
             tolerance: None,
+            held: None,
         }
     });
     let edges = edges.collect();

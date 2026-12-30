@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::Operation;
-use crate::arc_edges::arc_edges;
+use crate::arc_edges::{arc_edges, contact_edges};
 use crate::edge_contacts::{EdgeContact, keep_off, touching_contacts};
 use crate::face_groups::choose::{Choice, choose_groups};
 use crate::locate_solid::{self, PointInSolid};
@@ -137,16 +137,19 @@ impl Case {
         let (vertices, contacts) = touching_contacts(first, second, tolerance()).map_err(text)?;
         let arcs = new_arcs(first, second, (&vertices, &contacts), tolerance()).map_err(text)?;
         let mut arcs = arc_edges(first, second, &arcs, tolerance()).map_err(text)?;
+        let cut = |i: usize| split_edges(&bodies[i], SIDES[i], &vertices, tolerance());
+        let cuts = [cut(0).map_err(text)?, cut(1).map_err(text)?];
+        let of = [&cuts[0], &cuts[1]];
+        let held = contact_edges([first, second], of, &contacts, tolerance());
+        arcs.extend(held.map_err(text)?);
         if let Some(seed) = seed {
             let mut rng = Rng::new(seed);
             for i in (1..arcs.len()).rev() {
                 arcs.swap(i, rng.below(i as u64 + 1) as usize);
             }
         }
-        let split = |i: usize| {
-            let cut = split_edges(&bodies[i], SIDES[i], &vertices, tolerance()).map_err(text)?;
-            split_faces(&cut, SIDES[i], &arcs, &vertices, tolerance()).map_err(text)
-        };
+        let split =
+            |i: usize| split_faces(&cuts[i], SIDES[i], &arcs, &vertices, tolerance()).map_err(text);
         let [mut a, mut b] = [split(0)?, split(1)?];
         keep_off([first, second], [&mut a, &mut b], &contacts, &vertices).map_err(text)?;
         let splits = [a, b];

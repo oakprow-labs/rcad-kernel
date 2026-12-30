@@ -477,6 +477,7 @@ impl Drawn {
                     curve,
                     pcurves: [pcurve.clone(), pcurve],
                     tolerance: None,
+                    held: None,
                 }
             })
             .collect();

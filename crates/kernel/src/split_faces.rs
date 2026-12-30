@@ -15,7 +15,7 @@ use geometry::{
 use numeric::Tolerance;
 use nurbs::{NurbsCurve2, NurbsError};
 use pieces::Way;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use topology::{
     Body, Corner, EdgeGeometry, Entity, Face, HalfEdge, Handle, Loop, LoopBoundary, StableId,
     TopologyError, Vertex,
@@ -31,6 +31,8 @@ pub(crate) struct SplitFaces {
     pub(crate) vertices: Vec<Option<Handle<Vertex>>>,
     /// For each arc, the halfedge that runs the way its curve does.
     pub(crate) arcs: Vec<Handle<HalfEdge>>,
+    /// The IDs of the operand's faces, which no piece of a split face has.
+    pub(crate) faces: BTreeSet<StableId>,
     /// Where the other body touches a face and no arc runs: the new vertices
     /// that have none here, once for each face they are listed on.
     pub(crate) touches: Vec<Touch>,
@@ -669,6 +671,10 @@ fn gap(surface: &dyn Surface, a: Point2, b: Point2) -> Result<f64, GeometryError
 /// split along the arcs that are on it. `edges` are the arcs, as
 /// [`arc_edges`](crate::arc_edges::arc_edges) makes them.
 ///
+/// An arc that is already an edge of this operand, as
+/// [`contact_edges`](crate::arc_edges::contact_edges) makes them, is that edge:
+/// nothing is added for it.
+///
 /// The arcs are added one by one, each from an end that is on the boundary of
 /// the face or on an arc already there. Where a vertex has several corners, the
 /// arc goes into the one that its direction in (u, v) is in, and it is a
@@ -698,7 +704,12 @@ pub(crate) fn split_faces(
 ) -> Result<SplitFaces, SplitFaceError> {
     let side = usize::from(side == Operand::Second);
     let mut on: BTreeMap<StableId, (Handle<Face>, Vec<usize>)> = BTreeMap::new();
+    let mut made = vec![None; edges.len()];
     for (index, arc) in edges.iter().enumerate() {
+        if let Some((_, halfedge)) = arc.held.filter(|&(of, _)| of == side) {
+            made[index] = Some(halfedge);
+            continue;
+        }
         let face = arc.faces[side];
         let id = split.body.faces().id(face)?;
         on.entry(id).or_insert((face, Vec::new())).1.push(index);
@@ -709,9 +720,12 @@ pub(crate) fn split_faces(
         edges,
         new,
         vertices: split.vertices.clone(),
-        arcs: vec![None; edges.len()],
+        arcs: made,
         tolerance,
     };
+    let faces = split.body.faces();
+    let faces = faces.iter().map(|(face, _)| faces.id(face));
+    let faces = faces.collect::<Result<_, _>>()?;
     for (id, (face, arcs)) in on {
         work.split(id, face, arcs)?;
     }
@@ -731,6 +745,7 @@ pub(crate) fn split_faces(
         }
     }
     Ok(SplitFaces {
+        faces,
         touches,
         stretches: Vec::new(),
         body: work.body,

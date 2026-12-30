@@ -488,7 +488,11 @@ fn an_arc_with_one_group_on_both_sides_is_an_error() {
 
 /// A body with no arcs.
 fn whole(body: &Body) -> SplitFaces {
+    let faces = body.faces().iter();
     SplitFaces {
+        faces: faces
+            .map(|(face, _)| body.faces().id(face).unwrap())
+            .collect(),
         body: body.duplicate(),
         vertices: Vec::new(),
         arcs: Vec::new(),

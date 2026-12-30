@@ -685,7 +685,83 @@ fn a_mitred_drum_that_crosses_another_along_its_ellipse_is_refused() {
     }
 }
 
+/// The box with an edge on the ruling at `(3, 4)` of the drum of radius 5, but
+/// with that edge leaning round the wall by `angle`.
+fn leaning_round(angle: f64) -> Body {
+    let by = Vector3::new(-0.8, 0.6, 0.0) * (4.0 * angle);
+    let corners = [[3.0, 1.0], [6.0, 1.0], [6.0, 4.0], [3.0, 4.0]];
+    let at = corners.map(|[x, y]| p([x, y, 2.0]) - by * 0.5);
+    let curves = (0..4)
+        .map(|i| Line::between(at[i], at[(i + 1) % 4], tolerance()).unwrap())
+        .map(ProfileCurve::Line)
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = by + Vector3::new(0.0, 0.0, 4.0);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    on_one_source([made.body(), made.body()], 0)[0].duplicate()
+}
+
+/// A drum of radius 2 along y with its seam in the top of the cube, but with
+/// the far end of the seam higher by the `angle` it leans at.
+fn leaning_out(angle: f64) -> Body {
+    let origin = [4.0, 2.0, 8.0 - 2.0 * angle];
+    let place = frame(&world(), origin, [0.0, 1.0, angle], RIGHT);
+    cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
+}
+
+#[track_caller]
+fn assert_edge_on_face(pair: [&Body; 2], what: &str) {
+    for fault in faults(pair, what) {
+        let refused = matches!(fault, BooleanFault::EdgeOnFace { .. });
+        assert!(refused, "{what}: {fault:?}");
+    }
+}
+
+// An edge that leans on a wall, or out of a face where the faces beside it are
+// curved, is solved only where it runs along the face. Exactly the angular
+// tolerance is not tested: the lean is rounded either way there.
+#[test]
+fn a_leaning_edge_on_a_wall_is_taken_strictly_within_the_angular_tolerance() {
+    let round = drum(&world(), [0.0; 3], [5.0, 8.0], PI).body;
+    let angle = tolerance().angular();
+    for lean in [0.5, 1.0 - 1.0 / 1024.0] {
+        for lean in [lean, -lean] {
+            let what = format!("{lean}");
+            let found = answered([&round, &leaning_round(lean * angle)], 1.0, &what);
+            let common = found[0][1].1[0];
+            assert!((common - 4.0 * notch()).abs() < 1e-5, "{what}: {common}");
+        }
+    }
+    // Then by parts of the tolerance over the length of the edge, which is 4.
+    let far = [1.0 / 16.0, 0.75, 10.0].map(|of| of * T / 4.0);
+    for lean in [(1.0 + 1.0 / 1024.0) * angle].into_iter().chain(far) {
+        for lean in [lean, -lean] {
+            assert_edge_on_face([&round, &leaning_round(lean)], &format!("{lean:e}"));
+        }
+    }
+}
+
+#[test]
+fn a_leaning_seam_in_a_face_is_taken_strictly_within_the_angular_tolerance() {
+    let cube = cube_at(&world(), 1.0);
+    let angle = tolerance().angular();
+    for lean in [0.5, 1.0 - 1.0 / 1024.0] {
+        for lean in [lean, -lean] {
+            let what = format!("{lean}");
+            let found = answered([&cube, &leaning_out(lean * angle)], 1.0, &what);
+            assert_volume(found[0][1].1[0], 8.0 * PI, &what);
+        }
+    }
+    let far = [1.0 / 16.0, 0.75, 1.5].map(|of| of * T / 4.0);
+    for lean in [(1.0 + 1.0 / 1024.0) * angle].into_iter().chain(far) {
+        for lean in [lean, -lean] {
+            assert_edge_on_face([&cube, &leaning_out(lean)], &format!("{lean:e}"));
+        }
+    }
+}
+
 // The edge of the box is moved square to the wall, out of the drum and into it.
+// Exactly the tolerance off is not tested: the distance rounds either way there.
 #[test]
 fn an_edge_near_a_wall_that_it_crosses_is_on_it_strictly_within_the_tolerance() {
     let round = drum(&world(), [0.0; 3], [5.0, 8.0], PI).body;

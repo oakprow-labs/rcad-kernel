@@ -18,7 +18,7 @@ use std::sync::Arc;
 use test_bodies::membership::{Membership, Primitive};
 use test_bodies::placements::{Placements, Rng};
 use test_bodies::{block, cylinder};
-use topology::{Body, HalfEdge, IdSource, LoopBoundary, MeasureOptions, RigidTransform};
+use topology::{Body, HalfEdge, IdSource, LoopBoundary, MeasureOptions};
 
 mod choose;
 mod overlaps;

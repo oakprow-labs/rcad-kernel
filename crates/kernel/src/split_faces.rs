@@ -4,6 +4,7 @@ mod corner;
 mod pieces;
 
 use crate::arc_edges::ArcEdge;
+use crate::edge_contacts::Lie;
 use crate::locate::{LocateError, ends_of, widened};
 use crate::new_vertices::NewVertex;
 use crate::split_edges::SplitEdges;
@@ -38,6 +39,12 @@ pub(crate) struct SplitFaces {
     pub(crate) touches: Vec<Touch>,
     /// Where an edge of the other body runs inside a face and only touches it.
     pub(crate) stretches: Vec<TouchedStretch>,
+    /// The arcs along contacts, each as in `arcs`, with where the faces on the
+    /// left and on the right of its curve go.
+    pub(crate) labels: Vec<(Handle<HalfEdge>, [Lie; 2])>,
+    /// The pairs of faces that are on one another, this operand's first, by
+    /// their IDs in the operands: whether both solids are on one side of them.
+    pub(crate) overlaps: BTreeMap<[StableId; 2], bool>,
 }
 
 /// A place on a face that the other body touches.
@@ -744,7 +751,11 @@ pub(crate) fn split_faces(
             }
         }
     }
+    let labels = edges.iter().zip(&work.arcs);
+    let labels = labels.filter_map(|(edge, &made)| Some((made?, edge.sides?[side])));
     Ok(SplitFaces {
+        labels: labels.collect(),
+        overlaps: BTreeMap::new(),
         faces,
         touches,
         stretches: Vec::new(),

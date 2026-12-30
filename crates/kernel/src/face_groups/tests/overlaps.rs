@@ -7,6 +7,7 @@ use crate::Operation::{self, Intersection, Subtraction, Union};
 use crate::arc_edges::contact_edges;
 use crate::edge_contacts::{Lie, keep_off, labelled_contacts};
 use crate::face_groups::choose::{Choice, ChooseError, Side, choice, choose_groups};
+use geometry::RigidTransform;
 
 const OPERATIONS: [Operation; 3] = [Union, Intersection, Subtraction];
 
@@ -76,12 +77,8 @@ fn turns() -> Vec<Frame> {
     let mut turns = vec![world()];
     for _ in 0..2 {
         let at = places.general();
-        turns.push(frame(
-            &world(),
-            [0.0; 3],
-            at.z_axis().into(),
-            at.x_axis().into(),
-        ));
+        let turn = Frame::new(p([0.0; 3]), at.z_axis(), at.x_axis(), tolerance()).unwrap();
+        turns.push(turn);
     }
     turns
 }

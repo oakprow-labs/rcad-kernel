@@ -605,7 +605,9 @@ fn of_choose(error: &ChooseError) -> Told {
         },
         ChooseError::OnOther { face, on, .. } => Told::At(vec![*face, *on]),
         ChooseError::Disagree { faces, .. } => Told::At(faces.to_vec()),
-        ChooseError::SameSide { face, .. } => Told::At(vec![*face]),
+        ChooseError::SameSide { face, .. } | ChooseError::Mislabelled { face, .. } => {
+            Told::At(vec![*face])
+        }
     }
 }
 

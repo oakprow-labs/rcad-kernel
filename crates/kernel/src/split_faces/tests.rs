@@ -478,6 +478,7 @@ impl Drawn {
                     pcurves: [pcurve.clone(), pcurve],
                     tolerance: None,
                     held: None,
+                    sides: None,
                 }
             })
             .collect();

@@ -1,7 +1,7 @@
 //! The edges that the new arcs of a boolean become: each arc with one curve and
 //! a p-curve on each of its two faces, on exactly the range of the arc.
 
-use crate::edge_contacts::{EdgeContact, Place, foot};
+use crate::edge_contacts::{EdgeContact, Lie, Place, foot};
 use crate::face_groups::face_of;
 use crate::new_arcs::NewArc;
 use crate::split_edges::SplitEdges;
@@ -45,6 +45,8 @@ pub(crate) struct ArcEdge {
     pub(crate) tolerance: Option<f64>,
     /// For an arc that is already an edge: of which operands.
     pub(crate) held: Option<Held>,
+    /// For an arc along a contact, as [`EdgeContact::sides`].
+    pub(crate) sides: Option<[[Lie; 2]; 2]>,
 }
 
 /// The operands that already have an arc as an edge. In each, the halfedge of
@@ -176,6 +178,7 @@ pub(crate) fn arc_edges(
             pcurves,
             tolerance: arc.tolerance.into_iter().chain(loose).reduce(f64::max),
             held: None,
+            sides: None,
         });
     }
     Ok(edges)
@@ -197,7 +200,7 @@ pub(crate) fn contact_edges(
 ) -> Result<Vec<ArcEdge>, SplitFaceError> {
     let mut edges = Vec::new();
     for contact in contacts.iter().filter(|contact| contact.crosses) {
-        edges.push(match contact.of {
+        let edge = match contact.of {
             [Place::On(edge), Place::In(face)] => {
                 edge_in_face(operands, cuts, contact.ends, (0, edge, face), tolerance)?
             }
@@ -208,6 +211,10 @@ pub(crate) fn contact_edges(
                 edge_on_edge(operands, cuts, contact.ends, [first, second], tolerance)?
             }
             [Place::In(_), Place::In(_)] => continue,
+        };
+        edges.push(ArcEdge {
+            sides: Some(contact.sides),
+            ..edge
         });
     }
     Ok(edges)
@@ -252,6 +259,7 @@ fn edge_in_face(
         pcurves: [pcurve.clone(), pcurve],
         tolerance: (off >= tolerance.linear()).then(|| off.next_up()),
         held: Some(Held::One(side, halfedge)),
+        sides: None,
     })
 }
 
@@ -319,6 +327,7 @@ fn edge_on_edge(
             halfedges,
             pcurves: [one, two],
         }),
+        sides: None,
     })
 }
 

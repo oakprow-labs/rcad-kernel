@@ -627,8 +627,9 @@ pub(crate) fn new_vertices(
     Ok(crate::edge_contacts::touching_contacts(first, second, tolerance)?.0)
 }
 
-/// For each operand, its edges with the faces of the other that each can meet.
-pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>)>; 2];
+/// For each operand, its edges with the faces of the other that each can meet,
+/// and whether the edge lies in the carrier of the face.
+pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 
 /// The vertices of a boolean, with straight edges let run along faces and
 /// edges, and a vertex at each end of such a stretch. A curved edge that shares
@@ -648,6 +649,7 @@ pub(crate) fn new_vertices_along(
             (
                 shapes[side].edges[&edge].handle,
                 shapes[1 - side].faces[&face],
+                lying.contains(&(side, edge, face)),
             )
         };
         todo[side].iter().map(handles).collect()

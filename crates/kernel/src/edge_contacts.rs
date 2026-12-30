@@ -99,11 +99,12 @@ pub(crate) fn edge_contacts(
     // One for each stretch, however many edges and faces see it.
     let mut found = BTreeMap::new();
     for (side, pairs) in near.iter().enumerate() {
-        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<Handle<Face>>)> = BTreeMap::new();
-        for &(edge, face) in pairs {
+        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<(Handle<Face>, bool)>)> =
+            BTreeMap::new();
+        for &(edge, face, lies) in pairs {
             let id = bodies[side].edges().id(edge)?;
             let entry = faces.entry(id).or_insert((edge, Vec::new()));
-            entry.1.push(face);
+            entry.1.push((face, lies));
         }
         for (edge, faces) in faces.into_values() {
             stretches(bodies, side, edge, &faces, &vertices, tolerance, &mut found)?;
@@ -131,12 +132,12 @@ type Along = (usize, Handle<Edge>);
 type Stretches = BTreeMap<([usize; 2], [(Kind, StableId); 2]), ([Place; 2], Along, Point3, Found)>;
 
 /// Adds the stretches of a straight edge of operand `side` that are in or on
-/// one of `faces` of the other.
+/// one of `faces` of the other, each with whether the edge lies in its carrier.
 fn stretches(
     bodies: [&Body; 2],
     side: usize,
     handle: Handle<Edge>,
-    faces: &[Handle<Face>],
+    faces: &[(Handle<Face>, bool)],
     vertices: &[NewVertex],
     tolerance: Tolerance,
     found: &mut Stretches,
@@ -167,7 +168,7 @@ fn stretches(
     for piece in cuts.windows(2) {
         let [(from, _, first), (to, _, last)] = [piece[0], piece[1]];
         let middle = curve.evaluate(0.5 * (from + to))?;
-        for &face in faces {
+        for &(face, lies) in faces {
             let place = locate_in_face(other, face, middle, reach)?;
             if place == PointInFace::Outside {
                 continue;
@@ -179,9 +180,13 @@ fn stretches(
                 }))
             };
             // An end with no vertex, or a corner with none, is not a stretch
-            // that can be cut out.
+            // that can be cut out. An edge that leaves the face's carrier has
+            // none there, and is not in the face.
             let (Some(first), Some(last)) = (first, last) else {
-                return Err(refused()?);
+                if lies {
+                    return Err(refused()?);
+                }
+                continue;
             };
             let surface = other.faces().get(face)?.surface();
             let off = off_surface(surface, middle)?;

@@ -1,0 +1,508 @@
+//! Bodies with faces on one plane and both solids on one side of it. Through
+//! `run`, against the quarter cells, with the counts worked out by hand.
+
+use super::touching_edges::{Grid, Operand, PLAIN, assert_oracle, go, grids, made};
+use super::*;
+use crate::boolean::run::RunError;
+use crate::{BooleanFault, BooleanResult, Entry, Fate, Inventory, Kind};
+
+const CUBE: [[i32; 3]; 2] = [[0; 3], [8; 3]];
+
+/// Arms along z, open at the top, so a bar across them bridges a groove.
+const U: [[i32; 2]; 8] = [
+    [0, 0],
+    [8, 0],
+    [8, 8],
+    [6, 8],
+    [6, 2],
+    [2, 2],
+    [2, 8],
+    [0, 8],
+];
+
+/// Flush with the side `x = 8` of the cube from inside, and standing on its top.
+const MIXED: [[i32; 2]; 6] = [[6, 4], [8, 4], [8, 10], [4, 10], [4, 8], [6, 8]];
+
+fn cube(grid: &Grid) -> Operand {
+    grid.block(CUBE[0], CUBE[1])
+}
+
+/// Volume, vertices, edges, faces, and shells; `None` for an empty body.
+type Told = Option<(f64, [usize; 3], usize)>;
+
+/// Union, intersection, first less second, second less first.
+struct Flush {
+    name: &'static str,
+    pair: [Operand; 2],
+    told: [Told; 4],
+}
+
+fn flush(grid: &Grid) -> Vec<Flush> {
+    let block = |low, high| grid.block(low, high);
+    let case = |name, a, b, told| Flush {
+        name,
+        pair: [a, b],
+        told,
+    };
+    let one = |volume, counts| Some((volume, counts, 1));
+    vec![
+        case(
+            "a flush pocket",
+            cube(grid),
+            block([2, 2, 4], [6, 6, 8]),
+            [
+                one(512.0, [12, 16, 7]),
+                one(64.0, [8, 12, 6]),
+                one(448.0, [16, 24, 11]),
+                None,
+            ],
+        ),
+        case(
+            "over a corner, flush on top",
+            cube(grid),
+            block([4, 4, 4], [12, 12, 8]),
+            [
+                one(704.0, [20, 31, 13]),
+                one(64.0, [8, 12, 6]),
+                one(448.0, [14, 21, 9]),
+                one(192.0, [12, 18, 8]),
+            ],
+        ),
+        case(
+            "over a corner, flush on top and bottom",
+            cube(grid),
+            block([4, 4, 0], [12, 12, 8]),
+            [
+                one(896.0, [20, 32, 14]),
+                one(128.0, [8, 12, 6]),
+                one(384.0, [12, 18, 8]),
+                one(384.0, [12, 18, 8]),
+            ],
+        ),
+        case(
+            "crossed bars of one height",
+            block([0, 2, 0], [8, 6, 4]),
+            block([2, 0, 0], [6, 8, 4]),
+            [
+                one(192.0, [24, 44, 22]),
+                one(64.0, [8, 12, 6]),
+                Some((64.0, [16, 24, 12], 2)),
+                Some((64.0, [16, 24, 12], 2)),
+            ],
+        ),
+        case(
+            "a slot flush at both ends",
+            cube(grid),
+            block([2, 0, 4], [6, 8, 8]),
+            [
+                one(512.0, [16, 24, 10]),
+                one(128.0, [8, 12, 6]),
+                one(384.0, [16, 24, 10]),
+                None,
+            ],
+        ),
+        case(
+            "flush with three faces at a corner",
+            cube(grid),
+            block([0, 0, 4], [4, 4, 8]),
+            [
+                one(512.0, [14, 21, 9]),
+                one(64.0, [8, 12, 6]),
+                one(448.0, [14, 21, 9]),
+                None,
+            ],
+        ),
+    ]
+}
+
+#[track_caller]
+fn result(operation: Operation, pair: [&Operand; 2]) -> BooleanResult {
+    match go(operation, pair.map(|o| &o.body), 0) {
+        Ok(result) => result,
+        Err(error) => panic!("{operation:?}: {error:?}"),
+    }
+}
+
+#[track_caller]
+fn assert_told(unit: f64, operation: Operation, pair: [&Operand; 2], told: Told, what: &str) {
+    let result = result(operation, pair);
+    let body = result.body();
+    let Some((volume, [v, e, f], shells)) = told else {
+        assert!(body.shells().is_empty(), "{what}");
+        return;
+    };
+    let [found, _] = measures(body, 2000.0 * unit.powi(3));
+    let found = found / unit.powi(3);
+    assert!((found - volume).abs() < 1e-6, "{what}: {found}");
+    let [vertices, edges, faces, _, lumps, _] = counts(body);
+    assert_eq!([vertices, edges, faces, lumps], [v, e, f, shells], "{what}");
+}
+
+#[test]
+fn flush_bodies_give_the_bodies_counted_by_hand() {
+    for grid in grids() {
+        for case in flush(&grid) {
+            let [a, b] = &case.pair;
+            let [union, both, less, rest] = case.told;
+            let calls = [
+                (Operation::Union, [a, b], union),
+                (Operation::Union, [b, a], union),
+                (Operation::Intersection, [a, b], both),
+                (Operation::Intersection, [b, a], both),
+                (Operation::Subtraction, [a, b], less),
+                (Operation::Subtraction, [b, a], rest),
+            ];
+            for (operation, pair, told) in calls {
+                let what = format!("{} {operation:?}", case.name);
+                assert_told(grid.unit, operation, pair, told, &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn flush_bodies_give_the_bodies_of_the_cells() {
+    for grid in grids() {
+        for case in flush(&grid) {
+            let [a, b] = &case.pair;
+            assert_oracle([a, b], grid.unit, case.name);
+        }
+    }
+}
+
+#[test]
+fn a_bar_flush_across_the_arms_of_a_u_leaves_a_tunnel() {
+    for grid in grids() {
+        let arms = grid.prism(&U, 0, 8);
+        let bar = grid.block([-2, 2, 4], [10, 6, 8]);
+        assert_oracle([&arms, &bar], grid.unit, "bar across a u");
+        for pair in [[&arms, &bar], [&bar, &arms]] {
+            let joined = result(Operation::Union, pair);
+            assert_eq!(counts(joined.body()), [40, 68, 28, 28, 1, 1]);
+        }
+    }
+}
+
+// The frame's region has a hole, and the cube's top inside it is a face of its
+// own.
+#[test]
+fn a_frame_flush_in_the_top_leaves_both_of_its_outlines() {
+    for grid in grids() {
+        let outer = grid.block([1, 1, 6], [7, 7, 8]);
+        let hole = grid.block([3, 3, 5], [5, 5, 9]);
+        let frame = Operand {
+            body: made(Operation::Subtraction, [&outer, &hole]),
+            cells: outer.cells.difference(&hole.cells),
+        };
+        let cube = cube(&grid);
+        assert_oracle([&cube, &frame], grid.unit, "flush frame");
+        for pair in [[&cube, &frame], [&frame, &cube]] {
+            let joined = result(Operation::Union, pair);
+            assert_eq!(counts(joined.body()), [16, 20, 8, 10, 1, 0]);
+            let both = result(Operation::Intersection, pair);
+            assert_eq!(counts(both.body()), [16, 24, 10, 12, 1, 1]);
+        }
+    }
+}
+
+// Flush with a side and standing on the top: one overlap of each kind.
+#[test]
+fn a_body_that_is_flush_and_stacked_gives_the_bodies_counted_by_hand() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        let tool = grid.prism(&MIXED, 2, 6);
+        assert_oracle([&cube, &tool], grid.unit, "mixed");
+        for pair in [[&cube, &tool], [&tool, &cube]] {
+            let joined = result(Operation::Union, pair);
+            assert_eq!(counts(joined.body()), [18, 28, 12, 12, 1, 0]);
+            let both = result(Operation::Intersection, pair);
+            assert_eq!(counts(both.body()), BOX);
+        }
+        let less = result(Operation::Subtraction, [&cube, &tool]);
+        assert_eq!(counts(less.body()), [16, 24, 10, 10, 1, 0]);
+        let rest = result(Operation::Subtraction, [&tool, &cube]);
+        assert_eq!(counts(rest.body()), [10, 15, 7, 7, 1, 0]);
+    }
+}
+
+#[test]
+fn a_body_and_its_copy_are_merged_whole() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        for operation in OPERATIONS {
+            let result = result(operation, [&cube, &cube]);
+            let body = result.body();
+            if operation == Operation::Subtraction {
+                assert!(body.shells().is_empty());
+                continue;
+            }
+            assert_eq!(counts(body), BOX);
+            for entity in Inventory::of(body).iter() {
+                let entry = result.report().entry(entity);
+                let Some(Entry::Merged(of)) = entry else {
+                    panic!("{entity:?}: {entry:?}");
+                };
+                assert_eq!(of.len(), 2, "{entity:?}");
+            }
+            for fate in result.report().fates().values() {
+                assert_eq!(fate.iter().collect::<Vec<_>>(), [&Fate::Merged]);
+            }
+        }
+    }
+}
+
+/// The faces of the result that are merged, each with the number it names.
+fn merged_faces(result: &BooleanResult) -> Vec<Vec<crate::EntityRef>> {
+    let faces = Inventory::of(result.body());
+    let faces = faces.iter().filter(|entity| entity.kind == Kind::Face);
+    faces
+        .filter_map(|face| match result.report().entry(face) {
+            Some(Entry::Merged(of)) => Some(of.iter().copied().collect()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn fate_of(result: &BooleanResult, entity: crate::EntityRef) -> Vec<Fate> {
+    result.report().fates()[&entity].iter().copied().collect()
+}
+
+#[test]
+fn an_overlap_is_a_merged_face_and_both_of_its_faces_are_in_pieces() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        let corner = grid.block([4, 4, 4], [12, 12, 8]);
+        for pair in [[&cube, &corner], [&corner, &cube]] {
+            let joined = result(Operation::Union, pair);
+            let [region] = &merged_faces(&joined)[..] else {
+                panic!("{:?}", merged_faces(&joined));
+            };
+            assert_eq!(region.len(), 2);
+            for &top in region {
+                assert_eq!(fate_of(&joined, top), [Fate::InPieces]);
+            }
+        }
+    }
+}
+
+/// How the four outline edges and four vertices of a flush pocket come back.
+fn outline(result: &BooleanResult) -> [usize; 3] {
+    let mut told = [0; 3];
+    for entity in Inventory::of(result.body()).iter() {
+        match (entity.kind, result.report().entry(entity)) {
+            (Kind::Edge, Some(Entry::Piece(_))) => told[0] += 1,
+            (Kind::Vertex, Some(Entry::Made { from, .. })) => {
+                let of = |kind| from.iter().filter(|of| of.kind == kind).count();
+                assert_eq!([from.len(), of(Kind::Vertex), of(Kind::Face)], [2, 1, 1]);
+                told[1] += 1;
+            }
+            (Kind::Vertex | Kind::Edge, Some(Entry::Kept)) => told[2] += 1,
+            (Kind::Face, _) => {}
+            (_, entry) => panic!("{entity:?}: {entry:?}"),
+        }
+    }
+    told
+}
+
+// With the pocket second its outline is drawn on the cube's top, so it gets new
+// IDs. With the pocket first it stays its own.
+#[test]
+fn the_outline_of_a_flush_pocket_keeps_its_ids_only_from_the_first_operand() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        let pocket = grid.block([2, 2, 4], [6, 6, 8]);
+        // Four pieces and four new vertices, and the cube's 8 and 12.
+        assert_eq!(
+            outline(&result(Operation::Union, [&cube, &pocket])),
+            [4, 4, 20]
+        );
+        assert_eq!(
+            outline(&result(Operation::Union, [&pocket, &cube])),
+            [0, 0, 28]
+        );
+    }
+}
+
+// The cube is two halves joined, so a line crosses its top. The overlap is two
+// faces, and both name the pocket's top.
+#[test]
+fn an_overlap_split_by_a_line_is_two_faces_that_name_one_top_twice() {
+    for grid in grids() {
+        let halves = made(
+            Operation::Union,
+            [
+                &grid.block([0; 3], [4, 8, 8]),
+                &grid.block([4, 0, 0], [8; 3]),
+            ],
+        );
+        let halves = Operand {
+            body: halves,
+            cells: cube(&grid).cells,
+        };
+        let pocket = grid.block([2, 2, 4], [6, 6, 8]);
+        assert_oracle([&halves, &pocket], grid.unit, "halves");
+        for pair in [[&halves, &pocket], [&pocket, &halves]] {
+            let joined = result(Operation::Union, pair);
+            let regions = merged_faces(&joined);
+            let [one, two] = &regions[..] else {
+                panic!("{regions:?}");
+            };
+            let shared: Vec<_> = one.iter().filter(|of| two.contains(of)).collect();
+            let [top] = shared[..] else {
+                panic!("{regions:?}");
+            };
+            assert_eq!(fate_of(&joined, *top), [Fate::InPieces]);
+        }
+    }
+}
+
+// One face of each, in two places: the two merged faces name the same two.
+#[test]
+fn an_overlap_in_two_places_is_two_faces_with_the_same_parents() {
+    for grid in grids() {
+        let arms = grid.prism(&U, 0, 8);
+        let bar = grid.block([-2, 0, 4], [10, 4, 6]);
+        assert_oracle([&arms, &bar], grid.unit, "bar flush with the end");
+        let joined = result(Operation::Union, [&arms, &bar]);
+        let regions = merged_faces(&joined);
+        let [one, two] = &regions[..] else {
+            panic!("{regions:?}");
+        };
+        assert_eq!(one, two);
+    }
+}
+
+/// `body` with every edge and vertex storing `stored`.
+fn loose(body: &Body, stored: f64) -> Body {
+    let mut body = body.duplicate();
+    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
+    for vertex in vertices {
+        body.set_vertex_tolerance(vertex, Some(stored)).unwrap();
+    }
+    let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
+    for edge in edges {
+        body.set_edge_tolerance(edge, Some(stored)).unwrap();
+    }
+    body
+}
+
+/// The edges and vertices of `body` that store `stored`.
+fn storing(body: &Body, stored: f64) -> [usize; 2] {
+    let edges = body.edges().iter();
+    let vertices = body.vertices().iter();
+    [
+        edges.filter(|(_, e)| e.tolerance() >= Some(stored)).count(),
+        vertices
+            .filter(|(_, v)| v.tolerance() >= Some(stored))
+            .count(),
+    ]
+}
+
+// The pocket's 4 outline edges and 4 vertices, in either order: drawn on the
+// cube's top from the pocket, or its own.
+#[test]
+fn an_outline_stores_the_tolerance_of_the_pocket_in_both_orders() {
+    let grid = PLAIN();
+    let cube = cube(&grid).body;
+    let pocket = loose(&grid.block([2, 2, 4], [6, 6, 8]).body, 3.0 * T);
+    for pair in [[&cube, &pocket], [&pocket, &cube]] {
+        let joined = go(Operation::Union, pair, 0).unwrap();
+        assert_eq!(storing(joined.body(), 3.0 * T), [4, 4]);
+    }
+}
+
+#[test]
+fn an_edge_of_both_bodies_stores_the_larger_tolerance_where_nothing_is_sewn() {
+    let grid = PLAIN();
+    let cube = cube(&grid).body;
+    // Three of its edges from the corner lie on edges of the cube.
+    let corner = loose(&grid.block([0, 0, 4], [4, 4, 8]).body, 3.0 * T);
+    for pair in [[&cube, &corner], [&corner, &cube]] {
+        let joined = go(Operation::Union, pair, 0).unwrap();
+        // The 3 pieces of the cube's edges, and the 6 drawn in its faces.
+        assert_eq!(storing(joined.body(), 3.0 * T)[0], 9);
+    }
+}
+
+/// The cube and a pocket whose top is `rise` over the cube's.
+fn raised(rise: f64) -> [Body; 2] {
+    let grid = PLAIN();
+    let tool = boxed(&grid.to, [2.0, 2.0, 4.0], [6.0, 6.0, 8.0 + rise]);
+    [cube(&grid).body, tool.body]
+}
+
+#[test]
+fn a_pocket_is_flush_only_strictly_under_the_tolerance_from_the_top() {
+    for rise in [-T * 63.0 / 64.0, -0.5 * T, 0.5 * T, T * 63.0 / 64.0] {
+        let [cube, tool] = raised(rise);
+        for pair in [[&cube, &tool], [&tool, &cube]] {
+            let joined = go(Operation::Union, pair, 0).unwrap();
+            let body = joined.body();
+            let [volume, _] = measures(body, 600.0);
+            assert!((volume - 512.0).abs() <= 16.0 * T, "{rise}: {volume}");
+            assert_eq!(counts(body)[2], 7, "{rise}");
+            let both = go(Operation::Intersection, pair, 0).unwrap();
+            assert_eq!(counts(both.body()), BOX, "{rise}");
+        }
+    }
+    // Just the tolerance under, or more, it is a cavity under the top.
+    for rise in [-T, -T * 65.0 / 64.0] {
+        let [cube, tool] = raised(rise);
+        let joined = go(Operation::Union, [&cube, &tool], 0).unwrap();
+        assert_eq!(counts(joined.body()), BOX, "{rise}");
+        let found = go(Operation::Subtraction, [&cube, &tool], 0);
+        let Err(RunError::Refused(error)) = found else {
+            panic!("{rise}: {found:?}");
+        };
+        assert_eq!(*error.fault(), BooleanFault::VoidResult {}, "{rise}");
+    }
+}
+
+#[test]
+fn a_pocket_that_stands_out_by_exactly_the_tolerance_is_refused_for_the_guard_band() {
+    let [cube, tool] = raised(T);
+    for operation in OPERATIONS {
+        for pair in [[&cube, &tool], [&tool, &cube]] {
+            let found = go(operation, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{operation:?}: {found:?}");
+            };
+            let fault = error.fault();
+            assert!(
+                matches!(fault, BooleanFault::GuardBandViolation { .. }),
+                "{operation:?}: {fault:?}"
+            );
+        }
+    }
+}
+
+// Only a point inside the frame of the region can place the top, and none may
+// be on the outline.
+#[test]
+fn a_tool_flush_with_nearly_the_whole_top_gives_the_bodies_of_the_cells() {
+    for grid in grids() {
+        let cube = grid.block([0; 3], [16; 3]);
+        let tool = grid.block([1, 1, 14], [15, 15, 16]);
+        assert_oracle([&cube, &tool], grid.unit, "nearly whole");
+    }
+}
+
+/// A plate from 0 to 8 along y and from `x` to `x + 4`, with its top `rise`
+/// over z = 4.
+fn plate(x: f64, rise: f64) -> Body {
+    boxed(&world(), [x, 0.0, 0.0], [x + 4.0, 8.0, 4.0 + rise]).body
+}
+
+#[test]
+fn three_plates_stepping_by_under_the_tolerance_give_one_body_in_every_order() {
+    let plates = [0.0, 1.0, 2.0].map(|i| plate(2.0 * i, i * 0.4 * T));
+    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]] {
+        let [a, b, c] = order.map(|i| plates[i].duplicate());
+        let two = go(Operation::Union, [&a, &b], 0).unwrap();
+        let three = go(Operation::Union, [two.body(), &c], 0).unwrap();
+        let body = three.body();
+        assert_eq!(counts(body)[4], 1, "{order:?}");
+        let [volume, _] = measures(body, 600.0);
+        assert!((volume - 256.0).abs() <= 100.0 * T, "{order:?}: {volume}");
+    }
+}

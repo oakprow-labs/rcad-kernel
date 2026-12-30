@@ -29,6 +29,7 @@ mod drums;
 mod edge_in_face;
 mod edge_on_edge;
 mod end_to_end;
+mod flush;
 mod history;
 mod near_miss;
 mod refused;

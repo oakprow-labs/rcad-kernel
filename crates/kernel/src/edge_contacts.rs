@@ -20,6 +20,25 @@ pub(crate) enum Place {
     On(Handle<Edge>),
 }
 
+/// Where a face at a contact goes, as seen from the other operand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lie {
+    Inside,
+    Outside,
+    /// On a face of the other: with both solids on one side of the two if
+    /// `same`, and with one on each side if not.
+    On {
+        same: bool,
+    },
+}
+
+/// For each operand, its two faces at a contact.
+type Sides = [[Lie; 2]; 2];
+
+/// Pairs of faces, one of each operand, that lie on one another. Two faces of
+/// each operand make four pairs at most.
+type OnPairs = [Option<[Handle<Face>; 2]>; 4];
+
 /// A stretch between two new vertices that is on both bodies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -28,8 +47,15 @@ pub(crate) struct EdgeContact {
     pub(crate) ends: [usize; 2],
     /// Where it is on the first operand and on the second.
     pub(crate) of: [Place; 2],
-    /// Whether the boundaries cross there, or only touch.
+    /// Whether it is an arc: a face of one is on a face of the other there, or
+    /// the boundaries cross. If not, they only touch.
     pub(crate) crosses: bool,
+    /// For each operand, its faces on the left and on the right of the arc's
+    /// curve, which is the first operand's edge if it has one, else the
+    /// second's.
+    pub(crate) sides: Sides,
+    /// The pairs of faces that are on one another there.
+    pub(crate) on: OnPairs,
     /// The edge and the face it was first found on, which a refusal names.
     pub(crate) found: Found,
 }
@@ -174,6 +200,31 @@ pub(crate) fn edge_contacts(
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
+    labelled_contacts(first, second, tolerance, refuse_overlap)
+}
+
+/// Refuses a contact where faces are on one another, naming the edge that it
+/// was found along and the face of the other that is on one of its own.
+fn refuse_overlap(bodies: [&Body; 2], contact: &EdgeContact) -> Result<(), NewVertexError> {
+    let Some([f, g]) = contact.on.iter().flatten().next().copied() else {
+        return Ok(());
+    };
+    let (side, edge, _) = contact.found;
+    let face = match side {
+        0 => bodies[1].faces().id(g)?,
+        _ => bodies[0].faces().id(f)?,
+    };
+    Err(NewVertexError::Fault(on_face((side, edge, face))))
+}
+
+/// [`edge_contacts`] that keeps the contacts where faces are on one another.
+/// Each contact is shown to `accept` as it is made, which may refuse it.
+pub(crate) fn labelled_contacts(
+    first: &Body,
+    second: &Body,
+    tolerance: Tolerance,
+    accept: impl Fn([&Body; 2], &EdgeContact) -> Result<(), NewVertexError>,
+) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
     let (vertices, near) = new_vertices_along(first, second, tolerance)?;
     let bodies = [first, second];
     // One for each stretch, however many edges and faces see it.
@@ -191,13 +242,18 @@ pub(crate) fn edge_contacts(
     }
     let mut contacts = Vec::with_capacity(found.len());
     for ((ends, _), (of, along, middle, found)) in found {
-        let crosses = judged(bodies, of, along, middle, tolerance)?;
-        contacts.push(EdgeContact {
+        let (sides, on) = judged(bodies, of, along, middle, tolerance)?;
+        let differ = sides.iter().any(|[left, right]| left != right);
+        let contact = EdgeContact {
             ends,
             of,
-            crosses,
+            crosses: differ || on.iter().any(Option::is_some),
+            sides,
+            on,
             found,
-        });
+        };
+        accept(bodies, &contact)?;
+        contacts.push(contact);
     }
     Ok((vertices, contacts))
 }
@@ -389,42 +445,114 @@ fn ways(
     }
 }
 
-/// Whether the boundaries cross at a contact.
+/// The labels of the faces of each operand at a contact, and the pairs of them
+/// that are on one another.
 fn judged(
     bodies: [&Body; 2],
     of: [Place; 2],
     (owner, edge): Along,
     middle: Point3,
     tolerance: Tolerance,
-) -> Result<bool, NewVertexError> {
+) -> Result<(Sides, OnPairs), NewVertexError> {
+    let tangent_of = |side: usize, edge: Handle<Edge>| -> Result<Vector3, NewVertexError> {
+        let curve = bodies[side].edges().get(edge)?.curve();
+        let tangent = curve.tangent(parameter_on(curve, middle, tolerance)?, tolerance)?;
+        Ok(tangent.normalized()?)
+    };
     // One tangent for all four directions: edges that lean on one another
     // differ by more than the angular tolerance.
-    let curve = bodies[owner].edges().get(edge)?.curve();
-    let tangent = curve.tangent(parameter_on(curve, middle, tolerance)?, tolerance)?;
-    let along = tangent.normalized()?;
+    let along = tangent_of(owner, edge)?;
     let one = ways(bodies[0], of[0], along, middle, tolerance)?;
     let two = ways(bodies[1], of[1], along, middle, tolerance)?;
-    for (f, a) in one {
-        for (g, b) in two {
+    let mut on = [None; 4];
+    let mut lies_on = [[None; 2]; 2];
+    for (i, (f, a)) in one.into_iter().enumerate() {
+        for (j, (g, b)) in two.into_iter().enumerate() {
             let faces = [(bodies[0], f), (bodies[1], g)];
             if overlapping(faces, [a, b], middle, tolerance)? {
-                return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
-                    edge: EntityRef::edge(bodies[owner].edges().id(edge)?),
-                    face: EntityRef::face(match owner {
-                        0 => bodies[1].faces().id(g)?,
-                        _ => bodies[0].faces().id(f)?,
-                    }),
-                }));
+                let first = outward(bodies[0].faces().get(f)?, middle, tolerance)?;
+                let second = outward(bodies[1].faces().get(g)?, middle, tolerance)?;
+                let same = first.dot(second) > 0.0;
+                lies_on[0][i] = Some(Lie::On { same });
+                lies_on[1][j] = Some(Lie::On { same });
+                on[2 * i + j] = Some([f, g]);
             }
         }
     }
-    let [a, b] = [one, two].map(|ways| ways.map(|(_, way)| way));
-    match alternate(a, b, along, tolerance.angular()) {
-        Ok(crosses) => Ok(crosses),
-        Err([i, j]) => Err(NewVertexError::Fault(BooleanFault::TangentContact {
+    let mut ways = [one, two].map(|ways| ways.map(|(_, way)| way));
+    let [a, b] = ways;
+    // A contact with faces on one another has directions that are one.
+    if on.iter().all(Option::is_none)
+        && let Err([i, j]) = alternate(a, b, along, tolerance.angular())
+    {
+        return Err(NewVertexError::Fault(BooleanFault::TangentContact {
             first: EntityRef::face(bodies[0].faces().id(one[i].0)?),
             second: EntityRef::face(bodies[1].faces().id(two[j].0)?),
-        })),
+        }));
+    }
+    // The way the arc's curve runs.
+    let arc = match of {
+        [Place::On(first), _] => tangent_of(0, first)?,
+        [_, Place::On(second)] => tangent_of(1, second)?,
+        _ => along,
+    };
+    // `ways` gives first the face on the left of `along`, or for an edge that
+    // on the left of the way the edge runs.
+    for side in 0..2 {
+        let runs = match of[side] {
+            Place::In(_) => along,
+            Place::On(edge) => tangent_of(side, edge)?,
+        };
+        if runs.dot(arc) < 0.0 {
+            ways[side].reverse();
+            lies_on[side].reverse();
+        }
+    }
+    let mut sides = labels(ways, along, arc);
+    for (side, on) in sides
+        .iter_mut()
+        .flatten()
+        .zip(lies_on.into_iter().flatten())
+    {
+        *side = on.unwrap_or(*side);
+    }
+    Ok((sides, on))
+}
+
+/// For each operand, whether each of its directions in `ways`, left then right
+/// of `arc`, is in the wedge of the other. All are square to `along`, which is
+/// `arc` or its reverse, or leans on one of the two by little. Turning about
+/// `along` against the way of `arc`, a solid lies from its left face to its
+/// right face.
+fn labels(ways: [[Vector3; 2]; 2], along: Vector3, arc: Vector3) -> Sides {
+    let against = if along.dot(arc) > 0.0 {
+        along * -1.0
+    } else {
+        along
+    };
+    [0, 1].map(|side| {
+        let [left, right] = ways[1 - side];
+        ways[side].map(|way| {
+            if met_before(left, right, way, against) {
+                Lie::Inside
+            } else {
+                Lie::Outside
+            }
+        })
+    })
+}
+
+/// Whether `one` is met before `two`, turning round `axis` from `from`. All are
+/// square to `axis`. Only signs are compared.
+fn met_before(from: Vector3, two: Vector3, one: Vector3, axis: Vector3) -> bool {
+    let past_half = |way: Vector3| {
+        let side = from.cross(way).dot(axis);
+        side < 0.0 || side == 0.0 && from.dot(way) < 0.0
+    };
+    match (past_half(one), past_half(two)) {
+        (false, true) => true,
+        (true, false) => false,
+        _ => one.cross(two).dot(axis) > 0.0,
     }
 }
 
@@ -447,19 +575,8 @@ fn alternate(
         }
     }
     let [from, to] = a;
-    // Whether `one` is met before `two`, turning round `along` from `from`.
-    let before = |one: Vector3, two: Vector3| {
-        let past_half = |way: Vector3| {
-            let side = from.cross(way).dot(along);
-            side < 0.0 || side == 0.0 && from.dot(way) < 0.0
-        };
-        match (past_half(one), past_half(two)) {
-            (false, true) => true,
-            (true, false) => false,
-            _ => one.cross(two).dot(along) > 0.0,
-        }
-    };
-    Ok(before(b[0], to) != before(b[1], to))
+    let [one, two] = b.map(|way| met_before(from, to, way, along));
+    Ok(one != two)
 }
 
 /// The edges around a face as straight pieces: one for a line, and more along a

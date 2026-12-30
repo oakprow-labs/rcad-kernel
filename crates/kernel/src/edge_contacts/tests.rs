@@ -449,12 +449,37 @@ fn a_wall_along_a_face_on_another_surface_is_tangent() {
 #[test]
 fn faces_that_overlap_are_refused_as_an_edge_on_a_face() {
     for other in [
-        boxed([2.0, 2.0, 8.0], [6.0, 6.0, 12.0]),
-        boxed([8.0, 2.0, 2.0], [12.0, 6.0, 6.0]),
-        boxed([4.0, 4.0, 8.0], [12.0, 12.0, 12.0]),
+        boxed([2.0, 2.0, 4.0], [6.0, 6.0, 8.0]),
+        boxed([4.0, 2.0, 2.0], [8.0, 6.0, 6.0]),
+        boxed([4.0, 4.0, 4.0], [12.0, 12.0, 8.0]),
         cube(),
     ] {
         assert_edge_on_face(&cube(), &other);
+    }
+}
+
+#[test]
+fn faces_that_overlap_with_one_solid_on_each_side_are_taken() {
+    for other in [
+        boxed([2.0, 2.0, 8.0], [6.0, 6.0, 12.0]),
+        boxed([8.0, 2.0, 2.0], [12.0, 6.0, 6.0]),
+        boxed([4.0, 4.0, 8.0], [12.0, 12.0, 12.0]),
+    ] {
+        assert_taken(&cube(), &other);
+    }
+}
+
+/// In both orders the two have contacts, and every label of faces on one another
+/// is for one solid on each side.
+#[track_caller]
+fn assert_taken(a: &Body, b: &Body) {
+    let (a, b) = pair(a, b);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
+        let labels = contacts.iter().flat_map(|c| c.sides.into_iter().flatten());
+        let on: Vec<_> = labels.filter(|l| matches!(l, Lie::On { .. })).collect();
+        assert!(!on.is_empty());
+        assert!(on.iter().all(|&l| l == Lie::On { same: false }), "{on:?}");
     }
 }
 
@@ -770,17 +795,35 @@ fn walls_overlap_only_with_walls_of_their_own_cylinder() {
 
 #[test]
 fn a_flush_face_tilted_by_under_the_tolerance_is_refused() {
-    // About the edge at x = 2.
-    assert_edge_on_face(&cube(), &wedge(under()));
-    assert_edge_on_face(&cube(), &wedge(0.99 * T));
-    // About a diagonal of the bottom: two corners stay, one rises and one sinks.
-    let tilted = |rise: f64| {
-        let z = v(-rise / 4.0, rise / 4.0, 1.0);
-        let x = v(1.0, 0.0, rise / 4.0);
-        let place = frame(p(2.0, 2.0, 8.0), z, x);
-        block([4.0; 3], &place, tolerance()).unwrap().body
+    // Sunk into the top, about the edge at x = 2.
+    let sunk = |rise: f64| {
+        let corners = [
+            [2.0, 2.0, 8.0],
+            [6.0, 2.0, 8.0 - rise],
+            [6.0, 2.0, 4.0],
+            [2.0, 2.0, 4.0],
+        ];
+        prism(&corners, [0.0, 4.0, 0.0])
     };
-    assert_edge_on_face(&cube(), &tilted(0.99 * T));
+    assert_edge_on_face(&cube(), &sunk(under()));
+    assert_edge_on_face(&cube(), &sunk(0.99 * T));
+    // About a diagonal of the top: two corners stay, one rises and one sinks.
+    assert_edge_on_face(&cube(), &tilted([2.0, 2.0, 4.0], 0.99 * T));
+}
+
+/// A block of side 4 with a corner at `at`, its bottom and top tilted about a
+/// diagonal so that two corners stay, one rises by `rise` and one sinks by it.
+fn tilted([x, y, z]: [f64; 3], rise: f64) -> Body {
+    let up = v(-rise / 4.0, rise / 4.0, 1.0);
+    let place = frame(p(x, y, z), up, v(1.0, 0.0, rise / 4.0));
+    block([4.0; 3], &place, tolerance()).unwrap().body
+}
+
+#[test]
+fn a_face_that_stands_tilted_by_under_the_tolerance_is_taken() {
+    assert_taken(&cube(), &wedge(under()));
+    assert_taken(&cube(), &wedge(0.99 * T));
+    assert_taken(&cube(), &tilted([2.0, 2.0, 8.0], 0.99 * T));
 }
 
 // A block from x = 6 to 14 whose bottom rises from the top of one that ends at
@@ -797,11 +840,36 @@ fn faces_that_overlap_in_part_are_compared_only_where_they_do() {
             [14.0, y + 6.0, far],
             [6.0, 10.0, 8.0],
         ];
-        prism(&corners, [0.0, 0.0, 4.0])
+        prism(&corners, [0.0, 0.0, -4.0])
     };
     for y in [4.0, 8.0] {
         for gap in [0.9 * T, 0.99 * T] {
             assert_edge_on_face(&long, &over(y, gap));
+        }
+        let (a, b) = pair(&long, &over(y, 1.1 * T));
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = edge_contacts(a, b, tolerance()).unwrap().1;
+            assert!(!found.is_empty(), "{y}");
+        }
+    }
+}
+
+#[test]
+fn faces_that_stand_on_one_another_in_part_are_taken() {
+    let long = boxed([0.0; 3], [8.0, 20.0, 8.0]);
+    let over = |y: f64, gap: f64| {
+        let far = 8.0 + 4.0 * gap;
+        let corners = [
+            [6.0, 4.0, 8.0],
+            [14.0, y, far],
+            [14.0, y + 6.0, far],
+            [6.0, 10.0, 8.0],
+        ];
+        prism(&corners, [0.0, 0.0, 4.0])
+    };
+    for y in [4.0, 8.0] {
+        for gap in [0.9 * T, 0.99 * T] {
+            assert_taken(&long, &over(y, gap));
         }
         let (a, b) = pair(&long, &over(y, 1.1 * T));
         for (a, b) in [(&a, &b), (&b, &a)] {
@@ -1380,7 +1448,7 @@ fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
         face_at(&cube, p(4.0, 4.0, 8.0)),
         face_at(&drum, p(4.0, 4.0, 8.0)),
     ];
-    let wall = face_at(&drum, p(6.0, 4.0, 10.0));
+    let wall = face_at(&drum, p(2.0, 4.0, 10.0));
     let contact = |faces: [Handle<Face>; 2], same| EdgeContact {
         ends: [0, 1],
         of: faces.map(Place::In),

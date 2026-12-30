@@ -753,6 +753,20 @@ fn a_sheet_and_groups_that_are_not_found_are_errors() {
     assert_eq!(found, 0);
 }
 
+#[test]
+fn a_box_that_stands_on_a_cube_has_its_vertices_found() {
+    let to = world();
+    let cube = boxed(&to, [0.0; 3], [8.0; 3]);
+    let over = boxed(&to, [1.0, 1.0, 8.0], [2.0, 2.0, 9.0]);
+    let ids = IdSource::new();
+    let [first, second] = [cube, over].map(|solid| {
+        let mut body = Body::new(ids.clone());
+        body.copy_from_with_new_ids(&solid.body).unwrap();
+        body
+    });
+    assert_eq!(new_vertices(&first, &second, tolerance()).unwrap().len(), 4);
+}
+
 // Such faces are left to later tasks. The points of a group may all miss the
 // place where they lie on each other, so the step that finds the new vertices
 // has to refuse them: an edge of one of them then lies in the other.
@@ -763,8 +777,8 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
     let round = |[low, high]: [f64; 2], seam| drum(&to, [0.0, 0.0, low], [2.0, high - low], seam);
     for [first, second] in [
         [cube(), cube()],
-        // Stacked, flush in one side, and flush with a crossing.
-        [cube(), boxed(&to, [1.0, 1.0, 8.0], [2.0, 2.0, 9.0])],
+        // Sunk flush into the top, into the bottom, and flush with a crossing.
+        [cube(), boxed(&to, [1.0, 1.0, 7.0], [2.0, 2.0, 8.0])],
         [cube(), boxed(&to, [2.0, 2.0, 0.0], [6.0, 6.0, 4.0])],
         [cube(), boxed(&to, [4.0, 4.0, 0.0], [12.0, 12.0, 4.0])],
         [cube(), drum(&to, [4.0, 4.0, 8.0], [2.0, 8.0], 1.0)],

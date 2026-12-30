@@ -76,17 +76,60 @@ fn assert_on_each_other(a: &Body, b: &Body, what: &str) {
     }
 }
 
+/// [`wedges`] with the second turned down into the first, so that the two tops
+/// face one way, and drawn in from the sides of the first.
+fn flush_wedges(moved: &Moved, rise: f64, gap: f64) -> (Body, Body) {
+    let z = 8.0 - gap;
+    let first = extruded(
+        &[
+            [0.0, -20.0, 8.0],
+            [16.0, -20.0, 8.0],
+            [8.0, -20.0, 8.0 - rise],
+        ]
+        .map(|c| moved.at(c)),
+        moved.along([0.0, 50.0, 0.0]),
+    );
+    let second = extruded(
+        &[[4.0, 2.0, z], [4.0, 14.0, z], [4.0, 8.0, z - rise / 4.0]].map(|c| moved.at(c)),
+        moved.along([8.0, 0.0, 0.0]),
+    );
+    pair(&first, &second)
+}
+
+fn assert_taken(a: &Body, b: &Body, what: &str) {
+    for (a, b) in [(a, b), (b, a)] {
+        let found = new_vertices(a, b, tolerance());
+        assert!(found.is_ok_and(|v| !v.is_empty()), "{what}");
+    }
+}
+
 #[test]
 fn faces_with_acute_edges_less_than_a_tolerance_apart_are_refused() {
     for rise in [4.0, 8.0] {
         for gap in [0.0, 0.5 * T, 0.75 * T, 0.9 * T, just_under()] {
-            let (a, b) = wedges(&Moved(None), rise, gap);
+            let (a, b) = flush_wedges(&Moved(None), rise, gap);
             assert_on_each_other(&a, &b, &format!("{rise} {gap}"));
         }
         for moved in some_places() {
             for gap in [0.75 * T, 0.9 * T] {
-                let (a, b) = wedges(&moved, rise, gap);
+                let (a, b) = flush_wedges(&moved, rise, gap);
                 assert_on_each_other(&a, &b, &format!("turned {rise} {gap}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn faces_with_acute_edges_that_stand_that_near_are_no_refusal() {
+    for rise in [4.0, 8.0] {
+        for gap in [0.0, 0.5 * T, 0.75 * T, 0.9 * T, just_under()] {
+            let (a, b) = wedges(&Moved(None), rise, gap);
+            assert_taken(&a, &b, &format!("{rise} {gap}"));
+        }
+        for moved in some_places() {
+            for gap in [0.75 * T, 0.9 * T] {
+                let (a, b) = wedges(&moved, rise, gap);
+                assert_taken(&a, &b, &format!("turned {rise} {gap}"));
             }
         }
     }

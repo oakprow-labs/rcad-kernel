@@ -44,6 +44,19 @@ fn on_top() -> Body {
     boxed([2.0, 2.0, 8.0], [6.0, 6.0, 12.0])
 }
 
+/// Flush with the side `x = 8` from inside, and standing on the top.
+fn on_top_and_flush() -> Body {
+    let corners = [
+        [6.0, 4.0],
+        [8.0, 4.0],
+        [8.0, 10.0],
+        [4.0, 10.0],
+        [4.0, 8.0],
+        [6.0, 8.0],
+    ];
+    prism(&corners.map(|[x, z]| [x, 2.0, z]), [0.0, 4.0, 0.0])
+}
+
 fn sunk() -> Body {
     boxed([2.0, 2.0, 4.0], [6.0, 6.0, 8.0])
 }
@@ -81,7 +94,7 @@ fn a_contact_lists_the_pairs_of_faces_that_are_on_one_another() {
 
 #[test]
 fn the_refusal_of_a_contact_names_an_edge_and_the_face_that_is_on_the_other() {
-    for other in [on_top(), sunk(), over_a_corner()] {
+    for other in [on_top_and_flush(), sunk(), over_a_corner()] {
         let (a, b) = pair(&cube(), &other);
         for (a, b) in [(&a, &b), (&b, &a)] {
             let first = &labelled(a, b).1[0];
@@ -180,6 +193,11 @@ fn faces_that_are_on_one_another_stay_so_however_the_bodies_are_turned() {
             let (a, b) = turned(&cube(), &other, &turn);
             let found = labelled(&a, &b);
             assert_eq!(labels(&found.1), labels(&upright.1), "turn {number}");
+            // The box on the top has one solid on each side, and is taken.
+            if labels(&upright.1) == labels(&labelled(&cube(), &on_top()).1) {
+                assert_taken(&a, &b);
+                continue;
+            }
             let refused = fault(&a, &b);
             assert!(
                 matches!(refused, BooleanFault::EdgeOnFace { .. }),

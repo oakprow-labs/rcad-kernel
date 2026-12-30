@@ -617,6 +617,18 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-37, the contacts along edges.
 
+## Slivers that are not taken to overlap
+
+**What.** `overlapping` asks that two faces leave a contact in directions strictly within 60 degrees of one another. Planes at 60 to 90 degrees are within the tolerance of one another only within 1.2 tolerances of the line in which they cross, so a face that is so narrow is not taken to be on such a face. No body that reaches this is known.
+
+**When it matters.** For bodies with faces about as narrow as the tolerance.
+
+**Options.**
+1. **Leave it** until a case is found. Recommended.
+2. Compare a place inside the shared part and set no limit on the angle.
+
+**Source.** The fix for faces at a right angle, after P5-38, part 1.
+
 ## A box and a drum: flush faces, and near misses
 
 **What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).

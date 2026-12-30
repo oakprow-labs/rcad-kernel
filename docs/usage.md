@@ -5355,8 +5355,8 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 **Not supported yet**, each a typed error: faces on one surface that touch or overlap (so a box
 on a box, or a boss standing on a face), an edge along which the two bodies
-cross while it lies in a face, except as said below for a straight edge inside
-a face, a curved edge that shares a stretch with a face,
+cross while it lies in a face, except as said below for a straight edge, a
+curved edge that shares a stretch with a face,
 tangent contact,
 equal cylinders that cross, a sheet, a cavity in an operand or in the result,
 and any face that is on neither a plane nor a cylinder, even one far from the
@@ -5373,11 +5373,18 @@ Bodies may cross along a straight edge that lies in a face of the other, as
 where a wedge is sunk into a block to the edges of one of its sides, a drum's
 seam lies in the side of a box, or an edge of a box is a line along a drum's
 wall. The edge keeps its ID in the result and is reported as kept, or, where it
-leaves the face, as a piece. The edge must be straight, and it must be inside
-that face, not on an edge of it. Where that face or a face beside the edge is a
-cylinder's wall, the edge must also run along the face within the angular
-tolerance. An edge that leans by more is `EdgeOnFace`, even where all of it is
-within the linear tolerance of the face.
+leaves the face, as a piece. The edge must be straight. Where that face or a
+face beside the edge is a cylinder's wall, the edge must also run along the face
+within the angular tolerance. An edge that leans by more is `EdgeOnFace`, even
+where all of it is within the linear tolerance of the face.
+
+They may also cross along a stretch that is on an edge of each, as where a wedge
+cuts into a block from one of the block's edges, or an edge of a box is on a
+drum's seam. The two are then one edge of the result, with a new ID and both as
+its parents, and the report tells it as merged. What is left of either edge is
+reported as pieces. The two edges must be straight and less than the tolerance
+apart over the whole stretch, and where a face there is a cylinder's wall they
+must run along each other within the angular tolerance.
 
 A call can also be refused, as `BooleanFault::Unsolved`, where two cylinder
 walls cross at a small angle, even far from every vertex. Where a result is built

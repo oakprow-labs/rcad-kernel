@@ -1120,6 +1120,37 @@ the loop is off the cylinder, so the nearest point in space is not quite the one
 square to the surface. Sections 1.2 tolerances apart are still expected not to
 meet. No other test changed.
 
+## Two edges on one line that the bodies cross along are answered (P5-37, two edges as one) — 2026-12-30
+
+Five tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps
+its name and its assertions on a pair that is still refused, one whose two
+edges lean on one another by twice the angular tolerance where a face is a
+cylinder's wall. Each old pair, or one like it, is answered in another test.
+
+- `a_seam_in_a_face_that_it_crosses_is_still_refused` in
+  `crates/kernel/src/assemble/tests/edge_in_face.rs` takes a box whose edge
+  leans round the drum's wall from its seam. A seam on an edge is in
+  `a_seam_on_an_edge_that_it_crosses_gives_the_bodies` of `edge_on_edge.rs`.
+- `a_ruling_on_an_edge_of_both_and_a_seam_that_rests_on_a_face_are_refused`, in
+  `edge_in_face.rs`, takes the same box in its first half. Its second half is
+  as it was.
+- `an_edge_of_a_cylinder_wall_in_a_face_that_it_crosses_is_still_refused`, in
+  `edge_in_face.rs`, takes the same boxes tilted. The boxes as they were are in
+  `an_edge_of_a_half_drum_on_an_edge_that_it_crosses_gives_the_bodies`.
+- `a_crossing_stretch_beside_a_touching_one_is_refused` in
+  `crates/kernel/src/assemble/tests/touching_edges.rs` takes a half drum and a
+  prism in place of the cube and a prism. The same without the lean is in
+  `a_crossing_along_two_edges_is_answered_beside_a_touching_stretch`.
+- `bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them` in
+  `crates/kernel/src/edge_contacts/tests.rs` takes a half drum and a rhombus in
+  place of the cube and a rhombus. A prism that crosses the cube along its own
+  edges is in `two_edges_on_one_line_that_cross_give_the_bodies_of_the_cells`.
+
+`an_edge_of_a_wall_that_leans_off_a_flat_face_is_refused` builds its tilted
+frame with the new helper `leaning_side`, the same frame as before, and the test
+of `sew` in `assemble/tests/touching.rs` passes its new argument. No expected
+value changed there, and no test name is gone.
+
 ## Straight edges inside a cylinder's wall or beside one are answered (P5-37, edge as arc on walls) — 2026-12-30
 
 Three tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps

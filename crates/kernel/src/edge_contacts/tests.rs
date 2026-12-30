@@ -504,8 +504,9 @@ fn a_contact_that_only_a_stored_tolerance_makes_is_refused() {
 }
 
 // Leaving the top's edge at x = 8, 0.7 T beside it and rising 8 T in 10, on an
-// edge that stores 3 T: the stretch from y = 2.4 to 3.75 is strictly within the
-// tolerance of the top's plane and further than it from the top's edge.
+// edge that stores 3 T: the middle of the stretch from y = 2.4 to 3.75 is
+// strictly within the tolerance of the top's plane and further than it from the
+// top's edge.
 #[test]
 fn a_stretch_off_an_edge_by_more_than_the_tolerance_that_the_edge_stores_is_refused() {
     let x = 8.0 + 0.7 * T;

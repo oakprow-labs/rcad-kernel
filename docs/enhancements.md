@@ -603,7 +603,7 @@ real p-curve and expect it kept on a side that has no face.
 - Faces that lie nearly on one another, where an edge leaves the carrier of a face with no vertex there, can be `Unsolved`: the piece is no contact, and the point that places a group can then fall on the other body.
 - A sloping face that meets a face of the other about one tolerance from a contact can be `Unsolved` too, on turned bodies.
 
-**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for bodies that cross along an edge, the seventh and the eighth, for faces at very flat angles, the ninth, for faces that are nearly flush, and the last, for bodies that are exactly at the tolerance.
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for bodies that cross along an edge, the seventh and the eighth, for faces at very flat angles, the ninth, for faces that are nearly flush, and the last, for bodies with faces about one tolerance from a contact.
 
 **Options.**
 1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.

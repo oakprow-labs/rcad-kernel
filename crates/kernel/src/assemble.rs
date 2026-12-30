@@ -4,6 +4,7 @@
 pub(crate) mod history;
 
 use crate::arc_edges::ArcEdge;
+use crate::arc_edges::{Held, SharedPcurve};
 use crate::edge_contacts::{EdgeContact, Place};
 use crate::face_groups::choose::{Choice, ChosenGroup};
 use crate::face_groups::{Pieces, face_of};
@@ -252,11 +253,13 @@ fn ends_of(body: &Body, halfedge: Handle<HalfEdge>) -> Result<[Handle<Vertex>; 2
 }
 
 /// Sews the free halfedges with these IDs together. The edge is that of the
-/// first, with the larger of the two stored tolerances.
+/// first, with the larger of the two stored tolerances. `pcurve` is for the
+/// second's face, if it had it along another curve.
 fn sew(
     body: &mut Body,
     pair: [StableId; 2],
     old: &OldVertices,
+    pcurve: Option<SharedPcurve>,
 ) -> Result<Handle<Edge>, TopologyError> {
     let [keep, gone] = [
         body.halfedges().handle(pair[0])?,
@@ -272,7 +275,7 @@ fn sew(
             old.survivor(end, &[other_end]),
         ]
     };
-    let sewn = body.sew_edges(keep, gone, survivors, None)?;
+    let sewn = body.sew_edges(keep, gone, survivors, pcurve)?;
     Ok(body.halfedges().get(sewn)?.edge())
 }
 
@@ -539,15 +542,30 @@ pub(crate) fn assemble(
     let mut joined = Joined::new(&assembly.parts, [&first_cut, &second_cut])?;
     let old = OldVertices::of(&joined, operands, new)?;
     let mut edges = Vec::with_capacity(arcs.len());
-    for (arc, pair) in arcs.iter().zip(first_free.into_iter().zip(second_free)) {
-        edges.push(match pair {
+    let frees = first_free.into_iter().zip(second_free);
+    for (index, (arc, free)) in arcs.iter().zip(frees).enumerate() {
+        edges.push(match free {
             (Some(a), Some(b)) => {
-                // An arc that is an operand's edge keeps that edge and its ID.
+                // An arc that is the edge of one operand keeps that edge and
+                // its ID.
                 let mut pair = [a, b];
-                if arc.held.is_some_and(|(side, _)| side == 1) {
-                    pair.reverse();
+                let mut pcurve = None;
+                match &arc.held {
+                    Some(Held::One(1, _)) => pair.reverse(),
+                    Some(Held::Both { pcurves, .. }) => {
+                        let along = kept[1][index]
+                            .is_some_and(|side| side.halfedge == splits[1].arcs[index]);
+                        pcurve = Some(pcurves[usize::from(!along)].clone());
+                    }
+                    Some(Held::One(..)) | None => {}
                 }
-                Some(sew(&mut joined.body, pair, &old)?)
+                let edge = sew(&mut joined.body, pair, &old, pcurve)?;
+                if matches!(arc.held, Some(Held::Both { .. })) {
+                    let own = joined.body.edges().get(edge)?.tolerance();
+                    let stored = own.into_iter().chain(arc.tolerance).reduce(f64::max);
+                    joined.body.set_edge_tolerance(edge, stored)?;
+                }
+                Some(edge)
             }
             _ => None,
         });

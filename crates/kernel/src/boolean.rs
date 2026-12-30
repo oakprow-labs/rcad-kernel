@@ -163,14 +163,15 @@ pub enum BooleanFault {
     /// P5-70.
     #[non_exhaustive]
     CoincidentFaces { first: EntityRef, second: EntityRef },
-    /// An edge lies in a face of the other operand: the two cross along it, or
-    /// faces overlap there, or the edge is curved. Bodies that only touch along
-    /// a straight edge are answered, and so are bodies that cross along a
-    /// straight edge of one that is inside a face of the other, such as a seam
-    /// of a cylinder in a flat face. Where that face or one beside the edge is
-    /// curved, the edge must run along the face within the angular tolerance:
-    /// one that leans by more is refused. So is crossing along an edge of each.
-    /// Lifted by P5-37, P5-38 and P5-39.
+    /// An edge lies in a face of the other operand: faces overlap there, or the
+    /// edge is curved, or the two cross along it in a way that is not solved.
+    /// Bodies that only touch along a straight edge are answered, and so are
+    /// bodies that cross along a straight edge of one that is inside a face of
+    /// the other or on an edge of it. Where a face at the contact is curved,
+    /// the edge must run along that face, or the two edges along each other,
+    /// within the angular tolerance: one that leans by more is refused. So are
+    /// two edges that part by the tolerance or more before the end of the
+    /// stretch. Lifted by P5-38 and P5-39.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch

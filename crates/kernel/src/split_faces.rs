@@ -706,7 +706,7 @@ pub(crate) fn split_faces(
     let mut on: BTreeMap<StableId, (Handle<Face>, Vec<usize>)> = BTreeMap::new();
     let mut made = vec![None; edges.len()];
     for (index, arc) in edges.iter().enumerate() {
-        if let Some((_, halfedge)) = arc.held.filter(|&(of, _)| of == side) {
+        if let Some(halfedge) = arc.held.as_ref().and_then(|held| held.of(side)) {
             made[index] = Some(halfedge);
             continue;
         }

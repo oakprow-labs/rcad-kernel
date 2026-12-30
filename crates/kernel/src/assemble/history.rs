@@ -2,7 +2,7 @@
 //! of the operands.
 
 use super::{AssembleError, Assembled, names_at, side_index};
-use crate::arc_edges::ArcEdge;
+use crate::arc_edges::{ArcEdge, Held};
 use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
 use crate::{BooleanRole, EntityRef, Entry, Inventory, Kind, Report, ReportError};
@@ -46,6 +46,16 @@ impl History {
         if arc.ends.is_none() {
             self.tell_new_vertex(start, &arc.names)?;
         }
+        Ok(())
+    }
+
+    /// The edge that was sewn from an edge of each operand is a third one, with
+    /// a new ID and both as its parents.
+    fn tell_merged(&mut self, arc: &ArcEdge, edge: Handle<Edge>) -> Result<(), TopologyError> {
+        let id = self.made.body.renew_id(Entity::Edge(edge))?;
+        (self.made.body).set_parents(Entity::Edge(edge), &ids(&arc.names))?;
+        let entry = Entry::Merged(arc.names.into_iter().collect());
+        self.report.set(EntityRef::edge(id), entry);
         Ok(())
     }
 
@@ -150,8 +160,8 @@ fn check_new_ids(operands: &[Inventory; 2], splits: [&Body; 2]) -> Result<(), As
 /// the operands'. The other arguments are those that `made` was
 /// [assembled](super::assemble) from.
 ///
-/// A vertex that is one of each operand is a third one, with a new ID and both as
-/// its parents. What is kept whole has its ID and its parents as before, also if it
+/// A vertex or edge that is one of each operand is a third one, with a new ID and
+/// both as its parents. What is kept whole has its ID and its parents as before, also if it
 /// is turned over. An edge that was cut is in pieces, also where the other operand
 /// only touches it.
 ///
@@ -175,9 +185,11 @@ pub(crate) fn record_history(
     let mut sewn = BTreeSet::new();
     for (arc, edge) in arcs.iter().zip(edges) {
         if let Some(edge) = edge {
-            // An operand's own edge is kept or a piece of one, not made.
-            if arc.held.is_none() {
-                history.tell_arc(arc, edge)?;
+            match arc.held {
+                None => history.tell_arc(arc, edge)?,
+                // An operand's own edge is kept or a piece of one, not made.
+                Some(Held::One(..)) => {}
+                Some(Held::Both { .. }) => history.tell_merged(arc, edge)?,
             }
             sewn.extend(arc.ends.into_iter().flatten());
         }

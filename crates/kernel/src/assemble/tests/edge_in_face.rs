@@ -2,9 +2,7 @@
 //! there, through `run`, against the quarter cells.
 
 use super::end_to_end::totals;
-use super::touching_edges::{
-    CUBE, Grid, Operand, PLAIN, assert_edge_on_face, assert_oracle, go, grids, made,
-};
+use super::touching_edges::{CUBE, Grid, Operand, PLAIN, assert_oracle, go, grids, made};
 use super::*;
 use crate::boolean::run::RunError;
 use crate::{BooleanFault, BooleanResult, EntityRef, Entry, Fate};
@@ -257,16 +255,6 @@ fn an_edge_the_tolerance_or_more_off_a_face_that_it_crosses_is_refused() {
             }
         }
     }
-}
-
-// The square has one edge on an edge of the cube and one in its side, and it
-// crosses at both. Edge on edge is not an arc yet, so the whole call is refused.
-#[test]
-fn a_stretch_that_is_crossed_edge_on_edge_is_still_refused() {
-    let grid = PLAIN();
-    let cube = grid.block(CUBE[0], CUBE[1]);
-    let beside = grid.prism(&[[8, 8], [10, 6], [8, 4], [6, 6]], 2, 6);
-    assert_edge_on_face([&cube, &beside]);
 }
 
 // The drum's seam is in the side of the box, which the wall crosses there.

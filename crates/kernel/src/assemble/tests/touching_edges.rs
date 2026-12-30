@@ -350,11 +350,21 @@ fn l_plate(grid: &Grid, corners: &[[i32; 2]]) -> Body {
     on_one_source([made.body(), made.body()], 0)[0].duplicate()
 }
 
-// The same with a face of the wedge on each side of the top: it crosses the top
-// and only touches the plate's edge. A crossing stretch inside a flat face is an
-// arc, so these are answered, or would touch themselves.
+// The square's edge on the cube's edge at x = z = 8 crosses there, edge on edge,
+// and its corner at x = 8, z = 4 only touches the side of the cube from inside.
 #[test]
 fn a_crossing_stretch_beside_a_touching_one_is_refused() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    let corners = [[8, 8], [10, 6], [10, 2], [6, 2], [8, 4], [6, 6]];
+    assert_edge_on_face([&cube, &grid.prism(&corners, 2, 6)]);
+}
+
+// A face of the wedge is on each side of the top: it crosses the top inside it,
+// which is an arc, and only touches the plate's edge. The sunk prism crosses the
+// cube's top along two edges.
+#[test]
+fn a_crossing_stretch_inside_a_face_is_answered_beside_a_touching_one() {
     let grid = PLAIN();
     let mut plate = grid.block([0, 0, 0], [4, 8, 2]);
     plate.cells = plate.cells.union(&grid.block([0, 0, 0], [8, 4, 2]).cells);

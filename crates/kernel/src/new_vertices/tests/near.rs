@@ -99,7 +99,8 @@ fn flush_wedges(moved: &Moved, rise: f64, gap: f64) -> (Body, Body) {
 fn assert_taken(a: &Body, b: &Body, what: &str) {
     for (a, b) in [(a, b), (b, a)] {
         let found = new_vertices(a, b, tolerance());
-        assert!(found.is_ok_and(|v| !v.is_empty()), "{what}");
+        // Where the two edges of each flat face cross those of the other.
+        assert_eq!(found.map(|v| v.len()).ok(), Some(4), "{what}");
     }
 }
 

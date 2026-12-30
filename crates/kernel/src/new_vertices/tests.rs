@@ -1443,7 +1443,8 @@ fn an_edge_in_the_face_that_its_body_stands_on_is_no_refusal() {
     // A bar on the top that sticks out at both ends.
     let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]));
     for (a, b) in [(&a, &b), (&b, &a)] {
-        assert!(!new_vertices(a, b, tolerance()).unwrap().is_empty());
+        // Two long edges of the bar across two edges of the top.
+        assert_eq!(new_vertices(a, b, tolerance()).unwrap().len(), 4);
     }
 }
 

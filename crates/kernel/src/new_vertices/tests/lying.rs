@@ -202,7 +202,8 @@ fn edges_of_a_body_that_stands_on_a_face_are_no_refusal() {
         everywhere(&cube(), &other, |a, b, _, what| {
             for (a, b) in [(a, b), (b, a)] {
                 let found = new_vertices(a, b, tolerance());
-                assert!(found.is_ok_and(|v| !v.is_empty()), "{what}");
+                // By hand, four for each of the three.
+                assert_eq!(found.map(|v| v.len()).ok(), Some(4), "{what}");
             }
         });
     }

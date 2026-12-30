@@ -581,3 +581,26 @@ fn a_merged_edge_stores_the_gap_of_the_farther_of_its_faces() {
         }
     }
 }
+
+#[test]
+fn a_merged_edge_keeps_the_larger_of_a_gap_and_a_stored_tolerance() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]).body;
+    let off = 0.6 * T;
+    let union = run_of(Operation::Union, [&cube, &moved([off, 0.0], [0.0; 2])]);
+    let corners = [[0, 8], [2, 6], [0, 4], [-2, 6]]
+        .map(|[x, z]: [i32; 2]| [f64::from(x) - off, 3.0, f64::from(z)]);
+    let mut third = pushed(&grid, &corners, [0.0, 2.0, 0.0]);
+    let id = edge_between(&grid, &third, [[-off, 3.0, 8.0], [-off, 5.0, 8.0]]);
+    let edge = third.edges().handle(id).unwrap();
+    third.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
+    for operation in OPERATIONS {
+        let result = run_of(operation, [&third, union.body()]);
+        let edges = result.body().edges().iter();
+        let stored: Vec<f64> = edges.filter_map(|(_, edge)| edge.tolerance()).collect();
+        assert!(!stored.is_empty(), "{operation:?}");
+        for found in stored {
+            assert_eq!(found, 3.0 * T, "{operation:?}");
+        }
+    }
+}

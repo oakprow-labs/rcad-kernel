@@ -6,7 +6,7 @@ use crate::face_pairs::faces_by_id;
 use crate::locate::{foot_on, locate_in_face};
 use crate::new_vertices::EdgeAt;
 use crate::split_edges::split_edges;
-use crate::{BooleanFault, EntityRef, Operand, PointInFace};
+use crate::{BooleanFault, EntityRef, Operand, Operation, PointInFace};
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Curve, Frame, Line, ParameterRange, RigidTransform};
 use test_bodies::placements::Placements;
@@ -1313,4 +1313,111 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
             assert_eq!(found, [want], "{first:?} {last:?}");
         }
     }
+}
+
+/// A slab under `z = 8` whose edge at `x = 6` is rounded with radius 2, along y
+/// from 0 to 8.
+fn rounded_slab() -> Body {
+    let line = |from, to| ProfileCurve::Line(Line::between(from, to, tolerance()).unwrap());
+    let place = frame(p(6.0, 0.0, 6.0), v(0.0, -1.0, 0.0), v(1.0, 0.0, 0.0));
+    let quarter = ParameterRange::new(0.0, std::f64::consts::FRAC_PI_2).unwrap();
+    let round = Circle::new(place, 2.0, quarter, tolerance()).unwrap();
+    let curves = vec![
+        line(p(0.0, 0.0, 0.0), p(8.0, 0.0, 0.0)),
+        line(p(8.0, 0.0, 0.0), p(8.0, 0.0, 6.0)),
+        ProfileCurve::Circle(round),
+        line(p(6.0, 0.0, 8.0), p(0.0, 0.0, 8.0)),
+        line(p(0.0, 0.0, 8.0), p(0.0, 0.0, 0.0)),
+    ];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let by = v(0.0, 8.0, 0.0);
+    let made = crate::extrude_solid(&profile, by, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+// The box's bottom lies on the flat top on one side of the line where the top
+// turns into the round, and leaves that line the way the round does on the
+// other. Which side of the round that is, no direction tells.
+#[test]
+fn a_tangent_wall_at_a_contact_with_faces_on_one_another_is_not_labelled() {
+    let slab = rounded_slab();
+    let over = boxed([2.0, 2.0, 8.0], [10.0, 6.0, 10.0]);
+    let (slab, over) = pair(&slab, &over);
+    let middle = p(6.0, 4.0, 8.0);
+    let edge = edge_at(&slab, middle);
+    let under = face_at(&over, p(4.0, 4.0, 8.0));
+    let found = judged(
+        [&slab, &over],
+        [Place::On(edge), Place::In(under)],
+        (0, edge),
+        middle,
+        tolerance(),
+    );
+    assert!(
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::TangentContact { .. }))
+        ),
+        "{found:?}"
+    );
+}
+
+// Straight edges cannot bound a part that two walls share, so no call reaches
+// this: the walls are given here by hand.
+#[test]
+fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
+    let cube = cube();
+    let drum = cylinder(
+        2.0,
+        4.0,
+        &frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0)),
+        tolerance(),
+    )
+    .unwrap()
+    .body;
+    let (cube, drum) = pair(&cube, &drum);
+    let flat = [
+        face_at(&cube, p(4.0, 4.0, 8.0)),
+        face_at(&drum, p(4.0, 4.0, 8.0)),
+    ];
+    let wall = face_at(&drum, p(6.0, 4.0, 10.0));
+    let contact = |faces: [Handle<Face>; 2], same| EdgeContact {
+        ends: [0, 1],
+        of: faces.map(Place::In),
+        crosses: true,
+        sides: [[Lie::On { same }, Lie::Outside]; 2],
+        on: [Some(faces), None, None, None],
+        found: (
+            0,
+            cube.faces().id(flat[0]).unwrap(),
+            drum.faces().id(wall).unwrap(),
+        ),
+    };
+    let lifts = |bodies, contact| lifted(bodies, &contact).unwrap();
+    assert!(lifts([&cube, &drum], contact(flat, false)));
+    assert!(!lifts([&cube, &drum], contact(flat, true)));
+    assert!(!lifts([&drum, &drum], contact([wall, wall], false)));
+}
+
+// Only what nothing but the second body would part, and nothing in the first,
+// is let be: the two sides of each take one choice.
+#[test]
+fn in_a_subtraction_the_outline_of_a_box_on_the_top_only_touches() {
+    let (cube, on_top) = pair(&cube(), &boxed([2.0, 2.0, 8.0], [6.0, 6.0, 12.0]));
+    let sunk = pair(&self::cube(), &boxed([2.0, 2.0, 4.0], [6.0, 6.0, 12.0]));
+    for operation in [Operation::Union, Operation::Intersection] {
+        let mut contacts = edge_contacts(&cube, &on_top, tolerance()).unwrap().1;
+        part_nothing(operation, &mut contacts);
+        assert_eq!(contacts.iter().filter(|c| c.crosses).count(), 4);
+    }
+    for [one, two] in [[&cube, &on_top], [&on_top, &cube]] {
+        let mut contacts = edge_contacts(one, two, tolerance()).unwrap().1;
+        part_nothing(Operation::Subtraction, &mut contacts);
+        assert_eq!(contacts.len(), 4);
+        assert!(contacts.iter().all(|c| !c.crosses));
+    }
+    let mut contacts = edge_contacts(&sunk.0, &sunk.1, tolerance()).unwrap().1;
+    let crossed = contacts.iter().filter(|c| c.crosses).count();
+    part_nothing(Operation::Subtraction, &mut contacts);
+    assert_eq!(contacts.iter().filter(|c| c.crosses).count(), crossed);
 }

@@ -9,7 +9,7 @@ use super::{
 use crate::arc_edges::{arc_edges, contact_edges};
 use crate::assemble::history::record_history;
 use crate::assemble::{AssembleError, Assembled, assemble};
-use crate::edge_contacts::{keep_off, touching_contacts};
+use crate::edge_contacts::{keep_off, part_nothing, touching_contacts};
 use crate::face_groups::FaceGroupError;
 use crate::face_groups::choose::{ChooseError, choose_groups};
 use crate::new_arcs::{NewArcError, new_arcs};
@@ -153,7 +153,7 @@ fn steps(
     tolerance: Tolerance,
 ) -> Result<(Assembled, Report<BooleanRole>), Why> {
     let [first, second] = operands;
-    let (new, contacts) = touching_contacts(first, second, tolerance)?;
+    let (new, mut contacts) = touching_contacts(first, second, tolerance)?;
     let arcs = new_arcs(first, second, (&new, &contacts), tolerance)?;
     let mut arcs = arc_edges(first, second, &arcs, tolerance)?;
     let cuts = [
@@ -161,6 +161,7 @@ fn steps(
         split_edges(second, Operand::Second, &new, tolerance)?,
     ];
     let cut = [&cuts[0], &cuts[1]];
+    part_nothing(operation, &mut contacts);
     arcs.extend(contact_edges(operands, cut, &contacts, tolerance)?);
     let split = |cut, side| split_faces(cut, side, &arcs, &new, tolerance);
     let [mut a, mut b] = [

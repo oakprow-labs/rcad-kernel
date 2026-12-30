@@ -1,11 +1,11 @@
 //! Edges that lie in a flat face of the other body while the body crosses it
 //! there, through `run`, against the quarter cells.
 
-use super::end_to_end::totals;
+use super::end_to_end::{round_trip_at, totals};
 use super::touching_edges::{CUBE, Grid, Operand, PLAIN, assert_oracle, go, grids, made};
 use super::*;
 use crate::boolean::run::RunError;
-use crate::{BooleanFault, BooleanResult, EntityRef, Entry, Fate};
+use crate::{BooleanFault, BooleanResult, EntityRef, Entry, Fate, Inventory};
 use construct::{Profile, ProfileCurve};
 use geometry::Line;
 use test_bodies::diagonal_cells::DiagonalCells;
@@ -402,5 +402,247 @@ fn a_seam_in_a_face_that_it_crosses_is_still_refused() {
                 other => panic!("{operation:?}: {other:?}"),
             }
         }
+    }
+}
+
+/// The three units, each with the places near the origin.
+fn units() -> impl Iterator<Item = (Frame, f64)> {
+    [0.125, 1.0, 1000.0]
+        .into_iter()
+        .flat_map(|unit| near(unit).into_iter().map(move |to| (to, unit)))
+}
+
+/// The bodies of the three operations on `pair` in both orders and both build
+/// orders: each is checked against its report and loaded again. The volume and
+/// area of each, by order and operation, in units.
+#[track_caller]
+fn answered(pair: [&Body; 2], unit: f64, what: &str) -> [[(Counts, [f64; 2]); 3]; 2] {
+    [0, 1].map(|order| {
+        let pair = [pair[order], pair[1 - order]];
+        OPERATIONS.map(|operation| {
+            let [one, two] = [0, 1].map(|built| {
+                let what = format!("{what} {order} {operation:?} built {built}");
+                let result = match go(operation, pair, built) {
+                    Ok(result) => result,
+                    Err(error) => panic!("{what}: {error:?}"),
+                };
+                let body = result.body();
+                let before = on_one_source(pair, built);
+                let before = before.each_ref().map(Inventory::of);
+                let checked = result.report().check(&before, &Inventory::of(body), 0);
+                assert_eq!(checked, Ok(()), "{what}");
+                round_trip_at(body, false, tolerance());
+                let [volume, area] = measures(body, 600.0 * unit.powi(3));
+                (counts(body), [volume / unit.powi(3), area / unit.powi(2)])
+            });
+            assert_eq!(one.0, two.0, "{what} {order} {operation:?}");
+            one
+        })
+    })
+}
+
+/// The identities of volume and area between the results of [`answered`].
+#[track_caller]
+fn assert_identities(found: &[[(Counts, [f64; 2]); 3]; 2], [a, b]: [&Body; 2], unit: f64) {
+    let [first, second] = [a, b].map(|body| measures(body, 600.0 * unit.powi(3)));
+    let sum = [
+        (first[0] + second[0]) / unit.powi(3),
+        (first[1] + second[1]) / unit.powi(2),
+    ];
+    for (order, [union, common, less]) in found.iter().enumerate() {
+        for i in 0..2 {
+            let both = union.1[i] + common.1[i];
+            assert!((both - sum[i]).abs() < 1e-5, "{order}: {both} {}", sum[i]);
+        }
+        let own = [first, second][order][0] / unit.powi(3);
+        let rest = less.1[0] + common.1[0];
+        assert!((rest - own).abs() < 1e-5, "{order}: {rest} {own}");
+    }
+}
+
+/// A drum of radius 2 along y, from `y = from` to `to`, with its axis at
+/// `(4, 8 + rise)` in `(x, z)` and its seam in the way `seam` of `(x, z)`.
+fn lying(to: &Frame, unit: f64, [from, end]: [f64; 2], seam: [f64; 2], rise: f64) -> Body {
+    let origin = [4.0 * unit, from * unit, 8.0 * unit + rise];
+    let place = frame(to, origin, [0.0, 1.0, 0.0], [seam[0], 0.0, seam[1]]);
+    let [radius, height] = [2.0 * unit, (end - from) * unit];
+    cylinder(radius, height, &place, tolerance()).unwrap().body
+}
+
+fn cube_at(to: &Frame, unit: f64) -> Body {
+    boxed(to, [0.0; 3], [8.0 * unit; 3]).body
+}
+
+#[track_caller]
+fn assert_volume(found: f64, want: f64, what: &str) {
+    assert!((found - want).abs() < 1e-5, "{what}: {found} not {want}");
+}
+
+// The seam is in the top of the cube, and so is the other line of the wall,
+// which splits the top without being an edge.
+#[test]
+fn a_drum_with_its_seam_in_a_face_that_it_crosses_gives_both_halves() {
+    let notched = [12, 18, 9, 10, 1, 0];
+    let half = [4, 6, 4, 4, 1, 0];
+    for (to, unit) in units() {
+        let cube = cube_at(&to, unit);
+        for seam in [[1.0, 0.0], [-1.0, 0.0]] {
+            let drum = lying(&to, unit, [2.0, 6.0], seam, 0.0);
+            let what = format!("unit {unit} seam {seam:?}");
+            let found = answered([&cube, &drum], unit, &what);
+            assert_identities(&found, [&cube, &drum], unit);
+            let [[union, common, less], [_, _, other]] = found;
+            for ((counts, [volume, area]), want_counts, want) in [
+                (union, notched, [512.0 + 8.0 * PI, 368.0 + 12.0 * PI]),
+                (common, half, [8.0 * PI, 16.0 + 12.0 * PI]),
+                (less, notched, [512.0 - 8.0 * PI, 368.0 + 12.0 * PI]),
+                (other, half, [8.0 * PI, 16.0 + 12.0 * PI]),
+            ] {
+                assert_eq!(counts, want_counts, "{what}");
+                assert_volume(volume, want[0], &what);
+                assert_volume(area, want[1], &what);
+            }
+        }
+    }
+}
+
+// The seam leaves the face, so it is cut at the sides of the cube and the
+// piece of it in the top is the arc. With the seam at the top there is no
+// contact, and the bodies have the same measures.
+#[test]
+fn a_seam_that_leaves_the_face_is_cut_there() {
+    for (to, unit) in units() {
+        let cube = cube_at(&to, unit);
+        for seam in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0]] {
+            let drum = lying(&to, unit, [-1.0, 9.0], seam, 0.0);
+            let what = format!("unit {unit} long, seam {seam:?}");
+            let found = answered([&cube, &drum], unit, &what);
+            assert_identities(&found, [&cube, &drum], unit);
+            assert_volume(found[0][0].1[0], 512.0 + 24.0 * PI, &what);
+            assert_volume(found[0][1].1[0], 16.0 * PI, &what);
+            assert_volume(found[0][2].1[0], 512.0 - 16.0 * PI, &what);
+        }
+    }
+}
+
+/// How much of the drum of radius 5 is in `x` from 3 and `y` from 1 to 4, per
+/// unit of height.
+fn notch() -> f64 {
+    let under = |y: f64| y / 2.0 * (25.0 - y * y).sqrt() + 12.5 * (y / 5.0).asin();
+    under(4.0) - under(1.0) - 9.0
+}
+
+// The edge of the box at (3, 4) is a ruling of the wall, with the one face of
+// the box there in the drum and the other out of it.
+#[test]
+fn a_box_edge_that_is_a_ruling_of_a_wall_that_it_crosses_gives_the_bodies() {
+    let pocketed = [8, 12, 7, 8, 1, 0];
+    let prism = [6, 9, 5, 5, 1, 0];
+    for (to, unit) in units() {
+        for seam in [1.0, PI, 4.0] {
+            let round = drum(&to, [0.0; 3], [5.0 * unit, 8.0 * unit], seam).body;
+            let at = |v: [f64; 3]| v.map(|x| x * unit);
+            let block = boxed(&to, at([3.0, 1.0, 2.0]), at([6.0, 4.0, 6.0])).body;
+            let what = format!("unit {unit} seam {seam}");
+            let found = answered([&round, &block], unit, &what);
+            assert_identities(&found, [&round, &block], unit);
+            let [[union, common, less], [_, _, other]] = found;
+            assert_eq!(union.0, [10, 15, 8, 9, 1, 0], "{what}");
+            assert_eq!(common.0, prism, "{what}");
+            assert_eq!(less.0, pocketed, "{what}");
+            assert_eq!(other.0, [8, 12, 6, 6, 1, 0], "{what}");
+            assert_volume(common.1[0], 4.0 * notch(), &what);
+
+            let long = boxed(&to, at([3.0, 1.0, -1.0]), at([6.0, 4.0, 9.0])).body;
+            let found = answered([&round, &long], unit, &format!("{what} long"));
+            assert_identities(&found, [&round, &long], unit);
+            assert_volume(found[0][1].1[0], 8.0 * notch(), &what);
+        }
+    }
+}
+
+// Each seam of two upright drums is where the other's wall crosses it.
+#[test]
+fn a_seam_that_is_a_ruling_of_another_wall_that_it_crosses_gives_the_bodies() {
+    let lens = 50.0 * 0.6_f64.acos() - 24.0;
+    let [first, second] = [4.0_f64.atan2(3.0), 4.0_f64.atan2(-3.0)];
+    for (to, unit) in units() {
+        for (one, two) in [(first, 1.0), (first, -second), (1.0, second)] {
+            let a = drum(&to, [0.0; 3], [5.0 * unit, 8.0 * unit], one).body;
+            let low = [6.0 * unit, 0.0, -unit];
+            let b = drum(&to, low, [5.0 * unit, 10.0 * unit], two).body;
+            let what = format!("unit {unit} seams {one} {two}");
+            let found = answered([&a, &b], unit, &what);
+            assert_identities(&found, [&a, &b], unit);
+            assert_volume(found[0][1].1[0], 8.0 * lens, &what);
+        }
+    }
+}
+
+#[test]
+fn a_seam_strictly_within_the_tolerance_of_a_face_that_it_crosses_is_in_it() {
+    let under = T * (1.0 - 1.0 / 1024.0);
+    let cube = cube_at(&world(), 1.0);
+    for rise in [0.5 * T, under] {
+        for rise in [rise, -rise] {
+            let drum = lying(&world(), 1.0, [2.0, 6.0], [1.0, 0.0], rise);
+            let what = format!("{}", rise / T);
+            let found = answered([&cube, &drum], 1.0, &what);
+            assert_eq!(found[0][2].0, [12, 18, 9, 10, 1, 0], "{what}");
+            let volume = found[0][2].1[0];
+            assert!(
+                (volume - (512.0 - 8.0 * PI)).abs() < 1e-1,
+                "{what}: {volume}"
+            );
+        }
+    }
+}
+
+/// The fault of each of the six calls on `pair`.
+#[track_caller]
+fn faults(pair: [&Body; 2], what: &str) -> Vec<BooleanFault> {
+    let mut found = Vec::new();
+    for operation in OPERATIONS {
+        for pair in [pair, [pair[1], pair[0]]] {
+            match go(operation, pair, 0) {
+                Err(RunError::Refused(error)) => found.push(error.fault().clone()),
+                other => panic!("{what} {operation:?}: {other:?}"),
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_seam_the_tolerance_or_more_off_a_face_that_it_crosses_is_refused() {
+    let cube = cube_at(&world(), 1.0);
+    for rise in [T, T * (1.0 + 1.0 / 1024.0), 2.0 * T] {
+        for rise in [rise, -rise] {
+            let drum = lying(&world(), 1.0, [2.0, 6.0], [1.0, 0.0], rise);
+            for fault in faults([&cube, &drum], &format!("{}", rise / T)) {
+                let near = matches!(fault, BooleanFault::GuardBandViolation { .. });
+                assert!(near, "{}: {fault:?}", rise / T);
+            }
+        }
+    }
+}
+
+// A crossing along an edge of each is not solved, and a drum that rests on its
+// seam touches the face along a tangent.
+#[test]
+fn a_ruling_on_an_edge_of_both_and_a_seam_that_rests_on_a_face_are_refused() {
+    let at = |seam| drum(&world(), [0.0; 3], [5.0, 8.0], seam).body;
+    let block = boxed(&world(), [3.0, 1.0, 2.0], [6.0, 4.0, 6.0]).body;
+    for fault in faults([&at(4.0_f64.atan2(3.0)), &block], "edge on seam") {
+        assert!(
+            matches!(fault, BooleanFault::EdgeOnFace { .. }),
+            "{fault:?}"
+        );
+    }
+    let cube = cube_at(&world(), 1.0);
+    let resting = lying(&world(), 1.0, [2.0, 6.0], [0.0, -1.0], 2.0);
+    for fault in faults([&cube, &resting], "resting") {
+        let tangent = matches!(fault, BooleanFault::TangentContact { .. });
+        assert!(tangent, "{fault:?}");
     }
 }

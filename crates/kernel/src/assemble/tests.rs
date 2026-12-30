@@ -26,6 +26,7 @@ mod chains;
 mod checked;
 mod cylinders;
 mod drums;
+mod edge_in_face;
 mod end_to_end;
 mod history;
 mod near_miss;

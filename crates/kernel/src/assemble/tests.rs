@@ -147,7 +147,7 @@ impl Case {
             split_faces(&cut, SIDES[i], &arcs, &vertices, tolerance()).map_err(text)
         };
         let [mut a, mut b] = [split(0)?, split(1)?];
-        keep_off([&mut a, &mut b], &contacts, &vertices).map_err(text)?;
+        keep_off([first, second], [&mut a, &mut b], &contacts, &vertices).map_err(text)?;
         let splits = [a, b];
         Ok(Self {
             bodies,

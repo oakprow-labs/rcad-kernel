@@ -164,7 +164,7 @@ fn steps(
         split(first, Operand::First)?,
         split(second, Operand::Second)?,
     ];
-    keep_off([&mut a, &mut b], &contacts, &new).map_err(SplitFaceError::from)?;
+    keep_off(operands, [&mut a, &mut b], &contacts, &new).map_err(SplitFaceError::from)?;
     let splits = [&a, &b];
     let chosen = choose_groups(operation, operands, splits, tolerance)?;
     let chosen = [&chosen[0][..], &chosen[1][..]];

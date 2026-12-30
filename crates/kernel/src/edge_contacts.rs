@@ -65,6 +65,7 @@ pub(crate) fn touching_contacts(
 /// Tells each split operand the stretches that the other body touches inside
 /// its faces, where no arc runs, so that no point that places a group is there.
 pub(crate) fn keep_off(
+    operands: [&Body; 2],
     splits: [&mut SplitFaces; 2],
     contacts: &[EdgeContact],
     vertices: &[NewVertex],
@@ -76,7 +77,7 @@ pub(crate) fn keep_off(
             };
             let [a, b] = contact.ends.map(|end| &vertices[end]);
             split.stretches.push(TouchedStretch {
-                face: split.body.faces().id(face)?,
+                face: operands[side].faces().id(face)?,
                 ends: [a.position, b.position],
                 tolerance: a.tolerance.into_iter().chain(b.tolerance).reduce(f64::max),
             });

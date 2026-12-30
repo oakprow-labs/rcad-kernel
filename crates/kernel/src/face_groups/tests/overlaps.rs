@@ -11,6 +11,9 @@ use geometry::RigidTransform;
 
 const OPERATIONS: [Operation; 3] = [Union, Intersection, Subtraction];
 
+/// For each group of an operand: its side, its number of faces and its choice.
+type Groups = [Vec<(Side, usize, Choice)>; 2];
+
 /// Two operands on one ID source, split.
 struct Split {
     bodies: [Body; 2],
@@ -44,7 +47,7 @@ fn split(solids: [&Solid; 2], turn: &Frame) -> Split {
 }
 
 impl Split {
-    fn choose(&self, operation: Operation) -> Result<[Vec<(Side, usize, Choice)>; 2], ChooseError> {
+    fn choose(&self, operation: Operation) -> Result<Groups, ChooseError> {
         let [first, second] = &self.bodies;
         let [a, b] = &self.splits;
         let chosen = choose_groups(operation, [first, second], [a, b], tolerance())?;
@@ -83,8 +86,8 @@ fn turns() -> Vec<Frame> {
     turns
 }
 
-/// What each operand's groups are: the side, the number of faces and the choice.
-fn want(operation: Operation, groups: [&[(Side, usize)]; 2]) -> [Vec<(Side, usize, Choice)>; 2] {
+/// The groups that have these sides and numbers of faces.
+fn want(operation: Operation, groups: [&[(Side, usize)]; 2]) -> Groups {
     [0, 1].map(|i| {
         let operand = SIDES[i];
         let mut found: Vec<_> = groups[i]

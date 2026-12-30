@@ -490,11 +490,11 @@ fn judged(
             second: EntityRef::face(bodies[1].faces().id(two[j].0)?),
         }));
     }
-    // The way the arc's curve runs.
-    let arc = match of {
-        [Place::On(first), _] => tangent_of(0, first)?,
-        [_, Place::On(second)] => tangent_of(1, second)?,
-        _ => along,
+    // The way the arc's curve runs. With no edge of the first operand, the
+    // stretch was found along that of the second, and `along` is its way.
+    let arc = match of[0] {
+        Place::On(first) => tangent_of(0, first)?,
+        Place::In(_) => along,
     };
     // `ways` gives first the face on the left of `along`, or for an edge that
     // on the left of the way the edge runs.

@@ -682,6 +682,26 @@ fn faces_overlap_if_they_stay_strictly_under_the_tolerance_apart() {
     }
 }
 
+// The dot product of the two ways is `near` to the bit.
+#[test]
+fn faces_overlap_only_if_they_leave_the_contact_strictly_within_sixty_degrees() {
+    let (cube, flat) = pair(&cube(), &wedge(0.0));
+    let faces = [
+        (&cube, face_at(&cube, p(4.0, 4.0, 8.0))),
+        (&flat, face_at(&flat, p(4.0, 4.0, 8.0))),
+    ];
+    let from = p(2.0, 4.0, 8.0);
+    for (near, held) in [
+        (0.5_f64.next_down(), false),
+        (0.5, false),
+        (0.5_f64.next_up(), true),
+    ] {
+        let ways = [v(1.0, 0.0, 0.0), v(near, (1.0 - near * near).sqrt(), 0.0)];
+        let found = overlapping(faces, ways, from, tolerance()).unwrap();
+        assert_eq!(found, held, "{near}");
+    }
+}
+
 // From the edge at x = 2 the top of the cube reaches 6 and the block 12: the
 // block is off the top by 1.5 T at its own far side, and by 0.75 T at the cube's.
 #[test]

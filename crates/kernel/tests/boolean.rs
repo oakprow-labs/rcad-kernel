@@ -1,12 +1,14 @@
 //! The public boolean: what comes back. What it refuses is in
 //! `boolean_refusals`.
 
-use geometry::{Frame, Point3, Vector3};
+use construct::{Profile, ProfileCurve};
+use geometry::{Frame, Line, Point3, RigidTransform, Vector3};
 use numeric::Tolerance;
 use rcad_kernel::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, Entry, Fate, Inventory,
-    Kind, Operand, Operation, boolean,
+    Kind, Operand, Operation, boolean, extrude_solid,
 };
+use test_bodies::placements::Placements;
 use test_bodies::{block, cylinder};
 use topology::{Body, IdSource, MeasureOptions};
 
@@ -90,6 +92,72 @@ fn assert_volume(result: &BooleanResult, want: f64, shells: usize) {
     } else {
         let found = volume(result.body());
         assert!((found - want).abs() < 1e-6, "{found}, not {want}");
+    }
+}
+
+/// The polygon with these corners at `z`, pushed `height` up.
+fn prism(ids: &IdSource, corners: &[[f64; 2]], z: f64, height: f64) -> Body {
+    let at = |i: usize| {
+        let [x, y] = corners[i % corners.len()];
+        Point3::new(x, y, z)
+    };
+    let curves = (0..corners.len())
+        .map(|i| Line::between(at(i), at(i + 1), tolerance()).unwrap())
+        .map(ProfileCurve::Line)
+        .collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = Vector3::new(0.0, 0.0, height);
+    let made = extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    of_model(ids, made.body())
+}
+
+/// The faces, shells and volume of what comes back, or the kind of fault.
+fn answer(a: Body, b: Body, operation: Operation) -> String {
+    match run(a, b, operation) {
+        Ok(result) => {
+            let body = result.body();
+            let held = if body.shells().is_empty() {
+                0.0
+            } else {
+                volume(body)
+            };
+            let [faces, shells] = [body.faces().len(), body.shells().len()];
+            format!("{faces} faces, {shells} shells, {held:.6}")
+        }
+        Err(error) => {
+            let fault = format!("{:?}", error.fault());
+            fault.split([' ', '(']).next().unwrap().to_owned()
+        }
+    }
+}
+
+// The two touch along the line y = 2, z = 3 only, with faces at right angles
+// there.
+#[test]
+fn prisms_that_touch_along_a_line_answer_alike_however_they_are_turned() {
+    let ids = IdSource::new();
+    let notched = [[7.0, 6.0], [7.0, 2.0], [3.0, 2.0], [5.0, 4.0], [3.0, 6.0]];
+    let trapezium = [[4.0, 2.0], [6.0, 2.0], [8.0, 0.0], [2.0, 0.0]];
+    let a = prism(&ids, &notched, 3.0, 2.0);
+    let b = prism(&ids, &trapezium, 0.0, 3.0);
+    let mut places = Placements::new(31, 1.0, tolerance()).unwrap();
+    for number in 0..24 {
+        let at = places.general();
+        let (z, x) = (at.z_axis(), at.x_axis());
+        let turn = frame([0.0; 3], [z.x, z.y, z.z], [x.x, x.y, x.z], tolerance());
+        let turn = RigidTransform::new(turn);
+        let moved = |body: &Body| {
+            let mut body = body.duplicate();
+            body.transform(&turn, tolerance()).unwrap();
+            body
+        };
+        for operation in OPERATIONS {
+            for (a, b) in [(&a, &b), (&b, &a)] {
+                let upright = answer(a.duplicate(), b.duplicate(), operation);
+                let turned = answer(moved(a), moved(b), operation);
+                assert_eq!(turned, upright, "turn {number}, {operation:?}");
+            }
+        }
     }
 }
 

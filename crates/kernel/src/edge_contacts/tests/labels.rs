@@ -1,6 +1,7 @@
 //! The labels of the faces at a contact, as seen from the other body.
 
 use super::*;
+use crate::new_arcs::new_arcs;
 
 const IN: Lie = Lie::Inside;
 const OUT: Lie = Lie::Outside;
@@ -95,6 +96,95 @@ fn the_refusal_of_a_contact_names_an_edge_and_the_face_that_is_on_the_other() {
             assert_eq!(fault(a, b), want);
             let found = touching_contacts(a, b, tolerance()).unwrap_err();
             assert_eq!(found, NewVertexError::Fault(want));
+        }
+    }
+}
+
+// Each contact of a box and its copy has two pairs, one for each face of its
+// edge. The first contact is on the edge that goes up at x = 0, y = 0, found on
+// the face y = 0. The face x = 0 is on the left of that edge, and its pair is
+// the one that is named.
+#[test]
+fn the_refusal_of_a_box_and_its_copy_names_the_pair_on_the_left_of_the_edge() {
+    let (a, b) = pair(&cube(), &cube());
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let first = &labelled(a, b).1[0];
+        assert_eq!(first.on.iter().flatten().count(), 2);
+        let edge = a.edges().id(edge_at(a, p(0.0, 0.0, 4.0))).unwrap();
+        let found = b.faces().id(face_at(b, p(4.0, 0.0, 4.0))).unwrap();
+        assert_eq!(first.found, (0, edge, found));
+        let named = b.faces().id(face_at(b, p(0.0, 4.0, 4.0))).unwrap();
+        assert_eq!(fault(a, b), on_face((0, edge, named)));
+    }
+}
+
+/// The bodies as they are, or both turned about the origin.
+fn turned(a: &Body, b: &Body, turn: &Frame) -> (Body, Body) {
+    let turn = RigidTransform::new(*turn);
+    let (mut a, mut b) = pair(a, b);
+    a.transform(&turn, tolerance()).unwrap();
+    b.transform(&turn, tolerance()).unwrap();
+    (a, b)
+}
+
+/// Rotations about the origin, every one equally likely.
+fn turns() -> impl Iterator<Item = Frame> {
+    let mut places = Placements::new(31, 1.0, tolerance()).unwrap();
+    (0..24).map(move |_| {
+        let at = places.general();
+        frame(p(0.0, 0.0, 0.0), at.z_axis(), at.x_axis())
+    })
+}
+
+/// Two prisms along z that touch along the line y = 2, z = 3 only, where their
+/// faces are at right angles.
+fn notched_and_trapezium() -> [Body; 2] {
+    let at = |z: f64| move |[x, y]: [f64; 2]| [x, y, z];
+    let notched = [[7.0, 6.0], [7.0, 2.0], [3.0, 2.0], [5.0, 4.0], [3.0, 6.0]];
+    let trapezium = [[4.0, 2.0], [6.0, 2.0], [8.0, 0.0], [2.0, 0.0]];
+    [
+        prism(&notched.map(at(3.0)), [0.0, 0.0, 2.0]),
+        prism(&trapezium.map(at(0.0)), [0.0, 0.0, 3.0]),
+    ]
+}
+
+#[test]
+fn faces_at_a_right_angle_are_not_on_one_another_however_the_bodies_are_turned() {
+    let [a, b] = notched_and_trapezium();
+    for (number, turn) in turns().enumerate() {
+        let (a, b) = turned(&a, &b, &turn);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let (vertices, contacts) = labelled(a, b);
+            assert_eq!(contacts.len(), 1, "turn {number}");
+            assert_eq!(contacts[0].sides, [[OUT; 2]; 2], "turn {number}");
+            assert_eq!(contacts[0].on, [None; 4], "turn {number}");
+            let arcs = new_arcs(a, b, (&vertices, &contacts), tolerance());
+            assert!(arcs.is_ok(), "turn {number}: {arcs:?}");
+        }
+    }
+}
+
+#[test]
+fn faces_that_are_on_one_another_stay_so_however_the_bodies_are_turned() {
+    for other in [on_top(), sunk(), over_a_corner(), cube()] {
+        let upright = labelled(&cube(), &other);
+        let labels = |contacts: &[EdgeContact]| {
+            let mut sides: Vec<_> = contacts
+                .iter()
+                .map(|c| format!("{:?}", c.sides.map(either)))
+                .collect();
+            sides.sort();
+            sides
+        };
+        for (number, turn) in turns().enumerate() {
+            let (a, b) = turned(&cube(), &other, &turn);
+            let found = labelled(&a, &b);
+            assert_eq!(labels(&found.1), labels(&upright.1), "turn {number}");
+            let refused = fault(&a, &b);
+            assert!(
+                matches!(refused, BooleanFault::EdgeOnFace { .. }),
+                "turn {number}: {refused:?}"
+            );
         }
     }
 }

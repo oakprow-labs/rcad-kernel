@@ -663,10 +663,16 @@ fn crossing(
     ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t)).then(|| one[0] + (one[1] - one[0]) * s)
 }
 
+/// The cosine of the widest angle, itself left out, between the directions of
+/// two faces that can be on one another. At a right angle the cosine is zero but
+/// for rounding. Planes at 60 to 90 degrees are within the tolerance of one
+/// another only within 1.2 tolerances of the line in which they cross.
+const NEAR: f64 = 0.5;
+
 /// Whether two faces that leave a contact at `from`, each in its direction of
 /// `ways`, lie on one another: both are planes, or both cylinders, and wherever
-/// one is over the other they are strictly less than the tolerance apart. Faces
-/// that are tilted by that much differ by far more than the angular tolerance.
+/// one is over the other they are strictly less than the tolerance apart. The
+/// directions must be near one another: see [`NEAR`].
 fn overlapping(
     faces: [(&Body, Handle<Face>); 2],
     ways: [Vector3; 2],
@@ -679,7 +685,7 @@ fn overlapping(
         other.faces().get(g)?.surface(),
     ];
     let flat = surfaces.map(|surface| surface.as_any().is::<Plane>());
-    if flat[0] != flat[1] || ways[0].dot(ways[1]) <= 0.0 {
+    if flat[0] != flat[1] || ways[0].dot(ways[1]) <= NEAR {
         return Ok(false);
     }
     let rims = [rim_of(one, f)?, rim_of(other, g)?];

@@ -617,17 +617,17 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-37, the contacts along edges.
 
-## Faces at a right angle can be taken to overlap
+## Slivers that are not taken to overlap
 
-**What.** `overlapping` asks that two faces leave a contact the same way by the sign of one dot product. For faces at a right angle that is zero but for rounding, so in a turned placement it can be positive. The only places then compared can lie on the line that the two faces share, and the faces are taken to be on one another. A prism with a notched section and one with a trapezium section, which touch along one line, are subtracted as they stand, but refused as `EdgeOnFace` in 166 of 500 turns about the origin. The labels of such a contact are wrong too: `On`, where every side is `Outside`.
+**What.** `overlapping` asks that two faces leave a contact in directions strictly within 60 degrees of one another. Planes at 60 to 90 degrees are within the tolerance of one another only within 1.2 tolerances of the line in which they cross, so a face that is so narrow is not taken to be on such a face. No body that reaches this is known.
 
-**When it matters.** For bodies in turned placements that touch along a line with faces at right angles. P5-38 must have this fixed before it lifts the refusal of an overlap, since the arcs of that pair of faces would be left out and their labels would be wrong.
+**When it matters.** For bodies with faces about as narrow as the tolerance.
 
 **Options.**
-1. **Ask that the two directions are near one another,** as with a dot product over one half, with a test on turned bodies. In its own change, since it turns refusals into answers. Recommended.
-2. Compare a place inside the shared part too, and not only its corners.
+1. **Leave it** until a case is found. Recommended.
+2. Compare a place inside the shared part and set no limit on the angle.
 
-**Source.** P5-38, part 1, its review. The test itself is older, from P5-37.
+**Source.** The fix for faces at a right angle, after P5-38, part 1.
 
 ## A box and a drum: flush faces, and near misses
 

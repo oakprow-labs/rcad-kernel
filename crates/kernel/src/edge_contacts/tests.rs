@@ -8,7 +8,7 @@ use crate::new_vertices::EdgeAt;
 use crate::split_edges::split_edges;
 use crate::{BooleanFault, EntityRef, Operand, PointInFace};
 use construct::{Profile, ProfileCurve};
-use geometry::{Circle, Frame, Line, ParameterRange, RigidTransform};
+use geometry::{Circle, Curve, Frame, Line, ParameterRange, RigidTransform};
 use test_bodies::placements::Placements;
 use test_bodies::{block, cylinder};
 use topology::IdSource;
@@ -1047,6 +1047,190 @@ fn walls_of_one_cylinder_that_share_a_part_overlap_in_both_orders() {
         for faces in [faces, [faces[1], faces[0]]] {
             let found = overlapping(faces, ways, from, tolerance()).unwrap();
             assert!(found, "{heights:?}");
+        }
+    }
+}
+
+// Over a sixteenth from their line, the strip is half the tolerance off the
+// wall.
+#[test]
+fn a_strip_that_is_near_a_wall_all_over_is_not_on_it() {
+    let width = 1.0 / 16.0;
+    let strip = boxed([4.0, 0.0, 0.0], [5.0, width, 8.0]);
+    let (wall, strip) = pair(&sector(0.0, 0.25, [0.0, 8.0]), &strip);
+    let faces = [
+        (&wall, wall_of(&wall)),
+        (&strip, face_at(&strip, p(4.0, 0.5 * width, 4.0))),
+    ];
+    let ways = [v(0.0, 1.0, 0.0); 2];
+    let from = p(4.0, 0.0, 4.0);
+    for faces in [faces, [faces[1], faces[0]]] {
+        assert!(!overlapping(faces, ways, from, tolerance()).unwrap());
+    }
+}
+
+// The arc is half the tolerance from its chord, which the box has an edge on:
+// the top's side there is that near to the edge and is not it.
+#[test]
+fn an_edge_along_a_curved_side_of_a_face_is_refused() {
+    let (radius, half) = (4096.0, 2.0);
+    let out = 0.5 * T;
+    let middle = p(2.0, 4.0 + out - radius, 6.0);
+    let place = frame(middle, v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
+    let turn = f64::asin(half / radius);
+    let range = ParameterRange::new(-turn, turn).unwrap();
+    let arc = Circle::new(place, radius, range, tolerance()).unwrap();
+    let [from, to] = [arc.evaluate(-turn).unwrap(), arc.evaluate(turn).unwrap()];
+    let side = |a, b| ProfileCurve::Line(Line::between(a, b, tolerance()).unwrap());
+    let curves = vec![
+        side(p(0.0, 0.0, 6.0), p(4.0, 0.0, 6.0)),
+        side(p(4.0, 0.0, 6.0), from),
+        ProfileCurve::Circle(arc),
+        side(to, p(0.0, 0.0, 6.0)),
+    ];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = v(0.0, 0.0, 2.0);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    let (plate, other) = pair(made.body(), &boxed([0.0, 4.0, 8.0], [4.0, 6.0, 10.0]));
+
+    let top = face_at(&plate, p(2.0, 2.0, 8.0));
+    let ends = [p(0.0, 4.0, 8.0), p(4.0, 4.0, 8.0)];
+    let (edge, line) = other
+        .edges()
+        .iter()
+        .find_map(|(handle, edge)| {
+            let line = edge.curve().as_any().downcast_ref::<Line>()?;
+            let on = |at| line.nearest_point(at).unwrap().distance < T;
+            ends.into_iter().all(on).then_some((handle, line))
+        })
+        .unwrap();
+    let vertices = ends.map(|position| NewVertex {
+        position,
+        tolerance: None,
+        old: Vec::new(),
+        edges: vec![EdgeAt {
+            side: Operand::Second,
+            edge,
+            parameter: line.nearest_point(position).unwrap().parameter,
+        }],
+        faces: Vec::new(),
+    });
+    let found = stretches(
+        [&plate, &other],
+        1,
+        edge,
+        &[(top, true)],
+        &vertices,
+        tolerance(),
+        &mut Stretches::new(),
+    );
+    let fault = BooleanFault::EdgeOnFace {
+        edge: EntityRef::edge(other.edges().id(edge).unwrap()),
+        face: EntityRef::face(plate.faces().id(top).unwrap()),
+    };
+    assert_eq!(found, Err(NewVertexError::Fault(fault)));
+}
+
+/// The straight edge of `body` that is strictly within the tolerance of `at`.
+fn edge_at(body: &Body, at: Point3) -> Handle<Edge> {
+    let mut edges = body.edges().iter();
+    let found = edges.find(|(_, edge)| {
+        let curve = edge.curve();
+        let domain = curve.domain();
+        let foot = foot_on(curve, at, tolerance()).unwrap();
+        let [from, to] = [domain.start(), domain.end()].map(|t| curve.evaluate(t).unwrap());
+        (foot - at).length() < T && (to - from).length() > (at - from).length()
+    });
+    found.unwrap().0
+}
+
+// A block on the top, turned by 1e-9 rad in it and tilted by T about a line in
+// it. The top's way from the contact and the block's are one about either body's
+// edge, but not each about its own, which are 1e-9 rad apart. `meet` calls such
+// bodies tangent before any contact is judged, so the judge is asked directly.
+#[test]
+fn the_four_directions_at_a_contact_are_taken_about_one_tangent() {
+    let (turn_sin, turn_cos) = 1e-9_f64.sin_cos();
+    let (tilt_sin, tilt_cos) = T.sin_cos();
+    let turned = |[x, y, z]: [f64; 3]| {
+        let [x, y] = [x * turn_cos - y * turn_sin, x * turn_sin + y * turn_cos];
+        [x, y * tilt_cos - z * tilt_sin, y * tilt_sin + z * tilt_cos]
+    };
+    let placed = |[x, y, z]: [f64; 3]| {
+        let [x, y, z] = turned([x - 8.0, y - 4.0, z - 8.0]);
+        [x + 8.0, y + 4.0, z + 8.0]
+    };
+    let corners = [
+        [8.0, 0.0, 8.0],
+        [8.0, 8.0, 8.0],
+        [6.0, 8.0, 8.0],
+        [6.0, 0.0, 8.0],
+    ];
+    let block = prism(&corners.map(placed), turned([0.0, 0.0, 2.0]));
+    let (cube, block) = pair(&cube(), &block);
+    let middle = p(8.0, 4.0, 8.0);
+    let edges = [edge_at(&cube, middle), edge_at(&block, middle)];
+    for owner in [0, 1] {
+        let found = judged(
+            [&cube, &block],
+            edges.map(Place::On),
+            (owner, edges[owner]),
+            middle,
+            tolerance(),
+        );
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::TangentContact { .. }))
+            ),
+            "{owner}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
+    let cube = cube();
+    let face = face_at(&cube, p(4.0, 4.0, 8.0));
+    let vertex = |y, tolerance| NewVertex {
+        position: p(4.0, y, 8.0),
+        tolerance,
+        old: Vec::new(),
+        edges: Vec::new(),
+        faces: Vec::new(),
+    };
+    let contact = EdgeContact {
+        ends: [0, 1],
+        of: [Place::In(face); 2],
+        crosses: false,
+        found: (
+            0,
+            cube.faces().id(face).unwrap(),
+            cube.faces().id(face).unwrap(),
+        ),
+    };
+    let (small, large) = (Some(2.0 * T), Some(3.0 * T));
+    for ([first, last], want) in [
+        ([None, None], None),
+        ([small, None], small),
+        ([None, small], small),
+        ([small, large], large),
+        ([large, small], large),
+    ] {
+        let split = || SplitFaces {
+            body: cube.duplicate(),
+            vertices: Vec::new(),
+            arcs: Vec::new(),
+            touches: Vec::new(),
+            stretches: Vec::new(),
+        };
+        let mut splits = [split(), split()];
+        let [one, other] = &mut splits;
+        let vertices = [vertex(2.0, first), vertex(6.0, last)];
+        keep_off([&cube, &cube], [one, other], &[contact], &vertices).unwrap();
+        for split in &splits {
+            let found: Vec<_> = split.stretches.iter().map(|s| s.tolerance).collect();
+            assert_eq!(found, [want], "{first:?} {last:?}");
         }
     }
 }

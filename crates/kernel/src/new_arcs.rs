@@ -1,7 +1,7 @@
 //! The new arcs of a boolean: the pieces of the curves where a face of one body
 //! meets a face of the other, cut at the new vertices.
 
-use crate::edge_contacts::{EdgeContact, Found, Place, on_face};
+use crate::edge_contacts::{EdgeContact, Found, Lie, Place, on_face};
 use crate::face_groups::face_of;
 use crate::face_pairs::{FacePairError, faces_that_can_meet};
 use crate::locate::{foot_on, parameter_on, widened};
@@ -73,7 +73,9 @@ pub(crate) enum NewArcError {
         at: Point3,
     },
     /// An internal fault: an odd number of arcs ends at a vertex, so one is
-    /// missing. The curves where two boundaries meet close up.
+    /// missing, or a label of a contact there is wrong. What a boundary has
+    /// inside the other body, and what it has outside, are bounded by closed
+    /// curves.
     OddVertex {
         at: Point3,
     },
@@ -477,13 +479,16 @@ fn length(curve: &IntersectionCurve, from: f64, to: f64) -> Result<f64, Geometry
 /// (`<`) is none, and nor is one with an end without a vertex that stays on a
 /// boundary. They are in the order of the first face's ID, then the
 /// second's, then the curve and the parameter on it. What is over a contact of
-/// the two faces is that contact and no arc of theirs. A contact where the
-/// bodies cross still counts as an arc ending at each of its vertices.
+/// the two faces is that contact and no arc of theirs. Faces that a contact
+/// lists as on one another have no arcs.
+///
+/// For each operand, the arcs and the `Inside` labels of the contacts that end
+/// at a vertex are an even number, and so are the arcs and the `Outside`
+/// labels: the first alone does not see an overlap that was read as `Outside`.
 ///
 /// `vertices` and `contacts` are what
 /// [`touching_contacts`](crate::edge_contacts::touching_contacts) gave for
-/// these bodies at `tolerance`: it has refused faces on one surface that
-/// overlap at a contact, so they make no arcs here.
+/// these bodies at `tolerance`.
 pub(crate) fn new_arcs(
     first: &Body,
     second: &Body,
@@ -493,6 +498,10 @@ pub(crate) fn new_arcs(
     let mut arcs = Vec::new();
     let mut degrees = vec![0; vertices.len()];
     for (a, b) in faces_that_can_meet(first, second, tolerance)? {
+        let mut on_one_another = contacts.iter().flat_map(|c| c.on.iter().flatten());
+        if on_one_another.any(|&on| on == [a, b]) {
+            continue;
+        }
         let pair = Pair {
             bodies: [first, second],
             faces: [a, b],
@@ -540,16 +549,24 @@ pub(crate) fn new_arcs(
             )?;
         }
     }
-    // An edge that the bodies cross along is an arc too, made from the edge.
-    for contact in contacts.iter().filter(|contact| contact.crosses) {
-        for end in contact.ends {
-            degrees[end] += 1;
+    // An edge in a face of the other body parts what is inside from what is
+    // outside as an arc does, and is counted by its labels.
+    for side in 0..2 {
+        for label in [Lie::Inside, Lie::Outside] {
+            let mut count = degrees.clone();
+            for contact in contacts {
+                let labelled = contact.sides[side].iter().filter(|&&l| l == label);
+                let labelled = labelled.count();
+                for end in contact.ends {
+                    count[end] += labelled;
+                }
+            }
+            if let Some((vertex, _)) = vertices.iter().zip(count).find(|(_, n)| n % 2 == 1) {
+                return Err(NewArcError::OddVertex {
+                    at: vertex.position,
+                });
+            }
         }
-    }
-    if let Some((vertex, _)) = vertices.iter().zip(degrees).find(|(_, n)| n % 2 == 1) {
-        return Err(NewArcError::OddVertex {
-            at: vertex.position,
-        });
     }
     Ok(arcs)
 }

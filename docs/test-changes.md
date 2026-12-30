@@ -1120,6 +1120,12 @@ the loop is off the cylinder, so the nearest point in space is not quite the one
 square to the surface. Sections 1.2 tolerances apart are still expected not to
 meet. No other test changed.
 
+## A contact literal gains its labels (P5-38, labels) — 2026-12-30
+
+`a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices` writes an
+`EdgeContact` out by hand, so it gives the two new fields: all sides
+`Outside`, and no faces on one another. What it asserts is unchanged.
+
 ## Two edges on one line that the bodies cross along are answered (P5-37, two edges as one) — 2026-12-30
 
 Five tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps

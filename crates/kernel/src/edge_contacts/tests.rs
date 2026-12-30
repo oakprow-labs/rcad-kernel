@@ -13,6 +13,8 @@ use test_bodies::placements::Placements;
 use test_bodies::{block, cylinder};
 use topology::IdSource;
 
+mod labels;
+
 const T: f64 = 1.0 / 1024.0;
 
 fn tolerance() -> Tolerance {
@@ -1256,6 +1258,8 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
         ends: [0, 1],
         of: [Place::In(face); 2],
         crosses: false,
+        sides: [[Lie::Outside; 2]; 2],
+        on: [None; 4],
         found: (
             0,
             cube.faces().id(face).unwrap(),

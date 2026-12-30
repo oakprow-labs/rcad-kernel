@@ -351,17 +351,19 @@ fn l_plate(grid: &Grid, corners: &[[i32; 2]]) -> Body {
 }
 
 // The same with a face of the wedge on each side of the top: it crosses the top
-// and only touches the plate's edge, and a crossing stretch is still refused.
+// and only touches the plate's edge. A crossing stretch inside a flat face is an
+// arc, so these are answered, or would touch themselves.
 #[test]
 fn a_crossing_stretch_beside_a_touching_one_is_refused() {
     let grid = PLAIN();
     let mut plate = grid.block([0, 0, 0], [4, 8, 2]);
+    plate.cells = plate.cells.union(&grid.block([0, 0, 0], [8, 4, 2]).cells);
     plate.body = l_plate(&grid, &[[0, 0], [8, 0], [8, 4], [4, 4], [4, 8], [0, 8]]);
     let wedge = grid.prism(&[[4, 2], [6, 4], [6, 0]], 2, 10);
-    assert_edge_on_face([&plate, &wedge]);
+    assert_oracle([&plate, &wedge], 1.0, "beside a touching one");
     let cube = grid.block(CUBE[0], CUBE[1]);
     let sunk = grid.prism(&[[4, 6], [6, 8], [4, 10], [2, 8]], 2, 6);
-    assert_edge_on_face([&cube, &sunk]);
+    assert_oracle([&cube, &sunk], 1.0, "sunk to its middle");
 }
 
 // The first boolean leaves two vertices in the middle of a straight edge of the

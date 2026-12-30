@@ -3,7 +3,7 @@
 
 use super::end_to_end::totals;
 use super::touching_edges::{
-    CUBE, Grid, Operand, PLAIN, assert_cells, assert_edge_on_face, assert_oracle, go, grids, made,
+    CUBE, Grid, Operand, PLAIN, assert_edge_on_face, assert_oracle, go, grids, made,
 };
 use super::*;
 use crate::boolean::run::RunError;
@@ -228,5 +228,62 @@ fn an_edge_strictly_within_the_tolerance_of_a_face_that_it_crosses_is_in_it() {
     let grid = PLAIN();
     for rise in [under, -under] {
         assert_as_exact(&grid.raised(&BAR, [2, 6], rise).body, "both ends");
+    }
+}
+
+// From the tolerance on, the end is neither on the face nor clear of it.
+#[test]
+fn an_edge_the_tolerance_or_more_off_a_face_that_it_crosses_is_refused() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    let over = T * (1.0 + 1.0 / 1024.0);
+    for rise in [T, over, 2.0 * T] {
+        for rise in [rise, -rise] {
+            let both = grid.raised(&BAR, [2, 6], rise).body;
+            for bar in [&leaning(rise), &both] {
+                for operation in OPERATIONS {
+                    for pair in [[&cube.body, bar], [bar, &cube.body]] {
+                        let what = format!("{} {operation:?}", rise / T);
+                        match go(operation, pair, 0) {
+                            Err(RunError::Refused(error)) => {
+                                let fault = error.fault();
+                                let near = matches!(fault, BooleanFault::GuardBandViolation { .. });
+                                assert!(near, "{what}: {fault:?}");
+                            }
+                            other => panic!("{what}: {other:?}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The square has one edge on an edge of the cube and one in its side, and it
+// crosses at both. Edge on edge is not an arc yet, so the whole call is refused.
+#[test]
+fn a_stretch_that_is_crossed_edge_on_edge_is_still_refused() {
+    let grid = PLAIN();
+    let cube = grid.block(CUBE[0], CUBE[1]);
+    let beside = grid.prism(&[[8, 8], [10, 6], [8, 4], [6, 6]], 2, 6);
+    assert_edge_on_face([&cube, &beside]);
+}
+
+// The drum's seam is in the side of the box, which the wall crosses there.
+#[test]
+fn a_seam_in_a_face_that_it_crosses_is_still_refused() {
+    let side = boxed(&world(), [-4.0, 0.0, 1.0], [4.0, 4.0, 3.0]);
+    let round = drum(&world(), [0.0; 3], [2.0, 4.0], 0.0);
+    for operation in OPERATIONS {
+        for pair in [[&side.body, &round.body], [&round.body, &side.body]] {
+            match go(operation, pair, 0) {
+                Err(RunError::Refused(error)) => {
+                    let fault = error.fault();
+                    let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+                    assert!(on, "{operation:?}: {fault:?}");
+                }
+                other => panic!("{operation:?}: {other:?}"),
+            }
+        }
     }
 }

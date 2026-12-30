@@ -995,6 +995,27 @@ fn bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them() {
         found.sort();
         assert_eq!(found.len(), 2);
         assert_ne!(on_face(found[0]), on_face(found[1]));
+        // Both are edges inside a flat face, which are arcs and not refused.
+        assert!(touching_contacts(a, b, tolerance()).is_ok());
+    }
+}
+
+// Two edges of the prism are rulings of the drum's wall, which it crosses there:
+// the refusal names the one that comes first.
+#[test]
+fn a_refusal_of_two_crossing_stretches_names_the_first_of_them() {
+    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = cylinder(5.0, 8.0, &place, tolerance()).unwrap().body;
+    let corners = [[0.0, 0.0], [3.0, 4.0], [3.0, 8.0], [-3.0, 8.0], [-3.0, 4.0]];
+    let prism = prism(&corners.map(|[x, y]| [x, y, 2.0]), [0.0, 0.0, 4.0]);
+    let (a, b) = pair(&drum, &prism);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
+        let crossing = contacts.iter().filter(|contact| contact.crosses);
+        let mut found: Vec<_> = crossing.map(|contact| contact.found).collect();
+        found.sort();
+        assert_eq!(found.len(), 2);
+        assert_ne!(on_face(found[0]), on_face(found[1]));
         let error = touching_contacts(a, b, tolerance()).unwrap_err();
         assert_eq!(error, NewVertexError::Fault(on_face(found[0])));
     }

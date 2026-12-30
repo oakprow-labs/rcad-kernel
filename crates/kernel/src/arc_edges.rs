@@ -3,7 +3,6 @@
 
 use crate::EntityRef;
 use crate::edge_contacts::{EdgeContact, Place};
-use crate::face_groups::face_of;
 use crate::new_arcs::NewArc;
 use crate::split_edges::SplitEdges;
 use crate::split_faces::SplitFaceError;
@@ -184,12 +183,11 @@ pub(crate) fn contact_edges(
         let curve = whole.restricted(whole.domain(), tolerance)?;
         let mut names = [EntityRef::face(other.faces().id(face)?); 2];
         names[side] = EntityRef::edge(id);
-        let mut faces = [face; 2];
-        faces[side] = face_of(body, halfedge)?;
         let surface = other.faces().get(face)?.surface();
         let (pcurve, off) = line_on(surface, &curve, names)?;
         edges.push(ArcEdge {
-            faces,
+            // Only the other operand's face is split, so only it is read.
+            faces: [face; 2],
             names,
             ends: Some(ends),
             curve,

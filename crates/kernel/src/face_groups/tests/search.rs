@@ -112,6 +112,33 @@ fn a_wall_is_measured_in_space() {
     }
 }
 
+// A strip of 32 tolerances is well inside on its middle line only.
+#[test]
+fn a_place_that_is_touched_is_kept_away_from_like_a_vertex() {
+    let least = 16.0 * T;
+    for (width, stored, far, held) in [
+        (1.0, None, least, true),
+        (1.0, None, least.next_up(), true),
+        (1.0, None, least.next_down(), false),
+        (1.0, None, 0.0, false),
+        // A loose vertex is kept away from in proportion.
+        (1.0, Some(2.0 * T), 2.0 * least, true),
+        (1.0, Some(2.0 * T), (2.0 * least).next_down(), false),
+        (1.0, Some(0.5 * T), least, true),
+    ] {
+        let (body, top) = strip(32.0 * T * width);
+        let middle = p([least * width, 4.0, 8.0]);
+        let touch = p([middle.x - far, middle.y, middle.z]);
+        let mut outline = Outline::of(&body, top, tolerance()).unwrap();
+        outline.keep_off(touch, stored).unwrap();
+        let found = outline.find(None).unwrap().unwrap();
+        assert_eq!(found == middle, held, "{far} {stored:?}");
+        let reach = stored.map_or(T, |stored| stored.max(T));
+        assert!((found - touch).length() >= 16.0 * reach, "{found:?}");
+        assert_eq!(found.z, 8.0);
+    }
+}
+
 fn polygon(corners: &[[f64; 2]]) -> Vec<ProfileCurve> {
     let at = |i: usize| {
         let [x, y] = corners[i % corners.len()];

@@ -161,6 +161,63 @@ fn an_empty_result_is_a_body_with_no_shells() {
     assert_volume(&made(&small, &large, Operation::Subtraction), 0.0, 0);
 }
 
+/// Unit boxes that each rest with a corner on the top of a plate of 16 by 16 by
+/// 4, in a grid of 3 by 3 about its middle: above the top, or else under it.
+fn resting_grid(ids: &IdSource, rises: bool) -> Body {
+    let up = if rises { 1.0 } else { -1.0 } / 3.0_f64.sqrt();
+    let (a, b) = (6.0_f64.sqrt().recip(), up.signum() / 2.0_f64.sqrt());
+    let mut grid = Body::new(ids.clone());
+    for x in [4.0, 8.0, 12.0] {
+        for y in [4.0, 8.0, 12.0] {
+            let place = frame([x, y, 4.0], [-a, -b, up], [2.0 * a, 0.0, up], tolerance());
+            let corner = block([1.0; 3], &place, tolerance()).unwrap().body;
+            grid.copy_from_with_new_ids(&corner).unwrap();
+        }
+    }
+    grid
+}
+
+// Nine places of one face are touched: the middle, where a point is looked for
+// first, and those where it is looked for next.
+#[test]
+fn corners_that_rest_on_many_places_of_a_face_are_all_kept_away_from() {
+    let ids = IdSource::new();
+    let plate = boxed(&ids, [0.0; 3], [16.0, 16.0, 4.0]);
+    let above = resting_grid(&ids, true);
+    let under = resting_grid(&ids, false);
+    // The volume and the shells, or `None` where the result would come to the
+    // touched points twice. Union, intersection, plate less grid, grid less plate.
+    for (grid, wanted) in [
+        (
+            &above,
+            [None, Some((0.0, 0)), Some((1024.0, 1)), Some((9.0, 9))],
+        ),
+        (
+            &under,
+            [Some((1024.0, 1)), Some((9.0, 9)), None, Some((0.0, 0))],
+        ),
+    ] {
+        let pairs = [
+            (&plate, grid, Operation::Union),
+            (&plate, grid, Operation::Intersection),
+            (&plate, grid, Operation::Subtraction),
+            (grid, &plate, Operation::Subtraction),
+            (grid, &plate, Operation::Union),
+            (grid, &plate, Operation::Intersection),
+        ];
+        for ((a, b, operation), want) in pairs.into_iter().zip(wanted.into_iter().chain(wanted)) {
+            match (run(a.duplicate(), b.duplicate(), operation), want) {
+                (Ok(result), Some((volume, shells))) => assert_volume(&result, volume, shells),
+                (Err(error), None) => assert!(
+                    matches!(error.fault(), BooleanFault::NonManifoldResult { .. }),
+                    "{error:?}"
+                ),
+                (found, want) => panic!("{operation:?}, not {want:?}: {found:?}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn a_tool_that_misses_leaves_the_target_and_is_reported_removed() {
     let [a, b] = apart_boxes();

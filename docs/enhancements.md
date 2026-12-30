@@ -479,6 +479,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **What.** `face_groups`, the step of a boolean that finds the connected groups of faces of an operand and two points well inside each, refuses a group with `NoInsidePoint` where it does not find them.
 - A point has to be 16 tolerances (`>=`) from every edge and vertex of its face, or 16 of those that the edge or the vertex stores. A strip under 32 tolerances wide has no such point, nor has one under 320 if its edges store the most that they may, which is over the 100 tolerances that features have to be apart. One larger face in the group is enough, as a second point can be on the same face.
+- A point is as far from each new vertex where the other body touches its face and no arc runs, such as a corner that rests on it. A face with no room beside such places gives no point. Every piece of a split face keeps away from all the places of that face.
 - A face alone in its group needs room for two points 16 tolerances apart: a disc of 32 tolerances in radius has it, and one of 20 does not.
 - The search looks at 4096 places of a face at most. A strip that is over about a thousand times as long as it is wide, and not along `u` or `v`, may be given up although it has such a point.
 - Only planes and cylinders are searched. A face on another surface is `UnsupportedSurface`, as it is in the steps before.
@@ -494,7 +495,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **Cost.** Each is a few lines in `crates/kernel/src/face_groups/inside.rs` or `crates/kernel/src/face_groups.rs`.
 
-**Source.** P5-28 (`crates/kernel/src/face_groups.rs`, `crates/kernel/src/face_groups/inside.rs`).
+**Source.** P5-28 (`crates/kernel/src/face_groups.rs`, `crates/kernel/src/face_groups/inside.rs`), and part of P5-37 for the places that are touched.
 
 ## Choosing the faces a boolean keeps: two points speak for a whole group
 

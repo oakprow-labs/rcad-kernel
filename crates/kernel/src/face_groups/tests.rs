@@ -10,7 +10,7 @@ use crate::arc_edges::{ArcEdge, arc_edges};
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::{NewVertex, new_vertices};
 use crate::split_edges::{SplitEdges, split_edges};
-use crate::split_faces::split_faces;
+use crate::split_faces::{Touch, split_faces};
 use construct::{Profile, ProfileCurve};
 use geometry::{Frame, Line, ParameterRange, Point2, Sphere, Vector3};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -492,7 +492,35 @@ fn whole(body: &Body) -> SplitFaces {
         body: body.duplicate(),
         vertices: Vec::new(),
         arcs: Vec::new(),
+        touches: Vec::new(),
     }
+}
+
+// Each face of a cube of 32 tolerances is well inside in its middle only.
+#[test]
+fn faces_that_are_touched_in_their_only_places_give_no_point() {
+    let half = 16.0 * T;
+    let cube = boxed(&world(), [0.0; 3], [2.0 * half; 3]).body;
+    let mut split = whole(&cube);
+    assert_eq!(face_groups(&split, tolerance()).unwrap().len(), 1);
+    for (face, _) in cube.faces().iter() {
+        let outline = loops(&cube, face)[0].clone();
+        let ends = outline.iter().map(|&h| {
+            let vertex = cube.halfedges().get(h).unwrap().origin();
+            cube.vertices().get(vertex).unwrap().position() - p([0.0; 3])
+        });
+        let sum = ends.fold(Vector3::new(0.0, 0.0, 0.0), |a, b| a + b);
+        split.touches.push(Touch {
+            face: cube.faces().id(face).unwrap(),
+            at: p([0.0; 3]) + sum * 0.25,
+            tolerance: None,
+        });
+    }
+    let found = face_groups(&split, tolerance()).unwrap_err();
+    let FaceGroupError::NoInsidePoint { faces, found } = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!((faces.len(), found), (6, 0));
 }
 
 #[test]

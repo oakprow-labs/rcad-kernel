@@ -1,5 +1,8 @@
 use super::*;
 use crate::BooleanFault;
+use crate::split_faces::Touch;
+use geometry::Cylinder;
+use topology::StableId;
 
 /// What is at `at` in the names of a refusal.
 fn not_manifold(found: Result<Assembled, AssembleError>) -> Vec<EntityRef> {
@@ -141,6 +144,140 @@ fn a_closed_side_sewn_to_an_open_one_joins_all_four_ends() {
             assert_eq!(ends_of(&body, halfedge).unwrap(), [stays; 2]);
         }
     }
+}
+
+/// The box from `low` to `high` in the axes of `to`, built in the `which`th of
+/// the 24 ways: from each corner along each of its edges. The body is the same
+/// but for the IDs and where each loop starts.
+fn built(to: &Frame, low: [f64; 3], high: [f64; 3], which: usize) -> Solid {
+    let (z, x) = (which / 4, which % 4);
+    let way = |axis: usize, up: bool| {
+        let mut way = [0.0; 3];
+        way[axis] = if up { 1.0 } else { -1.0 };
+        way
+    };
+    let z_axis = z / 2;
+    let x_axis = (z_axis + 1 + x / 2) % 3;
+    let [z, x] = [way(z_axis, z % 2 == 0), way(x_axis, x % 2 == 0)];
+    let y = [0, 1, 2].map(|k| {
+        let [i, j] = [(k + 1) % 3, (k + 2) % 3];
+        z[i] * x[j] - z[j] * x[i]
+    });
+    let size =
+        [x, y, z].map(|way: [f64; 3]| (0..3).map(|k| way[k].abs() * (high[k] - low[k])).sum());
+    let from = [0, 1, 2].map(|k| {
+        let down = [x, y, z].iter().any(|way| way[k] < 0.0);
+        if down { high[k] } else { low[k] }
+    });
+    let place = frame(to, from, z, x);
+    Solid {
+        body: block(size, &place, tolerance()).unwrap().body,
+        shape: Primitive::block(size, &place, tolerance()).unwrap(),
+    }
+}
+
+/// A block of `size`, and a box whose corner is on the middle of its top, from
+/// outside if it `rises` and else from inside. In both orders, the result that
+/// would come to the point twice is refused and the others are made.
+fn assert_rests_on_the_middle(to: &Frame, size: [f64; 3], unit: f64, rises: bool, which: usize) {
+    let size = size.map(|s| s * unit);
+    let middle = [0.5 * size[0], 0.5 * size[1], size[2]];
+    let at =
+        to.origin() + to.x_axis() * middle[0] + to.y_axis() * middle[1] + to.z_axis() * middle[2];
+    let large = built(to, [0.0; 3], size, which);
+    let place = on_its_corner(to, middle, rises);
+    let small = built(&place, [0.0; 3], [unit; 3], which);
+    let volumes = [size.iter().product::<f64>(), unit.powi(3)];
+    let what = format!("{size:?} {rises} {which}");
+    for order in [[0, 1], [1, 0]] {
+        let solids = order.map(|i| [&large, &small][i]);
+        let case = Case::new(solids);
+        assert!(case.arcs.is_empty());
+        let names = [
+            face_at(&case.bodies[order[0]], at),
+            vertex_at(&case.bodies[order[1]], at),
+        ];
+        for operation in OPERATIONS {
+            // What the result is made of: the large block, the box, or nothing.
+            let kept = match (operation, rises) {
+                (Operation::Union, true) => None,
+                (Operation::Union, false) => Some(volumes[0]),
+                (Operation::Intersection, true) => Some(0.0),
+                (Operation::Intersection, false) => Some(volumes[1]),
+                (Operation::Subtraction, true) => Some(volumes[order[0]]),
+                (Operation::Subtraction, false) => (order[0] == 1).then_some(0.0),
+            };
+            let made = case.make(operation);
+            let Some(volume) = kept else {
+                let found = not_manifold(made);
+                assert!(names.iter().all(|name| found.contains(name)), "{what}");
+                continue;
+            };
+            let body = made.unwrap().body;
+            body.validate_geometry(tolerance()).unwrap();
+            let want = if volume == 0.0 { NOTHING } else { BOX };
+            assert_eq!(counts(&body), want, "{what} {operation:?}");
+            let found = measures(&body, volumes[0])[0];
+            assert!(
+                (found - volume).abs() <= 1e-8 * volumes[0],
+                "{what} {found}"
+            );
+        }
+    }
+}
+
+// The middle of a face is where a point is looked for first. The plate's top is
+// one of its two largest faces, so it is always one that speaks for the body.
+#[test]
+fn a_corner_on_the_middle_of_a_plate_does_not_stop_the_body_being_placed() {
+    for unit in [0.125, 1.0, 1000.0] {
+        for to in near(unit) {
+            for rises in [true, false] {
+                assert_rests_on_the_middle(&to, [8.0, 8.0, 2.0], unit, rises, 0);
+            }
+        }
+    }
+}
+
+// All faces of a cube are as large, so their IDs say which two speak for it. In
+// the 24 ways of building it each of them is the one that is touched.
+#[test]
+fn a_corner_on_the_middle_of_a_face_gives_one_outcome_in_every_build_order() {
+    for which in 0..24 {
+        for rises in [true, false] {
+            assert_rests_on_the_middle(&world(), [8.0; 3], 1.0, rises, which);
+        }
+    }
+    for unit in [0.125, 1.0, 1000.0] {
+        for to in near(unit) {
+            for which in [0, 7, 14, 21] {
+                assert_rests_on_the_middle(&to, [8.0; 3], unit, true, which);
+            }
+        }
+    }
+}
+
+// The touched top is split as well, around where the second box comes through.
+#[test]
+fn a_corner_on_the_middle_of_a_piece_of_a_face_does_not_stop_it_being_placed() {
+    let plate = boxed(&world(), [0.0; 3], [8.0, 8.0, 2.0]);
+    let mut tools = boxed(
+        &on_its_corner(&world(), [4.0, 4.0, 2.0], true),
+        [0.0; 3],
+        [1.0; 3],
+    );
+    let through = boxed(&world(), [6.0, 1.0, 1.0], [7.0, 2.0, 3.0]);
+    tools.body.copy_from_with_new_ids(&through.body).unwrap();
+    for solids in [[&plate, &tools], [&tools, &plate]] {
+        let case = Case::new(solids);
+        let made = case.make(Operation::Intersection).unwrap();
+        assert_sound(&case, &made, false);
+        assert!((measures(&made.body, 128.0)[0] - 1.0).abs() < 1e-6);
+    }
+    let case = Case::new([&plate, &tools]);
+    let made = case.make(Operation::Subtraction).unwrap();
+    assert_sound(&case, &made, false);
+    assert!((measures(&made.body, 128.0)[0] - 127.0).abs() < 1e-6);
 }
 
 /// A square bar of half height 3 along x, with an edge on top, from -`half` to
@@ -647,6 +784,15 @@ fn a_kept_face_in_reach_that_the_point_is_not_on_does_not_count() {
     }
 }
 
+/// The face on a cylinder, by its ID.
+fn side_of(body: &Body) -> StableId {
+    let mut found = body.faces().iter();
+    let (face, _) = found
+        .find(|(_, f)| f.surface().as_any().is::<Cylinder>())
+        .unwrap();
+    body.faces().id(face).unwrap()
+}
+
 #[test]
 fn a_loose_corner_rests_on_the_side_of_a_drum() {
     let (sin, cos) = 0.7_f64.sin_cos();
@@ -672,9 +818,19 @@ fn a_loose_corner_rests_on_the_side_of_a_drum() {
             edges,
         };
         let other = loosened(&boxed(&place, [0.0; 3], [1.0, 2.0, 3.0]).body, &loose);
-        for pair in [[&barrel, &other], [&other, &barrel]] {
+        for (pair, side) in [([&barrel, &other], 0), ([&other, &barrel], 1)] {
             let case = Case::build(on_one_source(pair, 0), None).unwrap();
             assert!(case.arcs.is_empty());
+            // Only the drum is told of the touch, with what the corner stores.
+            let at = case.vertices[0].position;
+            let wall = Touch {
+                face: side_of(&case.bodies[side]),
+                at,
+                tolerance: case.vertices[0].tolerance,
+            };
+            assert!(wall.tolerance.is_some_and(|t| t >= 4.0 * T));
+            assert_eq!(case.splits[side].touches, [wall]);
+            assert!(case.splits[1 - side].touches.is_empty());
             assert_eq!(not_manifold(case.make(Operation::Union)).len(), 2);
             for operation in [Operation::Intersection, Operation::Subtraction] {
                 assert_sound(&case, &case.make(operation).unwrap(), false);

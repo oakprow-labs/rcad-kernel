@@ -37,3 +37,5 @@ P5-37 passes on the stretches where two bodies only touch. Where they cross alon
 - docs/plan.md, task P5-37.
 - `crates/kernel/src/arc_edges.rs`, `crates/kernel/src/edge_contacts.rs`, `crates/kernel/src/face_groups.rs`, `crates/kernel/src/assemble.rs`.
 - `crates/kernel/src/assemble/tests/edge_in_face.rs`.
+
+Edit (2026-12-30): PR #500 takes the crossing stretches along a straight edge inside a cylinder's wall, or beside one, too, so a seam in the side of a box is answered. Where a cylinder's wall is at the contact, an edge that leans by the angular tolerance or more stays `EdgeOnFace`, as does a crossing along an edge of each body. The line p-curve is then made on a plane or a cylinder.

@@ -1120,6 +1120,28 @@ the loop is off the cylinder, so the nearest point in space is not quite the one
 square to the surface. Sections 1.2 tolerances apart are still expected not to
 meet. No other test changed.
 
+## Straight edges inside a cylinder's wall or beside one are answered (P5-37, edge as arc on walls) — 2026-12-30
+
+Three tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps
+its name and its assertions on a pair that is still refused, one that crosses
+along an edge of each body, and its old pair is a case of another test with its
+new answer.
+
+- `a_seam_in_a_face_that_it_crosses_is_still_refused` in
+  `crates/kernel/src/assemble/tests/edge_in_face.rs` takes a box with an edge on
+  the drum's seam. The drum with its seam inside a side of a box is in
+  `a_seam_inside_the_side_of_a_box_that_it_crosses_is_answered`.
+- `an_edge_of_a_cylinder_wall_in_a_face_that_it_crosses_is_still_refused`, in
+  the same file, takes boxes moved to have an edge on the half drum's straight
+  edge. The old boxes are in
+  `an_edge_of_a_wall_inside_a_flat_face_that_it_crosses_is_answered`.
+- `bodies_that_cross_along_two_stretches_are_refused_by_the_first_of_them` in
+  `crates/kernel/src/edge_contacts/tests.rs` takes a prism with two edges on
+  edges of the cube. The drum and the prism are in
+  `two_rulings_that_are_crossed_inside_a_wall_are_not_refused`.
+
+`arc_edges/tests.rs` imports `Plane` itself. No test name is gone.
+
 ## Edges inside a flat face that the bodies cross along are answered (P5-37, edge as arc) — 2026-12-30
 
 Two tests asked for `EdgeOnFace` from pairs that are answered now. Each keeps its

@@ -9,7 +9,7 @@ use crate::split_faces::{SplitFaces, TouchedStretch};
 use crate::{
     BooleanFault, EntityRef, Kind, LocateError, Operand, Operation, PointInFace, locate_in_face,
 };
-use geometry::{Cylinder, Line, Plane, Point3, Surface, SurfaceNearest, Vector3};
+use geometry::{Cylinder, Line, ParameterRange, Plane, Point3, Surface, SurfaceNearest, Vector3};
 use numeric::Tolerance;
 use std::collections::BTreeMap;
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError};
@@ -97,7 +97,8 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 
 /// The new vertices of a boolean of `first` and `second`, and the stretches
 /// where the two touch without crossing, or cross along a straight edge of one
-/// that is inside a face of the other or on an edge of it. Bodies that cross
+/// that is inside a face of the other or on an edge of it, or along a circle or
+/// ellipse edge inside a flat face. Bodies that cross
 /// along an edge that leans where a face there is curved (see [`is_arc`]), or
 /// along edges that part before the end of the stretch, are `EdgeOnFace`, as
 /// are bodies with faces on one another that [`edge_contacts`] refuses.
@@ -220,7 +221,8 @@ pub(crate) fn keep_off(
     splits: [&mut SplitFaces; 2],
     contacts: &[EdgeContact],
     vertices: &[NewVertex],
-) -> Result<(), TopologyError> {
+    tolerance: Tolerance,
+) -> Result<(), NewVertexError> {
     for (side, split) in splits.into_iter().enumerate() {
         for contact in contacts {
             for (index, pair) in contact.on.iter().enumerate() {
@@ -241,9 +243,17 @@ pub(crate) fn keep_off(
                 continue;
             };
             let [a, b] = contact.ends.map(|end| &vertices[end]);
+            let curve = match (contact.range, contact.of[1 - side]) {
+                (Some([from, to]), Place::On(edge)) => {
+                    let whole = operands[1 - side].edges().get(edge)?.curve();
+                    Some(whole.restricted(ParameterRange::new(from, to)?, tolerance)?)
+                }
+                _ => None,
+            };
             split.stretches.push(TouchedStretch {
                 face: operands[side].faces().id(face)?,
                 ends: [a.position, b.position],
+                curve,
                 tolerance: a.tolerance.into_iter().chain(b.tolerance).reduce(f64::max),
             });
         }
@@ -252,16 +262,17 @@ pub(crate) fn keep_off(
 }
 
 /// The new vertices of a boolean of `first` and `second`, and the contacts
-/// between them, in the order of their ends. Straight edges have contacts: a
-/// curved one that shares a stretch with a face is `EdgeOnFace`, as is a
-/// contact that only a stored tolerance makes. So are faces on one another,
-/// wherever any two of them are not planes.
+/// between them, in the order of their ends. Straight edges have contacts, and
+/// so do circle and ellipse edges that lie in a flat face. Any other curved
+/// edge that shares a stretch with a face is `EdgeOnFace`, as is a contact that
+/// only a stored tolerance makes. So are faces on one another, wherever any two
+/// of them are not planes.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let (vertices, contacts) = contacts_along(first, second, tolerance, false, |_, _| Ok(()))?;
+    let (vertices, contacts) = contacts_along(first, second, tolerance, true, |_, _| Ok(()))?;
     let bodies = [first, second];
     for contact in &contacts {
         if !lifted(bodies, contact)? {
@@ -303,8 +314,6 @@ fn refuse_overlap(bodies: [&Body; 2], contact: &EdgeContact) -> Result<(), NewVe
 
 /// [`edge_contacts`] that keeps the contacts where faces are on one another.
 /// Each contact is shown to `accept` as it is made, which may refuse it.
-/// Circle and ellipse edges that run in a flat face have contacts too, which no
-/// boolean answers yet.
 #[cfg(test)]
 pub(crate) fn labelled_contacts(
     first: &Body,

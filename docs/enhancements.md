@@ -576,7 +576,7 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Edges in a face that only touch it: what is still refused
 
-**What.** `run` goes on with an edge that lies in the plane or cylinder of a face and reaches the face only at points where `intersect_curve_curve` finds it meeting the edges around it, at the tolerance of the call, or runs along the face in a straight stretch that is judged as a contact. Everything else is `EdgeOnFace`, and some of that is more cautious than it needs to be.
+**What.** `run` goes on with an edge that lies in the plane or cylinder of a face and reaches the face only at points where `intersect_curve_curve` finds it meeting the edges around it, at the tolerance of the call, or runs along the face in a stretch that is judged as a contact: a straight one, or a circle or ellipse in a flat face. Everything else is `EdgeOnFace`, and some of that is more cautious than it needs to be.
 - A contact that a stored tolerance alone makes, as at a loose corner or edge, is refused, though it is a single point.
 - So is an edge that leans on an edge of the face at so small an angle that the meeting found is the tolerance or more from where the two were seen to be near, and a pair of curves that `intersect_curve_curve` cannot intersect.
 - A rim that touches an edge at a point gets past this check, and is then refused as `TangentContact` where the walls of the two bodies touch there.
@@ -590,11 +590,11 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-37, the point contacts.
 
-## Contacts along edges: curved and crossing ones are refused, and some straight ones are not found
+## Contacts along edges: some curved and crossing ones are refused, and some straight ones are not found
 
-**What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body. The boolean takes those where the two bodies only touch, and those where they cross along an edge of one inside a face of the other or on an edge of it. It has these limits.
-- A circle or ellipse edge that lies in a flat face has contacts in the search for them, but the boolean does not take them yet. That search still refuses a curved edge along an edge of the other body, a rim that lies in a cylinder's wall and a spline edge, and it has none on a face that is not a plane. It also refuses a tilted rim whose far side is a rounding under the tolerance.
-- Every curved or closed contact is `EdgeOnFace`, whether the bodies touch or cross there. That takes in the rims of two drums that meet end to end with seams that do not line up, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
+**What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body, and where a circle or ellipse edge runs in a flat face of it. The boolean takes those where the two bodies only touch, those where faces are on one plane, and those where they cross along an edge of one inside a face of the other or on an edge of it. It has these limits.
+- A curved edge along an edge of the other body, a rim that lies in a cylinder's wall and a spline edge are `EdgeOnFace`, and no curved edge has a contact on a face that is not a plane. That takes in the rims of two drums that meet end to end, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
+- A tilted rim whose far side is a rounding under the tolerance can be refused.
 - A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
 - A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, it gives no contact and the step that finds the vertices judges it as before.
 - Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a face is followed by 32 straight pieces.
@@ -614,7 +614,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges on a wall that are turned against each other by very little, the next two, for edges near the tolerance apart or very short stretches, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls of two nearly equal cylinders, and the last, for edges both turned and tilted against each other by very little.
 
 **Options.**
-1. **Leave the curved ones to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
+1. **Leave the curved ones that are left to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
 2. Cut an edge where it leaves the tolerance of a face, so that the part that is within it is a contact.
 
 **Source.** P5-37, the contacts along edges.
@@ -630,6 +630,20 @@ real p-curve and expect it kept on a side that has no face.
 2. Compare a place inside the shared part and set no limit on the angle.
 
 **Source.** The fix for faces at a right angle, after P5-38, part 1.
+
+## Round rims that cross on one plane can be slow
+
+**What.** A boolean whose round rims cross on one flat face can take seconds in a release build. A review of the change that answered these calls measured 2.0 s for one union of a cube with a blind pocket of radius 2.5 and two joined drums of radius 5 and 2.5 flush with it, at a unit of 1 mm, 2.0 s for a ring of radius 4 and 2 with a drum of radius 2 on it at 30 mm, and 13.95 s for the worst call of its sweep, at 30 mm. Its sweep had no call over 0.5 s before the change, where these were refused. A second review sweep, four processes at once, answered 2,021 calls that the change lifts from `EdgeOnFace`: the median took 24 ms, but about one in nine took over 0.5 s (236), 84 over 2 s and 6 over 10 s, up to 13.2 s at a unit of 1000 mm, so it is not confined to units of 1 mm and 30 mm. The times are somewhat high for the shared machine. One call of it that was refused (`UnsupportedPair`, 1000 mm per unit) took 26.8 s; it was not timed before the change. A third review found a plain pair that takes 60 to 73 s for each of its six calls at 1000 mm per unit, and 2.0 to 2.3 s at 1 mm per unit, on a shared machine: a drum of radius 2.5 at (4, 2.5) less a coaxial one of radius 1.5, height 0 to 3, and on it a drum of radius 2 at (6, 2.5) joined with one of radius 4 at (2.5, 5), height 3 to 5. So the time grows with the unit.
+
+**When it matters.** For a caller that combines many round parts set on one face. The answers are right.
+
+**Cause.** Not isolated. In the one case timed step by step, nearly all the time went into finding and judging the contacts. In the slow pair of the third review about 58 s went into judging them, 1.3 s into finding new vertices and 0.5 s into finding stretches. The likely place is `overlapping` in `crates/kernel/src/edge_contacts.rs`, which follows each curved side of a face with 32 straight pieces and tests points against the face.
+
+**Options.**
+1. **Profile it and cut the work there,** for example by comparing boxes before the point-in-face test. Recommended.
+2. Leave it until a model needs it.
+
+**Source.** P5-38, curved edges in flat faces.
 
 ## Flush faces: what is left
 
@@ -653,19 +667,18 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-38, flush bodies.
 
-## A box and a drum: flush faces, and near misses
+## A box and a drum: near misses
 
-**What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).
-- A drum flush with a face of a box is refused, as `EdgeOnFace`, for all three operations, as its rim is a curved edge in the face: a boss that stands on the face, a hole exactly as deep as the box, and a blind hole that starts at the face. Today such a feature is made by a drum that goes into or past the face, which for a boss or a blind hole gives the same body.
+**What.** One limit of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).
 - A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance it is `TangentContact`.
 
-**When it matters.** The first, for any feature drawn from the face it is on. The second, only where the boolean is to refuse every near miss inside the guard band.
+**When it matters.** Only where the boolean is to refuse every near miss inside the guard band.
 
 **Options**
-1. **Take a rim in a face** as an arc, with the rest of the curved edges in faces. Recommended.
-2. **Have a feature start its tool past the face** it is drawn on, when features are built.
+1. **Leave it,** as the result is right. Recommended.
+2. **Hold edges and faces to the guard band too,** as "only vertices are held to the guard band" below has it.
 
-**Cost.** None now for option 1. Option 2 is in the code that will build features.
+**Cost.** None for option 1.
 
 **Source.** P5-33.
 
@@ -6346,7 +6359,7 @@ Two more cases of the same kind were found in review:
 
 **What.** Six limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
 - Only vertices are held to the guard band. An edge that passes a face or an edge, or a vertex that stands over a face, at the tolerance or more and at most 100 tolerances away gives no point and no error. Under the tolerance each of these gives a point or a fault, with three exceptions: the two limits below on the sampled search and on a crossing inside a face, and a second place where the same two edges pass within the guard band of where they cross, which is taken for the same one. That band is 100 times the widest of the session's tolerance and the two edges' stored ones, so up to 1000 session tolerances. An edge is met with its own tolerance, so a vertex that only its larger stored tolerance would put on a face or on an edge gives no point either.
-- A curved edge that shares a stretch with a face is `EdgeOnFace`, and so are faces on one surface that overlap, unless they are planes. They are `CoincidentFaces` by their meaning. A straight one is judged as a contact (see "Contacts along edges"). An edge that only touches the face at points goes on, but not every such contact: see "Edges in a face that only touch it: what is still refused".
+- A curved edge that shares a stretch with a face is `EdgeOnFace`, unless it is a circle or an ellipse in a flat face, and so are faces on one surface that overlap, unless they are planes. They are `CoincidentFaces` by their meaning. A straight one is judged as a contact (see "Contacts along edges"). An edge that only touches the face at points goes on, but not every such contact: see "Edges in a face that only touch it: what is still refused".
 - A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
 - Two edges that cross less than the tolerance apart can still be refused, as `GuardBandViolation` or `AmbiguousVertices`. Each edge may cross a face of the other within the tolerance of the other edge, and where the faces are narrow or lean the two crossings are more than the tolerance apart.
 - The search for where two curves pass looks at a curve that turns in parts: at least 64, and 8 for each control point of a spline. A part of a circle is about a tenth of its radius, 10 mm on a radius of 100 mm. Of two places closer together than about two and a quarter parts, which is a fifth of the radius, the search can find only one, and where that is the one at the tolerance or more, the one under it gives no point.

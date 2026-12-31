@@ -28,6 +28,7 @@ mod checked;
 mod curved;
 mod cylinders;
 mod drums;
+mod drums_on_planes;
 mod edge_in_face;
 mod edge_on_edge;
 mod end_to_end;
@@ -168,7 +169,14 @@ impl Case {
         let split =
             |i: usize| split_faces(&cuts[i], SIDES[i], &arcs, &vertices, tolerance()).map_err(text);
         let [mut a, mut b] = [split(0)?, split(1)?];
-        keep_off([first, second], [&mut a, &mut b], &contacts, &vertices).map_err(text)?;
+        keep_off(
+            [first, second],
+            [&mut a, &mut b],
+            &contacts,
+            &vertices,
+            tolerance(),
+        )
+        .map_err(text)?;
         let splits = [a, b];
         Ok(Self {
             bodies,

@@ -164,9 +164,12 @@ pub enum BooleanFault {
     #[non_exhaustive]
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: faces overlap there, or the
-    /// edge is curved, or the two cross along it in a way that is not solved.
+    /// edge is curved and not a circle or ellipse in a flat face, or the two
+    /// cross along it in a way that is not solved.
     /// Faces overlap in this sense if they are on one cylinder; flat faces on
-    /// one another are answered.
+    /// one another are answered. A circle or ellipse edge in a cylinder's
+    /// wall, or along an edge of the other body, as where two caps share a
+    /// whole rim, is refused.
     /// Bodies that only touch along a straight edge are answered, and so are
     /// bodies that cross along a straight edge of one that is inside a face of
     /// the other or on an edge of it. Where a face at the contact is curved,

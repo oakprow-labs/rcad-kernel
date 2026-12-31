@@ -102,6 +102,17 @@ impl<'a> Outline<'a> {
         Ok(())
     }
 
+    /// Keeps away from `curve` too, as from an edge that stores `stored`.
+    pub(super) fn keep_off_curve(
+        &mut self,
+        curve: &'a (dyn Curve + Send + Sync),
+        stored: Option<f64>,
+    ) -> Result<(), LocateError> {
+        let reach = widened(self.tolerance, stored)?;
+        self.edges.push((curve, reach.linear()));
+        Ok(())
+    }
+
     /// Keeps away from the straight stretch between `ends` too.
     pub(super) fn keep_off_stretch(
         &mut self,

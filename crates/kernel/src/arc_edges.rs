@@ -8,13 +8,13 @@ use crate::split_edges::SplitEdges;
 use crate::split_faces::SplitFaceError;
 use crate::{BooleanFault, EntityRef};
 use geometry::{
-    Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Point2,
-    Point3, Surface, Vector2,
+    Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Plane,
+    Point2, Point3, Surface, Vector2, closed_form_pcurve,
 };
 use intersect::IntersectionCurve;
 use numeric::{Tolerance, coincident};
 use nurbs::{NurbsCurve, NurbsCurve2};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 use topology::{Body, Edge, Entity, Face, HalfEdge, Handle, StableId, TopologyError};
 
@@ -202,10 +202,12 @@ pub(crate) fn contact_edges(
     for contact in contacts.iter().filter(|contact| contact.crosses) {
         let edge = match contact.of {
             [Place::On(edge), Place::In(face)] => {
-                edge_in_face(operands, cuts, contact.ends, (0, edge, face), tolerance)?
+                let on = (0, edge, face);
+                edge_in_face(operands, cuts, contact, on, tolerance)?
             }
             [Place::In(face), Place::On(edge)] => {
-                edge_in_face(operands, cuts, contact.ends, (1, edge, face), tolerance)?
+                let on = (1, edge, face);
+                edge_in_face(operands, cuts, contact, on, tolerance)?
             }
             [Place::On(first), Place::On(second)] => {
                 edge_on_edge(operands, cuts, contact.ends, [first, second], tolerance)?
@@ -236,19 +238,24 @@ fn curve_of(
 fn edge_in_face(
     operands: [&Body; 2],
     cuts: [&SplitEdges; 2],
-    between: [usize; 2],
+    contact: &EdgeContact,
     (side, edge, face): (usize, Handle<Edge>, Handle<Face>),
     tolerance: Tolerance,
 ) -> Result<ArcEdge, SplitFaceError> {
     let (cut, other) = (cuts[side], operands[1 - side]);
     let id = operands[side].edges().id(edge)?;
-    let (halfedge, ends) = piece(cut, id, between)?;
+    let middle = contact.range.map(|[from, to]| 0.5 * (from + to));
+    let (halfedge, ends) = piece(cut, id, contact.ends, middle)?;
     let curve = curve_of(&cut.body, halfedge, tolerance)?;
     let mut names = [EntityRef::face(other.faces().id(face)?); 2];
     names[side] = EntityRef::edge(id);
     let surface = other.faces().get(face)?.surface();
-    let places = places_on(surface, &curve, names, tolerance)?;
-    let (pcurve, off) = line_through(surface, places, &curve, names)?;
+    let (pcurve, off) = if middle.is_some() {
+        pcurve_on_plane(surface, &curve, names, tolerance)?
+    } else {
+        let places = places_on(surface, &curve, names, tolerance)?;
+        line_through(surface, places, &curve, names)?
+    };
     Ok(ArcEdge {
         // Only the other operand's face is split, so only it is read.
         faces: [face; 2],
@@ -257,7 +264,7 @@ fn edge_in_face(
         curve,
         // The one of the operand that has the edge is not used.
         pcurves: [pcurve.clone(), pcurve],
-        tolerance: (off >= tolerance.linear()).then(|| off.next_up()),
+        tolerance: stored(off, names, tolerance)?,
         held: Some(Held::One(side, halfedge)),
         sides: None,
     })
@@ -277,8 +284,8 @@ fn edge_on_edge(
         operands[1].edges().id(edges[1])?,
     ];
     let names = ids.map(EntityRef::edge);
-    let (first, ends) = piece(cuts[0], ids[0], between)?;
-    let (own, its_ends) = piece(cuts[1], ids[1], between)?;
+    let (first, ends) = piece(cuts[0], ids[0], between, None)?;
+    let (own, its_ends) = piece(cuts[1], ids[1], between, None)?;
     let body = &cuts[1].body;
     let turned = its_ends != ends;
     let twin = body.halfedges().get(own)?.twin();
@@ -301,18 +308,7 @@ fn edge_on_edge(
         pcurves.push(pcurve);
         off = off.max(gap);
     }
-    // An error of just the tolerance is not under it.
-    let tolerance = if off >= tolerance.linear() {
-        let stored = off.next_up();
-        if stored > tolerance.max_entity_linear() {
-            let from = names.to_vec();
-            let fault = BooleanFault::ToleranceExceeded { from };
-            return Err(SplitFaceError::Fault(fault));
-        }
-        Some(stored)
-    } else {
-        None
-    };
+    let tolerance = stored(off, names, tolerance)?;
     let faces = [face_of(&cuts[0].body, first)?, face_of(body, halfedges[1])?];
     let [one, two] = [pcurves[0].clone(), pcurves[1].clone()];
     Ok(ArcEdge {
@@ -331,18 +327,82 @@ fn edge_on_edge(
     })
 }
 
+/// The tolerance that an edge must store to reach `off` from its curve, if
+/// any: an error of just the tolerance is not under it.
+fn stored(
+    off: f64,
+    names: [EntityRef; 2],
+    tolerance: Tolerance,
+) -> Result<Option<f64>, SplitFaceError> {
+    if off < tolerance.linear() {
+        return Ok(None);
+    }
+    let stored = off.next_up();
+    if stored > tolerance.max_entity_linear() {
+        let from = names.to_vec();
+        let fault = BooleanFault::ToleranceExceeded { from };
+        return Err(SplitFaceError::Fault(fault));
+    }
+    Ok(Some(stored))
+}
+
+/// The p-curve of a circle or ellipse on a plane, and how far in space it is
+/// from the curve: the most at its ends and where the curve turns in height
+/// over the plane.
+fn pcurve_on_plane(
+    surface: &(dyn Surface + Send + Sync),
+    curve: &SharedCurve,
+    names: [EntityRef; 2],
+    tolerance: Tolerance,
+) -> Result<(SharedPcurve, f64), SplitFaceError> {
+    let unsupported = || SplitFaceError::UnsupportedCurve { faces: names };
+    let plane = surface.as_any().downcast_ref::<Plane>();
+    let normal = plane.ok_or_else(unsupported)?.frame().z_axis();
+    let any = curve.as_any();
+    let [x, y] = if let Some(circle) = any.downcast_ref::<Circle>() {
+        let frame = circle.frame();
+        [frame.x_axis(), frame.y_axis()].map(|axis| axis * circle.radius())
+    } else {
+        let ellipse = any.downcast_ref::<Ellipse>().ok_or_else(unsupported)?;
+        let frame = ellipse.frame();
+        [
+            frame.x_axis() * ellipse.x_radius(),
+            frame.y_axis() * ellipse.y_radius(),
+        ]
+    };
+    let pcurve = closed_form_pcurve(curve.as_ref(), surface, tolerance).ok_or_else(unsupported)?;
+    // The height over the plane is a sinusoid of the parameter.
+    let domain = curve.domain();
+    let turns = y.dot(normal).atan2(x.dot(normal));
+    let turns = (-2..=4).map(|k| turns + f64::from(k) * PI);
+    let turns = turns.filter(|&t| domain.start() < t && t < domain.end());
+    let mut off: f64 = 0.0;
+    for t in [domain.start(), domain.end()].into_iter().chain(turns) {
+        let at = pcurve.evaluate(t)?;
+        off = off.max((surface.evaluate(at.u, at.v)? - curve.evaluate(t)?).length());
+    }
+    Ok((pcurve, off))
+}
+
 /// The halfedge that runs along the curve of the piece of the edge `id` between
-/// the two new vertices, and their places in the order it runs.
+/// the two new vertices, and their places in the order it runs. Two pieces of a
+/// curved edge can have the same ends: that one is taken whose domain has
+/// `middle` strictly inside it.
 fn piece(
     cut: &SplitEdges,
     id: StableId,
     ends: [usize; 2],
+    middle: Option<f64>,
 ) -> Result<(Handle<HalfEdge>, [usize; 2]), TopologyError> {
     let body = &cut.body;
     let [a, b] = ends.map(|end| cut.vertices[end]);
     for (handle, edge) in body.edges().iter() {
         let of = Entity::Edge(handle);
         if body.edges().id(handle)? != id && !body.parents(of)?.contains(&id) {
+            continue;
+        }
+        let domain = edge.curve().domain();
+        if middle.is_some_and(|t| t <= domain.start() || domain.end() <= t) {
             continue;
         }
         let first = body.halfedges().get(edge.halfedge())?;

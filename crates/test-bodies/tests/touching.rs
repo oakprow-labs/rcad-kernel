@@ -486,3 +486,85 @@ fn sides_that_part_too_slowly_for_the_rounding_far_out_are_refused() {
         assert_eq!(body(&wedge.union(below).union(beside)), want, "{x}");
     }
 }
+
+/// Shifts under 1e-11, which are the same as none.
+fn shifts() -> impl Iterator<Item = f64> {
+    (-19..=19).map(|k| f64::from(k) * 5e-13)
+}
+
+// A triangle of 0.375 whose upright side is along the side of a box of 4: the
+// box covers it. The two sides cross the slope up to 3e-11 apart.
+#[test]
+fn a_side_shared_to_within_rounding_ends_on_a_slope() {
+    let triangle = Upright::polygon(&[[10.0, 2.0], [10.5, 2.0], [10.0, 3.5]], [0.0, 1.0]);
+    for d in shifts() {
+        let block = boxed([10.0 + d, 2.0, 0.0], [12.0, 4.0, 1.0]);
+        let want = [(4.0, true), (0.375, true), (0.0, true), (3.625, true)];
+        assert_results(&triangle, &block, want);
+    }
+}
+
+// Two equal discs of radius 1, less a box over y = 1/2 and left of x = -1/2 of
+// their centre. With h = sqrt(3) / 2 it takes the integral of
+// sqrt(1 - x^2) - 1/2 from -h to -1/2, which is pi / 12 + 1/4 - h / 2.
+#[test]
+fn equal_discs_less_a_corner_of_a_box() {
+    let left = PI - (PI / 12.0 + 0.25 - 3.0_f64.sqrt() / 4.0);
+    for [x, y] in shifts().flat_map(|d| [[10.0 + d, 3.0], [10.0, 3.0 + d]]) {
+        let solid = drum([10.0, 3.0], 1.0, [0.0, 1.0])
+            .intersection(drum([x, y], 1.0, [0.0, 1.0]))
+            .less(boxed([9.0, 3.5, -1.0], [9.5, 5.0, 2.0]));
+        assert!((solid.volume() - left).abs() < 1e-7, "{x} {y}");
+        assert!(solid.is_manifold(), "{x} {y}");
+    }
+}
+
+// A box of `long` by 1 on a block 1 deep and `short` wide, whose upper side
+// leaves (0, 0) at an angle of up to 1e-10, and just under and just over 1e-11.
+#[test]
+fn sides_along_one_line_are_one_at_any_angle() {
+    for (long, short) in [(0.5, 0.5), (0.1, 0.1), (4.0, 0.1)] {
+        for off in shifts().chain([-0.9e-11 * short, -1.1e-11 * short]) {
+            let above = boxed([0.0; 3], [long, 1.0, 1.0]);
+            let corners = [[0.0, 0.0], [0.0, -1.0], [short, -1.0], [short, off]];
+            let below = Upright::polygon(&corners, [0.0, 1.0]);
+            for solid in [above.clone().union(below.clone()), below.union(above)] {
+                assert!((solid.volume() - (long + short)).abs() < 1e-7, "{off}");
+                assert_eq!(body(&solid), Some(true), "{long} {short} {off}");
+            }
+        }
+    }
+}
+
+// A block less a small drum, and of that what is in the large drum it touches
+// from inside: 9 pi less 2.25 pi, times 4, with a wall of no thickness.
+#[test]
+fn a_small_drum_listed_before_the_one_it_touches_from_inside() {
+    let solid = boxed([-4.0, -4.0, 0.0], [4.0; 3])
+        .less(drum([1.5, 0.0], 1.5, [0.0, 4.0]))
+        .intersection(drum([0.0, 0.0], 3.0, [0.0, 4.0]));
+    assert!((solid.volume() - 27.0 * PI).abs() < 1e-7);
+    assert!(!solid.is_manifold());
+}
+
+// A drum that touches a box. The probe circle has a radius of 1e-4.
+#[test]
+fn a_drum_smaller_than_the_probe_circle_is_refused() {
+    let block = boxed([0.0; 3], [4.0, 4.0, 1.0]);
+    for (radius, want) in [(4e-5, None), (9.9e-5, None), (1.01e-4, Some(false))] {
+        let solid = block
+            .clone()
+            .union(drum([-radius, 2.0], radius, [0.0, 1.0]));
+        assert_eq!(body(&solid), want, "{radius}");
+    }
+}
+
+// Each height is the same as the next, but the last not as the first.
+#[test]
+fn heights_that_drift_apart_in_steps_are_refused() {
+    let block = |x: f64, z| boxed([x, 0.0, z], [x + 1.0, 1.0, 4.0]);
+    for (step, refuses) in [(4.9e-12, false), (5.1e-12, true)] {
+        let two = block(0.0, 0.0).union(block(3.0, step));
+        assert_eq!(refused(&two.union(block(6.0, 2.0 * step))), refuses);
+    }
+}

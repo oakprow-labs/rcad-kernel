@@ -3,8 +3,10 @@
 
 use super::touching_edges::{Grid, Operand, PLAIN, assert_oracle, go, grids, made};
 use super::*;
-use crate::boolean::run::RunError;
-use crate::{BooleanFault, BooleanResult, Entry, Fate, Inventory, Kind};
+use crate::boolean::run::{RunError, run};
+use crate::{BooleanFault, BooleanOptions, BooleanResult, Entry, Fate, Inventory, Kind};
+use std::collections::BTreeSet;
+use topology::{Entity, StableId};
 
 const CUBE: [[i32; 3]; 2] = [[0; 3], [8; 3]];
 
@@ -321,6 +323,131 @@ fn the_outline_of_a_flush_pocket_keeps_its_ids_only_from_the_first_operand() {
             outline(&result(Operation::Union, [&pocket, &cube])),
             [0, 0, 28]
         );
+    }
+}
+
+/// The IDs that `body` stores as the parents of the face or edge `of`.
+fn parents_in(body: &Body, of: crate::EntityRef) -> BTreeSet<StableId> {
+    let entity = match of.kind {
+        Kind::Face => Entity::Face(body.faces().handle(of.id).unwrap()),
+        Kind::Edge => Entity::Edge(body.edges().handle(of.id).unwrap()),
+        kind => panic!("{kind:?}"),
+    };
+    body.parents(entity).unwrap().iter().copied().collect()
+}
+
+#[test]
+fn a_merged_face_stores_both_of_its_faces_as_its_parents() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        for tool in [
+            grid.block([2, 2, 4], [6, 6, 8]),
+            grid.block([4, 4, 4], [12, 12, 8]),
+        ] {
+            for pair in [[&cube, &tool], [&tool, &cube]] {
+                let (joined, had) = union_with_operands(pair);
+                let body = joined.body();
+                let [region] = &merged_faces(&joined)[..] else {
+                    panic!("{:?}", merged_faces(&joined));
+                };
+                for had in had {
+                    assert_eq!(region.iter().filter(|&&of| had.contains(of)).count(), 1);
+                }
+                let want: BTreeSet<_> = region.iter().map(|of| of.id).collect();
+                let mut merged = 0;
+                for (face, _) in body.faces().iter() {
+                    let id = body.faces().id(face).unwrap();
+                    let face_of = crate::EntityRef::face(id);
+                    if matches!(joined.report().entry(face_of), Some(Entry::Merged(_))) {
+                        merged += 1;
+                        assert_eq!(parents(body, Entity::Face(face)), want);
+                    }
+                }
+                assert_eq!(merged, 1);
+            }
+        }
+    }
+}
+
+/// The union, and what the two operands as `run` had them are made of.
+#[track_caller]
+fn union_with_operands(pair: [&Operand; 2]) -> (BooleanResult, [Inventory; 2]) {
+    let [first, second] = on_one_source(pair.map(|operand| &operand.body), 0);
+    let had = [Inventory::of(&first), Inventory::of(&second)];
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let joined = run(Operation::Union, first, second, options).unwrap();
+    (joined, had)
+}
+
+fn parents(body: &Body, entity: Entity) -> BTreeSet<StableId> {
+    body.parents(entity).unwrap().iter().copied().collect()
+}
+
+// The pocket's 4 outline edges are all drawn. Of the 6 pieces of the corner
+// block's edges, 2 are drawn on the top and 4 reach out of the cube.
+#[test]
+fn a_drawn_edge_stores_the_edge_of_the_second_body_as_its_parent() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        for (tool, pieces) in [
+            (grid.block([2, 2, 4], [6, 6, 8]), 4),
+            (grid.block([4, 4, 4], [12, 12, 8]), 6),
+        ] {
+            let (joined, [_, second]) = union_with_operands([&cube, &tool]);
+            let body = joined.body();
+            let mut found = 0;
+            for (edge, _) in body.edges().iter() {
+                let id = body.edges().id(edge).unwrap();
+                let entry = joined.report().entry(crate::EntityRef::edge(id));
+                if let Some(&Entry::Piece(of)) = entry
+                    && second.contains(of)
+                {
+                    assert_eq!(parents(body, Entity::Edge(edge)), BTreeSet::from([of.id]));
+                    found += 1;
+                }
+            }
+            assert_eq!(found, pieces);
+        }
+    }
+}
+
+// Where both bodies have a vertex at an end of a drawn edge, that end is not new.
+#[test]
+fn an_end_of_a_drawn_edge_on_a_vertex_of_the_first_body_is_merged() {
+    for grid in grids() {
+        let cube = cube(&grid);
+        let tool = grid.block([0, 0, 4], [4, 4, 8]);
+        let joined = result(Operation::Union, [&cube, &tool]);
+        let mut told = [0; 2];
+        for vertex in Inventory::of(joined.body()).iter() {
+            match (vertex.kind, joined.report().entry(vertex)) {
+                (Kind::Vertex, Some(Entry::Made { .. })) => told[0] += 1,
+                (Kind::Vertex, Some(Entry::Merged(_))) => told[1] += 1,
+                _ => {}
+            }
+        }
+        // Only (0, 0, 8) is a corner of both. New are (4, 4, 8), (4, 0, 4) and
+        // (0, 4, 4) in faces of the cube, and (4, 0, 8), (0, 4, 8) and
+        // (0, 0, 4) on its edges.
+        assert_eq!(told, [6, 1]);
+    }
+}
+
+// The lid covers the mouth of the pocket, flush with the top and the sides.
+#[test]
+fn a_lid_flush_over_a_pocket_shuts_a_cavity_and_is_refused() {
+    for grid in grids() {
+        let outer = cube(&grid);
+        let hole = grid.block([2, 2, 4], [6, 6, 8]);
+        let cup = made(Operation::Subtraction, [&outer, &hole]);
+        let lid = grid.block([0, 0, 6], [8; 3]).body;
+        for pair in [[&cup, &lid], [&lid, &cup]] {
+            let found = go(Operation::Union, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{found:?}");
+            };
+            assert_eq!(*error.fault(), BooleanFault::VoidResult {});
+        }
     }
 }
 

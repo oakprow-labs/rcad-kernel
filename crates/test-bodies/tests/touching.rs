@@ -240,10 +240,10 @@ fn a_corner_overlap_finer_than_the_probe_circle_is_one_body() {
     );
 }
 
-// Sides and circles that are off each other by under 1e-8, either way, touch.
+// Sides and circles that are off each other by under 1e-11, either way, touch.
 #[test]
 fn what_is_the_same_is_counted_once() {
-    for off in [-9e-9, -5e-9, 0.0, 5e-9, 9e-9] {
+    for off in [-9e-12, -5e-12, 0.0, 5e-12, 9e-12] {
         let left = boxed([-4.0, 0.0, 0.0], [0.0, 4.0, 4.0]);
         let right = boxed([off, 0.0, 0.0], [4.0, 4.0, 4.0]);
         let both = left.clone().union(right);
@@ -286,15 +286,16 @@ fn refused(solid: &Upright) -> bool {
     volume
 }
 
-// Sides, heights and circles that are not the same within 1e-8 are 1e-6 apart
+// Sides, heights and circles that are not the same within 1e-11 are 1e-6 apart
 // or more; anything between is refused.
 #[test]
 fn features_that_are_nearly_the_same_are_refused() {
     for (apart, refuses) in [
         (0.0, false),
-        (0.99e-8, false),
-        (1e-8, false),
-        (1.01e-8, true),
+        (0.99e-11, false),
+        (1e-11, false),
+        (1.01e-11, true),
+        (5e-9, true),
         (4e-8, true),
         (0.99e-6, true),
         (1e-6, false),
@@ -316,8 +317,9 @@ fn features_that_are_nearly_the_same_are_refused() {
 #[test]
 fn a_touch_that_is_nearly_one_is_refused() {
     for (off, refuses) in [
-        (0.9e-8, false),
-        (1.1e-8, true),
+        (0.9e-11, false),
+        (1.1e-11, true),
+        (5e-9, true),
         (0.9e-6, true),
         (1.1e-6, false),
     ] {

@@ -1,12 +1,14 @@
 use super::*;
 use crate::Operand;
-use crate::edge_contacts::touching_contacts;
+use crate::edge_contacts::{edge_contacts, touching_contacts};
+use crate::face_groups::face_of;
+use crate::locate::parameter_on;
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::new_vertices;
 use crate::split_edges::split_edges;
-use geometry::{Frame, Line, Plane, Vector2, Vector3};
+use geometry::{Cylinder, Frame, Line, Plane, Vector2, Vector3};
 use nurbs::NurbsCurve;
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 use test_bodies::{block, cylinder};
 use topology::IdSource;
 
@@ -582,5 +584,566 @@ fn a_rim_is_measured_where_it_is_farthest_from_the_plane() {
         let curve: SharedCurve = Arc::new(circle);
         let (_, off) = pcurve_on_plane(&plane, &curve, two_names(), tolerance()).unwrap();
         assert!((off - want).abs() < 1e-12, "{off} not {want}");
+    }
+}
+
+/// A drum of radius 2 pushed out of a circle whose parameter starts at `from`.
+/// Its caps end twice the linear tolerance of `at` past its rims.
+fn pushed(height: f64, place: Frame, from: f64, at: Tolerance) -> Body {
+    let range = ParameterRange::new(from, from + TAU).unwrap();
+    let circle = Circle::new(place, 2.0, range, at).unwrap();
+    let curves = vec![construct::ProfileCurve::Circle(circle)];
+    let profile = construct::Profile::new(curves, Vec::new(), at.angular(), at).unwrap();
+    let up = place.z_axis() * height;
+    let made = crate::extrude_solid(&profile, up, at, IdSource::new()).unwrap();
+    made.body().duplicate()
+}
+
+/// A tolerance that leaves the caps of a drum that is pushed with it 2e-5 past
+/// its rims, which is far less than the drums here are moved by.
+fn fine() -> Tolerance {
+    Tolerance::new(1e-5, tolerance().angular()).unwrap()
+}
+
+/// The two drums as bodies that share one source of names.
+fn together(drums: [Body; 2]) -> (Body, Body) {
+    let ids = IdSource::new();
+    let [a, b] = drums.map(|drum| {
+        let mut body = Body::new(ids.clone());
+        body.copy_from_with_new_ids(&drum).unwrap();
+        body
+    });
+    (a, b)
+}
+
+/// Drums of radius 2, 0 to 3 and on it one to 5, its base at `over` from the
+/// top of the first. Its seam is `seam` radians round, and it is upside down if
+/// `down` is set. Its caps end just past its rims if `tight` is set.
+fn stacked(seam: f64, down: bool, over: f64, tight: bool) -> (Body, Body) {
+    let low = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (sin, cos) = seam.sin_cos();
+    let (z, up) = if down { (5.0, -1.0) } else { (3.0, 1.0) };
+    let high = frame([over, 0.0, z], [0.0, 0.0, up], [cos, sin, 0.0]);
+    let low = cylinder(2.0, 3.0, &low, tolerance()).unwrap().body;
+    let high = if tight {
+        pushed(2.0, high, 0.0, fine())
+    } else {
+        cylinder(2.0, 2.0, &high, tolerance()).unwrap().body
+    };
+    together([low, high])
+}
+
+/// The edges that are of both bodies where the rims of `a` and `b` run along
+/// one another, made at the linear tolerance `linear`, and the second body cut.
+fn rims_joined(a: &Body, b: &Body, linear: f64) -> (Vec<ArcEdge>, SplitEdges) {
+    let (new, contacts) = edge_contacts(a, b, tolerance()).unwrap();
+    let cuts = [
+        split_edges(a, Operand::First, &new, tolerance()).unwrap(),
+        split_edges(b, Operand::Second, &new, tolerance()).unwrap(),
+    ];
+    let at = Tolerance::new(linear, tolerance().angular()).unwrap();
+    let edges = contact_edges([a, b], [&cuts[0], &cuts[1]], &contacts, at).unwrap();
+    let [_, second] = cuts;
+    (edges, second)
+}
+
+/// That each p-curve of the second body is inside its face's domain and no
+/// further than `reach` from the arc's curve, and that its halfedge runs the
+/// way the curve does.
+#[track_caller]
+fn assert_along(edge: &ArcEdge, second: &SplitEdges, reach: f64) {
+    let Some(Held::Both { halfedges, pcurves }) = &edge.held else {
+        panic!("not an edge of both");
+    };
+    let body = &second.body;
+    let own = body.halfedges().get(halfedges[1]).unwrap();
+    let domain = edge.curve.domain();
+    for (halfedge, pcurve) in [halfedges[1], own.twin()].into_iter().zip(pcurves) {
+        let face = face_of(body, halfedge).unwrap();
+        let surface = body.faces().get(face).unwrap().surface();
+        for i in 0..=1024 {
+            let t = domain.start() + domain.length() * f64::from(i) / 1024.0;
+            let at = pcurve.evaluate(t.min(domain.end())).unwrap();
+            assert!(surface.u_domain().check(at.u).is_ok(), "u {}", at.u);
+            assert!(surface.v_domain().check(at.v).is_ok(), "v {}", at.v);
+            let on = surface.evaluate(at.u, at.v).unwrap();
+            let gap = (on - edge.curve.evaluate(t.min(domain.end())).unwrap()).length();
+            assert!(gap <= reach, "{gap} over {reach}");
+        }
+    }
+    let theirs = body.edges().get(own.edge()).unwrap();
+    let middle = 0.5 * (domain.start() + domain.end());
+    let at = edge.curve.evaluate(middle).unwrap();
+    let t = parameter_on(theirs.curve(), at, tolerance()).unwrap();
+    let ways = theirs.curve().tangent(t, tolerance()).unwrap();
+    let dot = ways.dot(edge.curve.tangent(middle, tolerance()).unwrap());
+    assert_eq!(dot > 0.0, theirs.halfedge() == halfedges[1]);
+}
+
+#[test]
+fn a_rim_on_a_rim_is_one_edge_of_both() {
+    // In line there is one arc, from the seam round to it, and else two.
+    let turns = [(0.0, 1), (1.0, 2), (PI, 2)];
+    for (seam, arcs) in turns {
+        for down in [false, true] {
+            let (a, b) = stacked(seam, down, 0.0, false);
+            for (a, b) in [(&a, &b), (&b, &a)] {
+                let (edges, second) = rims_joined(a, b, T);
+                assert_eq!(edges.len(), arcs, "{seam} {down}");
+                // Two arcs have the same ends, and are two pieces all the same.
+                if let [one, two] = &edges[..] {
+                    let of = |edge: &ArcEdge| edge.held.as_ref().and_then(|held| held.of(1));
+                    assert_ne!(of(one), of(two), "{seam} {down}");
+                    assert_ne!(one.curve.domain(), two.curve.domain(), "{seam} {down}");
+                }
+                for edge in &edges {
+                    let [one, two] = edge.names;
+                    assert!(one.kind == crate::Kind::Edge && two.kind == one.kind && one != two);
+                    assert_eq!(edge.tolerance, None, "{seam} {down}");
+                    assert_along(edge, &second, 1e-9);
+                }
+            }
+        }
+    }
+}
+
+// The second drum is half a tolerance to the side. Where its caps end just past
+// its rims, the first's circle leaves the domain of one.
+#[test]
+fn a_rim_beside_the_other_stores_the_gap_from_a_tighter_tolerance_on() {
+    let off = T / 2.0;
+    for (seam, tight) in [(0.0, false), (1.0, false), (0.0, true), (1.0, true)] {
+        let (a, b) = stacked(seam, false, off, tight);
+        let (edges, second) = rims_joined(&a, &b, T);
+        assert!(!edges.is_empty());
+        for edge in &edges {
+            assert_eq!(edge.tolerance, None, "{seam}");
+            assert_along(edge, &second, T);
+        }
+        let (edges, second) = rims_joined(&a, &b, T / 4.0);
+        for edge in &edges {
+            // With the seams apart the ends on the wall are not quite at the
+            // angles of the arc's ends, which adds to the bound.
+            let stored = edge.tolerance.unwrap();
+            assert!(
+                off * (1.0 - 1e-9) <= stored && stored < 2.0 * off,
+                "{stored}"
+            );
+            // The bound of a circle that is drawn as the cap has it has no
+            // slack here, so a gap that is found can be a rounding over it.
+            assert_along(edge, &second, stored * (1.0 + 1e-9));
+        }
+    }
+}
+
+// A quarter of a tilted rim, whose height runs from 0 to its highest: no turn
+// of the height is inside it, and both ends are on the wall. The chord is
+// farthest where the sine is as steep as it, at `cos t = 2 / pi`.
+#[test]
+fn a_tilted_rim_on_a_wall_is_measured_where_it_is_as_steep_as_the_chord() {
+    let (sin, cos) = 1e-3f64.sin_cos();
+    let height = 2.0 * sin;
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    let wall = Cylinder::new(place, 2.0, ParameterRange::FULL_TURN, along, tolerance()).unwrap();
+    let most = 2.0 / PI;
+    let far = (1.0 - most * most).sqrt() - most * most.acos();
+    assert!((far - 0.2105).abs() < 1e-4);
+    // Up the first quarter, and down the second, on parameters that are whole
+    // turns from the wall's angles, up to near the largest that are allowed.
+    let quarters = [(0.0, [0.0, height]), (PI / 2.0, [height, 0.0])];
+    for ((from, v), turns) in quarters
+        .into_iter()
+        .flat_map(|q| [0.0, 4.0, -5.0, 1303.0, -1303.0].map(|n| (q, n)))
+    {
+        let start = from + turns * TAU;
+        let range = ParameterRange::new(start, start + PI / 2.0).unwrap();
+        let circle = Circle::new(tilted, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let places = [Point2::new(from, v[0]), Point2::new(from + PI / 2.0, v[1])];
+        let (_, off) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+        let want = far * height;
+        assert!((off - want).abs() < 1e-4 * want, "{off} not {want}");
+    }
+}
+
+#[test]
+fn a_rim_on_a_wall_is_measured_across_the_axis_too() {
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    let wall = Cylinder::new(place, 2.0, ParameterRange::FULL_TURN, along, tolerance()).unwrap();
+    let places = [Point2::new(0.0, 0.0), Point2::new(TAU, 0.0)];
+    // A rim that is wider, and one whose centre is to the side, by the same.
+    let off = T / 2.0;
+    for (centre, radius) in [(0.0, 2.0 + off), (off, 2.0)] {
+        let at = frame([centre, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let circle = Circle::new(at, radius, ParameterRange::FULL_TURN, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (_, found) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+        assert!((found - off).abs() < 1e-9, "{found} not {off}");
+    }
+}
+
+// A rim whose parameter starts far from zero is followed to the same places.
+#[test]
+fn a_rim_far_from_the_zero_of_its_parameter_stays_on_a_tight_cap() {
+    let off = 0.6 * T;
+    let low = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let high = frame([off, 0.0, 3.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    for from in [20.0, 100.0, -30.0] {
+        let low = pushed(3.0, low, from, tolerance());
+        let (a, b) = together([low, pushed(2.0, high, 0.0, fine())]);
+        let (edges, second) = rims_joined(&a, &b, T);
+        assert!(!edges.is_empty());
+        for edge in &edges {
+            assert_along(edge, &second, T);
+        }
+    }
+}
+
+#[test]
+fn a_rim_is_measured_at_its_turns_however_far_its_parameter_is_from_zero() {
+    let (sin, cos) = 0.01f64.sin_cos();
+    let chord = 4.0 * 0.005f64.sin();
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let any = ParameterRange::new(-4.0, 4.0).unwrap();
+    let plane = Plane::new(place, any, any, tolerance()).unwrap();
+    for turns in [4.0, -5.0, 1303.0, -1303.0] {
+        let start = turns * TAU;
+        let range = ParameterRange::new(start, start + 3.0).unwrap();
+        let circle = Circle::new(tilted, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (_, off) = pcurve_on_plane(&plane, &curve, two_names(), tolerance()).unwrap();
+        assert!((off - chord).abs() < 1e-9, "{off} not {chord}");
+    }
+}
+
+// The centre below the plane puts the largest height at one of the two turns,
+// and above it at the other.
+#[test]
+fn a_rim_is_measured_at_the_turn_below_the_plane_as_above_it() {
+    let (sin, cos) = 0.001f64.sin_cos();
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let any = ParameterRange::new(-4.0, 4.0).unwrap();
+    let plane = Plane::new(place, any, any, tolerance()).unwrap();
+    for above in [-0.001, 0.001] {
+        let tilted = frame([0.0, 0.0, above], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+        let circle = Circle::new(tilted, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (_, off) = pcurve_on_plane(&plane, &curve, two_names(), tolerance()).unwrap();
+        let want = 0.001 + 2.0 * sin;
+        assert!((off - want).abs() < 1e-9, "{above}: {off} not {want}");
+    }
+}
+
+/// How far the surface at `pcurve` is from `curve`, at the most of many places.
+fn farthest(surface: &dyn Surface, curve: &SharedCurve, pcurve: &SharedPcurve) -> f64 {
+    let domain = curve.domain();
+    (0..=4096).fold(0.0, |most: f64, i| {
+        let t = domain.start() + domain.length() * f64::from(i) / 4096.0;
+        let t = t.min(domain.end());
+        let at = pcurve.evaluate(t).unwrap();
+        let on = surface.evaluate(at.u, at.v).unwrap();
+        most.max((on - curve.evaluate(t).unwrap()).length())
+    })
+}
+
+fn wall_of_radius_2() -> Cylinder {
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    Cylinder::new(place, 2.0, ParameterRange::FULL_TURN, along, tolerance()).unwrap()
+}
+
+/// The stored bound of a whole rim on `wall_of_radius_2` whose line runs from
+/// the angle `from` to `to`, and the largest gap found along it.
+fn on_wall(circle: Circle, from: f64, to: f64) -> (f64, f64) {
+    let wall = wall_of_radius_2();
+    let curve: SharedCurve = Arc::new(circle);
+    let places = [Point2::new(from, 0.0), Point2::new(to, 0.0)];
+    let (line, bound) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+    (bound, farthest(&wall, &curve, &line))
+}
+
+// Narrower than the wall by as much as its centre is to the side: the two
+// cancel at both ends of the arc, and add half way round.
+#[test]
+fn a_rim_off_in_centre_and_radius_is_measured_between_its_ends() {
+    let off = T / 4.0;
+    let at = frame([off, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circle = Circle::new(at, 2.0 - off, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let (bound, gap) = on_wall(circle, 0.0, TAU);
+    assert!((gap - 2.0 * off).abs() < 1e-9, "{gap}");
+    assert!((bound - 2.0 * off).abs() < 1e-9, "{bound}");
+}
+
+// A tilted rim is narrower across the axis along one of its axes only, where it
+// is also highest: the two add.
+#[test]
+fn a_tilted_rim_on_a_wall_is_narrower_across_the_axis() {
+    let angle = 0.03f64;
+    let (sin, cos) = angle.sin_cos();
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let circle = Circle::new(tilted, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let (bound, gap) = on_wall(circle, 0.0, TAU);
+    let want = 4.0 * (angle / 2.0).sin();
+    assert!((gap - want).abs() < 1e-6, "{gap} not {want}");
+    assert!((bound - want).abs() < 1e-9, "{bound} not {want}");
+}
+
+// The line's ends are each off in angle, towards one another, and the centre is
+// to the side: between the ends the two add to more than at either.
+#[test]
+fn a_line_whose_angles_are_off_adds_to_the_gap() {
+    let angle = T / 4.0;
+    let at = frame([2.0 * angle, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circle = Circle::new(at, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let (bound, gap) = on_wall(circle, angle, TAU - angle);
+    let ends = 2.0 * angle * 2.0f64.sqrt();
+    assert!(gap > 1.05 * ends, "{gap} {ends}");
+    assert!(
+        gap <= bound && bound < 4.0 * angle * (1.0 + 1e-3),
+        "{gap} {bound}"
+    );
+}
+
+// The line ends short of a whole turn, so it falls behind the rim all the way
+// round, and the centre is to the side that adds to that three quarters round,
+// where the gap is more than at either end.
+#[test]
+fn a_line_that_falls_behind_its_rim_adds_to_the_gap() {
+    let angle = T / 16.0;
+    let at = frame([4.0 * angle, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circle = Circle::new(at, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let (bound, gap) = on_wall(circle, 0.0, TAU - 2.0 * angle);
+    assert!(gap > 6.9 * angle, "{gap}");
+    assert!(
+        gap <= bound && bound < 8.0 * angle * (1.0 + 1e-3),
+        "{gap} {bound}"
+    );
+}
+
+/// A rim of radius 2 about the wall's axis, tilted by `tilt` and turned in its
+/// own plane: its height is `2 sin(tilt) sin(t + phase)`, and it is about
+/// `t + phase` round.
+fn turned_rim(tilt: f64, phase: f64, range: [f64; 2]) -> SharedCurve {
+    let (sin, cos) = tilt.sin_cos();
+    let (s, c) = phase.sin_cos();
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [c, s * cos, s * sin]);
+    let range = ParameterRange::new(range[0], range[1]).unwrap();
+    Arc::new(Circle::new(tilted, 2.0, range, tolerance()).unwrap())
+}
+
+// The chord of an arc this long is farthest from the rim at one of the two
+// places a turn where the rim is as steep as it: which one differs from arc to
+// arc. The rim's parameter is not the angle from where it is level.
+#[test]
+fn a_turned_rim_on_a_wall_is_measured_at_both_steep_places() {
+    let (tilt, along) = (1e-3f64, ParameterRange::new(-4.0, 4.0).unwrap());
+    let height = 2.0 * tilt.sin();
+    for phase in [1.0, -2.0] {
+        for (from, length) in [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0]
+            .into_iter()
+            .flat_map(|from: f64| [4.0, 5.0].map(|length: f64| (from, length)))
+        {
+            // The wall's angle is from where the arc starts.
+            let (sin, cos) = from.sin_cos();
+            let place = frame([0.0; 3], [0.0, 0.0, 1.0], [cos, sin, 0.0]);
+            let turn = ParameterRange::FULL_TURN;
+            let wall = Cylinder::new(place, 2.0, turn, along, tolerance()).unwrap();
+            let places = [(0.0, from), (length, from + length)]
+                .map(|(u, at)| Point2::new(u, height * at.sin()));
+            for turns in [0.0, 4.0] {
+                let start = from - phase + turns * TAU;
+                let curve = turned_rim(tilt, phase, [start, start + length]);
+                let (line, bound) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+                let gap = farthest(&wall, &curve, &line);
+                assert!(
+                    gap <= bound + 1e-12 && bound < gap + 1e-8,
+                    "{phase} {from} {length}: {gap} {bound}"
+                );
+            }
+        }
+    }
+}
+
+// A whole turned rim is narrower across the axis, along a line that is neither
+// of its own axes, where it is also highest: the two add.
+#[test]
+fn a_turned_rim_is_narrower_across_the_axis_between_its_axes() {
+    let tilt = 0.03f64;
+    let wall = wall_of_radius_2();
+    let places = [Point2::new(0.0, 0.0), Point2::new(TAU, 0.0)];
+    let want = 4.0 * (tilt / 2.0).sin();
+    for phase in [1.0, -2.0] {
+        let curve = turned_rim(tilt, phase, [-phase, TAU - phase]);
+        let (line, bound) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+        assert!((bound - want).abs() < 1e-9, "{phase}: {bound} not {want}");
+        assert!(farthest(&wall, &curve, &line) <= bound + 1e-12);
+    }
+}
+
+// The cap ends at its own rim, a hair inside the circle that is followed. The
+// other rim is tilted, so it is also narrower on the cap than that circle,
+// where it is highest.
+#[test]
+fn a_tilted_rim_that_would_leave_a_tight_cap_is_bounded_in_its_plane_too() {
+    let (narrow, angle) = (1e-6, 0.03f64);
+    let cap = cap_along([narrow - 2.0, 2.0]);
+    let own = Circle2::new(
+        Point2::new(0.0, 0.0),
+        Vector2::new(2.0 - narrow, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    for phase in [0.0, 1.0, -2.0] {
+        let curve = turned_rim(angle, phase, [0.0, TAU]);
+        let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+        let gap = farthest(&cap, &curve, &made);
+        assert!(gap <= found, "{phase}: {gap} over {found}");
+        assert!(found < 4.0 * angle.sin(), "{found}");
+    }
+}
+
+/// A cap of the plane at height 0 whose `u` runs over `along`.
+fn cap_along(along: [f64; 2]) -> Plane {
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(along[0], along[1]).unwrap();
+    let across = ParameterRange::new(-2.0, 2.0).unwrap();
+    Plane::new(place, along, across, tolerance()).unwrap()
+}
+
+// The circle that is followed turns clockwise on the cap and starts a radian
+// round, so that the place where it leaves is not at a turn of the other way.
+#[test]
+fn a_clockwise_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it() {
+    let off = T / 2.0;
+    let cap = cap_along([off - 2.0, off + 2.0]);
+    let (sin, cos) = 1.0f64.sin_cos();
+    let under = frame([0.0; 3], [0.0, 0.0, -1.0], [cos, sin, 0.0]);
+    let own = Circle2::new(
+        Point2::new(off, 0.0),
+        Vector2::new(2.0, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    // The angle on the cap is `1 - t`: half a turn round at `t = 1 + PI`.
+    for turns in [0.0, 4.0, -5.0] {
+        let far = turns * TAU;
+        let range = ParameterRange::new(far + 3.5, far + 4.8).unwrap();
+        let circle = Circle::new(under, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+        assert!((found - off).abs() < 1e-9, "{found} not {off}");
+        let at = made.evaluate(far + 1.0 + PI).unwrap();
+        assert!((at.u - (off - 2.0)).abs() < 1e-9, "{at:?}");
+        assert!(farthest(&cap, &curve, &made) <= found + 1e-9);
+    }
+}
+
+// As above, where it is `v` that the circle leaves the domain in, between two
+// ends that are inside it.
+#[test]
+fn a_rim_that_would_leave_a_cap_tight_in_v_is_drawn_as_the_cap_has_it() {
+    let off = T / 2.0;
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    let across = ParameterRange::new(off - 2.0, off + 2.0).unwrap();
+    let cap = Plane::new(place, along, across, tolerance()).unwrap();
+    let (sin, cos) = 1.0f64.sin_cos();
+    let under = frame([0.0; 3], [0.0, 0.0, -1.0], [cos, sin, 0.0]);
+    let own = Circle2::new(
+        Point2::new(0.0, off),
+        Vector2::new(2.0, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    // The angle on the cap is `1 - t`: at the bottom at `t = 1 + PI / 2`.
+    for turns in [0.0, 4.0, -5.0] {
+        let far = turns * TAU;
+        let range = ParameterRange::new(far + 2.0, far + 3.2).unwrap();
+        let circle = Circle::new(under, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+        assert!((found - off).abs() < 1e-9, "{found} not {off}");
+        let at = made.evaluate(far + 1.0 + PI / 2.0).unwrap();
+        assert!((at.v - (off - 2.0)).abs() < 1e-9, "{at:?}");
+        assert!(farthest(&cap, &curve, &made) <= found + 1e-9);
+    }
+}
+
+// The cap's own rim is narrower than the other, which is also above the cap and
+// tilted over it: the bound has all three, and the circle is of the cap's
+// radius.
+#[test]
+fn a_narrower_tight_cap_under_a_raised_and_tilted_rim_keeps_its_radius() {
+    let (narrow, above, angle) = (T / 2.0, T / 4.0, T / 16.0);
+    let cap = cap_along([narrow - 2.0, 2.0]);
+    let (sin, cos) = angle.sin_cos();
+    let raised = frame([0.0, 0.0, above], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let circle = Circle::new(raised, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let curve: SharedCurve = Arc::new(circle);
+    let own = Circle2::new(
+        Point2::new(0.0, 0.0),
+        Vector2::new(2.0 - narrow, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+    let want = narrow + above + 2.0 * sin;
+    assert!((found - want).abs() < 1e-7, "{found} not {want}");
+    assert!(farthest(&cap, &curve, &made) <= found);
+    let at = made.evaluate(PI).unwrap();
+    assert!((at.u - (narrow - 2.0)).abs() < 1e-7, "{at:?}");
+}
+
+// A cap that ends at its own rim, whose centre is half a tolerance along `x`
+// from that of the circle that is followed. The circle leaves the domain at
+// its far side only, where an arc round half a turn has no end.
+#[test]
+fn a_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it() {
+    let off = T / 2.0;
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(off - 2.0, off + 2.0).unwrap();
+    let across = ParameterRange::new(-2.0, 2.0).unwrap();
+    let cap = Plane::new(place, along, across, tolerance()).unwrap();
+    let range = ParameterRange::new(PI / 2.0, 3.0 * PI / 2.0).unwrap();
+    let circle = Circle::new(place, 2.0, range, tolerance()).unwrap();
+    let curve: SharedCurve = Arc::new(circle);
+    let start = Vector2::new(2.0, 0.0);
+    let way = Winding::CounterClockwise;
+    let centre = Point2::new(off, 0.0);
+    let own = Circle2::new(centre, start, way, ParameterRange::FULL_TURN).unwrap();
+    let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+    assert!((found - off).abs() < 1e-12, "{found} not {off}");
+    assert_eq!(made.domain(), range);
+    let at = made.evaluate(PI).unwrap();
+    assert!(
+        (at.u - (off - 2.0)).abs() < 1e-12 && at.v.abs() < 1e-12,
+        "{at:?}"
+    );
+    // Where the circle that is followed stays inside, it is drawn.
+    let wide = ParameterRange::new(-2.0, off + 2.0).unwrap();
+    let cap = Plane::new(place, wide, across, tolerance()).unwrap();
+    let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+    assert!(found < 1e-12, "{found}");
+    assert!((made.evaluate(PI).unwrap().u + 2.0).abs() < 1e-12);
+}
+
+#[test]
+fn the_turns_within_a_domain_leave_out_its_ends() {
+    for (from, to, want) in [
+        (0.0, TAU, vec![PI]),
+        (0.0f64.next_down(), PI.next_up(), vec![0.0, PI]),
+        (0.0f64.next_up(), PI.next_down(), vec![]),
+    ] {
+        let domain = ParameterRange::new(from, to).unwrap();
+        let found: Vec<f64> = turns_within(0.0, PI, domain).collect();
+        assert_eq!(found, want, "{from} {to}");
     }
 }

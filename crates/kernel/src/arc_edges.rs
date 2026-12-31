@@ -3,13 +3,14 @@
 
 use crate::edge_contacts::{EdgeContact, Lie, Place, foot};
 use crate::face_groups::face_of;
+use crate::locate::parameter_on;
 use crate::new_arcs::NewArc;
 use crate::split_edges::SplitEdges;
 use crate::split_faces::SplitFaceError;
 use crate::{BooleanFault, EntityRef};
 use geometry::{
     Circle, Circle2, Curve, Curve2, Cylinder, Ellipse, Ellipse2, Line2, ParameterRange, Plane,
-    Point2, Point3, Surface, Vector2, closed_form_pcurve,
+    Point2, Point3, Surface, Vector2, Vector3, Winding, closed_form_pcurve,
 };
 use intersect::IntersectionCurve;
 use numeric::{Tolerance, coincident};
@@ -185,7 +186,7 @@ pub(crate) fn arc_edges(
 }
 
 /// The arcs of the contacts where the bodies cross, in the order of the
-/// contacts. Each is along a straight edge of an operand, and takes the curve
+/// contacts. Each is along an edge of an operand, and takes the curve
 /// and range of the piece of that edge in `cuts`, which are the two operands
 /// with their edges cut at the new vertices. Where both operands have an edge
 /// there, it is the first's.
@@ -210,7 +211,7 @@ pub(crate) fn contact_edges(
                 edge_in_face(operands, cuts, contact, on, tolerance)?
             }
             [Place::On(first), Place::On(second)] => {
-                edge_on_edge(operands, cuts, contact.ends, [first, second], tolerance)?
+                edge_on_edge(operands, cuts, contact, [first, second], tolerance)?
             }
             [Place::In(_), Place::In(_)] => continue,
         };
@@ -271,11 +272,13 @@ fn edge_in_face(
 }
 
 /// The arc along an edge of each operand. The curve is the first's, and the
-/// second's faces get p-curves along it between the ends of those they had.
+/// second's faces get p-curves along it: along a straight edge, and along a rim
+/// on a wall, between the places of the ends of those they had, and along a rim
+/// on a flat face as a circle.
 fn edge_on_edge(
     operands: [&Body; 2],
     cuts: [&SplitEdges; 2],
-    between: [usize; 2],
+    contact: &EdgeContact,
     edges: [Handle<Edge>; 2],
     tolerance: Tolerance,
 ) -> Result<ArcEdge, SplitFaceError> {
@@ -284,10 +287,25 @@ fn edge_on_edge(
         operands[1].edges().id(edges[1])?,
     ];
     let names = ids.map(EntityRef::edge);
-    let (first, ends) = piece(cuts[0], ids[0], between, None)?;
-    let (own, its_ends) = piece(cuts[1], ids[1], between, None)?;
+    // Two pieces of a rim can have the same ends, and a whole rim ends where it
+    // starts: the middle tells which piece, and the tangents there which way.
+    let rims = match contact.range {
+        Some([from, to]) => {
+            let [one, two] = [0, 1].map(|i| operands[i].edges().get(edges[i]));
+            let (one, two) = (one?.curve(), two?.curve());
+            let t = 0.5 * (from + to);
+            let other = parameter_on(two, one.evaluate(t)?, tolerance)?;
+            let way = one.tangent(t, tolerance)?;
+            let against = way.dot(two.tangent(other, tolerance)?) < 0.0;
+            Some(([t, other], against))
+        }
+        None => None,
+    };
+    let middle = |i: usize| rims.map(|(middles, _)| middles[i]);
+    let (first, ends) = piece(cuts[0], ids[0], contact.ends, middle(0))?;
+    let (own, its_ends) = piece(cuts[1], ids[1], contact.ends, middle(1))?;
     let body = &cuts[1].body;
-    let turned = its_ends != ends;
+    let turned = rims.map_or(its_ends != ends, |(_, against)| against);
     let twin = body.halfedges().get(own)?.twin();
     let halfedges = [first, if turned { twin } else { own }];
     let curve = curve_of(&cuts[0].body, first, tolerance)?;
@@ -304,7 +322,13 @@ fn edge_on_edge(
         if turned {
             places.reverse();
         }
-        let (pcurve, gap) = line_through(surface, places, &curve, names)?;
+        let (pcurve, gap) = if rims.is_none() {
+            line_through(surface, places, &curve, names)?
+        } else if surface.as_any().is::<Plane>() {
+            rim_on_cap(surface, &curve, old, names, tolerance)?
+        } else {
+            pcurve_on_wall(surface, &curve, places, names)?
+        };
         pcurves.push(pcurve);
         off = off.max(gap);
     }
@@ -373,15 +397,168 @@ fn pcurve_on_plane(
     let pcurve = closed_form_pcurve(curve.as_ref(), surface, tolerance).ok_or_else(unsupported)?;
     // The height over the plane is a sinusoid of the parameter.
     let domain = curve.domain();
-    let turns = y.dot(normal).atan2(x.dot(normal));
-    let turns = (-2..=4).map(|k| turns + f64::from(k) * PI);
-    let turns = turns.filter(|&t| domain.start() < t && t < domain.end());
+    let turns = turns_within(y.dot(normal).atan2(x.dot(normal)), PI, domain);
     let mut off: f64 = 0.0;
     for t in [domain.start(), domain.end()].into_iter().chain(turns) {
         let at = pcurve.evaluate(t)?;
         off = off.max((surface.evaluate(at.u, at.v)? - curve.evaluate(t)?).length());
     }
     Ok((pcurve, off))
+}
+
+/// The p-curve of a rim on a flat face that had `old` along its own rim there,
+/// and a bound on how far in space it is from the curve. A face can end so near
+/// its rim that the other's circle leaves the domain: then it is its own
+/// circle, run by the other's parameter.
+fn rim_on_cap(
+    surface: &(dyn Surface + Send + Sync),
+    curve: &SharedCurve,
+    old: &dyn Curve2,
+    names: [EntityRef; 2],
+    tolerance: Tolerance,
+) -> Result<(SharedPcurve, f64), SplitFaceError> {
+    let unsupported = || SplitFaceError::UnsupportedCurve { faces: names };
+    let plane = surface.as_any().downcast_ref::<Plane>();
+    let frame = plane.ok_or_else(unsupported)?.frame();
+    let rim = curve.as_any().downcast_ref::<Circle>();
+    let rim = rim.ok_or_else(unsupported)?;
+    let followed = closed_form_pcurve(curve.as_ref(), surface, tolerance);
+    let followed = followed.ok_or_else(unsupported)?;
+    let followed = followed.as_any().downcast_ref::<Circle2>();
+    let followed = followed.ok_or_else(unsupported)?;
+    if circle_inside(surface, followed)? {
+        return pcurve_on_plane(surface, curve, names, tolerance);
+    }
+    let own = old.as_any().downcast_ref::<Circle2>();
+    let own = own.ok_or_else(unsupported)?;
+    let radius = |c: &Circle2| c.start().u.hypot(c.start().v);
+    let scale = radius(own) / radius(followed);
+    let start = Vector2::new(followed.start().u * scale, followed.start().v * scale);
+    let moved = Circle2::new(own.centre(), start, followed.winding(), curve.domain())?;
+    // The height of the whole rim over the plane, at the most. In the plane, how
+    // far the two circles are apart, and how far the rim, which is narrower
+    // there if it is tilted, is from the one that is followed.
+    let normal = frame.z_axis();
+    let centre = rim.frame().origin() - frame.origin();
+    let [x, y] = [rim.frame().x_axis(), rim.frame().y_axis()].map(|axis| axis * rim.radius());
+    let height = centre.dot(normal).abs() + x.dot(normal).hypot(y.dot(normal));
+    let along = |u: f64, v: f64| frame.x_axis() * u + frame.y_axis() * v;
+    let start = followed.start();
+    let way = way_round(followed);
+    let flat = |part: Vector3| part - normal * part.dot(normal);
+    let rest = [
+        flat(x) - along(start.u, start.v),
+        flat(y) - along(-start.v, start.u) * way,
+    ];
+    let [a, b] = [own.centre(), followed.centre()];
+    let apart = (a.u - b.u).hypot(a.v - b.v) + (radius(own) - radius(followed)).abs();
+    Ok((Arc::new(moved), height + apart + longest(rest)))
+}
+
+/// 1 for a circle that turns counterclockwise, and -1 for one that does not.
+fn way_round(circle: &Circle2) -> f64 {
+    match circle.winding() {
+        Winding::CounterClockwise => 1.0,
+        Winding::Clockwise => -1.0,
+    }
+}
+
+/// Whether an arc of a circle is inside the domain of its surface, at its ends
+/// and where `u` or `v` turns.
+fn circle_inside(surface: &dyn Surface, circle: &Circle2) -> Result<bool, SplitFaceError> {
+    let (start, domain) = (circle.start(), circle.domain());
+    let way = way_round(circle);
+    let turns = [
+        (-way * start.v).atan2(start.u),
+        (way * start.u).atan2(start.v),
+    ];
+    let turns = turns
+        .into_iter()
+        .flat_map(|turn| turns_within(turn, PI, domain));
+    for t in [domain.start(), domain.end()].into_iter().chain(turns) {
+        let at = circle.evaluate(t)?;
+        if surface.u_domain().check(at.u).is_err() || surface.v_domain().check(at.v).is_err() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The places `base + k period`, `k` whole, strictly inside `domain`, which may
+/// be many periods from `base`.
+fn turns_within(base: f64, period: f64, domain: ParameterRange) -> impl Iterator<Item = f64> {
+    let first = ((domain.start() - base) / period).floor();
+    let count = (domain.length() / period).ceil() as u32 + 1;
+    (0..=count)
+        .map(move |i| base + (first + f64::from(i)) * period)
+        .filter(move |&t| domain.start() < t && t < domain.end())
+}
+
+/// The straight p-curve of a rim on a wall between `places` at its two ends,
+/// and a bound on how far in space it is from the rim.
+///
+/// The rim is `centre + x cos t + y sin t`. Its height along the wall's axis,
+/// less that of the line, is largest at an end or where the two are as steep as
+/// one another. Across the axis it is a circle of the wall's radius, run at the
+/// speed of the line, plus a rest of the same form, which is no longer than a
+/// half axis of an ellipse. What the line's angles are off by adds to that.
+fn pcurve_on_wall(
+    surface: &dyn Surface,
+    curve: &SharedCurve,
+    places: [Point2; 2],
+    names: [EntityRef; 2],
+) -> Result<(SharedPcurve, f64), SplitFaceError> {
+    let unsupported = || SplitFaceError::UnsupportedCurve { faces: names };
+    let wall = surface.as_any().downcast_ref::<Cylinder>();
+    let wall = wall.ok_or_else(unsupported)?;
+    let circle = curve.as_any().downcast_ref::<Circle>();
+    let circle = circle.ok_or_else(unsupported)?;
+    let (line, at_ends) = line_through(surface, places, curve, names)?;
+    let domain = curve.domain();
+    let (from, to) = (domain.start(), domain.end());
+    let [one, two] = [line.evaluate(from)?, line.evaluate(to)?];
+    let (turn, rise) = (two.u - one.u, (two.v - one.v) / (to - from));
+
+    let (frame, own) = (wall.frame(), circle.frame());
+    let centre = own.origin() - frame.origin();
+    let [x, y] = [own.x_axis(), own.y_axis()].map(|axis| axis * circle.radius());
+    let axis = frame.z_axis();
+
+    let [a, b, c] = [centre, x, y].map(|part| part.dot(axis));
+    let steep = b.hypot(c);
+    let mut at = vec![from, to];
+    if steep > 0.0 && rise.abs() <= steep {
+        // The height changes by `steep * cos(t - middle)` for each radian.
+        let (middle, half) = ((-b).atan2(c), (rise / steep).acos());
+        let both = [middle - half, middle + half];
+        at.extend(both.into_iter().flat_map(|t| turns_within(t, TAU, domain)));
+    }
+    let height = at.iter().fold(0.0, |most: f64, &t| {
+        let (sin, cos) = t.sin_cos();
+        let line = one.v + rise * (t - from);
+        most.max((a + b * cos + c * sin - line).abs())
+    });
+
+    // The circle run at the speed of the line is taken half way between where
+    // the line's two ends would have it.
+    let way = turn.signum();
+    let over = turn - way * (to - from);
+    let (sin, cos) = (one.u - way * from + 0.5 * over).sin_cos();
+    let radial = frame.x_axis() * cos + frame.y_axis() * sin;
+    let ahead = (frame.y_axis() * cos - frame.x_axis() * sin) * way;
+    let flat = |part: Vector3| part - axis * part.dot(axis);
+    let rest = [
+        flat(x) - radial * wall.radius(),
+        flat(y) - ahead * wall.radius(),
+    ];
+    let across = flat(centre).length() + longest(rest) + wall.radius() * 0.5 * over.abs();
+    Ok((line, at_ends.max(height.hypot(across))))
+}
+
+/// The greatest length of `a cos t + b sin t`, a half axis of an ellipse.
+fn longest([a, b]: [Vector3; 2]) -> f64 {
+    let (p, q, r) = (a.dot(a), b.dot(b), a.dot(b));
+    (0.5 * (p + q) + (0.5 * (p - q)).hypot(r)).sqrt()
 }
 
 /// The halfedge that runs along the curve of the piece of the edge `id` between

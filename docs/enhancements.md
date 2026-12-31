@@ -475,6 +475,23 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-25, P5-26 and P5-34 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
 
+## Rims joined into one edge: how close the stored gap is
+
+**What.** Two limits of the gap that `arc_edges` stores for an edge along the rims of both operands, and of the older one for a circle or an ellipse on a plane. No boolean makes such a rim edge yet: `touching_contacts` refuses a rim on a rim.
+- On a wall, the gap is a bound that takes the distance across the axis over a whole turn, whatever the arc. On a very short arc it can be many times the true gap: in random cases more than a hundred times, for arcs of a few hundredths of a radian.
+- On a plane, a circle or ellipse that follows the other curve is measured at its ends and where the curve turns in height. For a tilted curve whose centre is off the plane, the largest gap is a little beside those places: in random cases it was up to about a millionth of itself over the stored one, at gaps of a few hundredths of the radius.
+
+**When it matters.** The first, for short arcs whose gap is near the tolerance or the growth limit. The second, where an entity's tolerance must hold the gap to the last digits.
+
+**Options**
+1. **Leave them.** Recommended until booleans join rims: the first only stores more than it needs, and the second is far under the gaps that the tolerance is for.
+2. **Take the distance across the axis at the arc's own places**, for the first: its ends and where it turns.
+3. **Add the second-order part to the stored value**, for the second, from the half axes of what is left of the curve in the plane.
+
+**Cost.** Small, in `pcurve_on_wall` and `pcurve_on_plane` in `crates/kernel/src/arc_edges.rs`. Option 3 changes stored tolerances of booleans that answer now.
+
+**Source.** P5-39 (`crates/kernel/src/arc_edges.rs`).
+
 ## Groups of faces: thin and small ones are refused, and the search for a point in one is limited
 
 **What.** `face_groups`, the step of a boolean that finds the connected groups of faces of an operand and two points well inside each, refuses a group with `NoInsidePoint` where it does not find them.

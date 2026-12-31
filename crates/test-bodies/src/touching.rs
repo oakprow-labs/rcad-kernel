@@ -25,7 +25,7 @@
 //! the line of the other.
 //!
 //! Rounding grows with the distance from the origin. With coordinates up to 1000 mm,
-//! volumes were seen to be off by up to 1.2e-8 in scenes up to 13 mm high and by up
+//! volumes were seen to be off by up to 1.2e-8 in scenes up to 10 mm high and by up
 //! to 9e-8 in scenes 64 mm high, both with drums of a radius up to 50 mm.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on

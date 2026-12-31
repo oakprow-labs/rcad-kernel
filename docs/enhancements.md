@@ -633,7 +633,7 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Booleans still halve every curved p-curve all round
 
-**What.** A boolean flattens the p-curves of a face with no point to stay clear of, so every curved one is halved all round to half the tolerance. On obliquely cut drums and drums drilled across at 1000 mm per unit this was 9.7 of 33 s of boolean time. Placing a point on a drum drilled across still takes about 2.6 ms there; before the change below, about a tenth of its time went on measuring it against the spline edges, and the rest of what is left was not timed.
+**What.** A boolean flattens the p-curves of a face with no point to stay clear of, so every curved one is halved all round to half the tolerance. On obliquely cut drums and drums drilled across at 1000 mm per unit this was 9.7 of 33 s of boolean time. Placing a point on a drum drilled across still takes about 2.6 ms there, nearly all of it (3.6 of 3.7 s over 1,306 points) measuring the point against the spline edges.
 
 **Measured.** `locate_in_face` halves a circle, an ellipse or a spline p-curve only next to the point. For splines, on obliquely cut drums, drums drilled across and lofts, with the same answers byte for byte (6,192 boolean calls and 297,561 point queries, release build, shared machine), total time before and after was:
 
@@ -648,8 +648,8 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 **When it matters.** For many booleans on large bodies with curved faces. The answers are right.
 
 **Options.**
-1. **Time the rest of a boolean first, then flatten only where the other loop or the points asked about are near.** Recommended: flattening is less than a third of the time measured.
-2. Keep the pieces of a face between calls.
+1. **Time the rest of a boolean first.** Recommended: flattening is less than a third of the time measured.
+2. Flatten only where the other loop or the points asked about are near, or keep the pieces of a face between calls.
 
 **Source.** P5-38, curved edges in flat faces.
 

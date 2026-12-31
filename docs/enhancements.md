@@ -631,15 +631,25 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** The fix for faces at a right angle, after P5-38, part 1.
 
-## A point is still placed slowly against spline p-curves
+## Booleans still halve every curved p-curve all round
 
-**What.** To place a point in a face, `locate_in_face` halves each curved p-curve until it is within half the tolerance, which for a circle of radius 2,500 mm is some 500,000 pieces. A circle or an ellipse is now halved only next to the point, but a spline p-curve, such as that of an oblique cut on a cylinder, is still halved all over, once for every point. How long that takes was not measured. With round rims on flat faces, where it was measured, each call of a drum of radius 2.5 less a coaxial one of radius 1.5, against drums of radius 2 and 4 joined on it, fell from 2.4 to 2.6 s to about 0.02 s at 1 mm per unit, and from 62 to 75 s to 0.11 to 0.19 s at 1000 mm per unit (release build, shared machine). A sweep of 20,392 calls at 1, 30 and 1000 mm per unit had a slowest call of 65 s before and 0.2 s after, with the same answers. Those calls still get slower as the unit grows, and where the rest of their time goes was not looked into.
+**What.** A boolean flattens the p-curves of a face with no point to stay clear of, so every curved one is halved all round to half the tolerance. On obliquely cut drums and drums drilled across at 1000 mm per unit this was 9.7 of 33 s of boolean time. Placing a point on a drum drilled across still takes about 2.6 ms there; before the change below, about a tenth of its time went on measuring it against the spline edges, and the rest of what is left was not timed.
 
-**When it matters.** For a boolean or many point queries on large faces bounded by spline p-curves. The answers are right.
+**Measured.** `locate_in_face` halves a circle, an ellipse or a spline p-curve only next to the point. For splines, on obliquely cut drums, drums drilled across and lofts, with the same answers byte for byte (6,192 boolean calls and 297,561 point queries, release build, shared machine), total time before and after was:
+
+| mm per unit | point queries | booleans |
+|---|---|---|
+| 1 | 62 s, 32 s | 122 s, 110 s |
+| 30 | 173 s, 35 s | 262 s, 200 s |
+| 1000 | 447 s, 36 s | 646 s, 466 s |
+
+At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to about 0.012 ms. For round rims on flat faces the slowest boolean of a sweep of 20,392 calls fell from 65 s to 0.2 s.
+
+**When it matters.** For many booleans on large bodies with curved faces. The answers are right.
 
 **Options.**
-1. **Measure it first, then leave a spline piece unhalved where the point is clear of the box of its control points over that range.** Recommended: the curve is inside that box, so the answer cannot change.
-2. Keep the pieces of a face between points, and halve further only next to each.
+1. **Time the rest of a boolean first, then flatten only where the other loop or the points asked about are near.** Recommended: flattening is less than a third of the time measured.
+2. Keep the pieces of a face between calls.
 
 **Source.** P5-38, curved edges in flat faces.
 

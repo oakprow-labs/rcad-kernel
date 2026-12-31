@@ -24,8 +24,9 @@
 //! them. Two sides are one curve there if both ends of one are within 1e-11 of
 //! the line of the other.
 //!
-//! Rounding grows with the distance from the origin: up to 1000 mm out, a volume of
-//! a scene some tens across was seen to be off by up to 4e-8.
+//! Rounding grows with the distance from the origin. With coordinates up to 1000 mm,
+//! volumes were seen to be off by up to 1.2e-8 in scenes up to 13 mm high and by up
+//! to 9e-8 in scenes 64 mm high, both with drums of a radius up to 50 mm.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -427,6 +428,9 @@ impl Node {
         // Pieces that two curves share are taken once.
         let mut taken: Vec<P> = Vec::new();
         let mut area = 0.0;
+        // Rounding leaves small openings in the boundary where curves meet, and each
+        // counts by its distance from the point that the integral is taken about.
+        let near = points.first().copied().unwrap_or_default();
         for &curve in curves {
             for [from, to] in curve.pieces(points) {
                 let (middle, left) = curve.at((from + to) / 2.0);
@@ -438,7 +442,8 @@ impl Node {
                 if on_left != on_right {
                     taken.push(middle);
                     let way = if on_left { 1.0 } else { -1.0 };
-                    area += way * curve.integral([from, to]);
+                    let across = minus(curve.at(to).0, curve.at(from).0);
+                    area += way * (curve.integral([from, to]) - cross(near, across) / 2.0);
                 }
             }
         }

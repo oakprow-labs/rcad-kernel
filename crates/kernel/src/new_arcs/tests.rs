@@ -1117,3 +1117,28 @@ fn a_piece_that_runs_past_a_contact_is_kept_on_the_far_side() {
         assert_eq!(key(at), key(p([4.0, 6.0, 8.0])), "{covered:?}");
     }
 }
+
+// A piece is a rim's where its middle is on the edge, within the guard band of
+// it, and between the ends of the contact, both limits included.
+#[test]
+fn a_piece_is_on_a_rim_only_within_the_guard_band_and_the_ends_of_the_contact() {
+    let place = geometry::Frame::new(
+        Point3::new(0.0, 0.0, 0.0),
+        geometry::Vector3::new(0.0, 0.0, 1.0),
+        geometry::Vector3::new(1.0, 0.0, 0.0),
+        tolerance(),
+    )
+    .unwrap();
+    let turn = geometry::ParameterRange::FULL_TURN;
+    let rim = geometry::Circle::new(place, 2.0, turn, tolerance()).unwrap();
+    let on = |range, out: f64| {
+        let at = Point3::new(2.0 + out, 0.0, 0.0);
+        is_rim(&[(&rim, range)], at, tolerance()).unwrap()
+    };
+    let band = tolerance().guard_band();
+    assert!(on([0.0, 1.0], 0.0));
+    assert!(on([0.0, 1.0], band));
+    assert!(!on([0.0, 1.0], band * 1.001));
+    assert!(!on([0.001, 1.0], 0.0));
+    assert!(!on([1.0, 6.0], 0.0));
+}

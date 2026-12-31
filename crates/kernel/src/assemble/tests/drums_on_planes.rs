@@ -349,7 +349,13 @@ fn slabs_on_and_under_an_ellipse_cut_are_answered() {
 #[test]
 fn a_drum_is_joined_only_below_the_tolerance_from_the_top() {
     let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
-    for (gap, shells) in [(0.5 * T, 1), (63.0 / 64.0 * T, 1), (T, 2), (65.0 / 64.0 * T, 2), (-0.5 * T, 1)] {
+    for (gap, shells) in [
+        (0.5 * T, 1),
+        (63.0 / 64.0 * T, 1),
+        (T, 2),
+        (65.0 / 64.0 * T, 2),
+        (-0.5 * T, 1),
+    ] {
         let drum = drum(&world(), [4.0, 4.0, 8.0 + gap], [2.0, 3.0], 0.3).body;
         for pair in [[&cube, &drum], [&drum, &cube]] {
             let found = go(Operation::Union, pair, 0).unwrap_or_else(|e| panic!("{gap}: {e:?}"));
@@ -392,7 +398,9 @@ fn a_drum_on_a_drum_on_the_top_is_joined() {
     assert_body_is(&found, want, 1.0, "chain");
     let before = on_one_source([&first, &high], 0);
     let before = before.each_ref().map(Inventory::of);
-    let checked = found.report().check(&before, &Inventory::of(found.body()), 0);
+    let checked = found
+        .report()
+        .check(&before, &Inventory::of(found.body()), 0);
     assert_eq!(checked, Ok(()));
 }
 
@@ -459,6 +467,16 @@ fn a_flush_drum_whose_rim_is_two_contacts_between_two_vertices_is_joined() {
     };
     let touches = matches!(error.fault(), BooleanFault::NonManifoldResult { .. });
     assert!(touches, "{error:?}");
+}
+
+// The middle of the top, where a point that places a group is looked for first,
+// is on the rim, which only touches the target.
+#[test]
+fn a_tool_that_stands_with_its_rim_through_the_middle_of_the_top_leaves_it_whole() {
+    let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
+    let tool = drum(&world(), [5.0, 4.0, 8.0], [1.0, 3.0], 0.0).body;
+    let found = go(Operation::Subtraction, [&cube, &tool], 0).unwrap();
+    assert_body_is(&found, body(512.0, 384.0, CUBE), 1.0, "through the middle");
 }
 
 #[test]

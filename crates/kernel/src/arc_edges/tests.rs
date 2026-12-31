@@ -729,8 +729,8 @@ fn a_rim_beside_the_other_stores_the_gap_from_a_tighter_tolerance_on() {
                 off * (1.0 - 1e-9) <= stored && stored < 2.0 * off,
                 "{stored}"
             );
-            // The bound of a circle that is drawn as the cap has it is exact,
-            // so a gap that is found can be a rounding over it.
+            // The bound of a circle that is drawn as the cap has it has no
+            // slack here, so a gap that is found can be a rounding over it.
             assert_along(edge, &second, stored * (1.0 + 1e-9));
         }
     }

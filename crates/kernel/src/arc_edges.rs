@@ -435,25 +435,39 @@ fn rim_on_cap(
     let scale = radius(own) / radius(followed);
     let start = Vector2::new(followed.start().u * scale, followed.start().v * scale);
     let moved = Circle2::new(own.centre(), start, followed.winding(), curve.domain())?;
-    // The height of the whole rim over the plane, at the most, and how far the
-    // two circles are apart in it.
+    // The height of the whole rim over the plane, at the most. In the plane, how
+    // far the two circles are apart, and how far the rim, which is narrower
+    // there if it is tilted, is from the one that is followed.
     let normal = frame.z_axis();
     let centre = rim.frame().origin() - frame.origin();
-    let [x, y] = [rim.frame().x_axis(), rim.frame().y_axis()].map(|axis| axis.dot(normal));
-    let height = centre.dot(normal).abs() + rim.radius() * x.hypot(y);
+    let [x, y] = [rim.frame().x_axis(), rim.frame().y_axis()].map(|axis| axis * rim.radius());
+    let height = centre.dot(normal).abs() + x.dot(normal).hypot(y.dot(normal));
+    let along = |u: f64, v: f64| frame.x_axis() * u + frame.y_axis() * v;
+    let start = followed.start();
+    let way = way_round(followed);
+    let flat = |part: Vector3| part - normal * part.dot(normal);
+    let rest = [
+        flat(x) - along(start.u, start.v),
+        flat(y) - along(-start.v, start.u) * way,
+    ];
     let [a, b] = [own.centre(), followed.centre()];
     let apart = (a.u - b.u).hypot(a.v - b.v) + (radius(own) - radius(followed)).abs();
-    Ok((Arc::new(moved), height + apart))
+    Ok((Arc::new(moved), height + apart + longest(rest)))
+}
+
+/// 1 for a circle that turns counterclockwise, and -1 for one that does not.
+fn way_round(circle: &Circle2) -> f64 {
+    match circle.winding() {
+        Winding::CounterClockwise => 1.0,
+        Winding::Clockwise => -1.0,
+    }
 }
 
 /// Whether an arc of a circle is inside the domain of its surface, at its ends
 /// and where `u` or `v` turns.
 fn circle_inside(surface: &dyn Surface, circle: &Circle2) -> Result<bool, SplitFaceError> {
     let (start, domain) = (circle.start(), circle.domain());
-    let way = match circle.winding() {
-        Winding::CounterClockwise => 1.0,
-        Winding::Clockwise => -1.0,
-    };
+    let way = way_round(circle);
     let turns = [
         (-way * start.v).atan2(start.u),
         (way * start.u).atan2(start.v),

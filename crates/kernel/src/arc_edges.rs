@@ -420,21 +420,32 @@ fn rim_on_cap(
     tolerance: Tolerance,
 ) -> Result<(SharedPcurve, f64), SplitFaceError> {
     let unsupported = || SplitFaceError::UnsupportedCurve { faces: names };
-    let (made, off) = pcurve_on_plane(surface, curve, names, tolerance)?;
-    let circle = made.as_any().downcast_ref::<Circle2>();
-    let circle = circle.ok_or_else(unsupported)?;
-    if circle_inside(surface, circle)? {
-        return Ok((made, off));
+    let plane = surface.as_any().downcast_ref::<Plane>();
+    let frame = plane.ok_or_else(unsupported)?.frame();
+    let rim = curve.as_any().downcast_ref::<Circle>();
+    let rim = rim.ok_or_else(unsupported)?;
+    let followed = closed_form_pcurve(curve.as_ref(), surface, tolerance);
+    let followed = followed.ok_or_else(unsupported)?;
+    let followed = followed.as_any().downcast_ref::<Circle2>();
+    let followed = followed.ok_or_else(unsupported)?;
+    if circle_inside(surface, followed)? {
+        return pcurve_on_plane(surface, curve, names, tolerance);
     }
     let own = old.as_any().downcast_ref::<Circle2>();
     let own = own.ok_or_else(unsupported)?;
     let radius = |c: &Circle2| c.start().u.hypot(c.start().v);
-    let scale = radius(own) / radius(circle);
-    let start = Vector2::new(circle.start().u * scale, circle.start().v * scale);
-    let moved = Circle2::new(own.centre(), start, circle.winding(), curve.domain())?;
-    let [a, b] = [own.centre(), circle.centre()];
-    let off = off + (a.u - b.u).hypot(a.v - b.v) + (radius(own) - radius(circle)).abs();
-    Ok((Arc::new(moved), off))
+    let scale = radius(own) / radius(followed);
+    let start = Vector2::new(followed.start().u * scale, followed.start().v * scale);
+    let moved = Circle2::new(own.centre(), start, followed.winding(), curve.domain())?;
+    // The height of the whole rim over the plane, at the most, and how far the
+    // two circles are apart in it.
+    let normal = frame.z_axis();
+    let centre = rim.frame().origin() - frame.origin();
+    let [x, y] = [rim.frame().x_axis(), rim.frame().y_axis()].map(|axis| axis.dot(normal));
+    let height = centre.dot(normal).abs() + rim.radius() * x.hypot(y);
+    let [a, b] = [own.centre(), followed.centre()];
+    let apart = (a.u - b.u).hypot(a.v - b.v) + (radius(own) - radius(followed)).abs();
+    Ok((Arc::new(moved), height + apart))
 }
 
 /// Whether an arc of a circle is inside the domain of its surface, at its ends

@@ -641,7 +641,7 @@ real p-curve and expect it kept on a side that has no face.
 1. **Measure it first, then leave a spline piece unhalved where the point is clear of the box of its control points over that range.** Recommended: the curve is inside that box, so the answer cannot change.
 2. Keep the pieces of a face between points, and halve further only next to each.
 
-**A later sweep.** Of seeded chains of boxes and drums, in a release build, one chain of 24 calls took 126 s at a unit of 1000 mm, and two others 55 s and 40 s.
+**A later sweep.** Of seeded chains of boxes and drums, in a release build, one chain of 24 calls took 126 s at a unit of 1000 mm, and two others 55 s and 40 s. That was before circles and ellipses were halved only next to the point, and the chains were not timed again.
 
 **Source.** P5-38, curved edges in flat faces.
 

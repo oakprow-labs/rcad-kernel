@@ -884,6 +884,135 @@ mod tests {
         }
     }
 
+    /// A p-curve that does not say what it is, so that it is halved all over.
+    #[derive(Debug)]
+    struct Untold<C>(C);
+
+    impl<C: Curve2 + 'static> Curve2 for Untold<C> {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn domain(&self) -> ParameterRange {
+            self.0.domain()
+        }
+
+        fn evaluate(&self, t: f64) -> Result<Point2, GeometryError> {
+            self.0.evaluate(t)
+        }
+
+        fn derivatives(
+            &self,
+            t: f64,
+            order: usize,
+        ) -> Result<geometry::Curve2Derivatives, GeometryError> {
+            self.0.derivatives(t, order)
+        }
+
+        fn restricted(
+            &self,
+            range: ParameterRange,
+        ) -> Result<std::sync::Arc<dyn Curve2 + Send + Sync>, GeometryError> {
+            self.0.restricted(range)
+        }
+    }
+
+    fn polyline(curve: &dyn Curve2, fineness: Fineness) -> Vec<Point2> {
+        let mut points = Vec::new();
+        flatten(curve, fineness, &mut points).unwrap();
+        points
+    }
+
+    fn ellipse2(a: f64, b: f64) -> geometry::Ellipse2 {
+        geometry::Ellipse2::new(
+            Point2::new(1.0, -2.0),
+            Vector2::new(a, 0.0),
+            Vector2::new(0.0, b),
+            ParameterRange::FULL_TURN,
+            Tolerance::default(),
+        )
+        .unwrap()
+    }
+
+    // A large rim at half a tolerance of 1e-7 mm is some 500,000 pieces where
+    // it is halved all over. Only the pieces next to the point matter.
+    #[test]
+    fn a_circle_or_an_ellipse_is_not_halved_where_the_point_is_clear_of_it() {
+        let (round, oval) = (circle(2500.0), ellipse2(2500.0, 1500.0));
+        for curve in [&round as &dyn Curve2, &oval] {
+            for (point, most) in [
+                (Point2::new(1.0, -2.0), 40),
+                (Point2::new(9001.0, -2.0), 2),
+                (Point2::new(2501.0 - 1e-3, -2.0), 200),
+                (Point2::new(2501.0 + 1e-3, -2.0), 200),
+            ] {
+                let found = polyline(curve, Fineness::about(point, 5e-8)).len();
+                assert!(found <= most, "{found} points about {point:?}");
+            }
+        }
+    }
+
+    /// The points at and next to the curve and well off it, at many places
+    /// along it and past its ends.
+    fn about(centre: Point2, radii: [f64; 2]) -> impl Iterator<Item = Point2> {
+        let offsets = [0.0, 1e-12, 1e-9, 1e-7, 1e-4, 0.05, 0.4, 1.5];
+        (0..48).flat_map(move |i| {
+            let (sin, cos) = (f64::from(i) * std::f64::consts::TAU / 48.0).sin_cos();
+            offsets.into_iter().flat_map(move |off| {
+                [1.0 - off, 1.0 + off].map(|share| {
+                    Point2::new(
+                        centre.u + share * radii[0] * cos,
+                        centre.v + share * radii[1] * sin,
+                    )
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn a_point_is_on_the_same_side_of_the_shortened_polyline_as_of_the_full_one() {
+        let centre = Point2::new(1.0, -2.0);
+        let arc = |winding, from: f64, to: f64| {
+            let domain = ParameterRange::new(from, to).unwrap();
+            Circle2::new(centre, Vector2::new(2.0, 1.0), winding, domain).unwrap()
+        };
+        let (ccw, cw) = (
+            geometry::Winding::CounterClockwise,
+            geometry::Winding::Clockwise,
+        );
+        let radius = 2.0_f64.hypot(1.0);
+        let full = std::f64::consts::TAU;
+        let cases: Vec<(Box<dyn Curve2>, Box<dyn Curve2>, [f64; 2])> = [
+            arc(ccw, 0.0, full),
+            arc(cw, 0.0, full),
+            arc(ccw, 0.3, 1.1),
+            arc(cw, -2.0, 2.5),
+        ]
+        .into_iter()
+        .map(|c| {
+            let told: Box<dyn Curve2> = Box::new(c);
+            let untold: Box<dyn Curve2> = Box::new(Untold(c));
+            (told, untold, [radius, radius])
+        })
+        .chain([(3.0, 0.5), (0.5, 3.0)].map(|(a, b)| {
+            let told: Box<dyn Curve2> = Box::new(ellipse2(a, b));
+            let untold: Box<dyn Curve2> = Box::new(Untold(ellipse2(a, b)));
+            (told, untold, [a, b])
+        }))
+        .collect();
+        for (told, untold, radii) in &cases {
+            for point in about(centre, *radii) {
+                let sides = [told, untold].map(|curve| {
+                    let points = polyline(curve.as_ref(), Fineness::about(point, 1e-4));
+                    let mut loop_: Vec<_> = points.windows(2).map(|w| (w[0], w[1])).collect();
+                    loop_.push((points[points.len() - 1], points[0]));
+                    crosses_oddly(&loop_, point).unwrap()
+                });
+                assert_eq!(sides[0], sides[1], "{point:?} {radii:?}");
+            }
+        }
+    }
+
     #[test]
     fn an_s_shaped_piece_whose_midpoint_is_on_its_chord_is_still_refined() {
         let knots =

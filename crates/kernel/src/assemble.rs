@@ -5,7 +5,7 @@ pub(crate) mod history;
 
 use crate::arc_edges::ArcEdge;
 use crate::arc_edges::{Held, SharedPcurve};
-use crate::edge_contacts::{EdgeContact, Place};
+use crate::edge_contacts::{EdgeContact, Lie, Place};
 use crate::face_groups::choose::{Choice, ChosenGroup};
 use crate::face_groups::{Pieces, face_of};
 use crate::face_pairs::faces_by_id;
@@ -73,6 +73,13 @@ struct Part<'a> {
     choices: HashMap<Handle<Face>, Choice>,
 }
 
+/// For each operand, the side of each arc that is kept, and which arcs are not
+/// to be cut.
+struct Pairs {
+    sides: [Vec<Option<KeptSide>>; 2],
+    uncut: Vec<bool>,
+}
+
 /// The side of an arc on a face that is kept.
 #[derive(Clone, Copy)]
 struct KeptSide {
@@ -138,17 +145,22 @@ impl<'a> Part<'a> {
         Ok(kept)
     }
 
-    /// The operand cut open along all of `arcs`, so that no two groups share an
-    /// edge or a vertex, and the ID of the free halfedge beside each side in
-    /// `kept`.
+    /// The operand cut open along `arcs`, but those that are `uncut`, so that
+    /// no two groups share an edge or a vertex, and the ID of the free halfedge
+    /// beside each side in `kept`.
     fn cut(
         &self,
         arcs: &[Handle<HalfEdge>],
         kept: &[Option<KeptSide>],
+        uncut: &[bool],
     ) -> Result<(Body, Vec<Option<StableId>>), TopologyError> {
         let mut body = self.pieces.body.duplicate();
         let mut free = Vec::with_capacity(arcs.len());
-        for (&arc, kept) in arcs.iter().zip(kept) {
+        for ((&arc, kept), &uncut) in arcs.iter().zip(kept).zip(uncut) {
+            if uncut {
+                free.push(None);
+                continue;
+            }
             // What is on this side of the cut keeps the edge and its vertices.
             let halfedge = kept.map_or(arc, |side| side.halfedge);
             body.cut_edge(halfedge)?;
@@ -279,6 +291,30 @@ fn sew(
     Ok(body.halfedges().get(sewn)?.edge())
 }
 
+/// The edge in `body` of the arc `index`, which the first operand has whole. It
+/// stores at least what the second's edge there does, if that has one.
+fn keep_whole(
+    body: &mut Body,
+    splits: [&SplitFaces; 2],
+    arc: &ArcEdge,
+    index: usize,
+) -> Result<Handle<Edge>, TopologyError> {
+    let edge_of = |split: &SplitFaces| -> Result<_, TopologyError> {
+        Ok(split.body.halfedges().get(split.arcs[index])?.edge())
+    };
+    let [first, second] = splits;
+    let edge = body
+        .edges()
+        .handle(first.body.edges().id(edge_of(first)?)?)?;
+    if matches!(arc.held, Some(Held::Both { .. } | Held::One(1, _))) {
+        let own = body.edges().get(edge)?.tolerance();
+        let other = second.body.edges().get(edge_of(second)?)?.tolerance();
+        let stored = own.into_iter().chain(other).chain(arc.tolerance);
+        body.set_edge_tolerance(edge, stored.reduce(f64::max))?;
+    }
+    Ok(edge)
+}
+
 /// What a refusal names at a new vertex: for each operand its vertex there, else
 /// the edges through it, else its faces.
 fn names_at(operands: [&Body; 2], new: &NewVertex) -> Result<Vec<EntityRef>, TopologyError> {
@@ -373,15 +409,23 @@ impl Assembly<'_> {
         Ok(false)
     }
 
-    /// For each operand, the side of each arc that is kept: of both or of none.
-    fn pairs(&self, arcs: &[ArcEdge]) -> Result<[Vec<Option<KeptSide>>; 2], AssembleError> {
+    /// The side of each arc that is kept of each operand: of both or of none.
+    /// Where faces are on one another, both kept sides can be the first's, and
+    /// that arc is not cut.
+    fn pairs(&self, arcs: &[ArcEdge]) -> Result<Pairs, AssembleError> {
         let mut pairs = [Vec::new(), Vec::new()];
+        let mut uncut = Vec::with_capacity(arcs.len());
         let [first, second] = self.splits.map(|split| &split.arcs);
         for ((arc, &a), &b) in arcs.iter().zip(first).zip(second) {
             let a = self.parts[0].kept_sides(a)?;
             let b = self.parts[1].kept_sides(b)?;
+            let on = |lie: &Lie| matches!(lie, Lie::On { .. });
+            let beside_overlap = arc.sides.is_some_and(|sides| sides[0].iter().any(on));
+            let whole = beside_overlap && a.len() == 2 && b.is_empty();
+            uncut.push(whole);
             let (a, b) = match (&a[..], &b[..]) {
                 ([], []) => (None, None),
+                _ if whole => (None, None),
                 (&[a], &[b]) if a.along != b.along => (Some(a), Some(b)),
                 ([_, _], [_, _]) => {
                     let at = arc.names.to_vec();
@@ -398,7 +442,10 @@ impl Assembly<'_> {
             pairs[0].push(a);
             pairs[1].push(b);
         }
-        Ok(pairs)
+        Ok(Pairs {
+            sides: pairs,
+            uncut,
+        })
     }
 
     /// The vertex of the result at each new vertex, if there is one. The boundary of
@@ -495,7 +542,10 @@ impl Assembly<'_> {
 ///
 /// Both split bodies are cut open along the arcs, and what is not kept is taken
 /// out. The two sides that are left along each arc, one of each operand, are then
-/// sewn together. What is kept whole keeps its ID. Where vertices of both
+/// sewn together. Where faces of both are on one another, the copy that is kept
+/// is the first's, and an arc with both kept sides of the first is left as it
+/// is. What is kept whole keeps its ID, but for an edge or a vertex of the
+/// second operand that such an arc draws inside a face of the first. Where vertices of both
 /// operands become one, that of the first operand stays, with a tolerance that
 /// covers all that ends there. [`record_history`](history::record_history) then
 /// gives it an ID of its own.
@@ -511,7 +561,8 @@ impl Assembly<'_> {
 /// two parts of the boundary that is kept meet in one point and nowhere around
 /// it, as `new` has it: at the tolerances that the operands store, not only at
 /// `tolerance`. Any other number of kept sides but none and two, or two that do
-/// not run opposite ways, is [`AssembleError::Unpaired`]. If something of both
+/// not run opposite ways, is [`AssembleError::Unpaired`], and so are two of one
+/// operand, but for the first's beside an overlap. If something of both
 /// operands is kept and their IDs are of two unrelated sources, they are mostly
 /// refused, as [`copy_from`](topology::Body::copy_from) has it. If only one of
 /// them is kept, it does not matter where the IDs are from.
@@ -535,10 +586,11 @@ pub(crate) fn assemble(
         tolerance,
     };
     assembly.check_contacts(contacts)?;
-    let kept = assembly.pairs(arcs)?;
+    let Pairs { sides: kept, uncut } = assembly.pairs(arcs)?;
     let [first, second] = &assembly.parts;
-    let (first_cut, first_free) = first.cut(&splits[0].arcs, &kept[0])?;
-    let (second_cut, second_free) = second.cut(&splits[1].arcs, &kept[1])?;
+    let (first_cut, first_free) = first.cut(&splits[0].arcs, &kept[0], &uncut)?;
+    let none = vec![false; arcs.len()];
+    let (second_cut, second_free) = second.cut(&splits[1].arcs, &kept[1], &none)?;
     let mut joined = Joined::new(&assembly.parts, [&first_cut, &second_cut])?;
     let old = OldVertices::of(&joined, operands, new)?;
     let mut edges = Vec::with_capacity(arcs.len());
@@ -567,6 +619,7 @@ pub(crate) fn assemble(
                 }
                 Some(edge)
             }
+            _ if uncut[index] => Some(keep_whole(&mut joined.body, splits, arc, index)?),
             _ => None,
         });
     }

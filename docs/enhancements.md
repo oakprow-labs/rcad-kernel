@@ -5193,6 +5193,20 @@ With both seams towards +x they are off by 5.1e-15 and 1.6e-14. That is `volume`
 
 ## Test support
 
+### The oracle for touching bodies sees upright prisms only (test-bodies `touching`)
+
+**What.** `test_bodies::touching` takes discs and polygons, each times a range of heights. It has no drum that lies or leans. It does not see contact along a level circle: a drum of radius 2 that stands on a plate with a hole of radius 2 is said to make a body with it. It refuses by a panic a scene with two features that are more than 1e-11 and less than 1e-6 apart, and a circle of a radius over 1e7 times the radius of the probe circle: 1000 mm in most scenes, less where another feature is under 2e-4 off.
+
+**When it matters.** A test of P5-41 with a wall that leans, a rim on a rim, or a gap under 1e-6.
+
+**Options**
+1. **Add the cut of the probe circle by each new kind of wall, when a test needs it.** Recommended.
+2. **Ask at the points of level circles too**, by cutting the probe in the plane across the circle.
+
+**Cost.** Option 1 is a few lines of test code a surface. Option 2 is a second kind of probe.
+
+**Source.** P5-41, part 1.
+
 ### The solid-angle oracle near the surface (test-bodies `measure`)
 
 **What.** `solid_angle` takes out the peak of its field with polar coordinates about the surface's nearest point to the query point, found from the best of a 17 × 17 grid of samples and polished by Gauss-Newton. The tests check it to within `1e-5` of 4π or 0 for a box and a cylinder down to a distance of `1e-7` mm (measured: under `1e-7`). Three limits remain. First, a surface with several local minima of the distance near the point (a thin torus, a point between two sheets of a spline, a point on the axis of a tall tube) has peaks the rule does not take out. The 17 × 17 grid finds a second local minimum nearer than a quarter of the surface's size and the oracle fails with `OracleError::Ambiguous`, and so refuses, instead of guessing. A minimum that falls between grid samples is not seen (not tried), and can then give a wrong angle, not only a timeout. Second, a point nearer than about `1e-9` of the body's size is under the rounding of the coordinates, and the angle there is rounding (and `1e-7` mm is the nearest the tests check). Third, for a point on a curved face the integrand is singular at the point and the result is only about right. A debug build takes 0.3 to 2 s a point.

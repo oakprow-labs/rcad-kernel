@@ -616,3 +616,28 @@ fn a_volume_beside_a_touch_moved_across_is_right_or_refused() {
         }
     }
 }
+
+// A drum of radius r that reaches g past the wall and the floor of a step, whose
+// sides there lie on one line and cross the circle at a small angle. Turned, and
+// each coordinate moved by up to 1000. The step is 384, and the drum but for its
+// segment past the line is outside it.
+#[test]
+fn a_drum_just_past_a_step_keeps_its_volume_far_from_the_origin() {
+    for (k, [x, y]) in (0..).zip(places()) {
+        let (sin, cos) = f64::from(k).sin_cos();
+        let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];
+        for (r, g, tall) in [(1.5, 5e-6, 1.0), (1.5, 1e-5, 8.0), (50.0, 1e-5, 1.0)] {
+            let block = |a, heights: [f64; 2]| {
+                let corners = [[0.0, 0.0], [a, 0.0], [a, 8.0], [0.0, 8.0]];
+                Upright::polygon(&corners.map(at), heights.map(|z| z * tall))
+            };
+            let beside = drum(at([2.0, 8.0 + r - g]), r, [2.0 * tall, 7.0 * tall]);
+            let solid = (block(8.0, [0.0, 4.0]).union(block(4.0, [4.0, 8.0]))).union(beside);
+            let half = ((r - g) / r).acos();
+            let segment = r * r * (half - half.sin() * half.cos());
+            let want = tall * (384.0 + 5.0 * (PI * r * r - segment));
+            let off = solid.volume() - want;
+            assert!(off.abs() < 1e-7, "{x} {y} {r} {g} {tall}: {off}");
+        }
+    }
+}

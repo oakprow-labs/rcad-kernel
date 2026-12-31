@@ -5354,13 +5354,14 @@ assert_eq!(pipe.body().faces().len(), 4);
 ## Booleans
 
 **Not supported yet**, each a typed error: faces on one cylinder that touch or
-overlap, an edge along which the two bodies cross while it lies in a face, except
-as said below for a straight edge, a curved edge that lies in a cylinder's wall
-or along an edge of the other body (so two drums of one radius stacked, or a
-drum that plugs a hole of its own radius), tangent contact, equal cylinders that cross, a sheet, a cavity in an operand or
-in the result, and any face that is on neither a plane nor a cylinder, even one
-far from the other body. Nor is an edge on a curve type of the caller's own: a
-call with one may be refused. A later version may give a body for the same call.
+overlap, an edge along which the two bodies cross while it lies in a face,
+except as said below for a straight edge, a curved edge that lies in a
+cylinder's wall or along an edge of the other body (so two drums of one radius
+stacked, or a drum that plugs a hole of its own radius), tangent contact, equal
+cylinders that cross, a sheet, a cavity in an operand or in the result, and any
+face that is on neither a plane nor a cylinder, even one far from the other
+body. Nor is an edge on a curve type of the caller's own: a call with one may
+be refused. A later version may give a body for the same call.
 
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are

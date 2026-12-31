@@ -6,6 +6,7 @@ use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
 use crate::new_vertices::circles_apart;
 use crate::new_vertices::lying::shares_only_points;
+use crate::{BooleanOptions, Operation, boolean};
 use geometry::{Circle, Curve, Cylinder, ParameterRange, RigidTransform};
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
@@ -445,7 +446,13 @@ fn lying_in_the_wall(radius: f64, z: f64, seam: f64, curved: bool) -> Result<(),
         let base = Frame::new(p(0.0, 0.0, z), up, out, tolerance()).unwrap();
         cylinder(radius, 4.0, &base, tolerance()).unwrap().body
     };
-    let (low, high) = pair(&drum(2.0, 0.0, 0.0), &drum(radius, z, seam));
+    rim_in_the_wall(&drum(2.0, 0.0, 0.0), &drum(radius, z, seam), z, curved)
+}
+
+/// What `check_lying` says of the rim of `high` whose start is at the height
+/// `z`, lying in the wall of `low`.
+fn rim_in_the_wall(low: &Body, high: &Body, z: f64, curved: bool) -> Result<(), NewVertexError> {
+    let (low, high) = pair(low, high);
     let shapes = [Shape::new(&low).unwrap(), Shape::new(&high).unwrap()];
     let (&face, _) = shapes[0]
         .faces
@@ -494,6 +501,76 @@ fn a_rim_lies_along_the_edge_of_a_wall_only_if_the_two_circles_are_one() {
                 Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
             ),
             "{seam}: {found:?}"
+        );
+    }
+}
+
+/// An arc of radius 2 about z, `steps` twelfths of a half turn long from `from`
+/// of them, on a frame that is `turned` of them round from x.
+fn stepped_arc(from: u32, steps: u32, turned: u32) -> Circle {
+    let step = PI / 12.0;
+    let round = f64::from(turned) * step;
+    let out = Vector3::new(round.cos(), round.sin(), 0.0);
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let place = Frame::new(p(0.0, 0.0, 0.0), up, out, tolerance()).unwrap();
+    let start = f64::from(from) * step - round;
+    let range = ParameterRange::new(start, start + f64::from(steps) * step).unwrap();
+    Circle::new(place, 2.0, range, tolerance()).unwrap()
+}
+
+// The angle of the start of an arc can be measured as a whole turn on, by
+// rounding, so that the stretch from it is found only going round past it. Which
+// frames do that depends on the maths library, so all of them are asked.
+#[test]
+fn arcs_run_together_wherever_the_start_of_either_is_measured() {
+    for [one, other] in [[(22, 12), (2, 12)], [(0, 17), (21, 6)]] {
+        for first in 0..24 {
+            for second in 0..24 {
+                let a = stepped_arc(one.0, one.1, first);
+                let b = stepped_arc(other.0, other.1, second);
+                for (a, b) in [(&a, &b), (&b, &a)] {
+                    let found = run_together(a, b, tolerance());
+                    assert_eq!(found, Ok(true), "{one:?} {first}, {other:?} {second}");
+                }
+            }
+        }
+    }
+}
+
+/// A drum of radius 2 from 0 to 4 with the half of it where y is positive taken
+/// away above 2, so that its wall has a step.
+fn stepped_drum() -> Body {
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let out = Vector3::new(1.0, 0.0, 0.0);
+    let base = Frame::new(p(0.0, 0.0, 0.0), up, out, tolerance()).unwrap();
+    let corner = Frame::new(p(-4.0, 0.0, 2.0), up, out, tolerance()).unwrap();
+    let drum = cylinder(2.0, 4.0, &base, tolerance()).unwrap().body;
+    let tool = block([8.0, 4.0, 4.0], &corner, tolerance()).unwrap().body;
+    let (drum, tool) = pair(&drum, &tool);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    boolean(drum, tool, Operation::Subtraction, options)
+        .unwrap()
+        .into_body()
+}
+
+// Half of the rim at the height of the step is along the wall's edge, and the
+// other half is inside the wall.
+#[test]
+fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused() {
+    let low = stepped_drum();
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    for eighth in 0..8 {
+        let seam = f64::from(eighth) * PI / 4.0;
+        let out = Vector3::new(seam.cos(), seam.sin(), 0.0);
+        let base = Frame::new(p(0.0, 0.0, 2.0), up, out, tolerance()).unwrap();
+        let high = cylinder(2.0, 4.0, &base, tolerance()).unwrap().body;
+        let found = rim_in_the_wall(&low, &high, 2.0, true);
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+            ),
+            "{eighth}: {found:?}"
         );
     }
 }

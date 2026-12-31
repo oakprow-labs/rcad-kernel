@@ -638,3 +638,41 @@ fn a_rim_on_a_rim_is_kept_as_found_from_the_first_body() {
     }
     assert!(is_on_face(search(0, &uncut, &mut Stretches::new())));
 }
+
+// Both rims are cut at the same two vertices, so only the middle tells their two
+// pieces apart, and only the ends say that a piece is the one asked for.
+#[test]
+fn a_piece_is_the_one_with_both_the_ends_and_the_middle() {
+    let (low, high) = stacked(1.0);
+    let (vertices, _) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
+    let (rim, _) = rim_and_cap(&high, 3.0);
+    let curve = high.edges().get(rim).unwrap().curve();
+    let cut_at: Vec<f64> = vertices
+        .iter()
+        .flat_map(|vertex| &vertex.edges)
+        .filter(|on| on.side == Operand::Second && on.edge == rim)
+        .map(|on| on.parameter)
+        .collect();
+    assert_eq!(cut_at.len(), 2);
+    let piece =
+        |ends, middle| piece_between(&high, 1, rim, &vertices, ends, middle, tolerance()).unwrap();
+    // One inside each piece: the seams are at 0 and 1 radians.
+    for angle in [0.5_f64, 3.5] {
+        let middle = p(2.0 * angle.cos(), 2.0 * angle.sin(), 3.0);
+        let at = parameter_on(curve, middle, tolerance()).unwrap();
+        let start = cut_at
+            .iter()
+            .copied()
+            .chain([curve.domain().start()])
+            .filter(|&cut| cut <= at)
+            .fold(f64::MIN, f64::max);
+        let found = piece([0, 1], middle).unwrap();
+        assert!(
+            (found - start).abs() < 1e-9,
+            "{angle}: {found}, not {start}"
+        );
+        for ends in [[0, 0], [1, 1], [0, 2]] {
+            assert_eq!(piece(ends, middle), None, "{angle}: {ends:?}");
+        }
+    }
+}

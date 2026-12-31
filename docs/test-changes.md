@@ -1244,6 +1244,61 @@ Signatures only: two tests of `new_arcs/tests.rs` pass an empty list of rims to
 `face_groups/tests/overlaps.rs` and `assemble/tests.rs`, pass the tolerance. No
 expected value of theirs changes. No test name is gone.
 
+## Stacked drums are joined (P5-39) — 2026-12-31
+
+A rim on a rim is now one edge of the result, so eight tests that asked for a
+refusal of such a pair asked for an answer that is no longer right. Each keeps
+its name and its checks, and asks for the refusal of a pair that is still
+refused: one whose walls are on one another. Where a test also checks the
+contacts themselves, those checks stay on the old pair. The old pair has a new
+test beside it, with its answer worked out by hand. Radii are 2 where none is
+given. Each old expectation is `EdgeOnFace`.
+
+- `curved_contacts_are_refused` (`edge_contacts/tests.rs`): drums end to end,
+  0 to 4 and 4 to 8, are now 0 to 4 and 2 to 6. Old pair, in
+  `drums_end_to_end_are_contacts_on_the_rim_where_the_bodies_cross`: one rim
+  contact with the seams in line and two a quarter turn apart, all crossing.
+- `drums_that_stand_on_one_another_are_still_refused`
+  (`edge_contacts/tests/curved.rs`): the second drum is at height 2, not 4.
+  Old pair, in `drums_that_stand_on_one_another_are_contacts_of_the_boolean`:
+  contacts that cross.
+- `a_rim_on_a_rim_is_one_contact_for_each_stretch`, same file: asks for the
+  refusal of the drum from 0 to 3 and one from 0 to 5. The old pair, 3 to 5 on
+  top, is answered in `drums_that_stand_on_one_another_are_joined`
+  (`assemble/tests/stacked_drums.rs`): union 20 pi and 28 pi, intersection
+  empty, differences 12 pi and 20 pi, 8 pi and 16 pi.
+- `a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well`, same file:
+  the plug reaches from 2 to 4, into the ring's hole. Old pair, plug from 3, in
+  `a_plug_on_the_mouth_of_a_ring_only_touches_it`: the union is
+  `NonManifoldResult`, the intersection empty, and each difference is its first
+  body, 9 pi or 2 pi.
+- `arcs_that_overlap_in_two_places_are_a_contact_in_each`, same file: the
+  second three-quarter drum is at height 2, not 3. Old pair, in
+  `arcs_that_overlap_in_two_places_leave_a_union_that_touches_itself`: the
+  union is `NonManifoldResult`, the intersection empty, and the differences are
+  9 pi and 15 pi + 12, 6 pi and 12 pi + 8.
+- `drums_that_share_a_whole_rim_are_still_refused`
+  (`assemble/tests/flush.rs`): the upper drum and the upper ring are at height
+  2, not 4. Old pairs, in `bodies_end_to_end_with_a_whole_rim_are_joined`:
+  drums, union 32 pi and 40 pi, differences 16 pi and 24 pi; rings of radius 3
+  and bore 2, union 40 pi and 90 pi, differences 20 pi and 50 pi; intersections
+  empty.
+- `a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused`
+  (`assemble/tests/drums_on_planes.rs`): the plug reaches from 7 to 9. Old
+  pair, plug from 8 to 9, in
+  `a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it`: the union is
+  `NonManifoldResult`, the intersection empty, and each difference is its first
+  body.
+- `drums_with_faces_on_one_surface_are_refused`
+  (`assemble/tests/cylinders.rs`): the boss on top with the drum's radius is
+  now a short drum flush at the foot. Old pair, in
+  `an_equal_boss_on_the_top_of_a_drum_is_joined`, radius 3 and height 10 under
+  4: union 126 pi and 102 pi, intersection empty, each difference its first
+  body.
+
+`not_yet_answered` (`assemble/tests/ring_sectors.rs`) is narrower: `EdgeOnFace`
+is allowed only for a pair with a wall of one on a wall of the other.
+
 ## Rims that run along rims are found (P5-39) — 2026-12-31
 
 Two tests asked the search for contacts to refuse two drums that stand on one

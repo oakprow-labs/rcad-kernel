@@ -477,14 +477,14 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Rims joined into one edge: how close the stored gap is
 
-**What.** Two limits of the gap that `arc_edges` stores for an edge along the rims of both operands, and of the older one for a circle or an ellipse on a plane. No boolean makes such a rim edge yet: `touching_contacts` refuses a rim on a rim.
+**What.** Two limits of the gap that `arc_edges` stores for an edge along the rims of both operands, and of the older one for a circle or an ellipse on a plane.
 - On a wall, the gap is a bound that takes the distance across the axis over a whole turn, whatever the arc. On a very short arc it can be many times the true gap: in random cases more than a hundred times, for arcs of a few hundredths of a radian.
 - On a plane, a circle or ellipse that follows the other curve is measured at its ends and where the curve turns in height. For a tilted curve whose centre is off the plane, the largest gap is a little beside those places: in random cases it was up to about a millionth of itself over the stored one, at gaps of a few hundredths of the radius.
 
 **When it matters.** The first, for short arcs whose gap is near the tolerance or the growth limit. The second, where an entity's tolerance must hold the gap to the last digits.
 
 **Options**
-1. **Leave them.** Recommended until booleans join rims: the first only stores more than it needs, and the second is far under the gaps that the tolerance is for.
+1. **Leave them.** Recommended: the first only stores more than it needs, and the second is far under the gaps that the tolerance is for.
 2. **Take the distance across the axis at the arc's own places**, for the first: its ends and where it turns.
 3. **Add the second-order part to the stored value**, for the second, from the half axes of what is left of the curve in the plane.
 
@@ -610,7 +610,7 @@ real p-curve and expect it kept on a side that has no face.
 ## Contacts along edges: some curved and crossing ones are refused, and some straight ones are not found
 
 **What.** `edge_contacts` finds the stretches where a straight edge runs along a face or an edge of the other body, where a circle or ellipse edge runs in a flat face of it, and where a circle edge runs along a circle edge of it. The boolean takes those where the two bodies only touch, those where faces are on one plane, and those where they cross along an edge of one inside a face of the other or on an edge of it. It has these limits.
-- A curved edge along an edge of the other body, a rim that lies in a cylinder's wall and a spline edge are `EdgeOnFace`, and the boolean takes no contact of a curved edge on a face that is not a plane. That takes in the rims of two drums that meet end to end, or one of which is the rim of a hole, and two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
+- A curved edge along an edge of the other body that is not a circle on a circle, a rim that lies in a cylinder's wall and a spline edge are `EdgeOnFace`. That takes in two walls of one radius that cross along an ellipse in the plane that mirrors them, as at a mitred pipe joint.
 - A tilted rim whose far side is a rounding under the tolerance can be refused.
 - A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
 - A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, it gives no contact and the step that finds the vertices judges it as before.
@@ -667,7 +667,7 @@ real p-curve and expect it kept on a side that has no face.
 **What.** What a boolean of bodies with flat faces on one plane leaves (P5-38).
 - The faces of one plane in a result are not joined: the outline of each overlap stays as edges. P5-53 is the separate operation.
 - With the operands swapped, an edge of the second body that is drawn inside a face of the first, and its ends, have other IDs. The shape is the same.
-- Bodies with flat caps that share a whole rim, as equal drums stacked or a ring on a ring with one bore, are refused as `EdgeOnFace`. The rims are the reason, not the walls: each is a curved edge on the other's wall and rim.
+- Drums of one radius stacked with their axes more than the tolerance and only a few of them apart can be answered, where the direction of the offset leaves no rim contact. The result has the right volume and passes `validate_geometry`, but has slivers on the caps, and a further boolean across the joint can be `Unsolved`: it was in 75 of 90 such unions joined with a box, the other 15 being `GuardBandViolation` (axes 1.5 tolerances apart). Such pairs were answered before drums were joined.
 - A round rim that only touches a straight edge of the face it lies on, such as that of a drum of radius 2 standing at (6, 4) on a cube of side 8, is `TangentContact`.
 - Nearly flush faces that are tilted by about the tolerance are often `TangentContact` from the step that finds the vertices.
 - Faces whose planes are off by exactly the tolerance are not taken as one plane, and the call can still be refused, as `EdgeOnFace`, `TangentContact`, `GuardBandViolation` or `Unsolved`.
@@ -676,10 +676,10 @@ real p-curve and expect it kept on a side that has no face.
 - An overlap that only a stored tolerance makes is `EdgeOnFace`.
 - Flush faces within the tolerance of one another are a gap apart, and far from the origin `Body::volume` counts such a gap times the distance: see "Volume far from the origin loses accuracy". A sweep placed up to about 1 km out saw 57.8 mm3 for a box of 64 mm3, which measured 64 once moved back.
 
-**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third and fourth, for round parts stacked or set against an edge. The others, for imported parts with small gaps and tilts.
+**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third, for round parts stacked with axes that are badly known. The fourth, for round parts set against an edge. The others, for imported parts with small gaps and tilts.
 
 **Options.**
-1. **Leave the IDs and the tilts, and take the equal rims with P5-39,** which takes stacked cylinders. Recommended.
+1. **Leave the IDs and the tilts, and look at the slivers with the near misses of P5-39,** which takes stacked cylinders. Recommended.
 2. Give the topology crate an operation that hands an ID over, so that the order of the operands does not change IDs.
 
 **Source.** P5-38, flush bodies.
@@ -704,7 +704,7 @@ real p-curve and expect it kept on a side that has no face.
 **What.** Limits of `run` for two cylinders, which the tests of P5-34 pin (`crates/kernel/src/assemble/tests/cylinders.rs`), for drums of radius 3 and 2 or less at a unit of 1 mm.
 - Cylinders of one radius that cross are `SingularIntersection` (P5-42).
 - Walls that cross and touch at one point, from inside or outside, give no result: the failure holds the error of `intersect_surfaces`, and no `BooleanFault` (P5-41).
-- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Walls on one cylinder, and caps that share a rim, are `EdgeOnFace` (P5-39).
+- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Walls on one cylinder are `EdgeOnFace` (P5-39).
 - At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error: `TangentContact`, `GuardBandViolation`, or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`, `MidpointOnBoundary`) or of `choose_groups` (`OnOther`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
 - Crossing walls that overlap from outside by about one tolerance (1 to 1.2 of it in the placements tried, and not at 1.5) give no result: `OnOther` of `choose_groups`, or `SingularIntersection` (P5-41).

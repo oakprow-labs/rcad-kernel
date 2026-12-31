@@ -168,8 +168,9 @@ pub enum BooleanFault {
     /// cross along it in a way that is not solved.
     /// Faces overlap in this sense if they are on one cylinder; flat faces on
     /// one another are answered. A circle or ellipse edge in a cylinder's
-    /// wall, or along an edge of the other body, as where two caps share a
-    /// whole rim, is refused.
+    /// wall, or along an edge of the other body, is refused, but for a circle
+    /// along a circle edge where the two are one circle, as where two caps
+    /// share a whole rim and the walls do not overlap.
     /// Bodies that only touch along a straight edge are answered, and so are
     /// bodies that cross along a straight edge of one that is inside a face of
     /// the other or on an edge of it. Where a face at the contact is curved,
@@ -441,6 +442,10 @@ pub(crate) fn counts(body: &Body) -> String {
 /// the second body that ends up inside a face of the first is a piece of it
 /// with a new ID, and its ends are new vertices, so for them the order of the
 /// operands changes IDs.
+///
+/// Circle edges of the two that are one circle may run along one another, as
+/// where a drum stands on a drum of its own radius: the stretch they share is
+/// one edge of the result.
 ///
 /// These are a typed error: faces on one cylinder that touch or overlap, an edge
 /// in a face but for the cases that

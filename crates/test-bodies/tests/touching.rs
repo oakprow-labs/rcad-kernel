@@ -354,3 +354,122 @@ fn a_circle_too_wide_for_a_small_probe_is_refused() {
         }
     }
 }
+
+// The square from (3, 5) to (5, 7) with one more corner in the middle of its
+// lower side, or 1e-12 off it. With the same square both common parts are 4.
+// With a strip of 3 by 1 from (3, 5), 2 of it is in the square.
+#[test]
+fn a_straight_corner_on_a_shared_side_is_counted_once() {
+    let square = boxed([3.0, 5.0, 0.0], [5.0, 7.0, 1.0]);
+    let strip = boxed([3.0, 5.0, 0.0], [6.0, 6.0, 1.0]);
+    for off in [-1e-12, 0.0, 1e-12] {
+        let cornered = Upright::polygon(
+            &[
+                [3.0, 5.0],
+                [4.0, 5.0 + off],
+                [5.0, 5.0],
+                [5.0, 7.0],
+                [3.0, 7.0],
+            ],
+            [0.0, 1.0],
+        );
+        assert_results(
+            &cornered,
+            &square,
+            [(4.0, true), (4.0, true), (0.0, true), (0.0, true)],
+        );
+        assert_results(
+            &cornered,
+            &strip,
+            [(5.0, true), (2.0, true), (2.0, true), (1.0, true)],
+        );
+    }
+}
+
+/// Whether the solid is said to be a body, or none where that is refused.
+fn body(solid: &Upright) -> Option<bool> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| solid.is_manifold())) {
+        Ok(body) => Some(body),
+        Err(panic) => {
+            let text = panic.downcast_ref::<String>().expect("a text");
+            assert!(text.starts_with("the oracle refuses"), "{text}");
+            None
+        }
+    }
+}
+
+// A drum of radius 2 reaches 9e-12 past the side of a box, which is a touch. A
+// second box from x = g leaves a probe circle of radius g / 2, and between it
+// and the side the drum is g * g / 32 away. That has to be more than twice the
+// 9e-12: g over 2.4e-5.
+#[test]
+fn a_probe_circle_too_small_to_pass_over_the_rounding_of_a_touch_is_refused() {
+    for (gap, want) in [
+        (2e-6, None),
+        (2.35e-5, None),
+        (2.45e-5, Some(false)),
+        (1.0, Some(false)),
+    ] {
+        let boxes = boxed([0.0, -4.0, 0.0], [4.0, 4.0, 1.0])
+            .union(boxed([gap, -4.0, 0.0], [4.0, 4.0, 1.0]));
+        let solid = drum([-2.0 + 9e-12, 0.0], 2.0, [0.0, 1.0]).union(boxes);
+        assert_eq!(body(&solid), want, "{gap}");
+    }
+}
+
+// A drum of radius 3 less one of radius 3 - d that touches it from inside. The
+// two circles part so slowly there that for a small d no probe circle tells
+// them apart.
+#[test]
+fn circles_too_alike_where_they_touch_are_refused() {
+    for (less, want) in [(1e-6, None), (1e-3, Some(false)), (1.0, Some(false))] {
+        let walled =
+            drum([0.0; 2], 3.0, [0.0, 4.0]).less(drum([less, 0.0], 3.0 - less, [-1.0, 5.0]));
+        assert_eq!(body(&walled), want, "{less}");
+    }
+}
+
+// The probe circle at (0, 0) has the radius 1e-6. A drum of radius 50 that
+// does not pass there says nothing about it.
+#[test]
+fn a_wide_circle_elsewhere_does_not_refuse_a_small_probe() {
+    let touched =
+        boxed([0.0, -4.0, 0.0], [4.0, 4.0, 1.0]).union(boxed([2e-6, -4.0, 0.0], [4.0, 4.0, 1.0]));
+    let solid = drum([-5.0, 0.0], 5.0, [0.0, 1.0])
+        .union(touched)
+        .union(drum([100.0, 0.0], 50.0, [0.0, 1.0]));
+    assert_eq!(body(&solid), Some(false));
+}
+
+// A circle 5e-9 short of the line of a side, but past the end of that side, is
+// near nothing: 16 of the box and 4 pi of the drum.
+#[test]
+fn a_circle_nearly_on_the_line_of_a_side_but_past_its_end_is_computed() {
+    let solid = boxed([0.0; 3], [4.0, 4.0, 1.0]).union(drum([-2.0 - 5e-9, 10.0], 2.0, [0.0, 1.0]));
+    assert!((solid.volume() - (16.0 + 4.0 * PI)).abs() < 1e-7);
+    assert_eq!(body(&solid), Some(true));
+}
+
+// The heights of the second box lie between those of the first as they are
+// listed, and are 5e-9 from one of them.
+#[test]
+fn nearly_the_same_heights_are_refused_in_any_order() {
+    let upper = boxed([0.0, 0.0, 5e-9], [4.0, 4.0, 4.0]);
+    let lower = boxed([8.0, 0.0, -4.0], [12.0, 4.0, 0.0]);
+    assert!(refused(&upper.union(lower)));
+}
+
+// Boxes that meet along the line y = 0 from x = 0 to 4, the lower one with a
+// side that leaves (0, 0) by 1e-13 of a turn under it: 32 in all.
+#[test]
+fn sides_that_leave_a_point_a_hair_apart_are_one() {
+    for off in [-4e-13, 4e-13] {
+        let below = Upright::polygon(
+            &[[0.0, 0.0], [0.0, -4.0], [4.0, -4.0], [4.0, off]],
+            [0.0, 1.0],
+        );
+        let joined = boxed([0.0; 3], [4.0, 4.0, 1.0]).union(below);
+        assert!((joined.volume() - 32.0).abs() < 1e-7, "{off}");
+        assert!(joined.is_manifold(), "{off}");
+    }
+}

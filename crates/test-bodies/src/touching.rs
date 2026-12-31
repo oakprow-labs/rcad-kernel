@@ -6,28 +6,37 @@
 //!   the area of the cross-section times the height. The area is the integral
 //!   round its boundary, of segments and arcs of circles, each in closed form.
 //! - **Whether it is a body** is asked at every point of the plane where two
-//!   sides or circles meet. On a small circle about it, each surface cuts the
-//!   circle at angles known in closed form, and the middle of each arc tells
+//!   sides or circles meet. A small circle about it reaches no other curve.
+//!   Each surface through the point cuts it at angles known in closed form,
+//!   and the middle of each arc tells
 //!   solid from empty. Two arcs of each, or more, is a line that four faces
 //!   share. At a height where a prism starts or ends, the arcs just below and
 //!   just above that overlap are one part.
 //!
 //! Both are for scenes worked out by hand, a few millimetres to some tens
-//! across, where what does not touch is further apart than 0.001.
+//! across. What is within 1e-8 is the same. What is not must be 1e-6 apart or
+//! more: a scene where a corner or a crossing is nearer to a side or a circle,
+//! or one height to another, or one circle to another, is refused by a panic.
+//!
+//! Contact along a level circle is not seen: a drum of radius 2 that stands on
+//! a plate with a hole of radius 2 shares only the rim with it, and the two are
+//! said to be a body.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 type P = [f64; 2];
 
-/// The radius of the small circle about a point where curves meet.
+/// The radius of the small circle about a point where curves meet, at most.
 const PROBE: f64 = 1e-4;
 /// How far to each side of a boundary piece the solid is asked about.
 const SIDE: f64 = 1e-9;
 /// Points and angles this close are one.
 const SAME: f64 = 1e-8;
-/// Where on a piece its sides are asked about: away from its middle, where a
-/// symmetric scene has its tangencies.
-const AT: f64 = 0.4142;
+/// The nearest that two features which are not the same may be.
+const NEAR: f64 = 1e-6;
+/// The least radius of the small circle, as a part of the radius of a circle
+/// through its centre: under it the two cannot be told apart.
+const SHARP: f64 = 1e-7;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
@@ -74,6 +83,15 @@ fn angle_of([x, y]: P) -> f64 {
     y.atan2(x).rem_euclid(TAU)
 }
 
+/// Refuses two features that are nearly the same.
+fn clear(distance: f64) {
+    assert!(
+        distance <= SAME || distance >= NEAR,
+        "the oracle refuses two features {distance} apart: the same is within {SAME}, \
+         and others are {NEAR} or more"
+    );
+}
+
 fn sorted(mut values: Vec<f64>) -> Vec<f64> {
     values.sort_by(f64::total_cmp);
     values.dedup_by(|next, last| *next - *last <= SAME);
@@ -90,19 +108,24 @@ fn round(angles: Vec<f64>) -> Vec<f64> {
 }
 
 impl Curve {
-    fn holds(self, point: P) -> bool {
+    fn distance(self, point: P) -> f64 {
         match self {
             Self::Segment(a, b) => {
                 let d = minus(b, a);
                 let t = dot(minus(point, a), d) / dot(d, d);
-                length(minus(point, plus(a, d, t.clamp(0.0, 1.0)))) <= SAME
+                length(minus(point, plus(a, d, t.clamp(0.0, 1.0))))
             }
-            Self::Circle(centre, r) => (length(minus(point, centre)) - r).abs() <= SAME,
+            Self::Circle(centre, r) => (length(minus(point, centre)) - r).abs(),
         }
     }
 
-    /// The points that two curves share: where they cross or touch, and the
-    /// ends of the stretch where two sides run along each other.
+    fn holds(self, point: P) -> bool {
+        self.distance(point) <= SAME
+    }
+
+    /// The points where two curves cross or touch. Sides that run along each
+    /// other give none: a stretch that two share ends at corners, where each
+    /// side meets the next.
     fn meets(self, other: Self) -> Vec<P> {
         use Curve::{Circle, Segment};
         let found: Vec<P> = match (self, other) {
@@ -110,7 +133,7 @@ impl Curve {
                 let (u, v) = (minus(b, a), minus(d, c));
                 let turn = cross(u, v);
                 if turn.abs() <= SAME * length(u) * length(v) {
-                    vec![a, b, c, d]
+                    Vec::new()
                 } else {
                     vec![plus(a, u, cross(minus(c, a), v) / turn)]
                 }
@@ -144,29 +167,24 @@ impl Curve {
             .collect()
     }
 
-    /// The angles at which it cuts the probe circle about `point`.
-    fn cuts(self, point: P) -> Vec<f64> {
-        let (towards, cos) = match self {
+    /// The angles at which it cuts the circle of radius `probe` about a point
+    /// that it holds.
+    fn cuts(self, point: P, probe: f64) -> [f64; 2] {
+        match self {
             Self::Segment(a, b) => {
-                let d = minus(b, a);
-                let normal = plus([0.0; 2], [-d[1], d[0]], 1.0 / length(d));
-                (normal, -dot(normal, minus(point, a)) / PROBE)
+                let along = angle_of(minus(b, a));
+                [along, along + PI]
             }
             Self::Circle(centre, r) => {
-                let from = minus(point, centre);
-                let apart = length(from);
-                (
-                    from,
-                    (r * r - apart * apart - PROBE * PROBE) / (2.0 * PROBE * apart),
-                )
+                assert!(
+                    probe >= SHARP * r,
+                    "the oracle refuses a circle of radius {r} where another feature is {} off",
+                    2.0 * probe
+                );
+                let turn = (-probe / (2.0 * r)).acos();
+                let middle = angle_of(minus(point, centre));
+                [middle - turn, middle + turn]
             }
-        };
-        if cos.abs() <= 1.0 {
-            let turn = cos.acos();
-            let middle = angle_of(towards);
-            vec![middle - turn, middle + turn]
-        } else {
-            Vec::new()
         }
     }
 
@@ -321,9 +339,9 @@ impl Node {
                 if taken.iter().any(|&p| length(minus(p, middle)) <= SAME) {
                     continue;
                 }
-                let (p, left) = curve.at(from + (to - from) * AT);
+                let (_, left) = curve.at((from + to) / 2.0);
                 let [on_left, on_right] =
-                    [SIDE, -SIDE].map(|side| self.contains(plus(p, left, side), z));
+                    [SIDE, -SIDE].map(|side| self.contains(plus(middle, left, side), z));
                 if on_left != on_right {
                     taken.push(middle);
                     let way = if on_left { 1.0 } else { -1.0 };
@@ -372,8 +390,7 @@ impl Upright {
 
     /// In closed form.
     pub fn volume(&self) -> f64 {
-        let (curves, heights) = self.parts_of();
-        let points = meeting(&curves);
+        let (curves, heights, points) = self.parts_of();
         heights
             .windows(2)
             .map(|w| self.0.area(&curves, &points, (w[0] + w[1]) / 2.0) * (w[1] - w[0]))
@@ -381,9 +398,10 @@ impl Upright {
     }
 
     /// Whether the solid is a body: nowhere do two parts of it, or two parts
-    /// of what is outside it, meet only along a line or at a point.
+    /// of what is outside it, meet only along an upright or a straight level
+    /// line, or at a point. Contact along a level circle is not seen.
     pub fn is_manifold(&self) -> bool {
-        let (curves, heights) = self.parts_of();
+        let (curves, heights, points) = self.parts_of();
         // One height under the lowest prism, one between each two, one over
         // the highest.
         let (Some(&lowest), Some(&highest)) = (heights.first(), heights.last()) else {
@@ -395,30 +413,55 @@ impl Upright {
             .chain(between)
             .chain([highest + 1.0])
             .collect();
-        meeting(&curves).into_iter().all(|point| {
-            let cuts = round(curves.iter().flat_map(|c| c.cuts(point)).collect());
+        points.into_iter().all(|point| {
+            // Half the way to the nearest curve that passes the point by.
+            let probe = curves
+                .iter()
+                .map(|c| c.distance(point))
+                .filter(|&distance| distance > SAME)
+                .fold(2.0 * PROBE, f64::min)
+                / 2.0;
+            let through = curves.iter().filter(|c| c.holds(point));
+            let cuts = round(through.flat_map(|c| c.cuts(point, probe)).collect());
             let middles: Vec<P> = (0..cuts.len().max(1))
                 .map(|k| {
                     let from = cuts.get(k).copied().unwrap_or(0.0);
                     let to = cuts.get(k + 1).copied();
                     let to = to.unwrap_or_else(|| cuts.first().copied().unwrap_or(0.0) + TAU);
-                    plus(point, polar((from + to) / 2.0), PROBE)
+                    plus(point, polar((from + to) / 2.0), probe)
                 })
                 .collect();
             let layers: Vec<Vec<bool>> = levels
                 .iter()
                 .map(|&z| middles.iter().map(|&m| self.0.contains(m, z)).collect())
                 .collect();
-            let whole = |layers: &[&[bool]]| parts(layers).into_iter().all(|n| n <= 1);
-            layers.iter().all(|layer| whole(&[layer]))
-                && layers.windows(2).all(|w| whole(&[&w[0], &w[1]]))
+            // Each height is asked with its neighbour: two that are one part
+            // each are one part each on their own.
+            layers
+                .windows(2)
+                .all(|w| parts(&[&w[0], &w[1]]).into_iter().all(|n| n <= 1))
         })
     }
 
-    /// The curves of the cross-sections, and the heights in order.
-    fn parts_of(&self) -> (Vec<Curve>, Vec<f64>) {
+    /// The curves of the cross-sections, the heights in order, and the points
+    /// where curves meet.
+    fn parts_of(&self) -> (Vec<Curve>, Vec<f64>, Vec<P>) {
         let (mut curves, mut heights) = (Vec::new(), Vec::new());
         self.0.collect(&mut curves, &mut heights);
-        (curves, sorted(heights))
+        heights.sort_by(f64::total_cmp);
+        heights.windows(2).for_each(|w| clear(w[1] - w[0]));
+        let points = meeting(&curves);
+        for &point in &points {
+            curves.iter().for_each(|c| clear(c.distance(point)));
+        }
+        // Circles that are nearly one may cross where no point is found.
+        for (i, curve) in curves.iter().enumerate() {
+            for other in &curves[i + 1..] {
+                if let (&Curve::Circle(c, r), &Curve::Circle(e, s)) = (curve, other) {
+                    clear(length(minus(c, e)) + (r - s).abs());
+                }
+            }
+        }
+        (curves, sorted(heights), points)
     }
 }

@@ -187,3 +187,33 @@ fn drums_that_overlap_in_a_lens_about_32_tolerances_wide() {
         }
     }
 }
+
+// A drum with its seam a short way round from a notch in its wall, under a slab
+// that lies on the ceiling of the notch: the piece of the rim between the two
+// is an arc, though it is shorter than the guard band is wide twice over.
+#[test]
+fn a_short_piece_of_a_rim_beside_a_notch_is_an_arc() {
+    for length in [0.1, 0.12, 0.15, 0.17, 0.2] {
+        let seam = 0.5_f64.acos() + length / 2.0;
+        for to in near(1.0) {
+            let whole = drum(&to, [0.0; 3], [2.0, 6.0], seam).body;
+            let tool = boxed(&to, [1.0, -3.0, -1.0], [3.0, 3.0, 3.0]).body;
+            let notched = go(Operation::Subtraction, [&whole, &tool], 0).unwrap();
+            let slab = boxed(&to, [-5.0, -5.0, 3.0], [5.0, 5.0, 4.0]).body;
+            let segment = 4.0 * PI / 3.0 - 3.0_f64.sqrt();
+            let held = 24.0 * PI - 3.0 * segment;
+            let calls = [
+                (Operation::Union, held + 100.0 - 4.0 * PI),
+                (Operation::Intersection, 4.0 * PI),
+                (Operation::Subtraction, held - 4.0 * PI),
+            ];
+            for (operation, volume) in calls {
+                let what = format!("{length} {operation:?}");
+                let found = go(operation, [notched.body(), &slab], 0);
+                let result = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
+                let found = measures(result.body(), 600.0)[0];
+                assert!((found - volume).abs() <= 1e-6, "{what}: {found} not {volume}");
+            }
+        }
+    }
+}

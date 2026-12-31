@@ -349,7 +349,7 @@ fn slabs_on_and_under_an_ellipse_cut_are_answered() {
 #[test]
 fn a_drum_is_joined_only_below_the_tolerance_from_the_top() {
     let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
-    for (gap, shells) in [(0.5 * T, 1), (63.0 / 64.0 * T, 1), (T, 2), (-0.5 * T, 1)] {
+    for (gap, shells) in [(0.5 * T, 1), (63.0 / 64.0 * T, 1), (T, 2), (65.0 / 64.0 * T, 2), (-0.5 * T, 1)] {
         let drum = drum(&world(), [4.0, 4.0, 8.0 + gap], [2.0, 3.0], 0.3).body;
         for pair in [[&cube, &drum], [&drum, &cube]] {
             let found = go(Operation::Union, pair, 0).unwrap_or_else(|e| panic!("{gap}: {e:?}"));
@@ -390,6 +390,10 @@ fn a_drum_on_a_drum_on_the_top_is_joined() {
     let found = go(Operation::Union, [&first, &high], 0).unwrap();
     let want = body(512.0 + 14.0 * PI, 384.0 + 16.0 * PI, [12, 18, 10]);
     assert_body_is(&found, want, 1.0, "chain");
+    let before = on_one_source([&first, &high], 0);
+    let before = before.each_ref().map(Inventory::of);
+    let checked = found.report().check(&before, &Inventory::of(found.body()), 0);
+    assert_eq!(checked, Ok(()));
 }
 
 // The overlap of a flush pocket is a face of both, and the rim is the drum's

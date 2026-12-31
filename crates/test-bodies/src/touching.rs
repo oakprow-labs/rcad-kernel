@@ -24,6 +24,9 @@
 //! them. Two sides are one curve there if both ends of one are within 1e-11 of
 //! the line of the other.
 //!
+//! Rounding grows with the distance from the origin: up to 1000 mm out, a volume of
+//! a scene some tens across was seen to be off by up to 4e-8.
+//!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
 //! said to be a body.
@@ -216,9 +219,12 @@ impl Curve {
                 }
             }
         };
+        // Each is on the line or circle of both: only a side may end before it. A
+        // circle is not asked again, as `parts_of` refuses what is off it.
+        let reaches = |curve: Self, p| matches!(curve, Circle(..)) || curve.holds(p);
         found
             .into_iter()
-            .filter(|&p| self.holds(p) && other.holds(p))
+            .filter(|&p| reaches(self, p) && reaches(other, p))
             .collect()
     }
 

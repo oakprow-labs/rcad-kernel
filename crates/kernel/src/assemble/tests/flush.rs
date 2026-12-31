@@ -326,16 +326,6 @@ fn the_outline_of_a_flush_pocket_keeps_its_ids_only_from_the_first_operand() {
     }
 }
 
-/// The IDs that `body` stores as the parents of the face or edge `of`.
-fn parents_in(body: &Body, of: crate::EntityRef) -> BTreeSet<StableId> {
-    let entity = match of.kind {
-        Kind::Face => Entity::Face(body.faces().handle(of.id).unwrap()),
-        Kind::Edge => Entity::Edge(body.edges().handle(of.id).unwrap()),
-        kind => panic!("{kind:?}"),
-    };
-    body.parents(entity).unwrap().iter().copied().collect()
-}
-
 #[test]
 fn a_merged_face_stores_both_of_its_faces_as_its_parents() {
     for grid in grids() {

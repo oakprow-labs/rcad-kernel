@@ -574,14 +574,21 @@ fn halves_of_one_drum_are_still_joined() {
 }
 
 // The middles of some of these rims are on one another, and the whole circles
-// are not one.
+// are not one. At exactly the tolerance the last bit of a sine says whether a
+// seam is first taken to touch the other wall.
 #[test]
 fn stacked_drums_off_their_axis_by_the_tolerance_or_more_are_refused() {
     let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
     for off in [T, 65.0 / 64.0 * T, 1.5 * T] {
         for [x, y] in [[off, 0.0], [0.0, off]] {
             let high = standing(2.0, [x, y, 3.0], 2.0, 1.0);
-            assert_still_on_face(&low, &high);
+            for fault in refusals(&low, &high) {
+                let touches = matches!(fault, BooleanFault::TangentContact { .. });
+                assert!(
+                    matches!(fault, BooleanFault::EdgeOnFace { .. }) || off == T && touches,
+                    "{x} {y}: {fault:?}"
+                );
+            }
         }
     }
 }

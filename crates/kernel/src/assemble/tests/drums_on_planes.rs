@@ -470,13 +470,14 @@ fn a_flush_drum_whose_rim_is_two_contacts_between_two_vertices_is_joined() {
 }
 
 // The middle of the top, where a point that places a group is looked for first,
-// is on the rim, which only touches the target.
+// is on the rim, which only touches the target. The top of a plate is one of the
+// two faces that are asked.
 #[test]
 fn a_tool_that_stands_with_its_rim_through_the_middle_of_the_top_leaves_it_whole() {
-    let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
-    let tool = drum(&world(), [5.0, 4.0, 8.0], [1.0, 3.0], 0.0).body;
-    let found = go(Operation::Subtraction, [&cube, &tool], 0).unwrap();
-    assert_body_is(&found, body(512.0, 384.0, CUBE), 1.0, "through the middle");
+    let plate = boxed(&world(), [0.0; 3], [8.0, 8.0, 1.0]).body;
+    let tool = drum(&world(), [5.0, 4.0, 1.0], [1.0, 3.0], 0.0).body;
+    let found = go(Operation::Subtraction, [&plate, &tool], 0).unwrap();
+    assert_body_is(&found, body(64.0, 160.0, CUBE), 1.0, "through the middle");
 }
 
 #[test]

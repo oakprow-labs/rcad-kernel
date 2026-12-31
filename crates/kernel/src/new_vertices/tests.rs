@@ -1434,10 +1434,24 @@ fn a_corner_on_a_face_is_a_new_vertex_at_its_old_position() {
 }
 
 #[test]
-fn an_edge_in_a_face_is_refused() {
+fn an_edge_in_the_face_that_its_body_stands_on_is_no_refusal() {
     let cube = boxed([0.0; 3], [8.0; 3]);
     for gap in [-T / 2.0, 0.0, T / 2.0] {
         let (a, b) = pair(&cube, &boxed([2.0, 2.0, 8.0 + gap], [4.0, 4.0, 12.0]));
+        assert_eq!(new_vertices(&a, &b, tolerance()).unwrap().len(), 4, "{gap}");
+    }
+    // A bar on the top that sticks out at both ends.
+    let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert!(!new_vertices(a, b, tolerance()).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn an_edge_in_a_face_is_refused() {
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    for gap in [-T / 2.0, 0.0, T / 2.0] {
+        let (a, b) = pair(&cube, &boxed([2.0, 2.0, 4.0], [4.0, 4.0, 8.0 + gap]));
         assert!(
             matches!(refused(&a, &b), BooleanFault::EdgeOnFace { .. }),
             "{gap}"
@@ -1504,10 +1518,10 @@ fn an_edge_in_the_plane_of_a_face_that_it_does_not_reach_is_no_contact() {
 
 #[test]
 fn an_edge_that_runs_across_a_face_in_its_plane_is_refused() {
-    // A bar on top of the cube that sticks out at both ends: no end of an edge
-    // of either is in a face of the other.
+    // A bar sunk flush into the top of the cube that sticks out at both ends: no
+    // end of an edge of either is in a face of the other.
     let cube = boxed([0.0; 3], [8.0; 3]);
-    let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]));
+    let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0]));
     for (a, b) in [(&a, &b), (&b, &a)] {
         assert!(matches!(refused(a, b), BooleanFault::EdgeOnFace { .. }));
     }

@@ -7,7 +7,7 @@
 use super::*;
 use crate::Operation;
 use crate::arc_edges::{arc_edges, contact_edges};
-use crate::edge_contacts::{EdgeContact, keep_off, touching_contacts};
+use crate::edge_contacts::{EdgeContact, keep_off, part_nothing, touching_contacts};
 use crate::face_groups::choose::{Choice, choose_groups};
 use crate::locate_solid::{self, PointInSolid};
 use crate::new_arcs::new_arcs;
@@ -33,6 +33,7 @@ mod history;
 mod near_miss;
 mod refused;
 mod same;
+mod stacked;
 mod touching;
 mod touching_edges;
 mod unrelated_ids;
@@ -131,16 +132,28 @@ fn on_one_source(solids: [&Body; 2], built: usize) -> [Body; 2] {
 impl Case {
     /// The error is that of the step that refused the two.
     fn build(bodies: [Body; 2], seed: Option<u64>) -> Result<Self, String> {
+        Self::build_for(Operation::Union, bodies, seed)
+    }
+
+    /// [`Case::build`] with the step that only a subtraction takes, where it is
+    /// for one. Its arcs are then for that operation alone.
+    fn build_for(
+        operation: Operation,
+        bodies: [Body; 2],
+        seed: Option<u64>,
+    ) -> Result<Self, String> {
         fn text(e: impl std::fmt::Debug) -> String {
             format!("{e:?}")
         }
         let [first, second] = &bodies;
-        let (vertices, contacts) = touching_contacts(first, second, tolerance()).map_err(text)?;
+        let (vertices, mut contacts) =
+            touching_contacts(first, second, tolerance()).map_err(text)?;
         let arcs = new_arcs(first, second, (&vertices, &contacts), tolerance()).map_err(text)?;
         let mut arcs = arc_edges(first, second, &arcs, tolerance()).map_err(text)?;
         let cut = |i: usize| split_edges(&bodies[i], SIDES[i], &vertices, tolerance());
         let cuts = [cut(0).map_err(text)?, cut(1).map_err(text)?];
         let of = [&cuts[0], &cuts[1]];
+        part_nothing(operation, &mut contacts);
         let held = contact_edges([first, second], of, &contacts, tolerance());
         arcs.extend(held.map_err(text)?);
         if let Some(seed) = seed {

@@ -95,14 +95,35 @@ fn bodies_that_share_an_id_are_refused() {
     );
 }
 
-// Faces on one plane, and a boss that stands on a face. The docs promise a
-// typed error and no more.
+/// Flush with the side `x = 10` of a cube of side 10 from inside, and standing
+/// on its top.
+fn flush_and_stacked(ids: &IdSource) -> Body {
+    let corners = [
+        at(8.0, 6.0),
+        at(10.0, 6.0),
+        at(10.0, 12.0),
+        at(6.0, 12.0),
+        at(6.0, 10.0),
+        at(8.0, 10.0),
+    ];
+    let outline = profile(polygon(&corners));
+    let (t, ids) = (Tolerance::default(), ids.clone());
+    let made = rcad_kernel::extrude_solid(&outline, up(2.0), t, ids).unwrap();
+    made.body().duplicate()
+}
+
+// Faces on one plane with both bodies on one side of it, alone and beside faces
+// with one body on each side. The docs promise a typed error and no more.
 #[test]
 fn flush_and_stacked_bodies_are_refused() {
-    for high in [[20.0, 10.0, 10.0], [18.0, 8.0, 8.0]] {
+    for mixed in [false, true] {
         let ids = IdSource::new();
         let a = boxed(&ids, [0.0; 3], [10.0; 3]);
-        let b = boxed(&ids, [10.0, high[1] - 10.0, high[2] - 10.0], high);
+        let b = if mixed {
+            flush_and_stacked(&ids)
+        } else {
+            boxed(&ids, [8.0, 0.0, 0.0], [10.0, 8.0, 8.0])
+        };
         for operation in [
             Operation::Union,
             Operation::Intersection,
@@ -110,6 +131,24 @@ fn flush_and_stacked_bodies_are_refused() {
         ] {
             refused(a.duplicate(), b.duplicate(), operation);
         }
+    }
+}
+
+// A box beside another, and a boss that stands on a face.
+#[test]
+fn stacked_bodies_are_joined() {
+    for high in [[20.0, 10.0, 10.0], [18.0, 8.0, 8.0]] {
+        let ids = IdSource::new();
+        let a = boxed(&ids, [0.0; 3], [10.0; 3]);
+        let b = boxed(&ids, [10.0, high[1] - 10.0, high[2] - 10.0], high);
+        for operation in [Operation::Union, Operation::Subtraction] {
+            let (a, b) = (a.duplicate(), b.duplicate());
+            let made = boolean(a, b, operation, BooleanOptions::default()).unwrap();
+            assert_eq!(made.body().shells().len(), 1, "{operation:?}");
+        }
+        let (a, b) = (a.duplicate(), b.duplicate());
+        let both = boolean(a, b, Operation::Intersection, BooleanOptions::default()).unwrap();
+        assert!(both.body().shells().is_empty());
     }
 }
 

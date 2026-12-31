@@ -1,11 +1,14 @@
 //! The stretches where an edge of one operand of a boolean runs along a face or
 //! an edge of the other, and whether the two bodies cross there or only touch.
 
+use crate::face_groups::choose::{Side, choice};
 use crate::face_groups::face_of;
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::new_vertices::{NewVertex, NewVertexError, new_vertices_along};
 use crate::split_faces::{SplitFaces, TouchedStretch};
-use crate::{BooleanFault, EntityRef, Kind, LocateError, Operand, PointInFace, locate_in_face};
+use crate::{
+    BooleanFault, EntityRef, Kind, LocateError, Operand, Operation, PointInFace, locate_in_face,
+};
 use geometry::{Cylinder, Line, Plane, Point3, Surface, SurfaceNearest, Vector3};
 use numeric::Tolerance;
 use std::collections::BTreeMap;
@@ -48,7 +51,8 @@ pub(crate) struct EdgeContact {
     /// Where it is on the first operand and on the second.
     pub(crate) of: [Place; 2],
     /// Whether it is an arc: a face of one is on a face of the other there, or
-    /// the boundaries cross. If not, they only touch.
+    /// the boundaries cross. If not, they only touch, as they are also taken to
+    /// where [`part_nothing`] says so.
     pub(crate) crosses: bool,
     /// For each operand, its faces on the left and on the right of the arc's
     /// curve, which is the first operand's edge if it has one, else the
@@ -76,7 +80,8 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 /// where the two touch without crossing, or cross along a straight edge of one
 /// that is inside a face of the other or on an edge of it. Bodies that cross
 /// along an edge that leans where a face there is curved (see [`is_arc`]), or
-/// along edges that part before the end of the stretch, are `EdgeOnFace`.
+/// along edges that part before the end of the stretch, are `EdgeOnFace`, as
+/// are bodies with faces on one another that [`edge_contacts`] refuses.
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
@@ -93,6 +98,23 @@ pub(crate) fn touching_contacts(
         return Err(NewVertexError::Fault(on_face(found)));
     }
     Ok((vertices, contacts))
+}
+
+/// Marks the contacts that part nothing in `operation` as only touched. In a
+/// subtraction, those where each body does one thing with both its sides: what
+/// only the tool would part, as round the foot of a tool that stands on the
+/// target, is no arc, and leaves no mark on the target.
+pub(crate) fn part_nothing(operation: Operation, contacts: &mut [EdgeContact]) {
+    if operation != Operation::Subtraction {
+        return;
+    }
+    for contact in contacts {
+        let mut parted = contact.sides.iter().zip(SIDES);
+        contact.crosses &= parted.any(|(&[left, right], operand)| {
+            let of = |lie: Lie| choice(operation, operand, Side::from(lie));
+            of(left) != of(right)
+        });
+    }
 }
 
 /// Whether each edge that a contact is on has both its vertices, so that it is
@@ -208,14 +230,45 @@ pub(crate) fn keep_off(
 
 /// The new vertices of a boolean of `first` and `second`, and the contacts
 /// between them, in the order of their ends. Straight edges have contacts: a
-/// curved one that shares a stretch with a face is `EdgeOnFace`, as are faces
-/// that overlap and a contact that only a stored tolerance makes.
+/// curved one that shares a stretch with a face is `EdgeOnFace`, as is a
+/// contact that only a stored tolerance makes. So are faces on one another,
+/// wherever any two of them are not planes with one solid on each side.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    labelled_contacts(first, second, tolerance, refuse_overlap)
+    let (vertices, contacts) = labelled_contacts(first, second, tolerance, |_, _| Ok(()))?;
+    let bodies = [first, second];
+    for contact in &contacts {
+        if !lifted(bodies, contact)? {
+            // The first contact with faces on one another names the refusal.
+            for contact in &contacts {
+                refuse_overlap(bodies, contact)?;
+            }
+        }
+    }
+    Ok((vertices, contacts))
+}
+
+/// Whether the faces that are on one another at a contact, if any, are planes
+/// with one solid on each side of the two. Others are not solved yet.
+fn lifted(bodies: [&Body; 2], contact: &EdgeContact) -> Result<bool, NewVertexError> {
+    for (index, pair) in contact.on.iter().enumerate() {
+        let Some(faces) = *pair else {
+            continue;
+        };
+        // The first operand's labels are never turned round, as `keep_off` has.
+        if contact.sides[0][index / 2] != (Lie::On { same: false }) {
+            return Ok(false);
+        }
+        for (body, face) in bodies.into_iter().zip(faces) {
+            if !body.faces().get(face)?.surface().as_any().is::<Plane>() {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Refuses a contact where faces are on one another, naming the edge that it
@@ -496,10 +549,15 @@ fn judged(
     }
     let mut ways = [one, two].map(|ways| ways.map(|(_, way)| way));
     let [a, b] = ways;
-    // A contact with faces on one another has directions that are one.
-    if on.iter().all(Option::is_none)
-        && let Err([i, j]) = alternate(a, b, along, tolerance.angular())
-    {
+    // Faces that are on one another leave in one direction, and are labelled as
+    // that. Of any other two that do, neither is in or out of the other.
+    let clash = if on.iter().all(Option::is_none) {
+        alternate(a, b, along, tolerance.angular()).err()
+    } else {
+        let mut same = same_ways(a, b, tolerance.angular());
+        same.find(|&[i, j]| on[2 * i + j].is_none())
+    };
+    if let Some([i, j]) = clash {
         return Err(NewVertexError::Fault(BooleanFault::TangentContact {
             first: EntityRef::face(bodies[0].faces().id(one[i].0)?),
             second: EntityRef::face(bodies[1].faces().id(two[j].0)?),
@@ -571,6 +629,16 @@ fn met_before(from: Vector3, two: Vector3, one: Vector3, axis: Vector3) -> bool 
     }
 }
 
+/// The places in `a` and `b`, unit vectors, of each two that are one direction,
+/// strictly within the angular tolerance.
+fn same_ways(a: [Vector3; 2], b: [Vector3; 2], angular: f64) -> impl Iterator<Item = [usize; 2]> {
+    let places = [[0, 0], [0, 1], [1, 0], [1, 1]];
+    places.into_iter().filter(move |&[i, j]| {
+        // For unit vectors the length of the cross product is the sine.
+        a[i].dot(b[j]) > 0.0 && a[i].cross(b[j]).length() < angular
+    })
+}
+
 /// Whether the directions `a` and `b`, all square to `along`, alternate round
 /// it: one of `b` is met on the way from the first of `a` to the second and the
 /// other is not. The error is the first of `a` and of `b` that are one
@@ -581,13 +649,8 @@ fn alternate(
     along: Vector3,
     angular: f64,
 ) -> Result<bool, [usize; 2]> {
-    for (i, one) in a.iter().enumerate() {
-        for (j, two) in b.iter().enumerate() {
-            // For unit vectors the length of the cross product is the sine.
-            if one.dot(*two) > 0.0 && one.cross(*two).length() < angular {
-                return Err([i, j]);
-            }
-        }
+    if let Some(found) = same_ways(a, b, angular).next() {
+        return Err(found);
     }
     let [from, to] = a;
     let [one, two] = b.map(|way| met_before(from, to, way, along));

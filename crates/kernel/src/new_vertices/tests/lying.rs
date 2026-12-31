@@ -192,16 +192,33 @@ fn a_corner_short_of_an_edge_in_its_plane_touches_it_only_below_the_tolerance() 
 }
 
 #[test]
+fn edges_of_a_body_that_stands_on_a_face_are_no_refusal() {
+    let s = FRAC_1_SQRT_2;
+    for other in [
+        boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]),
+        level_block([-2.0, -2.0, 8.0], [s, s], [12.0 / s, 2.0, 2.0]),
+        level_block([8.0, 8.0, 8.0], [-s, -s], [4.0, 2.0, 2.0]),
+    ] {
+        everywhere(&cube(), &other, |a, b, _, what| {
+            for (a, b) in [(a, b), (b, a)] {
+                let found = new_vertices(a, b, tolerance());
+                assert!(found.is_ok_and(|v| !v.is_empty()), "{what}");
+            }
+        });
+    }
+}
+
+#[test]
 fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
     let s = FRAC_1_SQRT_2;
     let others = [
-        // Across the top, the same cube, and part of an edge line.
-        boxed([-2.0, 3.0, 8.0], [10.0, 5.0, 10.0]),
+        // Sunk flush across the top, and the same cube.
+        boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0]),
         cube(),
-        // Over the top from corner to corner, on its diagonal.
-        level_block([-2.0, -2.0, 8.0], [s, s], [12.0 / s, 2.0, 2.0]),
-        // Into the top from a corner.
-        level_block([8.0, 8.0, 8.0], [-s, -s], [4.0, 2.0, 2.0]),
+        // Sunk into the top from corner to corner, on its diagonal.
+        level_block([-2.0, -2.0, 6.0], [s, s], [12.0 / s, 2.0, 2.0]),
+        // Sunk into the top from a corner.
+        level_block([8.0, 8.0, 6.0], [-s, -s], [4.0, 2.0, 2.0]),
         // A drum that stands on the top.
         round(2.0, 4.0, &upright([4.0, 4.0, 8.0])),
     ];

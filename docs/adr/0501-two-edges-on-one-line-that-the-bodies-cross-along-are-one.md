@@ -36,3 +36,5 @@ ADR 499 and ADR 500 took a crossing contact as an arc where an edge of one opera
 - docs/adr, the files of PR 454, PR 499 and PR 500.
 - `crates/kernel/src/arc_edges.rs`, `crates/kernel/src/edge_contacts.rs`, `crates/kernel/src/assemble.rs`.
 - `crates/kernel/src/assemble/tests/edge_on_edge.rs`, `crates/kernel/src/arc_edges/tests.rs`.
+
+Edit (2026-12-30): PR #505 answers flat faces that overlap with one solid on each side. Under Consequences, "Curved edges and faces that overlap stay refused" now holds for curved edges, for overlaps with both solids on one side, and for cylinder walls.

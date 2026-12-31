@@ -7,9 +7,10 @@
 //! an axis holds apart, and the 4³ = 64 that cross or nest with no two ends at
 //! one coordinate. Each of those is checked in full: all three operations, both
 //! orders of the operands, against the cells of P5-10. The other 1267 have faces
-//! on one plane that meet or overlap, which the pipeline does not take yet
-//! (P5-37, P5-38). Each of them is run too, and must give a typed error or the
-//! right body.
+//! on one plane that meet or overlap. Each of them is run too, and must give a
+//! typed error or the right body. Where the faces that overlap have a box on
+//! each side, the pipeline takes them; where both boxes are on one side, it does
+//! not yet (P5-38).
 //!
 //! The relations are dealt out to parts, which run as tests side by side.
 
@@ -316,9 +317,10 @@ fn axes_that_only_meet(relation: &Relation) -> usize {
 
 /// What boxes that touch give. Where they share a corner or a stretch of an edge
 /// line there is a body, or for the union the two boxes that touch there, which
-/// no body can be. Faces on one plane that overlap are still refused, as an edge
-/// of one shares a stretch with a face of the other. A body that does come has
-/// to be what the cells have.
+/// no body can be. Where faces on one plane overlap with a box on each side,
+/// there is a body, and where both boxes are on one side they are refused, as an
+/// edge of one shares a stretch with a face of the other. A body that does come
+/// has to be what the cells have.
 fn assert_touching(which: usize, part: usize) {
     let mut rng = Rng::new(part as u64);
     let dealt = [part, TOUCHING_PARTS];
@@ -327,20 +329,23 @@ fn assert_touching(which: usize, part: usize) {
         .skip(part)
         .step_by(TOUCHING_PARTS);
     for_each_of_part(true, placed(which), dealt, |pairs, what| {
-        let meets = axes_that_only_meet(&mine.next().unwrap()) >= 2;
+        // With one such axis the boxes stand on one another, and with more
+        // they share no part of a face.
+        let shared = axes_that_only_meet(&mine.next().unwrap());
+        let (stands, meets) = (shared >= 1, shared >= 2);
         for (order, pair) in pairs.into_iter().enumerate() {
             for operation in OPERATIONS {
                 let what = format!("{what} {order} {operation:?}");
                 let touching = meets && operation == Operation::Union;
                 match pair.run(operation) {
                     Ok(result) => {
-                        assert!(meets && !touching, "{what}: a body");
+                        assert!(stands && !touching, "{what}: a body");
                         pair.assert_right(&result, operation, &mut rng, &what);
                     }
                     Err(RunError::Refused(error)) => {
                         let right = match error.fault() {
                             BooleanFault::NonManifoldResult { .. } => touching,
-                            BooleanFault::EdgeOnFace { .. } => !meets,
+                            BooleanFault::EdgeOnFace { .. } => !stands,
                             _ => false,
                         };
                         assert!(right, "{what}: {:?}", error.fault());
@@ -360,11 +365,12 @@ fn the_relations_that_touch_are_counted_by_what_they_share() {
     }
     let [one, two, edge_line, corner] = counts;
     assert_eq!([corner, edge_line, one + two], [8, 108, 1151]);
+    assert_eq!([one, two], [665, 486]);
     // Three operations in two orders: the bodies, the unions that touch in a
     // point, and the refusals.
     let meet = corner + edge_line;
-    let calls = [4 * meet, 2 * meet, 6 * (one + two)];
-    assert_eq!(calls, [464, 232, 6906]);
+    let calls = [4 * meet + 6 * two, 2 * meet, 6 * one];
+    assert_eq!(calls, [3380, 232, 3990]);
 }
 
 #[test]

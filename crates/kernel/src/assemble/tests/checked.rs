@@ -286,6 +286,15 @@ fn a_result_of_run_carries_the_report_of_its_steps() {
 }
 
 #[test]
+fn a_box_beside_a_cube_is_joined_to_it() {
+    let cube_solid = boxed(&world(), [0.0; 3], [8.0; 3]);
+    let beside = boxed(&world(), [8.0, 1.0, 1.0], [12.0, 5.0, 5.0]);
+    let [first, second] = on_one_source([&cube_solid.body, &beside.body], 0);
+    let result = run(Operation::Union, first, second, options()).unwrap();
+    assert_eq!(counts(result.body()), [16, 24, 11, 12, 1, 0]);
+}
+
+#[test]
 fn what_a_step_refuses_hands_the_operands_back() {
     let cube_solid = boxed(&world(), [0.0; 3], [8.0; 3]);
     let fault = |other: &Solid, operation| {
@@ -293,9 +302,9 @@ fn what_a_step_refuses_hands_the_operands_back() {
         let [first, second] = operands.each_ref().map(Body::duplicate);
         why(run(operation, first, second, options()), &operands)
     };
-    // A side of one on a side of the other, found with the new vertices.
-    let beside = boxed(&world(), [8.0, 1.0, 1.0], [12.0, 5.0, 5.0]);
-    let found = fault(&beside, Operation::Union);
+    // A side of one flush in a side of the other, found with the new vertices.
+    let flush = boxed(&world(), [4.0, 1.0, 1.0], [8.0, 5.0, 5.0]);
+    let found = fault(&flush, Operation::Union);
     assert!(
         matches!(found, Why::Fault(BooleanFault::EdgeOnFace { .. })),
         "{found:?}"

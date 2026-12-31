@@ -315,12 +315,31 @@ fn edges_that_lean_apart_by_the_tolerance_or_more_are_refused() {
     }
 }
 
+// Under the tolerance long, the end of the prism is on the side of the cube, with
+// one solid on each side, and the two are joined there. The union lacks what the
+// two share to within the tolerance over the end of the prism.
+#[test]
+fn a_prism_that_ends_under_the_tolerance_inside_a_side_is_joined_to_it() {
+    let cube = PLAIN().block(CUBE[0], CUBE[1]);
+    let length = 1.0 - 1.0 / 1024.0;
+    let low = 8.0 - length * T;
+    let corners = PRISM.map(|[x, z]| [f64::from(x), low, f64::from(z)]);
+    let prism = pushed(&PLAIN(), &corners, [0.0, 4.0, 0.0]);
+    for pair in [[&cube.body, &prism], [&prism, &cube.body]] {
+        let result = run_of(Operation::Union, pair);
+        assert_eq!(counts(result.body())[4], 1);
+        let found = measures(result.body(), 512.0)[0];
+        let exact = 544.0 - 4.0 * length * T;
+        assert!((found - exact).abs() <= 8.0 * T, "{found}, not {exact}");
+    }
+}
+
 // The two edges are on one another from the near end of the prism to the end of
 // the cube. Shorter than the guard band, that stretch is refused.
 #[test]
 fn a_stretch_shorter_than_the_guard_band_is_refused() {
     let cube = PLAIN().block(CUBE[0], CUBE[1]);
-    for length in [1.0 - 1.0 / 1024.0, 1.0, 99.0, 101.0] {
+    for length in [1.0, 1.0 + 1.0 / 1024.0, 99.0, 101.0] {
         let low = 8.0 - length * T;
         let corners = PRISM.map(|[x, z]| [f64::from(x), low, f64::from(z)]);
         let prism = pushed(&PLAIN(), &corners, [0.0, 4.0, 0.0]);

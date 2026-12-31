@@ -571,3 +571,48 @@ fn heights_that_drift_apart_in_steps_are_refused() {
         assert_eq!(refused(&two.union(block(6.0, 2.0 * step))), refuses);
     }
 }
+
+/// Places up to 250 from the origin, where the coordinates round differently.
+fn places() -> impl Iterator<Item = [f64; 2]> {
+    (0..400).map(|k| [k * 197 % 401, k * 311 % 397].map(|n| f64::from(n) * 1.25 - 250.0))
+}
+
+// Drums of radii 3 and 2 that touch at (1.8, 2.4), the second then moved by
+// `along` across the way between their centres: the gap is along^2 / 10. At
+// 1e-5 that is 1e-11, and rounding decides whether it is a touch or refused.
+#[test]
+fn drums_moved_across_their_touch_still_touch_or_are_refused() {
+    for [x, y] in places() {
+        let answer = |along: f64| {
+            let beside = [x + 3.0 + 0.8 * along, y + 4.0 - 0.6 * along];
+            body(&drum([x, y], 3.0, [0.0, 10.0]).union(drum(beside, 2.0, [3.0, 13.0])))
+        };
+        assert_eq!(answer(0.9e-5), Some(false), "{x} {y}");
+        assert_ne!(answer(1e-5), Some(true), "{x} {y}");
+        assert_eq!(answer(1.1e-5), None, "{x} {y}");
+    }
+}
+
+// A drum of radius 0.075 and height 4 less one of 0.050005 and height 1 that
+// passes out of it by 5e-6, over less than 1e-7 of area. What is taken from the
+// second first, by a drum of 0.125 that touches the first, is out there too. The
+// touch is moved across again: the gap is along^2 / 0.4, 1e-11 at 2e-6.
+#[test]
+fn a_volume_beside_a_touch_moved_across_is_right_or_refused() {
+    let want = PI * (4.0 * 0.075 * 0.075 - 0.050005 * 0.050005);
+    for [x, y] in places() {
+        for (along, answered) in [(1.8e-6, Some(true)), (2e-6, None), (2.2e-6, Some(false))] {
+            let kept = drum([x, y + 0.025], 0.050005, [0.0, 1.0]).less(drum(
+                [x + along, y + 0.2],
+                0.125,
+                [0.0, 3.0],
+            ));
+            let solid = drum([x, y], 0.075, [0.0, 4.0]).less(kept);
+            let got = std::panic::catch_unwind(|| solid.volume());
+            assert!(answered.is_none_or(|due| due == got.is_ok()), "{x} {y}");
+            if let Ok(volume) = got {
+                assert!((volume - want).abs() < 1e-7, "{x} {y}: {volume}");
+            }
+        }
+    }
+}

@@ -1013,6 +1013,47 @@ mod tests {
         }
     }
 
+    // The two distances from (3, 4) and (-3, -4) to the origin are 5 each.
+    #[test]
+    fn a_point_is_clear_of_an_arc_only_past_the_length_of_it() {
+        let (q, a, b) = (
+            Point2::new(0.0, 0.0),
+            Point2::new(3.0, 4.0),
+            Point2::new(-3.0, -4.0),
+        );
+        assert!(clear_of(q, a, b, 10.0_f64.next_down()));
+        assert!(!clear_of(q, a, b, 10.0));
+        assert!(!clear_of(q, a, b, 10.0_f64.next_up()));
+    }
+
+    #[test]
+    fn an_arc_is_bounded_only_where_no_point_of_it_can_overflow() {
+        let sized = |size: f64| arc_of(&circle2_at_origin(size));
+        assert!(sized(1e300_f64.next_down()).is_some());
+        assert!(sized(1e300).is_none());
+        assert!(sized(1e300_f64.next_up()).is_none());
+        let line = geometry::Line2::new(
+            Point2::new(0.0, 0.0),
+            Vector2::new(1.0, 0.0),
+            ParameterRange::new(0.0, 1.0).unwrap(),
+        )
+        .unwrap();
+        assert!(arc_of(&line).is_none());
+        let (speed, slack) = sized(2.0).unwrap();
+        assert_eq!(speed, 2.0);
+        assert!(slack > 0.0 && slack < 1e-12);
+    }
+
+    fn circle2_at_origin(radius: f64) -> Circle2 {
+        Circle2::new(
+            Point2::new(0.0, 0.0),
+            Vector2::new(radius, 0.0),
+            geometry::Winding::CounterClockwise,
+            ParameterRange::FULL_TURN,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn an_s_shaped_piece_whose_midpoint_is_on_its_chord_is_still_refined() {
         let knots =

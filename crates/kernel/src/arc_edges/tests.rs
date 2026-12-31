@@ -495,6 +495,48 @@ fn a_merged_edge_stores_a_gap_from_the_tolerance_up_to_the_growth_limit() {
     assert!(fault, "{:?}", past.map(|_| ()));
 }
 
+// The top rim of the flush pocket is tilted by half a tolerance. No contact is
+// found further off than the tolerance, so its arc is made at tighter ones.
+#[test]
+fn a_rim_off_its_plane_by_a_tighter_tolerance_stores_the_gap() {
+    let gap = T / 2.0;
+    let (sin, cos) = (gap / 2.0).atan().sin_cos();
+    let cube = block(
+        [8.0; 3],
+        &frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        tolerance(),
+    );
+    let place = frame(
+        [4.0 - 3.0 * sin, 4.0, 8.0 - 3.0 * cos],
+        [sin, 0.0, cos],
+        [cos, 0.0, -sin],
+    );
+    let drum = cylinder(2.0, 3.0, &place, tolerance());
+    let ids = IdSource::new();
+    let [a, b] = [drum.unwrap().body, cube.unwrap().body].map(|from| {
+        let mut body = Body::new(ids.clone());
+        body.copy_from_with_new_ids(&from).unwrap();
+        body
+    });
+    let (new, contacts) = touching_contacts(&a, &b, tolerance()).unwrap();
+    let cuts = [
+        split_edges(&a, Operand::First, &new, tolerance()).unwrap(),
+        split_edges(&b, Operand::Second, &new, tolerance()).unwrap(),
+    ];
+    let made = |linear: f64| {
+        let at = Tolerance::new(linear, tolerance().angular()).unwrap();
+        let edges = contact_edges([&a, &b], [&cuts[0], &cuts[1]], &contacts, at).unwrap();
+        assert!(!edges.is_empty());
+        edges
+            .iter()
+            .filter_map(|edge| edge.tolerance)
+            .reduce(f64::max)
+    };
+    assert_eq!(made(tolerance().linear()), None);
+    let stored = made(T / 4.0).unwrap();
+    assert!((stored - gap).abs() < 1e-3 * gap, "{stored} not {gap}");
+}
+
 fn two_names() -> [EntityRef; 2] {
     let ids = IdSource::new();
     let body = block(

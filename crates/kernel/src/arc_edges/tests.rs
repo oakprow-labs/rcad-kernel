@@ -587,17 +587,33 @@ fn a_rim_is_measured_where_it_is_farthest_from_the_plane() {
     }
 }
 
+/// A drum of radius 2 pushed out of a circle, whose caps end at its rims.
+fn pushed(height: f64, place: Frame) -> Body {
+    let circle = Circle::new(place, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let curves = vec![construct::ProfileCurve::Circle(circle)];
+    let angle = tolerance().angular();
+    let profile = construct::Profile::new(curves, Vec::new(), angle, tolerance()).unwrap();
+    let up = place.z_axis() * height;
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    made.body().duplicate()
+}
+
 /// Drums of radius 2, 0 to 3 and on it one to 5, its base at `over` from the
 /// top of the first. Its seam is `seam` radians round, and it is upside down if
-/// `down` is set.
-fn stacked(seam: f64, down: bool, over: f64) -> (Body, Body) {
+/// `down` is set. Its caps end at its rims if `tight` is set.
+fn stacked(seam: f64, down: bool, over: f64, tight: bool) -> (Body, Body) {
     let low = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let (sin, cos) = seam.sin_cos();
     let (z, up) = if down { (5.0, -1.0) } else { (3.0, 1.0) };
     let high = frame([over, 0.0, z], [0.0, 0.0, up], [cos, sin, 0.0]);
+    let low = cylinder(2.0, 3.0, &low, tolerance()).unwrap().body;
+    let high = if tight {
+        pushed(2.0, high)
+    } else {
+        cylinder(2.0, 2.0, &high, tolerance()).unwrap().body
+    };
     let ids = IdSource::new();
-    let [a, b] = [(3.0, low), (2.0, high)].map(|(height, place)| {
-        let drum = cylinder(2.0, height, &place, tolerance()).unwrap().body;
+    let [a, b] = [low, high].map(|drum| {
         let mut body = Body::new(ids.clone());
         body.copy_from_with_new_ids(&drum).unwrap();
         body
@@ -658,10 +674,16 @@ fn a_rim_on_a_rim_is_one_edge_of_both() {
     let turns = [(0.0, 1), (1.0, 2), (PI, 2)];
     for (seam, arcs) in turns {
         for down in [false, true] {
-            let (a, b) = stacked(seam, down, 0.0);
+            let (a, b) = stacked(seam, down, 0.0, false);
             for (a, b) in [(&a, &b), (&b, &a)] {
                 let (edges, second) = rims_joined(a, b, T);
                 assert_eq!(edges.len(), arcs, "{seam} {down}");
+                // Two arcs have the same ends, and are two pieces all the same.
+                if let [one, two] = &edges[..] {
+                    let of = |edge: &ArcEdge| edge.held.as_ref().and_then(|held| held.of(1));
+                    assert_ne!(of(one), of(two), "{seam} {down}");
+                    assert_ne!(one.curve.domain(), two.curve.domain(), "{seam} {down}");
+                }
                 for edge in &edges {
                     let [one, two] = edge.names;
                     assert!(one.kind == crate::Kind::Edge && two.kind == one.kind && one != two);
@@ -673,13 +695,13 @@ fn a_rim_on_a_rim_is_one_edge_of_both() {
     }
 }
 
-// The second drum is half a tolerance to the side, so that its rim leaves the
-// tight domain of its cap by that much where the first's is followed.
+// The second drum is half a tolerance to the side. Where its caps end at its
+// rims, the first's circle leaves the domain of one by that much.
 #[test]
 fn a_rim_beside_the_other_stores_the_gap_from_a_tighter_tolerance_on() {
     let off = T / 2.0;
-    for seam in [0.0, 1.0] {
-        let (a, b) = stacked(seam, false, off);
+    for (seam, tight) in [(0.0, false), (1.0, false), (0.0, true), (1.0, true)] {
+        let (a, b) = stacked(seam, false, off, tight);
         let (edges, second) = rims_joined(&a, &b, T);
         assert!(!edges.is_empty());
         for edge in &edges {
@@ -741,4 +763,37 @@ fn a_rim_on_a_wall_is_measured_across_the_axis_too() {
         let (_, found) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
         assert!((found - off).abs() < 1e-9, "{found} not {off}");
     }
+}
+
+// A cap that ends at its own rim, whose centre is half a tolerance along `x`
+// from that of the circle that is followed. The circle leaves the domain at
+// its far side only, where an arc round half a turn has no end.
+#[test]
+fn a_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it() {
+    let off = T / 2.0;
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(off - 2.0, off + 2.0).unwrap();
+    let across = ParameterRange::new(-2.0, 2.0).unwrap();
+    let cap = Plane::new(place, along, across, tolerance()).unwrap();
+    let range = ParameterRange::new(PI / 2.0, 3.0 * PI / 2.0).unwrap();
+    let circle = Circle::new(place, 2.0, range, tolerance()).unwrap();
+    let curve: SharedCurve = Arc::new(circle);
+    let start = Vector2::new(2.0, 0.0);
+    let way = Winding::CounterClockwise;
+    let centre = Point2::new(off, 0.0);
+    let own = Circle2::new(centre, start, way, ParameterRange::FULL_TURN).unwrap();
+    let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+    assert!((found - off).abs() < 1e-12, "{found} not {off}");
+    assert_eq!(made.domain(), range);
+    let at = made.evaluate(PI).unwrap();
+    assert!(
+        (at.u - (off - 2.0)).abs() < 1e-12 && at.v.abs() < 1e-12,
+        "{at:?}"
+    );
+    // Where the circle that is followed stays inside, it is drawn.
+    let wide = ParameterRange::new(-2.0, off + 2.0).unwrap();
+    let cap = Plane::new(place, wide, across, tolerance()).unwrap();
+    let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+    assert!(found < 1e-12, "{found}");
+    assert!((made.evaluate(PI).unwrap().u + 2.0).abs() < 1e-12);
 }

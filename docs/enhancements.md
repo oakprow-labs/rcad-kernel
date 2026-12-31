@@ -631,17 +631,15 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** The fix for faces at a right angle, after P5-38, part 1.
 
-## Round rims that cross on one plane can be slow
+## A point is still placed slowly against spline p-curves
 
-**What.** A boolean whose round rims cross on one flat face can take seconds in a release build. A review of the change that answered these calls measured 2.0 s for one union of a cube with a blind pocket of radius 2.5 and two joined drums of radius 5 and 2.5 flush with it, at a unit of 1 mm, 2.0 s for a ring of radius 4 and 2 with a drum of radius 2 on it at 30 mm, and 13.95 s for the worst call of its sweep, at 30 mm. Its sweep had no call over 0.5 s before the change, where these were refused. A second review sweep, four processes at once, answered 2,021 calls that the change lifts from `EdgeOnFace`: the median took 24 ms, but about one in nine took over 0.5 s (236), 84 over 2 s and 6 over 10 s, up to 13.2 s at a unit of 1000 mm, so it is not confined to units of 1 mm and 30 mm. The times are somewhat high for the shared machine. One call of it that was refused (`UnsupportedPair`, 1000 mm per unit) took 26.8 s; it was not timed before the change. A third review found a plain pair that takes 60 to 73 s for each of its six calls at 1000 mm per unit, and 2.0 to 2.3 s at 1 mm per unit, on a shared machine: a drum of radius 2.5 at (4, 2.5) less a coaxial one of radius 1.5, height 0 to 3, and on it a drum of radius 2 at (6, 2.5) joined with one of radius 4 at (2.5, 5), height 3 to 5. So the time grows with the unit.
+**What.** To place a point in a face, `locate_in_face` halves each curved p-curve until it is within half the tolerance, which for a circle of radius 2,500 mm is some 500,000 pieces. A circle or an ellipse is now halved only next to the point, but a spline p-curve, such as that of an oblique cut on a cylinder, is still halved all over, once for every point. How long that takes was not measured. With round rims on flat faces, where it was measured, each call of a drum of radius 2.5 less a coaxial one of radius 1.5, against drums of radius 2 and 4 joined on it, fell from 2.4 to 2.6 s to about 0.02 s at 1 mm per unit, and from 62 to 75 s to 0.11 to 0.16 s at 1000 mm per unit (release build, shared machine). A sweep of 20,392 calls at 1, 30 and 1000 mm per unit had a slowest call of 65 s before and 0.33 s after. Those calls still grow slower with the unit, and where the rest of their time goes was not looked into.
 
-**When it matters.** For a caller that combines many round parts set on one face. The answers are right.
-
-**Cause.** Not isolated. In the one case timed step by step, nearly all the time went into finding and judging the contacts. In the slow pair of the third review about 58 s went into judging them, 1.3 s into finding new vertices and 0.5 s into finding stretches. The likely place is `overlapping` in `crates/kernel/src/edge_contacts.rs`, which follows each curved side of a face with 32 straight pieces and tests points against the face.
+**When it matters.** For a boolean or many point queries on large faces bounded by spline p-curves. The answers are right.
 
 **Options.**
-1. **Profile it and cut the work there,** for example by comparing boxes before the point-in-face test. Recommended.
-2. Leave it until a model needs it.
+1. **Measure it first, then leave a spline piece unhalved where the point is clear of the box of its control points over that range.** Recommended: the curve is inside that box, so the answer cannot change.
+2. Keep the pieces of a face between points, and halve further only next to each.
 
 **Source.** P5-38, curved edges in flat faces.
 

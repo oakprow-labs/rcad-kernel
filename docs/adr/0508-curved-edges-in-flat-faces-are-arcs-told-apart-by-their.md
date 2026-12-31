@@ -38,3 +38,5 @@ The search for contacts already found and labelled circle and ellipse edges that
 - ADR 0494, ADR 0496, ADR 0497, ADR 0501, ADR 0506, ADR 0507.
 - `crates/kernel/src/arc_edges.rs` (`edge_in_face`, `piece`, `stored`, `pcurve_on_plane`), `crates/kernel/src/new_arcs.rs` (`rims`, `is_rim`), `crates/kernel/src/edge_contacts.rs` (`edge_contacts`, `keep_off`), `crates/kernel/src/face_groups/inside.rs` (`keep_off_curve`).
 - `crates/kernel/src/assemble/tests/drums_on_planes.rs`.
+
+Edit (2026-12-31): PR #PRNUM removes the slowness of round rims that cross on one plane that is named above: `locate_in_face` halves a circle or an ellipse p-curve only next to the point. The entry in docs/enhancements.md now records what is left, spline p-curves.

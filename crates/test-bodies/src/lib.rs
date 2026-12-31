@@ -34,6 +34,7 @@ mod place;
 pub mod placements;
 mod prism;
 pub mod same;
+pub mod touching;
 
 pub use blind_hole::{BlindHole, block_with_blind_hole};
 pub use block::block;

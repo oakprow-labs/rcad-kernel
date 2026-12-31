@@ -1,0 +1,424 @@
+//! What a boolean of two bodies that touch must give, for upright prisms: a
+//! disc or a polygon times a range of heights, and unions, intersections and
+//! differences of these. Nothing here uses the modeller.
+//!
+//! - **The volume** is, between two heights at which a prism starts or ends,
+//!   the area of the cross-section times the height. The area is the integral
+//!   round its boundary, of segments and arcs of circles, each in closed form.
+//! - **Whether it is a body** is asked at every point of the plane where two
+//!   sides or circles meet. On a small circle about it, each surface cuts the
+//!   circle at angles known in closed form, and the middle of each arc tells
+//!   solid from empty. Two arcs of each, or more, is a line that four faces
+//!   share. At a height where a prism starts or ends, the arcs just below and
+//!   just above that overlap are one part.
+//!
+//! Both are for scenes worked out by hand, a few millimetres to some tens
+//! across, where what does not touch is further apart than 0.001.
+
+use std::f64::consts::TAU;
+
+type P = [f64; 2];
+
+/// The radius of the small circle about a point where curves meet.
+const PROBE: f64 = 1e-4;
+/// How far to each side of a boundary piece the solid is asked about.
+const SIDE: f64 = 1e-9;
+/// Points and angles this close are one.
+const SAME: f64 = 1e-8;
+/// Where on a piece its sides are asked about: away from its middle, where a
+/// symmetric scene has its tangencies.
+const AT: f64 = 0.4142;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Node {
+    Disc(P, f64, [f64; 2]),
+    Polygon(Vec<P>, [f64; 2]),
+    Union(Box<Node>, Box<Node>),
+    Intersection(Box<Node>, Box<Node>),
+    Less(Box<Node>, Box<Node>),
+}
+
+/// A side of a polygon or the circle of a disc.
+#[derive(Debug, Clone, Copy)]
+enum Curve {
+    Segment(P, P),
+    Circle(P, f64),
+}
+
+fn plus([x, y]: P, [u, v]: P, t: f64) -> P {
+    [x + u * t, y + v * t]
+}
+
+fn minus([x, y]: P, [u, v]: P) -> P {
+    [x - u, y - v]
+}
+
+fn dot([x, y]: P, [u, v]: P) -> f64 {
+    x * u + y * v
+}
+
+fn cross([x, y]: P, [u, v]: P) -> f64 {
+    x * v - y * u
+}
+
+fn length(v: P) -> f64 {
+    dot(v, v).sqrt()
+}
+
+fn polar(angle: f64) -> P {
+    let (sin, cos) = angle.sin_cos();
+    [cos, sin]
+}
+
+fn angle_of([x, y]: P) -> f64 {
+    y.atan2(x).rem_euclid(TAU)
+}
+
+fn sorted(mut values: Vec<f64>) -> Vec<f64> {
+    values.sort_by(f64::total_cmp);
+    values.dedup_by(|next, last| *next - *last <= SAME);
+    values
+}
+
+/// Angles in order round the circle, each once.
+fn round(angles: Vec<f64>) -> Vec<f64> {
+    let mut angles = sorted(angles.into_iter().map(|a| a.rem_euclid(TAU)).collect());
+    if angles.len() > 1 && angles[0] + TAU - angles[angles.len() - 1] <= SAME {
+        angles.pop();
+    }
+    angles
+}
+
+impl Curve {
+    fn holds(self, point: P) -> bool {
+        match self {
+            Self::Segment(a, b) => {
+                let d = minus(b, a);
+                let t = dot(minus(point, a), d) / dot(d, d);
+                length(minus(point, plus(a, d, t.clamp(0.0, 1.0)))) <= SAME
+            }
+            Self::Circle(centre, r) => (length(minus(point, centre)) - r).abs() <= SAME,
+        }
+    }
+
+    /// The points that two curves share: where they cross or touch, and the
+    /// ends of the stretch where two sides run along each other.
+    fn meets(self, other: Self) -> Vec<P> {
+        use Curve::{Circle, Segment};
+        let found: Vec<P> = match (self, other) {
+            (Segment(a, b), Segment(c, d)) => {
+                let (u, v) = (minus(b, a), minus(d, c));
+                let turn = cross(u, v);
+                if turn.abs() <= SAME * length(u) * length(v) {
+                    vec![a, b, c, d]
+                } else {
+                    vec![plus(a, u, cross(minus(c, a), v) / turn)]
+                }
+            }
+            (Segment(a, b), Circle(centre, r)) => {
+                let d = minus(b, a);
+                let along = plus([0.0; 2], d, 1.0 / length(d));
+                let foot = plus(a, along, dot(minus(centre, a), along));
+                chord(
+                    foot,
+                    along,
+                    r * r - dot(minus(centre, foot), minus(centre, foot)),
+                )
+            }
+            (Circle(..), Segment(..)) => return other.meets(self),
+            (Circle(c, r), Circle(e, s)) => {
+                let d = minus(e, c);
+                let apart = length(d);
+                if apart <= SAME {
+                    Vec::new()
+                } else {
+                    let along = plus([0.0; 2], d, 1.0 / apart);
+                    let a = (apart * apart + r * r - s * s) / (2.0 * apart);
+                    chord(plus(c, along, a), [-along[1], along[0]], r * r - a * a)
+                }
+            }
+        };
+        found
+            .into_iter()
+            .filter(|&p| self.holds(p) && other.holds(p))
+            .collect()
+    }
+
+    /// The angles at which it cuts the probe circle about `point`.
+    fn cuts(self, point: P) -> Vec<f64> {
+        let (towards, cos) = match self {
+            Self::Segment(a, b) => {
+                let d = minus(b, a);
+                let normal = plus([0.0; 2], [-d[1], d[0]], 1.0 / length(d));
+                (normal, -dot(normal, minus(point, a)) / PROBE)
+            }
+            Self::Circle(centre, r) => {
+                let from = minus(point, centre);
+                let apart = length(from);
+                (
+                    from,
+                    (r * r - apart * apart - PROBE * PROBE) / (2.0 * PROBE * apart),
+                )
+            }
+        };
+        if cos.abs() <= 1.0 {
+            let turn = cos.acos();
+            let middle = angle_of(towards);
+            vec![middle - turn, middle + turn]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The pieces between the points where others meet it, each from one
+    /// parameter to another: a fraction of a side, or an angle of a circle.
+    fn pieces(self, points: &[P]) -> Vec<[f64; 2]> {
+        let on = points.iter().copied().filter(|&p| self.holds(p));
+        let ends = match self {
+            Self::Segment(a, b) => {
+                let d = minus(b, a);
+                let along = on.map(|p| dot(minus(p, a), d) / dot(d, d));
+                sorted(along.chain([0.0, 1.0]).collect())
+            }
+            Self::Circle(centre, _) => {
+                let mut ends = round(on.map(|p| angle_of(minus(p, centre))).collect());
+                if ends.is_empty() {
+                    ends.push(0.0);
+                }
+                ends.push(ends[0] + TAU);
+                ends
+            }
+        };
+        ends.windows(2).map(|w| [w[0], w[1]]).collect()
+    }
+
+    /// The point at `t`, and the unit normal to the left of the way there.
+    fn at(self, t: f64) -> (P, P) {
+        match self {
+            Self::Segment(a, b) => {
+                let d = minus(b, a);
+                let normal = plus([0.0; 2], [-d[1], d[0]], 1.0 / length(d));
+                (plus(a, d, t), normal)
+            }
+            Self::Circle(centre, r) => (plus(centre, polar(t), r), plus([0.0; 2], polar(t), -1.0)),
+        }
+    }
+
+    /// Half the integral of `x dy - y dx` over a piece.
+    fn integral(self, [from, to]: [f64; 2]) -> f64 {
+        match self {
+            Self::Segment(..) => cross(self.at(from).0, self.at(to).0) / 2.0,
+            Self::Circle([x, y], r) => {
+                let ([c0, s0], [c1, s1]) = (polar(from), polar(to));
+                (r * r * (to - from) + r * x * (s1 - s0) - r * y * (c1 - c0)) / 2.0
+            }
+        }
+    }
+}
+
+/// The points at `half` to each side of `foot` along `way`, where `squared` is
+/// `half` squared: one where that is nothing to rounding.
+fn chord(foot: P, way: P, squared: f64) -> Vec<P> {
+    if squared < -SAME {
+        Vec::new()
+    } else if squared <= SAME {
+        vec![foot]
+    } else {
+        let half = squared.sqrt();
+        vec![plus(foot, way, -half), plus(foot, way, half)]
+    }
+}
+
+/// Every point that two of the curves share.
+fn meeting(curves: &[Curve]) -> Vec<P> {
+    let mut points: Vec<P> = Vec::new();
+    for (i, curve) in curves.iter().enumerate() {
+        for other in &curves[i + 1..] {
+            for p in curve.meets(*other) {
+                if points.iter().all(|&q| length(minus(p, q)) > SAME) {
+                    points.push(p);
+                }
+            }
+        }
+    }
+    points
+}
+
+/// How many parts the solid and the empty make of the arcs of these layers,
+/// one above the other.
+fn parts(layers: &[&[bool]]) -> [usize; 2] {
+    let n = layers[0].len();
+    let mut seen = vec![false; n * layers.len()];
+    let mut count = [0; 2];
+    for start in 0..seen.len() {
+        if seen[start] {
+            continue;
+        }
+        let solid = layers[start / n][start % n];
+        count[usize::from(!solid)] += 1;
+        let mut open = vec![start];
+        while let Some(node) = open.pop() {
+            let (layer, k) = (node / n, node % n);
+            if seen[node] || layers[layer][k] != solid {
+                continue;
+            }
+            seen[node] = true;
+            open.push(layer * n + (k + 1) % n);
+            open.push(layer * n + (k + n - 1) % n);
+            for above_or_below in 0..layers.len() {
+                open.push(above_or_below * n + k);
+            }
+        }
+    }
+    count
+}
+
+impl Node {
+    fn contains(&self, p: P, z: f64) -> bool {
+        match self {
+            Self::Disc(centre, r, [low, high]) => {
+                *low < z && z < *high && length(minus(p, *centre)) < *r
+            }
+            Self::Polygon(corners, [low, high]) => {
+                let crossed = sides(corners).filter(|&(a, b)| {
+                    (a[1] > p[1]) != (b[1] > p[1])
+                        && p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1])
+                });
+                *low < z && z < *high && crossed.count() % 2 == 1
+            }
+            Self::Union(a, b) => a.contains(p, z) || b.contains(p, z),
+            Self::Intersection(a, b) => a.contains(p, z) && b.contains(p, z),
+            Self::Less(a, b) => a.contains(p, z) && !b.contains(p, z),
+        }
+    }
+
+    /// Adds the curves of every prism, and the heights at which it starts and
+    /// ends.
+    fn collect(&self, curves: &mut Vec<Curve>, heights: &mut Vec<f64>) {
+        match self {
+            Self::Disc(centre, r, ends) => {
+                curves.push(Curve::Circle(*centre, *r));
+                heights.extend(ends);
+            }
+            Self::Polygon(corners, ends) => {
+                curves.extend(sides(corners).map(|(a, b)| Curve::Segment(a, b)));
+                heights.extend(ends);
+            }
+            Self::Union(a, b) | Self::Intersection(a, b) | Self::Less(a, b) => {
+                a.collect(curves, heights);
+                b.collect(curves, heights);
+            }
+        }
+    }
+
+    fn area(&self, curves: &[Curve], points: &[P], z: f64) -> f64 {
+        // Pieces that two curves share are taken once.
+        let mut taken: Vec<P> = Vec::new();
+        let mut area = 0.0;
+        for &curve in curves {
+            for [from, to] in curve.pieces(points) {
+                let middle = curve.at((from + to) / 2.0).0;
+                if taken.iter().any(|&p| length(minus(p, middle)) <= SAME) {
+                    continue;
+                }
+                let (p, left) = curve.at(from + (to - from) * AT);
+                let [on_left, on_right] =
+                    [SIDE, -SIDE].map(|side| self.contains(plus(p, left, side), z));
+                if on_left != on_right {
+                    taken.push(middle);
+                    let way = if on_left { 1.0 } else { -1.0 };
+                    area += way * curve.integral([from, to]);
+                }
+            }
+        }
+        area
+    }
+}
+
+fn sides(corners: &[P]) -> impl Iterator<Item = (P, P)> + '_ {
+    let next = corners.iter().cycle().skip(1);
+    corners.iter().copied().zip(next.copied())
+}
+
+/// A solid of upright prisms.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Upright(Node);
+
+impl Upright {
+    /// The drum on the disc of `radius` about `centre`, between two heights,
+    /// the lower first.
+    pub fn disc(centre: [f64; 2], radius: f64, heights: [f64; 2]) -> Self {
+        Self(Node::Disc(centre, radius, heights))
+    }
+
+    /// The prism on the simple polygon with these corners, between two
+    /// heights, the lower first.
+    pub fn polygon(corners: &[[f64; 2]], heights: [f64; 2]) -> Self {
+        Self(Node::Polygon(corners.to_vec(), heights))
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        Self(Node::Union(Box::new(self.0), Box::new(other.0)))
+    }
+
+    pub fn intersection(self, other: Self) -> Self {
+        Self(Node::Intersection(Box::new(self.0), Box::new(other.0)))
+    }
+
+    /// `self` less `other`.
+    pub fn less(self, other: Self) -> Self {
+        Self(Node::Less(Box::new(self.0), Box::new(other.0)))
+    }
+
+    /// In closed form.
+    pub fn volume(&self) -> f64 {
+        let (curves, heights) = self.parts_of();
+        let points = meeting(&curves);
+        heights
+            .windows(2)
+            .map(|w| self.0.area(&curves, &points, (w[0] + w[1]) / 2.0) * (w[1] - w[0]))
+            .sum()
+    }
+
+    /// Whether the solid is a body: nowhere do two parts of it, or two parts
+    /// of what is outside it, meet only along a line or at a point.
+    pub fn is_manifold(&self) -> bool {
+        let (curves, heights) = self.parts_of();
+        // One height under the lowest prism, one between each two, one over
+        // the highest.
+        let (Some(&lowest), Some(&highest)) = (heights.first(), heights.last()) else {
+            return true;
+        };
+        let between = heights.windows(2).map(|w| (w[0] + w[1]) / 2.0);
+        let levels: Vec<f64> = [lowest - 1.0]
+            .into_iter()
+            .chain(between)
+            .chain([highest + 1.0])
+            .collect();
+        meeting(&curves).into_iter().all(|point| {
+            let cuts = round(curves.iter().flat_map(|c| c.cuts(point)).collect());
+            let middles: Vec<P> = (0..cuts.len().max(1))
+                .map(|k| {
+                    let from = cuts.get(k).copied().unwrap_or(0.0);
+                    let to = cuts.get(k + 1).copied();
+                    let to = to.unwrap_or_else(|| cuts.first().copied().unwrap_or(0.0) + TAU);
+                    plus(point, polar((from + to) / 2.0), PROBE)
+                })
+                .collect();
+            let layers: Vec<Vec<bool>> = levels
+                .iter()
+                .map(|&z| middles.iter().map(|&m| self.0.contains(m, z)).collect())
+                .collect();
+            let whole = |layers: &[&[bool]]| parts(layers).into_iter().all(|n| n <= 1);
+            layers.iter().all(|layer| whole(&[layer]))
+                && layers.windows(2).all(|w| whole(&[&w[0], &w[1]]))
+        })
+    }
+
+    /// The curves of the cross-sections, and the heights in order.
+    fn parts_of(&self) -> (Vec<Curve>, Vec<f64>) {
+        let (mut curves, mut heights) = (Vec::new(), Vec::new());
+        self.0.collect(&mut curves, &mut heights);
+        (curves, sorted(heights))
+    }
+}

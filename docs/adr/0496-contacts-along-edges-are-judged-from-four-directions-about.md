@@ -43,4 +43,4 @@ Revisit: a model needs a contact on a curved edge, or on the part of a leaning e
 
 Edit (2026-12-31): PR #505 and PR #506 answer flat faces that overlap. That two overlapping faces of one kind are `EdgeOnFace` now holds for cylinder walls only.
 
-Edit (2026-12-31): PR #PRNUM lets the search for contacts take a circle or ellipse edge that lies in a flat face, where it is asked to. A contact is then not only a piece of a straight edge: a curved piece is keyed also by where it starts on its edge, and may start and end at one vertex. A boolean does not ask, so curved contacts are still refused there.
+Edit (2026-12-31): PR #507 lets the search for contacts take a circle or ellipse edge that lies in a flat face, where it is asked to. A contact is then not only a piece of a straight edge: a curved piece is keyed also by where it starts on its edge, and may start and end at one vertex. A boolean does not ask, so curved contacts are still refused there.

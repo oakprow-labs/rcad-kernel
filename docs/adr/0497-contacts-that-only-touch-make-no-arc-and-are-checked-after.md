@@ -38,4 +38,4 @@ P5-37 finds the stretches where a straight edge runs along a face or an edge of 
 - `crates/kernel/src/new_arcs.rs`, `crates/kernel/src/assemble.rs`, `crates/kernel/src/edge_contacts.rs`, `crates/kernel/src/new_vertices.rs`, `crates/kernel/src/new_vertices/lying.rs`.
 - `crates/kernel/src/assemble/tests/touching_edges.rs`.
 
-Edit (2026-12-31): PR #PRNUM. Where the search for contacts is asked for curved ones, a circle or ellipse edge lying in a flat face is left to the contacts by the same rule as a straight edge. In a boolean the rule still holds for straight edges only. The check after assembly takes the middle of a curved contact from its curve and not from the chord.
+Edit (2026-12-31): PR #507. Where the search for contacts is asked for curved ones, a circle or ellipse edge lying in a flat face is left to the contacts by the same rule as a straight edge. In a boolean the rule still holds for straight edges only. The check after assembly takes the middle of a curved contact from its curve and not from the chord.

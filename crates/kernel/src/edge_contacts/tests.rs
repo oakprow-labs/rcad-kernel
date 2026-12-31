@@ -1466,6 +1466,72 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
     }
 }
 
+// Keeping off the whole rim would only hold a point away from where nothing
+// touches.
+#[test]
+fn a_touched_rim_is_kept_off_only_along_the_range_of_its_contact() {
+    let cube = cube();
+    let face = face_at(&cube, p(4.0, 4.0, 8.0));
+    let place = frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
+    let on_top = |curve: &(dyn Curve + Send + Sync)| {
+        curve.as_any().is::<Circle>() && curve.evaluate(curve.domain().start()).unwrap().z < 9.0
+    };
+    let (rim, edge) = drum
+        .edges()
+        .iter()
+        .find(|(_, edge)| on_top(edge.curve()))
+        .unwrap();
+    let range = [1.0, 2.0];
+    let ends = range.map(|at| edge.curve().evaluate(at).unwrap());
+    let vertices = ends.map(|position| NewVertex {
+        position,
+        tolerance: None,
+        old: Vec::new(),
+        edges: Vec::new(),
+        faces: Vec::new(),
+    });
+    let contact = EdgeContact {
+        ends: [0, 1],
+        of: [Place::In(face), Place::On(rim)],
+        crosses: false,
+        sides: [[Lie::Outside; 2]; 2],
+        on: [None; 4],
+        range: Some(range),
+        found: (
+            0,
+            cube.faces().id(face).unwrap(),
+            cube.faces().id(face).unwrap(),
+        ),
+    };
+    let split = || SplitFaces {
+        body: cube.duplicate(),
+        vertices: Vec::new(),
+        arcs: Vec::new(),
+        faces: Default::default(),
+        touches: Vec::new(),
+        stretches: Vec::new(),
+        labels: Vec::new(),
+        overlaps: Default::default(),
+    };
+    let mut splits = [split(), split()];
+    let [one, other] = &mut splits;
+    keep_off(
+        [&cube, &drum],
+        [one, other],
+        &[contact],
+        &vertices,
+        tolerance(),
+    )
+    .unwrap();
+    let curve = splits[0].stretches[0].curve.as_ref().unwrap();
+    let domain = curve.domain();
+    for (at, want) in [domain.start(), domain.end()].into_iter().zip(ends) {
+        let found = curve.evaluate(at).unwrap();
+        assert!((found - want).length() < T, "{found:?} {want:?}");
+    }
+}
+
 /// A slab under `z = 8` whose edge at `x = 6` is rounded with radius 2, along y
 /// from 0 to 8.
 fn rounded_slab() -> Body {

@@ -1146,7 +1146,7 @@ fn a_rim_whose_own_circle_leaves_its_cap_is_refused() {
         ParameterRange::FULL_TURN,
     )
     .unwrap();
-    let curve = turned_rim(0.0, 0.0, [0.0, TAU]);
+    let curve = turned_rim(0.0, 0.0, [0.0, 4.0]);
     let hair = 1e-12;
     for low in [-2.0 - hair, -2.0 + hair] {
         let cap = cap_along([low, 2.0 + hair]);
@@ -1154,11 +1154,11 @@ fn a_rim_whose_own_circle_leaves_its_cap_is_refused() {
         if low < -2.0 {
             assert!(found.is_ok(), "{:?}", found.err());
         } else {
-            assert!(
-                matches!(found, Err(SplitFaceError::OffPatch { faces, .. }) if faces == two_names()),
-                "{:?}",
-                found.map(|found| found.1)
-            );
+            let Err(SplitFaceError::OffPatch { faces, at }) = found else {
+                panic!("{:?}", found.map(|found| found.1));
+            };
+            assert_eq!(faces, two_names());
+            assert!((at - Point3::new(2.0, 0.0, 0.0)).length() < 1e-9, "{at:?}");
         }
     }
 }

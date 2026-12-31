@@ -75,6 +75,26 @@ fn assert_boxed(to: &Frame, stack: &Body, volume: f64, level: f64, from: f64, sh
     }
 }
 
+#[track_caller]
+fn assert_guarded(found: Result<BooleanResult, RunError>, what: &str) {
+    let fault = refused(found, what);
+    let guarded = matches!(fault, BooleanFault::GuardBandViolation { .. });
+    assert!(guarded, "{what}: {fault:?}");
+}
+
+/// That a box across the joint of `stack` at 3 is refused, with its side
+/// square to the walls and with one that cuts them at a lean.
+#[track_caller]
+fn assert_box_guarded(stack: &Body, what: &str) {
+    for from in [0.0, 1.8] {
+        let across = boxed(&world(), [from, -6.0, 2.5], [6.0, 6.0, 3.5]).body;
+        for pair in [[stack, &across], [&across, stack]] {
+            let what = format!("{what}, box from {from}");
+            assert_guarded(go(Operation::Union, pair, 0), &what);
+        }
+    }
+}
+
 fn union_of(pair: [&Body; 2]) -> Body {
     go(Operation::Union, pair, 0).unwrap().body().duplicate()
 }
@@ -233,12 +253,16 @@ fn caps_under_the_tolerance_apart_are_joined_and_at_it_are_not() {
                 let found = go(Operation::Union, pair, 0);
                 // Seams in line put the two rim vertices in the guard band.
                 if seam == 0.0 {
-                    let fault = refused(found, &what);
-                    let guarded = matches!(fault, BooleanFault::GuardBandViolation { .. });
-                    assert!(guarded, "{what}: {fault:?}");
-                } else {
-                    assert_eq!(found.unwrap().body().shells().len(), 2, "{what}");
+                    assert_guarded(found, &what);
+                    continue;
                 }
+                let made = found.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                assert_eq!(made.body().shells().len(), 2, "{what}");
+                let want = [20.0 * PI, 36.0 * PI];
+                for (found, want) in measures(made.body(), 600.0).into_iter().zip(want) {
+                    assert!((found - want).abs() < 1e-6 * want, "{what}: {found} {want}");
+                }
+                assert_box_guarded(made.body(), &what);
             }
         }
         for gap in [-T, -65.0 / 64.0 * T] {
@@ -278,8 +302,10 @@ fn radii_and_axes_under_the_tolerance_apart_are_joined() {
     }
 }
 
+// These seams only: with others the union can be answered
+// (docs/enhancements.md, "Flush faces: what is left").
 #[test]
-fn axes_the_tolerance_or_more_apart_are_never_answered() {
+fn axes_the_tolerance_or_more_apart_are_refused_with_these_seams() {
     for off in [T, 65.0 / 64.0 * T, 1.5 * T] {
         for foot in [[off, 0.0, 3.0], [0.0, off, 3.0]] {
             for seam in [0.0, 1.0] {
@@ -287,10 +313,17 @@ fn axes_the_tolerance_or_more_apart_are_never_answered() {
                 for operation in OPERATIONS {
                     for pair in [[&low, &high], [&high, &low]] {
                         let what = format!("{foot:?} seam {seam} {operation:?}");
-                        let fault = refused(go(operation, pair, 0), &what);
-                        let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+                        let found = go(operation, pair, 0);
                         // At the tolerance the last bits pick the fault.
-                        assert!(on || seam == 0.0 || off == T, "{what}: {fault:?}");
+                        if off == T {
+                            refused(found, &what);
+                        } else if seam == 0.0 {
+                            assert_guarded(found, &what);
+                        } else {
+                            let fault = refused(found, &what);
+                            let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+                            assert!(on, "{what}: {fault:?}");
+                        }
                     }
                 }
             }
@@ -315,9 +348,7 @@ fn radii_more_than_the_tolerance_apart_leave_a_step() {
                     let what = format!("radius {radius} seam {seam}");
                     let found = go(Operation::Union, pair, 0);
                     if seam == 0.0 {
-                        let fault = refused(found, &what);
-                        let guarded = matches!(fault, BooleanFault::GuardBandViolation { .. });
-                        assert!(guarded, "{what}: {fault:?}");
+                        assert_guarded(found, &what);
                         continue;
                     }
                     let made = found.unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -325,8 +356,47 @@ fn radii_more_than_the_tolerance_apart_leave_a_step() {
                     for (found, want) in measures(made.body(), 600.0).into_iter().zip(want) {
                         assert!((found - want).abs() < 1e-6 * want, "{what}: {found} {want}");
                     }
+                    assert_box_guarded(made.body(), &what);
                 }
             }
+        }
+    }
+}
+
+// Seam vertices of circles that are 100 tolerances apart or more are clear of
+// one another. Sunk caps are no near miss of this kind.
+#[test]
+fn seams_in_line_refuse_gaps_and_steps_only_while_their_vertices_are_near() {
+    for (gap, step, answered) in [
+        (99.0 * T, 0.0, false),
+        (101.0 * T, 0.0, true),
+        (0.0, 99.0 * T, false),
+        (0.0, -99.0 * T, false),
+        (0.0, 101.0 * T, true),
+        (0.0, -101.0 * T, true),
+    ] {
+        let radius = 2.0 + step;
+        let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 + gap], radius, 0.0);
+        for pair in [[&low, &high], [&high, &low]] {
+            let what = format!("gap {gap} step {step}");
+            let found = go(Operation::Union, pair, 0);
+            if !answered {
+                assert_guarded(found, &what);
+                continue;
+            }
+            let made = found.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let want = 12.0 * PI + 2.0 * PI * radius * radius;
+            let [found, _] = measures(made.body(), 600.0);
+            assert!((found - want).abs() < 1e-6 * want, "{what}: {found} {want}");
+        }
+    }
+    for gap in [-T, -99.0 * T] {
+        let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 + gap], 2.0, 0.0);
+        for pair in [[&low, &high], [&high, &low]] {
+            let what = format!("gap {gap}");
+            let fault = refused(go(Operation::Union, pair, 0), &what);
+            let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+            assert!(on, "{what}: {fault:?}");
         }
     }
 }

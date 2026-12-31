@@ -469,15 +469,25 @@ fn a_flush_drum_whose_rim_is_two_contacts_between_two_vertices_is_joined() {
     assert!(touches, "{error:?}");
 }
 
-// The middle of the top, where a point that places a group is looked for first,
-// is on the rim, which only touches the target. The top of a plate is one of the
-// two faces that are asked.
+// A tool that stands on the target only touches it along its rim, which the
+// search for a point of the top keeps off as the circle that it is.
 #[test]
-fn a_tool_that_stands_with_its_rim_through_the_middle_of_the_top_leaves_it_whole() {
+fn a_touched_rim_is_kept_off_along_the_curve() {
     let plate = boxed(&world(), [0.0; 3], [8.0, 8.0, 1.0]).body;
     let tool = drum(&world(), [5.0, 4.0, 1.0], [1.0, 3.0], 0.0).body;
+    let bodies = on_one_source([&plate, &tool], 0);
+    let case = Case::build_for(Operation::Subtraction, bodies, None).unwrap();
+    let [stretch] = &case.splits[0].stretches[..] else {
+        panic!("{}", case.splits[0].stretches.len());
+    };
+    let curve = stretch.curve.as_ref().unwrap();
+    let domain = curve.domain();
+    let far = curve
+        .evaluate(0.5 * (domain.start() + domain.end()))
+        .unwrap();
+    assert!((far - p([4.0, 4.0, 1.0])).length() < 1e-9, "{far:?}");
     let found = go(Operation::Subtraction, [&plate, &tool], 0).unwrap();
-    assert_body_is(&found, body(64.0, 160.0, CUBE), 1.0, "through the middle");
+    assert_body_is(&found, body(64.0, 160.0, CUBE), 1.0, "under the tool");
 }
 
 #[test]

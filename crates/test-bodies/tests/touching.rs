@@ -473,3 +473,16 @@ fn sides_that_leave_a_point_a_hair_apart_are_one() {
         assert!(joined.is_manifold(), "{off}");
     }
 }
+
+// Two sides leave the corner (x, 0) 5e-7 of a turn apart, with a
+// third 2e-6 off it, so the probe circle passes 2.5e-13 from them. That is
+// told at the origin, and is under what rounding moves at 1000 out.
+#[test]
+fn sides_that_part_too_slowly_for_the_rounding_far_out_are_refused() {
+    for (x, want) in [(0.0, Some(false)), (1000.0, None)] {
+        let wedge = Upright::polygon(&[[x, 0.0], [x + 4.0, 2e-6], [x + 4.0, 4.0]], [0.0, 1.0]);
+        let below = boxed([x, -4.0, 0.0], [x + 4.0, 0.0, 1.0]);
+        let beside = boxed([x - 4.0, -4.0, 0.0], [x - 2e-6, 4.0, 1.0]);
+        assert_eq!(body(&wedge.union(below).union(beside)), want, "{x}");
+    }
+}

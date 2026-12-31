@@ -633,7 +633,7 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Booleans still halve every curved p-curve all round
 
-**What.** A boolean flattens the p-curves of a face with no point to stay clear of, so every curved one is halved all round to half the tolerance. On obliquely cut drums and drums drilled across at 1000 mm per unit this was 9.7 of 33 s of boolean time. Placing a point on a drum drilled across still takes about 2.6 ms there, nearly all of it (3.6 of 3.7 s over 1,306 points) measuring the point against the spline edges.
+**What.** A boolean flattens the p-curves of a face with no point to stay clear of, so every curved one is halved all round to half the tolerance. On obliquely cut drums and drums drilled across at 1000 mm per unit this was 9.7 of 33 s of boolean time. Placing a point on a drum drilled across still takes about 2.8 ms there (3.7 s over 1,306 points), nearly all of it (3.6 s) measuring the point against the spline edges.
 
 **Measured.** `locate_in_face` halves a circle, an ellipse or a spline p-curve only next to the point. For splines, on obliquely cut drums, drums drilled across and lofts, with the same answers byte for byte (6,192 boolean calls and 297,561 point queries, release build, shared machine), total time before and after was:
 

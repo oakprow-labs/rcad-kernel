@@ -14,6 +14,7 @@ use test_bodies::placements::Placements;
 use test_bodies::{block, cylinder};
 use topology::IdSource;
 
+mod curved;
 mod labels;
 
 const T: f64 = 1.0 / 1024.0;

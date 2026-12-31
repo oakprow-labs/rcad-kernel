@@ -1,0 +1,358 @@
+//! The contacts of a circle or ellipse edge that lies in a flat face, found
+//! and labelled, though a boolean still refuses them.
+
+use super::*;
+use crate::{BooleanOptions, boolean};
+
+const IN: Lie = Lie::Inside;
+const OUT: Lie = Lie::Outside;
+const SAME: Lie = Lie::On { same: true };
+const OPPOSITE: Lie = Lie::On { same: false };
+
+const EAST: [f64; 3] = [1.0, 0.0, 0.0];
+const WEST: [f64; 3] = [-1.0, 0.0, 0.0];
+
+/// A drum of radius 2 and height 4 that stands on `base`, its seam toward
+/// `seam`.
+fn drum(base: [f64; 3], seam: [f64; 3]) -> Body {
+    let [x, y, z] = base;
+    let place = frame(p(x, y, z), v(0.0, 0.0, 1.0), v(seam[0], seam[1], seam[2]));
+    cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
+}
+
+/// The cube with a plate whose top has two corners, `(6, 4)` and `(2, 4)`,
+/// that turn inward.
+fn waisted() -> Body {
+    let corners = [
+        [0.0, 0.0],
+        [8.0, 0.0],
+        [6.0, 4.0],
+        [8.0, 8.0],
+        [0.0, 8.0],
+        [2.0, 4.0],
+    ];
+    prism(&corners.map(|[x, y]| [x, y, 0.0]), [0.0, 0.0, 8.0])
+}
+
+/// A rim contact: its two ends, and a point in the middle of it.
+type Arc = [[f64; 3]; 3];
+
+/// In both orders, `flat` and `round` have exactly these contacts, each in a
+/// face of `flat` and on a circle or ellipse of `round`, with these labels.
+#[track_caller]
+fn assert_arcs(flat: &Body, round: &Body, labels: [[Lie; 2]; 2], want: &[Arc]) {
+    let (flat, round) = pair(flat, round);
+    for swapped in [false, true] {
+        let bodies = if swapped {
+            [&round, &flat]
+        } else {
+            [&flat, &round]
+        };
+        let (vertices, contacts) =
+            labelled_contacts(bodies[0], bodies[1], tolerance(), |_, _| Ok(())).unwrap();
+        assert_eq!(
+            contacts.len(),
+            want.len(),
+            "swapped {swapped}: {contacts:?}"
+        );
+        let mut left = want.to_vec();
+        for contact in contacts {
+            let ends = contact.ends.map(|i| vertices[i].position);
+            let middle = contact.middle(bodies, ends).unwrap();
+            let mut of = contact.of;
+            let mut sides = contact.sides;
+            if swapped {
+                of.reverse();
+                sides.reverse();
+            }
+            assert!(
+                matches!(of, [Place::In(_), Place::On(_)]),
+                "swapped {swapped}: {of:?}"
+            );
+            for (mut got, mut want) in sides.into_iter().zip(labels) {
+                got.sort_by_key(|side| format!("{side:?}"));
+                want.sort_by_key(|side| format!("{side:?}"));
+                assert_eq!(got, want, "swapped {swapped}");
+            }
+            assert!(contact.crosses);
+            let near = |at: Point3, to: [f64; 3]| (at - p(to[0], to[1], to[2])).length() < 2.0 * T;
+            let found = left.iter().position(|&[a, b, mid]| {
+                near(middle, mid)
+                    && (near(ends[0], a) && near(ends[1], b)
+                        || near(ends[0], b) && near(ends[1], a))
+            });
+            let found = found.unwrap_or_else(|| panic!("no {ends:?} {middle:?} in {left:?}"));
+            left.remove(found);
+        }
+    }
+}
+
+/// The fault of the search for contacts, curved ones among them, in both
+/// orders.
+#[track_caller]
+fn refusals(a: &Body, b: &Body) -> [BooleanFault; 2] {
+    let (a, b) = pair(a, b);
+    [[&a, &b], [&b, &a]].map(
+        |[a, b]| match labelled_contacts(a, b, tolerance(), |_, _| Ok(())) {
+            Err(NewVertexError::Fault(fault)) => fault,
+            other => panic!("not a fault: {other:?}"),
+        },
+    )
+}
+
+#[track_caller]
+fn assert_still_on_face(a: &Body, b: &Body) {
+    for fault in refusals(a, b) {
+        assert!(
+            matches!(fault, BooleanFault::EdgeOnFace { .. }),
+            "{fault:?}"
+        );
+    }
+}
+
+const ON_TOP: [[Lie; 2]; 2] = [[OPPOSITE, OUT]; 2];
+
+#[test]
+fn a_rim_inside_a_face_is_one_contact_that_starts_and_ends_at_the_seam() {
+    let seam = [6.0, 4.0, 8.0];
+    assert_arcs(
+        &cube(),
+        &drum([4.0, 4.0, 8.0], EAST),
+        ON_TOP,
+        &[[seam, seam, [2.0, 4.0, 8.0]]],
+    );
+}
+
+#[test]
+fn a_rim_over_the_side_of_a_face_is_a_contact_only_where_it_is_over_the_face() {
+    let [south, north, west] = [[8.0, 2.0, 8.0], [8.0, 6.0, 8.0], [6.0, 4.0, 8.0]];
+    // The seam at (10, 4), off the face, and at (6, 4), on it.
+    assert_arcs(
+        &cube(),
+        &drum([8.0, 4.0, 8.0], EAST),
+        ON_TOP,
+        &[[south, north, west]],
+    );
+    let half = std::f64::consts::SQRT_2;
+    assert_arcs(
+        &cube(),
+        &drum([8.0, 4.0, 8.0], WEST),
+        ON_TOP,
+        &[
+            [south, west, [8.0 - half, 4.0 - half, 8.0]],
+            [west, north, [8.0 - half, 4.0 + half, 8.0]],
+        ],
+    );
+    let quarter = [8.0 - half, 8.0 - half, 8.0];
+    assert_arcs(
+        &cube(),
+        &drum([8.0, 8.0, 8.0], EAST),
+        ON_TOP,
+        &[[[8.0, 6.0, 8.0], [6.0, 8.0, 8.0], quarter]],
+    );
+}
+
+// Both stretches are of one edge, between the same two vertices.
+#[test]
+fn a_rim_cut_in_two_by_two_vertices_is_two_contacts() {
+    let [east, west] = [[6.0, 4.0, 8.0], [2.0, 4.0, 8.0]];
+    assert_arcs(
+        &waisted(),
+        &drum([4.0, 4.0, 8.0], EAST),
+        ON_TOP,
+        &[[east, west, [4.0, 6.0, 8.0]], [east, west, [4.0, 2.0, 8.0]]],
+    );
+}
+
+#[test]
+fn a_rim_flush_inside_a_face_has_both_solids_on_one_side() {
+    let seam = [6.0, 4.0, 8.0];
+    assert_arcs(
+        &cube(),
+        &drum([4.0, 4.0, 4.0], EAST),
+        [[SAME, OUT], [SAME, IN]],
+        &[[seam, seam, [2.0, 4.0, 8.0]]],
+    );
+}
+
+#[test]
+fn an_ellipse_rim_on_a_slab_is_one_contact() {
+    // A drum cut at 45 degrees through (0, 0, 4), and a slab on the cut.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let (normal, along) = (v(0.0, half, half), v(0.0, half, -half));
+    let middle = p(0.0, 0.0, 4.0);
+    let slab = |size: [f64; 3]| {
+        let corner = middle - v(size[0] / 2.0, 0.0, 0.0) - along * (size[1] / 2.0);
+        let place = frame(corner, normal, v(1.0, 0.0, 0.0));
+        block(size, &place, tolerance()).unwrap().body
+    };
+    let drum = cylinder(
+        2.0,
+        8.0,
+        &frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0)),
+        tolerance(),
+    )
+    .unwrap()
+    .body;
+    let (drum, tool) = pair(&drum, &slab([20.0, 20.0, 10.0]));
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let cut = boolean(drum, tool, Operation::Subtraction, options)
+        .unwrap()
+        .into_body();
+    let seam = [2.0, 0.0, 4.0];
+    assert_arcs(
+        &slab([10.0, 10.0, 2.0]),
+        &cut,
+        ON_TOP,
+        &[[seam, seam, [-2.0, 0.0, 4.0]]],
+    );
+}
+
+#[test]
+fn a_rim_over_a_face_is_a_contact_only_below_the_tolerance() {
+    let seam = |z| [6.0, 4.0, z];
+    let z = 8.0 + 63.0 / 64.0 * T;
+    assert_arcs(
+        &cube(),
+        &drum([4.0, 4.0, z], EAST),
+        ON_TOP,
+        &[[seam(z), seam(z), [2.0, 4.0, z]]],
+    );
+    for (over, contacts) in [(under(), 1), (T, 0)] {
+        let (a, b) = pair(&cube(), &drum([4.0, 4.0, 8.0 + over], EAST));
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = labelled_contacts(a, b, tolerance(), |_, _| Ok(())).unwrap();
+            assert_eq!(found.1.len(), contacts, "{over}");
+        }
+    }
+}
+
+/// A drum of radius 2 on the cube's top, tilted so that its rim is at the
+/// height of the top at its seam and `rise` over it opposite.
+fn tilted(rise: f64) -> Body {
+    let (sin, cos) = (rise / 4.0, (1.0 - rise * rise / 16.0).sqrt());
+    let base = p(4.0, 4.0, 8.0 + rise / 2.0);
+    let place = frame(base, v(-sin, 0.0, cos), v(cos, 0.0, sin));
+    cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
+}
+
+#[test]
+fn a_tilted_rim_is_a_contact_only_below_the_tolerance() {
+    for (rise, contacts) in [(T / 2.0, 1), (under(), 1), (T, 0)] {
+        let (a, b) = pair(&cube(), &tilted(rise));
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = labelled_contacts(a, b, tolerance(), |_, _| Ok(()));
+            let found = found.map(|(_, contacts)| contacts.len());
+            assert_eq!(found, Ok(contacts), "{rise}");
+        }
+    }
+}
+
+#[test]
+fn a_rim_that_touches_the_side_of_a_face_is_still_tangent() {
+    for fault in refusals(&cube(), &drum([6.0, 4.0, 8.0], EAST)) {
+        assert!(
+            matches!(fault, BooleanFault::TangentContact { .. }),
+            "{fault:?}"
+        );
+    }
+}
+
+#[test]
+fn drums_that_stand_on_one_another_are_still_refused() {
+    let low = drum([0.0, 0.0, 0.0], EAST);
+    assert_still_on_face(&low, &drum([0.0, 0.0, 4.0], EAST));
+}
+
+// Each rim is in the other's wall and in no flat face of it.
+#[test]
+fn a_rim_that_lies_in_a_wall_is_still_refused() {
+    let low = drum([0.0, 0.0, 0.0], EAST);
+    assert_still_on_face(&low, &drum([0.0, 0.0, 2.0], EAST));
+}
+
+/// The top of the cube and the rim of the base of a drum, with the handle of
+/// each in its body.
+fn top_and_rim(cube: &Body, drum: &Body) -> (Handle<Face>, Handle<Edge>) {
+    let rim = drum
+        .edges()
+        .iter()
+        .find(|(_, edge)| {
+            let curve = edge.curve();
+            curve.as_any().is::<Circle>() && curve.evaluate(curve.domain().start()).unwrap().z < 9.0
+        })
+        .unwrap()
+        .0;
+    (face_at(cube, p(4.0, 4.0, 8.0)), rim)
+}
+
+/// The stretches of the drum's rim against `face` of the cube, the seam being a
+/// new vertex.
+fn rim_stretches(
+    (cube, face): (&Body, Handle<Face>),
+    drum: &Body,
+    lies: bool,
+) -> Result<usize, NewVertexError> {
+    let (_, rim) = top_and_rim(cube, drum);
+    let curve = drum.edges().get(rim).unwrap().curve();
+    let parameter = curve.domain().start();
+    let seam = NewVertex {
+        position: curve.evaluate(parameter).unwrap(),
+        tolerance: None,
+        old: Vec::new(),
+        edges: vec![EdgeAt {
+            side: Operand::Second,
+            edge: rim,
+            parameter,
+        }],
+        faces: Vec::new(),
+    };
+    let mut found = Stretches::new();
+    stretches(
+        [cube, drum],
+        1,
+        rim,
+        &[(face, lies)],
+        &[seam],
+        tolerance(),
+        &mut found,
+    )?;
+    Ok(found.len())
+}
+
+#[test]
+fn a_rim_has_stretches_only_in_a_flat_face_that_it_lies_in() {
+    let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
+    let (top, _) = top_and_rim(&cube, &drum);
+    assert_eq!(rim_stretches((&cube, top), &drum, true), Ok(1));
+    assert_eq!(rim_stretches((&cube, top), &drum, false), Ok(0));
+    // A wall that the rim is inside of, as if it lay in it.
+    let wide = frame(p(4.0, 4.0, 4.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let (hollow, _) = pair(&cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body, &cube);
+    let wall = face_at(&hollow, p(2.0, 4.0, 8.0));
+    assert_eq!(rim_stretches((&hollow, wall), &drum, true), Ok(0));
+}
+
+// The middle of the rim, half way round from the seam, is where it touches the
+// side x = 8 of the top. `meet` refuses that before the contacts are looked at.
+#[test]
+fn a_rim_whose_middle_is_on_an_edge_of_the_face_is_refused() {
+    let (cube, drum) = pair(&cube(), &drum([6.0, 4.0, 8.0], WEST));
+    let (top, _) = top_and_rim(&cube, &drum);
+    let found = rim_stretches((&cube, top), &drum, true);
+    assert!(
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_contact_on_a_rim_can_be_an_arc() {
+    let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
+    let (top, rim) = top_and_rim(&cube, &drum);
+    let of = [Place::In(top), Place::On(rim)];
+    assert_eq!(is_arc([&cube, &drum], of, tolerance()), Ok(true));
+}

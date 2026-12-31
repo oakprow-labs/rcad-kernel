@@ -397,9 +397,7 @@ fn pcurve_on_plane(
     let pcurve = closed_form_pcurve(curve.as_ref(), surface, tolerance).ok_or_else(unsupported)?;
     // The height over the plane is a sinusoid of the parameter.
     let domain = curve.domain();
-    let turns = y.dot(normal).atan2(x.dot(normal));
-    let turns = (-2..=4).map(|k| turns + f64::from(k) * PI);
-    let turns = turns.filter(|&t| domain.start() < t && t < domain.end());
+    let turns = turns_within(y.dot(normal).atan2(x.dot(normal)), PI, domain);
     let mut off: f64 = 0.0;
     for t in [domain.start(), domain.end()].into_iter().chain(turns) {
         let at = pcurve.evaluate(t)?;
@@ -460,10 +458,9 @@ fn circle_inside(surface: &dyn Surface, circle: &Circle2) -> Result<bool, SplitF
         (-way * start.v).atan2(start.u),
         (way * start.u).atan2(start.v),
     ];
-    let turns = turns.iter().flat_map(|&turn| {
-        let turns = (-2..=4).map(move |k| turn + f64::from(k) * PI);
-        turns.filter(|&t| domain.start() < t && t < domain.end())
-    });
+    let turns = turns
+        .into_iter()
+        .flat_map(|turn| turns_within(turn, PI, domain));
     for t in [domain.start(), domain.end()].into_iter().chain(turns) {
         let at = circle.evaluate(t)?;
         if surface.u_domain().check(at.u).is_err() || surface.v_domain().check(at.v).is_err() {
@@ -471,6 +468,16 @@ fn circle_inside(surface: &dyn Surface, circle: &Circle2) -> Result<bool, SplitF
         }
     }
     Ok(true)
+}
+
+/// The places `base + k period`, `k` whole, strictly inside `domain`, which may
+/// be many periods from `base`.
+fn turns_within(base: f64, period: f64, domain: ParameterRange) -> impl Iterator<Item = f64> {
+    let first = ((domain.start() - base) / period).floor();
+    let count = (domain.length() / period).ceil() as u32 + 1;
+    (0..=count)
+        .map(move |i| base + (first + f64::from(i)) * period)
+        .filter(move |&t| domain.start() < t && t < domain.end())
 }
 
 /// The straight p-curve of a rim on a wall between `places` at its two ends,
@@ -510,8 +517,7 @@ fn pcurve_on_wall(
         // The height changes by `steep * cos(t - middle)` for each radian.
         let (middle, half) = ((-b).atan2(c), (rise / steep).acos());
         let both = [middle - half, middle + half];
-        let all = both.map(|t| (-2..=2).map(move |k| t + f64::from(k) * TAU));
-        at.extend(all.into_iter().flatten().filter(|&t| from < t && t < to));
+        at.extend(both.into_iter().flat_map(|t| turns_within(t, TAU, domain)));
     }
     let height = at.iter().fold(0.0, |most: f64, &t| {
         let (sin, cos) = t.sin_cos();

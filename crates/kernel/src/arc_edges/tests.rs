@@ -984,3 +984,16 @@ fn a_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it() {
     assert!(found < 1e-12, "{found}");
     assert!((made.evaluate(PI).unwrap().u + 2.0).abs() < 1e-12);
 }
+
+#[test]
+fn the_turns_within_a_domain_leave_out_its_ends() {
+    for (from, to, want) in [
+        (0.0, TAU, vec![PI]),
+        (0.0f64.next_down(), PI.next_up(), vec![0.0, PI]),
+        (0.0f64.next_up(), PI.next_down(), vec![]),
+    ] {
+        let domain = ParameterRange::new(from, to).unwrap();
+        let found: Vec<f64> = turns_within(0.0, PI, domain).collect();
+        assert_eq!(found, want, "{from} {to}");
+    }
+}

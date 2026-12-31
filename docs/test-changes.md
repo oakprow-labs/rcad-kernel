@@ -1142,8 +1142,8 @@ more row, for the new failure. What each test asserted is unchanged.
 Flat faces that lie on one another with both bodies on one side are not refused
 any more. Eighteen test functions change, and no test name is gone.
 
-**The refusal is asked of another pair**, in the thirteen below. The old pair was
-refused for faces that are flush. The new one has the same shapes drawn two
+**The refusal is asked of another pair, or in another place**, in the thirteen
+below. In the first eleven the old pair was refused for faces that are flush. The new one has the same shapes drawn two
 tolerances short of flush, with every edge and vertex storing three, which does
 not widen what counts as flush, so it is still `EdgeOnFace`. The old pair is in
 the test named after it, with its new answer.

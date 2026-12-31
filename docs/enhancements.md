@@ -640,6 +640,7 @@ real p-curve and expect it kept on a side that has no face.
 - Nearly flush faces that are tilted by about the tolerance are often `TangentContact` from the step that finds the vertices.
 - Three plates whose flush faces step by half a tolerance or more can be `AmbiguousVertices` or `GuardBandViolation`, depending on which two are joined first. Stepping by 0.4 tolerances they give one body.
 - An overlap that only a stored tolerance makes is `EdgeOnFace`.
+- Flush faces within the tolerance of one another are a gap apart, and far from the origin `Body::volume` counts such a gap times the distance: see "Volume far from the origin loses accuracy". A sweep placed up to about 1 km out saw 57.8 mm3 for a box of 64 mm3, which measured 64 once moved back.
 
 **When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third and fourth, for round parts stacked or set against an edge. The others, for imported parts with small gaps and tilts.
 

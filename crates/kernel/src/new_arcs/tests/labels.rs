@@ -155,6 +155,7 @@ fn a_contact_with_one_vertex_at_both_ends_counts_twice_there() {
         crosses: true,
         sides: [[Lie::Inside, Lie::Outside]; 2],
         on: [None; 4],
+        range: None,
         found,
     };
     assert!(!odd(&a, &b, &(vertices, vec![ring])));

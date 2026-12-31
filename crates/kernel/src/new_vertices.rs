@@ -9,7 +9,7 @@ use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use approach::passes;
-use geometry::{Curve, GeometryError, Line, Point3, Surface, Vector3};
+use geometry::{Circle, Curve, Ellipse, GeometryError, Line, Plane, Point3, Surface, Vector3};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
@@ -424,13 +424,15 @@ fn touches(
 
 /// Refuses an edge that lies in the carrier of a face and reaches it, at an
 /// end, where it meets another face, or by passing an edge of the face, unless
-/// it only touches it at points, or is straight and runs along it at the
-/// session tolerance: such a stretch is judged as a contact.
+/// it only touches it at points, or runs along it at the session tolerance and
+/// is straight, or is a circle or ellipse in a flat face and `curved` is set:
+/// such a stretch is judged as a contact.
 fn check_lying(
     shapes: &[Shape; 2],
     hits: &[Hit],
     lying: &[(usize, StableId, StableId)],
     tolerance: Tolerance,
+    curved: bool,
 ) -> Result<(), NewVertexError> {
     for &(side, edge_id, face_id) in lying {
         let (shape, other) = (&shapes[side], &shapes[1 - side]);
@@ -460,11 +462,21 @@ fn check_lying(
                 contacts.push(edge.curve().evaluate(t)?);
             }
         }
+        let flat = other
+            .body
+            .faces()
+            .get(face)?
+            .surface()
+            .as_any()
+            .is::<Plane>();
         let face = (other.body, face);
         let curve = edge.curve();
+        let any = curve.as_any();
+        let conic = any.is::<Circle>() || any.is::<Ellipse>();
+        let can_run = any.is::<Line>() || curved && conic && flat;
         if !contacts.is_empty()
             && !shares_only_points(face, curve, &bounds, &contacts, tolerance, at)?
-            && !(curve.as_any().is::<Line>() && shares_a_stretch(face, curve, &bounds, tolerance)?)
+            && !(can_run && shares_a_stretch(face, curve, &bounds, tolerance)?)
         {
             return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
                 edge: EntityRef::edge(edge_id),
@@ -633,15 +645,17 @@ pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 
 /// The vertices of a boolean, with straight edges let run along faces and
 /// edges, and a vertex at each end of such a stretch. A curved edge that shares
-/// a stretch with a face is refused.
+/// a stretch with a face is refused, but if `curved` is set, a circle or
+/// ellipse in a flat face is let run in it too.
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
+    curved: bool,
 ) -> Result<(Vec<NewVertex>, Near), NewVertexError> {
     let shapes = [Shape::new(first)?, Shape::new(second)?];
     let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
-    check_lying(&shapes, &hits, &lying, tolerance)?;
+    check_lying(&shapes, &hits, &lying, tolerance, curved)?;
     hits.extend(lying_ends(&shapes, &lying, tolerance)?);
     hits.extend(passing(&shapes, &todo, &hits, &lying, tolerance)?);
     let near = [0, 1].map(|side| {

@@ -14,6 +14,7 @@ use test_bodies::placements::Placements;
 use test_bodies::{block, cylinder};
 use topology::IdSource;
 
+mod curved;
 mod labels;
 
 const T: f64 = 1.0 / 1024.0;
@@ -1395,6 +1396,7 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
         crosses: false,
         sides: [[Lie::Outside; 2]; 2],
         on: [None; 4],
+        range: None,
         found: (
             0,
             cube.faces().id(face).unwrap(),
@@ -1502,6 +1504,7 @@ fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
         crosses: true,
         sides: [[Lie::On { same }, Lie::Outside]; 2],
         on: [Some(faces), None, None, None],
+        range: None,
         found: (
             0,
             cube.faces().id(flat[0]).unwrap(),

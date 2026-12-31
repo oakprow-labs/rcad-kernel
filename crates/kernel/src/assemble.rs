@@ -355,8 +355,8 @@ impl Assembly<'_> {
     /// operands keep what they have there, four sides meet at it.
     fn check_contacts(&self, contacts: &[EdgeContact]) -> Result<(), AssembleError> {
         for contact in contacts.iter().filter(|contact| !contact.crosses) {
-            let [a, b] = contact.ends.map(|end| self.new[end].position);
-            let middle = a + (b - a) * 0.5;
+            let ends = contact.ends.map(|end| self.new[end].position);
+            let middle = contact.middle(self.operands, ends)?;
             let reach = self.reach_to_faces(&self.new[contact.ends[0]])?;
             if self.keeps_at(0, contact.of[0], middle, reach)?
                 && self.keeps_at(1, contact.of[1], middle, reach)?

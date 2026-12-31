@@ -13,7 +13,7 @@ use super::*;
 use crate::locate_solid::tests::bodies::stored;
 use crate::{EntityRef, Kind};
 use construct::{Profile, ProfileCurve};
-use geometry::{Frame, Line, Vector3};
+use geometry::{Circle, Frame, Line, Plane, Vector3};
 use nurbs::{KnotVector, NurbsCurve};
 use std::collections::{BTreeMap, BTreeSet};
 use test_bodies::placements::{Placements, Rng};
@@ -946,6 +946,71 @@ fn a_curve_runs_along_a_surface_up_to_one_over_the_guard_band() {
         assert!(runs_along(slope), "{slope}");
     }
     assert!(!runs_along(limit.next_up()));
+}
+
+fn frame_at(origin: Point3) -> Frame {
+    let [z, x] = [Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0)];
+    Frame::new(origin, z, x, tolerance()).unwrap()
+}
+
+/// What `check_lying` says of the edge of `standing` at the height of the top
+/// of an 8 mm cube that is a `C`, lying in that top.
+fn lying_in_the_top<C: 'static>(standing: &Body, curved: bool) -> Result<(), NewVertexError> {
+    let low = frame_at(p(0.0, 0.0, 0.0));
+    let cube = block([8.0; 3], &low, tolerance()).unwrap().body;
+    let ids = topology::IdSource::new();
+    let mut first = Body::new(ids.clone());
+    first.copy_from_with_new_ids(&cube).unwrap();
+    let mut second = Body::new(ids);
+    second.copy_from_with_new_ids(standing).unwrap();
+    let shapes = [Shape::new(&first).unwrap(), Shape::new(&second).unwrap()];
+    let (&face, _) = shapes[0]
+        .faces
+        .iter()
+        .find(|&(_, &face)| {
+            let surface = first.faces().get(face).unwrap().surface();
+            let plane = surface.as_any().downcast_ref::<Plane>().unwrap();
+            plane.frame().origin().z == 8.0 && plane.frame().z_axis().z.abs() == 1.0
+        })
+        .unwrap();
+    let (&edge, _) = shapes[1]
+        .edges
+        .iter()
+        .find(|&(_, bound)| {
+            let curve = second.edges().get(bound.handle).unwrap().curve();
+            let domain = curve.domain();
+            let start = curve.evaluate(domain.start()).unwrap();
+            curve.as_any().is::<C>() && start.z == 8.0
+        })
+        .unwrap();
+    check_lying(&shapes, &[], &[(1, edge, face)], tolerance(), curved)
+}
+
+#[test]
+fn a_rim_lying_in_a_flat_face_goes_on_only_where_curves_are_looked_for() {
+    let base = frame_at(p(4.0, 4.0, 8.0));
+    let drum = cylinder(2.0, 4.0, &base, tolerance()).unwrap().body;
+    assert_eq!(lying_in_the_top::<Circle>(&drum, true), Ok(()));
+    assert!(matches!(
+        lying_in_the_top::<Circle>(&drum, false),
+        Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+    ));
+}
+
+#[test]
+fn a_spline_edge_lying_in_a_flat_face_is_refused_where_curves_are_looked_for() {
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let [from, over, to] = [p(6.0, 2.0, 8.0), p(4.0, 8.0, 8.0), p(2.0, 2.0, 8.0)];
+    let bow = NurbsCurve::new(knots, vec![from, over, to], vec![1.0; 3]).unwrap();
+    let base = Line::between(to, from, tolerance()).unwrap();
+    let curves = vec![ProfileCurve::Line(base), ProfileCurve::Spline(bow)];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = Vector3::new(0.0, 0.0, 4.0);
+    let made = crate::extrude_solid(&profile, up, tolerance(), topology::IdSource::new()).unwrap();
+    assert!(matches!(
+        lying_in_the_top::<NurbsCurve>(made.body(), true),
+        Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+    ));
 }
 
 #[test]

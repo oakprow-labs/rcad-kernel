@@ -28,8 +28,9 @@ type P = [f64; 2];
 
 /// The radius of the small circle about a point where curves meet, at most.
 const PROBE: f64 = 1e-4;
-/// How far to each side of a boundary piece the solid is asked about.
-const SIDE: f64 = 1e-9;
+/// How far to each side of a boundary piece the solid is asked about: past
+/// whatever is the same as the piece, and short of whatever is not.
+const SIDE: f64 = 1e-7;
 /// Points and angles this close are one.
 const SAME: f64 = 1e-8;
 /// The nearest that two features which are not the same may be.
@@ -142,11 +143,8 @@ impl Curve {
                 let d = minus(b, a);
                 let along = plus([0.0; 2], d, 1.0 / length(d));
                 let foot = plus(a, along, dot(minus(centre, a), along));
-                chord(
-                    foot,
-                    along,
-                    r * r - dot(minus(centre, foot), minus(centre, foot)),
-                )
+                let off = length(minus(centre, foot));
+                chord(foot, along, r * r - off * off, (off - r).abs())
             }
             (Circle(..), Segment(..)) => return other.meets(self),
             (Circle(c, r), Circle(e, s)) => {
@@ -157,7 +155,10 @@ impl Curve {
                 } else {
                     let along = plus([0.0; 2], d, 1.0 / apart);
                     let a = (apart * apart + r * r - s * s) / (2.0 * apart);
-                    chord(plus(c, along, a), [-along[1], along[0]], r * r - a * a)
+                    let gap = (apart - (r + s)).abs().min((apart - (r - s).abs()).abs());
+                    // Where they touch, the point of the first circle.
+                    let a = if gap <= SAME { r.copysign(a) } else { a };
+                    chord(plus(c, along, a), [-along[1], along[0]], r * r - a * a, gap)
                 }
             }
         };
@@ -235,12 +236,13 @@ impl Curve {
 }
 
 /// The points at `half` to each side of `foot` along `way`, where `squared` is
-/// `half` squared: one where that is nothing to rounding.
-fn chord(foot: P, way: P, squared: f64) -> Vec<P> {
-    if squared < -SAME {
-        Vec::new()
-    } else if squared <= SAME {
+/// `half` squared: `foot` alone where the two curves are `gap` from touching
+/// there and that is nothing.
+fn chord(foot: P, way: P, squared: f64, gap: f64) -> Vec<P> {
+    if gap <= SAME {
         vec![foot]
+    } else if squared < 0.0 {
+        Vec::new()
     } else {
         let half = squared.sqrt();
         vec![plus(foot, way, -half), plus(foot, way, half)]

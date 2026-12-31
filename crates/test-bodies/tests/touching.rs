@@ -240,10 +240,10 @@ fn a_corner_overlap_finer_than_the_probe_circle_is_one_body() {
     );
 }
 
-// Sides and circles that are off each other by up to 1e-8, either way, touch.
+// Sides and circles that are off each other by under 1e-8, either way, touch.
 #[test]
 fn what_is_the_same_is_counted_once() {
-    for off in [-1e-8, -5e-9, 0.0, 5e-9, 1e-8] {
+    for off in [-9e-9, -5e-9, 0.0, 5e-9, 9e-9] {
         let left = boxed([-4.0, 0.0, 0.0], [0.0, 4.0, 4.0]);
         let right = boxed([off, 0.0, 0.0], [4.0, 4.0, 4.0]);
         let both = left.clone().union(right);
@@ -308,6 +308,29 @@ fn features_that_are_nearly_the_same_are_refused() {
         assert_eq!(refused(&heights), refuses, "heights {apart}");
         let circles = drum([0.0, 0.0], 2.0, [0.0, 4.0]).union(drum([apart, 0.0], 2.0, [0.0, 4.0]));
         assert_eq!(refused(&circles), refuses, "circles {apart}");
+    }
+}
+
+// The same for a drum that all but touches a side, or another drum, from
+// outside or from inside: no point is shared there when it falls short.
+#[test]
+fn a_touch_that_is_nearly_one_is_refused() {
+    for (off, refuses) in [
+        (0.9e-8, false),
+        (1.1e-8, true),
+        (0.9e-6, true),
+        (1.1e-6, false),
+    ] {
+        for off in [off, -off] {
+            let side = drum([-2.0 - off, 2.0], 2.0, [0.0, 4.0]).union(boxed([0.0; 3], [4.0; 3]));
+            assert_eq!(refused(&side), refuses, "side {off}");
+            let beside =
+                drum([0.0; 2], 2.0, [0.0, 4.0]).union(drum([4.0 + off, 0.0], 2.0, [0.0, 4.0]));
+            assert_eq!(refused(&beside), refuses, "beside {off}");
+            let inside =
+                drum([0.0; 2], 3.0, [0.0, 4.0]).less(drum([1.5 + off, 0.0], 1.5, [0.0, 4.0]));
+            assert_eq!(refused(&inside), refuses, "inside {off}");
+        }
     }
 }
 

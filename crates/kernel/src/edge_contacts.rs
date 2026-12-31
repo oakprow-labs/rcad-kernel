@@ -232,7 +232,7 @@ pub(crate) fn keep_off(
 /// between them, in the order of their ends. Straight edges have contacts: a
 /// curved one that shares a stretch with a face is `EdgeOnFace`, as is a
 /// contact that only a stored tolerance makes. So are faces on one another,
-/// wherever any two of them are not planes with one solid on each side.
+/// wherever any two of them are not planes.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
@@ -251,18 +251,11 @@ pub(crate) fn edge_contacts(
     Ok((vertices, contacts))
 }
 
-/// Whether the faces that are on one another at a contact, if any, are planes
-/// with one solid on each side of the two. Others are not solved yet.
+/// Whether the faces that are on one another at a contact, if any, are planes.
+/// Others are not solved yet.
 fn lifted(bodies: [&Body; 2], contact: &EdgeContact) -> Result<bool, NewVertexError> {
-    for (index, pair) in contact.on.iter().enumerate() {
-        let Some(faces) = *pair else {
-            continue;
-        };
-        // The first operand's labels are never turned round, as `keep_off` has.
-        if contact.sides[0][index / 2] != (Lie::On { same: false }) {
-            return Ok(false);
-        }
-        for (body, face) in bodies.into_iter().zip(faces) {
+    for faces in contact.on.iter().flatten() {
+        for (body, &face) in bodies.into_iter().zip(faces) {
             if !body.faces().get(face)?.surface().as_any().is::<Plane>() {
                 return Ok(false);
             }

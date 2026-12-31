@@ -295,6 +295,15 @@ fn a_box_beside_a_cube_is_joined_to_it() {
 }
 
 #[test]
+fn a_box_flush_in_a_side_of_a_cube_is_joined_to_it() {
+    let flush = boxed(&world(), [4.0, 1.0, 1.0], [8.0, 5.0, 5.0]);
+    let [first, second] = on_one_source([&cube(), &flush.body], 0);
+    let result = run(Operation::Union, first, second, options()).unwrap();
+    // The cube, with the outline of the box on one side.
+    assert_eq!(counts(result.body()), [12, 16, 7, 8, 1, 0]);
+}
+
+#[test]
 fn what_a_step_refuses_hands_the_operands_back() {
     let cube_solid = boxed(&world(), [0.0; 3], [8.0; 3]);
     let fault = |other: &Solid, operation| {
@@ -302,8 +311,10 @@ fn what_a_step_refuses_hands_the_operands_back() {
         let [first, second] = operands.each_ref().map(Body::duplicate);
         why(run(operation, first, second, options()), &operands)
     };
-    // A side of one flush in a side of the other, found with the new vertices.
-    let flush = boxed(&world(), [4.0, 1.0, 1.0], [8.0, 5.0, 5.0]);
+    // A side of one within what it stores of a side of the other, and further
+    // from it than the tolerance, found with the new vertices.
+    let mut flush = boxed(&world(), [4.0, 1.0, 1.0], [8.0 - 2.0 * T, 5.0, 5.0]);
+    flush.body = stored(&flush.body, 3.0 * T);
     let found = fault(&flush, Operation::Union);
     assert!(
         matches!(found, Why::Fault(BooleanFault::EdgeOnFace { .. })),
@@ -597,17 +608,19 @@ fn the_steps_and_the_check_work_at_the_tolerance_of_the_options() {
         let small = boxed(&world(), [3.0; 3], [5.0, 5.0, 8.0 - gap]).body;
         let operands = on_one_source([&big, &small], 0);
         let [first, second] = operands.each_ref().map(Body::duplicate);
-        why(
+        (
             run(Operation::Subtraction, first, second, options()),
-            &operands,
+            operands,
         )
     };
-    assert_eq!(subtracted(2.0 * T), Why::Fault(BooleanFault::VoidResult {}));
-    let found = subtracted(0.5 * T);
-    assert!(
-        matches!(found, Why::Fault(ref fault) if *fault != BooleanFault::VoidResult {}),
-        "{found:?}"
+    let (found, operands) = subtracted(2.0 * T);
+    assert_eq!(
+        why(found, &operands),
+        Why::Fault(BooleanFault::VoidResult {})
     );
+    // An open pocket: the small box is flush with the top.
+    let found = subtracted(0.5 * T).0.unwrap();
+    assert_eq!(found.body().faces().len(), 11);
 
     // An operand that is sound only at the tolerance asked for, whose faces are
     // all kept as they are.

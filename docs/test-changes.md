@@ -1130,11 +1130,89 @@ meet. No other test changed.
 
 A split operand now carries the labels of its contact arcs and the pairs of its
 faces that are on faces of the other, and an arc carries its labels. Where
-tests write these out by hand (two helpers in `split_faces/tests`, `whole` in
+tests write these out by hand (three literals in the `split_faces` tests, one in
+`split_faces/tests.rs` and two in `split_faces/tests/holes/closed.rs`, `whole` in
 `face_groups/tests.rs`, and the literal in
 `a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices`), the new
 fields are empty. `an_unsolved_failure_names_the_operand_entities_that_it_has` has one
 more row, for the new failure. What each test asserted is unchanged.
+
+## Flush bodies are answered (P5-38, flush) — 2026-12-31
+
+Flat faces that lie on one another with both bodies on one side are not refused
+any more. Eighteen test functions change, and no test name is gone.
+
+**The refusal is asked of another pair, or in another place**, in the thirteen
+below. In the first eleven the old pair was refused for faces that are flush.
+The new one has the same shapes drawn two tolerances short of flush, with
+every edge and vertex storing three, which does not widen what counts as
+flush, so it is still `EdgeOnFace`. The old pair is in the test named after
+it, with its new answer.
+
+- `what_a_step_refuses_hands_the_operands_back` (`assemble/tests/checked.rs`).
+  `a_box_flush_in_a_side_of_a_cube_is_joined_to_it`.
+- `two_edges_on_one_line_beside_flush_faces_are_still_refused`
+  (`assemble/tests/edge_on_edge.rs`).
+  `two_edges_on_one_line_beside_flush_faces_are_answered`.
+- `a_body_that_is_both_flush_and_stacked_is_refused`
+  (`assemble/tests/stacked.rs`).
+  `a_body_that_is_flush_and_stacked_gives_the_bodies_counted_by_hand`
+  (`assemble/tests/flush.rs`).
+- `faces_that_overlap_are_refused_as_an_edge_on_a_face`
+  (`edge_contacts/tests.rs`).
+  `faces_that_overlap_with_both_solids_on_one_side_are_taken`.
+- `a_flush_face_tilted_by_under_the_tolerance_is_refused`, in the same file.
+  `a_face_sunk_tilted_by_under_the_tolerance_is_taken`.
+- `faces_on_one_surface_are_refused_before_a_choice_is_made`
+  (`face_groups/tests/choose.rs`): the four pairs of boxes; the drum on the top
+  and the three pairs of drums are as they were.
+  `flush_boxes_have_their_vertices_found`.
+- `an_edge_in_a_face_is_refused` and
+  `an_edge_that_runs_across_a_face_in_its_plane_is_refused`
+  (`new_vertices/tests.rs`). `an_edge_of_a_box_sunk_flush_is_no_refusal`.
+- `edges_that_share_a_stretch_with_a_face_are_still_refused`
+  (`new_vertices/tests/lying.rs`): the drum on the top is as it was.
+  `edges_of_a_body_sunk_flush_are_no_refusal`.
+- `faces_with_acute_edges_less_than_a_tolerance_apart_are_refused`
+  (`new_vertices/tests/near.rs`): the gaps are 1.5 to 2.5 tolerances, under what
+  the second wedge stores. `flush_faces_with_acute_edges_that_near_are_on_one_another`
+  has the old gaps.
+- `flush_and_stacked_bodies_are_refused` (`tests/boolean_refusals.rs`).
+  `flush_bodies_are_answered`.
+- `the_refusal_of_a_box_and_its_copy_names_the_pair_on_the_left_of_the_edge` and
+  `the_refusal_of_a_contact_names_an_edge_and_the_face_that_is_on_the_other`
+  (`edge_contacts/tests/labels.rs`) keep their pairs. They ask `refuse_overlap`
+  for the refusal of the first contact, which no pair of flat faces gets from
+  `edge_contacts` any more. The second also expects `touching_contacts` to take
+  the pair.
+
+**An expected answer changes**, in five.
+
+- `assert_touching`, which the twelve `touching_` tests of
+  `assemble/tests/end_to_end.rs` run, expects a body that is what the cells have
+  for every pair but the unions that touch in a point or along a line.
+  `the_relations_that_touch_are_counted_by_what_they_share` pins 7370 bodies and
+  232 `NonManifoldResult`, instead of 3380, 232 and 3990 `EdgeOnFace`.
+- `the_steps_and_the_check_work_at_the_tolerance_of_the_options`
+  (`assemble/tests/checked.rs`): a box half a tolerance under the top is
+  subtracted as an open pocket of 11 faces, where it was refused.
+- `faces_that_overlap_in_part_are_compared_only_where_they_do`
+  (`edge_contacts/tests.rs`): under the tolerance the faces are on one another,
+  where the pair was refused.
+- `walls_on_one_another_are_not_taken_even_facing_two_ways`, in the same file:
+  flat faces with both solids on one side are now taken. The walls are not.
+- `faces_that_are_on_one_another_stay_so_however_the_bodies_are_turned`
+  (`edge_contacts/tests/labels.rs`): every turned pair is taken.
+
+No test reaches the refusal inside `edge_contacts` any more: only walls on one
+another would, and the rims of such bodies are refused earlier.
+
+Apart from the eighteen, checks are only added from the reviews of the stacked
+part: the lifted cases of `new_vertices` pin how many vertices they find,
+`prisms_that_touch_along_a_line_answer_alike_however_they_are_turned` also
+asserts the upright answers, and
+`a_point_on_a_face_that_is_not_listed_with_its_own_is_an_error` tries a second
+wrong pair.
 
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 

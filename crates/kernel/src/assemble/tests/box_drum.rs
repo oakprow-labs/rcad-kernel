@@ -573,8 +573,8 @@ fn a_wall_near_a_side_face_touches_it_under_the_tolerance() {
     }
 }
 
-// Flush faces are one surface, which no step takes yet (P5-37, P5-38): a typed
-// refusal, never a body.
+// The rim of the drum is a curved edge in a face of the box, which no step
+// takes yet: a typed refusal, never a body.
 #[test]
 fn a_drum_flush_with_a_box_is_refused() {
     let cube = boxed(&world(), [0.0; 3], [8.0; 3]);

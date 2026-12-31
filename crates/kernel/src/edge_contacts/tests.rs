@@ -4,6 +4,7 @@
 use super::*;
 use crate::face_pairs::faces_by_id;
 use crate::locate::{foot_on, locate_in_face};
+use crate::locate_solid::tests::bodies::stored;
 use crate::new_vertices::EdgeAt;
 use crate::split_edges::split_edges;
 use crate::{BooleanFault, EntityRef, Operand, Operation, PointInFace};
@@ -448,13 +449,41 @@ fn a_wall_along_a_face_on_another_surface_is_tangent() {
 
 #[test]
 fn faces_that_overlap_are_refused_as_an_edge_on_a_face() {
+    // Flush only within what they store: two tolerances short.
+    let short = 8.0 - 2.0 * T;
+    for other in [
+        boxed([2.0, 2.0, 4.0], [6.0, 6.0, short]),
+        boxed([4.0, 2.0, 2.0], [short, 6.0, 6.0]),
+        boxed([4.0, 4.0, 4.0], [12.0, 12.0, short]),
+        boxed([2.0 * T; 3], [short; 3]),
+    ] {
+        assert_edge_on_face(&cube(), &stored(&other, 3.0 * T));
+    }
+}
+
+#[test]
+fn faces_that_overlap_with_both_solids_on_one_side_are_taken() {
     for other in [
         boxed([2.0, 2.0, 4.0], [6.0, 6.0, 8.0]),
         boxed([4.0, 2.0, 2.0], [8.0, 6.0, 6.0]),
         boxed([4.0, 4.0, 4.0], [12.0, 12.0, 8.0]),
         cube(),
     ] {
-        assert_edge_on_face(&cube(), &other);
+        assert_flush(&cube(), &other);
+    }
+}
+
+/// That the two have contacts where faces of both are on one another with both
+/// solids on one side, and none with one on each.
+#[track_caller]
+fn assert_flush(a: &Body, b: &Body) {
+    let (a, b) = pair(a, b);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
+        let labels = contacts.iter().flat_map(|c| c.sides.into_iter().flatten());
+        let on: Vec<_> = labels.filter(|l| matches!(l, Lie::On { .. })).collect();
+        assert!(!on.is_empty());
+        assert!(on.iter().all(|&l| l == Lie::On { same: true }), "{on:?}");
     }
 }
 
@@ -795,20 +824,38 @@ fn walls_overlap_only_with_walls_of_their_own_cylinder() {
 
 #[test]
 fn a_flush_face_tilted_by_under_the_tolerance_is_refused() {
-    // Sunk into the top, about the edge at x = 2.
-    let sunk = |rise: f64| {
-        let corners = [
-            [2.0, 2.0, 8.0],
-            [6.0, 2.0, 8.0 - rise],
-            [6.0, 2.0, 4.0],
-            [2.0, 2.0, 4.0],
-        ];
-        prism(&corners, [0.0, 4.0, 0.0])
+    // Sunk into the top, about the edge at x = 2, and two tolerances lower than
+    // flush: within what they store only.
+    let low = |other: Body| {
+        let mut body = stored(&other, 3.0 * T);
+        let down = frame(p(0.0, 0.0, -2.0 * T), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        body.transform(&RigidTransform::new(down), tolerance())
+            .unwrap();
+        body
     };
-    assert_edge_on_face(&cube(), &sunk(under()));
-    assert_edge_on_face(&cube(), &sunk(0.99 * T));
+    for rise in [under(), 0.99 * T] {
+        assert_edge_on_face(&cube(), &low(sunk(rise)));
+    }
+    assert_edge_on_face(&cube(), &low(tilted([2.0, 2.0, 4.0], 0.99 * T)));
+}
+
+/// A box sunk into the top with its own top tilted about the edge at x = 2.
+fn sunk(rise: f64) -> Body {
+    let corners = [
+        [2.0, 2.0, 8.0],
+        [6.0, 2.0, 8.0 - rise],
+        [6.0, 2.0, 4.0],
+        [2.0, 2.0, 4.0],
+    ];
+    prism(&corners, [0.0, 4.0, 0.0])
+}
+
+#[test]
+fn a_face_sunk_tilted_by_under_the_tolerance_is_taken() {
+    assert_flush(&cube(), &sunk(under()));
+    assert_flush(&cube(), &sunk(0.99 * T));
     // About a diagonal of the top: two corners stay, one rises and one sinks.
-    assert_edge_on_face(&cube(), &tilted([2.0, 2.0, 4.0], 0.99 * T));
+    assert_flush(&cube(), &tilted([2.0, 2.0, 4.0], 0.99 * T));
 }
 
 /// A block of side 4 with a corner at `at`, its bottom and top tilted about a
@@ -844,7 +891,7 @@ fn faces_that_overlap_in_part_are_compared_only_where_they_do() {
     };
     for y in [4.0, 8.0] {
         for gap in [0.9 * T, 0.99 * T] {
-            assert_edge_on_face(&long, &over(y, gap));
+            assert_flush(&long, &over(y, gap));
         }
         let (a, b) = pair(&long, &over(y, 1.1 * T));
         for (a, b) in [(&a, &b), (&b, &a)] {
@@ -1463,7 +1510,7 @@ fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
     };
     let lifts = |bodies, contact| lifted(bodies, &contact).unwrap();
     assert!(lifts([&cube, &drum], contact(flat, false)));
-    assert!(!lifts([&cube, &drum], contact(flat, true)));
+    assert!(lifts([&cube, &drum], contact(flat, true)));
     assert!(!lifts([&drum, &drum], contact([wall, wall], false)));
 }
 

@@ -4,8 +4,8 @@
 use crate::boolean::{boxed, boxed_at, corner_boxes, drum, saved, upright};
 use crate::extrude::{at, polygon, profile, rectangle, up};
 use geometry::{
-    BoundingBox, Curve, CurveDerivatives, GeometryError, Line, Line2, ParameterRange, Point2,
-    Point3, RigidTransform, Vector2, Vector3,
+    BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, Line, Line2, ParameterRange,
+    Point2, Point3, RigidTransform, Vector2, Vector3,
 };
 use numeric::Tolerance;
 use rcad_kernel::{
@@ -112,18 +112,36 @@ fn flush_and_stacked(ids: &IdSource) -> Body {
     made.body().duplicate()
 }
 
-// Faces on one plane with both bodies on one side of it, alone and beside faces
-// with one body on each side. The docs promise a typed error and no more.
+// Faces that are on one another only within what an operand stores, not within
+// the tolerance of the call: alone and beside faces that stand on one another.
+// The docs promise a typed error and no more.
 #[test]
 fn flush_and_stacked_bodies_are_refused() {
+    let t = Tolerance::default().linear();
     for mixed in [false, true] {
         let ids = IdSource::new();
         let a = boxed(&ids, [0.0; 3], [10.0; 3]);
-        let b = if mixed {
+        let mut b = if mixed {
             flush_and_stacked(&ids)
         } else {
             boxed(&ids, [8.0, 0.0, 0.0], [10.0, 8.0, 8.0])
         };
+        let off = Frame::new(
+            Point3::new(-2.0 * t, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Tolerance::default(),
+        );
+        let off = RigidTransform::new(off.unwrap());
+        b.transform(&off, Tolerance::default()).unwrap();
+        let vertices: Vec<_> = b.vertices().iter().map(|(vertex, _)| vertex).collect();
+        for vertex in vertices {
+            b.set_vertex_tolerance(vertex, Some(3.0 * t)).unwrap();
+        }
+        let edges: Vec<_> = b.edges().iter().map(|(edge, _)| edge).collect();
+        for edge in edges {
+            b.set_edge_tolerance(edge, Some(3.0 * t)).unwrap();
+        }
         for operation in [
             Operation::Union,
             Operation::Intersection,
@@ -131,6 +149,101 @@ fn flush_and_stacked_bodies_are_refused() {
         ] {
             refused(a.duplicate(), b.duplicate(), operation);
         }
+    }
+}
+
+#[test]
+fn flush_bodies_are_answered() {
+    // A box of 2 by 8 by 8 inside, and a body of which 16 is inside and 16
+    // stands on the top.
+    for (mixed, union, less) in [(false, 1000.0, 872.0), (true, 1016.0, 984.0)] {
+        let ids = IdSource::new();
+        let a = boxed(&ids, [0.0; 3], [10.0; 3]);
+        let b = if mixed {
+            flush_and_stacked(&ids)
+        } else {
+            boxed(&ids, [8.0, 0.0, 0.0], [10.0, 8.0, 8.0])
+        };
+        for (operation, want) in [
+            (Operation::Union, union),
+            (Operation::Intersection, 1000.0 - less),
+            (Operation::Subtraction, less),
+        ] {
+            let (a, b) = (a.duplicate(), b.duplicate());
+            let made = boolean(a, b, operation, BooleanOptions::default()).unwrap();
+            let options = topology::MeasureOptions::default();
+            let found = made.body().volume(&options).unwrap().value();
+            assert!((found - want).abs() < 1e-6, "{operation:?}: {found}");
+        }
+    }
+}
+
+/// A cube of side 8 and a box in its corner at (8, y, 8), whose faces there are
+/// `x` and `z` tolerances outside those of the cube.
+fn corner_flush([x, z]: [f64; 2]) -> [Body; 2] {
+    let t = Tolerance::default().linear();
+    let ids = IdSource::new();
+    let cube = boxed(&ids, [0.0; 3], [8.0; 3]);
+    let tool = boxed(&ids, [4.0, 2.0, 4.0], [8.0 + x * t, 6.0, 8.0 + z * t]);
+    [cube, tool]
+}
+
+// Each plane is under the tolerance off, yet the two edges where they meet are
+// one only if they are under it apart too: stepped in by 0.70 they are 0.99
+// tolerances apart, and by 0.72 they are 1.02.
+#[test]
+fn flush_planes_whose_edges_are_a_tolerance_apart_are_refused() {
+    let calls = [
+        (Operation::Union, false, 512.0),
+        (Operation::Union, true, 512.0),
+        (Operation::Intersection, false, 64.0),
+        (Operation::Intersection, true, 64.0),
+        (Operation::Subtraction, false, 448.0),
+        (Operation::Subtraction, true, 0.0),
+    ];
+    for step in [0.70, 0.72, 0.9] {
+        for (operation, swap, want) in calls {
+            let [mut a, mut b] = corner_flush([-step, -step]);
+            if swap {
+                std::mem::swap(&mut a, &mut b);
+            }
+            // The box less the cube is empty however far in it stops.
+            if step > 0.71 && want > 0.0 {
+                let fault = refused(a, b, operation);
+                assert!(
+                    matches!(fault, BooleanFault::Unsolved { .. }),
+                    "{step} {operation:?}: {fault:?}"
+                );
+                continue;
+            }
+            let made = boolean(a, b, operation, BooleanOptions::default()).unwrap();
+            if want == 0.0 {
+                assert!(made.body().shells().is_empty(), "{step}");
+                continue;
+            }
+            let options = topology::MeasureOptions::default();
+            let found = made.body().volume(&options).unwrap().value();
+            assert!((found - want).abs() < 1e-2, "{step} {operation:?}: {found}");
+        }
+    }
+    // Where the box stands out on either plane it is refused from the vertices.
+    for operation in [
+        Operation::Union,
+        Operation::Intersection,
+        Operation::Subtraction,
+    ] {
+        let [a, b] = corner_flush([0.9, 0.9]);
+        let fault = refused(a, b, operation);
+        assert!(
+            matches!(fault, BooleanFault::AmbiguousVertices { .. }),
+            "{operation:?}: {fault:?}"
+        );
+        let [a, b] = corner_flush([-0.9, 0.9]);
+        let fault = refused(a, b, operation);
+        assert!(
+            matches!(fault, BooleanFault::GuardBandViolation { .. }),
+            "{operation:?}: {fault:?}"
+        );
     }
 }
 

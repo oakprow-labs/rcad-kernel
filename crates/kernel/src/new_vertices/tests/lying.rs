@@ -202,23 +202,52 @@ fn edges_of_a_body_that_stands_on_a_face_are_no_refusal() {
         everywhere(&cube(), &other, |a, b, _, what| {
             for (a, b) in [(a, b), (b, a)] {
                 let found = new_vertices(a, b, tolerance());
-                assert!(found.is_ok_and(|v| !v.is_empty()), "{what}");
+                // By hand, four for each of the three.
+                assert_eq!(found.map(|v| v.len()).ok(), Some(4), "{what}");
             }
         });
     }
 }
 
 #[test]
-fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
+fn edges_of_a_body_sunk_flush_are_no_refusal() {
     let s = FRAC_1_SQRT_2;
-    let others = [
-        // Sunk flush across the top, and the same cube.
+    for other in [
         boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0]),
         cube(),
-        // Sunk into the top from corner to corner, on its diagonal.
         level_block([-2.0, -2.0, 6.0], [s, s], [12.0 / s, 2.0, 2.0]),
-        // Sunk into the top from a corner.
         level_block([8.0, 8.0, 6.0], [-s, -s], [4.0, 2.0, 2.0]),
+    ] {
+        let (a, b) = pair(&cube(), &other);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = new_vertices(a, b, tolerance());
+            assert!(found.is_ok(), "{found:?}");
+        }
+    }
+}
+
+#[test]
+fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
+    let s = FRAC_1_SQRT_2;
+    // Two tolerances short of flush, and within what each stores.
+    let down = 2.0 * T;
+    let short = |body: Body| stored(&body, 3.0 * T);
+    let others = [
+        // Sunk across the top, and the same cube.
+        short(boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0 - down])),
+        short(boxed([down; 3], [8.0 - down; 3])),
+        // Sunk into the top from corner to corner, on its diagonal.
+        short(level_block(
+            [-2.0, -2.0, 6.0 - down],
+            [s, s],
+            [12.0 / s, 2.0, 2.0],
+        )),
+        // Sunk into the top from a corner.
+        short(level_block(
+            [8.0, 8.0, 6.0 - down],
+            [-s, -s],
+            [4.0, 2.0, 2.0],
+        )),
         // A drum that stands on the top.
         round(2.0, 4.0, &upright([4.0, 4.0, 8.0])),
     ];

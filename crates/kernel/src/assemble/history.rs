@@ -3,6 +3,8 @@
 
 use super::{AssembleError, Assembled, names_at, side_index};
 use crate::arc_edges::{ArcEdge, Held};
+use crate::edge_contacts::Lie;
+use crate::face_groups::Pieces;
 use crate::new_vertices::NewVertex;
 use crate::split_faces::SplitFaces;
 use crate::{BooleanRole, EntityRef, Entry, Inventory, Kind, Report, ReportError};
@@ -56,6 +58,40 @@ impl History {
         (self.made.body).set_parents(Entity::Edge(edge), &ids(&arc.names))?;
         let entry = Entry::Merged(arc.names.into_iter().collect());
         self.report.set(EntityRef::edge(id), entry);
+        Ok(())
+    }
+
+    /// A face that was on one of the other operand, with both solids on one
+    /// side, is a third one too. `of` are the two faces.
+    fn tell_overlap(&mut self, face: StableId, of: [EntityRef; 2]) -> Result<(), TopologyError> {
+        // A subtraction drops both copies.
+        let Ok(face) = self.made.body.faces().handle(face) else {
+            return Ok(());
+        };
+        let id = self.made.body.renew_id(Entity::Face(face))?;
+        (self.made.body).set_parents(Entity::Face(face), &ids(&of))?;
+        let entry = Entry::Merged(of.into_iter().collect());
+        self.report.set(EntityRef::face(id), entry);
+        Ok(())
+    }
+
+    /// Whether `edge` has the ID of the edge of the arc `index` in `split`.
+    fn has_edge_of(
+        &self,
+        edge: Handle<Edge>,
+        split: &SplitFaces,
+        index: usize,
+    ) -> Result<bool, TopologyError> {
+        let own = split.body.halfedges().get(split.arcs[index])?.edge();
+        Ok(self.made.body.edges().id(edge)? == split.body.edges().id(own)?)
+    }
+
+    /// The edge of the second operand that was drawn on a face of the first is a
+    /// piece of it.
+    fn tell_drawn(&mut self, of: EntityRef, edge: Handle<Edge>) -> Result<(), TopologyError> {
+        let name = EntityRef::edge(self.made.body.edges().id(edge)?);
+        (self.made.body).set_parents(Entity::Edge(edge), &[of.id])?;
+        self.report.set(name, Entry::Piece(of));
         Ok(())
     }
 
@@ -130,6 +166,34 @@ fn pieces_of(
     Ok(pieces)
 }
 
+/// The faces of the first operand's split body that are on faces of the second
+/// with both solids on one side, each with the two faces of the operands. Each
+/// is bounded by arcs, so all are found beside them.
+fn overlaps(
+    splits: [&SplitFaces; 2],
+    arcs: &[ArcEdge],
+) -> Result<BTreeMap<StableId, [EntityRef; 2]>, TopologyError> {
+    let [first, second] = splits;
+    let pieces = [Pieces::of(first)?, Pieces::of(second)?];
+    let mut found = BTreeMap::new();
+    for (index, arc) in arcs.iter().enumerate() {
+        let Some(sides) = arc.sides else {
+            continue;
+        };
+        // Faces that face one way are on the same side of the arc.
+        for (side, &lie) in sides[0].iter().enumerate() {
+            if lie != (Lie::On { same: true }) {
+                continue;
+            }
+            let [a, b] = [0, 1].map(|rank: usize| pieces[rank].beside(splits[rank].arcs[index]));
+            let [a, b] = [a?[side], b?[side]];
+            let names = [pieces[0].name(a)?, pieces[1].name(b)?];
+            found.insert(first.body.faces().id(a)?, names);
+        }
+    }
+    Ok(found)
+}
+
 /// That splitting gave nothing new a number that the other operand has, before it
 /// was split or after. The result names its entities by number alone, so such a
 /// piece could be told as one of the other operand.
@@ -160,10 +224,13 @@ fn check_new_ids(operands: &[Inventory; 2], splits: [&Body; 2]) -> Result<(), As
 /// the operands'. The other arguments are those that `made` was
 /// [assembled](super::assemble) from.
 ///
-/// A vertex or edge that is one of each operand is a third one, with a new ID and
-/// both as its parents. What is kept whole has its ID and its parents as before, also if it
-/// is turned over. An edge that was cut is in pieces, also where the other operand
-/// only touches it.
+/// A vertex or edge that is one of each operand is a third one, with a new ID
+/// and both as its parents, and so is a face that is on one of the other
+/// operand where both solids are on one side. What is kept whole has its ID and
+/// its parents as before, also if it is turned over, but for an edge of the
+/// second operand that is drawn inside a face of the first: a piece of it. An
+/// edge that was cut is in pieces, also where the other operand only touches
+/// it.
 ///
 /// # Errors
 ///
@@ -183,9 +250,14 @@ pub(crate) fn record_history(
     let report = Report::new();
     let mut history = History { made, report };
     let mut sewn = BTreeSet::new();
-    for (arc, edge) in arcs.iter().zip(edges) {
+    for (index, (arc, edge)) in arcs.iter().zip(edges).enumerate() {
         if let Some(edge) = edge {
             match arc.held {
+                // Sewn, it has the ID of the second operand's piece. Else it is
+                // the one that was drawn on the first's face.
+                Some(Held::One(1, _)) if !history.has_edge_of(edge, splits[1], index)? => {
+                    history.tell_drawn(arc.names[1], edge)?;
+                }
                 None => history.tell_arc(arc, edge)?,
                 // An operand's own edge is kept or a piece of one, not made.
                 Some(Held::One(..)) => {}
@@ -198,6 +270,10 @@ pub(crate) fn record_history(
         if let Some(vertex) = vertex {
             history.tell_vertex(operands, new, vertex, sewn.contains(&place))?;
         }
+    }
+
+    for (face, of) in overlaps(splits, arcs)? {
+        history.tell_overlap(face, of)?;
     }
 
     let History { made, mut report } = history;

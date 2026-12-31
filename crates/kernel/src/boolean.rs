@@ -165,9 +165,8 @@ pub enum BooleanFault {
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: faces overlap there, or the
     /// edge is curved, or the two cross along it in a way that is not solved.
-    /// Faces overlap in this sense if they are on one plane with both bodies on
-    /// the same side of it, or on one cylinder; flat faces with one body on each
-    /// side are answered, unless other faces of the two are of the first kind.
+    /// Faces overlap in this sense if they are on one cylinder; flat faces on
+    /// one another are answered.
     /// Bodies that only touch along a straight edge are answered, and so are
     /// bodies that cross along a straight edge of one that is inside a face of
     /// the other or on an edge of it. Where a face at the contact is curved,
@@ -432,12 +431,15 @@ pub(crate) fn counts(body: &Body) -> String {
 ///
 /// # Not supported yet
 ///
-/// Flat faces of the two that lie on one another with one body on each side are
-/// answered, as where one box stands on another. A tool that only stands on the
-/// target of a subtraction leaves no mark on its faces.
+/// Flat faces of the two may lie on one another, as where one box stands on
+/// another or two are flush. A tool that only stands on the target of a
+/// subtraction leaves no mark on its faces. Where both solids are on one side,
+/// the overlap is a face with a new ID and both faces as parents. An edge of
+/// the second body that ends up inside a face of the first is a piece of it
+/// with a new ID, and its ends are new vertices, so for them the order of the
+/// operands changes IDs.
 ///
-/// These are a typed error: flat faces that lie on one another with both bodies
-/// on the same side, faces on one cylinder that touch or overlap, an edge
+/// These are a typed error: faces on one cylinder that touch or overlap, an edge
 /// in a face but for the cases that
 /// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact,
 /// equal cylinders that cross, a sheet, a cavity, and any face that is on

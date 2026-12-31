@@ -35,3 +35,5 @@ P5-38 takes faces on one plane. The contacts round an overlap already carry labe
 ## Sources
 
 docs/plan.md P5-38 and P5-53; `crates/kernel/src/edge_contacts.rs` (`lifted`, `part_nothing`, `judged`); `crates/kernel/src/assemble/tests/stacked.rs`; ADR 454, ADR 499, ADR 501.
+
+Edit (2026-12-31): PR #506 takes overlaps with both solids on one side too, so a pair is no longer refused for them, alone or beside overlaps with one solid on each side. Only overlapping cylinder walls are refused at a contact.

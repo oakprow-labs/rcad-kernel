@@ -93,7 +93,18 @@ fn two_edges_on_one_line_that_cross_give_the_bodies_of_the_cells() {
 fn two_edges_on_one_line_beside_flush_faces_are_still_refused() {
     let grid = PLAIN();
     let cube = grid.block(CUBE[0], CUBE[1]);
-    assert_edge_on_face([&cube, &grid.prism(&PRISM, 0, 8)]);
+    // The faces are flush only within what the prism stores.
+    let mut prism = grid.raised(&PRISM, [0, 8], 2.0 * T);
+    prism.body = stored(&prism.body, 3.0 * T);
+    assert_edge_on_face([&cube, &prism]);
+}
+
+#[test]
+fn two_edges_on_one_line_beside_flush_faces_are_answered() {
+    for grid in grids() {
+        let cube = grid.block(CUBE[0], CUBE[1]);
+        assert_oracle([&cube, &grid.prism(&PRISM, 0, 8)], grid.unit, "flush prism");
+    }
 }
 
 #[test]

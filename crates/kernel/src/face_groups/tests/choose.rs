@@ -775,12 +775,27 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
     let to = world();
     let cube = || boxed(&to, [0.0; 3], [8.0; 3]);
     let round = |[low, high]: [f64; 2], seam| drum(&to, [0.0, 0.0, low], [2.0, high - low], seam);
+    // Two tolerances short of flush, and within what the second stores.
+    let short = |low, high| {
+        let mut solid = boxed(&to, low, high);
+        let body = &mut solid.body;
+        let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
+        for vertex in vertices {
+            body.set_vertex_tolerance(vertex, Some(3.0 * T)).unwrap();
+        }
+        let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
+        for edge in edges {
+            body.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
+        }
+        solid
+    };
+    let [low, high] = [2.0 * T, 8.0 - 2.0 * T];
     for [first, second] in [
-        [cube(), cube()],
-        // Sunk flush into the top, into the bottom, and flush with a crossing.
-        [cube(), boxed(&to, [1.0, 1.0, 7.0], [2.0, 2.0, 8.0])],
-        [cube(), boxed(&to, [2.0, 2.0, 0.0], [6.0, 6.0, 4.0])],
-        [cube(), boxed(&to, [4.0, 4.0, 0.0], [12.0, 12.0, 4.0])],
+        [cube(), short([low; 3], [high; 3])],
+        // Sunk into the top, into the bottom, and with a crossing.
+        [cube(), short([1.0, 1.0, 7.0], [2.0, 2.0, high])],
+        [cube(), short([2.0, 2.0, low], [6.0, 6.0, 4.0])],
+        [cube(), short([4.0, 4.0, low], [12.0, 12.0, 4.0])],
         [cube(), drum(&to, [4.0, 4.0, 8.0], [2.0, 8.0], 1.0)],
         // On one cylinder: a copy, one in the other, one past the other.
         [round([0.0, 8.0], 1.0), round([0.0, 8.0], 2.0)],
@@ -801,5 +816,25 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
             ),
             "{found:?}"
         );
+    }
+}
+
+#[test]
+fn flush_boxes_have_their_vertices_found() {
+    let to = world();
+    let cube = || boxed(&to, [0.0; 3], [8.0; 3]);
+    for other in [
+        cube(),
+        boxed(&to, [1.0, 1.0, 7.0], [2.0, 2.0, 8.0]),
+        boxed(&to, [2.0, 2.0, 0.0], [6.0, 6.0, 4.0]),
+        boxed(&to, [4.0, 4.0, 0.0], [12.0, 12.0, 4.0]),
+    ] {
+        let ids = IdSource::new();
+        let [first, second] = [cube(), other].map(|solid| {
+            let mut body = Body::new(ids.clone());
+            body.copy_from_with_new_ids(&solid.body).unwrap();
+            body
+        });
+        assert!(new_vertices(&first, &second, tolerance()).is_ok());
     }
 }

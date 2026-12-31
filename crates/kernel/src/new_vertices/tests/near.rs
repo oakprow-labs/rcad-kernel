@@ -99,21 +99,57 @@ fn flush_wedges(moved: &Moved, rise: f64, gap: f64) -> (Body, Body) {
 fn assert_taken(a: &Body, b: &Body, what: &str) {
     for (a, b) in [(a, b), (b, a)] {
         let found = new_vertices(a, b, tolerance());
-        assert!(found.is_ok_and(|v| !v.is_empty()), "{what}");
+        // Where the two edges of each flat face cross those of the other.
+        assert_eq!(found.map(|v| v.len()).ok(), Some(4), "{what}");
     }
 }
 
 #[test]
 fn faces_with_acute_edges_less_than_a_tolerance_apart_are_refused() {
+    // Less than the tolerance that the second stores, and more than that of the
+    // call, which is what tells faces that are on one another.
+    let loose = |moved: &Moved, rise, gap| {
+        let (a, b) = flush_wedges(moved, rise, gap);
+        (a, stored(&b, 3.0 * T))
+    };
+    for rise in [4.0, 8.0] {
+        for gap in [1.5 * T, 2.0 * T, 2.5 * T] {
+            let (a, b) = loose(&Moved(None), rise, gap);
+            assert_on_each_other(&a, &b, &format!("{rise} {gap}"));
+        }
+        for moved in some_places() {
+            for gap in [1.5 * T, 2.0 * T] {
+                let (a, b) = loose(&moved, rise, gap);
+                assert_on_each_other(&a, &b, &format!("turned {rise} {gap}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn flush_faces_with_acute_edges_that_near_are_on_one_another() {
+    let assert_flush = |a: &Body, b: &Body, what: &str| {
+        for (a, b) in [(a, b), (b, a)] {
+            let (vertices, contacts) =
+                crate::edge_contacts::edge_contacts(a, b, tolerance()).unwrap();
+            // The corners of the smaller face, inside the larger.
+            assert_eq!(vertices.len(), 4, "{what}");
+            let same = crate::edge_contacts::Lie::On { same: true };
+            assert!(
+                contacts.iter().any(|c| c.sides[0].contains(&same)),
+                "{what}"
+            );
+        }
+    };
     for rise in [4.0, 8.0] {
         for gap in [0.0, 0.5 * T, 0.75 * T, 0.9 * T, just_under()] {
             let (a, b) = flush_wedges(&Moved(None), rise, gap);
-            assert_on_each_other(&a, &b, &format!("{rise} {gap}"));
+            assert_flush(&a, &b, &format!("{rise} {gap}"));
         }
         for moved in some_places() {
             for gap in [0.75 * T, 0.9 * T] {
                 let (a, b) = flush_wedges(&moved, rise, gap);
-                assert_on_each_other(&a, &b, &format!("turned {rise} {gap}"));
+                assert_flush(&a, &b, &format!("turned {rise} {gap}"));
             }
         }
     }

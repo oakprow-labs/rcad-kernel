@@ -1,4 +1,5 @@
 use super::*;
+use crate::edge_contacts::Lie;
 use crate::{BooleanFault, BooleanOptions, InvalidOperandCause, check_operands};
 use topology::{GeometricError, StableId};
 
@@ -59,6 +60,19 @@ fn an_arc_with_sides_that_do_not_pair_is_an_error() {
     // Both turned over is the union inside out.
     let made = case.with(&by_hand(&case, [[TurnOver, Drop]; 2])).unwrap();
     assert!((measures(&made.body, 1016.0)[0] + 992.0).abs() < 1e-6);
+}
+
+// Only the first's two sides stay beside an overlap, and then none of the second's.
+#[test]
+fn an_arc_beside_an_overlap_with_three_kept_sides_does_not_pair() {
+    use Choice::{Drop, Keep};
+    let mut case = overlapping();
+    let on = Lie::On { same: true };
+    case.arcs[0].sides = Some([[on, Lie::Outside]; 2]);
+    let faces = case.arcs[0].names;
+    let want = AssembleError::Unpaired { faces, kept: 3 };
+    let chosen = by_hand(&case, [[Keep, Keep], [Keep, Drop]]);
+    assert_eq!(error(case.with(&chosen)), want);
 }
 
 #[test]

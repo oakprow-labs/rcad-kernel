@@ -1214,6 +1214,36 @@ asserts the upright answers, and
 `a_point_on_a_face_that_is_not_listed_with_its_own_is_an_error` tries a second
 wrong pair.
 
+## Drums on flat faces are answered (P5-38, round) — 2026-12-31
+
+A circle or ellipse edge in a flat face is not refused any more. Five tests
+asked for `EdgeOnFace` from such a pair. Each keeps its name and asks it of a
+pair that is still refused; the old pairs are answered in other tests.
+
+- `a_drum_flush_with_a_box_is_refused` (`assemble/tests/box_drum.rs`): the same
+  three drums, each two tolerances short of flush with a stored tolerance of
+  three. The flush ones are in `assemble/tests/drums_on_planes.rs`.
+- `drums_with_faces_on_one_surface_are_refused`
+  (`assemble/tests/cylinders.rs`): the boss on the top has the radius of the
+  drum, so that the two share a whole rim. The narrow boss is in
+  `a_narrow_boss_on_the_top_of_a_drum_is_joined`.
+- `curved_contacts_are_refused` (`edge_contacts/tests.rs`): a drum over the
+  cube that only its stored tolerance keeps in the top, and two equal drums end
+  to end with seams that line up and that do not. The two lifted pairs are in
+  `a_rim_in_a_flat_face_is_a_contact_where_the_bodies_cross`.
+- `faces_on_one_surface_are_refused_before_a_choice_is_made`
+  (`face_groups/tests/choose.rs`): the drum on the top is two tolerances over it
+  and stores three. The flush drum is answered in `drums_on_planes.rs`.
+- `edges_that_share_a_stretch_with_a_face_are_still_refused`
+  (`new_vertices/tests/lying.rs`): the drum that stands on the top is two
+  tolerances over it and stores three. The old one is in
+  `a_drum_that_stands_on_the_top_has_one_new_vertex_at_its_seam`.
+
+Signatures only: two tests of `new_arcs/tests.rs` pass an empty list of rims to
+`arcs`, and those that call `keep_off`, in `edge_contacts/tests.rs`,
+`face_groups/tests/overlaps.rs` and `assemble/tests.rs`, pass the tolerance. No
+expected value of theirs changes. No test name is gone.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

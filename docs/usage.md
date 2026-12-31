@@ -5355,9 +5355,9 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 **Not supported yet**, each a typed error: faces on one cylinder that touch or
 overlap, an edge along which the two bodies cross while it lies in a face, except
-as said below for a straight edge, a curved edge that shares a stretch with a
-face (so a boss standing on a face, or a drilled hole that starts at one),
-tangent contact, equal cylinders that cross, a sheet, a cavity in an operand or
+as said below for a straight edge, a curved edge that lies in a cylinder's wall
+or along an edge of the other body (so two drums of one radius stacked, or a
+drum that plugs a hole of its own radius), tangent contact, equal cylinders that cross, a sheet, a cavity in an operand or
 in the result, and any face that is on neither a plane nor a cylinder, even one
 far from the other body. Nor is an edge on a curve type of the caller's own: a
 call with one may be refused. A later version may give a body for the same call.
@@ -5376,6 +5376,9 @@ two share of the plane is one region:
 - With both on one side, a union and an intersection keep the first body's copy,
   and a subtraction drops it. The region is a face of its own, with a new ID and
   both faces as parents, reported as `Merged`.
+
+A circle or ellipse edge may lie in a flat face, as the rim of a drum that
+stands on a box, of a hole that starts at a face, or of an oblique cut.
 
 The outline of a region stays as edges of the result: a union does not join the
 faces of one plane into one. A tool that only stands on the target of a

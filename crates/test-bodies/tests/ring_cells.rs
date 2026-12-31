@@ -56,6 +56,13 @@ fn parts_that_meet_in_a_line_or_a_point_touch() {
     assert!(low.union(&ring([0, 2], [0, 3], [3, 5])).touches_itself());
     // Clear of one another.
     assert!(!low.union(&ring([0, 2], [4, 3], [3, 5])).touches_itself());
+
+    // Two gaps inside a drum that share only a corner.
+    let drum = ring([0, 3], ALL, [0, 3]);
+    let one_gap = drum.difference(&ring([1, 2], [0, 1], [0, 1]));
+    assert!(!one_gap.touches_itself());
+    let two_gaps = one_gap.difference(&ring([2, 3], [1, 1], [1, 2]));
+    assert!(two_gaps.touches_itself());
 }
 
 #[test]

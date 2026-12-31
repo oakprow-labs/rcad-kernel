@@ -103,7 +103,9 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 /// ellipse edge inside a flat face, or along a circle edge of both. Bodies that
 /// cross along an edge that leans where a face there is curved (see [`is_arc`]),
 /// or along edges that part before the end of the stretch, are `EdgeOnFace`, as
-/// are bodies with faces on one another that [`edge_contacts`] refuses.
+/// are bodies with faces on one another that [`edge_contacts`] refuses, and
+/// bodies whose walls leave a shared rim together (see
+/// [`walls_leave_together`]).
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
@@ -112,9 +114,9 @@ pub(crate) fn touching_contacts(
     let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
     let mut refused = Vec::new();
     for contact in &contacts {
-        if contact.crosses
-            && (!has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)?)
-        {
+        let uncut = contact.crosses
+            && (!has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)?);
+        if uncut || walls_leave_together([first, second], contact, &vertices, tolerance)? {
             refused.push(contact.found);
         }
     }
@@ -122,6 +124,38 @@ pub(crate) fn touching_contacts(
         return Err(NewVertexError::Fault(on_face(found)));
     }
     Ok((vertices, contacts))
+}
+
+/// Whether a contact is a rim on a rim that a wall of each operand leaves the
+/// same way along the axis. Such walls that are not one part further on, and
+/// the labels, taken at the rim, tell nothing about that.
+fn walls_leave_together(
+    bodies: [&Body; 2],
+    contact: &EdgeContact,
+    vertices: &[NewVertex],
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let ([Place::On(first), Place::On(_)], Some(_)) = (contact.of, contact.range) else {
+        return Ok(false);
+    };
+    let ends = contact.ends.map(|end| vertices[end].position);
+    let middle = contact.middle(bodies, ends)?;
+    let curve = bodies[0].edges().get(first)?.curve();
+    let along = curve.tangent(parameter_on(curve, middle, tolerance)?, tolerance)?;
+    let along = along.normalized()?;
+    let mut walls = [[None; 2]; 2];
+    for side in 0..2 {
+        let faces = ways(bodies[side], contact.of[side], along, middle, tolerance)?;
+        for (wall, (face, way)) in walls[side].iter_mut().zip(faces) {
+            let surface = bodies[side].faces().get(face)?.surface();
+            *wall = surface.as_any().is::<Cylinder>().then_some(way);
+        }
+    }
+    let [one, two] = walls;
+    Ok(one
+        .into_iter()
+        .flatten()
+        .any(|a| two.into_iter().flatten().any(|b| a.dot(b) > 0.0)))
 }
 
 /// Marks the contacts that part nothing in `operation` as only touched. In a
@@ -158,8 +192,9 @@ fn has_ends(contact: &EdgeContact, vertices: &[NewVertex]) -> bool {
 }
 
 /// Whether a crossing contact can be an arc: an edge of one operand inside a
-/// face of the other, or on an edge of it. A curved edge is found only in a
-/// flat face, which it runs along. Where a face at the contact is
+/// face of the other, or on an edge of it. A curved edge in a face is found only
+/// in a flat one, which it runs along, and along a circle edge only as a circle,
+/// beside flat faces or walls. Both are arcs here. Where a face at the contact is
 /// curved, the edge must also run along the face, or the two edges along each
 /// other, strictly within the angular tolerance: one that leans by more is left
 /// by the lines in which the faces cross, and those are not solved.

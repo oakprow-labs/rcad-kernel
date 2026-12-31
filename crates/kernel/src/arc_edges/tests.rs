@@ -1,10 +1,12 @@
 use super::*;
 use crate::Operand;
-use crate::edge_contacts::touching_contacts;
+use crate::edge_contacts::{edge_contacts, touching_contacts};
+use crate::face_groups::face_of;
+use crate::locate::parameter_on;
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::new_vertices;
 use crate::split_edges::split_edges;
-use geometry::{Frame, Line, Plane, Vector2, Vector3};
+use geometry::{Cylinder, Frame, Line, Plane, Vector2, Vector3};
 use nurbs::NurbsCurve;
 use std::f64::consts::PI;
 use test_bodies::{block, cylinder};
@@ -582,5 +584,161 @@ fn a_rim_is_measured_where_it_is_farthest_from_the_plane() {
         let curve: SharedCurve = Arc::new(circle);
         let (_, off) = pcurve_on_plane(&plane, &curve, two_names(), tolerance()).unwrap();
         assert!((off - want).abs() < 1e-12, "{off} not {want}");
+    }
+}
+
+/// Drums of radius 2, 0 to 3 and on it one to 5, its base at `over` from the
+/// top of the first. Its seam is `seam` radians round, and it is upside down if
+/// `down` is set.
+fn stacked(seam: f64, down: bool, over: f64) -> (Body, Body) {
+    let low = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (sin, cos) = seam.sin_cos();
+    let (z, up) = if down { (5.0, -1.0) } else { (3.0, 1.0) };
+    let high = frame([over, 0.0, z], [0.0, 0.0, up], [cos, sin, 0.0]);
+    let ids = IdSource::new();
+    let [a, b] = [(3.0, low), (2.0, high)].map(|(height, place)| {
+        let drum = cylinder(2.0, height, &place, tolerance()).unwrap().body;
+        let mut body = Body::new(ids.clone());
+        body.copy_from_with_new_ids(&drum).unwrap();
+        body
+    });
+    (a, b)
+}
+
+/// The edges that are of both bodies where the rims of `a` and `b` run along
+/// one another, made at the linear tolerance `linear`, and the second body cut.
+fn rims_joined(a: &Body, b: &Body, linear: f64) -> (Vec<ArcEdge>, SplitEdges) {
+    let (new, contacts) = edge_contacts(a, b, tolerance()).unwrap();
+    let cuts = [
+        split_edges(a, Operand::First, &new, tolerance()).unwrap(),
+        split_edges(b, Operand::Second, &new, tolerance()).unwrap(),
+    ];
+    let at = Tolerance::new(linear, tolerance().angular()).unwrap();
+    let edges = contact_edges([a, b], [&cuts[0], &cuts[1]], &contacts, at).unwrap();
+    let [_, second] = cuts;
+    (edges, second)
+}
+
+/// That each p-curve of the second body is inside its face's domain and no
+/// further than `reach` from the arc's curve, and that its halfedge runs the
+/// way the curve does.
+#[track_caller]
+fn assert_along(edge: &ArcEdge, second: &SplitEdges, reach: f64) {
+    let Some(Held::Both { halfedges, pcurves }) = &edge.held else {
+        panic!("not an edge of both");
+    };
+    let body = &second.body;
+    let own = body.halfedges().get(halfedges[1]).unwrap();
+    let domain = edge.curve.domain();
+    for (halfedge, pcurve) in [halfedges[1], own.twin()].into_iter().zip(pcurves) {
+        let face = face_of(body, halfedge).unwrap();
+        let surface = body.faces().get(face).unwrap().surface();
+        for i in 0..=16 {
+            let t = domain.start() + domain.length() * f64::from(i) / 16.0;
+            let at = pcurve.evaluate(t.min(domain.end())).unwrap();
+            assert!(surface.u_domain().check(at.u).is_ok(), "u {}", at.u);
+            assert!(surface.v_domain().check(at.v).is_ok(), "v {}", at.v);
+            let on = surface.evaluate(at.u, at.v).unwrap();
+            let gap = (on - edge.curve.evaluate(t.min(domain.end())).unwrap()).length();
+            assert!(gap <= reach, "{gap} over {reach}");
+        }
+    }
+    let theirs = body.edges().get(own.edge()).unwrap();
+    let middle = 0.5 * (domain.start() + domain.end());
+    let at = edge.curve.evaluate(middle).unwrap();
+    let t = parameter_on(theirs.curve(), at, tolerance()).unwrap();
+    let ways = theirs.curve().tangent(t, tolerance()).unwrap();
+    let dot = ways.dot(edge.curve.tangent(middle, tolerance()).unwrap());
+    assert_eq!(dot > 0.0, theirs.halfedge() == halfedges[1]);
+}
+
+#[test]
+fn a_rim_on_a_rim_is_one_edge_of_both() {
+    // In line there is one arc, from the seam round to it, and else two.
+    let turns = [(0.0, 1), (1.0, 2), (PI, 2)];
+    for (seam, arcs) in turns {
+        for down in [false, true] {
+            let (a, b) = stacked(seam, down, 0.0);
+            for (a, b) in [(&a, &b), (&b, &a)] {
+                let (edges, second) = rims_joined(a, b, T);
+                assert_eq!(edges.len(), arcs, "{seam} {down}");
+                for edge in &edges {
+                    let [one, two] = edge.names;
+                    assert!(matches!(one, EntityRef::Edge(_)) && one != two);
+                    assert_eq!(edge.tolerance, None, "{seam} {down}");
+                    assert_along(edge, &second, 1e-9);
+                }
+            }
+        }
+    }
+}
+
+// The second drum is half a tolerance to the side, so that its rim leaves the
+// tight domain of its cap by that much where the first's is followed.
+#[test]
+fn a_rim_beside_the_other_stores_the_gap_from_a_tighter_tolerance_on() {
+    let off = T / 2.0;
+    for seam in [0.0, 1.0] {
+        let (a, b) = stacked(seam, false, off);
+        let (edges, second) = rims_joined(&a, &b, T);
+        assert!(!edges.is_empty());
+        for edge in &edges {
+            assert_eq!(edge.tolerance, None, "{seam}");
+            assert_along(edge, &second, T);
+        }
+        let (edges, second) = rims_joined(&a, &b, T / 4.0);
+        for edge in &edges {
+            // With the seams apart the ends on the wall are not quite at the
+            // angles of the arc's ends, which adds to the bound.
+            let stored = edge.tolerance.unwrap();
+            assert!(off * (1.0 - 1e-9) <= stored && stored < 2.0 * off, "{stored}");
+            assert_along(edge, &second, stored);
+        }
+    }
+}
+
+// A quarter of a tilted rim from its lowest point of the chord to its highest:
+// no turn of the height is inside it, and both ends are on the wall. The chord
+// is farthest where the sine is as steep as it, at `cos t = 2 / pi`.
+#[test]
+fn a_tilted_rim_on_a_wall_is_measured_where_it_is_as_steep_as_the_chord() {
+    let (sin, cos) = 1e-3f64.sin_cos();
+    let height = 2.0 * sin;
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    let wall = Cylinder::new(place, 2.0, ParameterRange::FULL_TURN, along, tolerance()).unwrap();
+    let most = 2.0 / PI;
+    let far = (1.0 - most * most).sqrt() - most * most.acos();
+    assert!((far - 0.2105).abs() < 1e-4);
+    // Up the first quarter, and down the second.
+    for (from, v) in [(0.0, [0.0, height]), (PI / 2.0, [height, 0.0])] {
+        let range = ParameterRange::new(from, from + PI / 2.0).unwrap();
+        let circle = Circle::new(tilted, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let places = [
+            Point2::new(from, v[0]),
+            Point2::new(from + PI / 2.0, v[1]),
+        ];
+        let (_, off) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+        let want = far * height;
+        assert!((off - want).abs() < 1e-4 * want, "{off} not {want}");
+    }
+}
+
+#[test]
+fn a_rim_on_a_wall_is_measured_across_the_axis_too() {
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    let wall = Cylinder::new(place, 2.0, ParameterRange::FULL_TURN, along, tolerance()).unwrap();
+    let places = [Point2::new(0.0, 0.0), Point2::new(TAU, 0.0)];
+    // A rim that is wider, and one whose centre is to the side, by the same.
+    let off = T / 2.0;
+    for (centre, radius) in [(0.0, 2.0 + off), (off, 2.0)] {
+        let at = frame([centre, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let circle = Circle::new(at, radius, ParameterRange::FULL_TURN, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (_, found) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+        assert!((found - off).abs() < 1e-9, "{found} not {off}");
     }
 }

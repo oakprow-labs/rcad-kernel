@@ -37,8 +37,9 @@ fn waisted() -> Body {
 /// A rim contact: its two ends, and a point in the middle of it.
 type Arc = [[f64; 3]; 3];
 
-/// In both orders, `flat` and `round` have exactly these contacts, each in a
-/// face of `flat` and on a circle or ellipse of `round`, with these labels.
+/// In both orders, `flat` and `round` have exactly these contacts on curved
+/// edges, each in a face of `flat` and on a circle or ellipse of `round`, with
+/// these labels.
 #[track_caller]
 fn assert_arcs(flat: &Body, round: &Body, labels: [[Lie; 2]; 2], want: &[Arc]) {
     let (flat, round) = pair(flat, round);
@@ -50,6 +51,8 @@ fn assert_arcs(flat: &Body, round: &Body, labels: [[Lie; 2]; 2], want: &[Arc]) {
         };
         let (vertices, contacts) =
             labelled_contacts(bodies[0], bodies[1], tolerance(), |_, _| Ok(())).unwrap();
+        // Straight edges of `flat` in a cap of `round` have contacts of their own.
+        let contacts: Vec<_> = contacts.into_iter().filter(|c| c.range.is_some()).collect();
         assert_eq!(
             contacts.len(),
             want.len(),
@@ -238,13 +241,37 @@ fn tilted(rise: f64) -> Body {
 
 #[test]
 fn a_tilted_rim_is_a_contact_only_below_the_tolerance() {
-    for (rise, contacts) in [(T / 2.0, 1), (under(), 1), (T, 0)] {
+    // Not one step under: the far side of a tilted rim is rounded.
+    for rise in [T / 2.0, T - 1e-12] {
         let (a, b) = pair(&cube(), &tilted(rise));
         for (a, b) in [(&a, &b), (&b, &a)] {
-            let found = labelled_contacts(a, b, tolerance(), |_, _| Ok(()));
-            let found = found.map(|(_, contacts)| contacts.len());
-            assert_eq!(found, Ok(contacts), "{rise}");
+            let found = labelled_contacts(a, b, tolerance(), |_, _| Ok(())).unwrap();
+            assert_eq!(found.1.len(), 1, "{rise}");
         }
+    }
+    // At the tolerance the rim leaves the top's plane, which it then touches.
+    for fault in refusals(&cube(), &tilted(T)) {
+        assert!(
+            matches!(fault, BooleanFault::TangentContact { .. }),
+            "{fault:?}"
+        );
+    }
+}
+
+// The rim rises to 1.5 T on an edge that stores 3 T, and is under T at its
+// seam, at the point opposite, or at both: within what it stores only.
+#[test]
+fn a_rim_that_only_a_stored_tolerance_keeps_in_a_face_is_refused() {
+    let rise = 1.5 * T;
+    let (sin, cos) = (rise / 4.0, (1.0 - rise * rise / 16.0).sqrt());
+    for turn in [1.0f64, std::f64::consts::FRAC_PI_2, 2.5] {
+        let base = p(4.0, 4.0, 8.0 + rise / 2.0);
+        let seam = v(cos * turn.cos(), turn.sin(), sin * turn.cos());
+        let place = frame(base, v(-sin, 0.0, cos), seam);
+        let mut drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
+        let rim = rim_of_base(&drum);
+        drum.set_edge_tolerance(rim, Some(3.0 * T)).unwrap();
+        assert_still_on_face(&cube(), &drum);
     }
 }
 
@@ -271,29 +298,27 @@ fn a_rim_that_lies_in_a_wall_is_still_refused() {
     assert_still_on_face(&low, &drum([0.0, 0.0, 2.0], EAST));
 }
 
-/// The top of the cube and the rim of the base of a drum, with the handle of
-/// each in its body.
-fn top_and_rim(cube: &Body, drum: &Body) -> (Handle<Face>, Handle<Edge>) {
-    let rim = drum
-        .edges()
-        .iter()
-        .find(|(_, edge)| {
-            let curve = edge.curve();
-            curve.as_any().is::<Circle>() && curve.evaluate(curve.domain().start()).unwrap().z < 9.0
-        })
-        .unwrap()
-        .0;
-    (face_at(cube, p(4.0, 4.0, 8.0)), rim)
+/// The circle at the base of a drum that stands at the height of the cube's top.
+fn rim_of_base(drum: &Body) -> Handle<Edge> {
+    let base = |curve: &(dyn Curve + Send + Sync)| {
+        curve.as_any().is::<Circle>() && curve.evaluate(curve.domain().start()).unwrap().z < 9.0
+    };
+    let mut rims = drum.edges().iter().filter(|(_, edge)| base(edge.curve()));
+    rims.next().unwrap().0
+}
+
+fn top_of(cube: &Body) -> Handle<Face> {
+    face_at(cube, p(4.0, 4.0, 8.0))
 }
 
 /// The stretches of the drum's rim against `face` of the cube, the seam being a
 /// new vertex.
 fn rim_stretches(
-    (cube, face): (&Body, Handle<Face>),
+    (flat, face): (&Body, Handle<Face>),
     drum: &Body,
     lies: bool,
 ) -> Result<usize, NewVertexError> {
-    let (_, rim) = top_and_rim(cube, drum);
+    let rim = rim_of_base(drum);
     let curve = drum.edges().get(rim).unwrap().curve();
     let parameter = curve.domain().start();
     let seam = NewVertex {
@@ -309,7 +334,7 @@ fn rim_stretches(
     };
     let mut found = Stretches::new();
     stretches(
-        [cube, drum],
+        [flat, drum],
         1,
         rim,
         &[(face, lies)],
@@ -323,7 +348,7 @@ fn rim_stretches(
 #[test]
 fn a_rim_has_stretches_only_in_a_flat_face_that_it_lies_in() {
     let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
-    let (top, _) = top_and_rim(&cube, &drum);
+    let top = top_of(&cube);
     assert_eq!(rim_stretches((&cube, top), &drum, true), Ok(1));
     assert_eq!(rim_stretches((&cube, top), &drum, false), Ok(0));
     // A wall that the rim is inside of, as if it lay in it.
@@ -338,7 +363,7 @@ fn a_rim_has_stretches_only_in_a_flat_face_that_it_lies_in() {
 #[test]
 fn a_rim_whose_middle_is_on_an_edge_of_the_face_is_refused() {
     let (cube, drum) = pair(&cube(), &drum([6.0, 4.0, 8.0], WEST));
-    let (top, _) = top_and_rim(&cube, &drum);
+    let top = top_of(&cube);
     let found = rim_stretches((&cube, top), &drum, true);
     assert!(
         matches!(
@@ -352,7 +377,7 @@ fn a_rim_whose_middle_is_on_an_edge_of_the_face_is_refused() {
 #[test]
 fn a_contact_on_a_rim_can_be_an_arc() {
     let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
-    let (top, rim) = top_and_rim(&cube, &drum);
+    let (top, rim) = (top_of(&cube), rim_of_base(&drum));
     let of = [Place::In(top), Place::On(rim)];
     assert_eq!(is_arc([&cube, &drum], of, tolerance()), Ok(true));
 }

@@ -25,6 +25,7 @@ mod box_drum;
 mod boxes;
 mod chains;
 mod checked;
+mod curved;
 mod cylinders;
 mod drums;
 mod edge_in_face;

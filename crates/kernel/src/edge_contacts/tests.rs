@@ -526,9 +526,20 @@ fn curved_contacts_are_refused() {
     }
     assert_edge_on_face(&cube(), &over);
     let low = drum(2.0, up(0.0, 0.0, 0.0));
-    assert_edge_on_face(&low, &drum(2.0, up(0.0, 0.0, 4.0)));
     let turned = frame(p(0.0, 0.0, 4.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
-    assert_edge_on_face(&low, &drum(2.0, turned));
+    for high in [drum(2.0, up(0.0, 0.0, 4.0)), drum(2.0, turned)] {
+        let (a, b) = pair(&low, &high);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = touching_contacts(a, b, tolerance());
+            assert!(
+                matches!(
+                    found,
+                    Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+                ),
+                "{found:?}"
+            );
+        }
+    }
 }
 
 #[test]

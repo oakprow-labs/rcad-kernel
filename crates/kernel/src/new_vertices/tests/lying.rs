@@ -2,11 +2,12 @@
 //! those that share a stretch.
 
 use super::*;
+use crate::new_vertices::circles_apart;
 use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
 use crate::new_vertices::lying::shares_only_points;
-use geometry::{Circle, Curve, ParameterRange, RigidTransform};
-use std::f64::consts::{FRAC_1_SQRT_2, TAU};
+use geometry::{Circle, Curve, Cylinder, ParameterRange, RigidTransform};
+use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 /// The two bodies as they are, and both moved to each of eight places.
 fn everywhere(a: &Body, b: &Body, check: impl Fn(&Body, &Body, &RigidTransform, &str)) {
@@ -362,4 +363,117 @@ fn a_contact_is_explained_only_by_a_meeting_within_the_tolerance() {
 fn a_curve_that_cannot_be_intersected_is_not_taken_for_points() {
     let line = segment(p(-4.0, 4.0, 8.0 + 2.0 * T), p(4.0, 4.0, 8.0 + 2.0 * T));
     assert!(!only_points(&line, &[], T));
+}
+
+/// Part of a circle of radius `radius` about z, its centre at `centre`, from
+/// `from` to `to` radians.
+fn circle(centre: [f64; 3], radius: f64, [from, to]: [f64; 2]) -> Circle {
+    let [x, y, z] = centre;
+    let turn = ParameterRange::new(from, to).unwrap();
+    Circle::new(frame_at(p(x, y, z)), radius, turn, tolerance()).unwrap()
+}
+
+#[test]
+fn circles_are_apart_by_radius_centre_and_tilt() {
+    let whole = |centre, radius| circle(centre, radius, [0.0, TAU]);
+    let one = whole([0.0; 3], 2.0);
+    for (other, apart) in [
+        (whole([0.0; 3], 2.0 + T), T),
+        (whole([T, 0.0, 0.0], 2.0), T),
+        (whole([0.0, 0.0, T], 2.0), T),
+        (whole([0.0, T / 2.0, 0.0], 2.0 + T / 2.0), T),
+    ] {
+        assert_eq!(circles_apart(&one, &other), apart);
+        assert_eq!(circles_apart(&other, &one), apart);
+    }
+    // The tilt counts with the larger radius, and either way up is one.
+    let sin = T / 4.0;
+    for up in [1.0, -1.0] {
+        let normal = Vector3::new(sin, 0.0, up * (1.0 - sin * sin).sqrt());
+        let across = Vector3::new(0.0, 1.0, 0.0);
+        let place = Frame::new(p(0.0, 0.0, 0.0), normal, across, tolerance()).unwrap();
+        let tilted = Circle::new(place, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+        let wider = whole([0.0; 3], 4.0);
+        let apart = circles_apart(&wider, &tilted);
+        assert!((apart - (2.0 + T)).abs() < 1e-12, "{apart}");
+    }
+}
+
+#[test]
+fn circles_are_one_only_strictly_under_the_reach() {
+    let one = circle([0.0; 3], 2.0, [0.0, TAU]);
+    for (radius, together) in [
+        ((2.0 + T).next_down(), true),
+        (2.0 + T, false),
+        ((2.0 + T).next_up(), false),
+    ] {
+        let other = circle([0.0; 3], radius, [0.0, TAU]);
+        assert_eq!(run_together(&one, &other, tolerance()), Ok(together));
+    }
+    for (off, together) in [(T.next_down(), true), (T, false), (T.next_up(), false)] {
+        let other = circle([off, 0.0, 0.0], 2.0, [0.0, TAU]);
+        assert_eq!(run_together(&one, &other, tolerance()), Ok(together));
+    }
+}
+
+#[test]
+fn arcs_run_together_only_where_they_share_a_stretch() {
+    let arc = |from: f64, to: f64| circle([0.0; 3], 2.0, [from * PI, to * PI]);
+    let whole = circle([0.0; 3], 2.0, [0.0, TAU]);
+    for (one, other, together) in [
+        (whole.clone(), arc(0.25, 0.5), true),
+        (arc(0.0, 1.5), arc(1.0, 2.5), true),
+        (arc(0.0, 1.0), arc(0.5, 1.5), true),
+        (arc(0.0, 1.0), arc(0.0, 1.0), true),
+        // Halves of one circle share both ends, and no stretch.
+        (arc(0.0, 1.0), arc(1.0, 2.0), false),
+        (arc(0.0, 0.5), arc(0.5, 1.0), false),
+        (arc(0.0, 0.5), arc(1.0, 1.5), false),
+    ] {
+        for (a, b) in [(&one, &other), (&other, &one)] {
+            assert_eq!(run_together(a, b, tolerance()), Ok(together), "{a:?} {b:?}");
+        }
+    }
+}
+
+/// What `check_lying` says of the bottom rim of a drum of radius 2 that stands
+/// at the height `z`, lying in the wall of one from 0 to 4.
+fn lying_in_the_wall(z: f64, curved: bool) -> Result<(), NewVertexError> {
+    let drum = |z| {
+        let base = frame_at(p(0.0, 0.0, z));
+        cylinder(2.0, 4.0, &base, tolerance()).unwrap().body
+    };
+    let (low, high) = pair(&drum(0.0), &drum(z));
+    let shapes = [Shape::new(&low).unwrap(), Shape::new(&high).unwrap()];
+    let (&face, _) = shapes[0]
+        .faces
+        .iter()
+        .find(|&(_, &face)| {
+            let surface = low.faces().get(face).unwrap().surface();
+            surface.as_any().is::<Cylinder>()
+        })
+        .unwrap();
+    let (&edge, _) = shapes[1]
+        .edges
+        .iter()
+        .find(|&(_, bound)| {
+            let curve = high.edges().get(bound.handle).unwrap().curve();
+            let start = curve.evaluate(curve.domain().start()).unwrap();
+            curve.as_any().is::<Circle>() && start.z == z
+        })
+        .unwrap();
+    check_lying(&shapes, &[], &[(1, edge, face)], tolerance(), curved)
+}
+
+#[test]
+fn a_rim_lies_in_a_wall_only_along_its_edges() {
+    let is_on_face = |found| {
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+        )
+    };
+    assert_eq!(lying_in_the_wall(4.0, true), Ok(()));
+    assert!(is_on_face(lying_in_the_wall(4.0, false)));
+    assert!(is_on_face(lying_in_the_wall(2.0, true)));
 }

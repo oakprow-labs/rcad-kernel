@@ -8,10 +8,9 @@
 //! - **Whether it is a body** is asked at every point of the plane where two
 //!   sides or circles meet. A small circle about it reaches no other curve.
 //!   Each surface through the point cuts it at angles known in closed form,
-//!   and the middle of each arc tells
-//!   solid from empty. Two arcs of each, or more, is a line that four faces
-//!   share. At a height where a prism starts or ends, the arcs just below and
-//!   just above that overlap are one part.
+//!   and the middle of each arc tells solid from empty. Two arcs of each, or
+//!   more, is a line that four faces share. At a height where a prism starts or
+//!   ends, the arcs just below and just above that overlap are one part.
 //!
 //! Both are for scenes worked out by hand, a few millimetres to some tens
 //! across. What is within 1e-11 is the same. What is not must be 1e-6 apart or

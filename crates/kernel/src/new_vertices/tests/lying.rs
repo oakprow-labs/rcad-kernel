@@ -248,12 +248,20 @@ fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
             [-s, -s],
             [4.0, 2.0, 2.0],
         )),
-        // A drum that stands on the top.
-        round(2.0, 4.0, &upright([4.0, 4.0, 8.0])),
+        // A drum that stands over the top.
+        short(round(2.0, 4.0, &upright([4.0, 4.0, 8.0 + down]))),
     ];
     for other in others {
         let (a, b) = pair(&cube(), &other);
         assert_edge_on_face(&a, &b);
+    }
+}
+
+#[test]
+fn a_drum_that_stands_on_the_top_has_one_new_vertex_at_its_seam() {
+    let (a, b) = pair(&cube(), &round(2.0, 4.0, &upright([4.0, 4.0, 8.0])));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert_eq!(found(a, b).len(), 1);
     }
 }
 

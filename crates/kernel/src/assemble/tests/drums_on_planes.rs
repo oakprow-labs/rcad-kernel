@@ -6,6 +6,8 @@ use super::touching_edges::go;
 use super::*;
 use crate::boolean::run::RunError;
 use crate::{BooleanFault, BooleanResult, Entry, Inventory, Kind};
+use construct::{Profile, ProfileCurve};
+use geometry::Line;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, SQRT_2};
 
 /// Where the bodies are, and how many millimetres one unit of them is.
@@ -65,7 +67,9 @@ fn assert_told([a, b]: [&Body; 2], told: [Told; 4], unit: f64, what: &str) {
             assert_body_is(&result, want, unit, &what);
             let before = on_one_source(pair, built);
             let before = before.each_ref().map(Inventory::of);
-            let checked = result.report().check(&before, &Inventory::of(result.body()), 0);
+            let checked = result
+                .report()
+                .check(&before, &Inventory::of(result.body()), 0);
             assert_eq!(checked, Ok(()), "{what}");
         }
     }
@@ -86,7 +90,10 @@ fn assert_body_is(result: &BooleanResult, want: Told, unit: f64, what: &str) {
     let found = measures(body, 600.0 * unit.powi(3));
     let want = [volume * unit.powi(3), area * unit.powi(2)];
     for (found, want) in found.into_iter().zip(want) {
-        assert!((found - want).abs() < 1e-6 * want.max(1.0), "{what}: {found} not {want}");
+        assert!(
+            (found - want).abs() < 1e-6 * want.max(1.0),
+            "{what}: {found} not {want}"
+        );
     }
     round_trip_at(body, false, tolerance());
 }
@@ -94,7 +101,12 @@ fn assert_body_is(result: &BooleanResult, want: Told, unit: f64, what: &str) {
 /// The world, one turned placement, and the units of the sweeps.
 fn places(mut check: impl FnMut(At)) {
     let turned = near(1.0);
-    for (to, unit) in [(&turned[0], 1.0), (&turned[1], 1.0), (&turned[0], 0.125), (&turned[2], 1000.0)] {
+    for (to, unit) in [
+        (&turned[0], 1.0),
+        (&turned[1], 1.0),
+        (&turned[0], 0.125),
+        (&turned[2], 1000.0),
+    ] {
         check(At { to, unit });
     }
 }
@@ -218,14 +230,14 @@ fn drums_side_by_side_share_their_two_planes() {
         let low = at.drum([0.0; 3], 3.0, 3.0, 0.3);
         let high = at.drum([4.0, 0.0, 0.0], 3.0, 3.0, 2.0);
         let part = 9.0 * PI - lens;
-        let less = Some((
-            3.0 * part,
-            2.0 * part + (outer + inner) / 2.0,
-            None,
-            1,
-        ));
+        let less = Some((3.0 * part, 2.0 * part + (outer + inner) / 2.0, None, 1));
         let told = [
-            Some((3.0 * (18.0 * PI - lens), 2.0 * (18.0 * PI - lens) + outer, None, 1)),
+            Some((
+                3.0 * (18.0 * PI - lens),
+                2.0 * (18.0 * PI - lens) + outer,
+                None,
+                1,
+            )),
             Some((3.0 * lens, 2.0 * lens + inner, None, 1)),
             less,
             less,
@@ -252,7 +264,10 @@ fn drums_over_the_mouth_of_a_blind_hole() {
             let Err(RunError::Refused(error)) = found else {
                 panic!("{found:?}");
             };
-            assert!(matches!(error.fault(), BooleanFault::VoidResult {}), "{error:?}");
+            assert!(
+                matches!(error.fault(), BooleanFault::VoidResult {}),
+                "{error:?}"
+            );
         }
         let inside = at.drum([4.0, 4.0, 8.0], 1.0, 1.0, 0.3);
         let found = go(Operation::Union, [&pocketed, &inside], 0).unwrap();
@@ -289,6 +304,9 @@ fn slabs_on_and_under_an_ellipse_cut_are_answered() {
         [0.0, FRAC_1_SQRT_2, -FRAC_1_SQRT_2],
     );
     places(|at| {
+        // The p-curve of the cut on the wall is fitted: the volume is out by no
+        // more than the tolerance times the area of the cut, in millimetres.
+        let slack = 1e-6 * at.unit.powi(3) + T * 2.0 * SQRT_2 * DISC * at.unit.powi(2);
         let slab = |size: [f64; 3], lift: f64| {
             let corner = [0, 1, 2].map(|k| {
                 let middle = [0.0, 0.0, 4.0][k];
@@ -299,12 +317,15 @@ fn slabs_on_and_under_an_ellipse_cut_are_answered() {
             block(at.scaled(size), &place, tolerance()).unwrap().body
         };
         let drum = at.drum([0.0; 3], 2.0, 8.0, 0.0);
-        let cut = made(Operation::Subtraction, [&drum, &slab([20.0, 20.0, 10.0], 0.0)]);
+        let cut = made(
+            Operation::Subtraction,
+            [&drum, &slab([20.0, 20.0, 10.0], 0.0)],
+        );
         let on = slab([12.0, 12.0, 2.0], 0.0);
         let found = go(Operation::Union, [&cut, &on], 0).unwrap();
         let [volume, _] = measures(found.body(), 600.0 * at.unit.powi(3));
         let want = (4.0 * DISC + 288.0) * at.unit.powi(3);
-        assert!((volume - want).abs() < 1e-6 * want, "{volume} not {want}");
+        assert!((volume - want).abs() < slack, "{volume} not {want}");
 
         let under = slab([12.0, 12.0, 1.0], -1.0);
         for (pair, want, genus) in [
@@ -314,13 +335,13 @@ fn slabs_on_and_under_an_ellipse_cut_are_answered() {
             let found = go(Operation::Intersection, pair, 0).unwrap();
             let [volume, _] = measures(found.body(), 600.0 * at.unit.powi(3));
             let want = want * at.unit.powi(3);
-            assert!((volume - want).abs() < 1e-6 * want, "{volume} not {want}");
+            assert!((volume - want).abs() < slack, "{volume} not {want}");
             assert_eq!(counts(found.body())[5], genus);
         }
         let less = go(Operation::Subtraction, [&under, &cut], 0).unwrap();
         let [volume, _] = measures(less.body(), 600.0 * at.unit.powi(3));
         let want = (144.0 - SQRT_2 * DISC) * at.unit.powi(3);
-        assert!((volume - want).abs() < 1e-6 * want, "{volume} not {want}");
+        assert!((volume - want).abs() < slack, "{volume} not {want}");
         assert_eq!(counts(less.body())[5], 1);
     });
 }
@@ -328,18 +349,16 @@ fn slabs_on_and_under_an_ellipse_cut_are_answered() {
 #[test]
 fn a_drum_is_joined_only_below_the_tolerance_from_the_top() {
     let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
-    for (gap, shells) in [
-        (0.5 * T, 1),
-        (63.0 / 64.0 * T, 1),
-        (T, 2),
-        (-0.5 * T, 1),
-    ] {
+    for (gap, shells) in [(0.5 * T, 1), (63.0 / 64.0 * T, 1), (T, 2), (-0.5 * T, 1)] {
         let drum = drum(&world(), [4.0, 4.0, 8.0 + gap], [2.0, 3.0], 0.3).body;
         for pair in [[&cube, &drum], [&drum, &cube]] {
             let found = go(Operation::Union, pair, 0).unwrap_or_else(|e| panic!("{gap}: {e:?}"));
             assert_eq!(counts(found.body())[4], shells, "{gap}");
             let [volume, _] = measures(found.body(), 600.0);
-            assert!((volume - 512.0 - 3.0 * DISC).abs() < 4.0 * DISC * T, "{gap}");
+            assert!(
+                (volume - 512.0 - 3.0 * DISC).abs() < 4.0 * DISC * T,
+                "{gap}"
+            );
         }
     }
 }
@@ -355,7 +374,10 @@ fn a_hole_with_two_gaps_under_the_tolerance_goes_through() {
         let found = found.unwrap_or_else(|e| panic!("{low} {high}: {e:?}"));
         assert_eq!(counts(found.body())[5], 1, "{low} {high}");
         let [volume, _] = measures(found.body(), 600.0);
-        assert!((volume - 512.0 + 8.0 * DISC).abs() < 2.0 * DISC * T, "{low} {high}");
+        assert!(
+            (volume - 512.0 + 8.0 * DISC).abs() < 2.0 * DISC * T,
+            "{low} {high}"
+        );
     }
 }
 
@@ -393,9 +415,54 @@ fn the_history_of_a_flush_pocket_names_both_faces_and_the_rim() {
     }
 }
 
+// The rim runs through the two corners of the top that turn inward, so it is two
+// contacts of one edge between the same two vertices. Cut out, the drum would
+// leave no thickness at those corners.
+#[test]
+fn a_flush_drum_whose_rim_is_two_contacts_between_two_vertices_is_joined() {
+    let cube = boxed(&world(), [0.0; 3], [8.0; 3]).body;
+    let corners = [
+        [0.0, 0.0],
+        [8.0, 0.0],
+        [6.0, 4.0],
+        [8.0, 8.0],
+        [0.0, 8.0],
+        [2.0, 4.0],
+    ];
+    let at = |i: usize| p([corners[i % 6][0], corners[i % 6][1], 0.0]);
+    let sides = (0..6).map(|i| Line::between(at(i), at(i + 1), tolerance()).unwrap());
+    let curves = sides.map(ProfileCurve::Line).collect();
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = Vector3::new(0.0, 0.0, 8.0);
+    let waisted = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    let waisted = on_one_source([waisted.body(), &cube], 0)[0].duplicate();
+    let blind = drum(&world(), [4.0, 4.0, 5.0], [2.0, 3.0], 0.0).body;
+    for (operation, pair, want) in [
+        (Operation::Union, [&waisted, &blind], 384.0),
+        (Operation::Union, [&blind, &waisted], 384.0),
+        (Operation::Intersection, [&waisted, &blind], 3.0 * DISC),
+    ] {
+        let found = go(operation, pair, 0).unwrap_or_else(|e| panic!("{operation:?}: {e:?}"));
+        let [volume, _] = measures(found.body(), 600.0);
+        assert!(
+            (volume - want).abs() < 1e-6,
+            "{operation:?}: {volume} not {want}"
+        );
+    }
+    let less = go(Operation::Subtraction, [&waisted, &blind], 0);
+    let Err(RunError::Refused(error)) = less else {
+        panic!("{less:?}");
+    };
+    let touches = matches!(error.fault(), BooleanFault::NonManifoldResult { .. });
+    assert!(touches, "{error:?}");
+}
+
 #[test]
 fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
-    let place = At { to: &world(), unit: 1.0 };
+    let place = At {
+        to: &world(),
+        unit: 1.0,
+    };
     let pocketed = pocketed(place);
     let plug = place.drum([4.0, 4.0, 8.0], 2.0, 1.0, 0.3);
     for operation in OPERATIONS {

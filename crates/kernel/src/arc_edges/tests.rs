@@ -494,3 +494,51 @@ fn a_merged_edge_stores_a_gap_from_the_tolerance_up_to_the_growth_limit() {
     );
     assert!(fault, "{:?}", past.map(|_| ()));
 }
+
+fn two_names() -> [EntityRef; 2] {
+    let ids = IdSource::new();
+    let body = block(
+        [1.0; 3],
+        &frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        tolerance(),
+    );
+    let mut copy = Body::new(ids);
+    copy.copy_from_with_new_ids(&body.unwrap().body).unwrap();
+    let mut faces = copy.faces().iter().map(|(face, _)| face);
+    let mut name = || EntityRef::face(copy.faces().id(faces.next().unwrap()).unwrap());
+    [name(), name()]
+}
+
+#[test]
+fn an_edge_stores_an_error_from_the_tolerance_up_to_the_growth_limit() {
+    let limit = tolerance().max_entity_linear();
+    let names = two_names();
+    let of = |off| stored(off, names, tolerance());
+    assert_eq!(of(T.next_down()), Ok(None));
+    assert_eq!(of(T), Ok(Some(T.next_up())));
+    assert_eq!(of(limit.next_down()), Ok(Some(limit)));
+    let from = names.to_vec();
+    let past = SplitFaceError::Fault(BooleanFault::ToleranceExceeded { from });
+    assert_eq!(of(limit), Err(past));
+}
+
+// The p-curve of a tilted circle is a circle of the same radius on the plane,
+// farthest from it a quarter turn from the line that the two planes share: by
+// the chord of the tilt at that radius.
+#[test]
+fn a_rim_is_measured_where_it_is_farthest_from_the_plane() {
+    let (sin, cos) = 0.01f64.sin_cos();
+    let chord = 4.0 * 0.005f64.sin();
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let any = ParameterRange::new(-4.0, 4.0).unwrap();
+    let plane = Plane::new(place, any, any, tolerance()).unwrap();
+    // From before the top at a quarter turn to after it, and short of it.
+    for (to, want) in [(3.0, chord), (1.0, chord * 1.0f64.sin())] {
+        let range = ParameterRange::new(0.0, to).unwrap();
+        let circle = Circle::new(tilted, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (_, off) = pcurve_on_plane(&plane, &curve, two_names(), tolerance()).unwrap();
+        assert!((off - want).abs() < 1e-12, "{off} not {want}");
+    }
+}

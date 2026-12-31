@@ -517,11 +517,38 @@ fn assert_taken(a: &Body, b: &Body) {
 fn curved_contacts_are_refused() {
     let up = |x, y, z| frame(p(x, y, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
     let drum = |radius, at: Frame| cylinder(radius, 4.0, &at, tolerance()).unwrap().body;
-    // Standing on the top, and end to end with rims that touch or cross.
-    assert_edge_on_face(&cube(), &drum(2.0, up(4.0, 4.0, 8.0)));
+    // Standing over the top within what its rim stores only, and end to end
+    // with one rim for both.
+    let mut over = drum(2.0, up(4.0, 4.0, 8.0 + 2.0 * T));
+    let edges: Vec<_> = over.edges().iter().map(|(edge, _)| edge).collect();
+    for edge in edges {
+        over.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
+    }
+    assert_edge_on_face(&cube(), &over);
     let low = drum(2.0, up(0.0, 0.0, 0.0));
     assert_edge_on_face(&low, &drum(2.0, up(0.0, 0.0, 4.0)));
-    assert_edge_on_face(&low, &drum(1.0, up(0.0, 0.0, 4.0)));
+    let turned = frame(p(0.0, 0.0, 4.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
+    assert_edge_on_face(&low, &drum(2.0, turned));
+}
+
+#[test]
+fn a_rim_in_a_flat_face_is_a_contact_where_the_bodies_cross() {
+    let up = |x, y, z| frame(p(x, y, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = |radius, at: Frame| cylinder(radius, 4.0, &at, tolerance()).unwrap().body;
+    let low = drum(2.0, up(0.0, 0.0, 0.0));
+    for (flat, round) in [
+        (cube(), drum(2.0, up(4.0, 4.0, 8.0))),
+        (low, drum(1.0, up(0.0, 0.0, 4.0))),
+    ] {
+        let (a, b) = pair(&flat, &round);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let contacts = edge_contacts(a, b, tolerance()).unwrap().1;
+            let [contact] = &contacts[..] else {
+                panic!("{contacts:?}");
+            };
+            assert!(contact.crosses && contact.range.is_some());
+        }
+    }
 }
 
 // An edge 2 T over the face that stores 3 T: within what it stores only.
@@ -1424,7 +1451,14 @@ fn a_touched_stretch_carries_the_larger_tolerance_of_its_end_vertices() {
         let mut splits = [split(), split()];
         let [one, other] = &mut splits;
         let vertices = [vertex(2.0, first), vertex(6.0, last)];
-        keep_off([&cube, &cube], [one, other], &[contact], &vertices).unwrap();
+        keep_off(
+            [&cube, &cube],
+            [one, other],
+            &[contact],
+            &vertices,
+            tolerance(),
+        )
+        .unwrap();
         for split in &splits {
             let found: Vec<_> = split.stretches.iter().map(|s| s.tolerance).collect();
             assert_eq!(found, [want], "{first:?} {last:?}");

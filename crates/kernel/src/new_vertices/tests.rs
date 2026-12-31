@@ -10,6 +10,7 @@ mod near;
 
 use super::merge::{Group, Node, join};
 use super::*;
+use crate::locate_solid::tests::bodies::stored;
 use crate::{EntityRef, Kind};
 use construct::{Profile, ProfileCurve};
 use geometry::{Frame, Line, Vector3};
@@ -1150,21 +1151,6 @@ fn boxed(low: [f64; 3], high: [f64; 3]) -> Body {
 
 fn round(radius: f64, height: f64, place: &Frame) -> Body {
     cylinder(radius, height, place, tolerance()).unwrap().body
-}
-
-/// `body` with every edge and vertex storing `tolerance`, which does not widen
-/// what counts as flush.
-fn stored(body: &Body, tolerance: f64) -> Body {
-    let mut body = body.duplicate();
-    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
-    for vertex in vertices {
-        body.set_vertex_tolerance(vertex, Some(tolerance)).unwrap();
-    }
-    let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
-    for edge in edges {
-        body.set_edge_tolerance(edge, Some(tolerance)).unwrap();
-    }
-    body
 }
 
 /// The two bodies as copies on one ID source, so that they share no ID.

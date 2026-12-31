@@ -4,6 +4,7 @@
 use super::*;
 use crate::face_pairs::faces_by_id;
 use crate::locate::{foot_on, locate_in_face};
+use crate::locate_solid::tests::bodies::stored;
 use crate::new_vertices::EdgeAt;
 use crate::split_edges::split_edges;
 use crate::{BooleanFault, EntityRef, Operand, Operation, PointInFace};
@@ -42,21 +43,6 @@ fn boxed(low: [f64; 3], high: [f64; 3]) -> Body {
 
 fn cube() -> Body {
     boxed([0.0; 3], [8.0; 3])
-}
-
-/// `body` with every edge and vertex storing `tolerance`, which does not widen
-/// what counts as flush.
-fn stored(body: &Body, tolerance: f64) -> Body {
-    let mut body = body.duplicate();
-    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
-    for vertex in vertices {
-        body.set_vertex_tolerance(vertex, Some(tolerance)).unwrap();
-    }
-    let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
-    for edge in edges {
-        body.set_edge_tolerance(edge, Some(tolerance)).unwrap();
-    }
-    body
 }
 
 /// The polygon with these corners pushed along `by`.

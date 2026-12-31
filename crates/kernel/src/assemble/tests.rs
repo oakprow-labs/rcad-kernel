@@ -9,6 +9,7 @@ use crate::Operation;
 use crate::arc_edges::{arc_edges, contact_edges};
 use crate::edge_contacts::{EdgeContact, keep_off, part_nothing, touching_contacts};
 use crate::face_groups::choose::{Choice, choose_groups};
+use crate::locate_solid::tests::bodies::stored;
 use crate::locate_solid::{self, PointInSolid};
 use crate::new_arcs::new_arcs;
 use crate::split_edges::split_edges;
@@ -110,20 +111,6 @@ const OPERATIONS: [Operation; 3] = [
     Operation::Intersection,
     Operation::Subtraction,
 ];
-
-/// `body` with every edge and vertex storing `tolerance`.
-fn stored(body: &Body, tolerance: f64) -> Body {
-    let mut body = body.duplicate();
-    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
-    for vertex in vertices {
-        body.set_vertex_tolerance(vertex, Some(tolerance)).unwrap();
-    }
-    let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
-    for edge in edges {
-        body.set_edge_tolerance(edge, Some(tolerance)).unwrap();
-    }
-    body
-}
 
 /// Two operands on one ID source, split.
 struct Case {

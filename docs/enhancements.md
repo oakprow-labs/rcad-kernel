@@ -658,7 +658,7 @@ real p-curve and expect it kept on a side that has no face.
 - An overlap that only a stored tolerance makes is `EdgeOnFace`.
 - Flush faces within the tolerance of one another are a gap apart, and far from the origin `Body::volume` counts such a gap times the distance: see "Volume far from the origin loses accuracy". A sweep placed up to about 1 km out saw 57.8 mm3 for a box of 64 mm3, which measured 64 once moved back.
 
-**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third and fourth, for round parts stacked or set against an edge. The others, for imported parts with small gaps and tilts.
+**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third to fifth, for round parts stacked or set against an edge. The others, for imported parts with small gaps and tilts.
 
 **Options.**
 1. **Leave the IDs and the tilts, and take the equal rims with P5-39,** which takes stacked cylinders. Recommended.
@@ -6367,7 +6367,7 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first, where the boolean is to refuse every near miss inside the guard band: the corpus of P5-20 asks for `GuardBandViolation` for two cylinders side by side in it, and this step gives it only where vertices or points of the two come that near. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice within a few parts. The sixth, for P5-23: it cuts the curve of two faces at these vertices and takes an end with no vertex for an internal fault, and the curve from the vertex on the face's edge to the lost crossing has such an end (see "New arcs" below).
 
 **Options**
-1. **Leave the first five until P5-41.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
+1. **Leave the first five until P5-41.** Recommended: it takes them up with the machinery they need. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
 2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
 3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended before the first public boolean: `new_arcs` is the first step that needs them.
 

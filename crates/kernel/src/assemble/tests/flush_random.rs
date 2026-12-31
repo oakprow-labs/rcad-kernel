@@ -318,7 +318,7 @@ fn drum_chains_of(seeds: impl Iterator<Item = u64>) -> Counted {
 
 #[test]
 fn chains_of_boxes_and_drums_on_shared_planes_agree_with_their_operands() {
-    // Every other seed, as the odd ones, on the large unit, can take minutes.
+    // Every other seed keeps a debug run short; the odd ones are on the large unit.
     let want = [
         ("GuardBandViolation", 4),
         ("NonManifoldResult", 3),

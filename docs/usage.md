@@ -5390,6 +5390,14 @@ walls must leave that edge in opposite directions. Two drums of one radius that
 share part of their height are still refused, and so are two that are flush at
 an end with one of them tilted, although their walls part further along.
 
+Rings and drums need not match to stand on one another: a circle of one that is
+not one circle with a circle of the other may lie in its flat cap, which leaves
+a step there. Two circles that are the tolerance or more apart, and less than
+100 tolerances, have their seam vertices that close too where the seams are in
+line: the call is then `GuardBandViolation`, as for two caps that far apart.
+Long drums that are slightly tilted on one another can be `TangentContact`
+([enhancements](enhancements.md)).
+
 The outline of a region stays as edges of the result: a union does not join the
 faces of one plane into one. A tool that only stands on the target of a
 subtraction leaves no mark on its faces, which keep their IDs, although an edge

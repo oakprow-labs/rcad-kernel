@@ -651,7 +651,7 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 1. **Time the rest of a boolean first.** Recommended: flattening is less than a third of the time measured.
 2. Flatten only where the other loop or the points asked about are near, or keep the pieces of a face between calls.
 
-**Source.** P5-38, curved edges in flat faces; PR #512 and PR #PRNUM.
+**Source.** P5-38, curved edges in flat faces; PR #512 and PR #514.
 
 ## Flush faces: what is left
 

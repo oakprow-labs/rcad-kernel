@@ -38,3 +38,7 @@ ADR 499 took a crossing contact as an arc only where the face and the two faces 
 - `crates/kernel/src/assemble/tests/edge_in_face.rs`, `crates/kernel/src/edge_contacts/tests.rs`.
 
 Edit (2026-12-30): The limit on a crossing along an edge of each operand is gone with PR #501: two straight edges on one line that the bodies cross along are now one edge.
+
+Edit (2026-12-31): PR #507 lets `is_arc` accept a circle or ellipse edge that lies in a flat face. A boolean does not look for such contacts yet, so `contact_edges` is still to do.
+
+Edit (2026-12-31): PR #508 answers circle and ellipse edges that lie in flat faces: a boolean looks for their contacts and makes their edges. This replaces "A boolean does not look for such contacts yet, so `contact_edges` is still to do" in the paragraph of PR #507. "Circle, ellipse and spline edges stay `EdgeOnFace`" now holds for spline edges, for rims in a cylinder's wall and for curved edges along an edge of the other body.

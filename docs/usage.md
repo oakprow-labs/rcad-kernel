@@ -5355,7 +5355,7 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 **Not supported yet**, each a typed error: faces on one cylinder that touch or
 overlap, an edge along which the two bodies cross while it lies in a face,
-except as said below for a straight edge, a curved edge that lies in a
+except as said below, a curved edge that lies in a
 cylinder's wall or along an edge of the other body (so two drums of one radius
 stacked, or a drum that plugs a hole of its own radius), tangent contact, equal
 cylinders that cross, a sheet, a cavity in an operand or in the result, and any
@@ -5405,8 +5405,9 @@ Bodies may cross along a straight edge that lies in a face of the other, as
 where a wedge is sunk into a block to the edges of one of its sides, a drum's
 seam lies in the side of a box, or an edge of a box is a line along a drum's
 wall. The edge keeps its ID in the result and is reported as kept, or, where it
-leaves the face, as a piece. The edge must be straight. Where that face or a
-face beside the edge is a cylinder's wall, the edge must also run along the face
+leaves the face, as a piece. In a flat face the edge may also be a circle or an
+ellipse, as said above; elsewhere it must be straight. Where that face or a face
+beside a straight edge is a cylinder's wall, the edge must also run along the face
 within the angular tolerance. An edge that leans by more is `EdgeOnFace`, even
 where all of it is within the linear tolerance of the face.
 

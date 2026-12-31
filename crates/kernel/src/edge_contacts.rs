@@ -97,7 +97,8 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 
 /// The new vertices of a boolean of `first` and `second`, and the stretches
 /// where the two touch without crossing, or cross along a straight edge of one
-/// that is inside a face of the other or on an edge of it. Bodies that cross
+/// that is inside a face of the other or on an edge of it, or along a circle or
+/// ellipse edge inside a flat face. Bodies that cross
 /// along an edge that leans where a face there is curved (see [`is_arc`]), or
 /// along edges that part before the end of the stretch, are `EdgeOnFace`, as
 /// are bodies with faces on one another that [`edge_contacts`] refuses.

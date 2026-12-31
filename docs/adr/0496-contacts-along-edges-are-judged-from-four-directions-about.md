@@ -42,3 +42,7 @@ Revisit: a model needs a contact on a curved edge, or on the part of a leaning e
 - `crates/kernel/src/new_vertices.rs` (`passing`, `check_lying`) and `crates/kernel/src/new_vertices/approach.rs`.
 
 Edit (2026-12-31): PR #505 and PR #506 answer flat faces that overlap. That two overlapping faces of one kind are `EdgeOnFace` now holds for cylinder walls only.
+
+Edit (2026-12-31): PR #507 lets the search for contacts take a circle or ellipse edge that lies in a flat face, where it is asked to. A contact is then not only a piece of a straight edge: a curved piece is keyed also by where it starts on its edge, and may start and end at one vertex. A boolean does not ask, so curved contacts are still refused there.
+
+Edit (2026-12-31): PR #508. A boolean now takes the contacts of circle and ellipse edges that lie in flat faces. This replaces "A boolean does not ask, so curved contacts are still refused there" in the paragraph of PR #507. "Curved and closed contacts are refused whether they touch or cross" and the refusal of curved edges that share a stretch with a face now hold for the other curved contacts: along an edge of the other body, in a cylinder's wall, or on a spline edge.

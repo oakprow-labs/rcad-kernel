@@ -42,4 +42,4 @@ Edit (2026-12-30): PR #500 takes the crossing stretches along a straight edge in
 
 Edit (2026-12-30): The limit on a crossing along an edge of each body is gone with PR #501: two straight edges on one line that the bodies cross along are now one edge.
 
-Edit (2026-12-31): PR #PRNUM. A circle or ellipse edge that the bodies cross along inside a flat face is taken too, although a face beside it can be a cylinder's wall. "Every other crossing stretch stays `EdgeOnFace`" no longer holds for it.
+Edit (2026-12-31): PR #508. A circle or ellipse edge that the bodies cross along inside a flat face is taken too, although a face beside it can be a cylinder's wall. "Every other crossing stretch stays `EdgeOnFace`" no longer holds for it.

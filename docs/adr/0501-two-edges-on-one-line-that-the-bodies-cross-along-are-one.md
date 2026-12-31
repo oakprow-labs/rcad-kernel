@@ -41,4 +41,4 @@ Edit (2026-12-30): PR #505 answers flat faces that overlap with one solid on eac
 
 Edit (2026-12-31): PR #506 answers flat faces that overlap with both solids on one side. "Curved edges and faces that overlap stay refused" now holds for curved edges and for cylinder walls.
 
-Edit (2026-12-31): PR #PRNUM answers circle and ellipse edges that lie in flat faces. "Curved edges and faces that overlap stay refused" now holds for curved edges in cylinder walls or along edges of the other body, for spline edges, and for cylinder walls that overlap.
+Edit (2026-12-31): PR #508 answers circle and ellipse edges that lie in flat faces. "Curved edges and faces that overlap stay refused" now holds for curved edges in cylinder walls or along edges of the other body, for spline edges, and for cylinder walls that overlap.

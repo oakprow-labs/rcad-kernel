@@ -41,4 +41,4 @@ Edit (2026-12-30): The limit on a crossing along an edge of each operand is gone
 
 Edit (2026-12-31): PR #507 lets `is_arc` accept a circle or ellipse edge that lies in a flat face. A boolean does not look for such contacts yet, so `contact_edges` is still to do.
 
-Edit (2026-12-31): PR #PRNUM answers circle and ellipse edges that lie in flat faces: a boolean looks for their contacts and makes their edges. This replaces "A boolean does not look for such contacts yet, so `contact_edges` is still to do" in the paragraph of PR #507. "Circle, ellipse and spline edges stay `EdgeOnFace`" now holds for spline edges, for rims in a cylinder's wall and for curved edges along an edge of the other body.
+Edit (2026-12-31): PR #508 answers circle and ellipse edges that lie in flat faces: a boolean looks for their contacts and makes their edges. This replaces "A boolean does not look for such contacts yet, so `contact_edges` is still to do" in the paragraph of PR #507. "Circle, ellipse and spline edges stay `EdgeOnFace`" now holds for spline edges, for rims in a cylinder's wall and for curved edges along an edge of the other body.

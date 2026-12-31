@@ -64,4 +64,4 @@ Edit (2026-12-26): PR #432 takes the arcs from these vertices. A lost crossing i
 
 Edit (2026-12-27): PR #465 makes the boolean public. An edge and a face whose kinds the intersector is not solved for are now `NewVertexError::UnsupportedPair`, with both names, which `kernel::boolean` tells as `BooleanFault::UnsupportedPair`. A fault of the step that already had a `BooleanFault` keeps it, clashing numbers of unrelated ID sources are `UnrelatedIdSources`, and its other errors are told as `Unsolved`.
 
-Edit (2026-12-31): PR #PRNUM. A circle or ellipse edge that lies in a flat face and runs along it is no longer `EdgeOnFace` on that account: it is judged as a contact.
+Edit (2026-12-31): PR #508. A circle or ellipse edge that lies in a flat face and runs along it is no longer `EdgeOnFace` on that account: it is judged as a contact.

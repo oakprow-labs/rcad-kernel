@@ -5386,8 +5386,9 @@ drum of its own radius, or a ring on a ring with one bore. The two whole
 circles must be one: the distance of their centres, the difference of their
 radii and what their tilt adds are together strictly under the tolerance. The
 stretch they share is one edge of the result, reported as `Merged`. Their
-walls must not overlap: two drums of one radius that share part of their
-height are still refused.
+walls must leave that edge in opposite directions. Two drums of one radius that
+share part of their height are still refused, and so are two that are flush at
+an end with one of them tilted, although their walls part further along.
 
 The outline of a region stays as edges of the result: a union does not join the
 faces of one plane into one. A tool that only stands on the target of a

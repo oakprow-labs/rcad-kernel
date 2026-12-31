@@ -1296,6 +1296,9 @@ given. Each old expectation is `EdgeOnFace`.
   4: union 126 pi and 102 pi, intersection empty, each difference its first
   body.
 
+A difference that is its first body is checked by its volume and area, not by
+its counts.
+
 `not_yet_answered` (`assemble/tests/ring_sectors.rs`) is narrower: `EdgeOnFace`
 is allowed only for a pair with a wall of one on a wall of the other.
 

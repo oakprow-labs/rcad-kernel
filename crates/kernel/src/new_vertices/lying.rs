@@ -1,7 +1,7 @@
 //! An edge that lies in the carrier of a face and reaches the face: whether it
 //! shares a stretch with it, or only points.
 
-use super::NewVertexError;
+use super::{NewVertexError, circles_apart};
 use crate::locate::foot_on;
 use crate::{BooleanFault, PointInFace, locate_in_face};
 use geometry::{Circle, Curve, GeometryError, Point3};
@@ -76,9 +76,10 @@ pub(super) fn shares_only_points(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shared {
     Nowhere,
-    /// Each is along a circle edge of the face.
+    /// The curve is a circle, and each is along a circle edge of the face that
+    /// is one circle with it, strictly.
     AlongCircles,
-    /// One is inside the face, or along another kind of edge.
+    /// One is inside the face, or along another edge.
     Elsewhere,
 }
 
@@ -126,7 +127,12 @@ pub(super) fn shared_stretches(
             PointInFace::OnEdge(on) => {
                 let on = body.edges().get(on)?.curve();
                 if foot_on(on, middle, tolerance)?.coincides_with(middle, tolerance) {
-                    if !on.as_any().is::<Circle>() {
+                    // By rounding, a circle that is the tolerance off is within
+                    // it at some points.
+                    let circles = [curve, on].map(|c| c.as_any().downcast_ref::<Circle>());
+                    let one = matches!(circles, [Some(one), Some(two)]
+                        if circles_apart(one, two) < tolerance.linear());
+                    if !one {
                         return Ok(Shared::Elsewhere);
                     }
                     shared = Shared::AlongCircles;

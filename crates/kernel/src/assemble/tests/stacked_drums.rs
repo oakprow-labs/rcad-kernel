@@ -112,3 +112,61 @@ fn drums_whose_walls_overlap_are_still_edge_on_face() {
         }
     }
 }
+
+/// A drum of radius `radius` from the foot, `height` high, with its seam `seam`
+/// radians round and its axis tilted by `tilt` radians towards `towards`.
+fn leaning([radius, height]: [f64; 2], seam: f64, [tilt, towards]: [f64; 2]) -> Body {
+    let (sin, cos) = seam.sin_cos();
+    let (lean_y, lean_x) = towards.sin_cos();
+    let up = [tilt * lean_x, tilt * lean_y, 1.0];
+    let place = frame(&world(), [0.0; 3], up, [cos, sin, 0.0]);
+    cylinder(radius, height, &place, tolerance()).unwrap().body
+}
+
+#[track_caller]
+fn assert_edge_on_face([first, second]: [&Body; 2], what: &str) {
+    for operation in OPERATIONS {
+        for pair in [[first, second], [second, first]] {
+            let found = go(operation, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{what} {operation:?}: {found:?}");
+            };
+            let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
+            assert!(on, "{what} {operation:?}: {error:?}");
+        }
+    }
+}
+
+// The feet are one circle within the tolerance, and the walls leave it the same
+// way and part further up.
+#[test]
+fn tilted_drums_that_are_flush_at_the_foot_are_still_edge_on_face() {
+    for (first, second, seam, lean) in [
+        (3.59, [2.0, 6.33], 4.0, [0.49 * T, 3.45]),
+        (7.63, [2.0 + 0.236 * T, 6.92], 0.7, [0.25 * T, 3.70]),
+    ] {
+        let low = drum(&world(), [0.0; 3], [2.0, first], 0.0).body;
+        let high = leaning(second, seam, lean);
+        assert_edge_on_face([&low, &high], &format!("drum, seam {seam}"));
+    }
+}
+
+/// A ring of bore 2 and radius 3, from 0 to `height`.
+fn ringed(height: f64) -> Body {
+    let outer = drum(&world(), [0.0; 3], [3.0, height], 0.0).body;
+    let tool = drum(&world(), [0.0, 0.0, -1.0], [2.0, height + 2.0], 0.0).body;
+    let made = go(Operation::Subtraction, [&outer, &tool], 0).unwrap();
+    made.body().duplicate()
+}
+
+#[test]
+fn a_tilted_plug_flush_at_the_foot_of_a_bore_is_still_edge_on_face() {
+    for (first, second, seam, lean) in [
+        (3.59, [2.0, 6.33], 4.0, [0.49 * T, 3.45]),
+        (7.63, [2.0 + 0.236 * T, 6.92], 0.7, [0.25 * T, 3.70]),
+    ] {
+        let bore = ringed(first);
+        let plug = leaning(second, seam, lean);
+        assert_edge_on_face([&bore, &plug], &format!("ring, seam {seam}"));
+    }
+}

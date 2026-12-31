@@ -576,7 +576,7 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Edges in a face that only touch it: what is still refused
 
-**What.** `run` goes on with an edge that lies in the plane or cylinder of a face and reaches the face only at points where `intersect_curve_curve` finds it meeting the edges around it, at the tolerance of the call, or runs along the face in a straight stretch that is judged as a contact. Everything else is `EdgeOnFace`, and some of that is more cautious than it needs to be.
+**What.** `run` goes on with an edge that lies in the plane or cylinder of a face and reaches the face only at points where `intersect_curve_curve` finds it meeting the edges around it, at the tolerance of the call, or runs along the face in a stretch that is judged as a contact: a straight one, or a circle or ellipse in a flat face. Everything else is `EdgeOnFace`, and some of that is more cautious than it needs to be.
 - A contact that a stored tolerance alone makes, as at a loose corner or edge, is refused, though it is a single point.
 - So is an edge that leans on an edge of the face at so small an angle that the meeting found is the tolerance or more from where the two were seen to be near, and a pair of curves that `intersect_curve_curve` cannot intersect.
 - A rim that touches an edge at a point gets past this check, and is then refused as `TangentContact` where the walls of the two bodies touch there.
@@ -630,6 +630,20 @@ real p-curve and expect it kept on a side that has no face.
 2. Compare a place inside the shared part and set no limit on the angle.
 
 **Source.** The fix for faces at a right angle, after P5-38, part 1.
+
+## Round rims that cross on one plane can be slow
+
+**What.** A boolean whose round rims cross on one flat face can take seconds in a release build. A review of the change that answered these calls measured 2.0 s for one union of a cube with a blind pocket of radius 2.5 and two joined drums of radius 5 and 2.5 flush with it, at a unit of 1 mm, 2.0 s for a ring of radius 4 and 2 with a drum of radius 2 on it at 30 mm, and 13.95 s for the worst call of its sweep, at 30 mm. Its sweep had no call over 0.5 s before the change, where these were refused.
+
+**When it matters.** For a caller that combines many round parts set on one face. The answers are right.
+
+**Cause.** Not isolated. In the one case timed step by step, nearly all the time went into finding and judging the contacts. The likely place is `overlapping` in `crates/kernel/src/edge_contacts.rs`, which follows each curved side of a face with 32 straight pieces and tests points against the face.
+
+**Options.**
+1. **Profile it and cut the work there,** for example by comparing boxes before the point-in-face test. Recommended.
+2. Leave it until a model needs it.
+
+**Source.** P5-38, curved edges in flat faces.
 
 ## Flush faces: what is left
 

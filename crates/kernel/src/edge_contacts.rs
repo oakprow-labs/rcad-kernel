@@ -100,10 +100,9 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 /// The new vertices of a boolean of `first` and `second`, and the stretches
 /// where the two touch without crossing, or cross along a straight edge of one
 /// that is inside a face of the other or on an edge of it, or along a circle or
-/// ellipse edge inside a flat face. Bodies with a circle edge that runs along
-/// one of the other are `EdgeOnFace`, crossing or not. So are bodies that cross
-/// along an edge that leans where a face there is curved (see [`is_arc`]), or
-/// along edges that part before the end of the stretch, are `EdgeOnFace`, as
+/// ellipse edge inside a flat face, or along a circle edge of both. Bodies that
+/// cross along an edge that leans where a face there is curved (see [`is_arc`]),
+/// or along edges that part before the end of the stretch, are `EdgeOnFace`, as
 /// are bodies with faces on one another that [`edge_contacts`] refuses.
 pub(crate) fn touching_contacts(
     first: &Body,
@@ -113,12 +112,8 @@ pub(crate) fn touching_contacts(
     let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
     let mut refused = Vec::new();
     for contact in &contacts {
-        // A rim on a rim is found, and not yet joined.
-        let rims = contact.range.is_some() && matches!(contact.of, [Place::On(_), Place::On(_)]);
-        if rims
-            || contact.crosses
-                && (!has_ends(contact, &vertices)
-                    || !is_arc([first, second], contact.of, tolerance)?)
+        if contact.crosses
+            && (!has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)?)
         {
             refused.push(contact.found);
         }

@@ -998,25 +998,33 @@ mod tests {
         }
     }
 
-    /// The points at and next to the curve and well off it, at many places
-    /// along it and past its ends.
-    fn about(centre: Point2, radii: [f64; 2]) -> impl Iterator<Item = Point2> {
+    /// Which side of the polyline, closed by its last chord, `point` is on.
+    fn side(points: &[Point2], point: Point2) -> bool {
+        let mut sides: Vec<_> = points.windows(2).map(|w| (w[0], w[1])).collect();
+        sides.push((points[points.len() - 1], points[0]));
+        crosses_oddly(&sides, point).unwrap()
+    }
+
+    /// The points at and next to the ellipse of `axes` and well off it, at many
+    /// places round it.
+    fn about(centre: Point2, axes: [Vector2; 2]) -> impl Iterator<Item = Point2> {
         let offsets = [0.0, 1e-12, 1e-9, 1e-7, 1e-4, 0.05, 0.4, 1.5];
         (0..48).flat_map(move |i| {
             let (sin, cos) = (f64::from(i) * std::f64::consts::TAU / 48.0).sin_cos();
             offsets.into_iter().flat_map(move |off| {
                 [1.0 - off, 1.0 + off].map(|share| {
+                    let [start, quarter] = axes;
                     Point2::new(
-                        centre.u + share * radii[0] * cos,
-                        centre.v + share * radii[1] * sin,
+                        centre.u + share * (start.u * cos + quarter.u * sin),
+                        centre.v + share * (start.v * cos + quarter.v * sin),
                     )
                 })
             })
         })
     }
 
-    /// A p-curve as it is and [`Untold`], with the radii to ask about.
-    type Case = (Box<dyn Curve2>, Box<dyn Curve2>, [f64; 2]);
+    /// A p-curve as it is and [`Untold`], with the axes to ask about.
+    type Case = (Box<dyn Curve2>, Box<dyn Curve2>, [Vector2; 2]);
 
     #[test]
     fn a_point_is_on_the_same_side_of_the_shortened_polyline_as_of_the_full_one() {
@@ -1030,6 +1038,16 @@ mod tests {
             geometry::Winding::Clockwise,
         );
         let radius = 2.0_f64.hypot(1.0);
+        let round = [Vector2::new(radius, 0.0), Vector2::new(0.0, radius)];
+        // Far from perpendicular, so that it moves faster than either axis.
+        let skew = geometry::Ellipse2::new(
+            centre,
+            Vector2::new(3.0, 0.0),
+            Vector2::new(2.9, 0.5),
+            ParameterRange::FULL_TURN,
+            Tolerance::default(),
+        )
+        .unwrap();
         let full = std::f64::consts::TAU;
         let cases: Vec<Case> = [
             arc(ccw, 0.0, full),
@@ -1046,24 +1064,50 @@ mod tests {
         .map(|c| {
             let told: Box<dyn Curve2> = Box::new(c);
             let untold: Box<dyn Curve2> = Box::new(Untold(c));
-            (told, untold, [radius, radius])
+            (told, untold, round)
         })
-        .chain([(3.0, 0.5), (0.5, 3.0)].map(|(a, b)| {
-            let told: Box<dyn Curve2> = Box::new(ellipse2(a, b));
-            let untold: Box<dyn Curve2> = Box::new(Untold(ellipse2(a, b)));
-            (told, untold, [a, b])
+        .chain([ellipse2(3.0, 0.5), ellipse2(0.5, 3.0), skew].map(|e| {
+            let told: Box<dyn Curve2> = Box::new(e);
+            let untold: Box<dyn Curve2> = Box::new(Untold(e));
+            (told, untold, [e.start(), e.quarter()])
         }))
         .collect();
-        for (told, untold, radii) in &cases {
-            for point in about(centre, *radii) {
+        for (told, untold, axes) in &cases {
+            for point in about(centre, *axes) {
                 let sides = [told, untold].map(|curve| {
                     let points = polyline(curve.as_ref(), Fineness::about(point, 1e-4));
-                    let mut loop_: Vec<_> = points.windows(2).map(|w| (w[0], w[1])).collect();
-                    loop_.push((points[points.len() - 1], points[0]));
-                    crosses_oddly(&loop_, point).unwrap()
+                    side(&points, point)
                 });
-                assert_eq!(sides[0], sides[1], "{point:?} {radii:?}");
+                assert_eq!(sides[0], sides[1], "{point:?} {axes:?}");
             }
+        }
+    }
+
+    // Small rims far from the origin: the ends of a short piece are rounded by
+    // more than it is longer than its chord, which the margin must cover.
+    #[test]
+    fn a_point_a_rounding_from_a_small_rim_far_away_is_on_the_same_side_of_both() {
+        // Spread evenly over 0 to 1, without a pattern in the last bits.
+        let spread = |i: u32, step: f64| (f64::from(i) * step).fract();
+        for i in 0..2000 {
+            let centre = Point2::new(
+                63190.0 + spread(i, 0.754_877_666),
+                49437.0 + spread(i, 0.569_840_291),
+            );
+            let rim = Circle2::new(
+                centre,
+                Vector2::new(0.001 + 0.01 * spread(i, 0.819_172_513), 0.0),
+                geometry::Winding::CounterClockwise,
+                ParameterRange::FULL_TURN,
+            )
+            .unwrap();
+            let on = rim.evaluate(TAU * spread(i, 0.618_033_989)).unwrap();
+            let step = |k: u32| (f64::from(k % 9) - 4.0) * 7.3e-12;
+            let point = Point2::new(on.u + step(i), on.v + step(i / 9));
+            let deviation = [1e-3, 1e-4, 1e-5, 1e-7][(i % 4) as usize];
+            let sides = [&rim as &dyn Curve2, &Untold(rim)]
+                .map(|curve| side(&polyline(curve, Fineness::about(point, deviation)), point));
+            assert_eq!(sides[0], sides[1], "{i} {point:?}");
         }
     }
 

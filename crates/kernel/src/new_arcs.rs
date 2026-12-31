@@ -7,7 +7,7 @@ use crate::face_pairs::{FacePairError, faces_that_can_meet};
 use crate::locate::{foot_on, parameter_on, widened};
 use crate::new_vertices::NewVertex;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
-use geometry::{Curve, GeometryError, Line, Plane, Point3};
+use geometry::{Curve, GeometryError, Line, Plane, Point3, Vector3};
 use intersect::{
     Contact, IntersectError, IntersectionCurve, PointKind, SurfaceIntersection, intersect_surfaces,
 };
@@ -454,12 +454,19 @@ impl Pair<'_> {
 type Rim<'a> = (&'a (dyn Curve + Send + Sync), [f64; 2]);
 
 /// Whether `at`, the middle of a piece, is on one of the contacts `rims`: within
-/// the guard band of the edge (`<=`), and between the ends of the contact.
+/// the guard band of the edge (`<=`), and between the ends of the contact. The
+/// foot of a middle past an end of an arc is clamped to it, so `at` is also less
+/// than half the tolerance (`<`) from its foot along the edge: a piece shorter
+/// than the tolerance is none.
 fn is_rim(rims: &[Rim], at: Point3, tolerance: Tolerance) -> Result<bool, LocateError> {
     for &(curve, [from, to]) in rims {
         let t = parameter_on(curve, at, tolerance)?;
-        let off = (curve.evaluate(t)? - at).length();
-        if off <= tolerance.guard_band() && from <= t && t <= to {
+        let foot = curve.derivatives(t, 1)?;
+        let off = at - foot.point();
+        let tangent = foot.get(1).unwrap_or(Vector3::ZERO);
+        let past = off.dot(tangent).abs();
+        let beside = past < 0.5 * tolerance.linear() * tangent.length();
+        if off.length() <= tolerance.guard_band() && beside && from <= t && t <= to {
             return Ok(true);
         }
     }

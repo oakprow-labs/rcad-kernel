@@ -573,20 +573,22 @@ fn a_wall_near_a_side_face_touches_it_under_the_tolerance() {
     }
 }
 
-// The rim of the drum is a curved edge in a face of the box, which no step
-// takes yet: a typed refusal, never a body.
+// The rim of the drum is in a face of the box only by the tolerance that it
+// stores, which no step takes: a typed refusal, never a body. Flush drums
+// without one are answered in `drums_on_planes`.
 #[test]
 fn a_drum_flush_with_a_box_is_refused() {
     let cube = boxed(&world(), [0.0; 3], [8.0; 3]);
     let places = [
-        // A boss standing on the top face, and a hole exactly as deep as the box.
-        ([4.0, 4.0, 8.0], 4.0),
-        ([4.0, 4.0, 0.0], 8.0),
-        // A blind hole that starts at the top face.
-        ([4.0, 4.0, 4.0], 4.0),
+        // A boss over the top face, and a hole nearly as deep as the box.
+        ([4.0, 4.0, 8.0 + 2.0 * T], 4.0),
+        ([4.0, 4.0, 2.0 * T], 8.0 - 4.0 * T),
+        // A blind hole that starts under the top face.
+        ([4.0, 4.0, 4.0], 4.0 - 2.0 * T),
     ];
     for (at, height) in places {
-        let other = drum(&world(), at, [2.0, height], 1.0);
+        let mut other = drum(&world(), at, [2.0, height], 1.0);
+        other.body = stored(&other.body, 3.0 * T);
         each_call(&cube, &other, |operation, swapped, found| {
             let what = format!("{at:?} {operation:?} {swapped}");
             let Err(RunError::Refused(error)) = found else {

@@ -39,3 +39,5 @@ P5-37 finds the stretches where a straight edge runs along a face or an edge of 
 - `crates/kernel/src/assemble/tests/touching_edges.rs`.
 
 Edit (2026-12-31): PR #507. Where the search for contacts is asked for curved ones, a circle or ellipse edge lying in a flat face is left to the contacts by the same rule as a straight edge. In a boolean the rule still holds for straight edges only. The check after assembly takes the middle of a curved contact from its curve and not from the chord.
+
+Edit (2026-12-31): PR #508. A circle or ellipse edge in a flat face that the bodies only touch along makes no arc either, in a boolean too. This replaces "In a boolean the rule still holds for straight edges only" in the paragraph of PR #507. The point that places a group is kept off the curve itself, and the check of what touches in a result takes the middle of the contact from the curve.

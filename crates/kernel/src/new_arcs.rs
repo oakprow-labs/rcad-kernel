@@ -7,7 +7,7 @@ use crate::face_pairs::{FacePairError, faces_that_can_meet};
 use crate::locate::{foot_on, parameter_on, widened};
 use crate::new_vertices::NewVertex;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
-use geometry::{GeometryError, Line, Plane, Point3};
+use geometry::{Curve, GeometryError, Line, Plane, Point3, Vector3};
 use intersect::{
     Contact, IntersectError, IntersectionCurve, PointKind, SurfaceIntersection, intersect_surfaces,
 };
@@ -283,7 +283,8 @@ impl Pair<'_> {
     ) -> Result<Vec<Vec<Stretch>>, NewArcError> {
         let mut stretches: Vec<Vec<Stretch>> = curves.iter().map(|_| Vec::new()).collect();
         for contact in contacts {
-            if !(self.holds(0, contact.of[0])? && self.holds(1, contact.of[1])?) {
+            let curved = contact.range.is_some();
+            if curved || !(self.holds(0, contact.of[0])? && self.holds(1, contact.of[1])?) {
                 continue;
             }
             let ends = contact.ends.map(|end| vertices[end].position);
@@ -311,6 +312,26 @@ impl Pair<'_> {
             }
         }
         Ok(stretches)
+    }
+
+    /// The curved edges that are contacts of the two faces, each with the
+    /// parameters that the contact has on it.
+    fn rims(&self, contacts: &[EdgeContact]) -> Result<Vec<Rim<'_>>, TopologyError> {
+        let mut rims = Vec::new();
+        for contact in contacts {
+            let Some(range) = contact.range else {
+                continue;
+            };
+            if !(self.holds(0, contact.of[0])? && self.holds(1, contact.of[1])?) {
+                continue;
+            }
+            for (body, place) in self.bodies.into_iter().zip(contact.of) {
+                if let Place::On(edge) = place {
+                    rims.push((body.edges().get(edge)?.curve(), range));
+                }
+            }
+        }
+        Ok(rims)
     }
 
     /// Whether a piece over a contact is that contact, which is no arc. The
@@ -343,7 +364,7 @@ impl Pair<'_> {
     /// the pieces that end there.
     fn arcs(
         &self,
-        (curve, stretches): (&IntersectionCurve, &[Stretch]),
+        (curve, stretches, rims): (&IntersectionCurve, &[Stretch], &[Rim]),
         vertices: &[NewVertex],
         tolerance: Tolerance,
         arcs: &mut Vec<NewArc>,
@@ -369,6 +390,9 @@ impl Pair<'_> {
             left = outside;
         }
         for (from, to, ends) in left {
+            if is_rim(rims, point_of(curve, from + 0.5 * (to - from))?, tolerance)? {
+                continue;
+            }
             if tolerance.is_zero(length(curve, from, to)?) {
                 // Its two vertices are as one, so it joins what ends at them.
                 if let [Some(a), Some(b)] = ends {
@@ -424,6 +448,29 @@ impl Pair<'_> {
         }
         Ok(())
     }
+}
+
+/// A curved edge and the parameters of a contact on it.
+type Rim<'a> = (&'a (dyn Curve + Send + Sync), [f64; 2]);
+
+/// Whether `at`, the middle of a piece, is on one of the contacts `rims`: within
+/// the guard band of the edge (`<=`), and between the ends of the contact. The
+/// foot of a middle past an end of an arc is clamped to it, so `at` is also less
+/// than half the tolerance (`<`) from its foot along the edge: a piece shorter
+/// than the tolerance is none.
+fn is_rim(rims: &[Rim], at: Point3, tolerance: Tolerance) -> Result<bool, LocateError> {
+    for &(curve, [from, to]) in rims {
+        let t = parameter_on(curve, at, tolerance)?;
+        let foot = curve.derivatives(t, 1)?;
+        let off = at - foot.point();
+        let tangent = foot.get(1).unwrap_or(Vector3::ZERO);
+        let past = off.dot(tangent).abs();
+        let beside = past < 0.5 * tolerance.linear() * tangent.length();
+        if off.length() <= tolerance.guard_band() && beside && from <= t && t <= to {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A part of a curve between two places where it is cut or ends.
@@ -539,9 +586,10 @@ pub(crate) fn new_arcs(
             }
         }
         let stretches = pair.stretches(found.curves(), (vertices, contacts), tolerance)?;
+        let rims = pair.rims(contacts)?;
         for (curve, stretches) in found.curves().iter().zip(&stretches) {
             pair.arcs(
-                (curve, stretches),
+                (curve, stretches, &rims),
                 vertices,
                 tolerance,
                 &mut arcs,

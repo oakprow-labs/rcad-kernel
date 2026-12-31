@@ -41,3 +41,5 @@ P5-37 passes on the stretches where two bodies only touch. Where they cross alon
 Edit (2026-12-30): PR #500 takes the crossing stretches along a straight edge inside a cylinder's wall, or beside one, too, so a seam in the side of a box is answered. Where a cylinder's wall is at the contact, an edge that leans by the angular tolerance or more stays `EdgeOnFace`, as does a crossing along an edge of each body. The line p-curve is then made on a plane or a cylinder.
 
 Edit (2026-12-30): The limit on a crossing along an edge of each body is gone with PR #501: two straight edges on one line that the bodies cross along are now one edge.
+
+Edit (2026-12-31): PR #508. A circle or ellipse edge that the bodies cross along inside a flat face is taken too, although a face beside it can be a cylinder's wall. "Every other crossing stretch stays `EdgeOnFace`" no longer holds for it.

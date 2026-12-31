@@ -159,21 +159,25 @@ pub enum BooleanFault {
     /// and P5-71.
     #[non_exhaustive]
     UnsupportedSurface { face: EntityRef },
-    /// Two faces on one surface overlap. Lifted by P5-38, P5-39, P5-59 and
-    /// P5-70.
+    /// Two faces on one surface overlap. No call gives this yet: flat faces
+    /// that overlap are answered, and cylinder walls that do are
+    /// [`EdgeOnFace`](Self::EdgeOnFace). Lifted by P5-39, P5-59 and P5-70.
     #[non_exhaustive]
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: faces overlap there, or the
-    /// edge is curved, or the two cross along it in a way that is not solved.
+    /// edge is curved and not a circle or ellipse in a flat face, or the two
+    /// cross along it in a way that is not solved.
     /// Faces overlap in this sense if they are on one cylinder; flat faces on
-    /// one another are answered.
+    /// one another are answered. A circle or ellipse edge in a cylinder's
+    /// wall, or along an edge of the other body, as where two caps share a
+    /// whole rim, is refused.
     /// Bodies that only touch along a straight edge are answered, and so are
     /// bodies that cross along a straight edge of one that is inside a face of
     /// the other or on an edge of it. Where a face at the contact is curved,
     /// the edge must run along that face, or the two edges along each other,
     /// within the angular tolerance: one that leans by more is refused. So are
     /// two edges that part by the tolerance or more before the end of the
-    /// stretch. Lifted by P5-38 and P5-39.
+    /// stretch. Lifted by P5-39.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch

@@ -789,6 +789,10 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
         }
         solid
     };
+    let over = |mut solid: Solid| {
+        solid.body = crate::locate_solid::tests::bodies::stored(&solid.body, 3.0 * T);
+        solid
+    };
     let [low, high] = [2.0 * T, 8.0 - 2.0 * T];
     for [first, second] in [
         [cube(), short([low; 3], [high; 3])],
@@ -796,7 +800,11 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
         [cube(), short([1.0, 1.0, 7.0], [2.0, 2.0, high])],
         [cube(), short([2.0, 2.0, low], [6.0, 6.0, 4.0])],
         [cube(), short([4.0, 4.0, low], [12.0, 12.0, 4.0])],
-        [cube(), drum(&to, [4.0, 4.0, 8.0], [2.0, 8.0], 1.0)],
+        // Over the top within what its rim stores only.
+        [
+            cube(),
+            over(drum(&to, [4.0, 4.0, 8.0 + 2.0 * T], [2.0, 8.0], 1.0)),
+        ],
         // On one cylinder: a copy, one in the other, one past the other.
         [round([0.0, 8.0], 1.0), round([0.0, 8.0], 2.0)],
         [round([0.0, 8.0], 1.0), round([2.0, 6.0], 2.0)],

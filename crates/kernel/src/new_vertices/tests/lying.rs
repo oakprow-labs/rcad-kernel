@@ -4,9 +4,11 @@
 use super::*;
 use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
+use crate::new_vertices::circles_apart;
 use crate::new_vertices::lying::shares_only_points;
-use geometry::{Circle, Curve, ParameterRange, RigidTransform};
-use std::f64::consts::{FRAC_1_SQRT_2, TAU};
+use crate::{BooleanOptions, Operation, boolean};
+use geometry::{Circle, Curve, Cylinder, ParameterRange, RigidTransform};
+use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 /// The two bodies as they are, and both moved to each of eight places.
 fn everywhere(a: &Body, b: &Body, check: impl Fn(&Body, &Body, &RigidTransform, &str)) {
@@ -248,12 +250,20 @@ fn edges_that_share_a_stretch_with_a_face_are_still_refused() {
             [-s, -s],
             [4.0, 2.0, 2.0],
         )),
-        // A drum that stands on the top.
-        round(2.0, 4.0, &upright([4.0, 4.0, 8.0])),
+        // A drum that stands over the top.
+        short(round(2.0, 4.0, &upright([4.0, 4.0, 8.0 + down]))),
     ];
     for other in others {
         let (a, b) = pair(&cube(), &other);
         assert_edge_on_face(&a, &b);
+    }
+}
+
+#[test]
+fn a_drum_that_stands_on_the_top_has_one_new_vertex_at_its_seam() {
+    let (a, b) = pair(&cube(), &round(2.0, 4.0, &upright([4.0, 4.0, 8.0])));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert_eq!(found(a, b).len(), 1);
     }
 }
 
@@ -354,4 +364,213 @@ fn a_contact_is_explained_only_by_a_meeting_within_the_tolerance() {
 fn a_curve_that_cannot_be_intersected_is_not_taken_for_points() {
     let line = segment(p(-4.0, 4.0, 8.0 + 2.0 * T), p(4.0, 4.0, 8.0 + 2.0 * T));
     assert!(!only_points(&line, &[], T));
+}
+
+/// Part of a circle of radius `radius` about z, its centre at `centre`, from
+/// `from` to `to` radians.
+fn circle(centre: [f64; 3], radius: f64, [from, to]: [f64; 2]) -> Circle {
+    let [x, y, z] = centre;
+    let turn = ParameterRange::new(from, to).unwrap();
+    Circle::new(frame_at(p(x, y, z)), radius, turn, tolerance()).unwrap()
+}
+
+#[test]
+fn circles_are_apart_by_radius_centre_and_tilt() {
+    let whole = |centre, radius| circle(centre, radius, [0.0, TAU]);
+    let one = whole([0.0; 3], 2.0);
+    for (other, apart) in [
+        (whole([0.0; 3], 2.0 + T), T),
+        (whole([T, 0.0, 0.0], 2.0), T),
+        (whole([0.0, 0.0, T], 2.0), T),
+        (whole([0.0, T / 2.0, 0.0], 2.0 + T / 2.0), T),
+    ] {
+        assert_eq!(circles_apart(&one, &other), apart);
+        assert_eq!(circles_apart(&other, &one), apart);
+    }
+    // The tilt counts with the larger radius, and either way up is one.
+    let sin = T / 4.0;
+    for up in [1.0, -1.0] {
+        let normal = Vector3::new(sin, 0.0, up * (1.0 - sin * sin).sqrt());
+        let across = Vector3::new(0.0, 1.0, 0.0);
+        let place = Frame::new(p(0.0, 0.0, 0.0), normal, across, tolerance()).unwrap();
+        let tilted = Circle::new(place, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+        let wider = whole([0.0; 3], 4.0);
+        let apart = circles_apart(&wider, &tilted);
+        assert!((apart - (2.0 + T)).abs() < 1e-12, "{apart}");
+    }
+}
+
+#[test]
+fn circles_are_one_only_strictly_under_the_reach() {
+    let one = circle([0.0; 3], 2.0, [0.0, TAU]);
+    for (radius, together) in [
+        ((2.0 + T).next_down(), true),
+        (2.0 + T, false),
+        ((2.0 + T).next_up(), false),
+    ] {
+        let other = circle([0.0; 3], radius, [0.0, TAU]);
+        assert_eq!(run_together(&one, &other, tolerance()), Ok(together));
+    }
+    for (off, together) in [(T.next_down(), true), (T, false), (T.next_up(), false)] {
+        let other = circle([off, 0.0, 0.0], 2.0, [0.0, TAU]);
+        assert_eq!(run_together(&one, &other, tolerance()), Ok(together));
+    }
+}
+
+#[test]
+fn arcs_run_together_only_where_they_share_a_stretch() {
+    let arc = |from: f64, to: f64| circle([0.0; 3], 2.0, [from * PI, to * PI]);
+    let whole = circle([0.0; 3], 2.0, [0.0, TAU]);
+    for (one, other, together) in [
+        (whole, arc(0.25, 0.5), true),
+        (arc(0.0, 1.5), arc(1.0, 2.5), true),
+        (arc(0.0, 1.0), arc(0.5, 1.5), true),
+        (arc(0.0, 1.0), arc(0.0, 1.0), true),
+        // Halves of one circle share both ends, and no stretch.
+        (arc(0.0, 1.0), arc(1.0, 2.0), false),
+        (arc(0.0, 0.5), arc(0.5, 1.0), false),
+        (arc(0.0, 0.5), arc(1.0, 1.5), false),
+    ] {
+        for (a, b) in [(&one, &other), (&other, &one)] {
+            assert_eq!(run_together(a, b, tolerance()), Ok(together), "{a:?} {b:?}");
+        }
+    }
+}
+
+/// What `check_lying` says of the bottom rim of a drum of `radius` that stands
+/// at the height `z`, lying in the wall of one of radius 2 from 0 to 4.
+fn lying_in_the_wall(radius: f64, z: f64, seam: f64, curved: bool) -> Result<(), NewVertexError> {
+    let drum = |radius, z, seam: f64| {
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let out = Vector3::new(seam.cos(), seam.sin(), 0.0);
+        let base = Frame::new(p(0.0, 0.0, z), up, out, tolerance()).unwrap();
+        cylinder(radius, 4.0, &base, tolerance()).unwrap().body
+    };
+    rim_in_the_wall(&drum(2.0, 0.0, 0.0), &drum(radius, z, seam), z, curved)
+}
+
+/// What `check_lying` says of the rim of `high` whose start is at the height
+/// `z`, lying in the wall of `low`.
+fn rim_in_the_wall(low: &Body, high: &Body, z: f64, curved: bool) -> Result<(), NewVertexError> {
+    let (low, high) = pair(low, high);
+    let shapes = [Shape::new(&low).unwrap(), Shape::new(&high).unwrap()];
+    let (&face, _) = shapes[0]
+        .faces
+        .iter()
+        .find(|&(_, &face)| {
+            let surface = low.faces().get(face).unwrap().surface();
+            surface.as_any().is::<Cylinder>()
+        })
+        .unwrap();
+    let (&edge, _) = shapes[1]
+        .edges
+        .iter()
+        .find(|&(_, bound)| {
+            let curve = high.edges().get(bound.handle).unwrap().curve();
+            let start = curve.evaluate(curve.domain().start()).unwrap();
+            curve.as_any().is::<Circle>() && start.z == z
+        })
+        .unwrap();
+    check_lying(&shapes, &[], &[(1, edge, face)], tolerance(), curved)
+}
+
+#[test]
+fn a_rim_lies_in_a_wall_only_along_its_edges() {
+    let is_on_face = |found| {
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+        )
+    };
+    assert_eq!(lying_in_the_wall(2.0, 4.0, 0.0, true), Ok(()));
+    assert!(is_on_face(lying_in_the_wall(2.0, 4.0, 0.0, false)));
+    assert!(is_on_face(lying_in_the_wall(2.0, 2.0, 0.0, true)));
+}
+
+// A rim whose radius is off by the tolerance is, by rounding, within it of the
+// wall's rim at some points, and is not one circle with it.
+#[test]
+fn a_rim_lies_along_the_edge_of_a_wall_only_if_the_two_circles_are_one() {
+    for step in 0..64 {
+        let seam = f64::from(step) * TAU / 64.0;
+        assert_eq!(lying_in_the_wall(2.0 - T / 2.0, 4.0, seam, true), Ok(()));
+        let found = lying_in_the_wall(2.0 - T, 4.0, seam, true);
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+            ),
+            "{seam}: {found:?}"
+        );
+    }
+}
+
+/// An arc of radius 2 about z, `steps` twelfths of a half turn long from `from`
+/// of them, on a frame that is `turned` of them round from x.
+fn stepped_arc(from: u32, steps: u32, turned: u32) -> Circle {
+    let step = PI / 12.0;
+    let round = f64::from(turned) * step;
+    let out = Vector3::new(round.cos(), round.sin(), 0.0);
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let place = Frame::new(p(0.0, 0.0, 0.0), up, out, tolerance()).unwrap();
+    let start = f64::from(from) * step - round;
+    let range = ParameterRange::new(start, start + f64::from(steps) * step).unwrap();
+    Circle::new(place, 2.0, range, tolerance()).unwrap()
+}
+
+// The angle of the start of an arc can be measured as a whole turn on, by
+// rounding, so that the stretch from it is found only going round past it. Which
+// frames do that depends on the maths library, so all of them are asked.
+#[test]
+fn arcs_run_together_wherever_the_start_of_either_is_measured() {
+    for [one, other] in [[(22, 12), (2, 12)], [(0, 17), (21, 6)]] {
+        for first in 0..24 {
+            for second in 0..24 {
+                let a = stepped_arc(one.0, one.1, first);
+                let b = stepped_arc(other.0, other.1, second);
+                for (a, b) in [(&a, &b), (&b, &a)] {
+                    let found = run_together(a, b, tolerance());
+                    assert_eq!(found, Ok(true), "{one:?} {first}, {other:?} {second}");
+                }
+            }
+        }
+    }
+}
+
+/// A drum of radius 2 from 0 to 4 with the half of it where y is positive taken
+/// away above 2, so that its wall has a step.
+fn stepped_drum() -> Body {
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let out = Vector3::new(1.0, 0.0, 0.0);
+    let base = Frame::new(p(0.0, 0.0, 0.0), up, out, tolerance()).unwrap();
+    let corner = Frame::new(p(-4.0, 0.0, 2.0), up, out, tolerance()).unwrap();
+    let drum = cylinder(2.0, 4.0, &base, tolerance()).unwrap().body;
+    let tool = block([8.0, 4.0, 4.0], &corner, tolerance()).unwrap().body;
+    let (drum, tool) = pair(&drum, &tool);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    boolean(drum, tool, Operation::Subtraction, options)
+        .unwrap()
+        .into_body()
+}
+
+// Half of the rim at the height of the step is along the wall's edge, and the
+// other half is inside the wall.
+#[test]
+fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused() {
+    let low = stepped_drum();
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    for eighth in 0..8 {
+        let seam = f64::from(eighth) * PI / 4.0;
+        let out = Vector3::new(seam.cos(), seam.sin(), 0.0);
+        let base = Frame::new(p(0.0, 0.0, 2.0), up, out, tolerance()).unwrap();
+        let high = cylinder(2.0, 4.0, &base, tolerance()).unwrap().body;
+        let found = rim_in_the_wall(&low, &high, 2.0, true);
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+            ),
+            "{eighth}: {found:?}"
+        );
+    }
 }

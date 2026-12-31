@@ -5354,13 +5354,14 @@ assert_eq!(pipe.body().faces().len(), 4);
 ## Booleans
 
 **Not supported yet**, each a typed error: faces on one cylinder that touch or
-overlap, an edge along which the two bodies cross while it lies in a face, except
-as said below for a straight edge, a curved edge that shares a stretch with a
-face (so a boss standing on a face, or a drilled hole that starts at one),
-tangent contact, equal cylinders that cross, a sheet, a cavity in an operand or
-in the result, and any face that is on neither a plane nor a cylinder, even one
-far from the other body. Nor is an edge on a curve type of the caller's own: a
-call with one may be refused. A later version may give a body for the same call.
+overlap, an edge along which the two bodies cross while it lies in a face,
+except as said below, a curved edge that lies in a
+cylinder's wall or along an edge of the other body (so two drums of one radius
+stacked, or a drum that plugs a hole of its own radius), tangent contact, equal
+cylinders that cross, a sheet, a cavity in an operand or in the result, and any
+face that is on neither a plane nor a cylinder, even one far from the other
+body. Nor is an edge on a curve type of the caller's own: a call with one may
+be refused. A later version may give a body for the same call.
 
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are
@@ -5368,14 +5369,18 @@ flush. Two faces are on one plane if, wherever one is over the other, they are
 strictly closer than the tolerance. Two such planes that meet at an edge can
 each be that close while the two bodies' edges or corners there are the
 tolerance or more apart, and the call can then be refused, as
-`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. What the
-two share of the plane is one region:
+`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. So can
+bodies whose overlap is under about 32 tolerances wide. What the two share of
+the plane is one region:
 
 - With one body on each side, a union drops it and joins the bodies there, and
   an intersection has nothing of it.
 - With both on one side, a union and an intersection keep the first body's copy,
   and a subtraction drops it. The region is a face of its own, with a new ID and
   both faces as parents, reported as `Merged`.
+
+A circle or ellipse edge may lie in a flat face, as the rim of a drum that
+stands on a box, of a hole that starts at a face, or of an oblique cut.
 
 The outline of a region stays as edges of the result: a union does not join the
 faces of one plane into one. A tool that only stands on the target of a
@@ -5400,8 +5405,9 @@ Bodies may cross along a straight edge that lies in a face of the other, as
 where a wedge is sunk into a block to the edges of one of its sides, a drum's
 seam lies in the side of a box, or an edge of a box is a line along a drum's
 wall. The edge keeps its ID in the result and is reported as kept, or, where it
-leaves the face, as a piece. The edge must be straight. Where that face or a
-face beside the edge is a cylinder's wall, the edge must also run along the face
+leaves the face, as a piece. In a flat face the edge may also be a circle or an
+ellipse, as said above; elsewhere it must be straight. Where that face or a face
+beside a straight edge is a cylinder's wall, the edge must also run along the face
 within the angular tolerance. An edge that leans by more is `EdgeOnFace`, even
 where all of it is within the linear tolerance of the face.
 

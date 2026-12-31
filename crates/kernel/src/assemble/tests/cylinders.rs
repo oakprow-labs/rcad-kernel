@@ -666,21 +666,48 @@ fn parallel_walls_that_touch_are_refused() {
     }
 }
 
-// Faces on one surface or plane, which no step takes yet (P5-37 to P5-39).
+// Faces on one cylinder, and rims that two caps share whole, which no step
+// takes yet (P5-39).
 #[test]
 fn drums_with_faces_on_one_surface_are_refused() {
     for which in 0..4 {
         let at = place(which);
-        // One wall, and a boss that stands on the top.
+        // One wall, and a boss on the top with its whole rim.
         let others = [
             along(&at, [0.0, 0.0, 3.0], [RADIUS, HEIGHT], 4.0),
-            along(&at, [0.0, 0.0, HEIGHT], [1.0, 4.0], 4.0),
+            along(&at, [0.0, 0.0, HEIGHT], [RADIUS, 4.0], 4.0),
         ];
         for other in &others {
             assert_refused(&at, other, "flush", |error| {
                 matches!(fault(error), Some(BooleanFault::EdgeOnFace { .. }))
             });
         }
+    }
+}
+
+#[test]
+fn a_narrow_boss_on_the_top_of_a_drum_is_joined() {
+    for which in 0..4 {
+        let at = place(which);
+        let drum = first(&at.to, at.scale);
+        let boss = along(&at, [0.0, 0.0, HEIGHT], [1.0, 4.0], 4.0);
+        each_call(&drum, &boss, |operation, swapped, found| {
+            let what = format!("{which} {operation:?} {swapped}");
+            let found = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
+            let [own, other] = [PI * RADIUS * RADIUS * HEIGHT, PI * 4.0];
+            let want = match (operation, swapped) {
+                (Operation::Union, _) => own + other,
+                (Operation::Intersection, _) => 0.0,
+                (_, false) => own,
+                (_, true) => other,
+            };
+            let [volume, _] = measures(found.body(), 600.0 * at.scale.powi(3));
+            let want = want * at.scale.powi(3);
+            assert!(
+                (volume - want).abs() < 1e-6 * want.max(1.0),
+                "{what}: {volume}"
+            );
+        });
     }
 }
 

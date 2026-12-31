@@ -968,7 +968,7 @@ fn a_piece_is_judged_at_its_midpoint() {
         let mut degrees = [0; 3];
         for curve in found.curves() {
             line.arcs(
-                (curve, &[]),
+                (curve, &[], &[]),
                 &vertices,
                 tolerance(),
                 &mut arcs,
@@ -1105,7 +1105,7 @@ fn a_piece_that_runs_past_a_contact_is_kept_on_the_far_side() {
         (stretch.from, stretch.to) = (one.min(other), one.max(other));
         let mut arcs = Vec::new();
         let found = pair.arcs(
-            (&curve, &[stretch]),
+            (&curve, &[stretch], &[]),
             &vertices,
             tolerance(),
             &mut arcs,
@@ -1116,4 +1116,54 @@ fn a_piece_that_runs_past_a_contact_is_kept_on_the_far_side() {
         };
         assert_eq!(key(at), key(p([4.0, 6.0, 8.0])), "{covered:?}");
     }
+}
+
+// A piece is a rim's where its middle is on the edge, within the guard band of
+// it, and between the ends of the contact, both limits included.
+#[test]
+fn a_piece_is_on_a_rim_only_within_the_guard_band_and_the_ends_of_the_contact() {
+    let place = geometry::Frame::new(
+        Point3::new(0.0, 0.0, 0.0),
+        geometry::Vector3::new(0.0, 0.0, 1.0),
+        geometry::Vector3::new(1.0, 0.0, 0.0),
+        tolerance(),
+    )
+    .unwrap();
+    let turn = geometry::ParameterRange::FULL_TURN;
+    let rim = geometry::Circle::new(place, 2.0, turn, tolerance()).unwrap();
+    let on = |range, out: f64| {
+        let at = Point3::new(2.0 + out, 0.0, 0.0);
+        is_rim(&[(&rim, range)], at, tolerance()).unwrap()
+    };
+    let band = tolerance().guard_band();
+    assert!(on([0.0, 1.0], 0.0));
+    assert!(on([0.0, 1.0], band));
+    assert!(!on([0.0, 1.0], band * 1.001));
+    assert!(!on([0.001, 1.0], 0.0));
+    assert!(!on([1.0, 6.0], 0.0));
+}
+
+// The foot of a point past an end of an arc is clamped to that end, which puts
+// it between the ends of a contact that stops there. A piece shorter than the
+// tolerance is none, so the middle of a real arc is half of it past or more.
+#[test]
+fn a_piece_whose_middle_is_half_the_tolerance_past_an_end_is_not_on_the_rim() {
+    let place = geometry::Frame::new(
+        Point3::new(0.0, 0.0, 0.0),
+        geometry::Vector3::new(0.0, 0.0, 1.0),
+        geometry::Vector3::new(1.0, 0.0, 0.0),
+        tolerance(),
+    )
+    .unwrap();
+    let arc = geometry::ParameterRange::new(0.0, 1.0).unwrap();
+    let rim = geometry::Circle::new(place, 2.0, arc, tolerance()).unwrap();
+    let on = |past: f64| {
+        let at = Point3::new(2.0, -past, 0.0);
+        is_rim(&[(&rim, [0.0, 1.0])], at, tolerance()).unwrap()
+    };
+    assert!(on(0.0));
+    assert!(on(0.499 * T));
+    assert!(!on(0.5 * T));
+    assert!(!on(0.501 * T));
+    assert!(!on(90.0 * T));
 }

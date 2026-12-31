@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::face_groups::inside::Outline;
+use crate::split_faces::{SplitFaces, TouchedStretch};
 use geometry::{Circle, Cylinder, ParameterRange, Plane, Surface};
+use std::sync::Arc;
 use topology::Edge;
 
 /// The (u, v) of a point on a plane or a cylinder, from its frame.
@@ -136,6 +138,43 @@ fn a_place_that_is_touched_is_kept_away_from_like_a_vertex() {
         let reach = stored.map_or(T, |stored| stored.max(T));
         assert!((found - touch).length() >= 16.0 * reach, "{found:?}");
         assert_eq!(found.z, 8.0);
+    }
+}
+
+// The curve runs beside a strip that is well inside on its middle line only.
+#[test]
+fn a_touched_curve_is_kept_off_in_proportion_to_the_tolerance_stored() {
+    let least = 16.0 * T;
+    for (stored, far, held) in [
+        (None, 1.01 * least, true),
+        (None, 0.99 * least, false),
+        (Some(2.0 * T), 2.02 * least, true),
+        (Some(2.0 * T), 1.98 * least, false),
+    ] {
+        let (body, top) = strip(32.0 * T);
+        let face = body.faces().id(top).unwrap();
+        let x = least - far;
+        let line = Line::between(p([x, 0.0, 8.0]), p([x, 8.0, 8.0]), tolerance()).unwrap();
+        let stretch = TouchedStretch {
+            face,
+            ends: [p([x, 0.0, 8.0]), p([x, 8.0, 8.0])],
+            curve: Some(Arc::new(line)),
+            tolerance: stored,
+        };
+        let split = SplitFaces {
+            body: body.duplicate(),
+            vertices: Vec::new(),
+            arcs: Vec::new(),
+            faces: [face].into(),
+            touches: Vec::new(),
+            stretches: vec![stretch],
+            labels: Vec::new(),
+            overlaps: Default::default(),
+        };
+        let pieces = Pieces::of(&split).unwrap();
+        let top = face_through(&split.body, p([least, 4.0, 8.0]));
+        let found = pieces.two_inside(&[top], (&[], &split.stretches), tolerance());
+        assert_eq!(found.is_ok(), held, "{far} {stored:?}");
     }
 }
 

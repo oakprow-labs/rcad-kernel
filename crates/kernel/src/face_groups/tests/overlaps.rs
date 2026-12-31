@@ -39,7 +39,14 @@ fn split(solids: [&Solid; 2], turn: &Frame) -> Split {
     edges.extend(contact_edges([first, second], of, &contacts, tolerance()).unwrap());
     let [mut a, mut b] =
         [0, 1].map(|i| split_faces(&cut[i], SIDES[i], &edges, &vertices, tolerance()).unwrap());
-    keep_off([first, second], [&mut a, &mut b], &contacts, &vertices).unwrap();
+    keep_off(
+        [first, second],
+        [&mut a, &mut b],
+        &contacts,
+        &vertices,
+        tolerance(),
+    )
+    .unwrap();
     Split {
         bodies,
         splits: [a, b],

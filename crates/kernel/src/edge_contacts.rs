@@ -4,12 +4,14 @@
 use crate::face_groups::choose::{Side, choice};
 use crate::face_groups::face_of;
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
-use crate::new_vertices::{Near, NewVertex, NewVertexError, new_vertices_along};
+use crate::new_vertices::{Near, NewVertex, NewVertexError, circles_apart, new_vertices_along};
 use crate::split_faces::{SplitFaces, TouchedStretch};
 use crate::{
     BooleanFault, EntityRef, Kind, LocateError, Operand, Operation, PointInFace, locate_in_face,
 };
-use geometry::{Cylinder, Line, Plane, Point3, Surface, SurfaceNearest, Vector3};
+use geometry::{
+    Circle, Cylinder, Line, ParameterRange, Plane, Point3, Surface, SurfaceNearest, Vector3,
+};
 use numeric::Tolerance;
 use std::collections::BTreeMap;
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError};
@@ -97,7 +99,9 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 
 /// The new vertices of a boolean of `first` and `second`, and the stretches
 /// where the two touch without crossing, or cross along a straight edge of one
-/// that is inside a face of the other or on an edge of it. Bodies that cross
+/// that is inside a face of the other or on an edge of it, or along a circle or
+/// ellipse edge inside a flat face. Bodies with a circle edge that runs along
+/// one of the other are `EdgeOnFace`, crossing or not. So are bodies that cross
 /// along an edge that leans where a face there is curved (see [`is_arc`]), or
 /// along edges that part before the end of the stretch, are `EdgeOnFace`, as
 /// are bodies with faces on one another that [`edge_contacts`] refuses.
@@ -108,8 +112,14 @@ pub(crate) fn touching_contacts(
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
     let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
     let mut refused = Vec::new();
-    for contact in contacts.iter().filter(|contact| contact.crosses) {
-        if !has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)? {
+    for contact in &contacts {
+        // A rim on a rim is found, and not yet joined.
+        let rims = contact.range.is_some() && matches!(contact.of, [Place::On(_), Place::On(_)]);
+        if rims
+            || contact.crosses
+                && (!has_ends(contact, &vertices)
+                    || !is_arc([first, second], contact.of, tolerance)?)
+        {
             refused.push(contact.found);
         }
     }
@@ -220,7 +230,8 @@ pub(crate) fn keep_off(
     splits: [&mut SplitFaces; 2],
     contacts: &[EdgeContact],
     vertices: &[NewVertex],
-) -> Result<(), TopologyError> {
+    tolerance: Tolerance,
+) -> Result<(), NewVertexError> {
     for (side, split) in splits.into_iter().enumerate() {
         for contact in contacts {
             for (index, pair) in contact.on.iter().enumerate() {
@@ -241,9 +252,17 @@ pub(crate) fn keep_off(
                 continue;
             };
             let [a, b] = contact.ends.map(|end| &vertices[end]);
+            let curve = match (contact.range, contact.of[1 - side]) {
+                (Some([from, to]), Place::On(edge)) => {
+                    let whole = operands[1 - side].edges().get(edge)?.curve();
+                    Some(whole.restricted(ParameterRange::new(from, to)?, tolerance)?)
+                }
+                _ => None,
+            };
             split.stretches.push(TouchedStretch {
                 face: operands[side].faces().id(face)?,
                 ends: [a.position, b.position],
+                curve,
                 tolerance: a.tolerance.into_iter().chain(b.tolerance).reduce(f64::max),
             });
         }
@@ -252,16 +271,18 @@ pub(crate) fn keep_off(
 }
 
 /// The new vertices of a boolean of `first` and `second`, and the contacts
-/// between them, in the order of their ends. Straight edges have contacts: a
-/// curved one that shares a stretch with a face is `EdgeOnFace`, as is a
-/// contact that only a stored tolerance makes. So are faces on one another,
-/// wherever any two of them are not planes.
+/// between them, in the order of their ends. Straight edges have contacts, and
+/// so do circle and ellipse edges that lie in a flat face, and circle edges
+/// that run along a circle edge of the other. Any other curved edge that
+/// shares a stretch with a face is `EdgeOnFace`, as is a contact that only a
+/// stored tolerance makes. So are faces on one another, wherever any two
+/// of them are not planes.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let (vertices, contacts) = contacts_along(first, second, tolerance, false, |_, _| Ok(()))?;
+    let (vertices, contacts) = contacts_along(first, second, tolerance, true, |_, _| Ok(()))?;
     let bodies = [first, second];
     for contact in &contacts {
         if !lifted(bodies, contact)? {
@@ -303,8 +324,6 @@ fn refuse_overlap(bodies: [&Body; 2], contact: &EdgeContact) -> Result<(), NewVe
 
 /// [`edge_contacts`] that keeps the contacts where faces are on one another.
 /// Each contact is shown to `accept` as it is made, which may refuse it.
-/// Circle and ellipse edges that run in a flat face have contacts too, which no
-/// boolean answers yet.
 #[cfg(test)]
 pub(crate) fn labelled_contacts(
     first: &Body,
@@ -390,23 +409,21 @@ type Stretches = BTreeMap<Key, Stretch>;
 /// A face that an edge can meet, and whether the edge lies in its carrier.
 type NearFace = (Handle<Face>, bool);
 
-/// Adds the stretches of an edge of operand `side` that are in or on one of
-/// `faces` of the other. A curved edge has them only in a flat face that it
-/// lies in.
-fn stretches(
-    bodies: [&Body; 2],
+/// A place where an edge is cut: the parameter there, the point, and the new
+/// vertex, if there is one.
+type Cut = (f64, Point3, Option<usize>);
+
+/// Where an edge of operand `side` is cut, at the new vertices on it and at its
+/// ends, in the order of its curve.
+fn cuts_on(
+    body: &Body,
     side: usize,
     handle: Handle<Edge>,
-    faces: &[NearFace],
     vertices: &[NewVertex],
-    tolerance: Tolerance,
-    found: &mut Stretches,
-) -> Result<(), NewVertexError> {
-    let (body, other) = (bodies[side], bodies[1 - side]);
+    reach: Tolerance,
+) -> Result<Vec<Cut>, NewVertexError> {
     let edge = body.edges().get(handle)?;
     let curve = edge.curve();
-    let straight = curve.as_any().is::<Line>();
-    let reach = widened(tolerance, edge.tolerance())?;
     let mut cuts = Vec::new();
     for (index, vertex) in vertices.iter().enumerate() {
         let on = vertex.edges.iter().filter(|on| on.edge == handle);
@@ -431,15 +448,71 @@ fn stretches(
         cuts.push((domain.end(), at, vertex));
     }
     cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(cuts)
+}
+
+/// The parameter at the start of the piece of a circle edge of operand `side`
+/// that is round `middle` and has the two `ends`, if it has one.
+fn piece_between(
+    body: &Body,
+    side: usize,
+    handle: Handle<Edge>,
+    vertices: &[NewVertex],
+    ends: [usize; 2],
+    middle: Point3,
+    tolerance: Tolerance,
+) -> Result<Option<f64>, NewVertexError> {
+    let edge = body.edges().get(handle)?;
+    let reach = widened(tolerance, edge.tolerance())?;
+    let at = parameter_on(edge.curve(), middle, tolerance)?;
+    let cuts = cuts_on(body, side, handle, vertices, reach)?;
+    Ok(cuts.windows(2).find_map(|piece| {
+        let [(from, _, first), (to, _, last)] = [piece[0], piece[1]];
+        let found = [first?.min(last?), first?.max(last?)];
+        (found == ends && (from..=to).contains(&at)).then_some(from)
+    }))
+}
+
+/// Adds the stretches of an edge of operand `side` that are in or on one of
+/// `faces` of the other. A curved edge has them only in a flat face that it
+/// lies in, and a circle also where it runs along a circle edge of a wall that
+/// it lies in. Of a circle along a circle, the stretch that the first
+/// operand's edge finds is kept, and the second's must find the same.
+fn stretches(
+    bodies: [&Body; 2],
+    side: usize,
+    handle: Handle<Edge>,
+    faces: &[NearFace],
+    vertices: &[NewVertex],
+    tolerance: Tolerance,
+    found: &mut Stretches,
+) -> Result<(), NewVertexError> {
+    let (body, other) = (bodies[side], bodies[1 - side]);
+    let edge = body.edges().get(handle)?;
+    let curve = edge.curve();
+    let straight = curve.as_any().is::<Line>();
+    let circle = curve.as_any().downcast_ref::<Circle>();
+    let reach = widened(tolerance, edge.tolerance())?;
+    let cuts = cuts_on(body, side, handle, vertices, reach)?;
     for piece in cuts.windows(2) {
         let [(from, _, first), (to, _, last)] = [piece[0], piece[1]];
         let middle = curve.evaluate(0.5 * (from + to))?;
         for &(face, lies) in faces {
-            if !straight && !(lies && other.faces().get(face)?.surface().as_any().is::<Plane>()) {
+            let surface = other.faces().get(face)?.surface();
+            let wall = circle.is_some() && surface.as_any().is::<Cylinder>();
+            if !straight && !(lies && (wall || surface.as_any().is::<Plane>())) {
                 continue;
             }
             let place = locate_in_face(other, face, middle, reach)?;
             if place == PointInFace::Outside {
+                continue;
+            }
+            // In a wall a circle is looked for only along a circle.
+            let on_circle = match place {
+                PointInFace::OnEdge(on) => other.edges().get(on)?.curve().as_any().is::<Circle>(),
+                _ => false,
+            };
+            if wall && !on_circle {
                 continue;
             }
             let refused = || -> Result<NewVertexError, TopologyError> {
@@ -457,14 +530,17 @@ fn stretches(
                 }
                 continue;
             };
-            let surface = other.faces().get(face)?.surface();
             let off = off_surface(surface, middle)?;
             let there = match place {
                 PointInFace::Inside => Place::In(face),
                 PointInFace::OnEdge(on) => {
-                    let curve = other.edges().get(on)?.curve();
-                    let foot = foot_on(curve, middle, tolerance)?;
-                    let along = straight && curve.as_any().is::<Line>();
+                    let theirs = other.edges().get(on)?.curve();
+                    let foot = foot_on(theirs, middle, tolerance)?;
+                    // Near in the middle is not enough for two circles.
+                    let along = match (circle, theirs.as_any().downcast_ref::<Circle>()) {
+                        (Some(one), Some(two)) => circles_apart(one, two) < tolerance.linear(),
+                        _ => straight && theirs.as_any().is::<Line>(),
+                    };
                     if !along || !foot.coincides_with(middle, tolerance) {
                         return Err(refused()?);
                     }
@@ -483,6 +559,18 @@ fn stretches(
             let names = [name(bodies[0], of[0])?, name(bodies[1], of[1])?];
             let first_found = (side, body.edges().id(handle)?, other.faces().id(face)?);
             let range = (!straight).then_some([from, to]);
+            if !straight && let Place::On(on) = there {
+                let theirs = piece_between(other, 1 - side, on, vertices, ends, middle, tolerance)?;
+                let Some(theirs) = theirs else {
+                    return Err(refused()?);
+                };
+                if side == 1 {
+                    if !found.contains_key(&(ends, names, Some(theirs.to_bits()))) {
+                        return Err(refused()?);
+                    }
+                    continue;
+                }
+            }
             let start = range.map(|_| from.to_bits());
             found.entry((ends, names, start)).or_insert((
                 of,

@@ -33,3 +33,5 @@ Revisit: when shared stretches are answered (the rest of P5-37); `shares_only_po
 - `docs/plan.md`, P5-37.
 - `crates/intersect/src/curve_curve.rs`, `intersect_curve_curve`, which says that a part exactly as long as the tolerance is a stretch and a shorter one a point.
 - `crates/kernel/src/new_vertices.rs`, `check_lying`, and `crates/kernel/src/new_vertices/lying.rs`.
+
+Edit (2026-12-31): PR #508. A shared stretch of a circle or ellipse edge in a flat face is no longer refused by this check: the edge goes on and is judged as a contact.

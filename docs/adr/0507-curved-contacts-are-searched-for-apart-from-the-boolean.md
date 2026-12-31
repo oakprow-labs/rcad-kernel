@@ -8,7 +8,7 @@ P5-38 has to answer a drum, a round hole or an oblique cut that is flush with a 
 
 ## Decision
 
-- The search for contacts takes a `curved` flag. The boolean passes `false`. Only the tests of the search pass `true`, until curved contacts are answered.
+- The search for contacts takes a `curved` flag. The boolean passes `false`. Only tests pass `true`, until curved contacts are answered.
 - With the flag, `check_lying` lets a circle or ellipse edge go on where the other face is a plane and they share a stretch, by the same test as for a straight edge. A closed curve that nothing cuts counts by its middle, since its two ends are one point.
 - Without the flag, no stretches of a curved edge are looked for at all. The refusal of `check_lying` alone is not enough: at an exact threshold, rounding lets a rim past it, and its stretches then changed the fault of 48 calls in 120,000.
 - A curved edge has stretches only in a flat face that it lies in. A rim in a cylinder's wall, a spline edge, a curved edge along an edge of the other body and a face that is not a plane stay `EdgeOnFace`.
@@ -20,7 +20,7 @@ P5-38 has to answer a drum, a round hole or an oblique cut that is flush with a 
 ## Rejected
 
 - Searching in the boolean too and refusing curved contacts afterwards: a later step can fail first, with another fault or other names (the author's own).
-- Relying on `check_lying` alone to keep curved edges out of the boolean's stretches: the sweep found four pairs where it does not (the author's own).
+- Relying on `check_lying` alone to keep curved edges out of the boolean's stretches: the sweep found calls where it does not (the author's own).
 - Storing the middle point beside the range: it is the curve at the middle of the range, and two fields could disagree (the author's own).
 - Keying curved stretches by their ends and names only, as straight ones: the two arcs between two vertices of one rim would be one (the author's own).
 - Telling a closed edge by the distance between its ends: the topology says it with no threshold (the author's own).

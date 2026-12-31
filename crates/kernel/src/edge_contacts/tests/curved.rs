@@ -374,10 +374,13 @@ fn a_rim_whose_middle_is_on_an_edge_of_the_face_is_refused() {
     );
 }
 
+// Far from the x axis the two ends of the closed rim are one point to the last
+// bit, so it has no chord to give a direction.
 #[test]
-fn a_contact_on_a_rim_can_be_an_arc() {
-    let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
-    let (top, rim) = (top_of(&cube), rim_of_base(&drum));
-    let of = [Place::In(top), Place::On(rim)];
-    assert_eq!(is_arc([&cube, &drum], of, tolerance()), Ok(true));
+fn a_contact_on_a_closed_rim_can_be_an_arc() {
+    let long = boxed([0.0; 3], [8.0, 128.0, 8.0]);
+    let (long, drum) = pair(&long, &drum([4.0, 64.0, 8.0], EAST));
+    let top = face_at(&long, p(4.0, 4.0, 8.0));
+    let of = [Place::In(top), Place::On(rim_of_base(&drum))];
+    assert_eq!(is_arc([&long, &drum], of, tolerance()), Ok(true));
 }

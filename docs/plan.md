@@ -1961,7 +1961,7 @@ Coincident, tangent and singular cases return their errors here.
   **Oracle:** cells. Boundary: an edge at the tolerance from the face at one end.
   _Depends on: P5-32, P5-36._
 
-- [ ] **P5-38. Faces on one plane.** Overlapping faces are split by each other's
+- [x] **P5-38. Faces on one plane.** Overlapping faces are split by each other's
   edges. Where they overlap there is one region, facing the same or the opposite
   way, and selection keeps one copy or none. Lifts `CoincidentFaces` for planes.
   **Oracle:** cells. Tests: flush, stacked, partly overlapping, with holes. Boundary:

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{BooleanOptions, boolean};
+use std::slice::from_ref;
 
 const IN: Lie = Lie::Inside;
 const OUT: Lie = Lie::Outside;
@@ -356,6 +357,34 @@ fn a_rim_has_stretches_only_in_a_flat_face_that_it_lies_in() {
     let (hollow, _) = pair(&cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body, &cube);
     let wall = face_at(&hollow, p(2.0, 4.0, 8.0));
     assert_eq!(rim_stretches((&hollow, wall), &drum, true), Ok(0));
+}
+
+// Only rounding puts a rim that the boolean lets by into a face's stretches,
+// so the search is asked directly.
+#[test]
+fn the_stretches_of_a_rim_are_looked_for_only_where_curves_are() {
+    let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
+    let (top, rim) = (top_of(&cube), rim_of_base(&drum));
+    let curve = drum.edges().get(rim).unwrap().curve();
+    let parameter = curve.domain().start();
+    let seam = NewVertex {
+        position: curve.evaluate(parameter).unwrap(),
+        tolerance: None,
+        old: Vec::new(),
+        edges: vec![EdgeAt {
+            side: Operand::Second,
+            edge: rim,
+            parameter,
+        }],
+        faces: Vec::new(),
+    };
+    let near = [Vec::new(), vec![(rim, top, true)]];
+    let count = |curved| {
+        let found = all_stretches([&cube, &drum], &near, from_ref(&seam), tolerance(), curved);
+        found.map(|found| found.len())
+    };
+    assert_eq!(count(true), Ok(1));
+    assert_eq!(count(false), Ok(0));
 }
 
 // The middle of the rim, half way round from the seam, is where it touches the

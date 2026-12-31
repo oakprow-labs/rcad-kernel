@@ -162,3 +162,143 @@ fn boxes_that_share_only_an_edge_are_no_body() {
     assert!(joined.is_manifold());
     assert!((joined.volume() - 128.0).abs() < 1e-9);
 }
+
+// Cavities of radius 2 in a block of 10 by 8 by 12, from 0 to 5 and from 5 to
+// 10, share one point of their rims, at (4, 4, 5): each is 20 pi.
+#[test]
+fn cavities_that_meet_at_a_point_are_no_body() {
+    let holed = boxed([-1.0, 0.0, -1.0], [9.0, 8.0, 11.0])
+        .less(drum([2.0, 4.0], 2.0, [0.0, 5.0]))
+        .less(drum([6.0, 4.0], 2.0, [5.0, 10.0]));
+    assert!((holed.volume() - (960.0 - 40.0 * PI)).abs() < 1e-7);
+    assert!(!holed.is_manifold());
+}
+
+// The lens, the step with its drum and the plate with its block, as above,
+// turned and moved. No side is then along an axis, and a touch is found only to
+// rounding.
+#[test]
+fn scenes_turned_by_odd_angles_keep_their_volumes_and_answers() {
+    for angle in [0.3, 1.1, 2.0, 2.9, 4.0, 5.3] {
+        let (sin, cos) = f64::sin_cos(angle);
+        let at = |[x, y]: [f64; 2]| [3.0 + x * cos - y * sin, 5.0 + x * sin + y * cos];
+        let block = |[x, y, z]: [f64; 3], [a, b, c]: [f64; 3]| {
+            Upright::polygon(&[[x, y], [a, y], [a, b], [x, b]].map(at), [z, c])
+        };
+        let lens = 2.0 * PI / 3.0 - 3.0_f64.sqrt() / 2.0;
+        assert_results(
+            &drum(at([0.0, 0.0]), 1.0, [0.0, 3.0]),
+            &drum(at([1.0, 0.0]), 1.0, [1.0, 5.0]),
+            [
+                (7.0 * PI - 2.0 * lens, true),
+                (2.0 * lens, true),
+                (3.0 * PI - 2.0 * lens, true),
+                (4.0 * PI - 2.0 * lens, true),
+            ],
+        );
+        let step = block([0.0; 3], [8.0, 8.0, 4.0]).union(block([0.0, 0.0, 4.0], [4.0, 8.0, 8.0]));
+        assert_results(
+            &step,
+            &drum(at([5.5, 4.0]), 1.5, [2.0, 7.0]),
+            [
+                (384.0 + 6.75 * PI, false),
+                (4.5 * PI, true),
+                (384.0 - 4.5 * PI, true),
+                (6.75 * PI, true),
+            ],
+        );
+        let plate = block([0.0; 3], [8.0, 8.0, 4.0]).less(drum(at([4.0, 4.0]), 2.0, [-1.0, 5.0]));
+        assert_results(
+            &plate,
+            &block([1.0, -1.0, -1.0], [6.0, 9.0, 5.0]),
+            [
+                (396.0, true),
+                (160.0 - 16.0 * PI, false),
+                (96.0, true),
+                (140.0 + 16.0 * PI, true),
+            ],
+        );
+    }
+}
+
+// Boxes of side 4 that reach 5e-6 past each other at one corner share a thin
+// post, so their union is one body. The post is 5e-6 by 5e-6 by 4.
+#[test]
+fn a_corner_overlap_finer_than_the_probe_circle_is_one_body() {
+    let one = boxed([0.0; 3], [4.0; 3]);
+    let low = 4.0 - 5e-6;
+    let other = boxed([low, low, 0.0], [low + 4.0, low + 4.0, 4.0]);
+    assert_results(
+        &one,
+        &other,
+        [
+            (128.0 - 1e-10, true),
+            (1e-10, true),
+            (64.0 - 1e-10, true),
+            (64.0 - 1e-10, true),
+        ],
+    );
+}
+
+/// Whether the oracle refuses the solid, for its volume and for whether it is a
+/// body alike, saying that it does.
+fn refused(solid: &Upright) -> bool {
+    let said = |ask: &dyn Fn()| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(ask))
+            .err()
+            .map(|panic| {
+                let text = panic.downcast_ref::<String>().expect("a text");
+                assert!(text.starts_with("the oracle refuses"), "{text}");
+            })
+            .is_some()
+    };
+    let volume = said(&|| {
+        solid.volume();
+    });
+    let body = said(&|| {
+        solid.is_manifold();
+    });
+    assert_eq!(volume, body);
+    volume
+}
+
+// Sides, heights and circles that are not the same within 1e-8 are 1e-6 apart
+// or more; anything between is refused.
+#[test]
+fn features_that_are_nearly_the_same_are_refused() {
+    for (apart, refuses) in [
+        (0.0, false),
+        (0.99e-8, false),
+        (1e-8, false),
+        (1.01e-8, true),
+        (4e-8, true),
+        (0.99e-6, true),
+        (1e-6, false),
+        (1.01e-6, false),
+    ] {
+        let sides = boxed([-4.0, 0.0, 0.0], [0.0, 4.0, 4.0])
+            .union(boxed([apart, 0.0, 0.0], [4.0, 4.0, 4.0]));
+        assert_eq!(refused(&sides), refuses, "sides {apart}");
+        let heights = boxed([0.0, 0.0, -4.0], [4.0, 4.0, 0.0])
+            .union(boxed([8.0, 0.0, apart], [12.0, 4.0, 4.0]));
+        assert_eq!(refused(&heights), refuses, "heights {apart}");
+        let circles = drum([0.0, 0.0], 2.0, [0.0, 4.0]).union(drum([apart, 0.0], 2.0, [0.0, 4.0]));
+        assert_eq!(refused(&circles), refuses, "circles {apart}");
+    }
+}
+
+// A drum that touches a side at a point, with another side 2e-6 off that point:
+// the probe circle there has the radius 1e-6, and follows a circle of radius up
+// to 1e7 times that.
+#[test]
+fn a_circle_too_wide_for_a_small_probe_is_refused() {
+    for (radius, refuses) in [(9.9, false), (10.0, false), (10.1, true)] {
+        let touched = boxed([0.0, -4.0, 0.0], [4.0, 4.0, 1.0])
+            .union(boxed([2e-6, -4.0, 0.0], [4.0, 4.0, 1.0]));
+        let solid = drum([-radius, 0.0], radius, [0.0, 1.0]).union(touched);
+        match std::panic::catch_unwind(|| solid.is_manifold()) {
+            Ok(body) => assert!(!refuses && !body, "{radius}"),
+            Err(_) => assert!(refuses, "{radius}"),
+        }
+    }
+}

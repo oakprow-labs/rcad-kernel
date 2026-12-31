@@ -541,14 +541,14 @@ impl Assembly<'_> {
 /// All of these are only read.
 ///
 /// Both split bodies are cut open along the arcs, and what is not kept is taken
-/// out. The two sides that are left along each arc, one of each operand, are then
-/// sewn together. Where faces of both are on one another, the copy that is kept
-/// is the first's, and an arc with both kept sides of the first is left as it
-/// is. What is kept whole keeps its ID, but for an edge or a vertex of the
-/// second operand that such an arc draws inside a face of the first. Where vertices of both
-/// operands become one, that of the first operand stays, with a tolerance that
-/// covers all that ends there. [`record_history`](history::record_history) then
-/// gives it an ID of its own.
+/// out. The two sides that are left along each arc, one of each operand, are
+/// then sewn together. Where faces of both are on one another, the copy that is
+/// kept is the first's, and an arc with both kept sides of the first is left as
+/// it is. What is kept whole keeps its ID, but for an edge or a vertex of the
+/// second operand that such an arc draws inside a face of the first. Where
+/// vertices of both operands become one, that of the first operand stays, with
+/// a tolerance that covers all that ends there.
+/// [`record_history`](history::record_history) then gives it an ID of its own.
 ///
 /// The result has a shell for each connected part of its boundary, and none if
 /// nothing is kept. A cavity is a shell that is inside out, and is not refused

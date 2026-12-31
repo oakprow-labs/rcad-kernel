@@ -638,6 +638,7 @@ real p-curve and expect it kept on a side that has no face.
 - Bodies with flat caps that share a whole rim, as equal drums stacked or a ring on a ring with one bore, are refused as `EdgeOnFace`. The rims are the reason, not the walls: each is a curved edge on the other's wall and rim.
 - A round rim that only touches a straight edge of the face it lies on, such as that of a drum of radius 2 standing at (6, 4) on a cube of side 8, is `TangentContact`.
 - Nearly flush faces that are tilted by about the tolerance are often `TangentContact` from the step that finds the vertices.
+- Faces whose planes are off by exactly the tolerance are not taken as one plane, and the call can still be refused: as `EdgeOnFace`, `TangentContact` or `GuardBandViolation`, or as `Unsolved` where a later step cannot place them, mostly in turned bodies.
 - Three plates whose flush faces step by half a tolerance or more can be `AmbiguousVertices` or `GuardBandViolation`, depending on which two are joined first. Stepping by 0.4 tolerances they give one body.
 - An overlap that only a stored tolerance makes is `EdgeOnFace`.
 - Flush faces within the tolerance of one another are a gap apart, and far from the origin `Body::volume` counts such a gap times the distance: see "Volume far from the origin loses accuracy". A sweep placed up to about 1 km out saw 57.8 mm3 for a box of 64 mm3, which measured 64 once moved back.

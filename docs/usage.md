@@ -5380,9 +5380,11 @@ of the target that an edge of the tool meets is cut there.
 
 The order of the operands changes IDs where the outline is one of the second
 body's edges, drawn inside a face of the first. That edge is reported as a
-`Piece` of the second's, with a new ID, and each of its ends as a new vertex;
-the second's own vertex there is removed. With the operands swapped, the same
-edge and vertices are kept with their IDs.
+`Piece` of the second's, with a new ID. An end of it that is not on a vertex of
+the first body is reported as a new vertex, and the second's own vertex there is
+removed; an end on a vertex of the first is that vertex, `Merged` with the
+second's there, or `Kept` if the second has none. With the operands swapped, the
+edge and vertices of the second body are kept with their IDs.
 
 Bodies may touch at a point or along a straight edge without crossing there, as
 where two boxes share one corner or part of an edge line, or a wedge stands on

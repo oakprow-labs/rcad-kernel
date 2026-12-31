@@ -224,12 +224,13 @@ fn check_new_ids(operands: &[Inventory; 2], splits: [&Body; 2]) -> Result<(), As
 /// the operands'. The other arguments are those that `made` was
 /// [assembled](super::assemble) from.
 ///
-/// A vertex or edge that is one of each operand is a third one, with a new ID and
-/// both as its parents, and so is a face that is on one of the other operand
-/// where both solids are on one side. What is kept whole has its ID and its
-/// parents as before, also if it is turned over, but for an edge of the second
-/// operand that is drawn inside a face of the first: a piece of it. An edge that was cut is in pieces, also where the other operand
-/// only touches it.
+/// A vertex or edge that is one of each operand is a third one, with a new ID
+/// and both as its parents, and so is a face that is on one of the other
+/// operand where both solids are on one side. What is kept whole has its ID and
+/// its parents as before, also if it is turned over, but for an edge of the
+/// second operand that is drawn inside a face of the first: a piece of it. An
+/// edge that was cut is in pieces, also where the other operand only touches
+/// it.
 ///
 /// # Errors
 ///

@@ -126,7 +126,12 @@ fn drums_one_above_the_other_side_by_side_meet_at_a_point() {
     assert_results(
         &drum([0.0, 0.0], 2.0, [0.0, 5.0]),
         &drum([4.0, 0.0], 2.0, [5.0, 10.0]),
-        [(40.0 * PI, false), (0.0, true), (20.0 * PI, true), (20.0 * PI, true)],
+        [
+            (40.0 * PI, false),
+            (0.0, true),
+            (20.0 * PI, true),
+            (20.0 * PI, true),
+        ],
     );
 }
 
@@ -134,7 +139,11 @@ fn drums_one_above_the_other_side_by_side_meet_at_a_point() {
 #[test]
 fn only_an_exact_touch_pinches_a_union() {
     let one = drum([0.0, 0.0], 2.0, [0.0, 5.0]);
-    for (apart, due) in [(4.0 - 1.0 / 64.0, true), (4.0, false), (4.0 + 1.0 / 64.0, true)] {
+    for (apart, due) in [
+        (4.0 - 1.0 / 64.0, true),
+        (4.0, false),
+        (4.0 + 1.0 / 64.0, true),
+    ] {
         let both = one.clone().union(drum([apart, 0.0], 2.0, [1.0, 6.0]));
         assert_eq!(both.is_manifold(), due, "{apart}");
     }

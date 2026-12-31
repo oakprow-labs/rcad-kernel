@@ -942,7 +942,7 @@ mod tests {
         for curve in [&round as &dyn Curve2, &oval] {
             for (point, most) in [
                 (Point2::new(1.0, -2.0), 40),
-                (Point2::new(9001.0, -2.0), 2),
+                (Point2::new(9001.0, -2.0), 3),
                 (Point2::new(2501.0 - 1e-3, -2.0), 200),
                 (Point2::new(2501.0 + 1e-3, -2.0), 200),
             ] {

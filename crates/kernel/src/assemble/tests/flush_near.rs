@@ -60,7 +60,8 @@ fn tilted(to: &Frame, scene: Scene, offset: f64, rise: f64) -> ([Body; 2], f64) 
     ([boxed(to, [0.0; 3], [8.0; 3]).body, tool], shared)
 }
 
-/// The world with each of its axes as the normal of the top, and a turned frame.
+/// The world with each of its axes as the normal of the top, and one turned
+/// frame, which tilts one of those normals only.
 fn places() -> [Frame; 4] {
     let cycled = |z, x| frame(&world(), [0.0; 3], z, x);
     [
@@ -121,6 +122,8 @@ fn sweep(offsets: &[f64]) {
                 };
                 let call = (operation, cube_first);
                 let kept = answered_before(offset, rise, scene, axis < 3, call);
+                // Level and strictly under the tolerance off, the two are one plane.
+                let flush = rise == 0.0 && offset.abs() < 1.0 && axis < 3;
                 // A refusal of `run` hands both operands back.
                 match go(operation, pair, 0) {
                     Ok(result) => {
@@ -131,7 +134,7 @@ fn sweep(offsets: &[f64]) {
                         let off = (volume - exact).abs();
                         assert!(off <= 16.0 * T, "{what}: {volume} not {exact}");
                     }
-                    Err(RunError::Refused(_)) => assert!(!kept, "{what}: refused"),
+                    Err(RunError::Refused(_)) => assert!(!kept && !flush, "{what}: refused"),
                     Err(error) => panic!("{what}: {error:?}"),
                 }
             }
@@ -193,7 +196,7 @@ fn drums_that_overlap_in_a_lens_about_32_tolerances_wide() {
 // is an arc, though it is shorter than the guard band is wide twice over.
 #[test]
 fn a_short_piece_of_a_rim_beside_a_notch_is_an_arc() {
-    for length in [0.1, 0.12, 0.15, 0.17, 0.2] {
+    for length in [0.098, 0.1, 0.12, 0.15, 0.17, 0.2] {
         let seam = 0.5_f64.acos() + length / 2.0;
         for to in near(1.0) {
             let whole = drum(&to, [0.0; 3], [2.0, 6.0], seam).body;
@@ -212,7 +215,10 @@ fn a_short_piece_of_a_rim_beside_a_notch_is_an_arc() {
                 let found = go(operation, [notched.body(), &slab], 0);
                 let result = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
                 let found = measures(result.body(), 600.0)[0];
-                assert!((found - volume).abs() <= 1e-6, "{what}: {found} not {volume}");
+                assert!(
+                    (found - volume).abs() <= 1e-6,
+                    "{what}: {found} not {volume}"
+                );
             }
         }
     }

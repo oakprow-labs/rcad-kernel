@@ -1,7 +1,7 @@
 //! Seeded sweeps of bodies with faces on one plane, through `run`: pairs and
 //! chains of blocks and 45 degree prisms against the quarter cells, and boxes
-//! and drums against point membership and the identities of volume. A seed
-//! names the case.
+//! and drums, alone and chained, against point membership and the identities of
+//! volume. A seed names the case.
 
 use super::random::{Counted, assert_counted, count, kind};
 use super::touching_edges::{Grid, Operand, assert_cells, go, grids};
@@ -217,6 +217,115 @@ fn drums_of(seeds: std::ops::Range<u64>) -> Counted {
         }
     }
     counted
+}
+
+/// The result of one call, `None` if it is refused, checked at points against
+/// the two operands, with its volume.
+fn combined(
+    operation: Operation,
+    pair: [&Body; 2],
+    (to, unit): (&Frame, f64),
+    (rng, counted): (&mut Rng, &mut Counted),
+    what: &str,
+) -> Option<(Body, f64)> {
+    let result = match go(operation, pair, 0) {
+        Ok(result) => result,
+        Err(error @ RunError::Refused(_)) => {
+            count(counted, &kind(&error));
+            return None;
+        }
+        Err(error) => panic!("{what}: {error:?}"),
+    };
+    count(counted, "body");
+    let body = result.body();
+    let [a, b, made] =
+        [pair[0], pair[1], body].map(|body| locate_solid::Solid::new(body, tolerance()).unwrap());
+    let inside = |solid: &Option<locate_solid::Solid>, at| match solid {
+        Some(solid) => match solid.locate(at).unwrap() {
+            PointInSolid::Inside => Some(true),
+            PointInSolid::Outside => Some(false),
+            _ => None,
+        },
+        None => Some(false),
+    };
+    for _ in 0..12 {
+        let mut c = || (14.0 * rng.unit() - 1.0) * unit;
+        let at = to.origin() + to.x_axis() * c() + to.y_axis() * c() + to.z_axis() * c();
+        let (Some(a), Some(b)) = (inside(&a, at), inside(&b, at)) else {
+            continue;
+        };
+        let want = match operation {
+            Operation::Union => a || b,
+            Operation::Intersection => a && b,
+            Operation::Subtraction => a && !b,
+        };
+        assert_eq!(inside(&made, at), Some(want), "{what} at {at:?}");
+    }
+    let empty = body.faces().is_empty();
+    let volume = if empty {
+        0.0
+    } else {
+        measures(body, 600.0 * unit.powi(3))[0]
+    };
+    Some((body.duplicate(), volume))
+}
+
+/// Chains of boxes and drums, each link a boolean of what the links before it
+/// made and one more solid.
+fn drum_chains_of(seeds: impl Iterator<Item = u64>) -> Counted {
+    let mut counted = Counted::new();
+    for seed in seeds {
+        let unit = [1.0, 1000.0][(seed % 2) as usize];
+        let places = near(unit);
+        let to = &places[(seed / 2 % 3) as usize];
+        let mut rng = Rng::new(seed);
+        let (first, mut of_held) = solid(to, unit, &mut rng);
+        let mut held = first.body;
+        for link in 0..6 {
+            let (other, of_other) = solid(to, unit, &mut rng);
+            let calls = [
+                (Operation::Union, [&held, &other.body]),
+                (Operation::Intersection, [&held, &other.body]),
+                (Operation::Subtraction, [&held, &other.body]),
+                (Operation::Subtraction, [&other.body, &held]),
+            ];
+            let mut found = calls.map(|(operation, pair)| {
+                let what = format!("seed {seed} link {link} {operation:?}");
+                let counted = &mut counted;
+                combined(operation, pair, (to, unit), (&mut rng, counted), &what)
+            });
+            let [union, both, less, rest] = found.each_ref().map(|f| f.as_ref().map(|f| f.1));
+            if let Some(both) = both {
+                let sums = [
+                    (union, of_held + of_other),
+                    (less, of_held),
+                    (rest, of_other),
+                ];
+                for (part, whole) in sums {
+                    let Some(part) = part else { continue };
+                    let off = (part + both - whole).abs();
+                    assert!(off <= 1e-6 * unit.powi(3), "seed {seed} link {link}: {off}");
+                }
+            }
+            let next = found[rng.below(3) as usize].take();
+            if let Some((body, volume)) = next.filter(|(body, _)| !body.faces().is_empty()) {
+                (held, of_held) = (body, volume);
+            }
+        }
+    }
+    counted
+}
+
+#[test]
+fn chains_of_boxes_and_drums_on_shared_planes_agree_with_their_operands() {
+    // Every other seed, as the odd ones, on the large unit, can take minutes.
+    let want = [
+        ("GuardBandViolation", 4),
+        ("NonManifoldResult", 3),
+        ("TangentContact", 16),
+        ("body", 169),
+    ];
+    assert_counted(&drum_chains_of((0..16).step_by(2)), &want);
 }
 
 #[test]

@@ -664,7 +664,7 @@ fn a_rim_on_a_rim_is_one_edge_of_both() {
                 assert_eq!(edges.len(), arcs, "{seam} {down}");
                 for edge in &edges {
                     let [one, two] = edge.names;
-                    assert!(matches!(one, EntityRef::Edge(_)) && one != two);
+                    assert!(one.kind == crate::Kind::Edge && two.kind == one.kind && one != two);
                     assert_eq!(edge.tolerance, None, "{seam} {down}");
                     assert_along(edge, &second, 1e-9);
                 }

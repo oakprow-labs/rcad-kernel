@@ -713,7 +713,8 @@ pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 /// The vertices of a boolean, with straight edges let run along faces and
 /// edges, and a vertex at each end of such a stretch. A curved edge that shares
 /// a stretch with a face is refused, but if `curved` is set, a circle or
-/// ellipse in a flat face is let run in it too.
+/// ellipse in a flat face is let run in it too, and a circle along circle
+/// edges of a wall.
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,

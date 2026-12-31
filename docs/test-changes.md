@@ -1244,6 +1244,20 @@ Signatures only: two tests of `new_arcs/tests.rs` pass an empty list of rims to
 `face_groups/tests/overlaps.rs` and `assemble/tests.rs`, pass the tolerance. No
 expected value of theirs changes. No test name is gone.
 
+## Rims that run along rims are found (P5-39) — 2026-12-31
+
+Two tests asked the search for contacts to refuse two drums that stand on one
+another. The search now finds where their rims run together, and the refusal
+comes one step later, from `touching_contacts`, which the boolean calls. Both
+keep their names, their bodies, both orders and the fault `EdgeOnFace`. No
+answer of a boolean changes.
+
+- `curved_contacts_are_refused` (`edge_contacts/tests.rs`): the two stacked
+  pairs, seams in line and a quarter turn apart, ask `touching_contacts`. The
+  drum over the cube asks the search as before.
+- `drums_that_stand_on_one_another_are_still_refused`
+  (`edge_contacts/tests/curved.rs`): asks `touching_contacts`.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

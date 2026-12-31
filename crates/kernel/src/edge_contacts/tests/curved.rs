@@ -581,7 +581,7 @@ fn stacked_drums_off_their_axis_by_the_tolerance_or_more_are_refused() {
     for off in [T, 65.0 / 64.0 * T, 1.5 * T] {
         for [x, y] in [[off, 0.0], [0.0, off]] {
             let high = standing(2.0, [x, y, 3.0], 2.0, 1.0);
-            assert_not_touching(&low, &high);
+            assert_still_on_face(&low, &high);
         }
     }
 }

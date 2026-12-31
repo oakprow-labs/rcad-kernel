@@ -272,9 +272,10 @@ pub(crate) fn keep_off(
 
 /// The new vertices of a boolean of `first` and `second`, and the contacts
 /// between them, in the order of their ends. Straight edges have contacts, and
-/// so do circle and ellipse edges that lie in a flat face. Any other curved
-/// edge that shares a stretch with a face is `EdgeOnFace`, as is a contact that
-/// only a stored tolerance makes. So are faces on one another, wherever any two
+/// so do circle and ellipse edges that lie in a flat face, and circle edges
+/// that run along a circle edge of the other. Any other curved edge that
+/// shares a stretch with a face is `EdgeOnFace`, as is a contact that only a
+/// stored tolerance makes. So are faces on one another, wherever any two
 /// of them are not planes.
 pub(crate) fn edge_contacts(
     first: &Body,

@@ -27,6 +27,7 @@ mod chains;
 mod checked;
 mod curved;
 mod cylinders;
+mod drums_on_planes;
 mod drums;
 mod edge_in_face;
 mod edge_on_edge;

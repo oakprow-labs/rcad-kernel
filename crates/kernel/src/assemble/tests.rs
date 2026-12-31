@@ -40,6 +40,7 @@ mod near_miss;
 mod refused;
 mod same;
 mod stacked;
+mod tangent_oracle;
 mod touching;
 mod touching_edges;
 mod unrelated_ids;

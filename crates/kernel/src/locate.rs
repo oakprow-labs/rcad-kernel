@@ -1342,9 +1342,15 @@ mod tests {
         };
         assert_eq!(speed([1.0, 1.0]), 5.0);
         assert_eq!(speed([1e-200, 1e-200]), 5.0);
-        // Weights 1 and 4: the fastest is at the start, 4 times the chord.
-        assert!(speed([1.0, 4.0]) >= 20.0);
-        assert!(speed([4.0, 1.0]) >= 20.0);
+        // Weights 1 and 4: the fastest is at an end, at 4 times the chord.
+        assert_eq!(speed([1.0, 4.0]), 20.0);
+        assert_eq!(speed([4.0, 1.0]), 20.0);
+        // A light third point does not slow the bound of the first side, which
+        // moves at 20 as its own two weights are equal.
+        let points = [[0.0, 0.0], [10.0, 0.0], [10.0, 0.001]];
+        let curve = spline2(2, &[], &points, &[1.0, 1.0, 0.5]);
+        let (bound, _) = span_of(&curve, 0.0).unwrap();
+        assert!((20.0..20.01).contains(&bound), "{bound}");
     }
 
     #[test]
@@ -1364,6 +1370,10 @@ mod tests {
         let curve = NurbsCurve2::new(knots, ends, vec![1.0; 2]).unwrap();
         let (speed, slack) = span_of(&curve, 1e6).unwrap();
         assert!(slack >= 2.0 * speed * 1e6 * f64::EPSILON && slack < 1e-6);
+        // As is a short piece far from the origin, to within its coordinates.
+        let far = spline2(1, &[], &[[6e4, 5e4], [6e4 + 1e-3, 5e4]], &[1.0; 2]);
+        let (_, slack) = span_of(&far, 0.0).unwrap();
+        assert!(slack >= 2.0 * 1.1e5 * f64::EPSILON && slack < 1e-6);
     }
 
     #[test]

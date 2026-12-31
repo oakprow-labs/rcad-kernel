@@ -17,11 +17,12 @@
 //! more: a scene where a corner or a crossing is nearer to a side or a circle,
 //! or one height to another, or one circle to another, or a circle to where it
 //! would touch a side or a circle, is refused by a panic. Whether it is a body
-//! is also refused where a circle is smaller than the probe circle or far
-//! larger, and where two curves through a point part so slowly that no probe
-//! circle tells them apart: it has to pass further from both, between them, than
-//! rounding or what is taken as the same has moved them. Two sides are one
-//! curve there if both ends of one are within 1e-11 of the line of the other.
+//! is also refused where the radius of a circle is under 100 times or over 1e7
+//! times that of the probe circle, and where two curves through a point part so
+//! slowly that no probe circle tells them apart: it has to pass further from
+//! both, between them, than rounding or what is taken as the same has moved
+//! them. Two sides are one curve there if both ends of one are within 1e-11 of
+//! the line of the other.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -44,6 +45,9 @@ const NEAR: f64 = 1e-6;
 /// The least radius of the small circle, as a part of the radius of a circle
 /// through its centre: under it the two cannot be told apart.
 const SHARP: f64 = 1e-7;
+/// The most, as the same part: two circles that overlap by [`NEAR`] or more then
+/// cross at points about twice its radius apart, and it holds only one of them.
+const SMALL: f64 = 0.01;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
@@ -228,7 +232,7 @@ impl Curve {
             }
             Self::Circle(centre, r) => {
                 assert!(
-                    (SHARP * r..=r).contains(&probe),
+                    (SHARP * r..=SMALL * r).contains(&probe),
                     "the oracle refuses a circle of radius {r} for a probe circle of radius {probe}"
                 );
                 let turn = (-probe / (2.0 * r)).acos();

@@ -820,6 +820,24 @@ fn a_rim_is_measured_at_its_turns_however_far_its_parameter_is_from_zero() {
     }
 }
 
+// The centre below the plane puts the largest height at one of the two turns,
+// and above it at the other.
+#[test]
+fn a_rim_is_measured_at_the_turn_below_the_plane_as_above_it() {
+    let (sin, cos) = 0.001f64.sin_cos();
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let any = ParameterRange::new(-4.0, 4.0).unwrap();
+    let plane = Plane::new(place, any, any, tolerance()).unwrap();
+    for above in [-0.001, 0.001] {
+        let tilted = frame([0.0, 0.0, above], [0.0, -sin, cos], [1.0, 0.0, 0.0]);
+        let circle = Circle::new(tilted, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (_, off) = pcurve_on_plane(&plane, &curve, two_names(), tolerance()).unwrap();
+        let want = 0.001 + 2.0 * sin;
+        assert!((off - want).abs() < 1e-9, "{above}: {off} not {want}");
+    }
+}
+
 /// How far the surface at `pcurve` is from `curve`, at the most of many places.
 fn farthest(surface: &dyn Surface, curve: &SharedCurve, pcurve: &SharedPcurve) -> f64 {
     let domain = curve.domain();
@@ -886,6 +904,22 @@ fn a_line_whose_angles_are_off_adds_to_the_gap() {
     assert!(gap > 1.05 * ends, "{gap} {ends}");
     assert!(
         gap <= bound && bound < 4.0 * angle * (1.0 + 1e-3),
+        "{gap} {bound}"
+    );
+}
+
+// The line ends short of a whole turn, so it falls behind the rim all the way
+// round, and the centre is to the side that adds to that three quarters round,
+// where the gap is more than at either end.
+#[test]
+fn a_line_that_falls_behind_its_rim_adds_to_the_gap() {
+    let angle = T / 16.0;
+    let at = frame([4.0 * angle, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circle = Circle::new(at, 2.0, ParameterRange::FULL_TURN, tolerance()).unwrap();
+    let (bound, gap) = on_wall(circle, 0.0, TAU - 2.0 * angle);
+    assert!(gap > 6.9 * angle, "{gap}");
+    assert!(
+        gap <= bound && bound < 8.0 * angle * (1.0 + 1e-3),
         "{gap} {bound}"
     );
 }
@@ -1006,6 +1040,38 @@ fn a_clockwise_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it() {
         assert!((found - off).abs() < 1e-9, "{found} not {off}");
         let at = made.evaluate(far + 1.0 + PI).unwrap();
         assert!((at.u - (off - 2.0)).abs() < 1e-9, "{at:?}");
+        assert!(farthest(&cap, &curve, &made) <= found + 1e-9);
+    }
+}
+
+// As above, where it is `v` that the circle leaves the domain in, between two
+// ends that are inside it.
+#[test]
+fn a_rim_that_would_leave_a_cap_tight_in_v_is_drawn_as_the_cap_has_it() {
+    let off = T / 2.0;
+    let place = frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let along = ParameterRange::new(-4.0, 4.0).unwrap();
+    let across = ParameterRange::new(off - 2.0, off + 2.0).unwrap();
+    let cap = Plane::new(place, along, across, tolerance()).unwrap();
+    let (sin, cos) = 1.0f64.sin_cos();
+    let under = frame([0.0; 3], [0.0, 0.0, -1.0], [cos, sin, 0.0]);
+    let own = Circle2::new(
+        Point2::new(0.0, off),
+        Vector2::new(2.0, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    // The angle on the cap is `1 - t`: at the bottom at `t = 1 + PI / 2`.
+    for turns in [0.0, 4.0, -5.0] {
+        let far = turns * TAU;
+        let range = ParameterRange::new(far + 2.0, far + 3.2).unwrap();
+        let circle = Circle::new(under, 2.0, range, tolerance()).unwrap();
+        let curve: SharedCurve = Arc::new(circle);
+        let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+        assert!((found - off).abs() < 1e-9, "{found} not {off}");
+        let at = made.evaluate(far + 1.0 + PI / 2.0).unwrap();
+        assert!((at.v - (off - 2.0)).abs() < 1e-9, "{at:?}");
         assert!(farthest(&cap, &curve, &made) <= found + 1e-9);
     }
 }

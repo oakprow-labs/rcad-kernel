@@ -179,6 +179,75 @@ fn flush_bodies_are_answered() {
 }
 
 // A box beside another, and a boss that stands on a face.
+/// A cube of side 8 and a box in its corner at (8, y, 8), whose faces there are
+/// `x` and `z` tolerances outside those of the cube.
+fn corner_flush([x, z]: [f64; 2]) -> [Body; 2] {
+    let t = Tolerance::default().linear();
+    let ids = IdSource::new();
+    let cube = boxed(&ids, [0.0; 3], [8.0; 3]);
+    let tool = boxed(&ids, [4.0, 2.0, 4.0], [8.0 + x * t, 6.0, 8.0 + z * t]);
+    [cube, tool]
+}
+
+// Each plane is under the tolerance off, yet the two edges where they meet are
+// one only if they are under it apart too: stepped in by 0.70 they are 0.99
+// tolerances apart, and by 0.72 they are 1.02.
+#[test]
+fn flush_planes_whose_edges_are_a_tolerance_apart_are_refused() {
+    let calls = [
+        (Operation::Union, false, 512.0),
+        (Operation::Union, true, 512.0),
+        (Operation::Intersection, false, 64.0),
+        (Operation::Intersection, true, 64.0),
+        (Operation::Subtraction, false, 448.0),
+        (Operation::Subtraction, true, 0.0),
+    ];
+    for step in [0.70, 0.72, 0.9] {
+        for (operation, swap, want) in calls {
+            let [mut a, mut b] = corner_flush([-step, -step]);
+            if swap {
+                std::mem::swap(&mut a, &mut b);
+            }
+            // The box less the cube is empty however far in it stops.
+            if step > 0.71 && want > 0.0 {
+                let fault = refused(a, b, operation);
+                assert!(
+                    matches!(fault, BooleanFault::Unsolved { .. }),
+                    "{step} {operation:?}: {fault:?}"
+                );
+                continue;
+            }
+            let made = boolean(a, b, operation, BooleanOptions::default()).unwrap();
+            if want == 0.0 {
+                assert!(made.body().shells().is_empty(), "{step}");
+                continue;
+            }
+            let options = topology::MeasureOptions::default();
+            let found = made.body().volume(&options).unwrap().value();
+            assert!((found - want).abs() < 1e-2, "{step} {operation:?}: {found}");
+        }
+    }
+    // Where the box stands out on either plane it is refused from the vertices.
+    for operation in [
+        Operation::Union,
+        Operation::Intersection,
+        Operation::Subtraction,
+    ] {
+        let [a, b] = corner_flush([0.9, 0.9]);
+        let fault = refused(a, b, operation);
+        assert!(
+            matches!(fault, BooleanFault::AmbiguousVertices { .. }),
+            "{operation:?}: {fault:?}"
+        );
+        let [a, b] = corner_flush([-0.9, 0.9]);
+        let fault = refused(a, b, operation);
+        assert!(
+            matches!(fault, BooleanFault::GuardBandViolation { .. }),
+            "{operation:?}: {fault:?}"
+        );
+    }
+}
+
 #[test]
 fn stacked_bodies_are_joined() {
     for high in [[20.0, 10.0, 10.0], [18.0, 8.0, 8.0]] {

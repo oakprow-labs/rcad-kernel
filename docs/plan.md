@@ -1973,7 +1973,7 @@ Coincident, tangent and singular cases return their errors here.
   by the tolerance.
   _Depends on: P5-38._
 
-- [ ] **P5-40. All 2197 box pairs.** Every relation, all three operations, with the
+- [x] **P5-40. All 2197 box pairs.** Every relation, all three operations, with the
   expected error where one is due. `A ∪ A = A`, `A − A` empty, using a copy with new
   IDs.
   **Oracle:** cells.

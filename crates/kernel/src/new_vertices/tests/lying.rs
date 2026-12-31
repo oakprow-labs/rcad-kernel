@@ -421,7 +421,7 @@ fn arcs_run_together_only_where_they_share_a_stretch() {
     let arc = |from: f64, to: f64| circle([0.0; 3], 2.0, [from * PI, to * PI]);
     let whole = circle([0.0; 3], 2.0, [0.0, TAU]);
     for (one, other, together) in [
-        (whole.clone(), arc(0.25, 0.5), true),
+        (whole, arc(0.25, 0.5), true),
         (arc(0.0, 1.5), arc(1.0, 2.5), true),
         (arc(0.0, 1.0), arc(0.5, 1.5), true),
         (arc(0.0, 1.0), arc(0.0, 1.0), true),
@@ -436,14 +436,16 @@ fn arcs_run_together_only_where_they_share_a_stretch() {
     }
 }
 
-/// What `check_lying` says of the bottom rim of a drum of radius 2 that stands
-/// at the height `z`, lying in the wall of one from 0 to 4.
-fn lying_in_the_wall(z: f64, curved: bool) -> Result<(), NewVertexError> {
-    let drum = |z| {
-        let base = frame_at(p(0.0, 0.0, z));
-        cylinder(2.0, 4.0, &base, tolerance()).unwrap().body
+/// What `check_lying` says of the bottom rim of a drum of `radius` that stands
+/// at the height `z`, lying in the wall of one of radius 2 from 0 to 4.
+fn lying_in_the_wall(radius: f64, z: f64, seam: f64, curved: bool) -> Result<(), NewVertexError> {
+    let drum = |radius, z, seam: f64| {
+        let up = Vector3::new(0.0, 0.0, 1.0);
+        let out = Vector3::new(seam.cos(), seam.sin(), 0.0);
+        let base = Frame::new(p(0.0, 0.0, z), up, out, tolerance()).unwrap();
+        cylinder(radius, 4.0, &base, tolerance()).unwrap().body
     };
-    let (low, high) = pair(&drum(0.0), &drum(z));
+    let (low, high) = pair(&drum(2.0, 0.0, 0.0), &drum(radius, z, seam));
     let shapes = [Shape::new(&low).unwrap(), Shape::new(&high).unwrap()];
     let (&face, _) = shapes[0]
         .faces
@@ -473,7 +475,25 @@ fn a_rim_lies_in_a_wall_only_along_its_edges() {
             Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
         )
     };
-    assert_eq!(lying_in_the_wall(4.0, true), Ok(()));
-    assert!(is_on_face(lying_in_the_wall(4.0, false)));
-    assert!(is_on_face(lying_in_the_wall(2.0, true)));
+    assert_eq!(lying_in_the_wall(2.0, 4.0, 0.0, true), Ok(()));
+    assert!(is_on_face(lying_in_the_wall(2.0, 4.0, 0.0, false)));
+    assert!(is_on_face(lying_in_the_wall(2.0, 2.0, 0.0, true)));
+}
+
+// A rim whose radius is off by the tolerance is, by rounding, within it of the
+// wall's rim at some points, and is not one circle with it.
+#[test]
+fn a_rim_lies_along_the_edge_of_a_wall_only_if_the_two_circles_are_one() {
+    for step in 0..64 {
+        let seam = f64::from(step) * TAU / 64.0;
+        assert_eq!(lying_in_the_wall(2.0 - T / 2.0, 4.0, seam, true), Ok(()));
+        let found = lying_in_the_wall(2.0 - T, 4.0, seam, true);
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+            ),
+            "{seam}: {found:?}"
+        );
+    }
 }

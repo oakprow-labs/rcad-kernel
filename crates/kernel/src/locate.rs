@@ -1033,6 +1033,7 @@ mod tests {
             arc(cw, 0.0, full),
             arc(ccw, 0.3, 1.1),
             arc(cw, -2.0, 2.5),
+            arc(ccw, ParameterRange::MAX_ANGLE - full, ParameterRange::MAX_ANGLE),
         ]
         .into_iter()
         .map(|c| {
@@ -1087,7 +1088,9 @@ mod tests {
         assert!(arc_of(&line).is_none());
         let (speed, slack) = sized(2.0).unwrap();
         assert_eq!(speed, 2.0);
-        assert!(slack > 0.0 && slack < 1e-12);
+        // At the largest angle, a parameter is stored to within this turn.
+        let turn = ParameterRange::MAX_ANGLE * f64::EPSILON;
+        assert!(slack >= 2.0 * speed * turn && slack < 1e-10);
     }
 
     fn circle2_at_origin(radius: f64) -> Circle2 {

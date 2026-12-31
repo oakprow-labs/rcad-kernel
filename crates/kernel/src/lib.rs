@@ -365,6 +365,7 @@ mod ring;
 mod split_edges;
 mod split_faces;
 mod sweep;
+mod touch;
 
 pub use boolean::{
     BooleanError, BooleanFault, BooleanOptions, BooleanResult, BooleanRole, InvalidOperandCause,

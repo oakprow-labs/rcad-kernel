@@ -66,3 +66,5 @@ Revisit: when solids may have cavities (V1, P5-48); nothing changes here, only w
 - No other kernel was consulted.
 
 Edit (2026-12-27): the second part of P5-29 renames the entry of docs/enhancements.md that "Consequences" names to "Putting a boolean's result together: touching points, cavities, IDs, roles and copies".
+
+Edit (2026-12-31): PR #PRNUM takes the Revisit on P5-38. Beside faces that are on one another, two kept sides of the first operand are right: that arc is not cut in the first operand and nothing is sewn there. It is still cut in the second. Any other two sides of one operand stay `Unpaired`.

@@ -33,6 +33,8 @@ mod edge_in_face;
 mod edge_on_edge;
 mod end_to_end;
 mod flush;
+mod flush_near;
+mod flush_random;
 mod history;
 mod near_miss;
 mod refused;

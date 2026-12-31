@@ -547,16 +547,19 @@ fn a_small_drum_listed_before_the_one_it_touches_from_inside() {
     assert!(!solid.is_manifold());
 }
 
-// A drum that touches a box. The probe circle has a radius of 1e-4.
+// A drum that touches a box, about the least radius of 100 times the 1e-4 of the
+// probe circle, and two smaller ones that cross twice within it.
 #[test]
-fn a_drum_smaller_than_the_probe_circle_is_refused() {
+fn a_drum_too_small_for_the_probe_circle_is_refused() {
     let block = boxed([0.0; 3], [4.0, 4.0, 1.0]);
-    for (radius, want) in [(4e-5, None), (9.9e-5, None), (1.01e-4, Some(false))] {
+    for (radius, want) in [(4e-5, None), (0.0099, None), (0.0101, Some(false))] {
         let solid = block
             .clone()
             .union(drum([-radius, 2.0], radius, [0.0, 1.0]));
         assert_eq!(body(&solid), want, "{radius}");
     }
+    let crossed = drum([2.5e-4, 0.0], 1e-4, [0.0, 1.0]).union(drum([0.0; 2], 1.55e-4, [0.0, 1.0]));
+    assert_eq!(body(&crossed), None);
 }
 
 // Each height is the same as the next, but the last not as the first.

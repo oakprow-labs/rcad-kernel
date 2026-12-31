@@ -178,7 +178,6 @@ fn flush_bodies_are_answered() {
     }
 }
 
-// A box beside another, and a boss that stands on a face.
 /// A cube of side 8 and a box in its corner at (8, y, 8), whose faces there are
 /// `x` and `z` tolerances outside those of the cube.
 fn corner_flush([x, z]: [f64; 2]) -> [Body; 2] {
@@ -248,6 +247,7 @@ fn flush_planes_whose_edges_are_a_tolerance_apart_are_refused() {
     }
 }
 
+// A box beside another, and a boss that stands on a face.
 #[test]
 fn stacked_bodies_are_joined() {
     for high in [[20.0, 10.0, 10.0], [18.0, 8.0, 8.0]] {

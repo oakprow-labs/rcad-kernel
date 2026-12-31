@@ -38,6 +38,7 @@ mod flush_random;
 mod history;
 mod near_miss;
 mod refused;
+mod ring_sectors;
 mod same;
 mod stacked;
 mod touching;

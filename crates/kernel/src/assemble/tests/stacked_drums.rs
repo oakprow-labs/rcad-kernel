@@ -86,13 +86,15 @@ fn a_drum_on_the_mouth_of_an_equal_hole_only_touches_the_plate() {
         let shared = go(Operation::Intersection, pair, 0).unwrap();
         assert!(shared.body().shells().is_empty());
     }
-    let less = go(Operation::Subtraction, [&holed, &plug], 0).unwrap();
-    let [volume, _] = measures(less.body(), 600.0);
-    let want = 256.0 - 16.0 * PI;
-    assert!((volume - want).abs() < 1e-6 * want, "{volume} not {want}");
-    let other = go(Operation::Subtraction, [&plug, &holed], 0).unwrap();
-    let [volume, _] = measures(other.body(), 600.0);
-    assert!((volume - 8.0 * PI).abs() < 1e-6 * 8.0 * PI, "{volume}");
+    let plate = [256.0 - 16.0 * PI, 256.0 + 8.0 * PI];
+    let short = [8.0 * PI, 16.0 * PI];
+    for (pair, alone) in [([&holed, &plug], plate), ([&plug, &holed], short)] {
+        let less = go(Operation::Subtraction, pair, 0).unwrap();
+        let found = measures(less.body(), 600.0);
+        for (found, want) in found.into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
+        }
+    }
 }
 
 #[test]
@@ -169,4 +171,15 @@ fn a_tilted_plug_flush_at_the_foot_of_a_bore_is_still_edge_on_face() {
         let plug = leaning(second, seam, lean);
         assert_edge_on_face([&bore, &plug], &format!("ring, seam {seam}"));
     }
+}
+
+// The rim at the foot of the upper drum has a wall on both sides here, and only
+// the upper one leaves it the way the leaning wall does.
+#[test]
+fn a_tilted_drum_on_the_joint_of_a_stack_is_still_edge_on_face() {
+    let below = drum(&world(), [0.0, 0.0, -2.0], [2.0, 2.0], 0.0).body;
+    let above = drum(&world(), [0.0; 3], [2.0, 3.59], 0.0).body;
+    let joined = go(Operation::Union, [&below, &above], 0).unwrap();
+    let high = leaning([2.0, 6.33], 4.0, [0.49 * T, 3.45]);
+    assert_edge_on_face([joined.body(), &high], "joint");
 }

@@ -520,8 +520,9 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it() {
     };
     let pocketed = pocketed(place);
     let plug = place.drum([4.0, 4.0, 8.0], 2.0, 1.0, 0.3);
-    let holed = 512.0 - 3.0 * DISC;
-    for (pair, alone) in [([&pocketed, &plug], holed), ([&plug, &pocketed], DISC)] {
+    let holed = [512.0 - 3.0 * DISC, 384.0 + 3.0 * DISC];
+    let short = [DISC, 3.0 * DISC];
+    for (pair, alone) in [([&pocketed, &plug], holed), ([&plug, &pocketed], short)] {
         let found = go(Operation::Union, pair, 0);
         let Err(RunError::Refused(error)) = found else {
             panic!("{found:?}");
@@ -530,10 +531,9 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it() {
         assert!(touches, "{error:?}");
         let shared = made(Operation::Intersection, pair);
         assert!(shared.shells().is_empty());
-        let [volume, _] = measures(&made(Operation::Subtraction, pair), 600.0);
-        assert!(
-            (volume - alone).abs() < 1e-6 * alone,
-            "{volume} not {alone}"
-        );
+        let found = measures(&made(Operation::Subtraction, pair), 600.0);
+        for (found, want) in found.into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
+        }
     }
 }

@@ -542,7 +542,8 @@ fn a_plug_on_the_mouth_of_a_ring_only_touches_it() {
         boolean(a, b, operation, options.clone())
     };
     let pi = std::f64::consts::PI;
-    for (a, b, alone) in [(&ring, &plug, 9.0 * pi), (&plug, &ring, 2.0 * pi)] {
+    let (whole, short) = ([9.0 * pi, 24.0 * pi], [2.0 * pi, 6.0 * pi]);
+    for (a, b, alone) in [(&ring, &plug, whole), (&plug, &ring, short)] {
         let (first, second) = pair(a, b);
         assert!(touching_contacts(&first, &second, tolerance()).is_ok());
         let found = run(a, b, Operation::Union).unwrap_err();
@@ -554,8 +555,9 @@ fn a_plug_on_the_mouth_of_a_ring_only_touches_it() {
         let shared = run(a, b, Operation::Intersection).unwrap().into_body();
         assert!(shared.shells().is_empty());
         let less = run(a, b, Operation::Subtraction).unwrap().into_body();
-        let [volume, _] = measured(&less);
-        assert!((volume - alone).abs() < 1e-6, "{volume} not {alone}");
+        for (found, want) in measured(&less).into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6, "{found} not {want}");
+        }
     }
 }
 

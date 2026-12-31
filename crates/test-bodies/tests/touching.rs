@@ -240,6 +240,30 @@ fn a_corner_overlap_finer_than_the_probe_circle_is_one_body() {
     );
 }
 
+// Sides and circles that are off each other by up to 1e-8, either way, touch.
+#[test]
+fn what_is_the_same_is_counted_once() {
+    for off in [-1e-8, -5e-9, 0.0, 5e-9, 1e-8] {
+        let left = boxed([-4.0, 0.0, 0.0], [0.0, 4.0, 4.0]);
+        let right = boxed([off, 0.0, 0.0], [4.0, 4.0, 4.0]);
+        let both = left.clone().union(right);
+        assert!((both.volume() - 128.0).abs() < 1e-6, "sides {off}");
+        assert!(both.is_manifold(), "sides {off}");
+        // A drum outside the box, and one inside a drum, that touch.
+        let out = drum([3.0 + off, 2.0], 3.0, [0.0, 4.0]);
+        let joined = left.union(out);
+        assert!(
+            (joined.volume() - (64.0 + 36.0 * PI)).abs() < 1e-6,
+            "out {off}"
+        );
+        assert!(!joined.is_manifold(), "out {off}");
+        let wide = drum([0.0, 0.0], 3.0, [0.0, 4.0]);
+        let walled = wide.less(drum([1.5 + off, 0.0], 1.5, [-1.0, 5.0]));
+        assert!((walled.volume() - 27.0 * PI).abs() < 1e-6, "in {off}");
+        assert!(!walled.is_manifold(), "in {off}");
+    }
+}
+
 /// Whether the oracle refuses the solid, for its volume and for whether it is a
 /// body alike, saying that it does.
 fn refused(solid: &Upright) -> bool {

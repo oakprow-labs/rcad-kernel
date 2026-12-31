@@ -16,7 +16,10 @@
 //! across. What is within 1e-11 is the same. What is not must be 1e-6 apart or
 //! more: a scene where a corner or a crossing is nearer to a side or a circle,
 //! or one height to another, or one circle to another, or a circle to where it
-//! would touch a side or a circle, is refused by a panic.
+//! would touch a side or a circle, is refused by a panic. Whether it is a body
+//! is also refused where two curves through a point part so slowly that no probe
+//! circle tells them apart: it has to pass further from both, between them, than
+//! rounding or what is taken as the same has moved them.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -123,9 +126,46 @@ impl Curve {
         self.distance(point) <= SAME
     }
 
+    /// The length of a side or the radius of a circle.
+    fn size(self) -> f64 {
+        match self {
+            Self::Segment(a, b) => length(minus(b, a)),
+            Self::Circle(_, r) => r,
+        }
+    }
+
+    /// Whether the two are along one line or are one circle, so that nothing
+    /// lies between them.
+    fn runs_with(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Segment(a, b), Self::Segment(c, d)) => {
+                let off_line = |p: P, from: P, to: P| {
+                    let way = minus(to, from);
+                    (cross(minus(p, from), way) / length(way)).abs()
+                };
+                off_line(c, a, b).max(off_line(d, a, b)) <= SAME
+                    || off_line(a, c, d).max(off_line(b, c, d)) <= SAME
+            }
+            (Self::Circle(c, r), Self::Circle(e, s)) => length(minus(c, e)) + (r - s).abs() <= SAME,
+            _ => false,
+        }
+    }
+
+    /// The unit normal at a point that it holds, and how fast it bends towards
+    /// that side.
+    fn bend(self, point: P) -> (P, f64) {
+        match self {
+            Self::Segment(..) => (self.at(0.0).1, 0.0),
+            Self::Circle(centre, r) => {
+                let inward = minus(centre, point);
+                (plus([0.0; 2], inward, 1.0 / length(inward)), 1.0 / r)
+            }
+        }
+    }
+
     /// The points where two curves cross or touch. Sides that run along each
-    /// other give none: a stretch that two share ends at corners, where each
-    /// side meets the next.
+    /// other give none: a stretch that two share ends at corners of one or the
+    /// other, which [`meeting`] has in any case.
     fn meets(self, other: Self) -> Vec<P> {
         use Curve::{Circle, Segment};
         let found: Vec<P> = match (self, other) {
@@ -253,19 +293,52 @@ fn chord(foot: P, way: P, squared: f64, gap: f64) -> Vec<P> {
     }
 }
 
-/// Every point that two of the curves share.
+/// Every corner of a polygon, and every other point that two of the curves
+/// share. A corner where the side runs straight on is one that no two sides
+/// cross at.
 fn meeting(curves: &[Curve]) -> Vec<P> {
+    let corners = curves.iter().filter_map(|curve| match *curve {
+        Curve::Segment(from, _) => Some(from),
+        Curve::Circle(..) => None,
+    });
+    let met = curves
+        .iter()
+        .enumerate()
+        .flat_map(|(i, curve)| curves[i + 1..].iter().flat_map(|o| curve.meets(*o)));
     let mut points: Vec<P> = Vec::new();
-    for (i, curve) in curves.iter().enumerate() {
-        for other in &curves[i + 1..] {
-            for p in curve.meets(*other) {
-                if points.iter().all(|&q| length(minus(p, q)) > SAME) {
-                    points.push(p);
-                }
-            }
+    for p in corners.chain(met) {
+        if points.iter().all(|&q| length(minus(p, q)) > SAME) {
+            points.push(p);
         }
     }
     points
+}
+
+/// Refuses a probe circle that is too small to tell two curves through `point`
+/// apart: where it cuts them, on either side of the point, it must pass further
+/// from each than rounding, or what is taken as the same, has moved them.
+fn wide_enough(through: &[Curve], point: P, probe: f64) {
+    let off = through
+        .iter()
+        .map(|c| c.distance(point))
+        .fold(0.0, f64::max);
+    for (i, &curve) in through.iter().enumerate() {
+        for &other in &through[i + 1..] {
+            if curve.runs_with(other) {
+                continue;
+            }
+            let ((normal, bend), (across, other_bend)) = (curve.bend(point), other.bend(point));
+            let turn = cross(normal, across).abs();
+            let apart = (bend - other_bend * dot(normal, across).signum()).abs();
+            let between = probe * (turn - probe * apart / 2.0).abs();
+            let size = length(point) + curve.size().max(other.size());
+            assert!(
+                between / 2.0 > 2.0 * off + 4.0 * f64::EPSILON * size,
+                "the oracle refuses two curves that part too slowly for a probe circle of \
+                 radius {probe}"
+            );
+        }
+    }
 }
 
 /// How many parts the solid and the empty make of the arcs of these layers,
@@ -427,8 +500,9 @@ impl Upright {
                 .filter(|&distance| distance > SAME)
                 .fold(2.0 * PROBE, f64::min)
                 / 2.0;
-            let through = curves.iter().filter(|c| c.holds(point));
-            let cuts = round(through.flat_map(|c| c.cuts(point, probe)).collect());
+            let through: Vec<Curve> = curves.iter().copied().filter(|c| c.holds(point)).collect();
+            let cuts = round(through.iter().flat_map(|c| c.cuts(point, probe)).collect());
+            wide_enough(&through, point, probe);
             let middles: Vec<P> = (0..cuts.len().max(1))
                 .map(|k| {
                     let from = cuts.get(k).copied().unwrap_or(0.0);

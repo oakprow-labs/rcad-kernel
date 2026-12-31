@@ -219,7 +219,10 @@ impl<'a> Pieces<'a> {
                     outline.keep_off(touch.at, touch.tolerance)?;
                 }
                 for stretch in stretches.iter().filter(|stretch| stretch.face == id) {
-                    outline.keep_off_stretch(stretch.ends, stretch.tolerance)?;
+                    match &stretch.curve {
+                        Some(curve) => outline.keep_off_curve(curve.as_ref(), stretch.tolerance)?,
+                        None => outline.keep_off_stretch(stretch.ends, stretch.tolerance)?,
+                    }
                 }
             }
             outlines.push(outline);

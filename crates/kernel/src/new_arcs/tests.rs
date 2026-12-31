@@ -968,7 +968,7 @@ fn a_piece_is_judged_at_its_midpoint() {
         let mut degrees = [0; 3];
         for curve in found.curves() {
             line.arcs(
-                (curve, &[]),
+                (curve, &[], &[]),
                 &vertices,
                 tolerance(),
                 &mut arcs,
@@ -1105,7 +1105,7 @@ fn a_piece_that_runs_past_a_contact_is_kept_on_the_far_side() {
         (stretch.from, stretch.to) = (one.min(other), one.max(other));
         let mut arcs = Vec::new();
         let found = pair.arcs(
-            (&curve, &[stretch]),
+            (&curve, &[stretch], &[]),
             &vertices,
             tolerance(),
             &mut arcs,

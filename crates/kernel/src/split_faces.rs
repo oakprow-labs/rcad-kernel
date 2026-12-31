@@ -11,12 +11,13 @@ use crate::split_edges::SplitEdges;
 use crate::{BooleanFault, EntityRef, Operand};
 use corner::{Direction, is_between};
 use geometry::{
-    Circle2, Ellipse2, GeometryError, Line2, Point2, Point3, SignedArea, Surface, Winding,
+    Circle2, Curve, Ellipse2, GeometryError, Line2, Point2, Point3, SignedArea, Surface, Winding,
 };
 use numeric::Tolerance;
 use nurbs::{NurbsCurve2, NurbsError};
 use pieces::Way;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use topology::{
     Body, Corner, EdgeGeometry, Entity, Face, HalfEdge, Handle, Loop, LoopBoundary, StableId,
     TopologyError, Vertex,
@@ -57,12 +58,15 @@ pub(crate) struct Touch {
     pub(crate) tolerance: Option<f64>,
 }
 
-/// A straight stretch inside a face that the other body touches.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A stretch inside a face that the other body touches.
+#[derive(Clone)]
 pub(crate) struct TouchedStretch {
     /// The ID that the face has in the operand, which its pieces name.
     pub(crate) face: StableId,
     pub(crate) ends: [Point3; 2],
+    /// The part of a curved edge that runs there. A straight stretch, `None`,
+    /// is the chord between the ends.
+    pub(crate) curve: Option<Arc<dyn Curve + Send + Sync>>,
     /// The larger tolerance that the new vertices at its ends store.
     pub(crate) tolerance: Option<f64>,
 }

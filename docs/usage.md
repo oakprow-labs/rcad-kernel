@@ -5353,28 +5353,36 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 ## Booleans
 
-**Not supported yet**, each a typed error: faces of the two bodies on one plane
-that overlap with both bodies on the same side of it (so two flush boxes), faces
-on one cylinder that touch or overlap, an edge along which the two bodies
-cross while it lies in a face, except as said below for a straight edge, a
-curved edge that shares a stretch with a face (so a boss standing on a face),
-tangent contact,
-equal cylinders that cross, a sheet, a cavity in an operand or in the result,
-and any face that is on neither a plane nor a cylinder, even one far from the
-other body. Nor is an edge on a curve type of the caller's own: a call with one
-may be refused. A later version may give a body for the same call.
+**Not supported yet**, each a typed error: faces on one cylinder that touch or
+overlap, an edge along which the two bodies cross while it lies in a face, except
+as said below for a straight edge, a curved edge that shares a stretch with a
+face (so a boss standing on a face, or a drilled hole that starts at one),
+tangent contact, equal cylinders that cross, a sheet, a cavity in an operand or
+in the result, and any face that is on neither a plane nor a cylinder, even one
+far from the other body. Nor is an edge on a curve type of the caller's own: a
+call with one may be refused. A later version may give a body for the same call.
 
-Flat faces of the two may lie on one another with one body on each side, as
-where one box stands on another, a peg bridges two feet on a plate, or a plug
-is put back into the pocket that it was cut from. A union drops what the two
-share of the plane and joins them there, with the outline of it left as edges of
-the result, and an intersection has nothing of it. A tool that only stands on the
-target of a subtraction leaves no mark on its faces, which keep their IDs,
-although an edge of the target that an edge of the tool meets is cut there. Two
-faces are on one plane if, wherever one is over the other, they are strictly
-closer than the tolerance. If any faces of the two bodies lie on one another with
-both on one side, the call is `EdgeOnFace`, although others have one on each
-side.
+Flat faces of the two may lie on one another, with one body on each side, as
+where one box stands on another, or both on one side, as where two boxes are
+flush. Two faces are on one plane if, wherever one is over the other, they are
+strictly closer than the tolerance. What the two share of the plane is one region:
+
+- With one body on each side, a union drops it and joins the bodies there, and
+  an intersection has nothing of it.
+- With both on one side, a union and an intersection keep the first body's copy,
+  and a subtraction drops it. The region is a face of its own, with a new ID and
+  both faces as parents, reported as `Merged`.
+
+The outline of a region stays as edges of the result: a union does not join the
+faces of one plane into one. A tool that only stands on the target of a
+subtraction leaves no mark on its faces, which keep their IDs, although an edge
+of the target that an edge of the tool meets is cut there.
+
+The order of the operands changes IDs where the outline is one of the second
+body's edges, drawn inside a face of the first. That edge is reported as a
+`Piece` of the second's, with a new ID, and each of its ends as a new vertex;
+the second's own vertex there is removed. With the operands swapped, the same
+edge and vertices are kept with their IDs.
 
 Bodies may touch at a point or along a straight edge without crossing there, as
 where two boxes share one corner or part of an edge line, or a wedge stands on

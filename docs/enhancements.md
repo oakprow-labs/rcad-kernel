@@ -557,15 +557,14 @@ real p-curve and expect it kept on a side that has no face.
 ## Boxes end to end: what the tests leave out
 
 **What.** The tests of `run` with boxes (`crates/kernel/src/assemble/tests/end_to_end.rs`) have four limits, and one of `run` itself showed in their review.
-- Of the 1267 pairs in which the boxes touch, 602 are answered: the 116 that share a corner or part of an edge line, and the 486 whose faces on one plane that overlap have a box on each side. 3380 of the 7602 calls give a body and 232, the unions of the first 116, are `NonManifoldResult`. The other 665 pairs have both boxes on one side of the overlap and are refused, as `EdgeOnFace`, for all three operations in both orders. P5-38 takes them.
-- A pair of bodies with one overlap of that kind is refused whole, also for the overlaps with a body on each side.
+- All 1267 pairs in which the boxes touch are answered: 7370 of the 7602 calls give a body, and 232, the unions of the 116 that share a corner or part of an edge line, are `NonManifoldResult`.
 - A body that is sunk under the tolerance into a face of another is joined to it as if it stood on it, so their intersection is empty, though they share a part thinner than the tolerance.
 - The independent measure of volume and area (P5-9) is slow in a debug build, so only about one round trip in 32 uses it. The others compare the kernel's own volume and area of the body before and after.
 - They work at one tolerance, 2⁻¹⁰ mm, not the default of `BooleanOptions`, and their smallest gap is 128 tolerances. What happens near the guard band is left to the tests of the steps.
 - Turned boxes are at three seeded placements, one for each of the units 0.125, 1 and 1000 mm, and touching ones at one of them. Both boxes of a pair are turned together: boxes at an angle to each other are left to P5-35.
 - Where a face is exactly one tolerance from the plane of a face of the other box, `run` can return `RunError::Failed`, with `MidpointOnBoundary` or `EndWithoutVertex` of the step that finds the arcs, and not a `BooleanFault` of that step's own; `kernel::boolean` tells either as `Unsolved`. It is a typed refusal that hands the operands back, not a wrong body.
 
-**When it matters.** The first two, until P5-38 lands: two flush boxes cannot be combined. The last, for a caller that wants to say what is wrong; P5-38 takes faces that near. The third, for a caller that asks what two such bodies share. The others, only if a fault hides where the tests do not look.
+**When it matters.** The last, for a caller that wants to say what is wrong. The second, for a caller that asks what two such bodies share. The others, only if a fault hides where the tests do not look.
 
 **Options**
 1. **Leave it.** Recommended: P5-35 takes random pairs, and P5-40 all 2197 with their answers.
@@ -631,16 +630,35 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** The fix for faces at a right angle, after P5-38, part 1.
 
+## Flush faces: what is left
+
+**What.** What a boolean of bodies with flat faces on one plane leaves (P5-38).
+- The faces of one plane in a result are not joined: the outline of each overlap stays as edges. P5-53 is the separate operation.
+- With the operands swapped, an edge of the second body that is drawn inside a face of the first, and its ends, have other IDs. The shape is the same.
+- Bodies with flat caps that share a whole rim, as equal drums stacked or a ring on a ring with one bore, are refused as `EdgeOnFace`. The rims are the reason, not the walls: each is a curved edge on the other's wall and rim.
+- A round rim that only touches a straight edge of the face it lies on, such as that of a drum of radius 2 standing at (6, 4) on a cube of side 8, is `TangentContact`.
+- Nearly flush faces that are tilted by about the tolerance are often `TangentContact` from the step that finds the vertices.
+- Three plates whose flush faces step by half a tolerance or more can be `AmbiguousVertices` or `GuardBandViolation`, depending on which two are joined first. Stepping by 0.4 tolerances they give one body.
+- An overlap that only a stored tolerance makes is `EdgeOnFace`.
+
+**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third and fourth, for round parts stacked or set against an edge. The others, for imported parts with small gaps and tilts.
+
+**Options.**
+1. **Leave the IDs and the tilts, and take the equal rims with P5-39,** which takes stacked cylinders. Recommended.
+2. Give the topology crate an operation that hands an ID over, so that the order of the operands does not change IDs.
+
+**Source.** P5-38, flush bodies.
+
 ## A box and a drum: flush faces, and near misses
 
 **What.** Two limits of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).
-- A drum flush with a face of a box is refused, as `EdgeOnFace`, for all three operations: a boss that stands on the face, a hole exactly as deep as the box, and a blind hole that starts at the face. Today such a feature is made by a drum that goes into or past the face, which for a boss or a blind hole gives the same body.
+- A drum flush with a face of a box is refused, as `EdgeOnFace`, for all three operations, as its rim is a curved edge in the face: a boss that stands on the face, a hole exactly as deep as the box, and a blind hole that starts at the face. Today such a feature is made by a drum that goes into or past the face, which for a boss or a blind hole gives the same body.
 - A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance it is `TangentContact`.
 
-**When it matters.** The first, for any feature drawn from the face it is on, until P5-38 lands. The second, only where the boolean is to refuse every near miss inside the guard band.
+**When it matters.** The first, for any feature drawn from the face it is on. The second, only where the boolean is to refuse every near miss inside the guard band.
 
 **Options**
-1. **Leave it to P5-38,** which takes coincident faces. Recommended.
+1. **Take a rim in a face** as an arc, with the rest of the curved edges in faces. Recommended.
 2. **Have a feature start its tool past the face** it is drawn on, when features are built.
 
 **Cost.** None now for option 1. Option 2 is in the code that will build features.
@@ -652,7 +670,7 @@ real p-curve and expect it kept on a side that has no face.
 **What.** Limits of `run` for two cylinders, which the tests of P5-34 pin (`crates/kernel/src/assemble/tests/cylinders.rs`), for drums of radius 3 and 2 or less at a unit of 1 mm.
 - Cylinders of one radius that cross are `SingularIntersection` (P5-42).
 - Walls that cross and touch at one point, from inside or outside, give no result: the failure holds the error of `intersect_surfaces`, and no `BooleanFault` (P5-41).
-- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Faces of one surface or plane are `EdgeOnFace` (P5-38, P5-39).
+- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Walls on one cylinder, and caps that share a rim, are `EdgeOnFace` (P5-39).
 - At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error: `TangentContact`, `GuardBandViolation`, or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`, `MidpointOnBoundary`) or of `choose_groups` (`OnOther`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
 - Crossing walls that overlap from outside by about one tolerance (1 to 1.2 of it in the placements tried, and not at 1.5) give no result: `OnOther` of `choose_groups`, or `SingularIntersection` (P5-41).
@@ -6324,7 +6342,7 @@ Two more cases of the same kind were found in review:
 
 **What.** Six limits of `new_vertices`, the step of a boolean that finds where the edges of one operand meet the faces of the other.
 - Only vertices are held to the guard band. An edge that passes a face or an edge, or a vertex that stands over a face, at the tolerance or more and at most 100 tolerances away gives no point and no error. Under the tolerance each of these gives a point or a fault, with three exceptions: the two limits below on the sampled search and on a crossing inside a face, and a second place where the same two edges pass within the guard band of where they cross, which is taken for the same one. That band is 100 times the widest of the session's tolerance and the two edges' stored ones, so up to 1000 session tolerances. An edge is met with its own tolerance, so a vertex that only its larger stored tolerance would put on a face or on an edge gives no point either.
-- A curved edge that shares a stretch with a face is `EdgeOnFace`, and so are faces on one surface that overlap, unless they are planes with a body on each side. They are `CoincidentFaces` by their meaning. A straight one is judged as a contact (see "Contacts along edges"). An edge that only touches the face at points goes on, but not every such contact: see "Edges in a face that only touch it: what is still refused".
+- A curved edge that shares a stretch with a face is `EdgeOnFace`, and so are faces on one surface that overlap, unless they are planes. They are `CoincidentFaces` by their meaning. A straight one is judged as a contact (see "Contacts along edges"). An edge that only touches the face at points goes on, but not every such contact: see "Edges in a face that only touch it: what is still refused".
 - A touch at an end of an edge is told from a mere stop by the slope there: at most 1/100 of a radian counts. A circle of radius under about 0.4 mm (at the default tolerance) that comes within the tolerance of a face at its seam, without quite touching it there, has a steeper slope and is taken as stopping.
 - Two edges that cross less than the tolerance apart can still be refused, as `GuardBandViolation` or `AmbiguousVertices`. Each edge may cross a face of the other within the tolerance of the other edge, and where the faces are narrow or lean the two crossings are more than the tolerance apart.
 - The search for where two curves pass looks at a curve that turns in parts: at least 64, and 8 for each control point of a spline. A part of a circle is about a tenth of its radius, 10 mm on a radius of 100 mm. Of two places closer together than about two and a quarter parts, which is a fifth of the radius, the search can find only one, and where that is the one at the tolerance or more, the one under it gives no point.

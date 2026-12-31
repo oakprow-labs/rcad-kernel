@@ -424,7 +424,8 @@ fn stretches(
     }
     // A closed edge comes back to the vertex that it starts at.
     let end = curve.evaluate(domain.end())?;
-    if curve.evaluate(domain.start())?.coincides_with(end, reach)
+    let first = body.halfedges().get(edge.halfedge())?;
+    if first.origin() == body.halfedges().get(first.twin())?.origin()
         && let Some(&(_, at, vertex)) = cuts.iter().find(|cut| cut.1.coincides_with(end, reach))
     {
         cuts.push((domain.end(), at, vertex));

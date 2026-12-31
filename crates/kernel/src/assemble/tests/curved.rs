@@ -5,7 +5,7 @@ use crate::edge_contacts::{Lie, Place};
 use crate::face_pairs::faces_by_id;
 use crate::locate::locate_in_face;
 use crate::{BooleanFault, PointInFace};
-use geometry::{Circle, Curve};
+use geometry::Circle;
 
 /// The result would touch itself where both keep what is at the middle of a
 /// contact, which on a curved edge is on the curve. Here the chord between the

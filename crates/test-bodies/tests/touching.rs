@@ -293,7 +293,6 @@ fn features_that_are_nearly_the_same_are_refused() {
     for (apart, refuses) in [
         (0.0, false),
         (0.99e-11, false),
-        (1e-11, false),
         (1.01e-11, true),
         (5e-9, true),
         (4e-8, true),

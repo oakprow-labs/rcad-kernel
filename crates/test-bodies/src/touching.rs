@@ -14,9 +14,10 @@
 //!   just above that overlap are one part.
 //!
 //! Both are for scenes worked out by hand, a few millimetres to some tens
-//! across. What is within 1e-8 is the same. What is not must be 1e-6 apart or
+//! across. What is within 1e-11 is the same. What is not must be 1e-6 apart or
 //! more: a scene where a corner or a crossing is nearer to a side or a circle,
-//! or one height to another, or one circle to another, is refused by a panic.
+//! or one height to another, or one circle to another, or a circle to where it
+//! would touch a side or a circle, is refused by a panic.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -28,11 +29,10 @@ type P = [f64; 2];
 
 /// The radius of the small circle about a point where curves meet, at most.
 const PROBE: f64 = 1e-4;
-/// How far to each side of a boundary piece the solid is asked about: past
-/// whatever is the same as the piece, and short of whatever is not.
-const SIDE: f64 = 1e-7;
-/// Points and angles this close are one.
-const SAME: f64 = 1e-8;
+/// How far to each side of a boundary piece the solid is asked about.
+const SIDE: f64 = 1e-9;
+/// Points and angles this close are one: what rounding leaves, and no more.
+const SAME: f64 = 1e-11;
 /// The nearest that two features which are not the same may be.
 const NEAR: f64 = 1e-6;
 /// The least radius of the small circle, as a part of the radius of a circle
@@ -144,7 +144,11 @@ impl Curve {
                 let along = plus([0.0; 2], d, 1.0 / length(d));
                 let foot = plus(a, along, dot(minus(centre, a), along));
                 let off = length(minus(centre, foot));
-                chord(foot, along, r * r - off * off, (off - r).abs())
+                let gap = (off - r).abs();
+                if self.distance(foot) <= NEAR {
+                    clear(gap);
+                }
+                chord(foot, along, r * r - off * off, gap)
             }
             (Circle(..), Segment(..)) => return other.meets(self),
             (Circle(c, r), Circle(e, s)) => {
@@ -156,6 +160,7 @@ impl Curve {
                     let along = plus([0.0; 2], d, 1.0 / apart);
                     let a = (apart * apart + r * r - s * s) / (2.0 * apart);
                     let gap = (apart - (r + s)).abs().min((apart - (r - s).abs()).abs());
+                    clear(gap);
                     // Where they touch, the point of the first circle.
                     let a = if gap <= SAME { r.copysign(a) } else { a };
                     chord(plus(c, along, a), [-along[1], along[0]], r * r - a * a, gap)

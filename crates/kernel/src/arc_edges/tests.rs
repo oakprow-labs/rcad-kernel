@@ -736,8 +736,9 @@ fn a_rim_beside_the_other_stores_the_gap_from_a_tighter_tolerance_on() {
     }
 }
 
-// A quarter of a tilted rim, whose height runs from 0 to its highest: no turn of the height is inside it, and both ends are on the wall. The chord
-// is farthest where the sine is as steep as it, at `cos t = 2 / pi`.
+// A quarter of a tilted rim, whose height runs from 0 to its highest: no turn
+// of the height is inside it, and both ends are on the wall. The chord is
+// farthest where the sine is as steep as it, at `cos t = 2 / pi`.
 #[test]
 fn a_tilted_rim_on_a_wall_is_measured_where_it_is_as_steep_as_the_chord() {
     let (sin, cos) = 1e-3f64.sin_cos();
@@ -887,6 +888,89 @@ fn a_line_whose_angles_are_off_adds_to_the_gap() {
         gap <= bound && bound < 4.0 * angle * (1.0 + 1e-3),
         "{gap} {bound}"
     );
+}
+
+/// A rim of radius 2 about the wall's axis, tilted by `tilt` and turned in its
+/// own plane: its height is `2 sin(tilt) sin(t + phase)`, and it is about
+/// `t + phase` round.
+fn turned_rim(tilt: f64, phase: f64, range: [f64; 2]) -> SharedCurve {
+    let (sin, cos) = tilt.sin_cos();
+    let (s, c) = phase.sin_cos();
+    let tilted = frame([0.0; 3], [0.0, -sin, cos], [c, s * cos, s * sin]);
+    let range = ParameterRange::new(range[0], range[1]).unwrap();
+    Arc::new(Circle::new(tilted, 2.0, range, tolerance()).unwrap())
+}
+
+// The chord of an arc this long is farthest from the rim at one of the two
+// places a turn where the rim is as steep as it: which one differs from arc to
+// arc. The rim's parameter is not the angle from where it is level.
+#[test]
+fn a_turned_rim_on_a_wall_is_measured_at_both_steep_places() {
+    let (tilt, along) = (1e-3f64, ParameterRange::new(-4.0, 4.0).unwrap());
+    let height = 2.0 * tilt.sin();
+    for phase in [1.0, -2.0] {
+        for (from, length) in [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0]
+            .into_iter()
+            .flat_map(|from: f64| [4.0, 5.0].map(|length: f64| (from, length)))
+        {
+            // The wall's angle is from where the arc starts.
+            let (sin, cos) = from.sin_cos();
+            let place = frame([0.0; 3], [0.0, 0.0, 1.0], [cos, sin, 0.0]);
+            let turn = ParameterRange::FULL_TURN;
+            let wall = Cylinder::new(place, 2.0, turn, along, tolerance()).unwrap();
+            let places = [(0.0, from), (length, from + length)]
+                .map(|(u, at)| Point2::new(u, height * at.sin()));
+            for turns in [0.0, 4.0] {
+                let start = from - phase + turns * TAU;
+                let curve = turned_rim(tilt, phase, [start, start + length]);
+                let (line, bound) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+                let gap = farthest(&wall, &curve, &line);
+                assert!(
+                    gap <= bound + 1e-12 && bound < gap + 1e-8,
+                    "{phase} {from} {length}: {gap} {bound}"
+                );
+            }
+        }
+    }
+}
+
+// A whole turned rim is narrower across the axis, along a line that is neither
+// of its own axes, where it is also highest: the two add.
+#[test]
+fn a_turned_rim_is_narrower_across_the_axis_between_its_axes() {
+    let tilt = 0.03f64;
+    let wall = wall_of_radius_2();
+    let places = [Point2::new(0.0, 0.0), Point2::new(TAU, 0.0)];
+    let want = 4.0 * (tilt / 2.0).sin();
+    for phase in [1.0, -2.0] {
+        let curve = turned_rim(tilt, phase, [-phase, TAU - phase]);
+        let (line, bound) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
+        assert!((bound - want).abs() < 1e-9, "{phase}: {bound} not {want}");
+        assert!(farthest(&wall, &curve, &line) <= bound + 1e-12);
+    }
+}
+
+// The cap ends at its own rim, a hair inside the circle that is followed. The
+// other rim is tilted, so it is also narrower on the cap than that circle,
+// where it is highest.
+#[test]
+fn a_tilted_rim_that_would_leave_a_tight_cap_is_bounded_in_its_plane_too() {
+    let (narrow, angle) = (1e-6, 0.03f64);
+    let cap = cap_along([narrow - 2.0, 2.0]);
+    let own = Circle2::new(
+        Point2::new(0.0, 0.0),
+        Vector2::new(2.0 - narrow, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    for phase in [0.0, 1.0, -2.0] {
+        let curve = turned_rim(angle, phase, [0.0, TAU]);
+        let (made, found) = rim_on_cap(&cap, &curve, &own, two_names(), tolerance()).unwrap();
+        let gap = farthest(&cap, &curve, &made);
+        assert!(gap <= found, "{phase}: {gap} over {found}");
+        assert!(found < 4.0 * angle.sin(), "{found}");
+    }
 }
 
 /// A cap of the plane at height 0 whose `u` runs over `along`.

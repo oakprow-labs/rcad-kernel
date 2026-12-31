@@ -4,7 +4,7 @@
 use crate::face_groups::choose::{Side, choice};
 use crate::face_groups::face_of;
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
-use crate::new_vertices::{NewVertex, NewVertexError, new_vertices_along};
+use crate::new_vertices::{Near, NewVertex, NewVertexError, new_vertices_along};
 use crate::split_faces::{SplitFaces, TouchedStretch};
 use crate::{
     BooleanFault, EntityRef, Kind, LocateError, Operand, Operation, PointInFace, locate_in_face,
@@ -324,19 +324,7 @@ fn contacts_along(
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
     let (vertices, near) = new_vertices_along(first, second, tolerance, curved)?;
     let bodies = [first, second];
-    // One for each stretch, however many edges and faces see it.
-    let mut found = BTreeMap::new();
-    for (side, pairs) in near.iter().enumerate() {
-        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<NearFace>)> = BTreeMap::new();
-        for &(edge, face, lies) in pairs {
-            let id = bodies[side].edges().id(edge)?;
-            let entry = faces.entry(id).or_insert((edge, Vec::new()));
-            entry.1.push((face, lies));
-        }
-        for (edge, faces) in faces.into_values() {
-            stretches(bodies, side, edge, &faces, &vertices, tolerance, &mut found)?;
-        }
-    }
+    let found = all_stretches(bodies, &near, &vertices, tolerance, curved)?;
     let mut contacts = Vec::with_capacity(found.len());
     for ((ends, ..), (of, along, middle, found, range)) in found {
         let (sides, on) = judged(bodies, of, along, middle, tolerance)?;
@@ -354,6 +342,34 @@ fn contacts_along(
         contacts.push(contact);
     }
     Ok((vertices, contacts))
+}
+
+/// The stretches of the edges of both operands along the faces that each is
+/// near: of straight edges, and of curved ones only if `curved` is set.
+fn all_stretches(
+    bodies: [&Body; 2],
+    near: &Near,
+    vertices: &[NewVertex],
+    tolerance: Tolerance,
+    curved: bool,
+) -> Result<Stretches, NewVertexError> {
+    // One for each stretch, however many edges and faces see it.
+    let mut found = BTreeMap::new();
+    for (side, pairs) in near.iter().enumerate() {
+        let mut faces: BTreeMap<StableId, (Handle<Edge>, Vec<NearFace>)> = BTreeMap::new();
+        for &(edge, face, lies) in pairs {
+            let id = bodies[side].edges().id(edge)?;
+            let entry = faces.entry(id).or_insert((edge, Vec::new()));
+            entry.1.push((face, lies));
+        }
+        for (edge, faces) in faces.into_values() {
+            let curve = bodies[side].edges().get(edge)?.curve();
+            if curved || curve.as_any().is::<Line>() {
+                stretches(bodies, side, edge, &faces, vertices, tolerance, &mut found)?;
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The edge that a stretch is found along, which it takes its tangent from. The

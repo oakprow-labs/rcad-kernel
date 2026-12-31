@@ -72,10 +72,11 @@ pub(super) fn shares_only_points(
     Ok(true)
 }
 
-/// Whether straight `curve` runs in `face` of `body`, or along one of the
+/// Whether `curve` runs in `face` of `body`, or along one of the
 /// `bounds` around it, for the guard band or more (`>=`), with the middle of
 /// that stretch there at `tolerance` without what an edge stores. A shorter
-/// stretch has ends too near to be two vertices.
+/// stretch has ends too near to be two vertices. A closed curve that nothing
+/// cuts is one stretch, whose ends are one point.
 pub(super) fn shares_a_stretch(
     (body, face): (&Body, Handle<Face>),
     curve: &EdgeCurve,
@@ -102,10 +103,13 @@ pub(super) fn shares_a_stretch(
     met.sort_by(f64::total_cmp);
     for piece in met.windows(2) {
         let [from, to] = [curve.evaluate(piece[0])?, curve.evaluate(piece[1])?];
-        if (to - from).length() < tolerance.guard_band() {
+        let middle = curve.evaluate(0.5 * (piece[0] + piece[1]))?;
+        if [to, middle]
+            .iter()
+            .all(|&at| (at - from).length() < tolerance.guard_band())
+        {
             continue;
         }
-        let middle = curve.evaluate(0.5 * (piece[0] + piece[1]))?;
         let there = match locate_in_face(body, face, middle, tolerance)? {
             PointInFace::Inside => true,
             PointInFace::OnEdge(on) => {

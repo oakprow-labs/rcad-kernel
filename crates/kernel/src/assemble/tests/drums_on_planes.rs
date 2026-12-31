@@ -44,13 +44,13 @@ fn made(operation: Operation, pair: [&Body; 2]) -> Body {
 }
 
 /// Volume, area, vertices, edges and faces, and shells; `None` for no body.
-type Told = Option<(f64, f64, Option<[usize; 3]>, usize)>;
+pub(super) type Told = Option<(f64, f64, Option<[usize; 3]>, usize)>;
 
 /// The union, the intersection, the first less the second and the second less
 /// the first are what `told` says, however the two were built, each with a
 /// history that accounts for both and a body that loads again.
 #[track_caller]
-fn assert_told([a, b]: [&Body; 2], told: [Told; 4], unit: f64, what: &str) {
+pub(super) fn assert_told([a, b]: [&Body; 2], told: [Told; 4], unit: f64, what: &str) {
     let calls = [
         (Operation::Union, [a, b]),
         (Operation::Intersection, [a, b]),
@@ -111,7 +111,7 @@ fn places(mut check: impl FnMut(At)) {
     }
 }
 
-fn body(volume: f64, area: f64, counts: [usize; 3]) -> Told {
+pub(super) fn body(volume: f64, area: f64, counts: [usize; 3]) -> Told {
     Some((volume, area, Some(counts), 1))
 }
 

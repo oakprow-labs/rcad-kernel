@@ -633,7 +633,7 @@ real p-curve and expect it kept on a side that has no face.
 
 ## Round rims that cross on one plane can be slow
 
-**What.** A boolean whose round rims cross on one flat face can take seconds in a release build. A review of the change that answered these calls measured 2.0 s for one union of a cube with a blind pocket of radius 2.5 and two joined drums of radius 5 and 2.5 flush with it, at a unit of 1 mm, 2.0 s for a ring of radius 4 and 2 with a drum of radius 2 on it at 30 mm, and 13.95 s for the worst call of its sweep, at 30 mm. Its sweep had no call over 0.5 s before the change, where these were refused. A second review sweep, four processes at once, answered 2,021 calls that the change lifts from `EdgeOnFace`: the median took 24 ms, but about one in nine took over 0.5 s (236), 84 over 2 s and 6 over 10 s, up to 13.2 s at a unit of 1000 mm, so it is not confined to units of 1 mm and 30 mm. The times are somewhat high for the shared machine. One call of it that was refused (`UnsupportedPair`, 1000 mm per unit) took 26.8 s; it was not timed before the change. A seeded sweep of chains of boxes and drums later took 126 s for the 24 calls of one chain at a unit of 1000 mm, and 55 s and 40 s for two others, in a release build.
+**What.** A boolean whose round rims cross on one flat face can take seconds in a release build. A review of the change that answered these calls measured 2.0 s for one union of a cube with a blind pocket of radius 2.5 and two joined drums of radius 5 and 2.5 flush with it, at a unit of 1 mm, 2.0 s for a ring of radius 4 and 2 with a drum of radius 2 on it at 30 mm, and 13.95 s for the worst call of its sweep, at 30 mm. Its sweep had no call over 0.5 s before the change, where these were refused. A second review sweep, four processes at once, answered 2,021 calls that the change lifts from `EdgeOnFace`: the median took 24 ms, but about one in nine took over 0.5 s (236), 84 over 2 s and 6 over 10 s, up to 13.2 s at a unit of 1000 mm, so it is not confined to units of 1 mm and 30 mm. The times are somewhat high for the shared machine. One call of it that was refused (`UnsupportedPair`, 1000 mm per unit) took 26.8 s; it was not timed before the change.
 
 **When it matters.** For a caller that combines many round parts set on one face. The answers are right.
 
@@ -642,6 +642,8 @@ real p-curve and expect it kept on a side that has no face.
 **Options.**
 1. **Profile it and cut the work there,** for example by comparing boxes before the point-in-face test. Recommended.
 2. Leave it until a model needs it.
+
+**A later sweep.** Of seeded chains of boxes and drums, in a release build, one chain of 24 calls took 126 s at a unit of 1000 mm, and two others 55 s and 40 s.
 
 **Source.** P5-38, curved edges in flat faces.
 

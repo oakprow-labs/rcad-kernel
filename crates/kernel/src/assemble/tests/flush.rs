@@ -214,7 +214,8 @@ fn a_body_that_is_flush_and_stacked_gives_the_bodies_counted_by_hand() {
         assert_oracle([&cube, &tool], grid.unit, "mixed");
         for pair in [[&cube, &tool], [&tool, &cube]] {
             let joined = result(Operation::Union, pair);
-            assert_eq!(counts(joined.body()), [18, 28, 12, 12, 1, 0]);
+            // The tool keeps its corners on the top, at x = 6.
+            assert_eq!(counts(joined.body()), [20, 30, 12, 12, 1, 0]);
             let both = result(Operation::Intersection, pair);
             assert_eq!(counts(both.body()), BOX);
         }
@@ -372,20 +373,6 @@ fn an_overlap_in_two_places_is_two_faces_with_the_same_parents() {
     }
 }
 
-/// `body` with every edge and vertex storing `stored`.
-fn loose(body: &Body, stored: f64) -> Body {
-    let mut body = body.duplicate();
-    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
-    for vertex in vertices {
-        body.set_vertex_tolerance(vertex, Some(stored)).unwrap();
-    }
-    let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
-    for edge in edges {
-        body.set_edge_tolerance(edge, Some(stored)).unwrap();
-    }
-    body
-}
-
 /// The edges and vertices of `body` that store `stored`.
 fn storing(body: &Body, stored: f64) -> [usize; 2] {
     let edges = body.edges().iter();
@@ -404,7 +391,7 @@ fn storing(body: &Body, stored: f64) -> [usize; 2] {
 fn an_outline_stores_the_tolerance_of_the_pocket_in_both_orders() {
     let grid = PLAIN();
     let cube = cube(&grid).body;
-    let pocket = loose(&grid.block([2, 2, 4], [6, 6, 8]).body, 3.0 * T);
+    let pocket = stored(&grid.block([2, 2, 4], [6, 6, 8]).body, 3.0 * T);
     for pair in [[&cube, &pocket], [&pocket, &cube]] {
         let joined = go(Operation::Union, pair, 0).unwrap();
         assert_eq!(storing(joined.body(), 3.0 * T), [4, 4]);
@@ -416,7 +403,7 @@ fn an_edge_of_both_bodies_stores_the_larger_tolerance_where_nothing_is_sewn() {
     let grid = PLAIN();
     let cube = cube(&grid).body;
     // Three of its edges from the corner lie on edges of the cube.
-    let corner = loose(&grid.block([0, 0, 4], [4, 4, 8]).body, 3.0 * T);
+    let corner = stored(&grid.block([0, 0, 4], [4, 4, 8]).body, 3.0 * T);
     for pair in [[&cube, &corner], [&corner, &cube]] {
         let joined = go(Operation::Union, pair, 0).unwrap();
         // The 3 pieces of the cube's edges, and the 6 drawn in its faces.
@@ -495,14 +482,106 @@ fn plate(x: f64, rise: f64) -> Body {
 
 #[test]
 fn three_plates_stepping_by_under_the_tolerance_give_one_body_in_every_order() {
-    let plates = [0.0, 1.0, 2.0].map(|i| plate(2.0 * i, i * 0.4 * T));
-    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]] {
+    for step in [0.25 * T, 0.4 * T] {
+        let plates = [0.0, 1.0, 2.0].map(|i| plate(2.0 * i, i * step));
+        for order in ORDERS {
+            let [a, b, c] = order.map(|i| plates[i].duplicate());
+            let two = go(Operation::Union, [&a, &b], 0).unwrap();
+            let three = go(Operation::Union, [two.body(), &c], 0).unwrap();
+            let body = three.body();
+            assert_eq!(counts(body)[4], 1, "{order:?}");
+            let [volume, _] = measures(body, 600.0);
+            assert!((volume - 256.0).abs() <= 100.0 * T, "{order:?}: {volume}");
+        }
+    }
+}
+
+// The order only picks which typed refusal comes back.
+#[test]
+fn three_plates_stepping_by_half_the_tolerance_or_more_are_refused_in_every_order() {
+    for (step, order) in [0.5 * T, T]
+        .into_iter()
+        .flat_map(|step| ORDERS.map(|order| (step, order)))
+    {
+        let plates = [0.0, 1.0, 2.0].map(|i| plate(2.0 * i, i * step));
         let [a, b, c] = order.map(|i| plates[i].duplicate());
+        let found = go(Operation::Union, [&a, &b], 0)
+            .and_then(|two| go(Operation::Union, [two.body(), &c], 0));
+        let Err(RunError::Refused(error)) = found else {
+            panic!("{order:?}: {found:?}");
+        };
+        let fault = error.fault();
+        assert!(
+            matches!(
+                fault,
+                BooleanFault::GuardBandViolation { .. } | BooleanFault::AmbiguousVertices { .. }
+            ),
+            "{order:?}: {fault:?}"
+        );
+    }
+}
+
+#[test]
+fn three_slabs_stacked_with_gaps_under_the_tolerance_give_one_body_in_every_order() {
+    let gap = T * 63.0 / 64.0;
+    let slabs = [0.0, 1.0, 2.0].map(|i| {
+        let low = i * (4.0 + gap);
+        boxed(&world(), [0.0, 0.0, low], [8.0, 8.0, low + 4.0]).body
+    });
+    for order in ORDERS {
+        let [a, b, c] = order.map(|i| slabs[i].duplicate());
         let two = go(Operation::Union, [&a, &b], 0).unwrap();
         let three = go(Operation::Union, [two.body(), &c], 0).unwrap();
-        let body = three.body();
-        assert_eq!(counts(body)[4], 1, "{order:?}");
-        let [volume, _] = measures(body, 600.0);
-        assert!((volume - 256.0).abs() <= 100.0 * T, "{order:?}: {volume}");
+        assert_eq!(counts(three.body())[4], 1, "{order:?}");
+    }
+}
+
+// Caps that share a whole rim: the rims refuse them, not the walls, which run
+// away from the rim in opposite directions.
+#[test]
+fn drums_that_share_a_whole_rim_are_still_refused() {
+    let low = drum(&world(), [0.0; 3], [2.0, 4.0], 0.3).body;
+    let high = drum(&world(), [0.0, 0.0, 4.0], [2.0, 4.0], 0.3).body;
+    assert_fault([&low, &high], |fault| {
+        matches!(fault, BooleanFault::EdgeOnFace { .. })
+    });
+    // A ring on a ring with the same bore.
+    let ring = |z| {
+        let outer = drum(&world(), [0.0, 0.0, z], [3.0, 4.0], 0.3).body;
+        let bore = drum(&world(), [0.0, 0.0, z - 1.0], [2.0, 6.0], 0.3).body;
+        let [outer, bore] = on_one_source([&outer, &bore], 0);
+        let made = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+        made.body().duplicate()
+    };
+    assert_fault([&ring(0.0), &ring(4.0)], |fault| {
+        matches!(fault, BooleanFault::EdgeOnFace { .. })
+    });
+}
+
+#[test]
+fn a_round_rim_that_touches_an_edge_of_the_top_is_tangent_contact() {
+    let cube = cube(&PLAIN()).body;
+    for seam in [0.0, 0.3] {
+        let drum = drum(&world(), [6.0, 4.0, 8.0], [2.0, 3.0], seam).body;
+        assert_fault([&cube, &drum], |fault| {
+            matches!(fault, BooleanFault::TangentContact { .. })
+        });
+    }
+}
+
+const ORDERS: [[usize; 3]; 4] = [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]];
+
+/// That each operation is refused in both orders, with a fault that `right`
+/// takes.
+#[track_caller]
+fn assert_fault([a, b]: [&Body; 2], right: fn(&BooleanFault) -> bool) {
+    for operation in OPERATIONS {
+        for pair in [[a, b], [b, a]] {
+            let found = go(operation, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{operation:?}: {found:?}");
+            };
+            assert!(right(error.fault()), "{operation:?}: {:?}", error.fault());
+        }
     }
 }

@@ -309,6 +309,10 @@ fn features_that_are_nearly_the_same_are_refused() {
         let circles = drum([0.0, 0.0], 2.0, [0.0, 4.0]).union(drum([apart, 0.0], 2.0, [0.0, 4.0]));
         assert_eq!(refused(&circles), refuses, "circles {apart}");
     }
+    // Two circles that are nearly one and touch from inside: the point where
+    // they touch is exact, and only the circles themselves are too close.
+    let within = drum([0.0; 2], 2.0, [0.0, 4.0]).union(drum([5e-9, 0.0], 2.0 - 5e-9, [0.0, 4.0]));
+    assert!(refused(&within));
 }
 
 // The same for a drum that all but touches a side, or another drum, from

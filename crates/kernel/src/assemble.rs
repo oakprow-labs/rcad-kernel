@@ -309,6 +309,7 @@ fn keep_whole(
     if matches!(arc.held, Some(Held::Both { .. } | Held::One(1, _))) {
         let own = body.edges().get(edge)?.tolerance();
         let other = second.body.edges().get(edge_of(second)?)?.tolerance();
+        // And what the arc itself needs, as a sewn edge does.
         let stored = own.into_iter().chain(other).chain(arc.tolerance);
         body.set_edge_tolerance(edge, stored.reduce(f64::max))?;
     }
@@ -589,6 +590,8 @@ pub(crate) fn assemble(
     let Pairs { sides: kept, uncut } = assembly.pairs(arcs)?;
     let [first, second] = &assembly.parts;
     let (first_cut, first_free) = first.cut(&splits[0].arcs, &kept[0], &uncut)?;
+    // The second keeps neither side of an uncut arc, but is cut there too, so
+    // that no two of its groups share the edge.
     let none = vec![false; arcs.len()];
     let (second_cut, second_free) = second.cut(&splits[1].arcs, &kept[1], &none)?;
     let mut joined = Joined::new(&assembly.parts, [&first_cut, &second_cut])?;

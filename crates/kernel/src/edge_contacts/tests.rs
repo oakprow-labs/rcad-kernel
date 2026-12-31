@@ -16,6 +16,7 @@ use topology::IdSource;
 
 mod curved;
 mod labels;
+mod walls;
 
 const T: f64 = 1.0 / 1024.0;
 

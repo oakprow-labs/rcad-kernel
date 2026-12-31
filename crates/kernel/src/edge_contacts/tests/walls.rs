@@ -1,0 +1,207 @@
+//! When two walls are on one cylinder, and how high a wall goes.
+
+use super::*;
+use crate::edge_contacts::walls::{heights_of, span, walls_apart};
+use geometry::Ellipse;
+use nurbs::{KnotVector, NurbsCurve};
+
+fn wall_at(base: [f64; 3], up: Vector3, radius: f64) -> Cylinder {
+    let [x, y, z] = base;
+    let place = frame(p(x, y, z), up, v(0.0, 1.0, 0.0));
+    let height = ParameterRange::new(0.0, 8.0).unwrap();
+    Cylinder::new(
+        place,
+        radius,
+        ParameterRange::FULL_TURN,
+        height,
+        tolerance(),
+    )
+    .unwrap()
+}
+
+/// A drum of radius `radius` that stands on `base` along `up`.
+fn standing(base: [f64; 3], up: Vector3, radius: f64, height: f64) -> Body {
+    let [x, y, z] = base;
+    let place = frame(p(x, y, z), up, v(0.0, 1.0, 0.0));
+    cylinder(radius, height, &place, tolerance()).unwrap().body
+}
+
+const UP: Vector3 = Vector3::new(0.0, 0.0, 1.0);
+
+/// The direction that goes `slope` along x for each 1 up.
+fn leaning(slope: f64) -> Vector3 {
+    v(slope, 0.0, 1.0).normalized().unwrap()
+}
+
+/// In both orders, whether the walls of the two are taken to be one where both
+/// leave a contact straight up.
+#[track_caller]
+fn assert_one(a: &Body, b: &Body, one: bool, note: &str) {
+    let (a, b) = pair(a, b);
+    let faces = [(&a, wall_of(&a)), (&b, wall_of(&b))];
+    for faces in [faces, [faces[1], faces[0]]] {
+        let found = overlapping(faces, [UP; 2], p(0.0, 2.0, 1.0), tolerance()).unwrap();
+        assert_eq!(found, one, "{note}");
+    }
+}
+
+#[test]
+fn walls_are_apart_by_their_radii_and_their_axes() {
+    let one = wall_at([0.0; 3], UP, 2.0);
+    for (other, apart) in [
+        (wall_at([0.0; 3], UP, 2.0 + T), T),
+        (wall_at([0.0; 3], UP, 2.0 - T), T),
+        (wall_at([T, 0.0, 0.0], UP, 2.0), T),
+        (wall_at([0.0, T, 5.0], UP * -1.0, 2.0), T),
+        (wall_at([0.5 * T, 0.0, 0.0], UP, 2.0 + 0.5 * T), T),
+        (wall_at([0.0, 0.0, 5.0], UP, 2.0), 0.0),
+    ] {
+        assert_eq!(walls_apart(&one, &other, [0.0, 4.0]), apart);
+        assert_eq!(walls_apart(&other, &one, [0.0, 4.0]), apart);
+    }
+}
+
+#[test]
+fn walls_are_one_only_strictly_under_the_tolerance() {
+    let one = standing([0.0; 3], UP, 2.0, 4.0);
+    let other = |off: f64, radius: f64| standing([off, 0.0, 1.0], UP, radius, 4.0);
+    let wide = 2.0 + T;
+    let half = 0.5 * T;
+    for (off, radius, held) in [
+        (0.0, wide.next_down(), true),
+        (0.0, wide, false),
+        (0.0, wide.next_up(), false),
+        (T.next_down(), 2.0, true),
+        (T, 2.0, false),
+        (T.next_up(), 2.0, false),
+        (half, 2.0 + half, false),
+        (half.next_down(), 2.0 + half, true),
+        (half, (2.0 + half).next_down(), true),
+    ] {
+        assert_one(&one, &other(off, radius), held, &format!("{off} {radius}"));
+    }
+}
+
+// The second drum leans about its own foot at 1, so that at the top of the
+// first, 2 above, it is two thirds as far off as at its own.
+#[test]
+fn walls_are_compared_only_where_both_are() {
+    let low = standing([0.0; 3], UP, 2.0, 3.0);
+    for (off, held) in [(1.4 * T, true), (1.6 * T, false)] {
+        let high = standing([0.0, 0.0, 1.0], leaning(off / 3.0), 2.0, 3.0);
+        assert_one(&low, &high, held, &format!("{off}"));
+    }
+}
+
+// Half way between two of 32 places round the rim, the nearest of them sees
+// less than the tolerance of this offset.
+#[test]
+fn walls_are_measured_also_between_places_on_their_rims() {
+    let low = standing([0.0; 3], UP, 2.0, 3.0);
+    let (sin, cos) = (std::f64::consts::PI / 32.0).sin_cos();
+    for (off, held) in [(0.998 * T, true), (1.002 * T, false)] {
+        let high = standing([off * cos, off * sin, 1.0], UP, 2.0, 4.0);
+        assert_one(&low, &high, held, &format!("{off}"));
+    }
+}
+
+#[test]
+fn walls_that_share_no_height_are_not_one() {
+    let low = standing([0.0; 3], UP, 2.0, 2.0);
+    for (foot, held) in [(1.0, true), (2.0, false), (3.0, false)] {
+        let high = standing([0.0, 0.0, foot], UP, 2.0, 2.0);
+        assert_one(&low, &high, held, &format!("{foot}"));
+    }
+}
+
+#[test]
+fn walls_that_leave_a_contact_opposite_ways_are_not_one() {
+    let low = standing([0.0; 3], UP, 2.0, 3.0);
+    let (a, b) = pair(&low, &standing([0.0, 0.0, 1.0], UP, 2.0, 3.0));
+    let faces = [(&a, wall_of(&a)), (&b, wall_of(&b))];
+    let ways = [UP, UP * -1.0];
+    assert!(!overlapping(faces, ways, p(0.0, 2.0, 1.0), tolerance()).unwrap());
+}
+
+/// A drum of radius 2 from 0, cut off where y + z is 4: its wall reaches from 2
+/// to 6 high along the cut.
+fn cut_at_a_lean() -> Body {
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let (normal, along) = (v(0.0, half, half), v(0.0, half, -half));
+    let corner = p(-10.0, 0.0, 4.0) - along * 10.0;
+    let tool = block([20.0; 3], &frame(corner, normal, EAST), tolerance()).unwrap();
+    let place = frame(p(0.0, 0.0, 0.0), UP, EAST);
+    let drum = cylinder(2.0, 8.0, &place, tolerance()).unwrap().body;
+    let (drum, tool) = pair(&drum, &tool.body);
+    let options = crate::BooleanOptions::default().with_tolerance(tolerance());
+    crate::boolean(drum, tool, Operation::Subtraction, options)
+        .unwrap()
+        .into_body()
+}
+
+const EAST: Vector3 = Vector3::new(1.0, 0.0, 0.0);
+
+#[track_caller]
+fn assert_heights([low, high]: [f64; 2], want: [f64; 2]) {
+    assert!(
+        (low - want[0]).abs() < 1e-9 && (high - want[1]).abs() < 1e-9,
+        "{low} to {high}, not {want:?}"
+    );
+}
+
+// The seam of the drum is at y = 0, where the cut is 4 high.
+#[test]
+fn a_wall_cut_at_a_lean_reaches_as_high_as_its_ellipse() {
+    let cut = cut_at_a_lean();
+    let up = frame(p(0.0, 0.0, 0.0), UP, EAST);
+    assert_heights(span(&cut, wall_of(&cut), &up).unwrap(), [0.0, 6.0]);
+    let down = frame(p(0.0, 0.0, 1.0), UP * -1.0, EAST);
+    assert_heights(span(&cut, wall_of(&cut), &down).unwrap(), [-5.0, 1.0]);
+    // The other leans about its foot at 1: 5 above it is the top of the cut.
+    for (off, held) in [(0.95 * T, true), (1.05 * T, false)] {
+        let other = standing([0.0, 0.0, 1.0], leaning(off / 5.0), 2.0, 9.0);
+        assert_one(&cut, &other, held, &format!("{off}"));
+    }
+}
+
+// On a frame whose y is the axis, the height of a circle is a sine.
+#[test]
+fn the_heights_of_an_arc_take_in_its_turns_only_where_it_has_them() {
+    use std::f64::consts::{FRAC_PI_6, PI, TAU};
+    let axis = frame(p(0.0, 0.0, 0.0), UP, EAST);
+    let place = frame(p(0.0, 0.0, 1.0), v(0.0, -1.0, 0.0), EAST);
+    for (from, to, want) in [
+        (0.0, TAU, [-1.0, 3.0]),
+        (0.0, PI, [1.0, 3.0]),
+        (PI, TAU, [-1.0, 1.0]),
+        (-FRAC_PI_6, FRAC_PI_6, [0.0, 2.0]),
+        (FRAC_PI_6, 5.0 * FRAC_PI_6, [2.0, 3.0]),
+        // Past a whole turn on, and before the start of one.
+        (FRAC_PI_6 + TAU, 5.0 * FRAC_PI_6 + TAU, [2.0, 3.0]),
+        (7.0 * FRAC_PI_6 - TAU, 11.0 * FRAC_PI_6 - TAU, [-1.0, 0.0]),
+    ] {
+        let turn = ParameterRange::new(from, to).unwrap();
+        let arc = Circle::new(place, 2.0, turn, tolerance()).unwrap();
+        assert_heights(heights_of(&arc, &axis).unwrap(), want);
+        // Its height is that of the circle, and its other radius counts not.
+        let oval = Ellipse::new(place, 5.0, 2.0, turn, tolerance()).unwrap();
+        assert_heights(heights_of(&oval, &axis).unwrap(), want);
+    }
+}
+
+#[test]
+fn the_heights_of_a_line_are_those_of_its_ends() {
+    let axis = frame(p(0.0, 0.0, 1.0), UP, EAST);
+    let line = Line::between(p(2.0, 0.0, 5.0), p(3.0, 0.0, 2.0), tolerance()).unwrap();
+    assert_heights(heights_of(&line, &axis).unwrap(), [1.0, 4.0]);
+}
+
+// The curve itself rises to 2 only.
+#[test]
+fn the_heights_of_a_spline_are_those_of_its_control_points() {
+    let axis = frame(p(0.0, 0.0, 0.0), UP, EAST);
+    let knots = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();
+    let points = vec![p(0.0, 0.0, 0.0), p(1.0, 0.0, 4.0), p(2.0, 0.0, 0.0)];
+    let bow = NurbsCurve::new(knots, points, vec![1.0; 3]).unwrap();
+    assert_heights(heights_of(&bow, &axis).unwrap(), [0.0, 4.0]);
+}

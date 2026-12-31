@@ -58,4 +58,4 @@ Revisit: the refusal of numbers that coincide, if callers often load operands on
 
 Edit (2026-12-27): PR #465 makes the boolean public. `BooleanRole` is public, its variants written `IntersectionEdge {}` and `IntersectionVertex {}` so that a number can be added, and `BooleanResult::report` gives the report.
 
-Edit (2026-12-31): PR #PRNUM adds two cases. A face on a face of the other operand with both solids on one side is `Merged` with a new ID. An edge of the second operand drawn inside a face of the first is a `Piece` with a new ID, and its ends that are not on a vertex of the first are new, although edge and vertices may be kept whole.
+Edit (2026-12-31): PR #506 adds two cases. A face on a face of the other operand with both solids on one side is `Merged` with a new ID. An edge of the second operand drawn inside a face of the first is a `Piece` with a new ID, and its ends that are not on a vertex of the first are new, although edge and vertices may be kept whole.

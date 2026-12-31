@@ -35,4 +35,4 @@ Revisit: if the guard band is to refuse near misses between edges and faces; cha
 - docs/adr/0410-new-vertices-where-edges-meet-faces.md.
 - crates/kernel/src/boolean/run.rs.
 
-Edit (2026-12-31): PR #PRNUM answers flat faces that are flush, but the flush drum stays refused, because its rim is a curved edge that lies in the face. A later part of P5-38 takes such edges.
+Edit (2026-12-31): PR #506 answers flat faces that are flush, but the flush drum stays refused, because its rim is a curved edge that lies in the face. A later part of P5-38 takes such edges.

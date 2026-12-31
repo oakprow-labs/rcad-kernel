@@ -41,4 +41,4 @@ Revisit: a model needs a contact on a curved edge, or on the part of a leaning e
 - docs/plan.md, task P5-37.
 - `crates/kernel/src/new_vertices.rs` (`passing`, `check_lying`) and `crates/kernel/src/new_vertices/approach.rs`.
 
-Edit (2026-12-31): PR #505 and PR #PRNUM answer flat faces that overlap. That two overlapping faces of one kind are `EdgeOnFace` now holds for cylinder walls only.
+Edit (2026-12-31): PR #505 and PR #506 answer flat faces that overlap. That two overlapping faces of one kind are `EdgeOnFace` now holds for cylinder walls only.

@@ -39,4 +39,4 @@ ADR 499 and ADR 500 took a crossing contact as an arc where an edge of one opera
 
 Edit (2026-12-30): PR #505 answers flat faces that overlap with one solid on each side. Under Consequences, "Curved edges and faces that overlap stay refused" now holds for curved edges, for overlaps with both solids on one side, and for cylinder walls.
 
-Edit (2026-12-31): PR #PRNUM answers flat faces that overlap with both solids on one side. "Curved edges and faces that overlap stay refused" now holds for curved edges and for cylinder walls.
+Edit (2026-12-31): PR #506 answers flat faces that overlap with both solids on one side. "Curved edges and faces that overlap stay refused" now holds for curved edges and for cylinder walls.

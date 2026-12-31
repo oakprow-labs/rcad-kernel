@@ -1227,6 +1227,15 @@ mod tests {
         spline2(3, &inner, &points, &vec![1.0; points.len()])
     }
 
+    /// A cubic whose first span is slow and whose second, short in knots, is
+    /// thousands of times as fast.
+    fn slow_then_fast(points: &[[f64; 2]; 6]) -> NurbsCurve2 {
+        let knots = [[0.0; 4].as_slice(), &[126.0; 2], &[126.002; 4]].concat();
+        let knots = nurbs::KnotVector::new(3, knots).unwrap();
+        let points = points.map(|[u, v]| Point2::new(u, v)).to_vec();
+        NurbsCurve2::new(knots, points, vec![1.0; 6]).unwrap()
+    }
+
     /// Splines of each kind that the bound has to hold for.
     fn splines() -> Vec<NurbsCurve2> {
         let hull = [
@@ -1246,7 +1255,16 @@ mod tests {
             // Knots of full multiplicity: the curve has corners at them.
             spline2(3, &[1.0, 1.0, 1.0], &hull, &unit),
             spline2(2, &[1.0, 1.0, 2.0, 2.0], &hull, &unit),
+            spline2(4, &[1.0, 2.0], &hull, &unit),
             spline2(5, &[1.0], &hull, &unit),
+            slow_then_fast(&[
+                [0.0, 0.0],
+                [1.0, 3.0],
+                [2.0, -3.0],
+                [3.0, 0.0],
+                [2.0, 2.0],
+                [0.0, 1.5],
+            ]),
             // Weights far apart, which crowd the parameter into one end.
             spline2(
                 3,
@@ -1396,6 +1414,36 @@ mod tests {
         let curve = spline2(2, &[], &points, &[1.0, 1.0, 0.5]);
         let (bound, _) = span_of(&curve, 0.0).unwrap();
         assert!((20.0..20.01).contains(&bound), "{bound}");
+    }
+
+    // The derivative of a span divides by knot differences that reach into the
+    // spans next to it. The first leg here has no length, and the second has
+    // one of 1 over spans 1 and 100 long.
+    #[test]
+    fn the_bound_of_a_span_divides_by_the_knots_of_each_leg() {
+        let points = [
+            [0.0, 0.0],
+            [0.0, 0.0],
+            [101.0, 0.0],
+            [102.0, 0.0],
+            [103.0, 0.0],
+        ];
+        let curve = spline2(2, &[1.0, 101.0], &points, &[1.0; 5]);
+        assert_eq!(span_of(&curve, 0.0).unwrap().0, 2.0);
+    }
+
+    // De Boor's algorithm rounds `1 - alpha` to within an ulp of the knot
+    // difference that alpha is a share of, which can be far longer than the
+    // span and its knots are large.
+    #[test]
+    fn the_margin_of_a_span_allows_for_the_knot_differences_it_is_a_share_of() {
+        let knots = vec![-1000.0, -1000.0, -1000.0, -0.001, 0.0, 0.0, 0.0];
+        let knots = nurbs::KnotVector::new(2, knots).unwrap();
+        let points = [[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]];
+        let points = points.map(|[u, v]| Point2::new(u, v)).to_vec();
+        let curve = NurbsCurve2::new(knots, points, vec![1.0, 1.0, 1e8, 1.0]).unwrap();
+        let (speed, slack) = span_of(&curve, -0.001).unwrap();
+        assert!(slack >= ROUNDINGS * f64::EPSILON * speed * 1000.0, "{slack}");
     }
 
     #[test]

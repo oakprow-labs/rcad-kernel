@@ -7,8 +7,8 @@
 mod pairs;
 
 use geometry::{
-    Circle, Circle2, Cone, Curve, Curve2, Cylinder, Ellipse, Ellipse2, GeometryError, Line, Plane,
-    Point2, Point3, Sphere, Surface, Torus,
+    Circle, Circle2, Cone, Curve, Curve2, Cylinder, Ellipse, Ellipse2, GeometryError, Line,
+    ParameterRange, Plane, Point2, Point3, Sphere, Surface, Torus,
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
 use nurbs::{NurbsCurve, NurbsSurface};
@@ -642,7 +642,10 @@ fn arc_of(curve: &dyn Curve2) -> Option<(f64, f64)> {
         (ellipse.centre(), speed)
     };
     let size = centre.u.abs() + centre.v.abs() + speed;
-    (size < HUGE).then_some((speed, 256.0 * f64::EPSILON * size + f64::MIN_POSITIVE))
+    // A parameter may be a rounding off the piece that it ends, which at the
+    // largest angle moves its point by more than the sums round by.
+    let slack = 8.0 * ParameterRange::MAX_ANGLE * f64::EPSILON * size + f64::MIN_POSITIVE;
+    (size < HUGE).then_some((speed, slack))
 }
 
 /// The distance in `(u, v)` from `p` to the segment `a b`.
@@ -758,7 +761,7 @@ fn segments_meet((a, b): (Point2, Point2), (c, d): (Point2, Point2)) -> Result<b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geometry::{ParameterRange, Vector2};
+    use geometry::Vector2;
 
     fn circle(radius: f64) -> Circle2 {
         Circle2::new(
@@ -1033,7 +1036,11 @@ mod tests {
             arc(cw, 0.0, full),
             arc(ccw, 0.3, 1.1),
             arc(cw, -2.0, 2.5),
-            arc(ccw, ParameterRange::MAX_ANGLE - full, ParameterRange::MAX_ANGLE),
+            arc(
+                ccw,
+                ParameterRange::MAX_ANGLE - full,
+                ParameterRange::MAX_ANGLE,
+            ),
         ]
         .into_iter()
         .map(|c| {

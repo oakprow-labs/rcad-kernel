@@ -17,9 +17,11 @@
 //! more: a scene where a corner or a crossing is nearer to a side or a circle,
 //! or one height to another, or one circle to another, or a circle to where it
 //! would touch a side or a circle, is refused by a panic. Whether it is a body
-//! is also refused where two curves through a point part so slowly that no probe
+//! is also refused where a circle is smaller than the probe circle or far
+//! larger, and where two curves through a point part so slowly that no probe
 //! circle tells them apart: it has to pass further from both, between them, than
-//! rounding or what is taken as the same has moved them.
+//! rounding or what is taken as the same has moved them. Two sides are one
+//! curve there if both ends of one are within 1e-11 of the line of the other.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -31,7 +33,9 @@ type P = [f64; 2];
 
 /// The radius of the small circle about a point where curves meet, at most.
 const PROBE: f64 = 1e-4;
-/// How far to each side of a boundary piece the solid is asked about.
+/// How far to each side of a boundary piece the solid is asked about. Pieces
+/// whose middles are nearer than this are one: the same ones are off by a few
+/// times [`SAME`], and others by a good part of [`NEAR`].
 const SIDE: f64 = 1e-9;
 /// Points and angles this close are one: what rounding leaves, and no more.
 const SAME: f64 = 1e-11;
@@ -193,6 +197,8 @@ impl Curve {
             (Circle(c, r), Circle(e, s)) => {
                 let d = minus(e, c);
                 let apart = length(d);
+                // Circles that are nearly one may cross where no point is found.
+                clear(apart + (r - s).abs());
                 if apart <= SAME {
                     Vec::new()
                 } else {
@@ -222,9 +228,8 @@ impl Curve {
             }
             Self::Circle(centre, r) => {
                 assert!(
-                    probe >= SHARP * r,
-                    "the oracle refuses a circle of radius {r} where another feature is {} off",
-                    2.0 * probe
+                    (SHARP * r..=r).contains(&probe),
+                    "the oracle refuses a circle of radius {r} for a probe circle of radius {probe}"
                 );
                 let turn = (-probe / (2.0 * r)).acos();
                 let middle = angle_of(minus(point, centre));
@@ -314,19 +319,21 @@ fn meeting(curves: &[Curve]) -> Vec<P> {
     points
 }
 
-/// Refuses a probe circle that is too small to tell two curves through `point`
-/// apart: where it cuts them, on either side of the point, it must pass further
-/// from each than rounding, or what is taken as the same, has moved them.
-fn wide_enough(through: &[Curve], point: P, probe: f64) {
-    let off = through
-        .iter()
-        .map(|c| c.distance(point))
-        .fold(0.0, f64::max);
-    for (i, &curve) in through.iter().enumerate() {
-        for &other in &through[i + 1..] {
-            if curve.runs_with(other) {
-                continue;
-            }
+/// The curves through `point`, those along one line or on one circle once.
+/// Refuses a probe circle that is too small to tell two of them apart: where it
+/// cuts them, on either side of the point, it must pass further from each than
+/// rounding, or what is taken as the same, has moved them.
+fn through(curves: &[Curve], point: P, probe: f64) -> Vec<Curve> {
+    let mut found: Vec<Curve> = Vec::new();
+    let mut off = 0.0_f64;
+    for &curve in curves.iter().filter(|c| c.holds(point)) {
+        off = off.max(curve.distance(point));
+        if !found.iter().any(|c| c.runs_with(curve)) {
+            found.push(curve);
+        }
+    }
+    for (i, &curve) in found.iter().enumerate() {
+        for &other in &found[i + 1..] {
             let ((normal, bend), (across, other_bend)) = (curve.bend(point), other.bend(point));
             let turn = cross(normal, across).abs();
             let apart = (bend - other_bend * dot(normal, across).signum()).abs();
@@ -339,6 +346,7 @@ fn wide_enough(through: &[Curve], point: P, probe: f64) {
             );
         }
     }
+    found
 }
 
 /// How many parts the solid and the empty make of the arcs of these layers,
@@ -360,11 +368,8 @@ fn parts(layers: &[&[bool]]) -> [usize; 2] {
                 continue;
             }
             seen[node] = true;
-            open.push(layer * n + (k + 1) % n);
-            open.push(layer * n + (k + n - 1) % n);
-            for above_or_below in 0..layers.len() {
-                open.push(above_or_below * n + k);
-            }
+            open.extend([k + 1, k + n - 1].map(|beside| layer * n + beside % n));
+            open.extend((0..layers.len()).map(|other| other * n + k));
         }
     }
     count
@@ -414,11 +419,10 @@ impl Node {
         let mut area = 0.0;
         for &curve in curves {
             for [from, to] in curve.pieces(points) {
-                let middle = curve.at((from + to) / 2.0).0;
-                if taken.iter().any(|&p| length(minus(p, middle)) <= SAME) {
+                let (middle, left) = curve.at((from + to) / 2.0);
+                if taken.iter().any(|&p| length(minus(p, middle)) <= SIDE) {
                     continue;
                 }
-                let (_, left) = curve.at((from + to) / 2.0);
                 let [on_left, on_right] =
                     [SIDE, -SIDE].map(|side| self.contains(plus(middle, left, side), z));
                 if on_left != on_right {
@@ -483,15 +487,10 @@ impl Upright {
         let (curves, heights, points) = self.parts_of();
         // One height under the lowest prism, one between each two, one over
         // the highest.
-        let (Some(&lowest), Some(&highest)) = (heights.first(), heights.last()) else {
-            return true;
-        };
         let between = heights.windows(2).map(|w| (w[0] + w[1]) / 2.0);
-        let levels: Vec<f64> = [lowest - 1.0]
-            .into_iter()
-            .chain(between)
-            .chain([highest + 1.0])
-            .collect();
+        let mut levels = vec![heights[0] - 1.0];
+        levels.extend(between);
+        levels.push(heights[heights.len() - 1] + 1.0);
         points.into_iter().all(|point| {
             // Half the way to the nearest curve that passes the point by.
             let probe = curves
@@ -500,16 +499,13 @@ impl Upright {
                 .filter(|&distance| distance > SAME)
                 .fold(2.0 * PROBE, f64::min)
                 / 2.0;
-            let through: Vec<Curve> = curves.iter().copied().filter(|c| c.holds(point)).collect();
-            let cuts = round(through.iter().flat_map(|c| c.cuts(point, probe)).collect());
-            wide_enough(&through, point, probe);
-            let middles: Vec<P> = (0..cuts.len().max(1))
-                .map(|k| {
-                    let from = cuts.get(k).copied().unwrap_or(0.0);
-                    let to = cuts.get(k + 1).copied();
-                    let to = to.unwrap_or_else(|| cuts.first().copied().unwrap_or(0.0) + TAU);
-                    plus(point, polar((from + to) / 2.0), probe)
-                })
+            let through = through(&curves, point, probe);
+            let cuts = through.iter().flat_map(|c| c.cuts(point, probe));
+            let mut cuts: Vec<f64> = cuts.map(|a| a.rem_euclid(TAU)).collect();
+            cuts.sort_by(f64::total_cmp);
+            let next = cuts.iter().skip(1).copied().chain([cuts[0] + TAU]);
+            let middles: Vec<P> = (cuts.iter().zip(next))
+                .map(|(from, to)| plus(point, polar((from + to) / 2.0), probe))
                 .collect();
             let layers: Vec<Vec<bool>> = levels
                 .iter()
@@ -528,20 +524,12 @@ impl Upright {
     fn parts_of(&self) -> (Vec<Curve>, Vec<f64>, Vec<P>) {
         let (mut curves, mut heights) = (Vec::new(), Vec::new());
         self.0.collect(&mut curves, &mut heights);
-        heights.sort_by(f64::total_cmp);
+        let heights = sorted(heights);
         heights.windows(2).for_each(|w| clear(w[1] - w[0]));
         let points = meeting(&curves);
         for &point in &points {
             curves.iter().for_each(|c| clear(c.distance(point)));
         }
-        // Circles that are nearly one may cross where no point is found.
-        for (i, curve) in curves.iter().enumerate() {
-            for other in &curves[i + 1..] {
-                if let (&Curve::Circle(c, r), &Curve::Circle(e, s)) = (curve, other) {
-                    clear(length(minus(c, e)) + (r - s).abs());
-                }
-            }
-        }
-        (curves, sorted(heights), points)
+        (curves, heights, points)
     }
 }

@@ -679,17 +679,19 @@ fn span_of(curve: &dyn Curve2, from: f64) -> Option<(f64, f64)> {
     // knot difference, times w0 (P1 - P0) + (w1 - w0) (P1 - C), and P0 and P1
     // can change places. W is the sum of N times a mean of w0 and w1, and C is
     // in the box of the points.
-    let speed = (0..degree)
-        .map(|i| {
-            let (a, b) = (points[i], points[i + 1]);
-            let (w0, w1) = (weights[i], weights[i + 1]);
-            let step = (b.u - a.u).hypot(b.v - a.v);
-            let spread = (w1 - w0).abs() / w0.min(w1) * across;
-            let wide = knots[span + 1 + i] - knots[span + 1 + i - degree];
-            degree as f64 * (step + spread) / wide
-        })
-        .fold(0.0, f64::max);
-    let reach = knots[span].abs().max(knots[span + 1].abs());
+    let (mut speed, mut widest) = (0.0_f64, 0.0_f64);
+    for i in 0..degree {
+        let (a, b) = (points[i], points[i + 1]);
+        let (w0, w1) = (weights[i], weights[i + 1]);
+        let step = (b.u - a.u).hypot(b.v - a.v);
+        let spread = (w1 - w0).abs() / w0.min(w1) * across;
+        let wide = knots[span + 1 + i] - knots[span + 1 + i - degree];
+        speed = speed.max(degree as f64 * (step + spread) / wide);
+        widest = widest.max(wide);
+    }
+    // De Boor's `1 - alpha` rounds by an ulp of the knot difference that alpha
+    // is a share of, however small the knots of the span are.
+    let reach = knots[span].abs().max(knots[span + 1].abs()) + widest;
     let slack = ROUNDINGS * f64::EPSILON * (size + speed * reach) + f64::MIN_POSITIVE;
     (size < HUGE && slack.is_finite()).then_some((speed, slack))
 }
@@ -1443,7 +1445,10 @@ mod tests {
         let points = points.map(|[u, v]| Point2::new(u, v)).to_vec();
         let curve = NurbsCurve2::new(knots, points, vec![1.0, 1.0, 1e8, 1.0]).unwrap();
         let (speed, slack) = span_of(&curve, -0.001).unwrap();
-        assert!(slack >= ROUNDINGS * f64::EPSILON * speed * 1000.0, "{slack}");
+        assert!(
+            slack >= ROUNDINGS * f64::EPSILON * speed * 1000.0,
+            "{slack}"
+        );
     }
 
     #[test]

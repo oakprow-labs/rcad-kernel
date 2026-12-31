@@ -31,3 +31,5 @@ When `locate_in_face` flattens a `Circle2` or an `Ellipse2` for a point `q`, a p
 - crates/geometry/src/circle2.rs, ellipse2.rs and parameter_range.rs (`MAX_ANGLE`).
 - docs/enhancements.md, the entry that PR #508 added on slow round rims.
 - The region and parity argument is the author's own.
+
+Edit (2026-12-31): PR #514 measured spline p-curves and adds the bound that was left for later here.

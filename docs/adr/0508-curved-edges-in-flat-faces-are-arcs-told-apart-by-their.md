@@ -42,3 +42,5 @@ The search for contacts already found and labelled circle and ellipse edges that
 Edit (2026-12-31): PR #512 removes the slowness of round rims that cross on one plane that is named above: `locate_in_face` halves a circle or an ellipse p-curve only next to the point. The entry in docs/enhancements.md now records what is left, spline p-curves.
 
 Edit (2026-12-31): PR #513 adds a limit to when a piece is a rim's. The foot of a middle past an end of an arc edge is clamped to that end, which dropped short real arcs beside a contact. The middle must also be less than half the linear tolerance from its foot along the edge. Both ends of the contact's range stay included.
+
+Edit (2026-12-31): PR #514 does the same for spline p-curves, so they are no longer what is left. The entry in docs/enhancements.md now records the flattening of a boolean that has no point to stay clear of.

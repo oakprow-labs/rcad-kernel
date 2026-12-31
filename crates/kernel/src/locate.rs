@@ -7,8 +7,8 @@
 mod pairs;
 
 use geometry::{
-    Circle, Cone, Curve, Curve2, Cylinder, Ellipse, GeometryError, Line, Plane, Point2, Point3,
-    Sphere, Surface, Torus,
+    Circle, Circle2, Cone, Curve, Curve2, Cylinder, Ellipse, Ellipse2, GeometryError, Line, Plane,
+    Point2, Point3, Sphere, Surface, Torus,
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
 use nurbs::{NurbsCurve, NurbsSurface};
@@ -108,7 +108,8 @@ impl From<GeometryError> for LocateError {
 /// stays within half the tolerance of it, judged at its midpoint and quarter
 /// points. Next to the point the pieces are halved further, until it is clear of
 /// them or they are within a millionth of that half of the curve, so that it is
-/// placed against the p-curve itself.
+/// placed against the p-curve itself. A piece of a circle or an ellipse that the
+/// point is clear of is not halved at all.
 ///
 /// The face must be on a [`Plane`], a [`Cylinder`], a [`Cone`], a [`Sphere`], a
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
@@ -446,6 +447,8 @@ struct Fineness {
     /// A point that the polyline must pass on the same side as the curve does,
     /// and how far a piece may be from the curve next to it.
     near: Option<(Point2, f64)>,
+    /// What [`arc_of`] says of the curve being flattened.
+    arc: Option<(f64, f64)>,
 }
 
 /// How much closer than [`Fineness::deviation`] a piece next to the point is.
@@ -458,6 +461,7 @@ impl Fineness {
         Self {
             deviation,
             near: Some((point, floor)),
+            arc: None,
         }
     }
 
@@ -477,6 +481,7 @@ impl From<f64> for Fineness {
         Self {
             deviation,
             near: None,
+            arc: None,
         }
     }
 }
@@ -556,7 +561,10 @@ fn flatten(
     fineness: impl Into<Fineness>,
     points: &mut Vec<Point2>,
 ) -> Result<(), GeometryError> {
-    let fineness = fineness.into();
+    let fineness = Fineness {
+        arc: arc_of(curve),
+        ..fineness.into()
+    };
     let domain = curve.domain();
     let mut cuts = vec![domain.start()];
     cuts.extend(curve.breaks());
@@ -585,6 +593,15 @@ fn refine(
         points.push(to.1);
         return Ok(());
     }
+    // The piece and its chord are then in an ellipse, with `from` and `to` for
+    // foci, that leaves the point out: however finely the piece is halved, a ray
+    // from the point crosses it as often as the chord, odd or even.
+    if let (Some((point, _)), Some((speed, slack))) = (fineness.near, fineness.arc)
+        && clear_of(point, from.1, to.1, speed * (to.0 - from.0) + slack)
+    {
+        points.push(to.1);
+        return Ok(());
+    }
     let at = |fraction: f64| -> Result<Point2, GeometryError> {
         curve.evaluate(from.0 + fraction * (to.0 - from.0))
     };
@@ -600,6 +617,32 @@ fn refine(
     let mid = (middle, half);
     refine(curve, from, mid, fineness, depth - 1, points)?;
     refine(curve, mid, to, fineness, depth - 1, points)
+}
+
+/// Whether the distances from `q` to `a` and `b` add to more than `most`.
+fn clear_of(q: Point2, a: Point2, b: Point2, most: f64) -> bool {
+    (q.u - a.u).hypot(q.v - a.v) + (q.u - b.u).hypot(q.v - b.v) > most
+}
+
+/// Coordinates below this cannot overflow where a circle or an ellipse is
+/// evaluated, so that leaving points of it out leaves out no error.
+const HUGE: f64 = 1e300;
+
+/// For a circle or an ellipse, the most that it moves in `(u, v)` per radian,
+/// and more than rounding can add to the two distances of [`clear_of`].
+fn arc_of(curve: &dyn Curve2) -> Option<(f64, f64)> {
+    let any = curve.as_any();
+    let (centre, speed) = if let Some(circle) = any.downcast_ref::<Circle2>() {
+        let start = circle.start();
+        (circle.centre(), start.u.hypot(start.v))
+    } else {
+        let ellipse = any.downcast_ref::<Ellipse2>()?;
+        let (start, quarter) = (ellipse.start(), ellipse.quarter());
+        let speed = start.u.hypot(start.v).hypot(quarter.u.hypot(quarter.v));
+        (ellipse.centre(), speed)
+    };
+    let size = centre.u.abs() + centre.v.abs() + speed;
+    (size < HUGE).then(|| (speed, 256.0 * f64::EPSILON * size + f64::MIN_POSITIVE))
 }
 
 /// The distance in `(u, v)` from `p` to the segment `a b`.
@@ -715,7 +758,7 @@ fn segments_meet((a, b): (Point2, Point2), (c, d): (Point2, Point2)) -> Result<b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geometry::{Circle2, ParameterRange, Vector2};
+    use geometry::{ParameterRange, Vector2};
 
     fn circle(radius: f64) -> Circle2 {
         Circle2::new(

@@ -593,8 +593,7 @@ fn rim_and_cap(body: &Body, z: f64) -> (Handle<Edge>, Handle<Face>) {
         .iter()
         .find(|(_, edge)| {
             let curve = edge.curve();
-            curve.as_any().is::<Circle>()
-                && curve.evaluate(curve.domain().start()).unwrap().z == z
+            curve.as_any().is::<Circle>() && curve.evaluate(curve.domain().start()).unwrap().z == z
         })
         .unwrap();
     (rim, face_at(body, p(0.0, 0.0, z)))

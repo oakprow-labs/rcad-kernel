@@ -2,9 +2,9 @@
 //! those that share a stretch.
 
 use super::*;
-use crate::new_vertices::circles_apart;
 use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
+use crate::new_vertices::circles_apart;
 use crate::new_vertices::lying::shares_only_points;
 use geometry::{Circle, Curve, Cylinder, ParameterRange, RigidTransform};
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};

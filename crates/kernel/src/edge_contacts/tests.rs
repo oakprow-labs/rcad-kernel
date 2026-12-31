@@ -525,9 +525,10 @@ fn curved_contacts_are_refused() {
         over.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
     }
     assert_edge_on_face(&cube(), &over);
+    // One inside the other's wall for half its height.
     let low = drum(2.0, up(0.0, 0.0, 0.0));
-    let turned = frame(p(0.0, 0.0, 4.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
-    for high in [drum(2.0, up(0.0, 0.0, 4.0)), drum(2.0, turned)] {
+    let turned = frame(p(0.0, 0.0, 2.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
+    for high in [drum(2.0, up(0.0, 0.0, 2.0)), drum(2.0, turned)] {
         let (a, b) = pair(&low, &high);
         for (a, b) in [(&a, &b), (&b, &a)] {
             let found = touching_contacts(a, b, tolerance());
@@ -538,6 +539,22 @@ fn curved_contacts_are_refused() {
                 ),
                 "{found:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn drums_end_to_end_are_contacts_on_the_rim_where_the_bodies_cross() {
+    let up = |z| frame(p(0.0, 0.0, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = |at: Frame| cylinder(2.0, 4.0, &at, tolerance()).unwrap().body;
+    let turned = frame(p(0.0, 0.0, 4.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
+    for (high, count) in [(drum(up(4.0)), 1), (drum(turned), 2)] {
+        let (a, b) = pair(&drum(up(0.0)), &high);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let contacts = touching_contacts(a, b, tolerance()).unwrap().1;
+            let rims: Vec<_> = contacts.iter().filter(|c| c.range.is_some()).collect();
+            assert_eq!(rims.len(), count, "{contacts:?}");
+            assert!(rims.iter().all(|c| c.crosses), "{contacts:?}");
         }
     }
 }

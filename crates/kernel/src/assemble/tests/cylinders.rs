@@ -666,22 +666,55 @@ fn parallel_walls_that_touch_are_refused() {
     }
 }
 
-// Faces on one cylinder, and rims that two caps share whole, which no step
-// takes yet (P5-39).
+// Faces on one cylinder, which no step takes yet (P5-39).
 #[test]
 fn drums_with_faces_on_one_surface_are_refused() {
     for which in 0..4 {
         let at = place(which);
-        // One wall, and a boss on the top with its whole rim.
+        // One wall, and a short drum flush at the foot with its whole rim.
         let others = [
             along(&at, [0.0, 0.0, 3.0], [RADIUS, HEIGHT], 4.0),
-            along(&at, [0.0, 0.0, HEIGHT], [RADIUS, 4.0], 4.0),
+            along(&at, [0.0; 3], [RADIUS, 4.0], 4.0),
         ];
         for other in &others {
             assert_refused(&at, other, "flush", |error| {
                 matches!(fault(error), Some(BooleanFault::EdgeOnFace { .. }))
             });
         }
+    }
+}
+
+#[test]
+fn an_equal_boss_on_the_top_of_a_drum_is_joined() {
+    for which in 0..4 {
+        let at = place(which);
+        let drum = first(&at.to, at.scale);
+        let boss = along(&at, [0.0, 0.0, HEIGHT], [RADIUS, 4.0], 4.0);
+        each_call(&drum, &boss, |operation, swapped, found| {
+            let what = format!("{which} {operation:?} {swapped}");
+            let found = found.unwrap_or_else(|error| panic!("{what}: {error:?}"));
+            // Of a drum of radius 3, so high.
+            let of = |h: f64| [9.0 * PI * h, (18.0 + 6.0 * h) * PI];
+            let want = match (operation, swapped) {
+                (Operation::Union, _) => of(HEIGHT + 4.0),
+                (Operation::Intersection, _) => [0.0; 2],
+                (_, false) => of(HEIGHT),
+                (_, true) => of(4.0),
+            };
+            if operation == Operation::Intersection {
+                assert!(found.body().shells().is_empty(), "{what}");
+                return;
+            }
+            let units = [at.scale.powi(3), at.scale.powi(2)];
+            let measured = measures(found.body(), 600.0 * units[0]);
+            for ((found, want), unit) in measured.into_iter().zip(want).zip(units) {
+                let want = want * unit;
+                assert!(
+                    (found - want).abs() < 1e-6 * want.max(1.0),
+                    "{what}: {found} not {want}"
+                );
+            }
+        });
     }
 }
 

@@ -497,7 +497,8 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
         unit: 1.0,
     };
     let pocketed = pocketed(place);
-    let plug = place.drum([4.0, 4.0, 8.0], 2.0, 1.0, 0.3);
+    // A plug that reaches into the hole has its wall on that of the hole.
+    let plug = place.drum([4.0, 4.0, 7.0], 2.0, 2.0, 0.3);
     for operation in OPERATIONS {
         for pair in [[&pocketed, &plug], [&plug, &pocketed]] {
             let found = go(operation, pair, 0);
@@ -507,5 +508,32 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
             let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
             assert!(on, "{operation:?}: {error:?}");
         }
+    }
+}
+
+// The two share the rim only, so a union of them would touch itself there.
+#[test]
+fn a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it() {
+    let place = At {
+        to: &world(),
+        unit: 1.0,
+    };
+    let pocketed = pocketed(place);
+    let plug = place.drum([4.0, 4.0, 8.0], 2.0, 1.0, 0.3);
+    let holed = 512.0 - 3.0 * DISC;
+    for (pair, alone) in [([&pocketed, &plug], holed), ([&plug, &pocketed], DISC)] {
+        let found = go(Operation::Union, pair, 0);
+        let Err(RunError::Refused(error)) = found else {
+            panic!("{found:?}");
+        };
+        let touches = matches!(error.fault(), BooleanFault::NonManifoldResult { .. });
+        assert!(touches, "{error:?}");
+        let shared = made(Operation::Intersection, pair);
+        assert!(shared.shells().is_empty());
+        let [volume, _] = measures(&made(Operation::Subtraction, pair), 600.0);
+        assert!(
+            (volume - alone).abs() < 1e-6 * alone,
+            "{volume} not {alone}"
+        );
     }
 }

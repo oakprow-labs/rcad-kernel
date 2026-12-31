@@ -36,3 +36,5 @@ Revisit: if the guard band is to refuse near misses between edges and faces; cha
 - crates/kernel/src/boolean/run.rs.
 
 Edit (2026-12-31): PR #506 answers flat faces that are flush, but the flush drum stays refused, because its rim is a curved edge that lies in the face. A later part of P5-38 takes such edges.
+
+Edit (2026-12-31): PR #PRNUM answers the flush drum: a boss that stands on a face, a hole as deep as the box and a blind hole that starts at the face give bodies. "Flush drums are tested to give `EdgeOnFace`" now holds only for a drum that is in the face by its stored tolerance alone.

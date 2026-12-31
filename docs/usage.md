@@ -5355,7 +5355,7 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 **Not supported yet**, each a typed error: faces on one cylinder that touch or
 overlap, an edge along which the two bodies cross while it lies in a face,
-except as said below for a straight edge, a curved edge that lies in a
+except as said below, a curved edge that lies in a
 cylinder's wall or along an edge of the other body (so two drums of one radius
 stacked, or a drum that plugs a hole of its own radius), tangent contact, equal
 cylinders that cross, a sheet, a cavity in an operand or in the result, and any

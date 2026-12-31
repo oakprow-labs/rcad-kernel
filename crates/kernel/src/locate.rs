@@ -642,7 +642,7 @@ fn arc_of(curve: &dyn Curve2) -> Option<(f64, f64)> {
         (ellipse.centre(), speed)
     };
     let size = centre.u.abs() + centre.v.abs() + speed;
-    (size < HUGE).then(|| (speed, 256.0 * f64::EPSILON * size + f64::MIN_POSITIVE))
+    (size < HUGE).then_some((speed, 256.0 * f64::EPSILON * size + f64::MIN_POSITIVE))
 }
 
 /// The distance in `(u, v)` from `p` to the segment `a b`.
@@ -1012,6 +1012,9 @@ mod tests {
         })
     }
 
+    /// A p-curve as it is and [`Untold`], with the radii to ask about.
+    type Case = (Box<dyn Curve2>, Box<dyn Curve2>, [f64; 2]);
+
     #[test]
     fn a_point_is_on_the_same_side_of_the_shortened_polyline_as_of_the_full_one() {
         let centre = Point2::new(1.0, -2.0);
@@ -1025,7 +1028,7 @@ mod tests {
         );
         let radius = 2.0_f64.hypot(1.0);
         let full = std::f64::consts::TAU;
-        let cases: Vec<(Box<dyn Curve2>, Box<dyn Curve2>, [f64; 2])> = [
+        let cases: Vec<Case> = [
             arc(ccw, 0.0, full),
             arc(cw, 0.0, full),
             arc(ccw, 0.3, 1.1),

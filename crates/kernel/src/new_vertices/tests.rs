@@ -1152,6 +1152,21 @@ fn round(radius: f64, height: f64, place: &Frame) -> Body {
     cylinder(radius, height, place, tolerance()).unwrap().body
 }
 
+/// `body` with every edge and vertex storing `tolerance`, which does not widen
+/// what counts as flush.
+fn stored(body: &Body, tolerance: f64) -> Body {
+    let mut body = body.duplicate();
+    let vertices: Vec<_> = body.vertices().iter().map(|(vertex, _)| vertex).collect();
+    for vertex in vertices {
+        body.set_vertex_tolerance(vertex, Some(tolerance)).unwrap();
+    }
+    let edges: Vec<_> = body.edges().iter().map(|(edge, _)| edge).collect();
+    for edge in edges {
+        body.set_edge_tolerance(edge, Some(tolerance)).unwrap();
+    }
+    body
+}
+
 /// The two bodies as copies on one ID source, so that they share no ID.
 fn pair(a: &Body, b: &Body) -> (Body, Body) {
     let ids = IdSource::new();
@@ -1449,10 +1464,26 @@ fn an_edge_in_the_face_that_its_body_stands_on_is_no_refusal() {
 }
 
 #[test]
-fn an_edge_in_a_face_is_refused() {
+fn an_edge_of_a_box_sunk_flush_is_no_refusal() {
     let cube = boxed([0.0; 3], [8.0; 3]);
     for gap in [-T / 2.0, 0.0, T / 2.0] {
         let (a, b) = pair(&cube, &boxed([2.0, 2.0, 4.0], [4.0, 4.0, 8.0 + gap]));
+        assert_eq!(new_vertices(&a, &b, tolerance()).unwrap().len(), 4, "{gap}");
+    }
+    // A bar that sticks out at both ends: its four long edges through two sides.
+    let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0]));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        assert_eq!(new_vertices(a, b, tolerance()).unwrap().len(), 8);
+    }
+}
+
+#[test]
+fn an_edge_in_a_face_is_refused() {
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    // In the face only within what it stores.
+    for gap in [-2.0 * T, -1.5 * T, 2.0 * T] {
+        let other = boxed([2.0, 2.0, 4.0], [4.0, 4.0, 8.0 + gap]);
+        let (a, b) = pair(&cube, &stored(&other, 3.0 * T));
         assert!(
             matches!(refused(&a, &b), BooleanFault::EdgeOnFace { .. }),
             "{gap}"
@@ -1519,10 +1550,12 @@ fn an_edge_in_the_plane_of_a_face_that_it_does_not_reach_is_no_contact() {
 
 #[test]
 fn an_edge_that_runs_across_a_face_in_its_plane_is_refused() {
-    // A bar sunk flush into the top of the cube that sticks out at both ends: no
-    // end of an edge of either is in a face of the other.
+    // A bar sunk into the top of the cube that sticks out at both ends: no end
+    // of an edge of either is in a face of the other. Its top is in the plane of
+    // the cube's only within what it stores.
     let cube = boxed([0.0; 3], [8.0; 3]);
-    let (a, b) = pair(&cube, &boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0]));
+    let bar = boxed([-2.0, 3.0, 6.0], [10.0, 5.0, 8.0 - 2.0 * T]);
+    let (a, b) = pair(&cube, &stored(&bar, 3.0 * T));
     for (a, b) in [(&a, &b), (&b, &a)] {
         assert!(matches!(refused(a, b), BooleanFault::EdgeOnFace { .. }));
     }

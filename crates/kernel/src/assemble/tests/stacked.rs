@@ -248,7 +248,9 @@ fn a_chain_of_stacked_boxes_gives_the_bodies_of_the_cells() {
 #[test]
 fn a_body_that_is_both_flush_and_stacked_is_refused() {
     for grid in grids() {
-        let tool = grid.prism(&MIXED, 2, 6);
+        // Flush and stacked only within what the tool stores.
+        let mut tool = grid.raised(&MIXED, [2, 6], 2.0 * T);
+        tool.body = stored(&tool.body, 3.0 * T);
         assert_edge_on_face([&cube(&grid), &tool]);
     }
 }

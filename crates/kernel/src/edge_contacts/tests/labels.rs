@@ -106,9 +106,9 @@ fn the_refusal_of_a_contact_names_an_edge_and_the_face_that_is_on_the_other() {
                 a.faces().id(f)
             };
             let want = on_face((side, edge, face.unwrap()));
-            assert_eq!(fault(a, b), want);
-            let found = touching_contacts(a, b, tolerance()).unwrap_err();
-            assert_eq!(found, NewVertexError::Fault(want));
+            let refused = refuse_overlap([a, b], first);
+            assert_eq!(refused, Err(NewVertexError::Fault(want)));
+            assert!(touching_contacts(a, b, tolerance()).is_ok());
         }
     }
 }
@@ -127,7 +127,11 @@ fn the_refusal_of_a_box_and_its_copy_names_the_pair_on_the_left_of_the_edge() {
         let found = b.faces().id(face_at(b, p(4.0, 0.0, 4.0))).unwrap();
         assert_eq!(first.found, (0, edge, found));
         let named = b.faces().id(face_at(b, p(0.0, 4.0, 4.0))).unwrap();
-        assert_eq!(fault(a, b), on_face((0, edge, named)));
+        let refused = refuse_overlap([a, b], first);
+        assert_eq!(
+            refused,
+            Err(NewVertexError::Fault(on_face((0, edge, named))))
+        );
     }
 }
 
@@ -193,16 +197,12 @@ fn faces_that_are_on_one_another_stay_so_however_the_bodies_are_turned() {
             let (a, b) = turned(&cube(), &other, &turn);
             let found = labelled(&a, &b);
             assert_eq!(labels(&found.1), labels(&upright.1), "turn {number}");
-            // The box on the top has one solid on each side, and is taken.
+            // The box on the top has one solid on each side.
             if labels(&upright.1) == labels(&labelled(&cube(), &on_top()).1) {
                 assert_taken(&a, &b);
                 continue;
             }
-            let refused = fault(&a, &b);
-            assert!(
-                matches!(refused, BooleanFault::EdgeOnFace { .. }),
-                "turn {number}: {refused:?}"
-            );
+            assert!(edge_contacts(&a, &b, tolerance()).is_ok(), "turn {number}");
         }
     }
 }

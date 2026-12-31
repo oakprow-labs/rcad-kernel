@@ -4,8 +4,8 @@
 use crate::boolean::{boxed, boxed_at, corner_boxes, drum, saved, upright};
 use crate::extrude::{at, polygon, profile, rectangle, up};
 use geometry::{
-    BoundingBox, Curve, CurveDerivatives, GeometryError, Line, Line2, ParameterRange, Point2,
-    Point3, RigidTransform, Vector2, Vector3,
+    BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, Line, Line2, ParameterRange,
+    Point2, Point3, RigidTransform, Vector2, Vector3,
 };
 use numeric::Tolerance;
 use rcad_kernel::{
@@ -112,11 +112,51 @@ fn flush_and_stacked(ids: &IdSource) -> Body {
     made.body().duplicate()
 }
 
-// Faces on one plane with both bodies on one side of it, alone and beside faces
-// with one body on each side. The docs promise a typed error and no more.
+// Faces that are on one another only within what an operand stores, not within
+// the tolerance of the call: alone and beside faces that stand on one another.
+// The docs promise a typed error and no more.
 #[test]
 fn flush_and_stacked_bodies_are_refused() {
+    let t = Tolerance::default().linear();
     for mixed in [false, true] {
+        let ids = IdSource::new();
+        let a = boxed(&ids, [0.0; 3], [10.0; 3]);
+        let mut b = if mixed {
+            flush_and_stacked(&ids)
+        } else {
+            boxed(&ids, [8.0, 0.0, 0.0], [10.0, 8.0, 8.0])
+        };
+        let off = Frame::new(
+            Point3::new(-2.0 * t, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Tolerance::default(),
+        );
+        let off = RigidTransform::new(off.unwrap());
+        b.transform(&off, Tolerance::default()).unwrap();
+        let vertices: Vec<_> = b.vertices().iter().map(|(vertex, _)| vertex).collect();
+        for vertex in vertices {
+            b.set_vertex_tolerance(vertex, Some(3.0 * t)).unwrap();
+        }
+        let edges: Vec<_> = b.edges().iter().map(|(edge, _)| edge).collect();
+        for edge in edges {
+            b.set_edge_tolerance(edge, Some(3.0 * t)).unwrap();
+        }
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            refused(a.duplicate(), b.duplicate(), operation);
+        }
+    }
+}
+
+#[test]
+fn flush_bodies_are_answered() {
+    // A box of 2 by 8 by 8 inside, and a body of which 16 is inside and 16
+    // stands on the top.
+    for (mixed, union, less) in [(false, 1000.0, 872.0), (true, 1016.0, 984.0)] {
         let ids = IdSource::new();
         let a = boxed(&ids, [0.0; 3], [10.0; 3]);
         let b = if mixed {
@@ -124,12 +164,16 @@ fn flush_and_stacked_bodies_are_refused() {
         } else {
             boxed(&ids, [8.0, 0.0, 0.0], [10.0, 8.0, 8.0])
         };
-        for operation in [
-            Operation::Union,
-            Operation::Intersection,
-            Operation::Subtraction,
+        for (operation, want) in [
+            (Operation::Union, union),
+            (Operation::Intersection, 1000.0 - less),
+            (Operation::Subtraction, less),
         ] {
-            refused(a.duplicate(), b.duplicate(), operation);
+            let (a, b) = (a.duplicate(), b.duplicate());
+            let made = boolean(a, b, operation, BooleanOptions::default()).unwrap();
+            let options = topology::MeasureOptions::default();
+            let found = made.body().volume(&options).unwrap().value();
+            assert!((found - want).abs() < 1e-6, "{operation:?}: {found}");
         }
     }
 }

@@ -5404,8 +5404,9 @@ Bodies may cross along a straight edge that lies in a face of the other, as
 where a wedge is sunk into a block to the edges of one of its sides, a drum's
 seam lies in the side of a box, or an edge of a box is a line along a drum's
 wall. The edge keeps its ID in the result and is reported as kept, or, where it
-leaves the face, as a piece. The edge must be straight. Where that face or a
-face beside the edge is a cylinder's wall, the edge must also run along the face
+leaves the face, as a piece. In a flat face the edge may also be a circle or an
+ellipse, as said above; elsewhere it must be straight. Where that face or a face
+beside a straight edge is a cylinder's wall, the edge must also run along the face
 within the angular tolerance. An edge that leans by more is `EdgeOnFace`, even
 where all of it is within the linear tolerance of the face.
 

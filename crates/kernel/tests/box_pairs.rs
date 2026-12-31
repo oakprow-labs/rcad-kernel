@@ -212,6 +212,14 @@ fn cut(boxes: [Cube; 2], at: At) -> bool {
     meet || [first, second].iter().any(|edges| edges.len() == 3)
 }
 
+/// The four cells round the unit segment that an edge begins with.
+fn round([from, to]: [At; 2]) -> impl Iterator<Item = At> {
+    let [a, b] = across(axis_of([from, to]));
+    [[0, 0], [1, 0], [0, 1], [1, 1]]
+        .into_iter()
+        .map(move |[i, j]| step(step(from, a, -i), b, -j))
+}
+
 /// What `operation` of the two boxes must give.
 ///
 /// A face of the result is a connected stretch of boundary squares on the same
@@ -413,20 +421,24 @@ impl Placed {
         })
     }
 
+    /// The two ends of each edge.
+    fn edges(&self, body: &Body) -> BTreeMap<StableId, [At; 2]> {
+        let at = |vertex| self.lattice(body.vertices().get(vertex).unwrap().position());
+        let half = |edge| body.halfedges().get(edge).unwrap();
+        let edges = body.edges().iter().map(|(handle, edge)| {
+            let one = half(edge.halfedge());
+            let mut ends = [at(one.origin()), at(half(one.twin()).origin())];
+            ends.sort();
+            (body.edges().id(handle).unwrap(), ends)
+        });
+        edges.collect()
+    }
+
     fn shape(&self, body: &Body) -> (Shape, BTreeMap<StableId, BTreeSet<BTreeSet<At>>>) {
         let at = |vertex| self.lattice(body.vertices().get(vertex).unwrap().position());
         let half = |edge| body.halfedges().get(edge).unwrap();
         let vertices: BTreeSet<At> = body.vertices().iter().map(|(v, _)| at(v)).collect();
-        let edges: BTreeSet<[At; 2]> = body
-            .edges()
-            .iter()
-            .map(|(_, edge)| {
-                let one = half(edge.halfedge());
-                let mut ends = [at(one.origin()), at(half(one.twin()).origin())];
-                ends.sort();
-                ends
-            })
-            .collect();
+        let edges: BTreeSet<[At; 2]> = self.edges(body).into_values().collect();
         let faces: BTreeMap<StableId, BTreeSet<BTreeSet<At>>> = body
             .faces()
             .iter()
@@ -498,6 +510,7 @@ impl Placed {
             Expected::Body { .. } => (None, Some(self.names([&first, &second], boxes))),
             _ => (Some([&first, &second].map(saved)), None),
         };
+        let edges = [&first, &second].map(|body| self.edges(body));
         let options = BooleanOptions::default().with_tolerance(tolerance());
         match (boolean(first, second, operation, options), want) {
             (
@@ -518,6 +531,7 @@ impl Placed {
                     .unwrap_or_else(|error| panic!("{what}: {error:?}"));
                 let found = sources_of(&result, faces, &names.unwrap());
                 assert_eq!(found, sources, "{what}");
+                self.assert_edge_sources(&result, (operation, boxes), &edges, &what);
                 if volume == 0 {
                     Outcome::Empty
                 } else {
@@ -541,6 +555,41 @@ impl Placed {
                 Outcome::Void
             }
             (found, want) => panic!("{what}: {found:?}, not {want:?}"),
+        }
+    }
+
+    /// An edge of the result that runs along edges of the operands is reported
+    /// as them, and one that runs along none as made. The tool of a subtraction
+    /// is not among them where it only touches the target, which is where no
+    /// cell round the edge is in both boxes.
+    fn assert_edge_sources(
+        &self,
+        result: &BooleanResult,
+        (operation, boxes): (Operation, [Cube; 2]),
+        operands: &[BTreeMap<StableId, [At; 2]>; 2],
+        what: &str,
+    ) {
+        let entries: BTreeMap<_, _> = result.report().entries().collect();
+        for (id, [from, to]) in self.edges(result.body()) {
+            let holds =
+                |[low, high]: [At; 2]| AXES.iter().all(|&d| low[d] <= from[d] && to[d] <= high[d]);
+            let both = |cell| boxes.into_iter().all(|cube| inside(cube, cell));
+            let only_touched = operation == Operation::Subtraction && !round([from, to]).any(both);
+            let along: BTreeSet<StableId> = operands
+                .iter()
+                .take(if only_touched { 1 } else { 2 })
+                .flatten()
+                .filter(|&(_, &ends)| holds(ends))
+                .map(|(&edge, _)| edge)
+                .collect();
+            let named: BTreeSet<StableId> = match entries.get(&EntityRef::edge(id)) {
+                Some(Entry::Piece(one)) => BTreeSet::from([one.id]),
+                Some(Entry::Merged(all)) => all.iter().map(|one| one.id).collect(),
+                Some(Entry::Kept) => BTreeSet::from([id]),
+                Some(Entry::Made { .. }) => BTreeSet::new(),
+                other => panic!("an edge that is {other:?}"),
+            };
+            assert_eq!(named, along, "{what}: {from:?} {to:?}");
         }
     }
 

@@ -177,7 +177,7 @@ pub enum BooleanFault {
     /// the edge must run along that face, or the two edges along each other,
     /// within the angular tolerance: one that leans by more is refused. So are
     /// two edges that part by the tolerance or more before the end of the
-    /// stretch. Lifted by P5-38 and P5-39.
+    /// stretch. Lifted by P5-39.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch

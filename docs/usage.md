@@ -5365,7 +5365,11 @@ call with one may be refused. A later version may give a body for the same call.
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are
 flush. Two faces are on one plane if, wherever one is over the other, they are
-strictly closer than the tolerance. What the two share of the plane is one region:
+strictly closer than the tolerance. Two such planes that meet at an edge can
+each be that close while the two bodies' edges or corners there are the
+tolerance or more apart, and the call can then be refused, as
+`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. What the
+two share of the plane is one region:
 
 - With one body on each side, a union drops it and joins the bodies there, and
   an intersection has nothing of it.

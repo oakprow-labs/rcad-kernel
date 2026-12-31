@@ -159,8 +159,9 @@ pub enum BooleanFault {
     /// and P5-71.
     #[non_exhaustive]
     UnsupportedSurface { face: EntityRef },
-    /// Two faces on one surface overlap. Lifted by P5-38, P5-39, P5-59 and
-    /// P5-70.
+    /// Two faces on one surface overlap. No call gives this yet: flat faces
+    /// that overlap are answered, and cylinder walls that do are
+    /// [`EdgeOnFace`](Self::EdgeOnFace). Lifted by P5-39, P5-59 and P5-70.
     #[non_exhaustive]
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: faces overlap there, or the

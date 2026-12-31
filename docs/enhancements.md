@@ -501,7 +501,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **What.** `choose_groups`, the step of a boolean that places each group of faces against the other operand, has four limits.
 - It asks about two points of a group. If the steps before lose a crossing with all its arcs (see "New arcs" below), the other body comes through the group, and that is noticed only if one of the two points is on the other side. If not, the whole group is kept or dropped with no error.
-- Faces of the two operands that lie on one another are known from the contacts round them. A point on such a face is taken only for a listed pair, and `touching_contacts` refuses the pairs that are not solved (P5-38, P5-39).
+- Faces of the two operands that lie on one another are known from the contacts round them. A point on such a face is taken only for a listed pair, and `touching_contacts` refuses the pairs that are not solved (P5-39).
 - A point that is on the other operand, or that no ray places, is an error at once. No other point of the group is tried. A point well inside its group is on the other operand where that passes under the tolerance along the face, such as a sheet that crosses the face at under about 4 degrees.
 - A face of the other operand on a surface other than a plane or a cylinder mostly makes it `UnsupportedSurface`, as the entry on a point in a solid says.
 
@@ -650,7 +650,8 @@ real p-curve and expect it kept on a side that has no face.
 **What.** What a boolean of bodies with flat faces on one plane leaves (P5-38).
 - The faces of one plane in a result are not joined: the outline of each overlap stays as edges. P5-53 is the separate operation.
 - With the operands swapped, an edge of the second body that is drawn inside a face of the first, and its ends, have other IDs. The shape is the same.
-- Bodies with flat caps that share a whole rim, as equal drums stacked or a ring on a ring with one bore, are refused as `EdgeOnFace`. The rims are the reason, not the walls: each is a curved edge on the other's wall and rim.
+- Bodies with flat caps that share a whole rim, as equal drums stacked, a ring on a ring with one bore or a drum on the mouth of an equal blind hole, are refused as `EdgeOnFace` (P5-39). The rims are the reason, not the walls: each rim lies in the other body's wall, so the step that finds the vertices refuses it, and `passes`, which looks for places where two edges come near, would see two circles that run together.
+- Round walls that overlap by a lens under about 32 tolerances wide can be `Unsolved`: no point of a piece is 16 tolerances from its edges (see "Groups of faces"). Drums of radius 2 and 2.5 that overlap by 28 tolerances are refused, and by 40 are answered.
 - A round rim that only touches a straight edge of the face it lies on, such as that of a drum of radius 2 standing at (6, 4) on a cube of side 8, is `TangentContact`.
 - Nearly flush faces that are tilted by about the tolerance are often `TangentContact` from the step that finds the vertices.
 - Faces whose planes are off by exactly the tolerance are not taken as one plane, and the call can still be refused, as `EdgeOnFace`, `TangentContact`, `GuardBandViolation` or `Unsolved`.
@@ -6368,11 +6369,11 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first, where the boolean is to refuse every near miss inside the guard band: the corpus of P5-20 asks for `GuardBandViolation` for two cylinders side by side in it, and this step gives it only where vertices or points of the two come that near. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice within a few parts. The sixth, for P5-23: it cuts the curve of two faces at these vertices and takes an end with no vertex for an internal fault, and the curve from the vertex on the face's edge to the lost crossing has such an end (see "New arcs" below).
 
 **Options**
-1. **Leave the first five until P5-38 and P5-41.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
+1. **Leave the first five until P5-41.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
 2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
 3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended before the first public boolean: `new_arcs` is the first step that needs them.
 
-**Cost.** Option 2 adds a comparison of surfaces that P5-38 writes anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
+**Cost.** Option 2 adds a comparison of surfaces, which P5-39 writes for cylinders anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
 
 **Source.** P5-22 (`crates/kernel/src/new_vertices.rs`, `new_vertices/approach.rs`).
 

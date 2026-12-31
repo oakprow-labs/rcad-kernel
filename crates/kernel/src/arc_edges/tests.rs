@@ -691,7 +691,10 @@ fn a_rim_beside_the_other_stores_the_gap_from_a_tighter_tolerance_on() {
             // With the seams apart the ends on the wall are not quite at the
             // angles of the arc's ends, which adds to the bound.
             let stored = edge.tolerance.unwrap();
-            assert!(off * (1.0 - 1e-9) <= stored && stored < 2.0 * off, "{stored}");
+            assert!(
+                off * (1.0 - 1e-9) <= stored && stored < 2.0 * off,
+                "{stored}"
+            );
             assert_along(edge, &second, stored);
         }
     }
@@ -716,10 +719,7 @@ fn a_tilted_rim_on_a_wall_is_measured_where_it_is_as_steep_as_the_chord() {
         let range = ParameterRange::new(from, from + PI / 2.0).unwrap();
         let circle = Circle::new(tilted, 2.0, range, tolerance()).unwrap();
         let curve: SharedCurve = Arc::new(circle);
-        let places = [
-            Point2::new(from, v[0]),
-            Point2::new(from + PI / 2.0, v[1]),
-        ];
+        let places = [Point2::new(from, v[0]), Point2::new(from + PI / 2.0, v[1])];
         let (_, off) = pcurve_on_wall(&wall, &curve, places, two_names()).unwrap();
         let want = far * height;
         assert!((off - want).abs() < 1e-4 * want, "{off} not {want}");

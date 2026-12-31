@@ -186,7 +186,7 @@ pub(crate) fn arc_edges(
 }
 
 /// The arcs of the contacts where the bodies cross, in the order of the
-/// contacts. Each is along a straight edge of an operand, and takes the curve
+/// contacts. Each is along an edge of an operand, and takes the curve
 /// and range of the piece of that edge in `cuts`, which are the two operands
 /// with their edges cut at the new vertices. Where both operands have an edge
 /// there, it is the first's.

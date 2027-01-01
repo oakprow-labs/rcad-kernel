@@ -626,7 +626,7 @@ real p-curve and expect it kept on a side that has no face.
 - Faces that lie nearly on one another, where an edge leaves the carrier of a face with no vertex there, can be `Unsolved`: the piece is no contact, and the point that places a group can then fall on the other body.
 - A sloping face that meets a face of the other about one tolerance from a contact can be `Unsolved` too, on turned bodies.
 - Whether the walls of two nearly equal cylinders are taken to overlap can depend on the order of the two. It was seen in a direct call of `overlapping`. No call of `edge_contacts` or of a boolean is known to differ.
-- Two walls are one surface if their cylinders are less than the tolerance apart over the heights that both have (`walls_are_one`). That is taken over the whole turn, also where a wall goes round a part of it. Two walls with short arcs and badly placed centres can be near one another all over the part they share and still not be one. No boolean asks this yet: walls found to be on one another are refused as `EdgeOnFace`. Walls that are near and not one are to stay so when walls that are one are answered.
+- Two walls are one surface if their cylinders are less than the tolerance apart over the heights that both have (`walls_are_one`). That is taken over the whole turn, also where a wall goes round a part of it. Two walls with short arcs and badly placed centres can be near one another all over the part they share and still not be one. A boolean asks this of walls with one solid on each side; those that are near and not one are `EdgeOnFace`.
 - The four directions at a contact are square to the tangent of one of the two bodies, so which body gives it can matter. It was seen in a direct call, with an edge turned a little in the plane of a face and tilted by the tolerance. No public call is known to differ.
 
 **When it matters.** The first, for pipes joined at a mitre, and for spline edges along edges. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges on a wall that are turned against each other by very little, the next two, for edges near the tolerance apart or very short stretches, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls of two nearly equal cylinders, for short arcs in imported parts whose centres are badly known, and the last, for edges both turned and tilted against each other by very little.
@@ -706,6 +706,25 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 2. Leave it, as the call is refused and not answered wrongly.
 
 **Source.** P5-39, stacked rings and near misses.
+
+## Walls on one cylinder with a solid on each side: what is still refused
+
+**What.** A boolean answers a plug in a hole, a collar on a shaft and the like (P5-39). Still refused, with the operands handed back:
+- Any pair of bodies with two walls on one another that have both solids on one side, wherever else walls face two ways: `EdgeOnFace`.
+- A slanted or wavy edge where the walls are shared, such as the end of a drum cut at a lean inside its hole: `EdgeOnFace`.
+- Walls that are less than the tolerance apart over the angles that both have but not over the whole turn, which is how it is measured: `EdgeOnFace`.
+- A short shared height with one body leaning. Plugs and collars of radius 2 that share up to 1.3 of a wall and lean by up to 1.4 tolerances over a height of 0.02 to 0.3 are often refused: as `GuardBandViolation`, `TangentContact`, `EdgeOnFace`, `ToleranceExceeded`, and rarely `Unsolved` (`NoInsidePoint` of the step that places groups, or `NoCorner` of the step that splits faces). In 2500 random pairs (15000 calls) about one call in seven was answered, and no answer had a wrong volume.
+- Radii or axes that differ by the tolerance or more: the walls are two, and the bodies are judged as separate walls, which the guard band can refuse.
+
+**When it matters.** Pins and bushes of imported parts, whose axes are rarely exact, most of all where they share little of a wall.
+
+**Options.**
+1. **Take the slanted and wavy edges as a task of their own,** with fitted p-curves on walls. Recommended. The leaning walls go with the touches of P5-41.
+2. Compare the walls only over the angles that both have, which takes the third.
+
+**Cost.** Nothing is wrong in a result.
+
+**Source.** P5-39, a plug in a hole.
 
 ## A box and a drum: near misses
 

@@ -1353,6 +1353,34 @@ them it names another edge and face that lie on one another.
   `a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_let_lie_there`,
   which expects `Ok`.
 
+## A plug in a hole is answered (P5-39) — 2027-01-01
+
+Walls of one cylinder with one solid on each side are no longer refused. Five
+tests asked for a refusal of such a pair. Each keeps its name and asks it of
+walls with both solids on one side, which are still refused, and the old pair
+is in a new test with its answer.
+
+- `walls_on_one_another_are_not_taken_even_facing_two_ways`
+  (`edge_contacts/tests.rs`): the drum's wall with itself is given as facing one
+  way, and `lifted` takes the tolerance. The old case, facing two ways, is in
+  `walls_that_are_one_are_taken_facing_two_ways`, which expects it to be taken.
+  The end of the old name, "even facing two ways", no longer says what it asks.
+- `rims_of_a_plug_in_a_hole_lie_in_its_wall` (`edge_contacts/tests/curved.rs`):
+  the rims and labels of the plug are checked as before. The refusal is asked of
+  a ring inside the plate with its bore on the hole. The old pair, now answered
+  in every order and operation, is in `a_plug_in_a_hole_is_taken`, and its
+  volumes in `assemble/tests/plugs.rs`.
+- `a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well`, same file:
+  the plug that reached into the ring's hole is a thin ring that reaches down
+  round it. The old pair is in `a_plug_sunk_in_the_mouth_of_a_ring_is_taken`.
+- `a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused`
+  (`assemble/tests/drums_on_planes.rs`): the plug from 7 to 9 is a tube from 7 to
+  9 round the hole. The old pair is in
+  `a_plug_sunk_in_a_blind_hole_shuts_a_cavity_in`: the union is `VoidResult`,
+  the intersection empty, and each difference is its first body.
+- The test of the same name in `assemble/tests/flush.rs`: the cap from 7 is a
+  tube from 7. The old pair is in `a_cap_sunk_in_a_blind_hole_shuts_a_cavity_in`.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

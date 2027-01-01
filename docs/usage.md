@@ -5353,8 +5353,8 @@ assert_eq!(pipe.body().faces().len(), 4);
 
 ## Booleans
 
-**Not supported yet**, each a typed error: faces on one cylinder that touch or
-overlap, an edge along which the two bodies cross while it lies in a face,
+**Not supported yet**, each a typed error: walls on one cylinder with both
+solids on one side, an edge along which the two bodies cross while it lies in a face,
 except as said below, a curved edge that lies in a
 cylinder's wall or along an edge of the other body (a circle along a circle
 edge is answered, as said below), tangent contact, equal
@@ -5387,9 +5387,26 @@ drum of its own radius, or a ring on a ring with one bore. The two whole
 circles must be one: the distance of their centres, the difference of their
 radii and what their tilt adds are together strictly under the tolerance. The
 stretch they share is one edge of the result, reported as `Merged`. Their
-walls must leave that edge in opposite directions. Two drums of one radius that
+walls must leave that edge in opposite directions, or be walls that are on one
+another with one solid on each side, as below. Two drums of one radius that
 share part of their height are still refused, and so are two that are flush at
 an end with one of them tilted, although their walls part further along.
+
+Round walls may lie on one another with one solid on each side: a plug in a
+hole, flush with its ends, short of them or proud of them, a collar on a shaft,
+a groove filled again. The two walls must be one cylinder: over the heights that
+both have, the difference of their radii and the distance of their axes are
+together strictly under the tolerance. A union drops what they share and joins
+the bodies there, an intersection has nothing of it, and a subtraction keeps the
+target's wall. A seam of the second body inside a wall of the first is not
+drawn. A subtraction leaves no mark of the tool on the target's faces, but
+vertices where the tool's rims and seam meet the target's edges: a plate less a
+plug that sits inside its hole keeps its 7 faces and their IDs, with 12
+vertices and 17 edges where it had 10 and 15. A union whose walls shut a hollow
+in is `BooleanFault::VoidResult`, as where a plug stops above the floor of a
+blind hole. If any two walls on one another have both solids on one side, the
+call is refused whole, as `EdgeOnFace`. So are walls with a slanted or wavy edge
+where they are shared ([enhancements](enhancements.md)).
 
 Rings and drums need not match to stand on one another: a circle of one that is
 not one circle with a circle of the other may lie in its flat cap, which leaves

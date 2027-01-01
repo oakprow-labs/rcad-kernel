@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::edge_contacts::walls::{heights_of, span, walls_apart, walls_are_one};
-use geometry::Ellipse;
+use geometry::{BoundingBox, CurveDerivatives, Ellipse, GeometryError};
 use nurbs::{KnotVector, NurbsCurve};
+use std::any::Any;
+use std::sync::Arc;
 
 fn wall_at(base: [f64; 3], up: Vector3, radius: f64) -> Cylinder {
     let [x, y, z] = base;
@@ -243,4 +245,49 @@ fn the_heights_of_a_spline_are_those_of_its_control_points() {
     let points = vec![p(0.0, 0.0, 0.0), p(1.0, 0.0, 4.0), p(2.0, 0.0, 0.0)];
     let bow = NurbsCurve::new(knots, points, vec![1.0; 3]).unwrap();
     assert_heights(heights_of(&bow, &axis).unwrap(), [0.0, 4.0]);
+}
+
+/// A line as a curve type of the caller's own.
+struct OwnLine(Line);
+
+impl Curve for OwnLine {
+    fn domain(&self) -> ParameterRange {
+        self.0.domain()
+    }
+
+    fn evaluate(&self, u: f64) -> Result<Point3, GeometryError> {
+        self.0.evaluate(u)
+    }
+
+    fn derivatives(&self, u: f64, order: usize) -> Result<CurveDerivatives, GeometryError> {
+        self.0.derivatives(u, order)
+    }
+
+    fn bounding_box(&self) -> Result<BoundingBox, GeometryError> {
+        self.0.bounding_box()
+    }
+
+    fn restricted(
+        &self,
+        range: ParameterRange,
+        tolerance: Tolerance,
+    ) -> Result<Arc<dyn Curve + Send + Sync>, GeometryError> {
+        self.0.restricted(range, tolerance)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn moved(&self, by: &RigidTransform) -> Result<Arc<dyn Curve + Send + Sync>, GeometryError> {
+        self.0.moved(by)
+    }
+}
+
+// An error here would refuse two walls that are far apart.
+#[test]
+fn the_heights_of_a_curve_of_the_callers_own_are_not_known() {
+    let axis = frame(p(0.0, 0.0, 0.0), UP, EAST);
+    let line = Line::between(p(2.0, 0.0, 5.0), p(3.0, 0.0, 2.0), tolerance()).unwrap();
+    assert_eq!(heights_of(&OwnLine(line), &axis).unwrap(), None);
 }

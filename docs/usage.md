@@ -5369,8 +5369,9 @@ flush. Two faces are on one plane if, wherever one is over the other, they are
 strictly closer than the tolerance. Two such planes that meet at an edge can
 each be that close while the two bodies' edges or corners there are the
 tolerance or more apart, and the call can then be refused, as
-`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. What the
-two share of the plane is one region:
+`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. So can
+bodies whose overlap is under about 32 tolerances wide. What the two share of
+the plane is one region:
 
 - With one body on each side, a union drops it and joins the bodies there, and
   an intersection has nothing of it.

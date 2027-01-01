@@ -518,7 +518,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **What.** `choose_groups`, the step of a boolean that places each group of faces against the other operand, has four limits.
 - It asks about two points of a group. If the steps before lose a crossing with all its arcs (see "New arcs" below), the other body comes through the group, and that is noticed only if one of the two points is on the other side. If not, the whole group is kept or dropped with no error.
-- Faces of the two operands that lie on one another are known from the contacts round them. A point on such a face is taken only for a listed pair, and `touching_contacts` refuses the pairs that are not solved (P5-38, P5-39).
+- Faces of the two operands that lie on one another are known from the contacts round them. A point on such a face is taken only for a listed pair, and `touching_contacts` refuses the pairs that are not solved (P5-39).
 - A point that is on the other operand, or that no ray places, is an error at once. No other point of the group is tried. A point well inside its group is on the other operand where that passes under the tolerance along the face, such as a sheet that crosses the face at under about 4 degrees.
 - A face of the other operand on a surface other than a plane or a cylinder mostly makes it `UnsupportedSurface`, as the entry on a point in a solid says.
 
@@ -563,7 +563,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **Options**
 1. **Leave them.** Recommended: each needs the step that fails to say more.
-2. **Give each near miss a fault of its own,** as P5-38 to P5-43 take the cases.
+2. **Give each near miss a fault of its own,** as P5-39 to P5-43 take the cases.
 3. **Name the operand entity that a piece is of.** The split steps know it.
 4. **Tell an unsupported curve as `UnsupportedPair` from every step that meets it,** with the edge or face that the step holds.
 
@@ -648,19 +648,27 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** The fix for faces at a right angle, after P5-38, part 1.
 
-## Round rims that cross on one plane can be slow
+## Booleans still halve every curved p-curve all round
 
-**What.** A boolean whose round rims cross on one flat face can take seconds in a release build. A review of the change that answered these calls measured 2.0 s for one union of a cube with a blind pocket of radius 2.5 and two joined drums of radius 5 and 2.5 flush with it, at a unit of 1 mm, 2.0 s for a ring of radius 4 and 2 with a drum of radius 2 on it at 30 mm, and 13.95 s for the worst call of its sweep, at 30 mm. Its sweep had no call over 0.5 s before the change, where these were refused. A second review sweep, four processes at once, answered 2,021 calls that the change lifts from `EdgeOnFace`: the median took 24 ms, but about one in nine took over 0.5 s (236), 84 over 2 s and 6 over 10 s, up to 13.2 s at a unit of 1000 mm, so it is not confined to units of 1 mm and 30 mm. The times are somewhat high for the shared machine. One call of it that was refused (`UnsupportedPair`, 1000 mm per unit) took 26.8 s; it was not timed before the change. A third review found a plain pair that takes 60 to 73 s for each of its six calls at 1000 mm per unit, and 2.0 to 2.3 s at 1 mm per unit, on a shared machine: a drum of radius 2.5 at (4, 2.5) less a coaxial one of radius 1.5, height 0 to 3, and on it a drum of radius 2 at (6, 2.5) joined with one of radius 4 at (2.5, 5), height 3 to 5. So the time grows with the unit.
+**What.** A boolean flattens the p-curves of a face with no point to stay clear of, so every curved one is halved all round to half the tolerance. On obliquely cut drums and drums drilled across at 1000 mm per unit this was 9.7 of 33 s of boolean time in a smaller timed sample. Placing a point on a drum drilled across still takes about 2.8 ms there (3.7 s over 1,306 points), nearly all of it (3.6 s) measuring the point against the spline edges.
 
-**When it matters.** For a caller that combines many round parts set on one face. The answers are right.
+**Measured.** `locate_in_face` halves a circle, an ellipse or a spline p-curve only next to the point. For splines, on obliquely cut drums, drums drilled across and lofts, with the same answers byte for byte (6,192 boolean calls and 297,561 point queries, release build, shared machine), total time before and after was:
 
-**Cause.** Not isolated. In the one case timed step by step, nearly all the time went into finding and judging the contacts. In the slow pair of the third review about 58 s went into judging them, 1.3 s into finding new vertices and 0.5 s into finding stretches. The likely place is `overlapping` in `crates/kernel/src/edge_contacts.rs`, which follows each curved side of a face with 32 straight pieces and tests points against the face.
+| mm per unit | point queries | booleans |
+|---|---|---|
+| 1 | 62 s, 32 s | 122 s, 110 s |
+| 30 | 173 s, 35 s | 262 s, 200 s |
+| 1000 | 447 s, 36 s | 646 s, 466 s |
+
+At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to about 0.012 ms. For round rims on flat faces the slowest boolean of a sweep of 20,392 calls fell from 65 s to 0.2 s.
+
+**When it matters.** For many booleans on large bodies with curved faces. The answers are right.
 
 **Options.**
-1. **Profile it and cut the work there,** for example by comparing boxes before the point-in-face test. Recommended.
-2. Leave it until a model needs it.
+1. **Time the rest of a boolean first.** Recommended: flattening is less than a third of the time measured.
+2. Flatten only where the other loop or the points asked about are near, or keep the pieces of a face between calls.
 
-**Source.** P5-38, curved edges in flat faces.
+**Source.** P5-38, curved edges in flat faces; PR #512 and PR #514.
 
 ## Flush faces: what is left
 
@@ -668,6 +676,7 @@ real p-curve and expect it kept on a side that has no face.
 - The faces of one plane in a result are not joined: the outline of each overlap stays as edges. P5-53 is the separate operation.
 - With the operands swapped, an edge of the second body that is drawn inside a face of the first, and its ends, have other IDs. The shape is the same.
 - Drums of one radius stacked with their axes more than the tolerance and only a few of them apart can be answered, where the direction of the offset leaves no rim contact. The result has the right volume and passes `validate_geometry`, but has slivers on the caps, and a further boolean across the joint can be `Unsolved`: it was in 75 of 90 such unions joined with a box, the other 15 being `GuardBandViolation` (axes 1.5 tolerances apart). Such pairs were answered before drums were joined. Stacked drums whose radii or axes differ by less than the tolerance are joined, but a further boolean whose flat face cuts the wall at the joint at a lean can be `Unsolved`. With radius 2, joined with a box whose side is at x = 1.8, all of 8 seams failed for radii 0.5 tolerances apart or for axes 0.75 of it apart along x; with radii 0.98 of it apart they also failed at x = 1.2 and 0.62. Drums in line and of one radius were answered in all of these. A drum that stands on the mouth of a hole of its radius and is tilted within the tolerance can be `SingularIntersection`, for the two walls cross as whole surfaces; it was `EdgeOnFace` before drums were joined.
+- Round walls that overlap by a lens under about 32 tolerances wide can be `Unsolved`: no point of a piece is 16 tolerances from its edges (see "Groups of faces"). Drums of radius 2 and 2.5 that overlap by 28 tolerances are refused, and by 40 are answered.
 - A round rim that only touches a straight edge of the face it lies on, such as that of a drum of radius 2 standing at (6, 4) on a cube of side 8, is `TangentContact`.
 - Nearly flush faces that are tilted by about the tolerance are often `TangentContact` from the step that finds the vertices.
 - Faces whose planes are off by exactly the tolerance are not taken as one plane, and the call can still be refused, as `EdgeOnFace`, `TangentContact`, `GuardBandViolation` or `Unsolved`.
@@ -676,7 +685,7 @@ real p-curve and expect it kept on a side that has no face.
 - An overlap that only a stored tolerance makes is `EdgeOnFace`.
 - Flush faces within the tolerance of one another are a gap apart, and far from the origin `Body::volume` counts such a gap times the distance: see "Volume far from the origin loses accuracy". A sweep placed up to about 1 km out saw 57.8 mm3 for a box of 64 mm3, which measured 64 once moved back.
 
-**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third, for round parts stacked with axes that are badly known. The fourth, for round parts set against an edge. The others, for imported parts with small gaps and tilts.
+**When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third, for round parts stacked with axes that are badly known. The fourth, for round parts that overlap only by a thin lens. The fifth, for round parts set against an edge. The others, for imported parts with small gaps and tilts.
 
 **Options.**
 1. **Leave the IDs and the tilts, and look at the slivers with the near misses of P5-39,** which takes stacked cylinders. Recommended.
@@ -735,7 +744,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 
 **Options**
-1. **Leave the refusals to the tasks for touching operands** (P5-38, P5-39, P5-41), and the measure to its own fix. Recommended.
+1. **Leave the refusals to the tasks for touching operands** (P5-39, P5-41), and the measure to its own fix. Recommended. P5-38 answered flat faces on one plane, and left the refusals above that tests pin as they were.
 2. **Hold faces and vertices apart by the guard band,** as vertices are, so that the near misses are `GuardBandViolation`.
 
 **Cost.** Option 2 is a change to `new_vertices`, and it refuses cases that give right bodies today.
@@ -5560,7 +5569,7 @@ The checker also does not look at three kinds of damage: a `contact` flipped bet
 
 **What.** Two planes are `Coincident` if one whole patch is less than the tolerance from the other's plane. Two patches that overlap in part, tilted so that the gap stays under the tolerance over the overlap but not over either whole patch, give the line where the carriers cross instead, whose position is poorly determined.
 
-**When it matters.** When P5-38 and P5-39 handle coplanar faces of imported bodies that overlap in part.
+**When it matters.** For coplanar faces of imported bodies that overlap in part. A boolean measures the gap over the shared part itself where two flat faces leave a contact (P5-38, `overlapping` in `crates/kernel/src/edge_contacts.rs`), but `intersect_surfaces` still judges the whole patches, and faces tilted by about the tolerance can be refused (see "Flush faces: what is left").
 
 **Options**
 1. **Measure the gap over the shared region**, the first patch clipped by the second projected onto it, and over the second by the first. Recommended once such faces show up.
@@ -5654,7 +5663,7 @@ Moving both cylinders fits the curves anew. Of 300 moved pairs with axes 0.01 ra
 
 As for planes, a pair that is one surface only where both patches reach, and neither whole patch is within the tolerance of the other, is not `Coincident`.
 
-**When it matters.** When P5-38 and P5-39 handle overlapping cylindrical faces of imported bodies.
+**When it matters.** When P5-39 handles overlapping cylindrical faces of imported bodies.
 
 **Options**
 1. **Leave it.** Recommended: the surfaces are only that accurate.
@@ -6007,7 +6016,7 @@ A very small curve that only touches the plane can give the error too, though a 
 **When it matters.** When P5-27 casts a ray along a surface's carrier but off the face: it drops the ray as a `LiesIn`, though no point of the face is hit.
 
 **Options**
-1. **Keep the carrier rule.** Recommended: it matches `Coincident`, and the patch overlap is P5-38 and P5-39's.
+1. **Keep the carrier rule.** Recommended: it matches `Coincident`, and the overlap of the patches is the boolean's to work out, as it does for flat faces on one plane (P5-38) and as P5-39 is to for cylinders.
 2. **Report `Empty` when the curve is off the patch**, which needs a patch test of a whole curve, not a point.
 
 **Cost.** Option 2 adds a test of the curve's extent against the domain rectangle to `finish` in `crates/intersect/src/curve_surface.rs`, and changes what `LiesIn` means.
@@ -6157,10 +6166,10 @@ Under that limit:
 
 **What.** `intersect_curve_curve` lets a knot of a spline bound a stretch only if the curves are one beside it: by rounding alone apart, at more places than two curves of their degrees can meet in. A spline that was fitted to a line for a part of its way, and then leaves it, is one point if the fit is off by more, as a shallow crossing is. A stretch between ends of open curves does not ask for that.
 
-**When it matters.** For P5-38, if a face's edge was fitted along a part of another.
+**When it matters.** For a boolean, if a face's edge was fitted along a part of another. P5-38 answers flat faces on one plane, but a spline edge in contact is still `EdgeOnFace`, so no boolean reaches this.
 
 **Options**
-1. **Leave it** until P5-38 meets such an edge. Recommended: an edge is better split where it leaves the other.
+1. **Leave it** until a boolean takes spline edges in contact. Recommended: an edge is better split where it leaves the other.
 2. **Let a knot bound a stretch at a looser distance.** Two splines that cross at a shallow angle, with knots on both sides of the crossing, then run together, and the crossing is lost.
 
 **Cost.** Option 2 is one comparison in `is_one` in `crates/intersect/src/curve_curve/runs.rs`, and a rule for the crossings.
@@ -6385,11 +6394,11 @@ Two more cases of the same kind were found in review:
 **When it matters.** The first, where the boolean is to refuse every near miss inside the guard band: the corpus of P5-20 asks for `GuardBandViolation` for two cylinders side by side in it, and this step gives it only where vertices or points of the two come that near. The second, for a caller who reads which fault it was. The third, for very small round features resting on a face. The fourth, for bodies that meet edge over edge within the tolerance and not exactly. The fifth, for an edge that nears another twice within a few parts. The sixth, for P5-23: it cuts the curve of two faces at these vertices and takes an end with no vertex for an internal fault, and the curve from the vertex on the face's edge to the lost crossing has such an end (see "New arcs" below).
 
 **Options**
-1. **Leave the first five until P5-38 and P5-41.** Recommended: each takes one of these up with the machinery it needs. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
+1. **Leave the first five until P5-41.** Recommended: it takes them up with the machinery they need. P5-36 intersects curve with curve, which finds where two edges pass without sampling and tells one contact from two.
 2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
 3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended before the first public boolean: `new_arcs` is the first step that needs them.
 
-**Cost.** Option 2 adds a comparison of surfaces that P5-38 writes anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
+**Cost.** Option 2 adds a comparison of surfaces, which P5-39 writes for cylinders anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
 
 **Source.** P5-22 (`crates/kernel/src/new_vertices.rs`, `new_vertices/approach.rs`).
 
@@ -6445,7 +6454,7 @@ Their walls cross at 78.7 degrees (a and b), 74.1 (a and c) and 10.1 (b and c). 
 
 **What.** The plan's text for P5-20 does not settle the answer for two cases, so the corpus leaves them out. A cylinder that fits a box exactly (a void touching the walls) has a curved face tangent to planar faces along lines, and the plan does not say whether the result is a fault or a body. A true vertex-on-edge case cannot be made from axis-aligned boxes, which meet only corner to corner or edge to edge; it needs a vertex of one operand on an edge of the other, as a rotated or wedge-shaped operand gives.
 
-**When it matters.** When P5-22, P5-38 or P5-43 decide how tangent and incident features are found: a boolean that is wrong for these two meets would pass the corpus.
+**When it matters.** When P5-41 or P5-43 decide how tangent and incident features are found (P5-22 and P5-38 are done without these cases): a boolean that is wrong for these two meets would pass the corpus.
 
 **Options**
 1. **Ask for the answer, then add both.** Recommended: the owner states the expected result of each (fault or body, and the volume), and the cases go into `crates/kernel/tests/hard_cases.rs` with the same three operations as the others. The vertex-on-edge case needs a wedge or a rotated box, built with `test-bodies`.

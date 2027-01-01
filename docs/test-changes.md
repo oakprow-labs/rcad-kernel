@@ -1299,6 +1299,12 @@ given. Each old expectation is `EdgeOnFace`.
 A difference that is its first body is checked by its volume and area, not by
 its counts.
 
+The same pair has a second test of that name in `assemble/tests/flush.rs`, which
+came in from `gpullela/dev`. It changes in the same way: the cap stands from 7
+to 10 for the refusal, and the old pair, the cap from 8, is in
+`a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it` there, for both
+seams of the bore and in both orders.
+
 `not_yet_answered` (`assemble/tests/ring_sectors.rs`) is narrower: `EdgeOnFace`
 is allowed only for a pair with a wall of one on a wall of the other.
 

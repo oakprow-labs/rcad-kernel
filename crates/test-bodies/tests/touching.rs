@@ -729,3 +729,45 @@ fn a_short_side_does_not_hide_two_that_part_slowly() {
     assert_ne!(body(&solid.clone().union(post.clone())), Some(true));
     assert_ne!(body(&post.union(solid)), Some(true));
 }
+
+// A body and the same one within 1e-11 of it, off to the same side everywhere:
+// 100 by 100 by 64, and two drums on one axis. The oracle takes one for the
+// other, so it is off by at most what its text states: 2e-11 times the area of
+// every face, and the width of the scene times the height of every upright edge.
+#[test]
+fn copies_that_are_taken_as_one_move_a_volume_by_no_more_than_is_stated() {
+    let (d, e, width) = (7e-12, 9.9e-12, 2.0_f64.sqrt() * 100.0);
+    let inner = |x: f64, y: f64, z: f64| boxed([x, y, z], [100.0 - x, 100.0 - y, 64.0 - z]);
+    let whole = inner(0.0, 0.0, 0.0);
+    let box_sum = 2.0 * 1e4 + 4.0 * 6400.0 + 4.0 * 64.0 * width;
+    let drum_sum = 2.0 * PI * 50.0 * (50.0 + 64.0);
+    let (one, two) = (
+        drum([0.0; 2], 50.0, [0.0, 64.0]),
+        drum([0.0; 2], 50.0 - e, [e, 64.0 - e]),
+    );
+    // What the smaller lacks, to first order.
+    let lost = |x: f64, y: f64, z: f64| 2.0 * (6400.0 * (x + y) + 1e4 * z);
+    let drum_lost = PI * 50.0 * e * 2.0 * (64.0 + 50.0);
+    let cut = whole.clone().intersection(inner(e, 0.0, e));
+    for (solid, want, sum) in [
+        (
+            cut.intersection(inner(0.0, e, e)),
+            640_000.0 - lost(e, e, e),
+            3.0 * box_sum,
+        ),
+        (whole.union(inner(d, d, e)), 640_000.0, 2.0 * box_sum),
+        (
+            one.clone().union(two.clone()),
+            PI * 160_000.0,
+            2.0 * drum_sum,
+        ),
+        (
+            one.intersection(two),
+            PI * 160_000.0 - drum_lost,
+            2.0 * drum_sum,
+        ),
+    ] {
+        let off = (solid.volume() - want).abs();
+        assert!(off < 2e-11 * sum, "{off} is over {}", 2e-11 * sum);
+    }
+}

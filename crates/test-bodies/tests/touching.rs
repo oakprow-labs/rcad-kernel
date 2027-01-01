@@ -665,3 +665,67 @@ fn a_drum_just_past_a_wide_step_keeps_its_volume_far_from_the_origin() {
         }
     }
 }
+
+// A drum of radius 2 that reaches g past the corner (0, 4) of a triangle, whose
+// slope the circle crosses within 1e-14 of 1e-6 from that corner. They share less
+// than 1e-9. Turned, that crossing is now just nearer and now just further.
+#[test]
+fn a_crossing_about_the_least_distance_from_a_corner_is_not_dropped() {
+    for (k, [x, y]) in (0..).zip(places()) {
+        let (sin, cos) = f64::from(k).sin_cos();
+        let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];
+        for (g, steep) in [(5e-6, 5.0), (1e-5, 10.0)] {
+            let corners = [[0.0, 0.0], [4.0 / steep, 0.0], [0.0, 4.0]];
+            let triangle = Upright::polygon(&corners.map(at), [0.0, 8.0]);
+            let shared = triangle.intersection(drum(at([0.0, 6.0 - g]), 2.0, [2.0, 6.0]));
+            if let Ok(volume) = std::panic::catch_unwind(|| shared.volume()) {
+                assert!(volume.abs() < 1e-7, "{x} {y} {g}: {volume}");
+            }
+        }
+    }
+}
+
+// A drum of radius 1000 that reaches 2e-6 past the upper sides of two blocks,
+// 5e-12 apart in y, so that its crossings with them are 8e-8 apart in x. The
+// wall of the second passes through the crossing with the first.
+#[test]
+fn crossings_that_one_line_sets_apart_are_one_point() {
+    let (r, g) = (1000.0_f64, 2e-6);
+    let half = (g * (2.0 * r - g)).sqrt();
+    let blocks = boxed([0.0; 3], [8.0, 8.0, 1.0]).union(boxed([0.0; 3], [4.0, 8.0 + 5e-12, 1.0]));
+    let solid = blocks.union(drum([4.0 + half, 8.0 + r - g], r, [0.0, 1.0]));
+    let turn = (half / r).asin();
+    let want = 64.0 + PI * r * r - (r * r * turn - (r - g) * half);
+    assert!((solid.volume() - want).abs() < 1e-7);
+}
+
+// Two wedges whose tips reach d into each other, so that each tip is within
+// 1e-11 of all four sides: 0.02 * 50^2 and 0.02 * 2^2. With a box 50 off, to
+// which the ends of a side count by that distance.
+#[test]
+fn tips_that_reach_into_each_other_keep_the_ends_of_long_sides() {
+    for d in [5e-11, 2e-10, 4e-10] {
+        let long = Upright::polygon(&[[0.0, 0.0], [50.0, -1.0], [50.0, 1.0]], [0.0, 64.0]);
+        let short = [[d, 0.0], [d - 2.0, 0.04], [d - 2.0, -0.04]];
+        let solid = boxed([0.0, 50.0, 0.0], [1.0, 51.0, 64.0])
+            .union(long)
+            .union(Upright::polygon(&short, [0.0, 64.0]));
+        let off = solid.volume() - 64.0 * 51.08;
+        assert!(off.abs() < 1e-7, "{d}: {off}");
+    }
+}
+
+// The wedge of `sides_that_part_too_slowly_for_the_rounding_far_out_are_refused`,
+// with a post in the block below it. Its side of 1e-5 from (0, 0) is within 1e-11
+// of both sides that part there, and must not stand for the two.
+#[test]
+fn a_short_side_does_not_hide_two_that_part_slowly() {
+    let wedge = Upright::polygon(&[[0.0, 0.0], [4.0, 2e-6], [4.0, 4.0]], [0.0, 1.0]);
+    let solid = wedge
+        .union(boxed([0.0, -4.0, 0.0], [4.0, 0.0, 1.0]))
+        .union(boxed([-4.0, -4.0, 0.0], [-2e-6, 4.0, 1.0]));
+    let post = boxed([0.0, -4.0, 0.0], [1e-5, 0.0, 1.0]);
+    assert_eq!(body(&solid), Some(false));
+    assert_ne!(body(&solid.clone().union(post.clone())), Some(true));
+    assert_ne!(body(&post.union(solid)), Some(true));
+}

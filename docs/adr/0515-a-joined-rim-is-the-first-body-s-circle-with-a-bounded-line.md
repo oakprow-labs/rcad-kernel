@@ -36,3 +36,5 @@ Two bodies stacked end to end have rims that run along one another. The pair bec
 - crates/kernel/src/arc_edges.rs (`edge_on_edge`, `pcurve_on_wall`, `rim_on_cap`, `turns_within`)
 - crates/geometry/src/parameter_range.rs (`ParameterRange::MAX_ANGLE`)
 - docs/adr for PR 501, on two edges along one line that the bodies cross along
+
+Edit (2027-01-01): PR #PRNUM joins these contacts in the boolean, and `rim_on_cap` now returns `OffPatch` where the cap's own circle leaves the domain.

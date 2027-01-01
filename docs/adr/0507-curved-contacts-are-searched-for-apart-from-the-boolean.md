@@ -40,3 +40,5 @@ P5-38 has to answer a drum, a round hole or an oblique cut that is flush with a 
 - `crates/kernel/src/edge_contacts/tests/curved.rs`.
 
 Edit (2026-12-31): PR #508 answers curved contacts in flat faces. "The boolean passes `false`. Only tests pass `true`" no longer holds: the boolean passes `true`, and only a test passes `false`. "`keep_off` and `new_arcs` still take a contact as the chord between its ends" no longer holds: both take a curved contact by its range of the curve. The Revisit line "curved contacts are answered; drop the flag" has come about, and the flag is kept on purpose, for the test that pins that no stretches of a rim are looked for without it.
+
+Edit (2026-12-31): PR #511 finds rims that run along rims. "A rim in a cylinder's wall, a spline edge, a curved edge along an edge of the other body and a face that is not a plane stay `EdgeOnFace`" no longer holds for the search: a circle edge along a circle edge that is one circle with it is found as a contact, also where the face is a cylinder's wall. `touching_contacts` still refuses each such contact as `EdgeOnFace`.

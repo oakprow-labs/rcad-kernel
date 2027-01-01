@@ -9,14 +9,17 @@ use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use approach::passes;
-use geometry::{Circle, Curve, Ellipse, GeometryError, Line, Plane, Point3, Surface, Vector3};
+use geometry::{
+    Circle, Curve, Cylinder, Ellipse, GeometryError, Line, Plane, Point3, Surface, Vector3,
+};
 use intersect::{
     Contact, CurveSurfaceIntersection, CurveSurfacePoint, IntersectError, intersect_curve_surface,
 };
-use lying::{shares_a_stretch, shares_only_points};
+use lying::{Shared, shared_stretches, shares_only_points};
 use merge::{Group, Node, join};
 use numeric::Tolerance;
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{PI, TAU};
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError, Vertex};
 
 const SIDES: [Operand; 2] = [Operand::First, Operand::Second];
@@ -306,13 +309,76 @@ fn lying_ends(
     Ok(hits)
 }
 
-/// Whether two straight edges are within `reach` of one another for a stretch
-/// that is as long as that or more.
+/// How far two circles are from being one: the difference of the radii, the
+/// distance between the centres, and the larger radius times the sine of the
+/// angle between their planes.
+pub(crate) fn circles_apart(one: &Circle, other: &Circle) -> f64 {
+    let [a, b] = [one.frame(), other.frame()];
+    let radii = (one.radius() - other.radius()).abs();
+    let centres = (a.origin() - b.origin()).length();
+    let tilt = a.z_axis().cross(b.z_axis()).length();
+    radii + centres + one.radius().max(other.radius()) * tilt
+}
+
+/// Whether two circle edges are within `reach` of one another for a stretch:
+/// their circles are one, strictly, and one of the edges is a whole turn, or
+/// the middle between two neighbouring ends that they share, going round, is on
+/// both.
+fn arcs_run_together(
+    one: &Circle,
+    other: &Circle,
+    reach: Tolerance,
+) -> Result<bool, NewVertexError> {
+    if circles_apart(one, other) >= reach.linear() {
+        return Ok(false);
+    }
+    // The ends that they share, each with its angle on `one`, on from the start
+    // of its domain.
+    let (frame, domain) = (one.frame(), one.domain());
+    let turned = |angle: f64| domain.start() + (angle - domain.start()).rem_euclid(TAU);
+    let mut shared = Vec::new();
+    for (arc, onto) in [(one, other), (other, one)] {
+        let ends = arc.domain();
+        let [start, end] = [arc.evaluate(ends.start())?, arc.evaluate(ends.end())?];
+        if ends.length() > PI && start.coincides_with(end, reach) {
+            return Ok(true);
+        }
+        for point in [start, end] {
+            if point.coincides_with(foot_on(onto, point, reach)?, reach) {
+                let out = point - frame.origin();
+                let angle = out.dot(frame.y_axis()).atan2(out.dot(frame.x_axis()));
+                shared.push((turned(angle), point));
+            }
+        }
+    }
+    shared.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let after = shared.iter().skip(1).copied();
+    let round = shared.first().map(|&(angle, point)| (angle + TAU, point));
+    for (&(from, a), (to, b)) in shared.iter().zip(after.chain(round)) {
+        let middle = turned(0.5 * (from + to));
+        // Past the end of its domain, `one` is not there.
+        if a.coincides_with(b, reach) || domain.check(middle).is_err() {
+            continue;
+        }
+        let middle = one.evaluate(middle)?;
+        if middle.coincides_with(foot_on(other, middle, reach)?, reach) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether two straight edges, or two circle edges, are within `reach` of one
+/// another for a stretch that is as long as that or more.
 fn run_together(
     one: &(dyn Curve + Send + Sync),
     other: &(dyn Curve + Send + Sync),
     reach: Tolerance,
 ) -> Result<bool, NewVertexError> {
+    let circles = [one, other].map(|curve| curve.as_any().downcast_ref::<Circle>());
+    if let [Some(one), Some(other)] = circles {
+        return arcs_run_together(one, other, reach);
+    }
     if !one.as_any().is::<Line>() || !other.as_any().is::<Line>() {
         return Ok(false);
     }
@@ -425,8 +491,9 @@ fn touches(
 /// Refuses an edge that lies in the carrier of a face and reaches it, at an
 /// end, where it meets another face, or by passing an edge of the face, unless
 /// it only touches it at points, or runs along it at the session tolerance and
-/// is straight, or is a circle or ellipse in a flat face and `curved` is set:
-/// such a stretch is judged as a contact.
+/// is straight, or `curved` is set and it is a circle or ellipse in a flat face,
+/// or a circle in a wall whose stretches are all along circle edges of it: such
+/// a stretch is judged as a contact.
 fn check_lying(
     shapes: &[Shape; 2],
     hits: &[Hit],
@@ -462,21 +529,21 @@ fn check_lying(
                 contacts.push(edge.curve().evaluate(t)?);
             }
         }
-        let flat = other
-            .body
-            .faces()
-            .get(face)?
-            .surface()
-            .as_any()
-            .is::<Plane>();
+        let surface = other.body.faces().get(face)?.surface().as_any();
+        let flat = surface.is::<Plane>();
         let face = (other.body, face);
         let curve = edge.curve();
         let any = curve.as_any();
         let conic = any.is::<Circle>() || any.is::<Ellipse>();
         let can_run = any.is::<Line>() || curved && conic && flat;
+        let along_rims = curved && any.is::<Circle>() && surface.is::<Cylinder>();
         if !contacts.is_empty()
             && !shares_only_points(face, curve, &bounds, &contacts, tolerance, at)?
-            && !(can_run && shares_a_stretch(face, curve, &bounds, tolerance)?)
+            && !match shared_stretches(face, curve, &bounds, tolerance)? {
+                Shared::Nowhere => false,
+                Shared::AlongCircles => can_run || along_rims,
+                Shared::Elsewhere => can_run,
+            }
         {
             return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
                 edge: EntityRef::edge(edge_id),
@@ -646,7 +713,8 @@ pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 /// The vertices of a boolean, with straight edges let run along faces and
 /// edges, and a vertex at each end of such a stretch. A curved edge that shares
 /// a stretch with a face is refused, but if `curved` is set, a circle or
-/// ellipse in a flat face is let run in it too.
+/// ellipse in a flat face is let run in it too, and a circle along circle
+/// edges of a wall.
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,

@@ -1,6 +1,7 @@
 //! Bodies with faces on one plane and both solids on one side of it. Through
 //! `run`, against the quarter cells, with the counts worked out by hand.
 
+use super::drums_on_planes::{assert_told as assert_calls, body};
 use super::touching_edges::{Grid, Operand, PLAIN, assert_oracle, go, grids, made};
 use super::*;
 use crate::boolean::run::{RunError, run};
@@ -653,26 +654,40 @@ fn three_slabs_stacked_with_gaps_under_the_tolerance_give_one_body_in_every_orde
     }
 }
 
-// Caps that share a whole rim: the rims refuse them, not the walls, which run
-// away from the rim in opposite directions.
+// Each pair shares half of its height: the walls are on one another.
 #[test]
 fn drums_that_share_a_whole_rim_are_still_refused() {
     let low = drum(&world(), [0.0; 3], [2.0, 4.0], 0.3).body;
-    let high = drum(&world(), [0.0, 0.0, 4.0], [2.0, 4.0], 0.3).body;
+    let high = drum(&world(), [0.0, 0.0, 2.0], [2.0, 4.0], 0.3).body;
     assert_fault([&low, &high], |fault| {
         matches!(fault, BooleanFault::EdgeOnFace { .. })
     });
-    // A ring on a ring with the same bore.
-    let ring = |z| {
-        let outer = drum(&world(), [0.0, 0.0, z], [3.0, 4.0], 0.3).body;
-        let bore = drum(&world(), [0.0, 0.0, z - 1.0], [2.0, 6.0], 0.3).body;
-        let [outer, bore] = on_one_source([&outer, &bore], 0);
-        let made = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
-        made.body().duplicate()
-    };
-    assert_fault([&ring(0.0), &ring(4.0)], |fault| {
+    // Two rings with the same bore.
+    assert_fault([&ringed(0.0), &ringed(2.0)], |fault| {
         matches!(fault, BooleanFault::EdgeOnFace { .. })
     });
+}
+
+/// A ring of radius 3 with a bore of 2, from `z` up by 4.
+fn ringed(z: f64) -> Body {
+    let outer = drum(&world(), [0.0, 0.0, z], [3.0, 4.0], 0.3).body;
+    let bore = drum(&world(), [0.0, 0.0, z - 1.0], [2.0, 6.0], 0.3).body;
+    let [outer, bore] = on_one_source([&outer, &bore], 0);
+    let made = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+    made.body().duplicate()
+}
+
+// A drum on an equal drum, and a ring on a ring with the same bore.
+#[test]
+fn bodies_end_to_end_with_a_whole_rim_are_joined() {
+    let low = drum(&world(), [0.0; 3], [2.0, 4.0], 0.3).body;
+    let high = drum(&world(), [0.0, 0.0, 4.0], [2.0, 4.0], 0.3).body;
+    let less = body(16.0 * PI, 24.0 * PI, [2, 3, 3]);
+    let told = [body(32.0 * PI, 40.0 * PI, [3, 5, 4]), None, less, less];
+    assert_calls([&low, &high], told, 1.0, "drums");
+    let less = body(20.0 * PI, 50.0 * PI, [4, 6, 4]);
+    let told = [body(40.0 * PI, 90.0 * PI, [6, 10, 6]), None, less, less];
+    assert_calls([&ringed(0.0), &ringed(4.0)], told, 1.0, "rings");
 }
 
 #[test]
@@ -682,10 +697,44 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
         let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
         let [outer, bore] = on_one_source([&cube, &bore], 0);
         let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
-        let cap = drum(&world(), [4.0, 4.0, 8.0], [2.0, 3.0], 0.3).body;
+        // A cap that reaches into the hole has its wall on that of the hole.
+        let cap = drum(&world(), [4.0, 4.0, 7.0], [2.0, 3.0], 0.3).body;
         assert_fault([holed.body(), &cap], |fault| {
             matches!(fault, BooleanFault::EdgeOnFace { .. })
         });
+    }
+}
+
+// The two share the rim only, so a union of them would touch itself there.
+#[test]
+fn a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it() {
+    let cube = cube(&PLAIN()).body;
+    for seam in [0.3, 1.3] {
+        let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
+        let [outer, bore] = on_one_source([&cube, &bore], 0);
+        let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+        let cap = drum(&world(), [4.0, 4.0, 8.0], [2.0, 3.0], 0.3).body;
+        let pocketed = [512.0 - 12.0 * PI, 384.0 + 12.0 * PI];
+        let short = [12.0 * PI, 20.0 * PI];
+        let pairs = [
+            ([holed.body(), &cap], pocketed),
+            ([&cap, holed.body()], short),
+        ];
+        for (pair, alone) in pairs {
+            let found = go(Operation::Union, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{found:?}");
+            };
+            let touches = matches!(error.fault(), BooleanFault::NonManifoldResult { .. });
+            assert!(touches, "{error:?}");
+            let shared = go(Operation::Intersection, pair, 0).unwrap();
+            assert!(shared.body().shells().is_empty());
+            let rest = go(Operation::Subtraction, pair, 0).unwrap();
+            let found = measures(rest.body(), 600.0);
+            for (found, want) in found.into_iter().zip(alone) {
+                assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
+            }
+        }
     }
 }
 

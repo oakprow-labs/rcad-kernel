@@ -5356,8 +5356,8 @@ assert_eq!(pipe.body().faces().len(), 4);
 **Not supported yet**, each a typed error: faces on one cylinder that touch or
 overlap, an edge along which the two bodies cross while it lies in a face,
 except as said below, a curved edge that lies in a
-cylinder's wall or along an edge of the other body (so two drums of one radius
-stacked, or a drum that plugs a hole of its own radius), tangent contact, equal
+cylinder's wall or along an edge of the other body (a circle along a circle
+edge is answered, as said below), tangent contact, equal
 cylinders that cross, a sheet, a cavity in an operand or in the result, and any
 face that is on neither a plane nor a cylinder, even one far from the other
 body. Nor is an edge on a curve type of the caller's own: a call with one may
@@ -5381,6 +5381,27 @@ the plane is one region:
 
 A circle or ellipse edge may lie in a flat face, as the rim of a drum that
 stands on a box, of a hole that starts at a face, or of an oblique cut.
+
+Circle edges of the two may run along one another, as where a drum stands on a
+drum of its own radius, or a ring on a ring with one bore. The two whole
+circles must be one: the distance of their centres, the difference of their
+radii and what their tilt adds are together strictly under the tolerance. The
+stretch they share is one edge of the result, reported as `Merged`. Their
+walls must leave that edge in opposite directions. Two drums of one radius that
+share part of their height are still refused, and so are two that are flush at
+an end with one of them tilted, although their walls part further along.
+
+Rings and drums need not match to stand on one another: a circle of one that is
+not one circle with a circle of the other may lie in its flat cap, which leaves
+a step there. Where the seams of two drums are in line, the seam vertices of
+circles that are near are near too. A gap between the caps of two such drums of
+one radius on one axis, of more than the tolerance and less than 100 tolerances,
+is then `GuardBandViolation`, and so are two drums on one axis that stand on one
+another and whose radii differ by more than the tolerance and less than 100
+tolerances. Two drums of one radius on one axis whose caps are sunk into one
+another by more than the tolerance are `EdgeOnFace`, wherever their seams are.
+Long drums that are slightly tilted on one another can be `TangentContact`
+([enhancements](enhancements.md)).
 
 The outline of a region stays as edges of the result: a union does not join the
 faces of one plane into one. A tool that only stands on the target of a

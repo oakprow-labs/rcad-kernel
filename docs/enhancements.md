@@ -748,6 +748,7 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 
 **What.** A boolean answers planes and cylinders that touch along a line only where the line is inside both faces (P5-41). Refused, as `TangentContact` except as said:
 - A seam or a corner of either face within the band of the line, where the two surfaces are within the tolerance of each other, and an edge that comes into the band other than where it crosses the line, or crosses it at under about 20 degrees. An edge of a hole that passes within the band may be answered, where it comes within the tolerance of the other surface and so is a touch of its own.
+- A face of the two with a spline edge, wherever that edge is: how near it comes to the line is not worked out.
 - A line that ends on the rim or the edge of both faces at once, drums that touch at one point, and an arc that leaves a point of the line.
 - A wall that leans from a plane, or from another wall, by a sine whose square times the radius is a 64th of the tolerance or more. The gap of a plane and a wall is taken to the radius, where a leaning rim reaches `r cos a`, and that of two walls in the cross-section of the wider: both are off by less than that product. Without this a very wide, very short drum, such as one of radius 2000 mm and height 0.1 mm at 1e-5 mm, would be taken as touching where it is further off.
 - A seam outside the band and within the guard band of a point of the line is `GuardBandViolation`.

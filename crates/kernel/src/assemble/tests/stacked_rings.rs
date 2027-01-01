@@ -401,6 +401,45 @@ fn seams_in_line_refuse_gaps_and_steps_only_while_their_vertices_are_near() {
     }
 }
 
+// Of one radius, the rim of each runs along the wall of the other. A smaller
+// drum sunk into a wider one is a plain union once its rim is clear of the cap.
+#[test]
+fn caps_of_one_radius_sunk_are_edge_on_face_and_a_smaller_drum_sinks_in() {
+    for seam in [0.0, 1.0, PI] {
+        for depth in [T, 300.0 * T, 1.0] {
+            let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - depth], 2.0, seam);
+            for pair in [[&low, &high], [&high, &low]] {
+                let what = format!("depth {depth} seam {seam}");
+                let fault = refused(go(Operation::Union, pair, 0), &what);
+                let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+                assert!(on, "{what}: {fault:?}");
+            }
+        }
+        for depth in [2.0 * T, 50.0 * T] {
+            let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - depth], 1.0, seam);
+            for pair in [[&low, &high], [&high, &low]] {
+                let what = format!("smaller, depth {depth} seam {seam}");
+                assert_guarded(go(Operation::Union, pair, 0), &what);
+            }
+        }
+        let depth = 300.0 * T;
+        let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - depth], 1.0, seam);
+        let want = [
+            12.0 * PI + PI * (2.0 - depth),
+            20.0 * PI + 2.0 * PI * (2.0 - depth),
+        ];
+        for pair in [[&low, &high], [&high, &low]] {
+            let what = format!("smaller, depth {depth} seam {seam}");
+            let found = go(Operation::Union, pair, 0);
+            let made = found.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert_eq!(made.body().faces().len(), 5, "{what}");
+            for (found, want) in measures(made.body(), 600.0).into_iter().zip(want) {
+                assert!((found - want).abs() < 1e-6 * want, "{what}: {found} {want}");
+            }
+        }
+    }
+}
+
 // Which side of the tolerance the radii are on here is a matter of last bits.
 #[test]
 fn radii_the_tolerance_apart_are_refused_or_right() {

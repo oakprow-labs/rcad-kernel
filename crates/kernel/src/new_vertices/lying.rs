@@ -76,11 +76,11 @@ pub(super) fn shares_only_points(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shared {
     Nowhere,
-    /// The curve is a circle, and each is along a circle edge of the face that
-    /// is one circle with it, strictly.
-    AlongCircles,
-    /// One is inside the face, or along another edge.
-    Elsewhere,
+    /// Each is inside the face, or along a circle edge of it where the curve is
+    /// a circle too and the two are one, strictly.
+    InsideOrAlongCircles,
+    /// One is along another edge.
+    AlongAnother,
 }
 
 /// Where `curve` runs in `face` of `body`, or along one of the
@@ -123,7 +123,7 @@ pub(super) fn shared_stretches(
             continue;
         }
         match locate_in_face(body, face, middle, tolerance)? {
-            PointInFace::Inside => return Ok(Shared::Elsewhere),
+            PointInFace::Inside => shared = Shared::InsideOrAlongCircles,
             PointInFace::OnEdge(on) => {
                 let on = body.edges().get(on)?.curve();
                 if foot_on(on, middle, tolerance)?.coincides_with(middle, tolerance) {
@@ -133,9 +133,9 @@ pub(super) fn shared_stretches(
                     let one = matches!(circles, [Some(one), Some(two)]
                         if circles_apart(one, two) < tolerance.linear());
                     if !one {
-                        return Ok(Shared::Elsewhere);
+                        return Ok(Shared::AlongAnother);
                     }
-                    shared = Shared::AlongCircles;
+                    shared = Shared::InsideOrAlongCircles;
                 }
             }
             _ => {}

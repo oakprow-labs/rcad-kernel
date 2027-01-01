@@ -563,3 +563,24 @@ fn a_wall_that_leans_too_far_for_its_radius_is_told_apart() {
         }
     }
 }
+
+// Where the radius times the square of the sine is a 64th of the tolerance
+// exactly, the lean is too far, whatever the last bits of the sine are.
+#[test]
+fn a_lean_of_exactly_a_64th_of_the_tolerance_is_too_far() {
+    let flat = plane([0.0; 3], Z);
+    let sine: f64 = 1.0 / 2048.0;
+    let cosine = (1.0 - sine * sine).sqrt();
+    let lying = wall([0.0, 0.0, 2000.0], [cosine, 0.0, sine], 2000.0, 0.1);
+    let axis = lying.frame().z_axis().dot(flat.frame().z_axis());
+    let exact = 64.0 * (2000.0 * axis * axis);
+    for (linear, too_far) in [
+        (exact.next_down(), true),
+        (exact, true),
+        (exact.next_up(), false),
+    ] {
+        let tolerance = Tolerance::new(linear, 1e-11).unwrap();
+        let faces = [&flat as &dyn Surface, &lying].map(|surface| (surface, true));
+        assert_eq!(leans_too_far(faces, tolerance), too_far, "{linear}");
+    }
+}

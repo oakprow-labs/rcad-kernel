@@ -5,6 +5,7 @@ use super::random::{bounds, kind};
 use super::*;
 use crate::BooleanOptions;
 use crate::boolean::run::run;
+use crate::edge_contacts::{Lie, Place};
 
 /// What a call gives: a body of this volume with these vertices, edges and
 /// faces, or the kind of its refusal.
@@ -336,4 +337,79 @@ fn a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact() {
 
 fn refused_all() -> [Told; 4] {
     [(); 4].map(|()| TOUCHING)
+}
+
+// The two faces have no arc, however far from its line the intersector draws
+// one. Here it cuts them in two lines that the slanted edges of the top meet
+// away from the vertices.
+#[test]
+fn a_shallow_cut_taken_as_a_touch_has_no_arc_where_edges_cross_at_a_slant() {
+    let to = world();
+    let radius = 1.3835;
+    let (sin, cos) = 60.0_f64.to_radians().sin_cos();
+    let place = frame(&to, [0.0; 3], UP, [cos, sin, 0.0]);
+    let cube = boxed(&place, [-20.0, -3.0, 0.0], [20.0, 3.0, 8.0]).body;
+    let lowest = 8.0 - 0.9 * T;
+    let along = frame(&to, [0.0, -40.0, lowest + radius], [0.0, 1.0, 0.0], RIGHT);
+    let drum = cylinder(radius, 80.0, &along, tolerance()).unwrap().body;
+    let want = [
+        NOT_MANIFOLD,
+        NOTHING,
+        Made(1920.0, [10, 14, 6]),
+        Made(80.0 * PI * radius * radius, [2, 3, 3]),
+    ];
+    assert_told([&cube, &drum], T, want, "slant");
+}
+
+// A wide and short drum: its rim reaches less far than its radius where it
+// leans, by about the radius times the square of the sine.
+#[test]
+fn a_wide_drum_that_leans_too_far_for_its_radius_is_still_refused() {
+    let linear: f64 = 1e-5;
+    let (radius, length) = (200.0, 0.1);
+    let to = world();
+    let slab = boxed(&to, [-8.0, -8.0, 0.0], [8.0, 8.0, 4.0]).body;
+    for (part, answered) in [(0.01, true), (0.5, false)] {
+        let sine = part * linear / length;
+        let at = [0.0, -length / 2.0, 4.0 + radius - part * linear / 2.0];
+        let along = [0.0, (1.0 - sine * sine).sqrt(), sine];
+        let place = frame(&to, at, along, RIGHT);
+        let drum = cylinder(radius, length, &place, tolerance()).unwrap().body;
+        let want = if answered {
+            [
+                NOT_MANIFOLD,
+                NOTHING,
+                Made(1024.0, [8, 12, 6]),
+                Made(PI * radius * radius * length, [4, 5, 3]),
+            ]
+        } else {
+            refused_all()
+        };
+        assert_told([&slab, &drum], linear, want, &format!("{part}"));
+    }
+}
+
+// The labels say which face is outside the other solid, for each face of the
+// contact by itself, whichever operand's edge found the touch.
+#[test]
+fn the_contact_of_a_touch_labels_each_face_by_the_bend() {
+    let to = world();
+    let out = [Lie::Outside; 2];
+    let within = [Lie::Inside; 2];
+    let wide = drum(&to, [0.0; 3], [3.0, 10.0], 2.0).body;
+    let short = drum(&to, [1.5, 0.0, 3.0], [1.5, 4.0], 2.0).body;
+    let lain = lying(&to, [4.0, 2.0, 8.0], 4.0);
+    for (operands, want) in [
+        ([&wide, &short], [out, within]),
+        ([&short, &wide], [within, out]),
+        ([&cube(&to), &lain], [out, out]),
+    ] {
+        let [first, second] = on_one_source(operands, 0);
+        let (_, contacts) = touching_contacts(&first, &second, tolerance()).unwrap();
+        let touches = contacts
+            .iter()
+            .filter(|c| !c.crosses && c.of.iter().all(|of| matches!(of, Place::In(_))));
+        let sides: Vec<_> = touches.map(|contact| contact.sides).collect();
+        assert_eq!(sides, [want]);
+    }
 }

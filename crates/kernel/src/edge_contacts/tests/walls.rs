@@ -75,7 +75,8 @@ fn walls_are_one_only_strictly_under_the_tolerance() {
         (T, 2.0, false),
         (T.next_up(), 2.0, false),
         (half, 2.0 + half, false),
-        (half.next_down(), 2.0 + half, true),
+        // One step of a half is lost when the two are added.
+        (half.next_down().next_down(), 2.0 + half, true),
         (half, (2.0 + half).next_down(), true),
     ] {
         assert_one(&one, &other(off, radius), held, &format!("{off} {radius}"));

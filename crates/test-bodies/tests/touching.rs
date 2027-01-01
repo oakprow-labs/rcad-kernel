@@ -666,11 +666,11 @@ fn a_drum_just_past_a_wide_step_keeps_its_volume_far_from_the_origin() {
     }
 }
 
-// A drum of radius 2 that reaches g past the corner (0, 4) of a triangle, whose
-// slope the circle crosses within 1e-14 of 1e-6 from that corner. They share less
-// than 1e-9. Turned, that crossing is now just nearer and now just further.
+// A drum of radius 2 that reaches g past the corner (0, 4) of a triangle. Its
+// circle crosses the two sides there within 1e-13 of 1e-6 apart: turned and
+// moved, now just nearer and now just further. The two share less than 1e-10.
 #[test]
-fn a_crossing_about_the_least_distance_from_a_corner_is_not_dropped() {
+fn crossings_about_the_least_distance_apart_are_not_dropped() {
     for (k, [x, y]) in (0..).zip(places()) {
         let (sin, cos) = f64::from(k).sin_cos();
         let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];

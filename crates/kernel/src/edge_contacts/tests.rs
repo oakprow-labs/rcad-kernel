@@ -1627,8 +1627,9 @@ fn a_tangent_wall_at_a_contact_with_faces_on_one_another_is_not_labelled() {
     );
 }
 
-// Straight edges cannot bound a part that two walls share, so no call reaches
-// this: the walls are given here by hand.
+// Straight edges cannot bound a part that two walls share, so the walls are
+// given here by hand. With a solid on each side they are taken, which
+// `walls_that_are_one_are_taken_facing_two_ways` checks.
 #[test]
 fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
     let cube = cube();
@@ -1659,10 +1660,44 @@ fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
             drum.faces().id(wall).unwrap(),
         ),
     };
-    let lifts = |bodies, contact| lifted(bodies, &contact).unwrap();
+    let lifts = |bodies, contact| lifted(bodies, &contact, tolerance()).unwrap();
     assert!(lifts([&cube, &drum], contact(flat, false)));
     assert!(lifts([&cube, &drum], contact(flat, true)));
-    assert!(!lifts([&drum, &drum], contact([wall, wall], false)));
+    assert!(!lifts([&drum, &drum], contact([wall, wall], true)));
+}
+
+#[test]
+fn walls_that_are_one_are_taken_facing_two_ways() {
+    let drum = |radius: f64| {
+        let place = frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        cylinder(radius, 4.0, &place, tolerance()).unwrap().body
+    };
+    let lifts = |radius: f64, same| {
+        let (one, two) = pair(&drum(2.0), &drum(radius));
+        let walls = [
+            face_at(&one, p(2.0, 4.0, 10.0)),
+            face_at(&two, p(4.0 - radius, 4.0, 10.0)),
+        ];
+        let contact = EdgeContact {
+            ends: [0, 1],
+            of: walls.map(Place::In),
+            crosses: true,
+            sides: [[Lie::On { same }, Lie::Outside]; 2],
+            on: [Some(walls), None, None, None],
+            range: None,
+            found: (
+                0,
+                one.faces().id(walls[0]).unwrap(),
+                two.faces().id(walls[1]).unwrap(),
+            ),
+        };
+        lifted([&one, &two], &contact, tolerance()).unwrap()
+    };
+    assert!(lifts(2.0, false));
+    assert!(!lifts(2.0, true));
+    // Near enough where the edges are to be labelled, and not one cylinder.
+    assert!(lifts((2.0 + T).next_down(), false));
+    assert!(!lifts(2.0 + T, false));
 }
 
 // Only what nothing but the second body would part, and nothing in the first,

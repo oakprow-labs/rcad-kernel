@@ -305,7 +305,10 @@ fn a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact() {
         }
     }
     let [cube, notch] = on_one_source(
-        [&cube(&to), &boxed(&to, [4.0, -1.0, 4.0], [9.0, 9.0, 9.0]).body],
+        [
+            &cube(&to),
+            &boxed(&to, [4.0, -1.0, 4.0], [9.0, 9.0, 9.0]).body,
+        ],
         0,
     );
     let options = BooleanOptions::default().with_tolerance(tolerance());
@@ -320,7 +323,12 @@ fn a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact() {
             cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
         };
         let what = format!("floor and wall {part}");
-        assert_told([step.body(), &lying([6.0, 2.0, 6.0])], T, refused_all(), &what);
+        assert_told(
+            [step.body(), &lying([6.0, 2.0, 6.0])],
+            T,
+            refused_all(),
+            &what,
+        );
         let what = format!("top and bottom {part}");
         assert_told([&slab, &lying([4.0, 2.0, 2.0])], T, refused_all(), &what);
     }

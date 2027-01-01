@@ -30,6 +30,19 @@ pub(crate) struct Touched {
     touch: Touch,
 }
 
+impl Touched {
+    /// `TangentContact` of the edge and the face that touch here.
+    pub(crate) fn refusal(&self) -> BooleanFault {
+        let (side, edge, face) = self.found;
+        let mut names = [EntityRef::edge(edge), EntityRef::face(face)];
+        if side == 1 {
+            names.reverse();
+        }
+        let [first, second] = names;
+        BooleanFault::TangentContact { first, second }
+    }
+}
+
 /// The touch at a point of an edge that is inside `face` of the other body, if
 /// one face beside the edge, and no more, touches it, and neither of the two has
 /// a vertex within the band of the line (`<=`).
@@ -210,17 +223,7 @@ pub(crate) fn contacts(
             continue;
         };
         let (side, edge, face) = first.found;
-        let mut names = [EntityRef::edge(edge), EntityRef::face(face)];
-        if side == 1 {
-            names.reverse();
-        }
-        let [one, two] = names;
-        let refused = || {
-            NewVertexError::Fault(BooleanFault::TangentContact {
-                first: one,
-                second: two,
-            })
-        };
+        let refused = || NewVertexError::Fault(first.refusal());
         let faces = first.faces;
         let touch = &first.touch;
         // The vertex of each touched point: the nearest that is on its edge.

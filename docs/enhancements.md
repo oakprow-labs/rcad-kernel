@@ -475,6 +475,20 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-25, P5-26 and P5-34 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
 
+## A rim on a cap as tight as the circle can be refused for the last bit of a sine
+
+**What.** `rim_on_cap` can answer `OffPatch` for a circle that runs on a cap whose domain is no wider than the circle needs, within the tolerance. With the sines changed in their last bit as one maths library differs from another (seed 1 of the shim used to try this), `arc_edges::tests::a_clockwise_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it` fails with it; with seeds 0, 2 and 3 it passes.
+
+**When it matters.** On a platform whose sines round as seed 1 has them: that test fails, and the boolean there refuses what another platform answers.
+
+**Options**
+1. **Find the comparison that the last bit decides and give it the tolerance's room.** Recommended.
+2. Leave it: the refusal hands the operands back.
+
+**Cost.** Nothing is wrong in a result. The cause was not looked into.
+
+**Source.** Met in P5-41, part 3, which does not change `arc_edges`.
+
 ## Rims joined into one edge: how close the stored gap is
 
 **What.** Two limits of the gap that `arc_edges` stores for an edge along the rims of both operands, and of the older one for a circle or an ellipse on a plane.
@@ -775,6 +789,7 @@ Where a seam is in the band and the intersector gives no point on the line, the 
   - `NewArcs::UnsupportedPair`, with `SingularIntersection`: two walls touch at a point (pairs 1845, 2533), as "Two cylinders through `run`" has it.
   - `NewArcs::EndWithoutVertex`: a wall that is off parallel to the axis of a cylinder by less than the tolerance over its height is met in a straight line, and a vertex on a rim is 1.3 tolerances from the end of that line (pair 85). Chains 600, 648 and 690 are refused in the same way; their cause was not looked into.
   - `NewArcs::MidpointOnBoundary`, `NewArcs::OddVertex` and `SplitFaces::OffPatch`: a corner of one operand is 0.6 to 1.1 tolerances from a surface of the other (chains 177, 244 and 226, pair 5479). The last of these gives bodies with some maths libraries, so no test pins it.
+  - `NewArcs::EndWithoutVertex`, on the union of a twelfth of a drum of radius 2 whose axis leans by a 64th, its foot at z 1, and an upright drum of radius 0.5 from z 0.25 to 2.25 whose axis is 1.5 from the first one's, 0.01 rad to either side of a side face: the wall of the upright drum comes to the leaning wall near its foot. Its cause was not looked into (P5-41, part 3).
 
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 

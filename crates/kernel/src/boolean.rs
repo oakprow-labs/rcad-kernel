@@ -451,7 +451,9 @@ pub(crate) fn counts(body: &Body) -> String {
 ///
 /// These are a typed error: faces on one cylinder that touch or overlap, an edge
 /// in a face but for the cases that
-/// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact,
+/// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact
+/// but for the cases that
+/// [`TangentContact`](BooleanFault::TangentContact) says are answered,
 /// equal cylinders that cross, a sheet, a cavity, and any face that is on
 /// neither a plane nor a cylinder, even one far from the other body.
 /// Nor is an edge on a curve type of the caller's own: a call with one may be

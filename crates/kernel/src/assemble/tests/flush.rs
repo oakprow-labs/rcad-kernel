@@ -697,11 +697,49 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
         let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
         let [outer, bore] = on_one_source([&cube, &bore], 0);
         let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
-        // A cap that reaches into the hole has its wall on that of the hole.
-        let cap = drum(&world(), [4.0, 4.0, 7.0], [2.0, 3.0], 0.3).body;
-        assert_fault([holed.body(), &cap], |fault| {
+        // A tube round the hole that reaches into the cube has its bore on the
+        // wall of the hole, with both solids outside it. A cap that reaches
+        // into the hole is answered: see
+        // `a_cap_sunk_in_a_blind_hole_shuts_a_cavity_in`.
+        let outer = drum(&world(), [4.0, 4.0, 7.0], [3.0, 3.0], 0.3).body;
+        let core = drum(&world(), [4.0, 4.0, 6.0], [2.0, 5.0], 0.3).body;
+        let tube = go(Operation::Subtraction, [&outer, &core], 0).unwrap();
+        assert_fault([holed.body(), tube.body()], |fault| {
             matches!(fault, BooleanFault::EdgeOnFace { .. })
         });
+    }
+}
+
+// The cap shuts the foot of the pocket in.
+#[test]
+fn a_cap_sunk_in_a_blind_hole_shuts_a_cavity_in() {
+    let cube = cube(&PLAIN()).body;
+    for seam in [0.3, 1.3] {
+        let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
+        let [outer, bore] = on_one_source([&cube, &bore], 0);
+        let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+        let cap = drum(&world(), [4.0, 4.0, 7.0], [2.0, 3.0], 0.3).body;
+        let pocketed = [512.0 - 12.0 * PI, 384.0 + 12.0 * PI];
+        let whole = [12.0 * PI, 20.0 * PI];
+        let pairs = [
+            ([holed.body(), &cap], pocketed),
+            ([&cap, holed.body()], whole),
+        ];
+        for (pair, alone) in pairs {
+            let found = go(Operation::Union, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{found:?}");
+            };
+            let shut = matches!(error.fault(), BooleanFault::VoidResult {});
+            assert!(shut, "{error:?}");
+            let shared = go(Operation::Intersection, pair, 0).unwrap();
+            assert!(shared.body().shells().is_empty());
+            let less = go(Operation::Subtraction, pair, 0).unwrap();
+            let found = measures(less.body(), 600.0);
+            for (found, want) in found.into_iter().zip(alone) {
+                assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 //! those that share a stretch.
 
 use super::*;
+use crate::edge_contacts::touching_contacts;
 use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
 use crate::new_vertices::circles_apart;
@@ -484,7 +485,17 @@ fn a_rim_lies_in_a_wall_only_along_its_edges() {
     };
     assert_eq!(lying_in_the_wall(2.0, 4.0, 0.0, true), Ok(()));
     assert!(is_on_face(lying_in_the_wall(2.0, 4.0, 0.0, false)));
-    assert!(is_on_face(lying_in_the_wall(2.0, 2.0, 0.0, true)));
+    assert!(is_on_face(lying_in_the_wall(2.0, 2.0, 0.0, false)));
+    assert!(is_on_face(lying_in_the_wall(2.0 - T, 4.0, 0.0, true)));
+}
+
+// Whether the rim is one with the wall beside it is judged at the contact.
+#[test]
+fn a_rim_inside_a_wall_is_let_lie_there() {
+    for step in 0..16 {
+        let seam = f64::from(step) * TAU / 16.0;
+        assert_eq!(lying_in_the_wall(2.0, 2.0, seam, true), Ok(()), "{seam}");
+    }
 }
 
 // A rim whose radius is off by the tolerance is, by rounding, within it of the
@@ -553,24 +564,48 @@ fn stepped_drum() -> Body {
         .into_body()
 }
 
+/// A drum of radius 2 from 2 to 6, its seam `seam` radians round from x.
+fn on_the_step(seam: f64) -> Body {
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let out = Vector3::new(seam.cos(), seam.sin(), 0.0);
+    let base = Frame::new(p(0.0, 0.0, 2.0), up, out, tolerance()).unwrap();
+    cylinder(2.0, 4.0, &base, tolerance()).unwrap().body
+}
+
+#[test]
+fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_let_lie_there() {
+    let low = stepped_drum();
+    for eighth in 0..8 {
+        let high = on_the_step(f64::from(eighth) * PI / 4.0);
+        assert_eq!(rim_in_the_wall(&low, &high, 2.0, true), Ok(()), "{eighth}");
+    }
+}
+
 // Half of the rim at the height of the step is along the wall's edge, and the
 // other half is inside the wall.
 #[test]
 fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused() {
     let low = stepped_drum();
-    let up = Vector3::new(0.0, 0.0, 1.0);
     for eighth in 0..8 {
-        let seam = f64::from(eighth) * PI / 4.0;
-        let out = Vector3::new(seam.cos(), seam.sin(), 0.0);
-        let base = Frame::new(p(0.0, 0.0, 2.0), up, out, tolerance()).unwrap();
-        let high = cylinder(2.0, 4.0, &base, tolerance()).unwrap().body;
-        let found = rim_in_the_wall(&low, &high, 2.0, true);
-        assert!(
-            matches!(
-                found,
-                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
-            ),
-            "{eighth}: {found:?}"
-        );
+        let high = on_the_step(f64::from(eighth) * PI / 4.0);
+        let (low, high) = pair(&low, &high);
+        for (a, b) in [(&low, &high), (&high, &low)] {
+            let found = touching_contacts(a, b, tolerance());
+            assert!(
+                matches!(
+                    found,
+                    Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+                ),
+                "{eighth}: {found:?}"
+            );
+            let (a, b) = pair(a, b);
+            let options = BooleanOptions::default().with_tolerance(tolerance());
+            let refused = boolean(a, b, Operation::Union, options).unwrap_err();
+            let fault = refused.fault();
+            assert!(
+                matches!(fault, BooleanFault::EdgeOnFace { .. }),
+                "{eighth}: {fault:?}"
+            );
+        }
     }
 }

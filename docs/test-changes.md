@@ -1316,6 +1316,37 @@ answer of a boolean changes.
 - `drums_that_stand_on_one_another_are_still_refused`
   (`edge_contacts/tests/curved.rs`): asks `touching_contacts`.
 
+## Rims that lie inside walls are found (P5-39) — 2027-01-01
+
+Four tests asked the search for contacts to refuse, or not to see, a circle
+edge that lies inside a cylinder's wall of the other body. The search now finds
+it, and the refusal comes one step later, from `touching_contacts`, which the
+boolean calls. Each test keeps its name. The boolean still refuses every pair
+below as `EdgeOnFace`, in both orders and for all three operations. For some of
+them it names another edge and face that lie on one another.
+
+- `a_rim_has_stretches_only_in_a_flat_face_that_it_lies_in`
+  (`edge_contacts/tests/curved.rs`): in the wall, a rim marked as lying in it
+  had 0 stretches and has 1. The old test asks for 0 of the same rim and wall
+  where it is not marked so. The old case is in
+  `a_rim_has_a_stretch_in_a_wall_that_it_lies_in`, which expects 1.
+- `a_rim_that_lies_in_a_wall_is_still_refused`, same file: the same two drums
+  were `EdgeOnFace` from the search and are `EdgeOnFace` from
+  `touching_contacts` and from the boolean. What the search finds is in
+  `rims_of_drums_that_overlap_lie_in_walls`.
+- `a_rim_lies_in_a_wall_only_along_its_edges`
+  (`new_vertices/tests/lying.rs`): `check_lying` refused the rim at height 2 of
+  a wall from 0 to 4 as `EdgeOnFace` and now gives `Ok`. The old test asks for
+  that refusal of the same rim where curved edges are not looked for, and of a
+  rim at height 4 whose radius is off by the tolerance. The old case is in
+  `a_rim_inside_a_wall_is_let_lie_there`, which expects `Ok`.
+- `a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused`, same
+  file: `check_lying` gave `EdgeOnFace` and now gives `Ok`. The old test has the
+  same bodies and all 8 seams, and asks `touching_contacts` and the boolean, in
+  both orders, for `EdgeOnFace`. The old case is in
+  `a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_let_lie_there`,
+  which expects `Ok`.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

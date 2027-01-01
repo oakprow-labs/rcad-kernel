@@ -43,7 +43,8 @@ fn wall(at: [f64; 3], axis: [f64; 3], radius: f64, height: f64) -> Cylinder {
         radius,
         ParameterRange::FULL_TURN,
         heights,
-        tolerance(),
+        // Fine enough for radii of tens of nanometres.
+        Tolerance::new(1e-8, 1e-11).unwrap(),
     )
     .unwrap()
 }
@@ -165,6 +166,13 @@ fn a_long_drum_that_leans_over_its_length_touches_nothing() {
     assert_eq!(judged((&slab, true), (&drum, true)), None);
 }
 
+// Both ends are within the tolerance, but the lean over the height is not.
+#[test]
+fn a_lean_of_the_tolerance_or_more_over_the_height_has_no_line() {
+    assert!(leaning_on_a_slab(-0.9 * T, 0.9 * T).is_none());
+    assert!(leaning_beside_a_drum(-0.9 * T, 0.9 * T).is_none());
+}
+
 #[test]
 fn nested_walls_that_cut_deeper_between_their_ends_are_no_touch() {
     let outer = wall([0.0; 3], Z, 2.0 + 1.2 * T, 8.0);
@@ -172,6 +180,19 @@ fn nested_walls_that_cut_deeper_between_their_ends_are_no_touch() {
     assert_eq!(judged((&outer, true), (&swaying, true)), None);
     let straight = wall([0.15 * T, 0.15 * T, 0.0], Z, 2.0, 8.0);
     assert!(judged((&outer, true), (&straight, true)).is_some());
+}
+
+// Along the direction halfway up, both ends are within the tolerance of a
+// touch; to the side of it one wall is the tolerance and more into the other.
+#[test]
+fn nested_walls_that_cut_deeper_to_one_side_are_no_touch() {
+    let outer = wall([0.0; 3], Z, 2.0 + T, 8.0);
+    let found = |side: f64| {
+        let inner = wall([1.95 * T, -side, 0.0], [0.0, 2.0 * side, 8.0], 2.0, 8.0);
+        judged((&outer, true), (&inner, true))
+    };
+    assert!(found(0.0).is_some());
+    assert!(found(0.49 * T).is_none());
 }
 
 #[test]
@@ -186,6 +207,16 @@ fn walls_that_share_one_height_touch() {
     assert!(found((5.0 + T).next_down()).is_some());
     assert_eq!(found(5.0 + T), None);
     assert_eq!(found((5.0 + T).next_up()), None);
+}
+
+#[test]
+fn an_axis_may_run_either_way() {
+    let one = wall([0.0; 3], Z, 2.0, 8.0);
+    for axis in [1.0, -1.0] {
+        let other = wall([3.5, 0.0, 4.0 - 4.0 * axis], [0.0, 0.0, axis], 1.5, 8.0);
+        let line = judged((&one, true), (&other, true)).unwrap().line;
+        assert_eq!(line, [0.0, 8.0].map(|z| Point3::new(2.0, 0.0, z)));
+    }
 }
 
 #[test]
@@ -282,6 +313,9 @@ fn the_band_of_two_walls_is_measured_round_the_thinner() {
         (2000.0, 1000.0, 1000.0),
         // Radii 1.2 tolerances apart: most of the way round.
         (2.0 + 1.2e-5, 2.0, 1.2e-5),
+        // Radii of a few tolerances, where the tolerance counts beside them.
+        (3e-5, 2e-5, 5e-5),
+        (5e-5, 2e-5, 3e-5),
     ];
     for (r, s, apart) in cases {
         let one = wall([0.0; 3], Z, r, 8.0);
@@ -301,6 +335,9 @@ fn the_band_of_two_walls_is_measured_round_the_thinner() {
 fn a_leaning_touch_has_the_band_of_its_nearer_end() {
     let widest = leaning_on_a_slab(0.0, 0.9 * T).unwrap().band;
     let level = on_a_slab(2.0, 1.0).unwrap().band;
+    assert!((widest - level).abs() < 1e-9, "{widest} beside {level}");
+    let widest = leaning_beside_a_drum(0.0, 0.9 * T).unwrap().band;
+    let level = drums(3.5, [2.0, 1.5], [true; 2]).unwrap().band;
     assert!((widest - level).abs() < 1e-9, "{widest} beside {level}");
 }
 

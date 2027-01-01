@@ -1772,9 +1772,9 @@ answer.
 | `new_vertices::tests::a_tangent_contact_names_the_entity_of_the_first_operand_first` | The names come in the order of the operands, on a drum with its seam on top | The drum has its seam below, where it is still refused |
 | `tangent_oracle::a_touch_and_one_under_the_tolerance_are_still_refused` | Every scene at gaps of 0 and half the tolerance is `TangentContact` | The scenes of part 3 are left out, and are in `a_touch_inside_both_faces_is_answered_by_the_table`. "Drums one above the other" was marked part 3 and touches at one point: it is marked 4 and stays refused |
 
-In `edge_contacts/tests/curved.rs` and `new_vertices/tests/lying.rs` only the
-patterns that take apart the results of two functions changed, which give one
-thing more. No test was removed.
+In `edge_contacts/tests/curved.rs`, `new_vertices/tests/lying.rs` and
+`new_vertices/tests/near.rs` only how two functions are called or their results
+taken apart changed. No test was removed.
 
 ## The crates are named rcad-<crate> — 2026-12-28
 

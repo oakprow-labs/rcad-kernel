@@ -5375,7 +5375,8 @@ the line. A rim or an edge that reaches the line from inside the other face is
 cut in two there, with new IDs. Where a seam or an edge comes near the line,
 where the line ends on the rim or edge of both, where an arc leaves a point of
 it, or where a wall leans against the other far for its radius, the call is
-still `BooleanFault::TangentContact`, or another typed error. "Near" is about
+still `BooleanFault::TangentContact`. With a seam near the line it can be
+`BooleanFault::Unsolved` instead, as before. "Near" is about
 `sqrt(2 r T)` for a wall of radius `r` on a plane at a tolerance `T`: 0.06 mm
 for a radius of 2 mm at 2^-10 mm.
 

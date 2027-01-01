@@ -26,12 +26,18 @@
 //!
 //! Crossings within 5e-7 of each other, or of a corner, are one point.
 //!
-//! Volumes are off by what rounding moves the sides, which grows with the distance
-//! from the origin, and by what is taken as the same: up to 1e-11 for each face, each
-//! end of a side and each height that is taken as another, so more of them add up.
-//! Both count by the width and the height of the scene. With coordinates up to
-//! 1000 mm, all that were measured were within 2e-7, in scenes of two or three
-//! prisms up to 100 mm across and 64 mm high with drums of a radius up to 50 mm.
+//! Volumes are off by what is taken as the same, up to 1e-11 for each face, each
+//! end of a side and each height that is taken as another, and by what rounding
+//! moves the sides, which grows with the distance from the origin and is far less.
+//! Both count by size. With coordinates up to 1000 mm a volume is off by at most
+//! 2e-11 times the sum of
+//! - the area of every face of every prism, and
+//! - for every upright edge, and every line where two walls cross or touch, its
+//!   height times the greatest distance between two points of a cross-section of
+//!   the whole scene.
+//!
+//! For two boxes of 100 by 100 by 64 that is 3.3e-6, where the most that was
+//! measured is 2.8e-7. At a tenth of the size it is a hundredth of that.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are

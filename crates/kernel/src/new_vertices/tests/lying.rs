@@ -87,7 +87,7 @@ fn sharing_a_line() -> (Body, Body) {
 fn a_lying_edge_has_a_hit_at_each_of_its_ends() {
     let (a, b) = sharing_a_line();
     let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
-    let (_, lying, _) = meet(&shapes, tolerance()).unwrap();
+    let (_, lying, ..) = meet(&shapes, tolerance()).unwrap();
     let edge = along_the_line(&shapes[1], 2.0, 6.0);
     let found: Vec<_> = lying.iter().filter(|l| (l.0, l.1) == (1, edge)).collect();
     assert!(!found.is_empty());
@@ -103,7 +103,7 @@ fn a_lying_edge_has_a_hit_at_each_of_its_ends() {
 fn edges_that_run_together_pass_nowhere_if_either_of_them_lies() {
     let (a, b) = sharing_a_line();
     let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
-    let (_, _, todo) = meet(&shapes, tolerance()).unwrap();
+    let (_, _, todo, _) = meet(&shapes, tolerance()).unwrap();
     let edges = [
         along_the_line(&shapes[0], 0.0, 8.0),
         along_the_line(&shapes[1], 2.0, 6.0),

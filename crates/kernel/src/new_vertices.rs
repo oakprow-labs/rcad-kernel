@@ -7,7 +7,7 @@ mod merge;
 
 use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
-use crate::touch;
+use crate::touch::{self, Touched};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use approach::passes;
 use geometry::{
@@ -188,8 +188,13 @@ fn runs_along(slope: f64) -> bool {
 type ToMeet = [BTreeSet<(StableId, StableId)>; 2];
 
 /// The hits of the edges against the faces, the edges that lie in the carrier
-/// of one, and what was met.
-type Met = (Vec<Hit>, Vec<(usize, StableId, StableId)>, ToMeet);
+/// of one, what was met, and the touches.
+type Met = (
+    Vec<Hit>,
+    Vec<(usize, StableId, StableId)>,
+    ToMeet,
+    Vec<Touched>,
+);
 
 fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError> {
     let [first, second] = shapes;
@@ -203,6 +208,7 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
     }
 
     let (mut hits, mut lying) = (Vec::new(), Vec::new());
+    let mut touched = Vec::new();
     for (side, pairs) in todo.iter().enumerate() {
         let (shape, other) = (&shapes[side], &shapes[1 - side]);
         for &(edge_id, face_id) in pairs {
@@ -238,13 +244,28 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                     continue;
                 }
                 if hit.contact == Contact::Tangent && touches(edge.curve(), surface, hit, at)? {
-                    let beside = shape.edges[&edge_id].faces.iter().map(|id| shape.faces[id]);
-                    // A touch that is found is refused too, so far.
-                    let _ = touch::beside(shape.body, beside, other.body, face, tolerance);
-                    return Err(NewVertexError::Fault(BooleanFault::TangentContact {
-                        first,
-                        second,
-                    }));
+                    // Only a touch of two faces that has this point inside the
+                    // other face is answered.
+                    let beside: Vec<_> = shape.edges[&edge_id]
+                        .faces
+                        .iter()
+                        .map(|id| shape.faces[id])
+                        .collect();
+                    let found = if place == PointInFace::Inside {
+                        let of = (shape.edges[&edge_id].handle, beside.as_slice());
+                        let bodies = [shapes[0].body, shapes[1].body];
+                        let from = (side, edge_id, face_id);
+                        touch::inside(bodies, of, (face, hit.point), from, tolerance)?
+                    } else {
+                        None
+                    };
+                    let Some(found) = found else {
+                        return Err(NewVertexError::Fault(BooleanFault::TangentContact {
+                            first,
+                            second,
+                        }));
+                    };
+                    touched.push(found);
                 }
                 let of = (side, edge_id, face_id);
                 let point = (hit.parameter, hit.point);
@@ -252,7 +273,7 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
             }
         }
     }
-    Ok((hits, lying, todo))
+    Ok((hits, lying, todo, touched))
 }
 
 /// The hit of an edge on a face of `other` at a point that is at `place`.
@@ -718,15 +739,15 @@ pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 /// edges, and a vertex at each end of such a stretch. A curved edge that shares
 /// a stretch with a face is refused, but if `curved` is set, a circle or
 /// ellipse in a flat face is let run in it too, and a circle along circle
-/// edges of a wall.
+/// edges of a wall. With them, the points where faces touch.
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
     curved: bool,
-) -> Result<(Vec<NewVertex>, Near), NewVertexError> {
+) -> Result<(Vec<NewVertex>, Near, Vec<Touched>), NewVertexError> {
     let shapes = [Shape::new(first)?, Shape::new(second)?];
-    let (mut hits, lying, todo) = meet(&shapes, tolerance)?;
+    let (mut hits, lying, todo, touched) = meet(&shapes, tolerance)?;
     check_lying(&shapes, &hits, &lying, tolerance, curved)?;
     hits.extend(lying_ends(&shapes, &lying, tolerance)?);
     hits.extend(passing(&shapes, &todo, &hits, &lying, tolerance)?);
@@ -740,7 +761,7 @@ pub(crate) fn new_vertices_along(
         };
         todo[side].iter().map(handles).collect()
     });
-    Ok((vertices_of(&shapes, &hits, tolerance)?, near))
+    Ok((vertices_of(&shapes, &hits, tolerance)?, near, touched))
 }
 
 /// The hits and the vertices of both operands, joined.

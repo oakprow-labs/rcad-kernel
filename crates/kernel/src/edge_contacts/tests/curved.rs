@@ -712,7 +712,7 @@ fn rim_and_cap(body: &Body, z: f64) -> (Handle<Edge>, Handle<Face>) {
 fn a_rim_on_a_rim_is_kept_as_found_from_the_first_body() {
     let (low, high) = stacked(1.0);
     let bodies = [&low, &high];
-    let (vertices, _) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
+    let (vertices, ..) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
     let [(one, cap), (two, base)] = [rim_and_cap(&low, 3.0), rim_and_cap(&high, 3.0)];
     let search = |side: usize, vertices: &[NewVertex], found: &mut Stretches| {
         let (edge, face) = [(one, base), (two, cap)][side];
@@ -746,7 +746,7 @@ fn a_rim_on_a_rim_is_kept_as_found_from_the_first_body() {
 #[test]
 fn a_piece_is_the_one_with_both_the_ends_and_the_middle() {
     let (low, high) = stacked(1.0);
-    let (vertices, _) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
+    let (vertices, ..) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
     let (rim, _) = rim_and_cap(&high, 3.0);
     let curve = high.edges().get(rim).unwrap().curve();
     let cut_at: Vec<f64> = vertices

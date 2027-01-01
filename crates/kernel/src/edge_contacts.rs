@@ -16,6 +16,10 @@ use numeric::Tolerance;
 use std::collections::BTreeMap;
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError};
 
+mod walls;
+
+use walls::walls_are_one;
+
 const SIDES: [Operand; 2] = [Operand::First, Operand::Second];
 
 /// Where a contact is on one of the operands.
@@ -870,39 +874,21 @@ fn rim_of(body: &Body, face: Handle<Face>) -> Result<Vec<[Point3; 2]>, NewVertex
     Ok(pieces)
 }
 
-/// `at` moved square onto the whole plane or cylinder, `None` on the axis of a
-/// cylinder, which is over no one place of the wall.
-fn onto(
-    surface: &(dyn Surface + Send + Sync),
-    at: Point3,
-) -> Result<Option<Point3>, NewVertexError> {
-    let any = surface.as_any();
-    // Not the nearest point of the patch, which stops at the patch's domain.
-    if let Some(plane) = any.downcast_ref::<Plane>() {
-        let frame = plane.frame();
-        let off = (at - frame.origin()).dot(frame.z_axis());
-        Ok(Some(at - frame.z_axis() * off))
-    } else if let Some(cylinder) = any.downcast_ref::<Cylinder>() {
-        let frame = cylinder.frame();
-        let foot = frame.origin() + frame.z_axis() * (at - frame.origin()).dot(frame.z_axis());
-        let out = (at - foot).normalized().ok();
-        Ok(out.map(|out| foot + out * cylinder.radius()))
-    } else {
-        Err(LocateError::UnsupportedSurface.into())
-    }
+/// `at` moved square onto the whole plane. Not the nearest point of the patch,
+/// which stops at the patch's domain.
+fn onto(plane: &Plane, at: Point3) -> Point3 {
+    let frame = plane.frame();
+    at - frame.z_axis() * (at - frame.origin()).dot(frame.z_axis())
 }
 
-/// Whether `at`, moved square onto the whole surface of a face, is on the face.
+/// Whether `at`, moved square onto the whole plane of a face, is on the face.
 fn over(
-    body: &Body,
-    face: Handle<Face>,
+    (body, face): (&Body, Handle<Face>),
+    plane: &Plane,
     at: Point3,
     tolerance: Tolerance,
 ) -> Result<bool, NewVertexError> {
-    let Some(on) = onto(body.faces().get(face)?.surface(), at)? else {
-        return Ok(false);
-    };
-    Ok(locate_in_face(body, face, on, tolerance)? != PointInFace::Outside)
+    Ok(locate_in_face(body, face, onto(plane, at), tolerance)? != PointInFace::Outside)
 }
 
 /// The point of `one` where `seen` has two straight pieces cross. Pieces
@@ -936,32 +922,40 @@ fn crossing(
 const NEAR: f64 = 0.5;
 
 /// Whether two faces that leave a contact at `from`, each in its direction of
-/// `ways`, lie on one another: both are planes, or both cylinders, and wherever
-/// one is over the other they are strictly less than the tolerance apart. The
-/// directions must be near one another: see [`NEAR`].
+/// `ways`, lie on one another: both are planes and wherever one is over the
+/// other they are strictly less than the tolerance apart, or both are cylinders
+/// and [`walls_are_one`] says so. The directions must be near one another: see
+/// [`NEAR`].
 fn overlapping(
     faces: [(&Body, Handle<Face>); 2],
     ways: [Vector3; 2],
     from: Point3,
     tolerance: Tolerance,
 ) -> Result<bool, NewVertexError> {
+    if ways[0].dot(ways[1]) <= NEAR {
+        return Ok(false);
+    }
     let [(one, f), (other, g)] = faces;
     let surfaces = [
         one.faces().get(f)?.surface(),
         other.faces().get(g)?.surface(),
     ];
-    let flat = surfaces.map(|surface| surface.as_any().is::<Plane>());
-    if flat[0] != flat[1] || ways[0].dot(ways[1]) <= NEAR {
-        return Ok(false);
+    let walls = surfaces.map(|surface| surface.as_any().downcast_ref::<Cylinder>());
+    if let [Some(first), Some(second)] = walls {
+        return walls_are_one(faces, [first, second], tolerance);
     }
+    let planes = surfaces.map(|surface| surface.as_any().downcast_ref::<Plane>());
+    let [Some(first), Some(second)] = planes else {
+        return Ok(false);
+    };
+    let planes = [first, second];
     let rims = [rim_of(one, f)?, rim_of(other, g)?];
     // The part that the two share has for corners those of either that are over
     // the other, and the places where their sides cross.
     let mut gaps = Vec::new();
     for (side, rim) in rims.iter().enumerate() {
-        let (body, face) = faces[1 - side];
         for &at in rim.iter().flatten() {
-            if over(body, face, at, tolerance)? {
+            if over(faces[1 - side], planes[1 - side], at, tolerance)? {
                 gaps.push(off_surface(surfaces[1 - side], at)?);
             }
         }
@@ -971,11 +965,8 @@ fn overlapping(
     let seen = |at: Point3| [(at - from).dot(across), (at - from).dot(ways[0])];
     for &a in &rims[0] {
         for &b in &rims[1] {
-            // The piece is a chord of the rim, inside a wall that it is on.
-            if let Some(at) = crossing(a, b, seen, tolerance.angular())
-                && let Some(on) = onto(surfaces[0], at)?
-            {
-                gaps.push(off_surface(surfaces[1], on)?);
+            if let Some(at) = crossing(a, b, seen, tolerance.angular()) {
+                gaps.push(off_surface(surfaces[1], onto(first, at))?);
             }
         }
     }

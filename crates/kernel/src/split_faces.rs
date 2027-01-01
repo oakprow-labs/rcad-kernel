@@ -83,7 +83,8 @@ pub(crate) enum SplitFaceError {
         faces: [EntityRef; 2],
     },
     /// The end of an arc is outside the domain of a face's surface by the
-    /// tolerance or more.
+    /// tolerance or more, or a rim leaves a flat face's domain however it is
+    /// drawn.
     OffPatch {
         faces: [EntityRef; 2],
         at: Point3,

@@ -1,6 +1,5 @@
 //! Groups on a face of the other operand, and the labels that they are checked
-//! against. `touching_contacts` still refuses such operands, so the steps are
-//! taken here without it.
+//! against. The steps are taken here one by one, from `labelled_contacts`.
 
 use super::*;
 use crate::Operation::{self, Intersection, Subtraction, Union};

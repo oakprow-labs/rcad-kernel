@@ -1135,6 +1135,34 @@ fn a_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it() {
     assert!((made.evaluate(PI).unwrap().u + 2.0).abs() < 1e-12);
 }
 
+// The cap's own circle, of radius 2, is the one that is followed, and reaches
+// `u = -2`. Where the cap ends before that there is no circle left to draw.
+#[test]
+fn a_rim_whose_own_circle_leaves_its_cap_is_refused() {
+    let own = Circle2::new(
+        Point2::new(0.0, 0.0),
+        Vector2::new(2.0, 0.0),
+        Winding::CounterClockwise,
+        ParameterRange::FULL_TURN,
+    )
+    .unwrap();
+    let curve = turned_rim(0.0, 0.0, [0.0, 4.0]);
+    let hair = 1e-12;
+    for low in [-2.0 - hair, -2.0 + hair] {
+        let cap = cap_along([low, 2.0 + hair]);
+        let found = rim_on_cap(&cap, &curve, &own, two_names(), tolerance());
+        if low < -2.0 {
+            assert!(found.is_ok(), "{:?}", found.err());
+        } else {
+            let Err(SplitFaceError::OffPatch { faces, at }) = found else {
+                panic!("{:?}", found.map(|found| found.1));
+            };
+            assert_eq!(faces, two_names());
+            assert!((at - Point3::new(2.0, 0.0, 0.0)).length() < 1e-9, "{at:?}");
+        }
+    }
+}
+
 #[test]
 fn the_turns_within_a_domain_leave_out_its_ends() {
     for (from, to, want) in [

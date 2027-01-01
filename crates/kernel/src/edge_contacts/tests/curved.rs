@@ -1,10 +1,12 @@
-//! The contacts of a circle or ellipse edge that lies in a flat face, found
-//! and labelled, though a boolean still refuses them.
+//! The contacts of a circle or ellipse edge that lies in a flat face or runs
+//! along a circle edge: found, labelled, and refused where a boolean cannot
+//! take them.
 
 use super::*;
 use crate::new_vertices::new_vertices_along;
 use crate::{BooleanOptions, boolean};
 use std::slice::from_ref;
+use topology::MeasureOptions;
 
 const IN: Lie = Lie::Inside;
 const OUT: Lie = Lie::Outside;
@@ -305,8 +307,19 @@ fn a_rim_that_touches_the_side_of_a_face_is_still_tangent() {
 
 #[test]
 fn drums_that_stand_on_one_another_are_still_refused() {
+    // One inside the other's wall for half its height.
     let low = drum([0.0, 0.0, 0.0], EAST);
-    assert_not_touching(&low, &drum([0.0, 0.0, 4.0], EAST));
+    assert_not_touching(&low, &drum([0.0, 0.0, 2.0], WEST));
+}
+
+#[test]
+fn drums_that_stand_on_one_another_are_contacts_of_the_boolean() {
+    let low = drum([0.0, 0.0, 0.0], EAST);
+    let (a, b) = pair(&low, &drum([0.0, 0.0, 4.0], EAST));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let contacts = touching_contacts(a, b, tolerance()).unwrap().1;
+        assert!(contacts.iter().any(|c| c.crosses && c.range.is_some()));
+    }
 }
 
 // Each rim is in the other's wall and in no flat face of it.
@@ -483,8 +496,10 @@ fn a_rim_on_a_rim_is_one_contact_for_each_stretch() {
                 assert!(contact.crosses);
             }
         }
-        assert_not_touching(&low, &high);
-        assert_refused_by_the_boolean(&low, &high);
+        // Flush at the foot: a rim on a rim, and one wall inside the other.
+        let flush = standing(2.0, [0.0, 0.0, 0.0], 5.0, seam);
+        assert_not_touching(&low, &flush);
+        assert_refused_by_the_boolean(&low, &flush);
     }
 }
 
@@ -505,8 +520,53 @@ fn a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well() {
         assert_eq!(contacts.len(), 1);
         assert!(!contacts[0].crosses, "{contacts:?}");
     }
-    assert_not_touching(&ring, &plug);
-    assert_refused_by_the_boolean(&ring, &plug);
+    // A plug that reaches into the hole has its wall on that of the hole.
+    let sunk = standing(1.0, [0.0, 0.0, 2.0], 2.0, 0.0);
+    assert_not_touching(&ring, &sunk);
+    assert_refused_by_the_boolean(&ring, &sunk);
+}
+
+// As above. The ring of radius 2 and bore 1 and the plug share the rim only, so
+// a union of the two would touch itself there.
+#[test]
+fn a_plug_on_the_mouth_of_a_ring_only_touches_it() {
+    let wide = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    let narrow = standing(1.0, [0.0, 0.0, -1.0], 5.0, 0.0);
+    let (wide, narrow) = pair(&wide, &narrow);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let ring = boolean(wide, narrow, Operation::Subtraction, options.clone())
+        .unwrap()
+        .into_body();
+    let plug = standing(1.0, [0.0, 0.0, 3.0], 2.0, 0.0);
+    let run = |a: &Body, b: &Body, operation| {
+        let (a, b) = pair(a, b);
+        boolean(a, b, operation, options.clone())
+    };
+    let pi = std::f64::consts::PI;
+    let (whole, short) = ([9.0 * pi, 24.0 * pi], [2.0 * pi, 6.0 * pi]);
+    for (a, b, alone) in [(&ring, &plug, whole), (&plug, &ring, short)] {
+        let (first, second) = pair(a, b);
+        assert!(touching_contacts(&first, &second, tolerance()).is_ok());
+        let found = run(a, b, Operation::Union).unwrap_err();
+        let fault = found.fault();
+        assert!(
+            matches!(fault, BooleanFault::NonManifoldResult { .. }),
+            "{fault:?}"
+        );
+        let shared = run(a, b, Operation::Intersection).unwrap().into_body();
+        assert!(shared.shells().is_empty());
+        let less = run(a, b, Operation::Subtraction).unwrap().into_body();
+        for (found, want) in measured(&less).into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6, "{found} not {want}");
+        }
+    }
+}
+
+/// The volume and area of `body`.
+fn measured(body: &Body) -> [f64; 2] {
+    let options = MeasureOptions::default().with_error(1e-8);
+    let volume = body.volume(&options).unwrap().value();
+    [volume, body.area(&options).unwrap().value()]
 }
 
 /// Three quarters of a drum of radius 2 from `z` up by `height`, from `from`
@@ -542,7 +602,49 @@ fn arcs_that_overlap_in_two_places_are_a_contact_in_each() {
             .collect();
         assert!(on.len() >= 2, "{contacts:?}");
     }
-    assert_not_touching(&low, &high);
+    // A third of the height of each is inside the other's wall.
+    let sunk = three_quarters(2.0, 2.0, std::f64::consts::PI);
+    assert_not_touching(&low, &sunk);
+}
+
+// Each is three quarters of a drum, and they share two quarters of the disc at
+// the joint. A quarter is empty below it and another above it, and the two meet
+// only on the axis, so a union would touch itself there.
+#[test]
+fn arcs_that_overlap_in_two_places_leave_a_union_that_touches_itself() {
+    let pi = std::f64::consts::PI;
+    let low = three_quarters(0.0, 3.0, 0.0);
+    let high = three_quarters(3.0, 2.0, pi);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let below = [9.0 * pi, 15.0 * pi + 12.0];
+    let above = [6.0 * pi, 12.0 * pi + 8.0];
+    for (a, b, alone) in [(&low, &high, below), (&high, &low, above)] {
+        let (first, second) = pair(a, b);
+        let union = boolean(first, second, Operation::Union, options.clone()).unwrap_err();
+        let fault = union.fault();
+        assert!(
+            matches!(fault, BooleanFault::NonManifoldResult { .. }),
+            "{fault:?}"
+        );
+        for (operation, want) in [
+            (Operation::Intersection, None),
+            (Operation::Subtraction, Some(alone)),
+        ] {
+            let (a, b) = pair(a, b);
+            let made = boolean(a, b, operation, options.clone()).unwrap();
+            let made = made.into_body();
+            let Some(want) = want else {
+                assert!(made.shells().is_empty());
+                continue;
+            };
+            for (found, want) in measured(&made).into_iter().zip(want) {
+                assert!(
+                    (found - want).abs() < 1e-6,
+                    "{operation:?}: {found} not {want}"
+                );
+            }
+        }
+    }
 }
 
 // The two arcs share both their ends and nothing between them.

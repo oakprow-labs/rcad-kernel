@@ -409,7 +409,7 @@ fn pcurve_on_plane(
 /// The p-curve of a rim on a flat face that had `old` along its own rim there,
 /// and a bound on how far in space it is from the curve. A face can end so near
 /// its rim that the other's circle leaves the domain: then it is its own
-/// circle, run by the other's parameter.
+/// circle, run by the other's parameter. `OffPatch` if that leaves it too.
 fn rim_on_cap(
     surface: &(dyn Surface + Send + Sync),
     curve: &SharedCurve,
@@ -435,6 +435,11 @@ fn rim_on_cap(
     let scale = radius(own) / radius(followed);
     let start = Vector2::new(followed.start().u * scale, followed.start().v * scale);
     let moved = Circle2::new(own.centre(), start, followed.winding(), curve.domain())?;
+    // A cap whose own circle leaves it too has nowhere to draw the rim.
+    if !circle_inside(surface, &moved)? {
+        let at = curve.evaluate(curve.domain().start())?;
+        return Err(SplitFaceError::OffPatch { faces: names, at });
+    }
     // The height of the whole rim over the plane, at the most. In the plane, how
     // far the two circles are apart, and how far the rim, which is narrower
     // there if it is tilted, is from the one that is followed.

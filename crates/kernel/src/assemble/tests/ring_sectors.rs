@@ -34,6 +34,17 @@ impl Ring {
     }
 }
 
+/// Whether a wall of one lies on a wall of the other over more than a line.
+fn walls_shared([a, b]: [Ring; 2]) -> bool {
+    let radius = a.radii.iter().any(|&r| r > 0 && b.radii.contains(&r));
+    let [low, high] = [
+        a.heights[0].max(b.heights[0]),
+        a.heights[1].min(b.heights[1]),
+    ];
+    let round = |r: Ring| (0..r.sectors[1]).map(move |s| (r.sectors[0] + s) % SECTORS);
+    radius && low < high && round(a).any(|s| round(b).any(|t| s == t))
+}
+
 /// How a pair is placed: the axes of the model, millimetres for a unit, and the
 /// angle from x to sector 0.
 #[derive(Clone, Copy)]
@@ -158,8 +169,8 @@ fn is_due(fault: &BooleanFault, cells: &RingCells) -> bool {
 
 /// The refusals that are not due to the result, and are still allowed. A task
 /// that answers more of these pairs takes them out here.
-fn not_yet_answered(fault: &BooleanFault) -> bool {
-    matches!(fault, BooleanFault::EdgeOnFace { .. })
+fn not_yet_answered(fault: &BooleanFault, rings: [Ring; 2]) -> bool {
+    walls_shared(rings) && matches!(fault, BooleanFault::EdgeOnFace { .. })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -174,15 +185,15 @@ enum Outcome {
 fn checked_call(
     operation: Operation,
     pair: [&Body; 2],
-    cells: [&RingCells; 2],
+    rings: [Ring; 2],
     unit: f64,
     what: &str,
 ) -> Outcome {
-    let [a, b] = cells;
+    let [a, b] = rings.map(|r| r.cells());
     let want = match operation {
-        Operation::Union => a.union(b),
-        Operation::Intersection => a.intersection(b),
-        Operation::Subtraction => a.difference(b),
+        Operation::Union => a.union(&b),
+        Operation::Intersection => a.intersection(&b),
+        Operation::Subtraction => a.difference(&b),
     };
     match go(operation, pair, 0) {
         Ok(result) => {
@@ -194,7 +205,7 @@ fn checked_call(
             Outcome::Answered
         }
         Err(RunError::Refused(error)) if is_due(error.fault(), &want) => Outcome::Due,
-        Err(RunError::Refused(error)) if not_yet_answered(error.fault()) => Outcome::NotYet,
+        Err(RunError::Refused(error)) if not_yet_answered(error.fault(), rings) => Outcome::NotYet,
         Err(error) => panic!("{what}: {error:?}"),
     }
 }
@@ -246,10 +257,9 @@ fn a_result_that_touches_itself_or_has_a_cavity_is_refused_as_that() {
     };
     let call = |operation, pair: [Ring; 2]| {
         let bodies = pair.map(|r| at.build(r, UPRIGHT));
-        let cells = pair.map(|r| r.cells());
         let [a, b] = [&bodies[0], &bodies[1]];
         let what = format!("{operation:?} {pair:?}");
-        checked_call(operation, [a, b], [&cells[0], &cells[1]], 1.0, &what)
+        checked_call(operation, [a, b], pair, 1.0, &what)
     };
     // Two wedges that share only the axis.
     let wedges = [ring([0, 2], [0, 2], [0, 3]), ring([0, 2], [4, 2], [0, 3])];
@@ -304,14 +314,13 @@ fn pairs_of_ring_sectors_give_what_their_cells_count() {
         let rings = [random_ring(&mut rng), random_ring(&mut rng)];
         let how = [random_told(&mut rng), random_told(&mut rng)];
         let bodies = [0, 1].map(|i| at.build(rings[i], how[i]));
-        let cells = rings.map(|r| r.cells());
         for (kind, operation) in OPERATIONS.into_iter().enumerate() {
             for order in [[0, 1], [1, 0]] {
                 let what = format!("pair {pair} {operation:?} {order:?}: {rings:?} {how:?}");
                 let outcome = checked_call(
                     operation,
                     order.map(|i| &bodies[i]),
-                    order.map(|i| &cells[i]),
+                    order.map(|i| rings[i]),
                     at.unit,
                     &what,
                 );
@@ -322,4 +331,45 @@ fn pairs_of_ring_sectors_give_what_their_cells_count() {
     println!("answered, due and not yet, by operation: {told:?}");
     assert!(told.iter().all(|kind| kind[0] > 0), "{told:?}");
     assert!(told.iter().any(|kind| kind[1] > 0), "{told:?}");
+}
+
+// Rings, parts of rings and drums with a rim of one on a rim of the other.
+#[test]
+fn rings_that_stand_on_one_another_give_what_their_cells_count() {
+    let pairs = [
+        [ring([0, 2], [0, 12], [0, 3]), ring([0, 2], [0, 12], [3, 5])],
+        [ring([2, 3], [0, 12], [0, 2]), ring([2, 3], [0, 12], [2, 3])],
+        [ring([2, 3], [0, 12], [0, 2]), ring([2, 4], [0, 12], [2, 4])],
+        [ring([0, 2], [0, 3], [0, 3]), ring([0, 2], [0, 3], [3, 4])],
+        [ring([0, 2], [0, 4], [0, 3]), ring([0, 2], [2, 5], [3, 4])],
+        [ring([1, 3], [2, 6], [0, 1]), ring([0, 3], [0, 12], [1, 2])],
+        [ring([0, 2], [0, 9], [0, 3]), ring([0, 2], [6, 9], [3, 5])],
+        [ring([0, 1], [0, 12], [0, 2]), ring([1, 2], [0, 12], [2, 3])],
+    ];
+    let mut rng = Rng::new(11);
+    for (pair, (to, turn)) in pairs.into_iter().zip(places().into_iter().cycle()) {
+        assert!(!walls_shared(pair), "{pair:?}");
+        let at = At {
+            to: &to,
+            unit: 1.0,
+            turn,
+        };
+        for down in [false, true] {
+            let how = [
+                UPRIGHT,
+                Told {
+                    down,
+                    ..random_told(&mut rng)
+                },
+            ];
+            let bodies = [0, 1].map(|i| at.build(pair[i], how[i]));
+            for operation in OPERATIONS {
+                for order in [[0, 1], [1, 0]] {
+                    let what = format!("{operation:?} {order:?}: {pair:?} {how:?}");
+                    let bodies = order.map(|i| &bodies[i]);
+                    checked_call(operation, bodies, order.map(|i| pair[i]), at.unit, &what);
+                }
+            }
+        }
+    }
 }

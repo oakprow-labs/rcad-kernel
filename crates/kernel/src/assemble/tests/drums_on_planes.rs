@@ -44,13 +44,13 @@ fn made(operation: Operation, pair: [&Body; 2]) -> Body {
 }
 
 /// Volume, area, vertices, edges and faces, and shells; `None` for no body.
-type Told = Option<(f64, f64, Option<[usize; 3]>, usize)>;
+pub(super) type Told = Option<(f64, f64, Option<[usize; 3]>, usize)>;
 
 /// The union, the intersection, the first less the second and the second less
 /// the first are what `told` says, however the two were built, each with a
 /// history that accounts for both and a body that loads again.
 #[track_caller]
-fn assert_told([a, b]: [&Body; 2], told: [Told; 4], unit: f64, what: &str) {
+pub(super) fn assert_told([a, b]: [&Body; 2], told: [Told; 4], unit: f64, what: &str) {
     let calls = [
         (Operation::Union, [a, b]),
         (Operation::Intersection, [a, b]),
@@ -111,7 +111,7 @@ fn places(mut check: impl FnMut(At)) {
     }
 }
 
-fn body(volume: f64, area: f64, counts: [usize; 3]) -> Told {
+pub(super) fn body(volume: f64, area: f64, counts: [usize; 3]) -> Told {
     Some((volume, area, Some(counts), 1))
 }
 
@@ -497,7 +497,8 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
         unit: 1.0,
     };
     let pocketed = pocketed(place);
-    let plug = place.drum([4.0, 4.0, 8.0], 2.0, 1.0, 0.3);
+    // A plug that reaches into the hole has its wall on that of the hole.
+    let plug = place.drum([4.0, 4.0, 7.0], 2.0, 2.0, 0.3);
     for operation in OPERATIONS {
         for pair in [[&pocketed, &plug], [&plug, &pocketed]] {
             let found = go(operation, pair, 0);
@@ -506,6 +507,33 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
             };
             let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
             assert!(on, "{operation:?}: {error:?}");
+        }
+    }
+}
+
+// The two share the rim only, so a union of them would touch itself there.
+#[test]
+fn a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it() {
+    let place = At {
+        to: &world(),
+        unit: 1.0,
+    };
+    let pocketed = pocketed(place);
+    let plug = place.drum([4.0, 4.0, 8.0], 2.0, 1.0, 0.3);
+    let holed = [512.0 - 3.0 * DISC, 384.0 + 3.0 * DISC];
+    let short = [DISC, 3.0 * DISC];
+    for (pair, alone) in [([&pocketed, &plug], holed), ([&plug, &pocketed], short)] {
+        let found = go(Operation::Union, pair, 0);
+        let Err(RunError::Refused(error)) = found else {
+            panic!("{found:?}");
+        };
+        let touches = matches!(error.fault(), BooleanFault::NonManifoldResult { .. });
+        assert!(touches, "{error:?}");
+        let shared = made(Operation::Intersection, pair);
+        assert!(shared.shells().is_empty());
+        let found = measures(&made(Operation::Subtraction, pair), 600.0);
+        for (found, want) in found.into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
         }
     }
 }

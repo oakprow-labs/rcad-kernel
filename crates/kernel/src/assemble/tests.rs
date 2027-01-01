@@ -41,6 +41,7 @@ mod refused;
 mod ring_sectors;
 mod same;
 mod stacked;
+mod stacked_drums;
 mod touching;
 mod touching_edges;
 mod unrelated_ids;

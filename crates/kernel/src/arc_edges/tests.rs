@@ -1,6 +1,6 @@
 use super::*;
 use crate::Operand;
-use crate::edge_contacts::{edge_contacts, touching_contacts};
+use crate::edge_contacts::{edge_contacts, labelled_contacts, touching_contacts};
 use crate::face_groups::face_of;
 use crate::locate::parameter_on;
 use crate::new_arcs::new_arcs;
@@ -1174,4 +1174,131 @@ fn the_turns_within_a_domain_leave_out_its_ends() {
         let found: Vec<f64> = turns_within(0.0, PI, domain).collect();
         assert_eq!(found, want, "{from} {to}");
     }
+}
+
+/// A drum of radius 2 from `foot` up to `top`, its seam at `seam` radians, its
+/// axis moved `off` along x.
+fn upright(foot: f64, top: f64, seam: f64, off: f64) -> Body {
+    let (sin, cos) = seam.sin_cos();
+    let place = frame([off, 0.0, foot], [0.0, 0.0, 1.0], [cos, sin, 0.0]);
+    cylinder(2.0, top - foot, &place, tolerance()).unwrap().body
+}
+
+/// The arcs of the contacts of two walls on one another, which no boolean takes
+/// yet, made at the linear tolerance `linear`.
+fn on_one_wall(a: &Body, b: &Body, linear: f64) -> Result<Vec<ArcEdge>, SplitFaceError> {
+    let (new, contacts) = labelled_contacts(a, b, tolerance(), |_, _| Ok(())).unwrap();
+    let cuts = [
+        split_edges(a, Operand::First, &new, tolerance()).unwrap(),
+        split_edges(b, Operand::Second, &new, tolerance()).unwrap(),
+    ];
+    let at = Tolerance::new(linear, tolerance().angular()).unwrap();
+    contact_edges([a, b], [&cuts[0], &cuts[1]], &contacts, at)
+}
+
+// The second's seam is 1 rad on, so that the first's rim from its own seam to
+// that one is at -1 to 0 as the closed form has it.
+#[test]
+fn a_rim_inside_a_wall_is_drawn_on_the_turn_of_its_face() {
+    for seam in [1.0, -1.0, PI] {
+        let (a, b) = together([upright(0.0, 3.0, 0.0, 0.0), upright(1.0, 5.0, seam, 0.0)]);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let mut rims = 0;
+            for edge in on_one_wall(a, b, T).unwrap() {
+                let Some(Held::One(side, _)) = edge.held else {
+                    continue;
+                };
+                let domain = edge.curve.domain();
+                if !edge.curve.as_any().is::<Circle>() {
+                    continue;
+                }
+                rims += 1;
+                let face = [a, b][1 - side].faces().get(edge.faces[0]).unwrap();
+                let [from, to] =
+                    [domain.start(), domain.end()].map(|t| edge.pcurves[0].evaluate(t).unwrap().u);
+                assert!(from.min(to) >= 0.0 && from.max(to) <= TAU, "{from} {to}");
+                assert!(((to - from).abs() - domain.length()).abs() < 1e-9);
+                let off = farthest(face.surface().as_ref(), &edge.curve, &edge.pcurves[0]);
+                assert!(off < 1e-9, "{off}");
+                assert_eq!(edge.tolerance, None);
+            }
+            assert_eq!(rims, 4, "{seam}");
+        }
+    }
+}
+
+// The walls are half a tolerance apart, and not one at a quarter of it.
+#[test]
+fn a_rim_is_drawn_inside_a_wall_only_where_the_walls_are_one() {
+    let (a, b) = together([upright(0.0, 3.0, 0.0, 0.0), upright(1.0, 5.0, 1.0, 0.5 * T)]);
+    assert!(on_one_wall(&a, &b, T).is_ok());
+    let found = on_one_wall(&a, &b, 0.25 * T).map(|edges| edges.len());
+    assert!(
+        matches!(
+            found,
+            Err(SplitFaceError::Fault(BooleanFault::EdgeOnFace { .. }))
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_rim_past_the_end_of_a_wall_is_drawn_in() {
+    let wall = wall_of_radius_2();
+    for (past, stored_too) in [(63.0 / 64.0 * T, false), (2.0 * T, true)] {
+        let place = frame([0.0, 0.0, 4.0 + past], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let range = ParameterRange::new(1.0, 2.0).unwrap();
+        let rim: SharedCurve = Arc::new(Circle::new(place, 2.0, range, tolerance()).unwrap());
+        let (line, off) = rim_in_wall(&wall, &rim, two_names(), tolerance()).unwrap();
+        assert!((off - past).abs() < 1e-9, "{off} not {past}");
+        for t in [1.0, 2.0] {
+            let at = line.evaluate(t).unwrap();
+            assert!(at.v <= 4.0 && at.v > 4.0 - 1e-9, "{}", at.v);
+        }
+        let kept = stored(off, two_names(), tolerance()).unwrap();
+        assert_eq!(kept.is_some(), stored_too);
+    }
+}
+
+// The closed form has the height of the centre all along, and the rim runs from
+// it to `amplitude` above it or below.
+#[test]
+fn a_tilted_rim_in_a_wall_stores_what_its_chord_misses() {
+    let wall = wall_of_radius_2();
+    let amplitude = 20.0 * T;
+    let sin = amplitude / 2.0;
+    let tilted = frame(
+        [0.0; 3],
+        [0.0, -sin, (1.0 - sin * sin).sqrt()],
+        [1.0, 0.0, 0.0],
+    );
+    for quarter in 0..4 {
+        let from = f64::from(quarter) * PI / 2.0;
+        let range = ParameterRange::new(from, from + PI / 2.0).unwrap();
+        let rim: SharedCurve = Arc::new(Circle::new(tilted, 2.0, range, tolerance()).unwrap());
+        let (line, off) = rim_in_wall(&wall, &rim, two_names(), tolerance()).unwrap();
+        assert!(farthest(&wall, &rim, &line) <= off);
+        assert!(off >= 0.21 * amplitude && off < 0.22 * amplitude, "{off}");
+        let kept = stored(off, two_names(), tolerance()).unwrap().unwrap();
+        assert!(kept >= off);
+    }
+}
+
+#[test]
+fn a_rim_off_its_wall_by_more_than_an_edge_may_store_is_refused() {
+    let wall = wall_of_radius_2();
+    let place = frame([0.0, 0.0, 4.0 + 11.0 * T], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let range = ParameterRange::new(1.0, 2.0).unwrap();
+    let rim: SharedCurve = Arc::new(Circle::new(place, 2.0, range, tolerance()).unwrap());
+    let (_, off) = rim_in_wall(&wall, &rim, two_names(), tolerance()).unwrap();
+    let found = stored(off, two_names(), tolerance());
+    assert!(
+        matches!(
+            found,
+            Err(SplitFaceError::Fault(
+                BooleanFault::ToleranceExceeded { .. }
+            ))
+        ),
+        "{found:?}"
+    );
 }

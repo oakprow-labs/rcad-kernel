@@ -4,7 +4,7 @@
 use super::*;
 use crate::Operation::{self, Intersection, Subtraction, Union};
 use crate::arc_edges::contact_edges;
-use crate::edge_contacts::{Lie, keep_off, labelled_contacts};
+use crate::edge_contacts::{keep_off, labelled_contacts};
 use crate::face_groups::choose::{Choice, ChooseError, Side, choice, choose_groups};
 use geometry::RigidTransform;
 
@@ -332,4 +332,22 @@ fn a_subtraction_asks_the_two_points_of_a_group_for_one_choice_only() {
     let [_, tool] = made.choose(Subtraction).unwrap();
     assert_eq!(tool.len(), 1);
     assert_eq!(tool[0].2, Choice::Drop);
+}
+
+// The seam of each is on that of the other where both drums are, and the wall
+// there is one group on both sides of it.
+#[test]
+fn drums_that_overlap_with_seams_in_line_have_their_groups() {
+    use Side::{Inside, OnSame, Outside};
+    let low = drum(&world(), [0.0; 3], [2.0, 3.0], 0.0);
+    let high = drum(&world(), [0.0, 0.0, 1.0], [2.0, 4.0], 0.0);
+    let groups: &[(Side, usize)] = &[(Outside, 2), (OnSame, 1), (Inside, 1)];
+    for (number, turn) in turns().iter().enumerate() {
+        let made = split([&low, &high], turn);
+        for operation in OPERATIONS {
+            let found = made.choose(operation).unwrap();
+            let want = want(operation, [groups, groups]);
+            assert_eq!(found, want, "{operation:?} turn {number}");
+        }
+    }
 }

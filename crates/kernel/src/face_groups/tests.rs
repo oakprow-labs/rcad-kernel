@@ -7,6 +7,7 @@
 use super::*;
 use crate::Operand;
 use crate::arc_edges::{ArcEdge, arc_edges};
+use crate::edge_contacts::Lie;
 use crate::new_arcs::new_arcs;
 use crate::new_vertices::{NewVertex, new_vertices};
 use crate::split_edges::{SplitEdges, split_edges};
@@ -677,4 +678,33 @@ fn a_face_on_another_surface_is_an_error_that_names_it() {
     let want = BooleanFault::UnsupportedSurface { face };
     let found = face_groups(&whole(&body), tolerance());
     assert_eq!(found, Err(FaceGroupError::Fault(want)));
+}
+
+// With one arc lost, every other arc has one group on both sides.
+#[test]
+fn one_group_on_both_sides_of_an_arc_is_taken_only_if_both_are_on_one_face() {
+    let first = boxed(&world(), [0.0; 3], [8.0; 3]);
+    let second = boxed(&world(), [5.0, 4.0, 6.0], [13.0; 3]);
+    let case = Case::new([&first, &second]);
+    let (same, opposite) = (Lie::On { same: true }, Lie::On { same: false });
+    for (labels, taken) in [
+        ([same, same], true),
+        ([opposite, opposite], true),
+        ([same, opposite], false),
+        ([opposite, same], false),
+        ([same, Lie::Inside], false),
+        ([Lie::Inside, Lie::Inside], false),
+        ([Lie::Outside, Lie::Outside], false),
+        ([Lie::Inside, Lie::Outside], false),
+    ] {
+        let mut split = case.split(0);
+        split.arcs.remove(0);
+        split.labels = split.arcs.iter().map(|&arc| (arc, labels)).collect();
+        let found = face_groups(&split, tolerance());
+        match found {
+            Ok(groups) => assert!(taken && groups.len() == 1, "{labels:?}"),
+            Err(FaceGroupError::OneSided { .. }) => assert!(!taken, "{labels:?}"),
+            Err(other) => panic!("{labels:?}: {other:?}"),
+        }
+    }
 }

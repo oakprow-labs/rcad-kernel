@@ -6,6 +6,7 @@ use geometry::{BoundingBox, CurveDerivatives, Ellipse, GeometryError};
 use nurbs::{KnotVector, NurbsCurve};
 use std::any::Any;
 use std::sync::Arc;
+use topology::{EdgeGeometry, HalfEdge};
 
 fn wall_at(base: [f64; 3], up: Vector3, radius: f64) -> Cylinder {
     let [x, y, z] = base;
@@ -247,10 +248,10 @@ fn the_heights_of_a_spline_are_those_of_its_control_points() {
     assert_heights(heights_of(&bow, &axis).unwrap(), [0.0, 4.0]);
 }
 
-/// A line as a curve type of the caller's own.
-struct OwnLine(Line);
+/// A curve of the kernel's as a type of the caller's own.
+struct Own(Arc<dyn Curve + Send + Sync>);
 
-impl Curve for OwnLine {
+impl Curve for Own {
     fn domain(&self) -> ParameterRange {
         self.0.domain()
     }
@@ -289,5 +290,52 @@ impl Curve for OwnLine {
 fn the_heights_of_a_curve_of_the_callers_own_are_not_known() {
     let axis = frame(p(0.0, 0.0, 0.0), UP, EAST);
     let line = Line::between(p(2.0, 0.0, 5.0), p(3.0, 0.0, 2.0), tolerance()).unwrap();
-    assert_eq!(heights_of(&OwnLine(line), &axis).unwrap(), None);
+    assert_eq!(heights_of(&Own(Arc::new(line)), &axis).unwrap(), None);
+}
+
+/// `body` with the rim at its foot cut in two half way round, the first half on
+/// an [`Own`] curve.
+fn with_an_own_edge(body: &Body) -> Body {
+    let mut body = body.duplicate();
+    let (edge, rim) = body
+        .edges()
+        .iter()
+        .find(|(_, edge)| {
+            let start = edge.curve().evaluate(edge.curve().domain().start());
+            edge.curve().as_any().is::<Circle>() && start.unwrap().z == 1.0
+        })
+        .unwrap();
+    let domain = rim.curve().domain();
+    let middle = 0.5 * (domain.start() + domain.end());
+    let at = rim.curve().evaluate(middle).unwrap();
+    let [first, second] = [(domain.start(), middle), (middle, domain.end())];
+    let along = body.halfedges().get(rim.halfedge()).unwrap();
+    let against = body.halfedges().get(along.twin()).unwrap();
+    let geometry = |(from, to)| {
+        let range = ParameterRange::new(from, to).unwrap();
+        let pcurve = |side: &HalfEdge| side.pcurve().unwrap().restricted(range).unwrap();
+        EdgeGeometry {
+            curve: rim.curve().restricted(range, tolerance()).unwrap(),
+            along: pcurve(along),
+            against: pcurve(against),
+        }
+    };
+    let [mut first, second] = [geometry(first), geometry(second)];
+    first.curve = Arc::new(Own(first.curve));
+    body.split_edge_make_vertex(edge, at, first, second)
+        .unwrap();
+    body.validate(tolerance()).unwrap();
+    body
+}
+
+// Its other edges alone would put it from 1 to 5 high, as if all were known.
+#[test]
+fn a_wall_with_an_edge_on_a_callers_own_curve_has_no_span_and_is_one_with_none() {
+    let axis = frame(p(0.0, 0.0, 0.0), UP, EAST);
+    let low = standing([0.0; 3], UP, 2.0, 3.0);
+    let high = standing([0.0, 0.0, 1.0], UP, 2.0, 4.0);
+    assert_one(&low, &high, true, "whole");
+    let own = with_an_own_edge(&high);
+    assert_eq!(span(&own, wall_of(&own), &axis).unwrap(), None);
+    assert_one(&low, &own, false, "own");
 }

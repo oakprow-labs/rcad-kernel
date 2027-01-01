@@ -326,7 +326,154 @@ fn drums_that_stand_on_one_another_are_contacts_of_the_boolean() {
 #[test]
 fn a_rim_that_lies_in_a_wall_is_still_refused() {
     let low = drum([0.0, 0.0, 0.0], EAST);
-    assert_still_on_face(&low, &drum([0.0, 0.0, 2.0], EAST));
+    let high = drum([0.0, 0.0, 2.0], EAST);
+    assert_not_touching(&low, &high);
+    assert_refused_by_the_boolean(&low, &high);
+}
+
+/// In both orders, each contact on a curved edge is a rim of one body in the
+/// wall of the other, `count` of them. The wall is on the rim's own above the
+/// rim if that is the foot of a wall, and below it if it is the top, and is
+/// outside the other body on the other side of it.
+#[track_caller]
+fn assert_rims_in_walls(a: &Body, b: &Body, count: usize) {
+    for bodies in [[a, b], [b, a]] {
+        let (_, contacts) = on_rims(bodies[0], bodies[1]);
+        assert_eq!(contacts.len(), count, "{contacts:?}");
+        for contact in contacts {
+            let (wall, rim) = match contact.of {
+                [Place::In(_), Place::On(rim)] => (0, rim),
+                [Place::On(rim), Place::In(_)] => (1, rim),
+                of => panic!("{of:?}"),
+            };
+            let curve = bodies[1 - wall].edges().get(rim).unwrap().curve();
+            let [from, to] = contact.range.unwrap();
+            let middle = curve.evaluate(0.5 * (from + to)).unwrap();
+            let tangent = curve.tangent(0.5 * (from + to), tolerance()).unwrap();
+            let out = v(middle.x, middle.y, 0.0);
+            let [mut above, mut below] = contact.sides[wall];
+            if out.cross(tangent).z < 0.0 {
+                std::mem::swap(&mut above, &mut below);
+            }
+            let others = bodies[1 - wall].vertices().iter();
+            let is_foot = others
+                .map(|(_, at)| at.position().z)
+                .all(|z| z > middle.z - T);
+            let want = if is_foot { [SAME, OUT] } else { [OUT, SAME] };
+            assert_eq!([above, below], want, "{middle:?}");
+            let mut of_rim = contact.sides[1 - wall];
+            of_rim.sort_by_key(|side| format!("{side:?}"));
+            assert_eq!(of_rim, [IN, SAME], "{middle:?}");
+            assert!(contact.crosses);
+        }
+    }
+}
+
+// The foot of the second drum is in the wall of the first, and the top of the
+// first in that of the second. A seam cuts each rim at its own angle.
+#[test]
+fn rims_of_drums_that_overlap_lie_in_walls() {
+    let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    for (seam, count) in [(0.0, 2), (1.0, 4)] {
+        let (low, high) = pair(&low, &standing(2.0, [0.0, 0.0, 1.0], 4.0, seam));
+        assert_rims_in_walls(&low, &high, count);
+        assert_not_touching(&low, &high);
+        assert_refused_by_the_boolean(&low, &high);
+        // Both rims of a short drum are in one wall.
+        let (low, short) = pair(&low, &standing(2.0, [0.0, 0.0, 1.0], 1.0, seam));
+        assert_rims_in_walls(&low, &short, count);
+        assert_not_touching(&low, &short);
+        assert_refused_by_the_boolean(&low, &short);
+    }
+}
+
+// Radii and axes apart, together by less than the tolerance.
+#[test]
+fn rims_lie_in_a_wall_that_is_off_by_less_than_the_tolerance() {
+    let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    for (radius, x) in [
+        (2.0 - 63.0 / 64.0 * T, 0.0),
+        (2.0 + 63.0 / 64.0 * T, 0.0),
+        (2.0, 63.0 / 64.0 * T),
+        (2.0 + 0.5 * T, 0.25 * T),
+        (2.0 - 0.25 * T, 0.5 * T),
+    ] {
+        let (low, high) = pair(&low, &standing(radius, [x, 0.0, 1.0], 4.0, 1.0));
+        for (a, b) in [(&low, &high), (&high, &low)] {
+            assert_eq!(on_rims(a, b).1.len(), 4, "{radius} {x}");
+        }
+        assert_not_touching(&low, &high);
+    }
+}
+
+/// The plate of side 8 and height 4 with a hole of radius 2 through it.
+fn holed() -> Body {
+    let plate = boxed([-4.0, -4.0, 0.0], [4.0, 4.0, 4.0]);
+    let (plate, drill) = pair(&plate, &standing(2.0, [0.0, 0.0, -1.0], 6.0, 0.0));
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    boolean(plate, drill, Operation::Subtraction, options)
+        .unwrap()
+        .into_body()
+}
+
+// The walls are on one another with a solid on each side, and above and below
+// the plug there is only the plate's, outside of it.
+#[test]
+fn rims_of_a_plug_in_a_hole_lie_in_its_wall() {
+    let plug = standing(2.0, [0.0, 0.0, 1.0], 2.0, std::f64::consts::FRAC_PI_2);
+    let half = std::f64::consts::SQRT_2;
+    let arcs = [1.0, 3.0].map(|z| {
+        let [hole, seam] = [[2.0, 0.0, z], [0.0, 2.0, z]];
+        [
+            [hole, seam, [half, half, z]],
+            [seam, hole, [-half, -half, z]],
+        ]
+    });
+    assert_arcs(&holed(), &plug, [[OPPOSITE, OUT]; 2], &arcs.concat());
+    assert_not_touching(&holed(), &plug);
+    assert_refused_by_the_boolean(&holed(), &plug);
+}
+
+/// A twelfth of a drum of radius 2 and height 1, from 60 to 90 degrees round,
+/// whose foot is at the height 1 and whose axis leans away from its wall.
+fn leaning_wedge() -> Body {
+    let twelfth = std::f64::consts::FRAC_PI_6;
+    let (sin, cos) = (2.5 * twelfth).sin_cos();
+    let up = v(-cos / 64.0, -sin / 64.0, 1.0).normalized().unwrap();
+    let place = frame(p(0.0, 0.0, 1.0), up, v(1.0, 0.0, 0.0));
+    let turn = ParameterRange::new(2.0 * twelfth, 3.0 * twelfth).unwrap();
+    let arc = Circle::new(place, 2.0, turn, tolerance()).unwrap();
+    let [start, end] = [turn.start(), turn.end()].map(|t| arc.evaluate(t).unwrap());
+    let side = |a, b| ProfileCurve::Line(Line::between(a, b, tolerance()).unwrap());
+    let curves = vec![
+        ProfileCurve::Circle(arc),
+        side(end, place.origin()),
+        side(place.origin(), start),
+    ];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+// The foot of each second body is in the wall of the first, and its own wall
+// leans away from there on: of the drum by 1.07 tolerances at the top of the
+// first, of the wedge by 16.
+#[test]
+fn a_rim_in_a_wall_that_its_own_wall_parts_from_is_refused() {
+    let up = v(1.6 * T / 3.0, 0.0, 1.0).normalized().unwrap();
+    let place = frame(p(0.0, 0.0, 1.0), up, v(1.0, 0.0, 0.0));
+    let drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
+    let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    for (wall, rim) in [(low, drum), (holed(), leaning_wedge())] {
+        let (wall, rim) = pair(&wall, &rim);
+        for (a, b) in [(&wall, &rim), (&rim, &wall)] {
+            let (_, contacts) = on_rims(a, b);
+            let apart = |c: &EdgeContact| c.on == [None; 4];
+            assert!(contacts.iter().any(apart), "{contacts:?}");
+        }
+        assert_not_touching(&wall, &rim);
+        assert_refused_by_the_boolean(&wall, &rim);
+    }
 }
 
 /// The circle at the base of a drum that stands at the height of the cube's top.
@@ -382,11 +529,36 @@ fn a_rim_has_stretches_only_in_a_flat_face_that_it_lies_in() {
     let top = top_of(&cube);
     assert_eq!(rim_stretches((&cube, top), &drum, true), Ok(1));
     assert_eq!(rim_stretches((&cube, top), &drum, false), Ok(0));
-    // A wall that the rim is inside of, as if it lay in it.
+    // A wall that the rim is inside of.
     let wide = frame(p(4.0, 4.0, 4.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
     let (hollow, _) = pair(&cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body, &cube);
     let wall = face_at(&hollow, p(2.0, 4.0, 8.0));
-    assert_eq!(rim_stretches((&hollow, wall), &drum, true), Ok(0));
+    assert_eq!(rim_stretches((&hollow, wall), &drum, false), Ok(0));
+}
+
+#[test]
+fn a_rim_has_a_stretch_in_a_wall_that_it_lies_in() {
+    let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], EAST));
+    let wide = frame(p(4.0, 4.0, 4.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let (long, _) = pair(&cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body, &cube);
+    let wall = face_at(&long, p(2.0, 4.0, 8.0));
+    assert_eq!(rim_stretches((&long, wall), &drum, true), Ok(1));
+    assert_refused_by_the_boolean(&long, &drum);
+}
+
+// Not at exactly the tolerance: the last bit of a cosine is in the radius there.
+#[test]
+fn a_rim_has_a_stretch_in_a_wall_only_below_the_tolerance() {
+    let wide = frame(p(4.0, 4.0, 4.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let long = cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body;
+    for (off, count) in [(T - 1e-12, 1), (T + 1e-12, 0)] {
+        for radius in [2.0 - off, 2.0 + off] {
+            let (long, drum) = pair(&long, &standing(radius, [4.0, 4.0, 8.0], 4.0, 0.0));
+            let wall = face_at(&long, p(2.0, 4.0, 8.0));
+            let found = rim_stretches((&long, wall), &drum, true);
+            assert_eq!(found, Ok(count), "{radius}");
+        }
+    }
 }
 
 // Only rounding puts a rim that the boolean lets by into a face's stretches,
@@ -433,6 +605,23 @@ fn a_rim_whose_middle_is_on_an_edge_of_the_face_is_refused() {
     );
 }
 
+// The same on the seam of a wall, where the rim has no vertex.
+#[test]
+fn a_rim_whose_middle_is_on_the_seam_of_a_wall_is_refused() {
+    let (cube, drum) = pair(&cube(), &drum([4.0, 4.0, 8.0], WEST));
+    let wide = frame(p(4.0, 4.0, 4.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let (long, _) = pair(&cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body, &cube);
+    let wall = face_at(&long, p(2.0, 4.0, 8.0));
+    let found = rim_stretches((&long, wall), &drum, true);
+    assert!(
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+        ),
+        "{found:?}"
+    );
+}
+
 // Far from the x axis the two ends of the closed rim are one point to the last
 // bit, so it has no chord to give a direction.
 #[test]
@@ -463,10 +652,16 @@ fn stacked(seam: f64) -> (Body, Body) {
 fn assert_refused_by_the_boolean(a: &Body, b: &Body) {
     let options = BooleanOptions::default().with_tolerance(tolerance());
     for (a, b) in [(a, b), (b, a)] {
-        let (a, b) = pair(a, b);
-        let found = boolean(a, b, Operation::Union, options.clone());
-        let found = format!("{:?}", found.err());
-        assert!(found.contains("EdgeOnFace"), "{found}");
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            let (a, b) = pair(a, b);
+            let found = boolean(a, b, operation, options.clone());
+            let found = format!("{:?}", found.err());
+            assert!(found.contains("EdgeOnFace"), "{operation:?}: {found}");
+        }
     }
 }
 

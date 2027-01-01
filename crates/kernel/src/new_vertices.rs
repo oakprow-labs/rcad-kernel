@@ -530,8 +530,8 @@ fn touches(
 /// end, where it meets another face, or by passing an edge of the face, unless
 /// it only touches it at points, or runs along it at the session tolerance and
 /// is straight, or `curved` is set and it is a circle or ellipse in a flat face,
-/// or a circle in a wall whose stretches are all along circle edges of it: such
-/// a stretch is judged as a contact.
+/// or a circle in a wall whose stretches are all inside it or along circle edges
+/// of it: such a stretch is judged as a contact.
 fn check_lying(
     shapes: &[Shape; 2],
     hits: &[Hit],
@@ -574,13 +574,13 @@ fn check_lying(
         let any = curve.as_any();
         let conic = any.is::<Circle>() || any.is::<Ellipse>();
         let can_run = any.is::<Line>() || curved && conic && flat;
-        let along_rims = curved && any.is::<Circle>() && surface.is::<Cylinder>();
+        let in_wall = curved && any.is::<Circle>() && surface.is::<Cylinder>();
         if !contacts.is_empty()
             && !shares_only_points(face, curve, &bounds, &contacts, tolerance, at)?
             && !match shared_stretches(face, curve, &bounds, tolerance)? {
                 Shared::Nowhere => false,
-                Shared::AlongCircles => can_run || along_rims,
-                Shared::Elsewhere => can_run,
+                Shared::InsideOrAlongCircles => can_run || in_wall,
+                Shared::AlongAnother => can_run,
             }
         {
             return Err(NewVertexError::Fault(BooleanFault::EdgeOnFace {
@@ -751,8 +751,8 @@ pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 /// The vertices of a boolean, with straight edges let run along faces and
 /// edges, and a vertex at each end of such a stretch. A curved edge that shares
 /// a stretch with a face is refused, but if `curved` is set, a circle or
-/// ellipse in a flat face is let run in it too, and a circle along circle
-/// edges of a wall. With them, the points where faces touch.
+/// ellipse in a flat face is let run in it too, and a circle in a wall or along
+/// circle edges of it. With them, the points where faces touch.
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,

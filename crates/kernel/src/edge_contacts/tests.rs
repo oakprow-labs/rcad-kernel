@@ -16,6 +16,7 @@ use topology::IdSource;
 
 mod curved;
 mod labels;
+mod walls;
 
 const T: f64 = 1.0 / 1024.0;
 
@@ -525,10 +526,38 @@ fn curved_contacts_are_refused() {
         over.set_edge_tolerance(edge, Some(3.0 * T)).unwrap();
     }
     assert_edge_on_face(&cube(), &over);
+    // One inside the other's wall for half its height.
     let low = drum(2.0, up(0.0, 0.0, 0.0));
-    assert_edge_on_face(&low, &drum(2.0, up(0.0, 0.0, 4.0)));
+    let turned = frame(p(0.0, 0.0, 2.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
+    for high in [drum(2.0, up(0.0, 0.0, 2.0)), drum(2.0, turned)] {
+        let (a, b) = pair(&low, &high);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = touching_contacts(a, b, tolerance());
+            assert!(
+                matches!(
+                    found,
+                    Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+                ),
+                "{found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn drums_end_to_end_are_contacts_on_the_rim_where_the_bodies_cross() {
+    let up = |z| frame(p(0.0, 0.0, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let drum = |at: Frame| cylinder(2.0, 4.0, &at, tolerance()).unwrap().body;
     let turned = frame(p(0.0, 0.0, 4.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
-    assert_edge_on_face(&low, &drum(2.0, turned));
+    for (high, count) in [(drum(up(4.0)), 1), (drum(turned), 2)] {
+        let (a, b) = pair(&drum(up(0.0)), &high);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let contacts = touching_contacts(a, b, tolerance()).unwrap().1;
+            let rims: Vec<_> = contacts.iter().filter(|c| c.range.is_some()).collect();
+            assert_eq!(rims.len(), count, "{contacts:?}");
+            assert!(rims.iter().all(|c| c.crosses), "{contacts:?}");
+        }
+    }
 }
 
 #[test]
@@ -1205,6 +1234,25 @@ fn two_rulings_that_are_crossed_inside_a_wall_are_not_refused() {
     for (a, b) in [(&a, &b), (&b, &a)] {
         let (_, contacts) = touching_contacts(a, b, tolerance()).unwrap();
         assert_eq!(contacts.iter().filter(|contact| contact.crosses).count(), 2);
+    }
+}
+
+// An edge of the prism rests on the wall from outside and leans along it by
+// more than the angular tolerance. The bodies only touch there, so no arc has
+// to be solved and the lean does not refuse them.
+#[test]
+fn an_edge_that_leans_on_a_wall_it_only_touches_is_not_refused() {
+    let lean = 2.0 * tolerance().angular();
+    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(-1.0, 0.0, 0.0));
+    let drum = cylinder(5.0, 8.0, &place, tolerance()).unwrap().body;
+    let corners = [[5.0, 0.0], [8.0, -3.0], [8.0, 3.0]];
+    let corners = corners.map(|[x, y]| [x, y - 2.0 * lean, 2.0]);
+    let prism = prism(&corners, [0.0, 4.0 * lean, 4.0]);
+    let (a, b) = pair(&drum, &prism);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let (_, contacts) = touching_contacts(a, b, tolerance()).unwrap();
+        assert_eq!(contacts.len(), 1);
+        assert!(!contacts[0].crosses);
     }
 }
 

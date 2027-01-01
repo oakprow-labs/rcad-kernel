@@ -1,16 +1,17 @@
 //! What the public boolean refuses, with which fault, and that every refusal
 //! hands back both operands as they were.
 
-use crate::boolean::{boxed, boxed_at, corner_boxes, drum, saved, upright};
+use crate::boolean::{boxed, boxed_at, corner_boxes, drum, of_model, saved, upright};
 use crate::extrude::{at, polygon, profile, rectangle, up};
+use construct::{Profile, ProfileCurve};
 use geometry::{
-    BoundingBox, Curve, CurveDerivatives, Frame, GeometryError, Line, Line2, ParameterRange,
-    Point2, Point3, RigidTransform, Vector2, Vector3,
+    BoundingBox, Circle, Curve, CurveDerivatives, Frame, GeometryError, Line, Line2,
+    ParameterRange, Point2, Point3, RigidTransform, Vector2, Vector3,
 };
 use numeric::Tolerance;
 use rcad_kernel::{
     BooleanFault, BooleanOptions, EntityRef, InvalidOperandCause, Kind, Operand, Operation,
-    boolean, extrude_sheet, revolve_solid,
+    boolean, extrude_sheet, extrude_solid, revolve_solid,
 };
 use std::any::Any;
 use std::error::Error;
@@ -291,6 +292,87 @@ fn walls_that_touch_are_refused() {
         matches!(fault, BooleanFault::TangentContact { .. }),
         "{fault:?}"
     );
+}
+
+const T: f64 = 1.0 / 1024.0;
+
+/// The part of a cylinder about the vertical through `axis` between two angles
+/// and two heights, closed by two flat sides that meet in the axis.
+fn sector(
+    ids: &IdSource,
+    axis: [f64; 2],
+    radius: f64,
+    [from, to]: [f64; 2],
+    [low, high]: [f64; 2],
+) -> Body {
+    let tolerance = Tolerance::new(T, 1e-11).unwrap();
+    let centre = Point3::new(axis[0], axis[1], low);
+    let east = Vector3::new(1.0, 0.0, 0.0);
+    let place = Frame::new(centre, up(1.0), east, tolerance).unwrap();
+    let turn = ParameterRange::new(from, to).unwrap();
+    let arc = Circle::new(place, radius, turn, tolerance).unwrap();
+    let [start, end] = [from, to].map(|angle| arc.evaluate(angle).unwrap());
+    let side = |from, to| ProfileCurve::Line(Line::between(from, to, tolerance).unwrap());
+    let curves = vec![
+        side(centre, start),
+        ProfileCurve::Circle(arc),
+        side(end, centre),
+    ];
+    let outline = Profile::new(curves, Vec::new(), tolerance.angular(), tolerance).unwrap();
+    let made = extrude_solid(&outline, up(high - low), tolerance, IdSource::new()).unwrap();
+    of_model(ids, made.body())
+}
+
+/// Every boolean of the two, in both orders, names an edge of one on a face of
+/// the other.
+#[track_caller]
+fn assert_edge_on_face(a: &Body, b: &Body) {
+    let options = BooleanOptions::default().with_tolerance(Tolerance::new(T, 1e-11).unwrap());
+    for (first, second) in [(a, b), (b, a)] {
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            let (first, second) = (first.duplicate(), second.duplicate());
+            let (fault, _) = refused_with(first, second, operation, options.clone());
+            assert!(
+                matches!(fault, BooleanFault::EdgeOnFace { .. }),
+                "{operation:?}: {fault:?}"
+            );
+        }
+    }
+}
+
+// The axes are 1.01 T apart, and the walls at most 0.3 T over the angles that
+// both have.
+#[test]
+fn walls_that_are_near_only_where_both_are_name_an_edge_on_a_face() {
+    let ids = IdSource::new();
+    let (sin, cos) = 2.3_f64.sin_cos();
+    let off = 1.01 * T;
+    let one = sector(&ids, [0.0; 2], 20.0, [0.0, 1.0], [0.0, 3.0]);
+    let other = sector(&ids, [off * cos, off * sin], 20.0, [0.7, 3.7], [1.0, 2.0]);
+    assert_edge_on_face(&one, &other);
+}
+
+// The radii are 0.9 T apart and the axes 0.6 T, and the walls at most 0.9 T.
+#[test]
+fn a_part_of_a_plug_that_is_near_the_wall_of_its_hole_names_an_edge_on_a_face() {
+    let tolerance = Tolerance::new(T, 1e-11).unwrap();
+    let ids = IdSource::new();
+    let plate = boxed_at(&ids, [-4.0, -4.0, 0.0], [4.0, 4.0, 3.0], tolerance);
+    let drill = upright(&ids, 2.0, 5.0, [0.0, 0.0, -1.0]);
+    let options = BooleanOptions::default().with_tolerance(tolerance);
+    let holed = boolean(plate, drill, Operation::Subtraction, options).unwrap();
+    let plug = sector(
+        &ids,
+        [0.6 * T, 0.0],
+        2.0 - 0.9 * T,
+        [0.05, 1.55],
+        [-1.0, 4.0],
+    );
+    assert_edge_on_face(&holed.into_body(), &plug);
 }
 
 /// A wall of radius 1.5 across one of radius 3, from outside, the two `over`

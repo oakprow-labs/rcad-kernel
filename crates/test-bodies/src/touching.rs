@@ -24,8 +24,20 @@
 //! them. Two sides are one curve there if both ends of one are within 1e-11 of
 //! the line of the other.
 //!
-//! Rounding grows with the distance from the origin: up to 1000 mm out, a volume of
-//! a scene some tens across was seen to be off by up to 4e-8.
+//! Crossings within 5e-7 of each other, or of a corner, are one point.
+//!
+//! Volumes are off by what is taken as the same, up to 1e-11 for each face, each
+//! end of a side and each height that is taken as another, and by what rounding
+//! moves the sides, which grows with the distance from the origin and is far less.
+//! Both count by size. With coordinates up to 1000 mm a volume is off by at most
+//! 2e-11 times the sum of
+//! - the area of every face of every prism, and
+//! - for every upright edge, and every line where two walls cross or touch, its
+//!   height times the greatest distance between two points of a cross-section of
+//!   the whole scene.
+//!
+//! For two boxes of 100 by 100 by 64 that is 3.3e-6, where the most that was
+//! measured is 2.8e-7. At a tenth of the size it is a hundredth of that.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -106,16 +118,20 @@ fn clear(distance: f64) {
     );
 }
 
-fn sorted(mut values: Vec<f64>) -> Vec<f64> {
+/// In order, those within `same` of the one before once.
+fn sorted(mut values: Vec<f64>, same: f64) -> Vec<f64> {
     values.sort_by(f64::total_cmp);
-    values.dedup_by(|next, last| *next - *last <= SAME);
+    values.dedup_by(|next, last| *next - *last <= same);
     values
 }
 
 /// Angles in order round the circle, each once.
-fn round(angles: Vec<f64>) -> Vec<f64> {
-    let mut angles = sorted(angles.into_iter().map(|a| a.rem_euclid(TAU)).collect());
-    if angles.len() > 1 && angles[0] + TAU - angles[angles.len() - 1] <= SAME {
+fn round(angles: Vec<f64>, same: f64) -> Vec<f64> {
+    let mut angles = sorted(
+        angles.into_iter().map(|a| a.rem_euclid(TAU)).collect(),
+        same,
+    );
+    if angles.len() > 1 && angles[0] + TAU - angles[angles.len() - 1] <= same {
         angles.pop();
     }
     angles
@@ -252,14 +268,16 @@ impl Curve {
     /// parameter to another: a fraction of a side, or an angle of a circle.
     fn pieces(self, points: &[P]) -> Vec<[f64; 2]> {
         let on = points.iter().copied().filter(|&p| self.holds(p));
+        // As a length, or the ends of a long side would be off by far more.
+        let same = SAME / self.size();
         let ends = match self {
             Self::Segment(a, b) => {
                 let d = minus(b, a);
                 let along = on.map(|p| dot(minus(p, a), d) / dot(d, d));
-                sorted(along.chain([0.0, 1.0]).collect())
+                sorted(along.chain([0.0, 1.0]).collect(), same)
             }
             Self::Circle(centre, _) => {
-                let mut ends = round(on.map(|p| angle_of(minus(p, centre))).collect());
+                let mut ends = round(on.map(|p| angle_of(minus(p, centre))).collect(), same);
                 if ends.is_empty() {
                     ends.push(0.0);
                 }
@@ -282,11 +300,14 @@ impl Curve {
         }
     }
 
-    /// Half the integral of `x dy - y dx` over a piece.
-    fn integral(self, [from, to]: [f64; 2]) -> f64 {
+    /// Half the integral of `x dy - y dx` over a piece, with `x` and `y` from `near`.
+    fn integral(self, [from, to]: [f64; 2], near: P) -> f64 {
         match self {
-            Self::Segment(..) => cross(self.at(from).0, self.at(to).0) / 2.0,
-            Self::Circle([x, y], r) => {
+            Self::Segment(..) => {
+                cross(minus(self.at(from).0, near), minus(self.at(to).0, near)) / 2.0
+            }
+            Self::Circle(centre, r) => {
+                let [x, y] = minus(centre, near);
                 let ([c0, s0], [c1, s1]) = (polar(from), polar(to));
                 (r * r * (to - from) + r * x * (s1 - s0) - r * y * (c1 - c0)) / 2.0
             }
@@ -311,6 +332,12 @@ fn chord(foot: P, way: P, squared: f64, gap: f64) -> Vec<P> {
 /// Every corner of a polygon, and every other point that two of the curves
 /// share. A corner where the side runs straight on is one that no two sides
 /// cross at.
+///
+/// A crossing within half of [`NEAR`] of a point found before is that point. A
+/// curve through the crossing is then well within [`NEAR`] of the point, so it is
+/// taken to hold the point or refused, never passed by as clear of it. Sides
+/// along one line each have their own crossing with a circle that they meet at a
+/// small angle, which rounding sets apart by far more than [`SAME`].
 fn meeting(curves: &[Curve]) -> Vec<P> {
     let corners = curves.iter().filter_map(|curve| match *curve {
         Curve::Segment(from, _) => Some(from),
@@ -321,8 +348,11 @@ fn meeting(curves: &[Curve]) -> Vec<P> {
         .enumerate()
         .flat_map(|(i, curve)| curves[i + 1..].iter().flat_map(|o| curve.meets(*o)));
     let mut points: Vec<P> = Vec::new();
-    for p in corners.chain(met) {
-        if points.iter().all(|&q| length(minus(p, q)) > SAME) {
+    let found = corners
+        .map(|p| (p, SAME))
+        .chain(met.map(|p| (p, NEAR / 2.0)));
+    for (p, one) in found {
+        if points.iter().all(|&q| length(minus(p, q)) > one) {
             points.push(p);
         }
     }
@@ -336,7 +366,10 @@ fn meeting(curves: &[Curve]) -> Vec<P> {
 fn through(curves: &[Curve], point: P, probe: f64) -> Vec<Curve> {
     let mut found: Vec<Curve> = Vec::new();
     let mut off = 0.0_f64;
-    for &curve in curves.iter().filter(|c| c.holds(point)) {
+    // The longest first: a short side can be one with two that part further on.
+    let mut held: Vec<Curve> = curves.iter().copied().filter(|c| c.holds(point)).collect();
+    held.sort_by(|a, b| b.size().total_cmp(&a.size()));
+    for curve in held {
         off = off.max(curve.distance(point));
         if !found.iter().any(|c| c.runs_with(curve)) {
             found.push(curve);
@@ -427,6 +460,9 @@ impl Node {
         // Pieces that two curves share are taken once.
         let mut taken: Vec<P> = Vec::new();
         let mut area = 0.0;
+        // About a point of the scene: far from the origin the products of
+        // coordinates would round to more than the coordinates do.
+        let near = points.first().copied().unwrap_or_default();
         for &curve in curves {
             for [from, to] in curve.pieces(points) {
                 let (middle, left) = curve.at((from + to) / 2.0);
@@ -438,7 +474,7 @@ impl Node {
                 if on_left != on_right {
                     taken.push(middle);
                     let way = if on_left { 1.0 } else { -1.0 };
-                    area += way * curve.integral([from, to]);
+                    area += way * curve.integral([from, to], near);
                 }
             }
         }
@@ -534,7 +570,7 @@ impl Upright {
     fn parts_of(&self) -> (Vec<Curve>, Vec<f64>, Vec<P>) {
         let (mut curves, mut heights) = (Vec::new(), Vec::new());
         self.0.collect(&mut curves, &mut heights);
-        let heights = sorted(heights);
+        let heights = sorted(heights, SAME);
         heights.windows(2).for_each(|w| clear(w[1] - w[0]));
         let points = meeting(&curves);
         for &point in &points {

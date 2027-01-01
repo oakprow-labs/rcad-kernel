@@ -33,6 +33,7 @@ pub mod membership;
 mod place;
 pub mod placements;
 mod prism;
+pub mod ring_cells;
 pub mod same;
 pub mod touching;
 

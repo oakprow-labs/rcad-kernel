@@ -1,9 +1,12 @@
-//! The contacts of a circle or ellipse edge that lies in a flat face, found
-//! and labelled, though a boolean still refuses them.
+//! The contacts of a circle or ellipse edge that lies in a flat face or runs
+//! along a circle edge: found, labelled, and refused where a boolean cannot
+//! take them.
 
 use super::*;
+use crate::new_vertices::new_vertices_along;
 use crate::{BooleanOptions, boolean};
 use std::slice::from_ref;
+use topology::MeasureOptions;
 
 const IN: Lie = Lie::Inside;
 const OUT: Lie = Lie::Outside;
@@ -102,6 +105,22 @@ fn refusals(a: &Body, b: &Body) -> [BooleanFault; 2] {
             other => panic!("not a fault: {other:?}"),
         },
     )
+}
+
+/// The fault of [`touching_contacts`], in both orders.
+#[track_caller]
+fn assert_not_touching(a: &Body, b: &Body) {
+    let (a, b) = pair(a, b);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let found = touching_contacts(a, b, tolerance());
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+            ),
+            "{found:?}"
+        );
+    }
 }
 
 #[track_caller]
@@ -288,8 +307,19 @@ fn a_rim_that_touches_the_side_of_a_face_is_still_tangent() {
 
 #[test]
 fn drums_that_stand_on_one_another_are_still_refused() {
+    // One inside the other's wall for half its height.
     let low = drum([0.0, 0.0, 0.0], EAST);
-    assert_still_on_face(&low, &drum([0.0, 0.0, 4.0], EAST));
+    assert_not_touching(&low, &drum([0.0, 0.0, 2.0], WEST));
+}
+
+#[test]
+fn drums_that_stand_on_one_another_are_contacts_of_the_boolean() {
+    let low = drum([0.0, 0.0, 0.0], EAST);
+    let (a, b) = pair(&low, &drum([0.0, 0.0, 4.0], EAST));
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let contacts = touching_contacts(a, b, tolerance()).unwrap().1;
+        assert!(contacts.iter().any(|c| c.crosses && c.range.is_some()));
+    }
 }
 
 // Each rim is in the other's wall and in no flat face of it.
@@ -412,4 +442,339 @@ fn a_contact_on_a_closed_rim_can_be_an_arc() {
     let top = face_at(&long, p(4.0, 4.0, 8.0));
     let of = [Place::In(top), Place::On(rim_of_base(&drum))];
     assert_eq!(is_arc([&long, &drum], of, tolerance()), Ok(true));
+}
+
+/// A drum that stands on `base`, its seam `seam` radians round from x.
+fn standing(radius: f64, base: [f64; 3], height: f64, seam: f64) -> Body {
+    let [x, y, z] = base;
+    let (sin, cos) = seam.sin_cos();
+    let place = frame(p(x, y, z), v(0.0, 0.0, 1.0), v(cos, sin, 0.0));
+    cylinder(radius, height, &place, tolerance()).unwrap().body
+}
+
+/// Drums of radius 2 from 0 to 3 and from 3 to 5, the second's seam `seam`
+/// radians on.
+fn stacked(seam: f64) -> (Body, Body) {
+    let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    pair(&low, &standing(2.0, [0.0, 0.0, 3.0], 2.0, seam))
+}
+
+#[track_caller]
+fn assert_refused_by_the_boolean(a: &Body, b: &Body) {
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    for (a, b) in [(a, b), (b, a)] {
+        let (a, b) = pair(a, b);
+        let found = boolean(a, b, Operation::Union, options.clone());
+        let found = format!("{:?}", found.err());
+        assert!(found.contains("EdgeOnFace"), "{found}");
+    }
+}
+
+/// The contacts on curved edges, and how many vertices there are, in the order
+/// given.
+fn on_rims(a: &Body, b: &Body) -> (usize, Vec<EdgeContact>) {
+    let (vertices, contacts) = labelled_contacts(a, b, tolerance(), |_, _| Ok(())).unwrap();
+    let curved = contacts.into_iter().filter(|c| c.range.is_some());
+    (vertices.len(), curved.collect())
+}
+
+#[test]
+fn a_rim_on_a_rim_is_one_contact_for_each_stretch() {
+    for (seam, count) in [(0.0, 1), (1.0, 2)] {
+        let (low, high) = stacked(seam);
+        for (a, b) in [(&low, &high), (&high, &low)] {
+            let (vertices, contacts) = on_rims(a, b);
+            assert_eq!((vertices, contacts.len()), (count, count), "{seam}");
+            for contact in &contacts {
+                assert!(matches!(contact.of, [Place::On(_), Place::On(_)]));
+                // A closed rim with one vertex starts and ends at it.
+                assert_eq!(contact.ends[0] == contact.ends[1], count == 1);
+                for mut sides in contact.sides {
+                    sides.sort_by_key(|side| format!("{side:?}"));
+                    assert_eq!(sides, [OPPOSITE, OUT], "{seam}");
+                }
+                assert!(contact.crosses);
+            }
+        }
+        // Flush at the foot: a rim on a rim, and one wall inside the other.
+        let flush = standing(2.0, [0.0, 0.0, 0.0], 5.0, seam);
+        assert_not_touching(&low, &flush);
+        assert_refused_by_the_boolean(&low, &flush);
+    }
+}
+
+// The drum fills the mouth of the ring's hole. The caps leave the rim opposite
+// ways, and so do the walls.
+#[test]
+fn a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well() {
+    let wide = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    let narrow = standing(1.0, [0.0, 0.0, -1.0], 5.0, 0.0);
+    let (wide, narrow) = pair(&wide, &narrow);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let ring = boolean(wide, narrow, Operation::Subtraction, options)
+        .unwrap()
+        .into_body();
+    let (ring, plug) = pair(&ring, &standing(1.0, [0.0, 0.0, 3.0], 2.0, 0.0));
+    for (a, b) in [(&ring, &plug), (&plug, &ring)] {
+        let (_, contacts) = on_rims(a, b);
+        assert_eq!(contacts.len(), 1);
+        assert!(!contacts[0].crosses, "{contacts:?}");
+    }
+    // A plug that reaches into the hole has its wall on that of the hole.
+    let sunk = standing(1.0, [0.0, 0.0, 2.0], 2.0, 0.0);
+    assert_not_touching(&ring, &sunk);
+    assert_refused_by_the_boolean(&ring, &sunk);
+}
+
+// As above. The ring of radius 2 and bore 1 and the plug share the rim only, so
+// a union of the two would touch itself there.
+#[test]
+fn a_plug_on_the_mouth_of_a_ring_only_touches_it() {
+    let wide = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    let narrow = standing(1.0, [0.0, 0.0, -1.0], 5.0, 0.0);
+    let (wide, narrow) = pair(&wide, &narrow);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let ring = boolean(wide, narrow, Operation::Subtraction, options.clone())
+        .unwrap()
+        .into_body();
+    let plug = standing(1.0, [0.0, 0.0, 3.0], 2.0, 0.0);
+    let run = |a: &Body, b: &Body, operation| {
+        let (a, b) = pair(a, b);
+        boolean(a, b, operation, options.clone())
+    };
+    let pi = std::f64::consts::PI;
+    let (whole, short) = ([9.0 * pi, 24.0 * pi], [2.0 * pi, 6.0 * pi]);
+    for (a, b, alone) in [(&ring, &plug, whole), (&plug, &ring, short)] {
+        let (first, second) = pair(a, b);
+        assert!(touching_contacts(&first, &second, tolerance()).is_ok());
+        let found = run(a, b, Operation::Union).unwrap_err();
+        let fault = found.fault();
+        assert!(
+            matches!(fault, BooleanFault::NonManifoldResult { .. }),
+            "{fault:?}"
+        );
+        let shared = run(a, b, Operation::Intersection).unwrap().into_body();
+        assert!(shared.shells().is_empty());
+        let less = run(a, b, Operation::Subtraction).unwrap().into_body();
+        for (found, want) in measured(&less).into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6, "{found} not {want}");
+        }
+    }
+}
+
+/// The volume and area of `body`.
+fn measured(body: &Body) -> [f64; 2] {
+    let options = MeasureOptions::default().with_error(1e-8);
+    let volume = body.volume(&options).unwrap().value();
+    [volume, body.area(&options).unwrap().value()]
+}
+
+/// Three quarters of a drum of radius 2 from `z` up by `height`, from `from`
+/// radians round.
+fn three_quarters(z: f64, height: f64, from: f64) -> Body {
+    let place = frame(p(0.0, 0.0, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    let turn = ParameterRange::new(from, from + 1.5 * std::f64::consts::PI).unwrap();
+    let arc = Circle::new(place, 2.0, turn, tolerance()).unwrap();
+    let [start, end] = [turn.start(), turn.end()].map(|t| arc.evaluate(t).unwrap());
+    let middle = p(0.0, 0.0, z);
+    let side = |a, b| ProfileCurve::Line(Line::between(a, b, tolerance()).unwrap());
+    let curves = vec![
+        ProfileCurve::Circle(arc),
+        side(end, middle),
+        side(middle, start),
+    ];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let up = v(0.0, 0.0, height);
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+#[test]
+fn arcs_that_overlap_in_two_places_are_a_contact_in_each() {
+    let low = three_quarters(0.0, 3.0, 0.0);
+    let high = three_quarters(3.0, 2.0, std::f64::consts::PI);
+    let (low, high) = pair(&low, &high);
+    for (a, b) in [(&low, &high), (&high, &low)] {
+        let (_, contacts) = on_rims(a, b);
+        let on: Vec<_> = contacts
+            .iter()
+            .filter(|c| matches!(c.of, [Place::On(_), Place::On(_)]))
+            .collect();
+        assert!(on.len() >= 2, "{contacts:?}");
+    }
+    // A third of the height of each is inside the other's wall.
+    let sunk = three_quarters(2.0, 2.0, std::f64::consts::PI);
+    assert_not_touching(&low, &sunk);
+}
+
+// Each is three quarters of a drum, and they share two quarters of the disc at
+// the joint. A quarter is empty below it and another above it, and the two meet
+// only on the axis, so a union would touch itself there.
+#[test]
+fn arcs_that_overlap_in_two_places_leave_a_union_that_touches_itself() {
+    let pi = std::f64::consts::PI;
+    let low = three_quarters(0.0, 3.0, 0.0);
+    let high = three_quarters(3.0, 2.0, pi);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let below = [9.0 * pi, 15.0 * pi + 12.0];
+    let above = [6.0 * pi, 12.0 * pi + 8.0];
+    for (a, b, alone) in [(&low, &high, below), (&high, &low, above)] {
+        let (first, second) = pair(a, b);
+        let union = boolean(first, second, Operation::Union, options.clone()).unwrap_err();
+        let fault = union.fault();
+        assert!(
+            matches!(fault, BooleanFault::NonManifoldResult { .. }),
+            "{fault:?}"
+        );
+        for (operation, want) in [
+            (Operation::Intersection, None),
+            (Operation::Subtraction, Some(alone)),
+        ] {
+            let (a, b) = pair(a, b);
+            let made = boolean(a, b, operation, options.clone()).unwrap();
+            let made = made.into_body();
+            let Some(want) = want else {
+                assert!(made.shells().is_empty());
+                continue;
+            };
+            for (found, want) in measured(&made).into_iter().zip(want) {
+                assert!(
+                    (found - want).abs() < 1e-6,
+                    "{operation:?}: {found} not {want}"
+                );
+            }
+        }
+    }
+}
+
+// The two arcs share both their ends and nothing between them.
+#[test]
+fn halves_of_one_drum_are_still_joined() {
+    let half = |seam: f64| {
+        let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        let turn = ParameterRange::new(seam, seam + std::f64::consts::PI).unwrap();
+        let arc = Circle::new(place, 2.0, turn, tolerance()).unwrap();
+        let [start, end] = [turn.start(), turn.end()].map(|t| arc.evaluate(t).unwrap());
+        let back = Line::between(end, start, tolerance()).unwrap();
+        let curves = vec![ProfileCurve::Circle(arc), ProfileCurve::Line(back)];
+        let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+        let up = v(0.0, 0.0, 3.0);
+        let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+        pair(made.body(), made.body()).0
+    };
+    let (a, b) = pair(&half(0.0), &half(std::f64::consts::PI));
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let joined = boolean(a, b, Operation::Union, options)
+        .unwrap()
+        .into_body();
+    let counts = [
+        joined.vertices().iter().count(),
+        joined.edges().iter().count(),
+        joined.faces().iter().count(),
+    ];
+    assert_eq!(counts, [4, 8, 6]);
+}
+
+// The middles of some of these rims are on one another, and the whole circles
+// are not one. At exactly the tolerance the last bit of a sine says whether a
+// seam is first taken to touch the other wall.
+#[test]
+fn stacked_drums_off_their_axis_by_the_tolerance_or_more_are_refused() {
+    let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    for off in [T, 65.0 / 64.0 * T, 1.5 * T] {
+        for [x, y] in [[off, 0.0], [0.0, off]] {
+            let high = standing(2.0, [x, y, 3.0], 2.0, 1.0);
+            for fault in refusals(&low, &high) {
+                let touches = matches!(fault, BooleanFault::TangentContact { .. });
+                assert!(
+                    matches!(fault, BooleanFault::EdgeOnFace { .. }) || off == T && touches,
+                    "{x} {y}: {fault:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The circle of `body` at the height `z`, and the flat face there.
+fn rim_and_cap(body: &Body, z: f64) -> (Handle<Edge>, Handle<Face>) {
+    let (rim, _) = body
+        .edges()
+        .iter()
+        .find(|(_, edge)| {
+            let curve = edge.curve();
+            curve.as_any().is::<Circle>() && curve.evaluate(curve.domain().start()).unwrap().z == z
+        })
+        .unwrap();
+    (rim, face_at(body, p(0.0, 0.0, z)))
+}
+
+#[test]
+fn a_rim_on_a_rim_is_kept_as_found_from_the_first_body() {
+    let (low, high) = stacked(1.0);
+    let bodies = [&low, &high];
+    let (vertices, _) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
+    let [(one, cap), (two, base)] = [rim_and_cap(&low, 3.0), rim_and_cap(&high, 3.0)];
+    let search = |side: usize, vertices: &[NewVertex], found: &mut Stretches| {
+        let (edge, face) = [(one, base), (two, cap)][side];
+        let faces = [(face, true)];
+        stretches(bodies, side, edge, &faces, vertices, tolerance(), found)
+    };
+    let is_on_face = |found: Result<(), NewVertexError>| {
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+        )
+    };
+    let mut found = Stretches::new();
+    search(0, &vertices, &mut found).unwrap();
+    assert_eq!(found.len(), 2);
+    search(1, &vertices, &mut found).unwrap();
+    assert_eq!(found.len(), 2);
+    // One that the first body's edge did not find.
+    assert!(is_on_face(search(1, &vertices, &mut Stretches::new())));
+    // The second's rim is not cut where the first's is, so it has no piece
+    // between the two ends.
+    let mut uncut = vertices.clone();
+    for vertex in &mut uncut {
+        vertex.edges.retain(|on| on.side == Operand::First);
+    }
+    assert!(is_on_face(search(0, &uncut, &mut Stretches::new())));
+}
+
+// Both rims are cut at the same two vertices, so only the middle tells their two
+// pieces apart, and only the ends say that a piece is the one asked for.
+#[test]
+fn a_piece_is_the_one_with_both_the_ends_and_the_middle() {
+    let (low, high) = stacked(1.0);
+    let (vertices, _) = new_vertices_along(&low, &high, tolerance(), true).unwrap();
+    let (rim, _) = rim_and_cap(&high, 3.0);
+    let curve = high.edges().get(rim).unwrap().curve();
+    let cut_at: Vec<f64> = vertices
+        .iter()
+        .flat_map(|vertex| &vertex.edges)
+        .filter(|on| on.side == Operand::Second && on.edge == rim)
+        .map(|on| on.parameter)
+        .collect();
+    assert_eq!(cut_at.len(), 2);
+    let piece =
+        |ends, middle| piece_between(&high, 1, rim, &vertices, ends, middle, tolerance()).unwrap();
+    // One inside each piece: the seams are at 0 and 1 radians.
+    for angle in [0.5_f64, 3.5] {
+        let middle = p(2.0 * angle.cos(), 2.0 * angle.sin(), 3.0);
+        let at = parameter_on(curve, middle, tolerance()).unwrap();
+        let start = cut_at
+            .iter()
+            .copied()
+            .chain([curve.domain().start()])
+            .filter(|&cut| cut <= at)
+            .fold(f64::MIN, f64::max);
+        let found = piece([0, 1], middle).unwrap();
+        assert!(
+            (found - start).abs() < 1e-9,
+            "{angle}: {found}, not {start}"
+        );
+        for ends in [[0, 0], [1, 1], [0, 2]] {
+            assert_eq!(piece(ends, middle), None, "{angle}: {ends:?}");
+        }
+    }
 }

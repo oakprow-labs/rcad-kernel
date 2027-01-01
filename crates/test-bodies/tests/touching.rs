@@ -616,3 +616,158 @@ fn a_volume_beside_a_touch_moved_across_is_right_or_refused() {
         }
     }
 }
+
+// A drum of radius r that reaches g past the wall and the floor of a step, whose
+// sides there lie on one line and cross the circle at a small angle. Turned, and
+// each coordinate moved by up to 1000. The step is 384, and the drum but for its
+// segment past the line is outside it.
+#[test]
+fn a_drum_just_past_a_step_keeps_its_volume_far_from_the_origin() {
+    for (k, [x, y]) in (0..).zip(places()) {
+        let (sin, cos) = f64::from(k).sin_cos();
+        let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];
+        for (r, g, tall) in [(1.5, 5e-6, 1.0), (1.5, 1e-5, 8.0), (50.0, 1e-5, 1.0)] {
+            let block = |a, heights: [f64; 2]| {
+                let corners = [[0.0, 0.0], [a, 0.0], [a, 8.0], [0.0, 8.0]];
+                Upright::polygon(&corners.map(at), heights.map(|z| z * tall))
+            };
+            let beside = drum(at([2.0, 8.0 + r - g]), r, [2.0 * tall, 7.0 * tall]);
+            let solid = (block(8.0, [0.0, 4.0]).union(block(4.0, [4.0, 8.0]))).union(beside);
+            let half = ((r - g) / r).acos();
+            let segment = r * r * (half - half.sin() * half.cos());
+            let want = tall * (384.0 + 5.0 * (PI * r * r - segment));
+            let off = solid.volume() - want;
+            assert!(off.abs() < 1e-7, "{x} {y} {r} {g} {tall}: {off}");
+        }
+    }
+}
+
+// As above, with a step 100 wide and deep and 64 high, its wall at 50. The touch is
+// far from every corner, and each of the two sides on one line has its own crossings
+// with the circle, which rounding sets apart.
+#[test]
+fn a_drum_just_past_a_wide_step_keeps_its_volume_far_from_the_origin() {
+    for (k, [x, y]) in (0..).zip(places()) {
+        let (sin, cos) = f64::from(k).sin_cos();
+        let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];
+        for (r, g) in [(1.5, 5e-6), (50.0, 5e-6), (50.0, 1e-5)] {
+            let block = |a, heights| {
+                let corners = [[0.0, 0.0], [a, 0.0], [a, 100.0], [0.0, 100.0]];
+                Upright::polygon(&corners.map(at), heights)
+            };
+            let beside = drum(at([45.0, 100.0 + r - g]), r, [16.0, 56.0]);
+            let solid = block(100.0, [0.0, 32.0]).union(block(50.0, [32.0, 64.0]));
+            let half = ((r - g) / r).acos();
+            let segment = r * r * (half - half.sin() * half.cos());
+            let want = 480_000.0 + 40.0 * (PI * r * r - segment);
+            let off = solid.union(beside).volume() - want;
+            assert!(off.abs() < 5e-9, "{x} {y} {r} {g}: {off}");
+        }
+    }
+}
+
+// A drum of radius 2 that reaches g past the corner (0, 4) of a triangle. Its
+// circle crosses the two sides there within 1e-13 of 1e-6 apart: turned and
+// moved, now just nearer and now just further. The two share less than 1e-10.
+#[test]
+fn crossings_about_the_least_distance_apart_are_not_dropped() {
+    for (k, [x, y]) in (0..).zip(places()) {
+        let (sin, cos) = f64::from(k).sin_cos();
+        let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];
+        for (g, steep) in [(5e-6, 5.0), (1e-5, 10.0)] {
+            let corners = [[0.0, 0.0], [4.0 / steep, 0.0], [0.0, 4.0]];
+            let triangle = Upright::polygon(&corners.map(at), [0.0, 8.0]);
+            let shared = triangle.intersection(drum(at([0.0, 6.0 - g]), 2.0, [2.0, 6.0]));
+            if let Ok(volume) = std::panic::catch_unwind(|| shared.volume()) {
+                assert!(volume.abs() < 1e-7, "{x} {y} {g}: {volume}");
+            }
+        }
+    }
+}
+
+// A drum of radius 1000 that reaches 2e-6 past the upper sides of two blocks,
+// 5e-12 apart in y, so that its crossings with them are 8e-8 apart in x. The
+// wall of the second passes through the crossing with the first.
+#[test]
+fn crossings_that_one_line_sets_apart_are_one_point() {
+    let (r, g) = (1000.0_f64, 2e-6);
+    let half = (g * (2.0 * r - g)).sqrt();
+    let blocks = boxed([0.0; 3], [8.0, 8.0, 1.0]).union(boxed([0.0; 3], [4.0, 8.0 + 5e-12, 1.0]));
+    let solid = blocks.union(drum([4.0 + half, 8.0 + r - g], r, [0.0, 1.0]));
+    let turn = (half / r).asin();
+    let want = 64.0 + PI * r * r - (r * r * turn - (r - g) * half);
+    assert!((solid.volume() - want).abs() < 1e-7);
+}
+
+// Two wedges whose tips reach d into each other, so that each tip is within
+// 1e-11 of all four sides: 0.02 * 50^2 and 0.02 * 2^2. With a box 50 off, to
+// which the ends of a side count by that distance.
+#[test]
+fn tips_that_reach_into_each_other_keep_the_ends_of_long_sides() {
+    for d in [5e-11, 2e-10, 4e-10] {
+        let long = Upright::polygon(&[[0.0, 0.0], [50.0, -1.0], [50.0, 1.0]], [0.0, 64.0]);
+        let short = [[d, 0.0], [d - 2.0, 0.04], [d - 2.0, -0.04]];
+        let solid = boxed([0.0, 50.0, 0.0], [1.0, 51.0, 64.0])
+            .union(long)
+            .union(Upright::polygon(&short, [0.0, 64.0]));
+        let off = solid.volume() - 64.0 * 51.08;
+        assert!(off.abs() < 1e-7, "{d}: {off}");
+    }
+}
+
+// The wedge of `sides_that_part_too_slowly_for_the_rounding_far_out_are_refused`,
+// with a post in the block below it. Its side of 1e-5 from (0, 0) is within 1e-11
+// of both sides that part there, and must not stand for the two.
+#[test]
+fn a_short_side_does_not_hide_two_that_part_slowly() {
+    let wedge = Upright::polygon(&[[0.0, 0.0], [4.0, 2e-6], [4.0, 4.0]], [0.0, 1.0]);
+    let solid = wedge
+        .union(boxed([0.0, -4.0, 0.0], [4.0, 0.0, 1.0]))
+        .union(boxed([-4.0, -4.0, 0.0], [-2e-6, 4.0, 1.0]));
+    let post = boxed([0.0, -4.0, 0.0], [1e-5, 0.0, 1.0]);
+    assert_eq!(body(&solid), Some(false));
+    assert_ne!(body(&solid.clone().union(post.clone())), Some(true));
+    assert_ne!(body(&post.union(solid)), Some(true));
+}
+
+// A body and the same one within 1e-11 of it, off to the same side everywhere:
+// 100 by 100 by 64, and two drums on one axis. The oracle takes one for the
+// other, so it is off by at most what its text states: 2e-11 times the area of
+// every face, and the width of the scene times the height of every upright edge.
+#[test]
+fn copies_that_are_taken_as_one_move_a_volume_by_no_more_than_is_stated() {
+    let (d, e, width) = (7e-12, 9.9e-12, 2.0_f64.sqrt() * 100.0);
+    let inner = |x: f64, y: f64, z: f64| boxed([x, y, z], [100.0 - x, 100.0 - y, 64.0 - z]);
+    let whole = inner(0.0, 0.0, 0.0);
+    let box_sum = 2.0 * 1e4 + 4.0 * 6400.0 + 4.0 * 64.0 * width;
+    let drum_sum = 2.0 * PI * 50.0 * (50.0 + 64.0);
+    let (one, two) = (
+        drum([0.0; 2], 50.0, [0.0, 64.0]),
+        drum([0.0; 2], 50.0 - e, [e, 64.0 - e]),
+    );
+    // What the smaller lacks, to first order.
+    let lost = |x: f64, y: f64, z: f64| 2.0 * (6400.0 * (x + y) + 1e4 * z);
+    let drum_lost = PI * 50.0 * e * 2.0 * (64.0 + 50.0);
+    let cut = whole.clone().intersection(inner(e, 0.0, e));
+    for (solid, want, sum) in [
+        (
+            cut.intersection(inner(0.0, e, e)),
+            640_000.0 - lost(e, e, e),
+            3.0 * box_sum,
+        ),
+        (whole.union(inner(d, d, e)), 640_000.0, 2.0 * box_sum),
+        (
+            one.clone().union(two.clone()),
+            PI * 160_000.0,
+            2.0 * drum_sum,
+        ),
+        (
+            one.intersection(two),
+            PI * 160_000.0 - drum_lost,
+            2.0 * drum_sum,
+        ),
+    ] {
+        let off = (solid.volume() - want).abs();
+        assert!(off < 2e-11 * sum, "{off} is over {}", 2e-11 * sum);
+    }
+}

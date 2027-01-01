@@ -1,10 +1,10 @@
 //! An edge that lies in the carrier of a face and reaches the face: whether it
 //! shares a stretch with it, or only points.
 
-use super::NewVertexError;
+use super::{NewVertexError, circles_apart};
 use crate::locate::foot_on;
 use crate::{BooleanFault, PointInFace, locate_in_face};
-use geometry::{Curve, GeometryError, Point3};
+use geometry::{Circle, Curve, GeometryError, Point3};
 use intersect::{IntersectError, intersect_curve_curve};
 use numeric::Tolerance;
 use topology::{Body, Edge, Face, Handle};
@@ -72,17 +72,28 @@ pub(super) fn shares_only_points(
     Ok(true)
 }
 
-/// Whether `curve` runs in `face` of `body`, or along one of the
+/// Where the stretches are that a curve shares with a face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Shared {
+    Nowhere,
+    /// The curve is a circle, and each is along a circle edge of the face that
+    /// is one circle with it, strictly.
+    AlongCircles,
+    /// One is inside the face, or along another edge.
+    Elsewhere,
+}
+
+/// Where `curve` runs in `face` of `body`, or along one of the
 /// `bounds` around it, for the guard band or more (`>=`), with the middle of
 /// that stretch there at `tolerance` without what an edge stores. A shorter
 /// stretch has ends too near to be two vertices. A closed curve that nothing
 /// cuts is one stretch, whose ends are one point.
-pub(super) fn shares_a_stretch(
+pub(super) fn shared_stretches(
     (body, face): (&Body, Handle<Face>),
     curve: &EdgeCurve,
     bounds: &[&Edge],
     tolerance: Tolerance,
-) -> Result<bool, NewVertexError> {
+) -> Result<Shared, NewVertexError> {
     let surface = body.faces().get(face)?.surface();
     let domain = curve.domain();
     let mut met = vec![domain.start(), domain.end()];
@@ -92,7 +103,7 @@ pub(super) fn shares_a_stretch(
             Err(IntersectError::BudgetExceeded { .. }) => {
                 return Err(NewVertexError::Fault(BooleanFault::BudgetExceeded {}));
             }
-            Err(_) => return Ok(false),
+            Err(_) => return Ok(Shared::Nowhere),
         };
         met.extend(found.points().iter().map(|point| point.parameter_first));
         for overlap in found.overlaps() {
@@ -101,6 +112,7 @@ pub(super) fn shares_a_stretch(
         }
     }
     met.sort_by(f64::total_cmp);
+    let mut shared = Shared::Nowhere;
     for piece in met.windows(2) {
         let [from, to] = [curve.evaluate(piece[0])?, curve.evaluate(piece[1])?];
         let middle = curve.evaluate(0.5 * (piece[0] + piece[1]))?;
@@ -110,19 +122,26 @@ pub(super) fn shares_a_stretch(
         {
             continue;
         }
-        let there = match locate_in_face(body, face, middle, tolerance)? {
-            PointInFace::Inside => true,
+        match locate_in_face(body, face, middle, tolerance)? {
+            PointInFace::Inside => return Ok(Shared::Elsewhere),
             PointInFace::OnEdge(on) => {
-                let foot = foot_on(body.edges().get(on)?.curve(), middle, tolerance)?;
-                foot.coincides_with(middle, tolerance)
+                let on = body.edges().get(on)?.curve();
+                if foot_on(on, middle, tolerance)?.coincides_with(middle, tolerance) {
+                    // By rounding, a circle that is the tolerance off is within
+                    // it at some points.
+                    let circles = [curve, on].map(|c| c.as_any().downcast_ref::<Circle>());
+                    let one = matches!(circles, [Some(one), Some(two)]
+                        if circles_apart(one, two) < tolerance.linear());
+                    if !one {
+                        return Ok(Shared::Elsewhere);
+                    }
+                    shared = Shared::AlongCircles;
+                }
             }
-            _ => false,
-        };
-        if there {
-            return Ok(true);
+            _ => {}
         }
     }
-    Ok(false)
+    Ok(shared)
 }
 
 /// Whether the piece of `curve` between two parameters is strictly shorter than

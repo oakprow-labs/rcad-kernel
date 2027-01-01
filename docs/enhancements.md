@@ -744,6 +744,20 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 
 **Source.** P5-34.
 
+## A leaning touch of a plane and a wide, short drum is measured short
+
+**What.** `touch` (`crates/kernel/src/touch.rs`) takes the gap of a plane and a cylinder as `q - r`, with `q` from the axis to the plane along the plane's normal and `r` the radius. The rim of a cylinder whose axis leans by an angle `a` from the plane reaches only `r cos a`, so the two are `r (1 - cos a)` further apart. With `T` the tolerance and `h` the height, that is up to `r T^2 / (2 h^2)`, which reaches `T` where `r` is `2 h^2 / T` or more: a radius of 2000 mm and a height of 0.1 mm at a tolerance of 1e-5 mm. `intersect_surfaces` measures in the cross-section, and can call such a pair a miss.
+
+**When it matters.** Only for a very wide, very short drum, and only once a boolean answers from a touch. Today the result changes no answer.
+
+**Options**
+1. **Take `r cos a` for the reach of the rim,** in the part of P5-41 that first reads the touch. Recommended.
+2. **Leave it,** and state it as a limit of the answers.
+
+**Cost.** Option 1 is one factor, and moves the touch line of leaning pairs by no more than the same amount.
+
+**Source.** P5-41, part 2.
+
 ## Random pairs and chains: what `run` refuses, and a near miss that measures wrong
 
 **What.** Limits of `run` and of the measures, met by the random pairs and the chains of P5-35 (`crates/kernel/src/assemble/tests/random.rs` and `chains.rs`, at a tolerance of 2^-10 mm; a seed names the case).

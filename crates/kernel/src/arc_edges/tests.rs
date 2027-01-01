@@ -1218,7 +1218,7 @@ fn a_rim_inside_a_wall_is_drawn_on_the_turn_of_its_face() {
                     [domain.start(), domain.end()].map(|t| edge.pcurves[0].evaluate(t).unwrap().u);
                 assert!(from.min(to) >= 0.0 && from.max(to) <= TAU, "{from} {to}");
                 assert!(((to - from).abs() - domain.length()).abs() < 1e-9);
-                let off = farthest(face.surface().as_ref(), &edge.curve, &edge.pcurves[0]);
+                let off = farthest(face.surface(), &edge.curve, &edge.pcurves[0]);
                 assert!(off < 1e-9, "{off}");
                 assert_eq!(edge.tolerance, None);
             }

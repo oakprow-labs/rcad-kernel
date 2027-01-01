@@ -34,3 +34,5 @@ Stacked and overlapping cylinders meet where a circle edge of one body runs alon
 - docs/plan.md, task P5-39.
 - ADR 0501, ADR 0507, ADR 0508.
 - `crates/kernel/src/new_vertices.rs` (`circles_apart`, `arcs_run_together`, `check_lying`), `crates/kernel/src/new_vertices/lying.rs` (`shared_stretches`), `crates/kernel/src/edge_contacts.rs` (`stretches`, `piece_between`, `touching_contacts`).
+
+Edit (2027-01-01): PR #516 lifts the refusal of a rim on a rim whose walls leave it in opposite directions. The two tests that this file moved to `touching_contacts` now ask it of pairs whose walls overlap.

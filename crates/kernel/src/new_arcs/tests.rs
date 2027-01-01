@@ -1142,3 +1142,28 @@ fn a_piece_is_on_a_rim_only_within_the_guard_band_and_the_ends_of_the_contact() 
     assert!(!on([0.001, 1.0], 0.0));
     assert!(!on([1.0, 6.0], 0.0));
 }
+
+// The foot of a point past an end of an arc is clamped to that end, which puts
+// it between the ends of a contact that stops there. A piece shorter than the
+// tolerance is none, so the middle of a real arc is half of it past or more.
+#[test]
+fn a_piece_whose_middle_is_half_the_tolerance_past_an_end_is_not_on_the_rim() {
+    let place = geometry::Frame::new(
+        Point3::new(0.0, 0.0, 0.0),
+        geometry::Vector3::new(0.0, 0.0, 1.0),
+        geometry::Vector3::new(1.0, 0.0, 0.0),
+        tolerance(),
+    )
+    .unwrap();
+    let arc = geometry::ParameterRange::new(0.0, 1.0).unwrap();
+    let rim = geometry::Circle::new(place, 2.0, arc, tolerance()).unwrap();
+    let on = |past: f64| {
+        let at = Point3::new(2.0, -past, 0.0);
+        is_rim(&[(&rim, [0.0, 1.0])], at, tolerance()).unwrap()
+    };
+    assert!(on(0.0));
+    assert!(on(0.499 * T));
+    assert!(!on(0.5 * T));
+    assert!(!on(0.501 * T));
+    assert!(!on(90.0 * T));
+}

@@ -180,7 +180,8 @@ fn cut_at_a_lean() -> Body {
 const EAST: Vector3 = Vector3::new(1.0, 0.0, 0.0);
 
 #[track_caller]
-fn assert_heights([low, high]: [f64; 2], want: [f64; 2]) {
+fn assert_heights(found: Option<[f64; 2]>, want: [f64; 2]) {
+    let [low, high] = found.unwrap();
     assert!(
         (low - want[0]).abs() < 1e-9 && (high - want[1]).abs() < 1e-9,
         "{low} to {high}, not {want:?}"

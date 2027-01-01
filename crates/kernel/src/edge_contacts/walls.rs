@@ -1,7 +1,6 @@
 //! When two walls are on one cylinder.
 
 use super::NewVertexError;
-use crate::LocateError;
 use crate::locate::boundary_of;
 use geometry::{Circle, Curve, Cylinder, Ellipse, Frame, Line};
 use numeric::Tolerance;
@@ -9,9 +8,10 @@ use nurbs::NurbsCurve;
 use std::f64::consts::{PI, TAU};
 use topology::{Body, Face, Handle};
 
-/// Whether two walls that leave a contact the same way are one: over the
+/// Whether two walls that leave a contact the same way are one surface: over the
 /// heights that both have, taken along the first's axis, their cylinders are
-/// strictly less than the tolerance apart. Walls that share no height are not.
+/// strictly less than the tolerance apart. Walls that share no height are not,
+/// nor are those with an edge whose heights are not known (see [`heights_of`]).
 pub(super) fn walls_are_one(
     faces: [(&Body, Handle<Face>); 2],
     [first, second]: [&Cylinder; 2],
@@ -19,7 +19,10 @@ pub(super) fn walls_are_one(
 ) -> Result<bool, NewVertexError> {
     let axis = first.frame();
     let [one, two] = faces;
-    let [a, b] = [span(one.0, one.1, axis)?, span(two.0, two.1, axis)?];
+    let spans = [span(one.0, one.1, axis)?, span(two.0, two.1, axis)?];
+    let [Some(a), Some(b)] = spans else {
+        return Ok(false);
+    };
     let heights = [a[0].max(b[0]), a[1].min(b[1])];
     Ok(heights[0] < heights[1] && walls_apart(first, second, heights) < tolerance.linear())
 }
@@ -38,27 +41,30 @@ pub(super) fn walls_apart(first: &Cylinder, second: &Cylinder, heights: [f64; 2]
 }
 
 /// The lowest and the highest place of the edges around a face, along the z axis
-/// of `axis` from its origin.
+/// of `axis` from its origin. `None` if that of an edge is not known.
 pub(super) fn span(
     body: &Body,
     face: Handle<Face>,
     axis: &Frame,
-) -> Result<[f64; 2], NewVertexError> {
+) -> Result<Option<[f64; 2]>, NewVertexError> {
     let mut all = [f64::INFINITY, f64::NEG_INFINITY];
     for halfedge in boundary_of(body, face)?.halfedges {
         let edge = body.halfedges().get(halfedge)?.edge();
-        let [low, high] = heights_of(body.edges().get(edge)?.curve(), axis)?;
+        let Some([low, high]) = heights_of(body.edges().get(edge)?.curve(), axis)? else {
+            return Ok(None);
+        };
         all = [all[0].min(low), all[1].max(high)];
     }
-    Ok(all)
+    Ok(Some(all))
 }
 
 /// The lowest and the highest place of a curve, as in [`span`]. A spline is
-/// inside the span of its control points, which can reach further.
+/// inside the span of its control points, which can reach further. `None` for a
+/// kind of curve that is none of the kernel's own.
 pub(super) fn heights_of(
     curve: &(dyn Curve + Send + Sync),
     axis: &Frame,
-) -> Result<[f64; 2], NewVertexError> {
+) -> Result<Option<[f64; 2]>, NewVertexError> {
     let up = axis.z_axis();
     let any = curve.as_any();
     let domain = curve.domain();
@@ -82,7 +88,7 @@ pub(super) fn heights_of(
     } else if any.is::<Line>() || any.is::<NurbsCurve>() {
         None
     } else {
-        return Err(LocateError::UnsupportedCurve.into());
+        return Err(crate::LocateError::UnsupportedCurve.into());
     };
     if let Some((frame, [along_x, along_y])) = round {
         // The height is the centre's, and a cosine and a sine of the parameter.
@@ -98,9 +104,7 @@ pub(super) fn heights_of(
             }
         }
     }
-    Ok(heights
-        .into_iter()
-        .fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], height| {
-            [low.min(height), high.max(height)]
-        }))
+    let none = [f64::INFINITY, f64::NEG_INFINITY];
+    let wider = |[low, high]: [f64; 2], height: f64| [low.min(height), high.max(height)];
+    Ok(Some(heights.into_iter().fold(none, wider)))
 }

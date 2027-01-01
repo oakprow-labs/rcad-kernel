@@ -7,6 +7,7 @@ mod merge;
 
 use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
+use crate::touch;
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use approach::passes;
 use geometry::{
@@ -237,6 +238,9 @@ fn meet(shapes: &[Shape; 2], tolerance: Tolerance) -> Result<Met, NewVertexError
                     continue;
                 }
                 if hit.contact == Contact::Tangent && touches(edge.curve(), surface, hit, at)? {
+                    let beside = shape.edges[&edge_id].faces.iter().map(|id| shape.faces[id]);
+                    // A touch that is found is refused too, so far.
+                    let _ = touch::beside(shape.body, beside, other.body, face, tolerance);
                     return Err(NewVertexError::Fault(BooleanFault::TangentContact {
                         first,
                         second,

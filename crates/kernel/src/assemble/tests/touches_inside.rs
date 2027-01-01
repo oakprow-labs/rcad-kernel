@@ -3,12 +3,14 @@
 
 use super::random::{bounds, kind};
 use super::*;
-use crate::BooleanOptions;
-use crate::boolean::run::run;
+use crate::boolean::run::{RunError, run};
 use crate::edge_contacts::{Lie, Place};
+use crate::locate::boundary_of;
 use crate::new_arcs::NewArcError;
+use crate::{BooleanOptions, EntityRef};
 use construct::{Profile, ProfileCurve};
-use geometry::{Circle, Curve, Line, ParameterRange};
+use geometry::{Circle, Curve, Cylinder, Line, ParameterRange};
+use std::collections::BTreeMap;
 
 /// What a call gives: a body of this volume with these vertices, edges and
 /// faces, or the kind of its refusal.
@@ -575,4 +577,92 @@ fn a_union_with_a_touch_and_a_cavity_is_void() {
         ]
     };
     assert_either_way(&cup, &lid, want, "cavity");
+}
+
+/// The edges of `body` with every end at a point that `on` takes, the one with
+/// the lowest ID first.
+fn edges_at(body: &Body, on: impl Fn(Point3) -> bool) -> Vec<EntityRef> {
+    let mut ends: BTreeMap<_, bool> = BTreeMap::new();
+    for (_, half) in body.halfedges().iter() {
+        let end = body.vertices().get(half.origin()).unwrap().position();
+        let id = body.edges().id(half.edge()).unwrap();
+        *ends.entry(id).or_insert(true) &= on(end);
+    }
+    let taken = ends.into_iter().filter(|&(_, all)| all);
+    taken.map(|(id, _)| EntityRef::edge(id)).collect()
+}
+
+/// The one face of `body` that is a cylinder, or the one with every vertex at a
+/// point that `on` takes.
+fn face_at(body: &Body, round: bool, on: impl Fn(Point3) -> bool) -> EntityRef {
+    let found: Vec<_> = body
+        .faces()
+        .iter()
+        .filter(|&(handle, face)| {
+            let cylinder = face.surface().as_any().is::<Cylinder>();
+            let halfedges = boundary_of(body, handle).unwrap().halfedges;
+            cylinder == round
+                && (round
+                    || halfedges.into_iter().all(|half| {
+                        let origin = body.halfedges().get(half).unwrap().origin();
+                        on(body.vertices().get(origin).unwrap().position())
+                    }))
+        })
+        .map(|(handle, _)| EntityRef::face(body.faces().id(handle).unwrap()))
+        .collect();
+    assert_eq!(found.len(), 1);
+    found[0]
+}
+
+/// The two names of the `TangentContact` that each of `operations` gives.
+fn assert_names(operands: [Body; 2], want: [EntityRef; 2], what: &str) {
+    for operation in [
+        Operation::Union,
+        Operation::Intersection,
+        Operation::Subtraction,
+    ] {
+        let [first, second] = [operands[0].duplicate(), operands[1].duplicate()];
+        let options = BooleanOptions::default().with_tolerance(tolerance());
+        let Err(RunError::Refused(error)) = run(operation, first, second, options) else {
+            panic!("{what} {operation:?}: not refused");
+        };
+        let &BooleanFault::TangentContact { first, second } = error.fault() else {
+            panic!("{what} {operation:?}: {:?}", error.fault());
+        };
+        assert_eq!([first, second], want, "{what} {operation:?}");
+    }
+}
+
+// A call that took up a touch and cannot be solved is told as the first touch:
+// of an edge of the first operand where that has one that touches, and else of
+// the second's. The first operand is named first either way.
+#[test]
+fn a_refused_touch_names_the_first_touch_with_the_first_operand_first() {
+    let to = world();
+    // The block and the pin each have an edge on a face of the other.
+    let plate = with_a_wall_above(&holed(2.0), [2.0, 5.0]);
+    let pin = drum(&to, [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
+    let [plate, pin] = on_one_source([&plate, &pin], 0);
+    let on_wall = |p: Point3| p.x == 2.0;
+    let of_plate = edges_at(&plate, |p| p.x == 2.0 && p.z == 5.0);
+    let of_pin = edges_at(&pin, |p| p.z == 7.0);
+    assert_eq!((of_plate.len(), of_pin.len()), (1, 1));
+    let wall = face_at(&plate, false, on_wall);
+    let round = face_at(&pin, true, on_wall);
+    let [a, b] = [plate.duplicate(), pin.duplicate()];
+    assert_names([a, b], [of_plate[0], round], "plate and pin");
+    assert_names([pin, plate], [of_pin[0], wall], "pin and plate");
+    // Only the cube has edges on the other's face: the seam is beside the band.
+    let seam = 1.5 * (1.0 - T / 2.0).acos();
+    let through = drum(&to, [6.0, 4.0, -2.0], [2.0, 12.0], seam).body;
+    let [cube, through] = on_one_source([&cube(&to), &through], 0);
+    let on_side = |p: Point3| p.x == 8.0;
+    let mut edges = [0.0, 8.0].map(|z| edges_at(&cube, |p| p.x == 8.0 && p.z == z));
+    edges.sort_by_key(|found| found[0].id);
+    assert_eq!(edges.each_ref().map(Vec::len), [1, 1]);
+    let edge = edges[0][0];
+    let round = face_at(&through, true, on_side);
+    let [a, b] = [cube.duplicate(), through.duplicate()];
+    assert_names([a, b], [edge, round], "cube and drum");
+    assert_names([through, cube], [round, edge], "drum and cube");
 }

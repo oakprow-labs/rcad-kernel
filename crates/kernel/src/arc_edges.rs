@@ -1,7 +1,7 @@
 //! The edges that the new arcs of a boolean become: each arc with one curve and
 //! a p-curve on each of its two faces, on exactly the range of the arc.
 
-use crate::edge_contacts::{EdgeContact, Lie, Place, foot};
+use crate::edge_contacts::{EdgeContact, Lie, Place, foot, one_wall};
 use crate::face_groups::face_of;
 use crate::locate::parameter_on;
 use crate::new_arcs::NewArc;
@@ -251,7 +251,16 @@ fn edge_in_face(
     let mut names = [EntityRef::face(other.faces().id(face)?); 2];
     names[side] = EntityRef::edge(id);
     let surface = other.faces().get(face)?.surface();
-    let (pcurve, off) = if middle.is_some() {
+    let (pcurve, off) = if middle.is_some() && surface.as_any().is::<Cylinder>() {
+        if !on_one_wall(operands, contact, (side, face), tolerance)? {
+            let fault = BooleanFault::EdgeOnFace {
+                edge: names[side],
+                face: names[1 - side],
+            };
+            return Err(SplitFaceError::Fault(fault));
+        }
+        rim_in_wall(surface, &curve, names, tolerance)?
+    } else if middle.is_some() {
         pcurve_on_plane(surface, &curve, names, tolerance)?
     } else {
         let places = places_on(surface, &curve, names, tolerance)?;
@@ -269,6 +278,52 @@ fn edge_in_face(
         held: Some(Held::One(side, halfedge)),
         sides: None,
     })
+}
+
+/// Whether `face`, of the operand that has no edge at the contact, is listed
+/// there as on a wall that is one with it.
+fn on_one_wall(
+    operands: [&Body; 2],
+    contact: &EdgeContact,
+    (side, face): (usize, Handle<Face>),
+    tolerance: Tolerance,
+) -> Result<bool, SplitFaceError> {
+    for &pair in contact.on.iter().flatten() {
+        if pair[1 - side] == face && one_wall(operands, pair, tolerance)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The p-curve of a rim inside a wall, and a bound on how far in space it is
+/// from the rim. It runs as that of the circle about the wall's axis, moved by
+/// whole turns so that its middle is on the turn of the face, between the
+/// places of the rim's own ends: a rim that leans has two heights.
+fn rim_in_wall(
+    surface: &(dyn Surface + Send + Sync),
+    curve: &SharedCurve,
+    names: [EntityRef; 2],
+    tolerance: Tolerance,
+) -> Result<(SharedPcurve, f64), SplitFaceError> {
+    let unsupported = || SplitFaceError::UnsupportedCurve { faces: names };
+    let wall = surface.as_any().downcast_ref::<Cylinder>();
+    let turn = wall.ok_or_else(unsupported)?.u_domain();
+    let about = closed_form_pcurve(curve.as_ref(), surface, tolerance).ok_or_else(unsupported)?;
+    let domain = curve.domain();
+    let [from, to] = [domain.start(), domain.end()];
+    let middle = about.evaluate(0.5 * (from + to))?.u;
+    let shift = whole_turns(turn.start() + 0.5 * turn.length() - middle);
+    let mut places = places_on(surface, curve, names, tolerance)?;
+    for (place, t) in places.iter_mut().zip([from, to]) {
+        place.u += whole_turns(about.evaluate(t)?.u + shift - place.u);
+    }
+    pcurve_on_wall(surface, curve, places, names)
+}
+
+/// The whole number of turns nearest to `angle`, in radians.
+fn whole_turns(angle: f64) -> f64 {
+    (angle / TAU).round() * TAU
 }
 
 /// The arc along an edge of each operand. The curve is the first's, and the
@@ -600,9 +655,8 @@ fn piece(
     Err(TopologyError::StaleHandle)
 }
 
-/// The places on a plane or a cylinder nearest to the two ends of a straight
-/// `curve`. On a cylinder the curve is a ruling, inside the face, so both places
-/// are on the turn that the face has.
+/// The places on a plane or a cylinder nearest to the two ends of `curve`. A
+/// ruling inside the face has both on the turn that the face has.
 fn places_on(
     surface: &(dyn Surface + Send + Sync),
     curve: &SharedCurve,

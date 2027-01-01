@@ -7,11 +7,11 @@
 mod pairs;
 
 use geometry::{
-    Circle, Cone, Curve, Curve2, Cylinder, Ellipse, GeometryError, Line, Plane, Point2, Point3,
-    Sphere, Surface, Torus,
+    Circle, Circle2, Cone, Curve, Curve2, Cylinder, Ellipse, Ellipse2, GeometryError, Line,
+    ParameterRange, Plane, Point2, Point3, Sphere, Surface, Torus,
 };
 use numeric::{Sign, Tolerance, coincident, orient2d};
-use nurbs::{NurbsCurve, NurbsSurface};
+use nurbs::{MAX_DEGREE, NurbsCurve, NurbsCurve2, NurbsSurface};
 use pairs::any_meet;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
@@ -108,7 +108,8 @@ impl From<GeometryError> for LocateError {
 /// stays within half the tolerance of it, judged at its midpoint and quarter
 /// points. Next to the point the pieces are halved further, until it is clear of
 /// them or they are within a millionth of that half of the curve, so that it is
-/// placed against the p-curve itself.
+/// placed against the p-curve itself. A piece of a circle, an ellipse or a
+/// spline that the point is clear of is not halved at all.
 ///
 /// The face must be on a [`Plane`], a [`Cylinder`], a [`Cone`], a [`Sphere`], a
 /// [`Torus`] or a [`NurbsSurface`] and its edges on a [`Line`], a [`Circle`],
@@ -446,6 +447,8 @@ struct Fineness {
     /// A point that the polyline must pass on the same side as the curve does,
     /// and how far a piece may be from the curve next to it.
     near: Option<(Point2, f64)>,
+    /// What [`bound_of`] says of the part of the curve being flattened.
+    bound: Option<(f64, f64)>,
 }
 
 /// How much closer than [`Fineness::deviation`] a piece next to the point is.
@@ -458,6 +461,7 @@ impl Fineness {
         Self {
             deviation,
             near: Some((point, floor)),
+            bound: None,
         }
     }
 
@@ -477,6 +481,7 @@ impl From<f64> for Fineness {
         Self {
             deviation,
             near: None,
+            bound: None,
         }
     }
 }
@@ -556,7 +561,7 @@ fn flatten(
     fineness: impl Into<Fineness>,
     points: &mut Vec<Point2>,
 ) -> Result<(), GeometryError> {
-    let fineness = fineness.into();
+    let mut fineness = fineness.into();
     let domain = curve.domain();
     let mut cuts = vec![domain.start()];
     cuts.extend(curve.breaks());
@@ -565,6 +570,10 @@ fn flatten(
     points.push(from.1);
     for &cut in &cuts[1..] {
         let to = (cut, curve.evaluate(cut)?);
+        // Between two breaks a spline is in one knot span.
+        if fineness.near.is_some() {
+            fineness.bound = bound_of(curve, from.0);
+        }
         refine(curve, from, to, fineness, DEPTH, points)?;
         from = to;
     }
@@ -585,6 +594,15 @@ fn refine(
         points.push(to.1);
         return Ok(());
     }
+    // The piece and its chord are then in an ellipse, with `from` and `to` for
+    // foci, that leaves the point out: however finely the piece is halved, a ray
+    // from the point crosses it as often as the chord, odd or even.
+    if let (Some((point, _)), Some((speed, slack))) = (fineness.near, fineness.bound)
+        && clear_of(point, from.1, to.1, speed * (to.0 - from.0) + slack)
+    {
+        points.push(to.1);
+        return Ok(());
+    }
     let at = |fraction: f64| -> Result<Point2, GeometryError> {
         curve.evaluate(from.0 + fraction * (to.0 - from.0))
     };
@@ -600,6 +618,82 @@ fn refine(
     let mid = (middle, half);
     refine(curve, from, mid, fineness, depth - 1, points)?;
     refine(curve, mid, to, fineness, depth - 1, points)
+}
+
+/// Whether the distances from `q` to `a` and `b` add to more than `most`.
+fn clear_of(q: Point2, a: Point2, b: Point2, most: f64) -> bool {
+    (q.u - a.u).hypot(q.v - a.v) + (q.u - b.u).hypot(q.v - b.v) > most
+}
+
+/// Coordinates below this cannot overflow where a circle, an ellipse or a
+/// spline is evaluated, so that leaving points of it out leaves out no error.
+const HUGE: f64 = 1e300;
+
+/// The most that `curve` moves in `(u, v)` per unit of its parameter, from the
+/// break at `from` to the next, and more than rounding can add to the two
+/// distances of [`clear_of`]. `None` if that is not known.
+fn bound_of(curve: &dyn Curve2, from: f64) -> Option<(f64, f64)> {
+    arc_of(curve).or_else(|| span_of(curve, from))
+}
+
+/// For a circle or an ellipse, the most that it moves in `(u, v)` per radian,
+/// and more than rounding can add to the two distances of [`clear_of`].
+fn arc_of(curve: &dyn Curve2) -> Option<(f64, f64)> {
+    let any = curve.as_any();
+    let (centre, speed) = if let Some(circle) = any.downcast_ref::<Circle2>() {
+        let start = circle.start();
+        (circle.centre(), start.u.hypot(start.v))
+    } else {
+        let ellipse = any.downcast_ref::<Ellipse2>()?;
+        let (start, quarter) = (ellipse.start(), ellipse.quarter());
+        let speed = start.u.hypot(start.v).hypot(quarter.u.hypot(quarter.v));
+        (ellipse.centre(), speed)
+    };
+    let size = centre.u.abs() + centre.v.abs() + speed;
+    // A parameter may be a rounding off the piece that it ends, which at the
+    // largest angle moves its point by more than the sums round by.
+    let slack = 8.0 * ParameterRange::MAX_ANGLE * f64::EPSILON * size + f64::MIN_POSITIVE;
+    (size < HUGE).then_some((speed, slack))
+}
+
+/// More than the few ulps that each of the at most [`MAX_DEGREE`] levels of de
+/// Boor's algorithm rounds by.
+const ROUNDINGS: f64 = 8.0 * MAX_DEGREE as f64;
+
+/// [`bound_of`] for the knot span of a spline that starts at `from`.
+fn span_of(curve: &dyn Curve2, from: f64) -> Option<(f64, f64)> {
+    let spline = curve.as_any().downcast_ref::<NurbsCurve2>()?;
+    let (degree, knots) = (spline.degree(), spline.knots().as_slice());
+    let span = spline.knots().find_span(from).ok()?;
+    let points = &spline.control_points()[span - degree..=span];
+    let weights = &spline.weights()[span - degree..=span];
+    let (mut low, mut high, mut size) = (points[0], points[0], 0.0_f64);
+    for p in points {
+        low = Point2::new(low.u.min(p.u), low.v.min(p.v));
+        high = Point2::new(high.u.max(p.u), high.v.max(p.v));
+        size = size.max(p.u.abs() + p.v.abs());
+    }
+    let across = (high.u - low.u).hypot(high.v - low.v);
+    // With C = A / W, C' = (A' - C W') / W. A' - C W' is the sum over the legs
+    // of the control polygon of the derivative's basis N, times p over the
+    // knot difference, times w0 (P1 - P0) + (w1 - w0) (P1 - C), and P0 and P1
+    // can change places. W is the sum of N times a mean of w0 and w1, and C is
+    // in the box of the points.
+    let (mut speed, mut widest) = (0.0_f64, 0.0_f64);
+    for i in 0..degree {
+        let (a, b) = (points[i], points[i + 1]);
+        let (w0, w1) = (weights[i], weights[i + 1]);
+        let step = (b.u - a.u).hypot(b.v - a.v);
+        let spread = (w1 - w0).abs() / w0.min(w1) * across;
+        let wide = knots[span + 1 + i] - knots[span + 1 + i - degree];
+        speed = speed.max(degree as f64 * (step + spread) / wide);
+        widest = widest.max(wide);
+    }
+    // De Boor's `1 - alpha` rounds by an ulp of the knot difference that alpha
+    // is a share of, however small the knots of the span are.
+    let reach = knots[span].abs().max(knots[span + 1].abs()) + widest;
+    let slack = ROUNDINGS * f64::EPSILON * (size + speed * reach) + f64::MIN_POSITIVE;
+    (size < HUGE && slack.is_finite()).then_some((speed, slack))
 }
 
 /// The distance in `(u, v)` from `p` to the segment `a b`.
@@ -715,7 +809,7 @@ fn segments_meet((a, b): (Point2, Point2), (c, d): (Point2, Point2)) -> Result<b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geometry::{Circle2, ParameterRange, Vector2};
+    use geometry::Vector2;
 
     fn circle(radius: f64) -> Circle2 {
         Circle2::new(
@@ -882,6 +976,502 @@ mod tests {
                 points.len()
             );
         }
+    }
+
+    /// A p-curve that does not say what it is, so that it is halved all over.
+    #[derive(Debug)]
+    struct Untold<C>(C);
+
+    impl<C: Curve2 + 'static> Curve2 for Untold<C> {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn domain(&self) -> ParameterRange {
+            self.0.domain()
+        }
+
+        fn evaluate(&self, t: f64) -> Result<Point2, GeometryError> {
+            self.0.evaluate(t)
+        }
+
+        fn derivatives(
+            &self,
+            t: f64,
+            order: usize,
+        ) -> Result<geometry::Curve2Derivatives, GeometryError> {
+            self.0.derivatives(t, order)
+        }
+
+        fn breaks(&self) -> Vec<f64> {
+            self.0.breaks()
+        }
+
+        fn restricted(
+            &self,
+            range: ParameterRange,
+        ) -> Result<std::sync::Arc<dyn Curve2 + Send + Sync>, GeometryError> {
+            self.0.restricted(range)
+        }
+    }
+
+    fn polyline(curve: &dyn Curve2, fineness: Fineness) -> Vec<Point2> {
+        let mut points = Vec::new();
+        flatten(curve, fineness, &mut points).unwrap();
+        points
+    }
+
+    fn ellipse2(a: f64, b: f64) -> geometry::Ellipse2 {
+        geometry::Ellipse2::new(
+            Point2::new(1.0, -2.0),
+            Vector2::new(a, 0.0),
+            Vector2::new(0.0, b),
+            ParameterRange::FULL_TURN,
+            Tolerance::default(),
+        )
+        .unwrap()
+    }
+
+    // A large rim at half a tolerance of 1e-7 mm is some 500,000 pieces where
+    // it is halved all over. Only the pieces next to the point matter.
+    #[test]
+    fn a_circle_or_an_ellipse_is_not_halved_where_the_point_is_clear_of_it() {
+        let (round, oval) = (circle(2500.0), ellipse2(2500.0, 1500.0));
+        for curve in [&round as &dyn Curve2, &oval] {
+            for (point, most) in [
+                (Point2::new(1.0, -2.0), 40),
+                (Point2::new(9001.0, -2.0), 3),
+                (Point2::new(2501.0 - 1e-3, -2.0), 200),
+                (Point2::new(2501.0 + 1e-3, -2.0), 200),
+            ] {
+                let found = polyline(curve, Fineness::about(point, 5e-8)).len();
+                assert!(found <= most, "{found} points about {point:?}");
+            }
+        }
+    }
+
+    /// Which side of the polyline, closed by its last chord, `point` is on.
+    fn side(points: &[Point2], point: Point2) -> bool {
+        let mut sides: Vec<_> = points.windows(2).map(|w| (w[0], w[1])).collect();
+        sides.push((points[points.len() - 1], points[0]));
+        crosses_oddly(&sides, point).unwrap()
+    }
+
+    /// The points at and next to the ellipse of `axes` and well off it, at many
+    /// places round it.
+    fn about(centre: Point2, axes: [Vector2; 2]) -> impl Iterator<Item = Point2> {
+        let offsets = [0.0, 1e-12, 1e-9, 1e-7, 1e-4, 0.05, 0.4, 1.5];
+        (0..48).flat_map(move |i| {
+            let (sin, cos) = (f64::from(i) * std::f64::consts::TAU / 48.0).sin_cos();
+            offsets.into_iter().flat_map(move |off| {
+                [1.0 - off, 1.0 + off].map(|share| {
+                    let [start, quarter] = axes;
+                    Point2::new(
+                        centre.u + share * (start.u * cos + quarter.u * sin),
+                        centre.v + share * (start.v * cos + quarter.v * sin),
+                    )
+                })
+            })
+        })
+    }
+
+    /// A p-curve as it is and [`Untold`], with the axes to ask about.
+    type Case = (Box<dyn Curve2>, Box<dyn Curve2>, [Vector2; 2]);
+
+    #[test]
+    fn a_point_is_on_the_same_side_of_the_shortened_polyline_as_of_the_full_one() {
+        let centre = Point2::new(1.0, -2.0);
+        let arc = |winding, from: f64, to: f64| {
+            let domain = ParameterRange::new(from, to).unwrap();
+            Circle2::new(centre, Vector2::new(2.0, 1.0), winding, domain).unwrap()
+        };
+        let (ccw, cw) = (
+            geometry::Winding::CounterClockwise,
+            geometry::Winding::Clockwise,
+        );
+        let radius = 2.0_f64.hypot(1.0);
+        let round = [Vector2::new(radius, 0.0), Vector2::new(0.0, radius)];
+        // Far from perpendicular, so that it moves faster than either axis.
+        let skew = geometry::Ellipse2::new(
+            centre,
+            Vector2::new(3.0, 0.0),
+            Vector2::new(2.9, 0.5),
+            ParameterRange::FULL_TURN,
+            Tolerance::default(),
+        )
+        .unwrap();
+        let full = std::f64::consts::TAU;
+        let cases: Vec<Case> = [
+            arc(ccw, 0.0, full),
+            arc(cw, 0.0, full),
+            arc(ccw, 0.3, 1.1),
+            arc(cw, -2.0, 2.5),
+            arc(
+                ccw,
+                ParameterRange::MAX_ANGLE - full,
+                ParameterRange::MAX_ANGLE,
+            ),
+        ]
+        .into_iter()
+        .map(|c| {
+            let told: Box<dyn Curve2> = Box::new(c);
+            let untold: Box<dyn Curve2> = Box::new(Untold(c));
+            (told, untold, round)
+        })
+        .chain([ellipse2(3.0, 0.5), ellipse2(0.5, 3.0), skew].map(|e| {
+            let told: Box<dyn Curve2> = Box::new(e);
+            let untold: Box<dyn Curve2> = Box::new(Untold(e));
+            (told, untold, [e.start(), e.quarter()])
+        }))
+        .collect();
+        for (told, untold, axes) in &cases {
+            for point in about(centre, *axes) {
+                let sides = [told, untold].map(|curve| {
+                    let points = polyline(curve.as_ref(), Fineness::about(point, 1e-4));
+                    side(&points, point)
+                });
+                assert_eq!(sides[0], sides[1], "{point:?} {axes:?}");
+            }
+        }
+    }
+
+    // Small rims far from the origin: the ends of a short piece are rounded by
+    // more than it is longer than its chord, which the margin must cover.
+    #[test]
+    fn a_point_a_rounding_from_a_small_rim_far_away_is_on_the_same_side_of_both() {
+        // Spread evenly over 0 to 1, without a pattern in the last bits.
+        let spread = |i: u32, step: f64| (f64::from(i) * step).fract();
+        for i in 0..2000 {
+            let centre = Point2::new(
+                63190.0 + spread(i, 0.754_877_666),
+                49437.0 + spread(i, 0.569_840_291),
+            );
+            let rim = Circle2::new(
+                centre,
+                Vector2::new(0.001 + 0.01 * spread(i, 0.819_172_513), 0.0),
+                geometry::Winding::CounterClockwise,
+                ParameterRange::FULL_TURN,
+            )
+            .unwrap();
+            let on = rim.evaluate(TAU * spread(i, 0.618_033_989)).unwrap();
+            let step = |k: u32| (f64::from(k % 9) - 4.0) * 7.3e-12;
+            let point = Point2::new(on.u + step(i), on.v + step(i / 9));
+            let deviation = [1e-3, 1e-4, 1e-5, 1e-7][(i % 4) as usize];
+            let sides = [&rim as &dyn Curve2, &Untold(rim)]
+                .map(|curve| side(&polyline(curve, Fineness::about(point, deviation)), point));
+            assert_eq!(sides[0], sides[1], "{i} {point:?}");
+        }
+    }
+
+    // The two distances from (3, 4) and (-3, -4) to the origin are 5 each.
+    #[test]
+    fn a_point_is_clear_of_an_arc_only_past_the_length_of_it() {
+        let (q, a, b) = (
+            Point2::new(0.0, 0.0),
+            Point2::new(3.0, 4.0),
+            Point2::new(-3.0, -4.0),
+        );
+        assert!(clear_of(q, a, b, 10.0_f64.next_down()));
+        assert!(!clear_of(q, a, b, 10.0));
+        assert!(!clear_of(q, a, b, 10.0_f64.next_up()));
+    }
+
+    #[test]
+    fn an_arc_is_bounded_only_where_no_point_of_it_can_overflow() {
+        let sized = |size: f64| arc_of(&circle2_at_origin(size));
+        assert!(sized(1e300_f64.next_down()).is_some());
+        assert!(sized(1e300).is_none());
+        assert!(sized(1e300_f64.next_up()).is_none());
+        let line = geometry::Line2::new(
+            Point2::new(0.0, 0.0),
+            Vector2::new(1.0, 0.0),
+            ParameterRange::new(0.0, 1.0).unwrap(),
+        )
+        .unwrap();
+        assert!(arc_of(&line).is_none());
+        let (speed, slack) = sized(2.0).unwrap();
+        assert_eq!(speed, 2.0);
+        // At the largest angle, a parameter is stored to within this turn.
+        let turn = ParameterRange::MAX_ANGLE * f64::EPSILON;
+        assert!(slack >= 2.0 * speed * turn && slack < 1e-10);
+    }
+
+    fn circle2_at_origin(radius: f64) -> Circle2 {
+        Circle2::new(
+            Point2::new(0.0, 0.0),
+            Vector2::new(radius, 0.0),
+            geometry::Winding::CounterClockwise,
+            ParameterRange::FULL_TURN,
+        )
+        .unwrap()
+    }
+
+    fn spline2(degree: usize, inner: &[f64], points: &[[f64; 2]], weights: &[f64]) -> NurbsCurve2 {
+        let end = inner.last().map_or(1.0, |last| last + 1.0);
+        let mut knots = vec![0.0; degree + 1];
+        knots.extend(inner);
+        knots.extend(vec![end; degree + 1]);
+        let points = points.iter().map(|&[u, v]| Point2::new(u, v)).collect();
+        let knots = nurbs::KnotVector::new(degree, knots).unwrap();
+        NurbsCurve2::new(knots, points, weights.to_vec()).unwrap()
+    }
+
+    /// A cubic of `spans` knot spans along a wave, as a fitted p-curve is.
+    fn wave(spans: u32, size: f64) -> NurbsCurve2 {
+        let count = spans + 3;
+        let inner: Vec<_> = (1..spans).map(f64::from).collect();
+        let points: Vec<_> = (0..count)
+            .map(|i| {
+                let at = f64::from(i) / f64::from(count - 1) * TAU;
+                [size * at, size * at.sin()]
+            })
+            .collect();
+        spline2(3, &inner, &points, &vec![1.0; points.len()])
+    }
+
+    /// A cubic whose first span is slow and whose second, short in knots, is
+    /// thousands of times as fast.
+    fn slow_then_fast(points: &[[f64; 2]; 6]) -> NurbsCurve2 {
+        let knots = [[0.0; 4].as_slice(), &[126.0; 2], &[126.002; 4]].concat();
+        let knots = nurbs::KnotVector::new(3, knots).unwrap();
+        let points = points.map(|[u, v]| Point2::new(u, v)).to_vec();
+        NurbsCurve2::new(knots, points, vec![1.0; 6]).unwrap()
+    }
+
+    /// Splines of each kind that the bound has to hold for.
+    fn splines() -> Vec<NurbsCurve2> {
+        let hull = [
+            [0.0, 0.0],
+            [1.0, 3.0],
+            [2.0, -3.0],
+            [3.0, 0.0],
+            [2.0, 2.0],
+            [0.0, 1.5],
+            [-1.0, 0.5],
+        ];
+        let unit = [1.0; 7];
+        vec![
+            wave(40, 2.0),
+            spline2(1, &[1.0, 2.0, 3.0, 4.0, 5.0], &hull, &unit),
+            spline2(2, &[1.0, 2.0, 3.0, 4.0], &hull, &unit),
+            // Knots of full multiplicity: the curve has corners at them.
+            spline2(3, &[1.0, 1.0, 1.0], &hull, &unit),
+            spline2(2, &[1.0, 1.0, 2.0, 2.0], &hull, &unit),
+            spline2(4, &[1.0, 2.0], &hull, &unit),
+            spline2(5, &[1.0], &hull, &unit),
+            slow_then_fast(&[
+                [0.0, 0.0],
+                [1.0, 3.0],
+                [2.0, -3.0],
+                [3.0, 0.0],
+                [2.0, 2.0],
+                [0.0, 1.5],
+            ]),
+            // Weights far apart, which crowd the parameter into one end.
+            spline2(
+                3,
+                &[1.0, 2.0, 3.0],
+                &hull,
+                &[1.0, 1e3, 1e-3, 1.0, 50.0, 0.02, 1.0],
+            ),
+            spline2(
+                2,
+                &[1.0, 2.0, 3.0, 4.0],
+                &hull,
+                &[1e-6, 1.0, 1e6, 1.0, 1e-6, 1.0, 1.0],
+            ),
+            // A slow span and a fast one, a long way apart in knots.
+            spline2(1, &[1000.0, 1000.001], &hull[..4], &unit[..4]),
+        ]
+    }
+
+    #[test]
+    fn a_spline_is_not_halved_where_the_point_is_clear_of_it() {
+        let curve = wave(64, 2500.0);
+        let on = curve.evaluate(20.3).unwrap();
+        for (point, most) in [
+            (Point2::new(7000.0, 6000.0), 70),
+            (Point2::new(on.u, on.v + 1e-3), 200),
+            (Point2::new(on.u, on.v - 1e-3), 200),
+        ] {
+            let found = polyline(&curve, Fineness::about(point, 5e-8)).len();
+            assert!(found <= most, "{found} points about {point:?}");
+        }
+    }
+
+    /// Points at, next to and off the curve, at many places along it.
+    fn beside(curve: &NurbsCurve2) -> Vec<Point2> {
+        let domain = curve.domain();
+        let offsets = [0.0, 1e-12, 1e-9, 1e-7, 1e-4, 0.05, 0.4, 1.5];
+        let mut ats = curve.breaks();
+        ats.extend(
+            (0..=60).map(|i| {
+                (domain.start() + domain.length() * f64::from(i) / 60.0).min(domain.end())
+            }),
+        );
+        ats.iter()
+            .flat_map(|&at| {
+                let on = curve.evaluate(at).unwrap();
+                offsets.into_iter().flat_map(move |off| {
+                    [(off, 0.0), (-off, 0.0), (0.0, off), (0.0, -off)]
+                        .map(|(du, dv)| Point2::new(on.u + du, on.v + dv))
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_point_is_on_the_same_side_of_a_shortened_spline_as_of_the_full_one() {
+        for (number, curve) in splines().into_iter().enumerate() {
+            let untold = Untold(curve.clone());
+            for point in beside(&curve) {
+                let sides = [&curve as &dyn Curve2, &untold]
+                    .map(|c| side(&polyline(c, Fineness::about(point, 1e-4)), point));
+                assert_eq!(sides[0], sides[1], "spline {number}, {point:?}");
+            }
+        }
+    }
+
+    // As for small rims far from the origin, but for splines: the points are
+    // within a few roundings of the curve.
+    #[test]
+    fn a_point_a_rounding_from_a_small_spline_far_away_is_on_the_same_side_of_both() {
+        let spread = |i: u32, step: f64| (f64::from(i) * step).fract();
+        for i in 0..2000 {
+            let (u, v) = (
+                63190.0 + spread(i, 0.754_877_666),
+                49437.0 + spread(i, 0.569_840_291),
+            );
+            let r = 0.001 + 0.01 * spread(i, 0.819_172_513);
+            let points = [[r, 0.0], [r, r], [0.0, r], [-r, r], [-r, 0.0]];
+            let curve = spline2(
+                2,
+                &[1.0, 1.0],
+                &points.map(|[x, y]| [u + x, v + y]),
+                &[1.0, 0.5_f64.sqrt(), 1.0, 0.5_f64.sqrt(), 1.0],
+            );
+            let on = curve.evaluate(2.0 * spread(i, 0.618_033_989)).unwrap();
+            let step = |k: u32| (f64::from(k % 9) - 4.0) * 7.3e-12;
+            let point = Point2::new(on.u + step(i), on.v + step(i / 9));
+            let deviation = [1e-3, 1e-4, 1e-5, 1e-7][(i % 4) as usize];
+            let sides = [&curve as &dyn Curve2, &Untold(curve.clone())]
+                .map(|c| side(&polyline(c, Fineness::about(point, deviation)), point));
+            assert_eq!(sides[0], sides[1], "{i} {point:?}");
+        }
+    }
+
+    #[test]
+    fn a_span_is_not_crossed_faster_than_its_bound() {
+        for (number, curve) in splines().into_iter().enumerate() {
+            let mut cuts = vec![curve.domain().start()];
+            cuts.extend(curve.breaks());
+            cuts.push(curve.domain().end());
+            for pair in cuts.windows(2) {
+                let (speed, slack) = span_of(&curve, pair[0]).unwrap();
+                let step = (pair[1] - pair[0]) / 500.0;
+                let at = |i: u32| {
+                    let t = (pair[0] + step * f64::from(i)).min(pair[1]);
+                    curve.evaluate(t).unwrap()
+                };
+                for i in 0..500 {
+                    let (a, b) = (at(i), at(i + 1));
+                    let moved = (b.u - a.u).hypot(b.v - a.v);
+                    assert!(
+                        moved <= speed * step + slack,
+                        "spline {number}, step {i} from {}: {moved} at {speed}",
+                        pair[0]
+                    );
+                }
+            }
+        }
+    }
+
+    // Degree 1 with equal weights moves along each side at exactly its length
+    // over its knots, and each span has the bound of its own side alone.
+    #[test]
+    fn the_bound_of_a_span_is_taken_from_its_own_control_points() {
+        let points = [[0.0, 0.0], [3.0, 4.0], [3.0, 1004.0], [3.0, 1005.0]];
+        let curve = spline2(1, &[2.0, 4.0], &points, &[1.0; 4]);
+        let speeds = [0.0, 2.0, 4.0].map(|from| span_of(&curve, from).unwrap().0);
+        assert_eq!(speeds, [2.5, 500.0, 1.0]);
+    }
+
+    // With equal weights the bound is that of the derivative's control points,
+    // and unequal ones raise it by their spread.
+    #[test]
+    fn the_bound_of_a_rational_span_allows_for_its_weights() {
+        let points = [[0.0, 0.0], [3.0, 4.0]];
+        let speed = |weights: [f64; 2]| {
+            let curve = spline2(1, &[], &points, &weights);
+            span_of(&curve, 0.0).unwrap().0
+        };
+        assert_eq!(speed([1.0, 1.0]), 5.0);
+        assert_eq!(speed([1e-200, 1e-200]), 5.0);
+        // Weights 1 and 4: the fastest is at an end, at 4 times the chord.
+        assert_eq!(speed([1.0, 4.0]), 20.0);
+        assert_eq!(speed([4.0, 1.0]), 20.0);
+        // A light third point does not slow the bound of the first side, which
+        // moves at 20 as its own two weights are equal.
+        let points = [[0.0, 0.0], [10.0, 0.0], [10.0, 0.001]];
+        let curve = spline2(2, &[], &points, &[1.0, 1.0, 0.5]);
+        let (bound, _) = span_of(&curve, 0.0).unwrap();
+        assert!((20.0..20.01).contains(&bound), "{bound}");
+    }
+
+    // The derivative of a span divides by knot differences that reach into the
+    // spans next to it. The first leg here has no length, and the second has
+    // one of 1 over spans 1 and 100 long.
+    #[test]
+    fn the_bound_of_a_span_divides_by_the_knots_of_each_leg() {
+        let points = [
+            [0.0, 0.0],
+            [0.0, 0.0],
+            [101.0, 0.0],
+            [102.0, 0.0],
+            [103.0, 0.0],
+        ];
+        let curve = spline2(2, &[1.0, 101.0], &points, &[1.0; 5]);
+        assert_eq!(span_of(&curve, 0.0).unwrap().0, 2.0);
+    }
+
+    // De Boor's algorithm rounds `1 - alpha` to within an ulp of the knot
+    // difference that alpha is a share of, which can be far longer than the
+    // span and its knots are large.
+    #[test]
+    fn the_margin_of_a_span_allows_for_the_knot_differences_it_is_a_share_of() {
+        let knots = vec![-1000.0, -1000.0, -1000.0, -0.001, 0.0, 0.0, 0.0];
+        let knots = nurbs::KnotVector::new(2, knots).unwrap();
+        let points = [[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]];
+        let points = points.map(|[u, v]| Point2::new(u, v)).to_vec();
+        let curve = NurbsCurve2::new(knots, points, vec![1.0, 1.0, 1e8, 1.0]).unwrap();
+        let (speed, slack) = span_of(&curve, -0.001).unwrap();
+        assert!(
+            slack >= ROUNDINGS * f64::EPSILON * speed * 1000.0,
+            "{slack}"
+        );
+    }
+
+    #[test]
+    fn a_span_is_bounded_only_where_no_point_of_it_can_overflow() {
+        let sized = |size: f64| {
+            let curve = spline2(1, &[], &[[0.0, 0.0], [size, 0.0]], &[1.0; 2]);
+            span_of(&curve, 0.0)
+        };
+        assert!(sized(1e300_f64.next_down()).is_some());
+        assert!(sized(1e300).is_none());
+        assert!(sized(1e300_f64.next_up()).is_none());
+        assert!(span_of(&circle2_at_origin(1.0), 0.0).is_none());
+        // A parameter a rounding off a large knot moves its point as far.
+        let knots = vec![1e6, 1e6, 1e6 + 1.0, 1e6 + 1.0];
+        let knots = nurbs::KnotVector::new(1, knots).unwrap();
+        let ends = vec![Point2::new(0.0, 0.0), Point2::new(2.0, 0.0)];
+        let curve = NurbsCurve2::new(knots, ends, vec![1.0; 2]).unwrap();
+        let (speed, slack) = span_of(&curve, 1e6).unwrap();
+        assert!(slack >= 2.0 * speed * 1e6 * f64::EPSILON && slack < 1e-6);
+        // As is a short piece far from the origin, to within its coordinates.
+        let far = spline2(1, &[], &[[6e4, 5e4], [6e4 + 1e-3, 5e4]], &[1.0; 2]);
+        let (_, slack) = span_of(&far, 0.0).unwrap();
+        assert!((2.0 * 1.1e5 * f64::EPSILON..1e-6).contains(&slack));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 mod boolean;
 mod boolean_contract;
 mod boolean_refusals;
+mod box_pairs;
 mod corpus_hard_inputs;
 mod extrude;
 mod extrude_boundaries;

@@ -8,9 +8,8 @@
 //! one coordinate. Each of those is checked in full: all three operations, both
 //! orders of the operands, against the cells of P5-10. The other 1267 have faces
 //! on one plane that meet or overlap. Each of them is run too, and must give a
-//! typed error or the right body. Where the faces that overlap have a box on
-//! each side, the pipeline takes them; where both boxes are on one side, it does
-//! not yet (P5-38).
+//! typed error or the right body. The pipeline takes faces that overlap on one
+//! plane, with the boxes on either side of it (P5-38).
 //!
 //! The relations are dealt out to parts, which run as tests side by side.
 

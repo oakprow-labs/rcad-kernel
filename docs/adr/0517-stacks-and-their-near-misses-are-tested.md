@@ -23,7 +23,7 @@ Drums that stand on one another are joined at their shared rim. Rings, parts of 
 ## Consequences
 
 - With seams in line, two drums of one radius on one axis with a gap between their caps of more than the tolerance and less than 100 tolerances are `GuardBandViolation`, and so are drums on one axis that stand on one another and whose radii differ by more than the tolerance and less than 100 tolerances. With the seams 1 radian apart, as tested, such caps give two shells and such radii a step.
-- Caps of two drums of one radius on one axis that are sunk into one another by more than the tolerance are `EdgeOnFace`, with seams in line or apart. At exactly the tolerance rounding decides which refusal it is. A smaller drum sunk into a wider one is refused while its rim is near the cap, and joined once it is clear.
+- Caps of two drums of one radius on one axis that are sunk into one another by more than the tolerance are `EdgeOnFace`, with seams in line or apart. At exactly the tolerance rounding decides whether two drums are refused, and with which fault, or joined. A smaller drum sunk into a wider one is refused while its rim is near the cap, and joined once it is clear.
 - Drums whose axes are a few tolerances apart are refused (`GuardBandViolation` with seams in line, mostly `EdgeOnFace` with seams apart) or, with some seams, answered.
 - A long tilted drum is answered or refused by where its seam is.
 - Revisit: when P5-41 takes tangent contacts, or the leaning cut across a near-miss joint is answered; widen these tests then. Cheap to change, as only tests and documents are touched.

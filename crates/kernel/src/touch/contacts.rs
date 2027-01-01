@@ -207,8 +207,9 @@ fn comes_near_only_at(
 /// Some refusals here are only defensive, with no case known that needs them:
 /// of a vertex on both faces that no touch gave, of one that is on two lines or
 /// is a vertex of an operand, of a piece that is on the boundary of a face, of a
-/// vertex that no stretch ends at, and of one that a contact along an edge also
-/// ends at. So is passing over a piece under the tolerance at an end of a line.
+/// piece inside both faces that lacks a vertex at an end, of a vertex that no
+/// stretch ends at, and of one that a contact along an edge also ends at. So is
+/// passing over a piece under the tolerance at an end of a line.
 pub(crate) fn contacts(
     bodies: [&Body; 2],
     touched: &[Touched],

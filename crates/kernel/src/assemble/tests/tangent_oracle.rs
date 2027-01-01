@@ -433,8 +433,9 @@ fn at_the_tolerance_and_just_over_it_a_body_is_right() {
                             let [allowed, _] = bounds(scale, false);
                             let result = result_of(operation, swapped);
                             let [a, b] = [&touching, &standing].map(|of| of[result].volume());
-                            let mut right = vec![a, b];
-                            if scene.name == "a drum in an inner edge" {
+                            let exactly = f64::abs(gap) <= 1.0;
+                            let mut right = if exactly { vec![a, b] } else { vec![b] };
+                            if exactly && scene.name == "a drum in an inner edge" {
                                 right.push((a + b) / 2.0);
                             }
                             let fits = right.iter().any(|v| (volume - v).abs() < allowed);

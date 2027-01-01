@@ -45,7 +45,9 @@ impl Touched {
 
 /// The touch at a point of an edge that is inside `face` of the other body, if
 /// one face beside the edge, and no more, touches it, and neither of the two has
-/// a vertex within the band of the line (`<=`).
+/// a vertex within the band of the line (`<=`). No case is known that needs the
+/// refusal of a second touching face, or of a vertex that no edge ends at: both
+/// are only defensive.
 pub(crate) fn inside(
     bodies: [&Body; 2],
     (edge, faces_beside): (Handle<Edge>, &[Handle<Face>]),
@@ -201,6 +203,12 @@ fn comes_near_only_at(
 
 /// The contacts of the touches, one for each stretch of a line that is inside
 /// both faces. `others` are the contacts along edges.
+///
+/// Some refusals here are only defensive, with no case known that needs them:
+/// of a vertex on both faces that no touch gave, of one that is on two lines or
+/// is a vertex of an operand, of a piece that is on the boundary of a face, of a
+/// vertex that no stretch ends at, and of one that a contact along an edge also
+/// ends at. So is passing over a piece under the tolerance at an end of a line.
 pub(crate) fn contacts(
     bodies: [&Body; 2],
     touched: &[Touched],

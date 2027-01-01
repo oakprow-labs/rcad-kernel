@@ -6,6 +6,7 @@ use super::*;
 use crate::BooleanOptions;
 use crate::boolean::run::run;
 use crate::edge_contacts::{Lie, Place};
+use crate::new_arcs::NewArcError;
 
 /// What a call gives: a body of this volume with these vertices, edges and
 /// faces, or the kind of its refusal.
@@ -412,4 +413,24 @@ fn the_contact_of_a_touch_labels_each_face_by_the_bend() {
         let sides: Vec<_> = touches.map(|contact| contact.sides).collect();
         assert_eq!(sides, [want]);
     }
+}
+
+// The narrow drum leaves the top of the wide one, and the circle of that top
+// runs into the line and away from it. Asked of the step itself: `run` tells a
+// later failure of such a call as the same refusal.
+#[test]
+fn an_arc_that_leaves_a_point_of_the_line_is_refused_where_the_arcs_are_found() {
+    let to = world();
+    let wide = drum(&to, [0.0; 3], [3.0, 10.0], 2.0).body;
+    let narrow = drum(&to, [1.5, 0.0, 3.0], [1.5, 10.0], 2.0).body;
+    let [first, second] = on_one_source([&wide, &narrow], 0);
+    let (vertices, contacts) = touching_contacts(&first, &second, tolerance()).unwrap();
+    let found = new_arcs(&first, &second, (&vertices, &contacts), tolerance());
+    assert!(
+        matches!(
+            found,
+            Err(NewArcError::Fault(BooleanFault::TangentContact { .. }))
+        ),
+        "{found:?}"
+    );
 }

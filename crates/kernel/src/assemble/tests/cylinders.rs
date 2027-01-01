@@ -657,12 +657,52 @@ fn crossing_walls_hardly_into_each_other_are_refused() {
 fn parallel_walls_that_touch_are_refused() {
     for which in 0..4 {
         let at = place(which);
-        for (apart, r) in [(5.0, 2.0), (1.5, 1.5)] {
-            let other = along(&at, [apart, 0.0, 3.0], [r, HEIGHT], 3.0);
+        // Level drums touch where their rims do, and the narrow one leaves the
+        // top of the wide one.
+        for (apart, r, up) in [(5.0, 2.0, 0.0), (1.5, 1.5, 3.0)] {
+            let other = along(&at, [apart, 0.0, up], [r, HEIGHT], 3.0);
             assert_refused(&at, &other, "tangent", |error| {
                 matches!(fault(error), Some(BooleanFault::TangentContact { .. }))
             });
         }
+    }
+}
+
+/// A drum of radius 2 and the height of the first, from 3 up and `apart` from
+/// its axis, which only touches it: the union is refused, nothing is in both,
+/// and each less the other is itself.
+fn assert_only_touching(at: &Place, apart: f64, what: &str) {
+    // Its seam is clear of the touch.
+    let other = along(at, [apart, 0.0, 3.0], [2.0, HEIGHT], 1.0);
+    let [own, its] = [RADIUS, 2.0].map(|r| PI * r * r * HEIGHT * at.scale.powi(3));
+    each_call(
+        &first(&at.to, at.scale),
+        &other,
+        |operation, swapped, found| {
+            let what = format!("{what} {operation:?} {swapped}");
+            match (operation, found) {
+                (Operation::Union, Err(error)) => assert!(
+                    matches!(fault(&error), Some(BooleanFault::NonManifoldResult { .. })),
+                    "{what}: {error:?}"
+                ),
+                (Operation::Intersection, Ok(found)) => {
+                    assert!(found.body().shells().is_empty(), "{what}");
+                }
+                (Operation::Subtraction, Ok(found)) => {
+                    let want = if swapped { its } else { own };
+                    let [volume, _] = measures(found.body(), 600.0 * at.scale.powi(3));
+                    assert!((volume - want).abs() < 1e-6 * want, "{what}: {volume}");
+                }
+                (_, found) => panic!("{what}: {:?}", found.err()),
+            }
+        },
+    );
+}
+
+#[test]
+fn parallel_walls_that_touch_from_outside_are_answered() {
+    for which in 0..4 {
+        assert_only_touching(&place(which), 5.0, &format!("{which}"));
     }
 }
 
@@ -756,8 +796,13 @@ fn parallel_walls_near_each_other_touch_under_the_tolerance() {
         let at = Place { to, scale: 1.0 };
         for (apart, r) in [(5.0, 2.0), (1.5, 1.5)] {
             let outside = apart > RADIUS;
+            // Level drums where they are outside each other: their rims touch.
+            let up = if outside { 0.0 } else { 3.0 };
             for gap in [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0] {
-                let other = along(&at, [apart + gap * T, 0.0, 3.0], [r, HEIGHT], 3.0);
+                if outside {
+                    assert_only_touching(&at, apart + gap * T, &format!("{gap}"));
+                }
+                let other = along(&at, [apart + gap * T, 0.0, up], [r, HEIGHT], 3.0);
                 assert_refused(&at, &other, &format!("{gap}"), |error| {
                     matches!(fault(error), Some(BooleanFault::TangentContact { .. }))
                 });

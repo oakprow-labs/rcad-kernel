@@ -543,3 +543,23 @@ fn the_senses_of_both_bodies_say_which_face_is_outside_beside_an_edge() {
     assert_eq!(outside_beside(plate.body(), &pin), [[true, true]]);
     assert_eq!(outside_beside(&pin, plate.body()), [[true, true]]);
 }
+
+// A radius of 2000 and a sine `s` of the lean: the product `2000 s^2` is a 64th
+// of the tolerance where `s` is `edge`.
+#[test]
+fn a_wall_that_leans_too_far_for_its_radius_is_told_apart() {
+    let edge = (T / 64.0 / 2000.0).sqrt();
+    let flat = plane([0.0; 3], Z);
+    let other = wall([3500.0, 0.0, 0.0], Z, 1500.0, 0.1);
+    for (part, too_far) in [(0.999, false), (1.001, true)] {
+        let sine = part * edge;
+        let cosine = (1.0 - sine * sine).sqrt();
+        let lying = wall([0.0, 0.0, 2000.0], [cosine, 0.0, sine], 2000.0, 0.1);
+        let upright = wall([0.0; 3], [sine, 0.0, cosine], 2000.0, 0.1);
+        for pair in [[&flat as &dyn Surface, &lying], [&other, &upright]] {
+            let [one, two] = pair.map(|surface| (surface, true));
+            assert_eq!(leans_too_far([one, two], tolerance()), too_far, "{part}");
+            assert_eq!(leans_too_far([two, one], tolerance()), too_far, "{part}");
+        }
+    }
+}

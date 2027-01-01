@@ -395,3 +395,49 @@ fn walls_apart_or_over_each_other_agree_with_the_oracle() {
         }
     }
 }
+
+// At exactly the tolerance the last bit of a sine decides, in a turned place,
+// whether the two still touch, so any refusal will do there and only a body has
+// to be right: that of the touch, or that of the two as they stand. Just over,
+// they do not touch.
+#[test]
+fn at_the_tolerance_and_just_over_it_a_body_is_right() {
+    for scene in SCENES.iter().filter(|scene| scene.part == 3) {
+        for scale in [1.0, 30.0] {
+            let [one, other] = operands(scene, scale, 0.0).map(|shape| shape.oracle());
+            let touching = results(&one, &other);
+            for gap in [1.0, -1.0, 65.0 / 64.0, -65.0 / 64.0] {
+                let shapes = operands(scene, scale, gap);
+                let [one, other] = [0, 1].map(|i| shapes[i].oracle());
+                let standing = results(&one, &other);
+                for (place, to) in near(scale).iter().enumerate() {
+                    let bodies = [0, 1].map(|i| shapes[i].body(to));
+                    for operation in OPERATIONS {
+                        for swapped in [false, true] {
+                            let mut solids = [&bodies[0], &bodies[1]];
+                            if swapped {
+                                solids.reverse();
+                            }
+                            let [first, second] = on_one_source(solids, 0);
+                            let Ok(made) = run(operation, first, second, options()) else {
+                                continue;
+                            };
+                            let what = format!(
+                                "{} {gap} {scale} {place} {operation:?} {swapped}",
+                                scene.name
+                            );
+                            made.body().validate(tolerance()).unwrap();
+                            made.body().validate_geometry(tolerance()).unwrap();
+                            let [volume, _] = measures(made.body(), 1000.0 * scale.powi(3));
+                            let [allowed, _] = bounds(scale, false);
+                            let result = result_of(operation, swapped);
+                            let right = [&touching, &standing].map(|of| of[result].volume());
+                            let fits = right.iter().any(|v| (volume - v).abs() < allowed);
+                            assert!(fits, "{what}: {volume}, not one of {right:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

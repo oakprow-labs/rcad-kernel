@@ -137,8 +137,8 @@ fn a_pin_that_touches_a_wider_hole_only_touches_it() {
     let want = [
         NOT_MANIFOLD,
         NOTHING,
-        Made(256.0 - 36.0 * PI, [12, 18, 7]),
-        Made(13.5 * PI, [4, 5, 3]),
+        Made(256.0 - 36.0 * PI, [12, 17, 7]),
+        Made(13.5 * PI, [2, 3, 3]),
     ];
     assert_told([plate.body(), &pin], T, want, "pin");
 }
@@ -215,7 +215,7 @@ fn an_edge_that_crosses_the_line_at_a_slant_is_answered_and_a_flat_one_refused()
     for (turned, answered) in [(0.0_f64, true), (60.0, true), (80.0, false)] {
         let (sin, cos) = turned.to_radians().sin_cos();
         let place = frame(&to, [0.0; 3], UP, [cos, sin, 0.0]);
-        let cube = boxed(&place, [-20.0, -4.0, 0.0], [20.0, 4.0, 8.0]).body;
+        let cube = boxed(&place, [-20.0, -3.0, 0.0], [20.0, 3.0, 8.0]).body;
         let drum = lying(&to, [0.0, -40.0, 8.0], 80.0);
         let [first, second] = on_one_source([&cube, &drum], 0);
         let options = BooleanOptions::default().with_tolerance(tolerance());
@@ -249,4 +249,30 @@ fn faces_that_are_only_touched_keep_their_ids() {
     let options = BooleanOptions::default().with_tolerance(tolerance());
     let made = run(Operation::Subtraction, drum, cube, options).unwrap();
     assert_eq!(faces(made.body()), before);
+}
+
+// A hole through the cube under the line parts it into two stretches. Where its
+// rim only touches the line, the line would leave the top there and come back.
+#[test]
+fn a_hole_under_the_line_leaves_two_stretches_and_one_beside_it_is_refused() {
+    let to = world();
+    let radius = 1.5;
+    for (x, answered) in [(4.0, true), (4.0 + radius, false)] {
+        let hole = drum(&to, [x, 4.0, -1.0], [radius, 10.0], 2.0).body;
+        let [slab, hole] = on_one_source([&cube(&to), &hole], 0);
+        let options = BooleanOptions::default().with_tolerance(tolerance());
+        let plate = run(Operation::Subtraction, slab, hole, options).unwrap();
+        let drum = lying(&to, [4.0, 2.0, 8.0], 4.0);
+        let want = if answered {
+            [
+                NOT_MANIFOLD,
+                NOTHING,
+                Made(512.0 - 8.0 * PI * radius * radius, [12, 17, 7]),
+                Made(16.0 * PI, [4, 5, 3]),
+            ]
+        } else {
+            [(); 4].map(|()| TOUCHING)
+        };
+        assert_told([plate.body(), &drum], T, want, &format!("{x}"));
+    }
 }

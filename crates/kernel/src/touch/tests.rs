@@ -1,9 +1,12 @@
 use super::*;
+use crate::boolean::run::run;
 use crate::locate_solid::tests::bodies::stored;
+use crate::{BooleanOptions, Operation};
 use geometry::{Cylinder, Frame, ParameterRange, Plane, Vector3};
 use intersect::{Contact, intersect_surfaces};
 use std::f64::consts::PI;
 use test_bodies::{block, cylinder};
+use topology::IdSource;
 
 const T: f64 = 1.0 / 1024.0;
 const X: [f64; 3] = [1.0, 0.0, 0.0];
@@ -194,6 +197,19 @@ fn nested_walls_that_cut_deeper_to_one_side_are_no_touch() {
     };
     assert!(found(0.0).is_some());
     assert!(found(0.49 * T).is_none());
+}
+
+// The axes are within the difference of the radii at the low end, and the
+// tolerance and more past it at the high one only.
+#[test]
+fn nested_walls_that_cut_deeper_at_their_high_end_only_are_no_touch() {
+    let outer = wall([0.0; 3], Z, 2.0 + T, 8.0);
+    let found = |side: f64| {
+        let inner = wall([1.9 * T, 0.0, 0.0], [0.0, side, 8.0], 2.0, 8.0);
+        judged((&outer, true), (&inner, true))
+    };
+    assert!(found(0.5 * T).is_some());
+    assert!(found(0.7 * T).is_none());
 }
 
 #[test]
@@ -488,4 +504,42 @@ fn a_face_beside_the_edge_that_does_not_touch_is_passed_over() {
         beside(&drum, faces, &cube, face, tolerance()).is_some()
     });
     assert!(found);
+}
+
+/// What [`beside`] says of the wall of `other` and the faces of `body`.
+fn outside_beside(body: &Body, other: &Body) -> Vec<[bool; 2]> {
+    let walls = other.faces().iter().map(|(face, _)| face);
+    walls
+        .filter_map(|face| {
+            let faces = body.faces().iter().map(|(face, _)| face);
+            beside(body, faces, other, face, tolerance()).map(|touch| touch.outside)
+        })
+        .collect()
+}
+
+// The sense of the face of each body is the one that `beside` passes on.
+#[test]
+fn the_senses_of_both_bodies_say_which_face_is_outside_beside_an_edge() {
+    let ids = IdSource::new();
+    let drum = |at, radius, height| {
+        let body = cylinder(radius, height, &frame(at, Z), tolerance()).unwrap();
+        let mut copy = Body::new(ids.clone());
+        copy.copy_from_with_new_ids(&body.body).unwrap();
+        copy
+    };
+    let cube = block([8.0; 3], &frame([0.0; 3], Z), tolerance())
+        .unwrap()
+        .body;
+    let mut slab = Body::new(ids.clone());
+    slab.copy_from_with_new_ids(&cube).unwrap();
+    // A drum against a side of a cube.
+    let against = drum([10.0, 4.0, 2.0], 2.0, 4.0);
+    assert_eq!(outside_beside(&slab, &against), [[true, true]]);
+    // A pin that touches the wall of a hole from inside it.
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let hole = drum([4.0, 4.0, -1.0], 3.0, 10.0);
+    let plate = run(Operation::Subtraction, slab, hole, options).unwrap();
+    let pin = drum([5.5, 4.0, -1.0], 1.5, 10.0);
+    assert_eq!(outside_beside(plate.body(), &pin), [[true, true]]);
+    assert_eq!(outside_beside(&pin, plate.body()), [[true, true]]);
 }

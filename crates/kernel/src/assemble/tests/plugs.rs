@@ -331,3 +331,65 @@ fn a_plug_off_its_hole_by_the_tolerance_gives_no_wrong_body() {
         }
     }
 }
+
+// A short plug that leans about its own foot: the walls are one over the 0.1
+// that they share. Which point of a piece can be placed depends on the last
+// bits, so the call may be refused, and a body that is given is right.
+#[test]
+fn a_short_leaning_plug_in_a_ring_gives_no_wrong_body() {
+    let to = world();
+    let ring = collar(&to, 3.0, [0.0, 3.0], 0.0);
+    for seam in [0.0, 1.0, 2.5, 4.0] {
+        let place = frame(
+            &to,
+            [0.0, 0.0, 1.5],
+            [0.00114, 0.00061, 1.0],
+            [1.0, 0.0, 0.0],
+        );
+        let (sin, cos) = f64::sin_cos(seam);
+        let side = place.x_axis() * cos + place.y_axis() * sin;
+        let place = Frame::new(place.origin(), place.z_axis(), side, tolerance()).unwrap();
+        let short = cylinder(2.0, 0.1, &place, tolerance()).unwrap().body;
+        for pair in [[&ring, &short], [&short, &ring]] {
+            match go(Operation::Union, pair, 0) {
+                Ok(result) => {
+                    let found = measures(result.body(), 600.0)[0];
+                    assert!((found - 15.4 * PI).abs() < 64.0 * T, "{seam}: {found}");
+                }
+                Err(RunError::Refused(error)) => {
+                    assert!(!matches!(
+                        error.fault(),
+                        BooleanFault::NonManifoldResult { .. } | BooleanFault::VoidResult {}
+                    ));
+                }
+                Err(RunError::Failed { .. }) => {}
+            }
+        }
+    }
+}
+
+// The top of the plug is cut at a lean, inside the hole: the edge where the
+// walls are shared is an ellipse.
+#[test]
+fn a_plug_with_a_slanted_end_in_its_hole_is_still_refused() {
+    let plate = holed(&world(), 2.0);
+    let slant = frame(
+        &world(),
+        [4.0, 4.0, 3.0],
+        [0.25, 0.0, 1.0],
+        [1.0, 0.0, -0.25],
+    );
+    let above = boxed(&slant, [-4.0, -4.0, 0.0], [4.0, 4.0, 4.0]).body;
+    let long = plug(&world(), 2.0, [1.0, 5.0], SEAM + 1.0);
+    let slanted = made(Operation::Subtraction, [&long, &above]);
+    for operation in OPERATIONS {
+        for pair in [[&plate, &slanted], [&slanted, &plate]] {
+            let found = go(operation, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{operation:?}: {found:?}");
+            };
+            let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
+            assert!(on, "{operation:?}: {error:?}");
+        }
+    }
+}

@@ -641,3 +641,27 @@ fn a_drum_just_past_a_step_keeps_its_volume_far_from_the_origin() {
         }
     }
 }
+
+// As above, with a step 100 wide and deep and 64 high, its wall at 50. The touch is
+// far from every corner, and each of the two sides on one line has its own crossings
+// with the circle, which rounding sets apart.
+#[test]
+fn a_drum_just_past_a_wide_step_keeps_its_volume_far_from_the_origin() {
+    for (k, [x, y]) in (0..).zip(places()) {
+        let (sin, cos) = f64::from(k).sin_cos();
+        let at = |[u, v]: [f64; 2]| [4.0 * x + u * cos - v * sin, 4.0 * y + u * sin + v * cos];
+        for (r, g) in [(1.5, 5e-6), (50.0, 5e-6), (50.0, 1e-5)] {
+            let block = |a, heights| {
+                let corners = [[0.0, 0.0], [a, 0.0], [a, 100.0], [0.0, 100.0]];
+                Upright::polygon(&corners.map(at), heights)
+            };
+            let beside = drum(at([45.0, 100.0 + r - g]), r, [16.0, 56.0]);
+            let solid = block(100.0, [0.0, 32.0]).union(block(50.0, [32.0, 64.0]));
+            let half = ((r - g) / r).acos();
+            let segment = r * r * (half - half.sin() * half.cos());
+            let want = 480_000.0 + 40.0 * (PI * r * r - segment);
+            let off = solid.union(beside).volume() - want;
+            assert!(off.abs() < 5e-9, "{x} {y} {r} {g}: {off}");
+        }
+    }
+}

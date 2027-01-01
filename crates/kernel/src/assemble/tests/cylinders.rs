@@ -807,8 +807,11 @@ fn parallel_walls_near_each_other_touch_under_the_tolerance() {
                     matches!(fault(error), Some(BooleanFault::TangentContact { .. }))
                 });
             }
+            // Level again outside each other: the last bit can make this a
+            // touch, which `drums_outside_each_other_by_exactly_the_tolerance`
+            // has at the other heights.
             for gap in [1.0, -1.0] {
-                assert_near(&at, apart + gap * T, r, |_| true);
+                assert_near(&at, apart + gap * T, r, up, |_| true);
             }
             let over = [65.0 / 64.0, 2.0, 99.0, 100.0, 101.0];
             for gap in over.into_iter().flat_map(|gap| [gap, -gap]) {
@@ -818,18 +821,63 @@ fn parallel_walls_near_each_other_touch_under_the_tolerance() {
                         matches!(fault(error), Some(BooleanFault::GuardBandViolation { .. }))
                     });
                 } else {
-                    assert_near(&at, apart + gap * T, r, |_| false);
+                    assert_near(&at, apart + gap * T, r, 3.0, |_| false);
                 }
             }
         }
     }
 }
 
-/// A drum of radius `r` and height 10 from 3 up, `apart` from the axis of the
+// At exactly the tolerance the drums are taken as touching, or as apart or
+// crossing, as the last bit of the sine of a placement falls: any error will
+// do, and a body has to be that of one of the two.
+#[test]
+fn drums_outside_each_other_by_exactly_the_tolerance_give_a_right_body() {
+    for to in near(1.0) {
+        let at = Place { to, scale: 1.0 };
+        for gap in [1.0, -1.0] {
+            let apart = 5.0 + gap * T;
+            let other = along(&at, [apart, 0.0, 3.0], [2.0, HEIGHT], 3.0);
+            let [own, its] = [RADIUS, 2.0].map(|r| PI * r * r * HEIGHT);
+            let half =
+                |r: f64, q: f64| ((apart * apart + r * r - q * q) / (2.0 * apart * r)).acos();
+            let piece = |r: f64, half: f64| r * r * (half - half.sin() * half.cos());
+            let lens = if gap < 0.0 {
+                7.0 * (piece(RADIUS, half(RADIUS, 2.0)) + piece(2.0, half(2.0, RADIUS)))
+            } else {
+                0.0
+            };
+            each_call(&first(&at.to, 1.0), &other, |operation, swapped, found| {
+                let Ok(found) = found else {
+                    return;
+                };
+                let of = |common: f64| match (operation, swapped) {
+                    (Operation::Union, _) => own + its - common,
+                    (Operation::Intersection, _) => common,
+                    (_, false) => own - common,
+                    (_, true) => its - common,
+                };
+                let body = found.body();
+                let volume = if body.faces().is_empty() {
+                    0.0
+                } else {
+                    measures(body, 500.0)[0]
+                };
+                let right = [of(0.0), of(lens)];
+                assert!(
+                    right.iter().any(|want| (volume - want).abs() < 1e-6),
+                    "{gap} {operation:?} {swapped}: {volume}, not one of {right:?}"
+                );
+            });
+        }
+    }
+}
+
+/// A drum of radius `r` and height 10 from `up`, `apart` from the axis of the
 /// first: all operations in both orders have the volume of the lens form, or an
 /// error that `refused` takes.
-fn assert_near(at: &Place, apart: f64, r: f64, refused: impl Fn(&RunError) -> bool) {
-    let other = along(at, [apart, 0.0, 3.0], [r, HEIGHT], 3.0);
+fn assert_near(at: &Place, apart: f64, r: f64, up: f64, refused: impl Fn(&RunError) -> bool) {
+    let other = along(at, [apart, 0.0, up], [r, HEIGHT], 3.0);
     // What the two discs share: all of the smaller, the lens, or nothing.
     let disc = if apart + r <= RADIUS {
         PI * r * r
@@ -841,7 +889,7 @@ fn assert_near(at: &Place, apart: f64, r: f64, refused: impl Fn(&RunError) -> bo
         piece(RADIUS, half(RADIUS, r)) + piece(r, half(r, RADIUS))
     };
     let [first_one, second] = [RADIUS, r].map(|r| PI * r * r * HEIGHT);
-    let common = 7.0 * disc;
+    let common = (HEIGHT - up) * disc;
     each_call(&first(&at.to, 1.0), &other, |operation, swapped, found| {
         let what = format!("{apart} {operation:?} {swapped}");
         let result = match found {

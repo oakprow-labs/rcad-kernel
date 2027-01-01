@@ -399,7 +399,8 @@ fn walls_apart_or_over_each_other_agree_with_the_oracle() {
 // At exactly the tolerance the last bit of a sine decides, in a turned place,
 // whether the two still touch, so any refusal will do there and only a body has
 // to be right: that of the touch, or that of the two as they stand. Just over,
-// they do not touch.
+// they do not touch. The drum in an inner edge has two lines, and the last bit
+// can take one as a touch and the other as it stands.
 #[test]
 fn at_the_tolerance_and_just_over_it_a_body_is_right() {
     for scene in SCENES.iter().filter(|scene| scene.part == 3) {
@@ -431,7 +432,11 @@ fn at_the_tolerance_and_just_over_it_a_body_is_right() {
                             let [volume, _] = measures(made.body(), 1000.0 * scale.powi(3));
                             let [allowed, _] = bounds(scale, false);
                             let result = result_of(operation, swapped);
-                            let right = [&touching, &standing].map(|of| of[result].volume());
+                            let [a, b] = [&touching, &standing].map(|of| of[result].volume());
+                            let mut right = vec![a, b];
+                            if scene.name == "a drum in an inner edge" {
+                                right.push((a + b) / 2.0);
+                            }
                             let fits = right.iter().any(|v| (volume - v).abs() < allowed);
                             assert!(fits, "{what}: {volume}, not one of {right:?}");
                         }

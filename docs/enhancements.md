@@ -614,7 +614,7 @@ real p-curve and expect it kept on a side that has no face.
 - A tilted rim whose far side is a rounding under the tolerance can be refused.
 - A stretch is found between two new vertices whose middle is within the tolerance of the other body. An edge that leans off a face and is the tolerance or more from it at that middle has no contact, though it is within the tolerance for some way from one end.
 - A contact that a stored tolerance alone makes is `EdgeOnFace` where it is a stretch. Where the edges share only a point, it gives no contact and the step that finds the vertices judges it as before.
-- Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a face is followed by 32 straight pieces.
+- Two faces overlap if they are less than the tolerance apart all over the part they share. A face with a second shared part, away from the contact, where they are farther apart is not taken to overlap. A curved side of a flat face is followed by 32 straight pieces.
 - Flush faces that are slightly tilted are often `TangentContact` from the step that finds the vertices, as in the boolean of today, and not `EdgeOnFace`.
 - Where the bodies cross along an edge of each and a face at the contact is a cylinder's wall, the two edges must run along each other within the angular tolerance, or the call is `EdgeOnFace`. This is more cautious than it needs to be. In a random sweep, taking the leaning ones too gave no wrong body, answered about 5,800 more calls and turned about 400 from `EdgeOnFace` into `Unsolved`.
 - A crossing along an edge of each is `EdgeOnFace` where one edge is not cut at an end of the stretch: the two are within the tolerance at the middle and part before the end. Near the tolerance the order of the two operands can also decide between a body and `Unsolved`, as was seen in a random sweep for a half drum and a prism whose edges were about that far off and leaning.
@@ -625,16 +625,18 @@ real p-curve and expect it kept on a side that has no face.
 - Where the faces that cross a contact are drawn away from the edge, but by less than the guard band, they are taken to be the contact. A cylinder's wall with two lines that near the edge is judged by the nearer one. Where a face beside an edge that touches a wall meets the wall again within the guard band, the call can be `Unsolved` and name nothing.
 - Faces that lie nearly on one another, where an edge leaves the carrier of a face with no vertex there, can be `Unsolved`: the piece is no contact, and the point that places a group can then fall on the other body.
 - A sloping face that meets a face of the other about one tolerance from a contact can be `Unsolved` too, on turned bodies.
-- Whether the walls of two nearly equal cylinders are taken to overlap can depend on the order of the two. It was seen in a direct call of `overlapping`. No call of `edge_contacts` or of a boolean is known to differ.
+- Two walls are one if their cylinders are less than the tolerance apart over the heights that both have, taken along the first one's axis. Where they are the tolerance apart but for rounding, or lean on one another by about that, the order of the two can decide.
+- That distance is taken over the whole turn, also where a wall goes round a part of it. Two walls with short arcs and badly placed centres can be near one another all over the part they share and are still not taken for one.
 - The four directions at a contact are square to the tangent of one of the two bodies, so which body gives it can matter. It was seen in a direct call, with an edge turned a little in the plane of a face and tilted by the tolerance. No public call is known to differ.
 
-**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges on a wall that are turned against each other by very little, the next two, for edges near the tolerance apart or very short stretches, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls of two nearly equal cylinders, and the last, for edges both turned and tilted against each other by very little.
+**When it matters.** The first, for drums stacked or piped on one another. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges on a wall that are turned against each other by very little, the next two, for edges near the tolerance apart or very short stretches, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls about one tolerance apart, for short arcs in imported parts whose centres are badly known, and the last, for edges both turned and tilted against each other by very little.
 
 **Options.**
 1. **Leave the curved ones that are left to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
 2. Cut an edge where it leaves the tolerance of a face, so that the part that is within it is a contact.
+3. Compare two walls only over the angles that both have. It is a change inside `walls_apart` (`crates/kernel/src/edge_contacts/walls.rs`).
 
-**Source.** P5-37, the contacts along edges.
+**Source.** P5-37, the contacts along edges, and P5-39, when two walls are one.
 
 ## Slivers that are not taken to overlap
 

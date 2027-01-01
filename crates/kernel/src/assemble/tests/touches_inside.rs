@@ -7,6 +7,8 @@ use crate::BooleanOptions;
 use crate::boolean::run::run;
 use crate::edge_contacts::{Lie, Place};
 use crate::new_arcs::NewArcError;
+use construct::{Profile, ProfileCurve};
+use geometry::{Circle, Curve, Line, ParameterRange};
 
 /// What a call gives: a body of this volume with these vertices, edges and
 /// faces, or the kind of its refusal.
@@ -433,4 +435,144 @@ fn an_arc_that_leaves_a_point_of_the_line_is_refused_where_the_arcs_are_found() 
         ),
         "{found:?}"
     );
+}
+
+/// [`assert_told`] of the two in each order: union, intersection, `a` less `b`
+/// and `b` less `a` are the same bodies and refusals whichever is named first.
+fn assert_either_way(a: &Body, b: &Body, want: impl Fn() -> [Told; 4], what: &str) {
+    assert_told([a, b], T, want(), what);
+    let [union, both, less, more] = want();
+    assert_told(
+        [b, a],
+        T,
+        [union, both, more, less],
+        &format!("{what} swapped"),
+    );
+}
+
+fn made(operation: Operation, first: &Body, second: &Body) -> Body {
+    let [first, second] = on_one_source([first, second], 0);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    run(operation, first, second, options).unwrap().into_body()
+}
+
+/// The plate of side 8 from z 0 to 4 with a hole of radius 2 or more round the z
+/// axis.
+fn holed(radius: f64) -> Body {
+    let to = world();
+    let plate = boxed(&to, [-4.0, -4.0, 0.0], [4.0, 4.0, 4.0]).body;
+    let drill = drum(&to, [0.0, 0.0, -1.0], [radius, 6.0], 2.0).body;
+    made(Operation::Subtraction, &plate, &drill)
+}
+
+/// `plate` with a block above it whose face on x = `face` is beside a pin of
+/// radius 2 on the z axis, and a column that holds the block.
+fn with_a_wall_above(plate: &Body, [face, low]: [f64; 2]) -> Body {
+    let to = world();
+    let column = boxed(&to, [3.5, -4.0, 3.0], [4.0, 4.0, low + 0.5]).body;
+    let block = boxed(&to, [face, -4.0, low], [4.0, 4.0, 8.0]).body;
+    let raised = made(Operation::Union, plate, &column);
+    made(Operation::Union, &raised, &block)
+}
+
+const EDGE_ON_FACE: Told = Refused("EdgeOnFace");
+
+fn all(told: fn() -> Told) -> [Told; 4] {
+    [(); 4].map(|()| told())
+}
+
+// The rims of the pin lie in the wall of the hole, and its wall touches the face
+// of the block above. The line starts 1.6 bands above the rim of the hole at
+// `low` 4.1; nearer, the block is in the guard band of the plate.
+#[test]
+fn a_rim_in_a_wall_beside_a_touch_is_refused_as_the_touch() {
+    let pin = drum(&world(), [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
+    let touching = || all(|| TOUCHING);
+    for low in [4.1, 5.0] {
+        let both = with_a_wall_above(&holed(2.0), [2.0, low]);
+        assert_either_way(&both, &pin, touching, &format!("both {low}"));
+    }
+    // The rim alone, with the block half a unit off the pin.
+    let rim = with_a_wall_above(&holed(2.0), [2.5, 5.0]);
+    assert_either_way(&rim, &pin, || all(|| EDGE_ON_FACE), "rim");
+    // The touch alone, with a wider hole.
+    let touch = with_a_wall_above(&holed(3.0), [2.0, 5.0]);
+    let plate = 256.0 - 36.0 * PI + 48.0 + 4.0;
+    let want = || {
+        [
+            NOT_MANIFOLD,
+            NOTHING,
+            Made(plate, [31, 52, 23]),
+            Made(24.0 * PI, [3, 4, 3]),
+        ]
+    };
+    assert_either_way(&touch, &pin, want, "touch");
+}
+
+/// A twelfth of a drum of radius 2 and height 1, from 60 to 90 degrees round,
+/// whose foot is at the height 1 and whose axis leans away from its wall.
+fn leaning_wedge() -> Body {
+    let twelfth = PI / 6.0;
+    let (sin, cos) = (2.5 * twelfth).sin_cos();
+    let up = Vector3::new(-cos / 64.0, -sin / 64.0, 1.0);
+    let up = up.normalized().unwrap();
+    let place = frame(&world(), [0.0, 0.0, 1.0], [up.x, up.y, up.z], RIGHT);
+    let turn = ParameterRange::new(2.0 * twelfth, 3.0 * twelfth).unwrap();
+    let arc = Circle::new(place, 2.0, turn, tolerance()).unwrap();
+    let [start, end] = [turn.start(), turn.end()].map(|t| arc.evaluate(t).unwrap());
+    let side = |a, b| ProfileCurve::Line(Line::between(a, b, tolerance()).unwrap());
+    let curves = vec![
+        ProfileCurve::Circle(arc),
+        side(end, place.origin()),
+        side(place.origin(), start),
+    ];
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let made = crate::extrude_solid(&profile, up, tolerance(), IdSource::new()).unwrap();
+    made.into_parts().0
+}
+
+// The foot of the wedge is in the wall of the hole, which its own wall leaves.
+// A pin in the hole touches that wall along a line that starts half a unit
+// above the end of the foot.
+#[test]
+fn a_rim_that_parts_from_a_wall_beside_a_touch_is_refused_as_the_touch() {
+    let wedge = leaning_wedge();
+    let pin = drum(&world(), [0.0, 1.5, 1.5], [0.5, 1.5], 4.0).body;
+    let both = made(Operation::Union, &wedge, &pin);
+    let plate = holed(2.0);
+    assert_either_way(&plate, &both, || all(|| TOUCHING), "both");
+    assert_either_way(&plate, &wedge, || all(|| EDGE_ON_FACE), "rim");
+    let want = || {
+        [
+            NOT_MANIFOLD,
+            NOTHING,
+            Made(256.0 - 16.0 * PI, [10, 15, 7]),
+            Made(0.375 * PI, [4, 5, 3]),
+        ]
+    };
+    assert_either_way(&plate, &pin, want, "touch");
+}
+
+// A drum covers the mouth of a blind bore of a cube and touches a side of the
+// cube from inside: joined, the end of the bore is a cavity.
+#[test]
+fn a_union_with_a_touch_and_a_cavity_is_void() {
+    let to = world();
+    let block = boxed(&to, [0.0; 3], [8.0; 3]).body;
+    let bore = boxed(&to, [-1.0, 3.0, 3.0], [6.0, 5.0, 5.0]).body;
+    let cup = made(Operation::Subtraction, &block, &bore);
+    let lid = drum(&to, [1.0, 3.0, 1.0], [3.0, 6.0], 1.5).body;
+    // Of the drum, what is past x = 0 is in the block, less what is in the bore.
+    let in_block = 6.0 * (9.0 * PI - (9.0 * (1.0_f64 / 3.0).acos() - 8.0_f64.sqrt()));
+    let in_bore = 2.0 * (2.0 + 5.0_f64.sqrt() + 4.5 * (2.0_f64 / 3.0).asin());
+    let shared = in_block - in_bore;
+    let want = || {
+        [
+            Refused("VoidResult"),
+            Made(shared, [16, 23, 9]),
+            NOT_MANIFOLD,
+            Made(54.0 * PI - shared, [12, 18, 9]),
+        ]
+    };
+    assert_either_way(&cup, &lid, want, "cavity");
 }

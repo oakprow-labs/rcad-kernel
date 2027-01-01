@@ -337,3 +337,6 @@ pub(crate) fn contacts(
     }
     Ok(made)
 }
+
+#[cfg(test)]
+mod tests;

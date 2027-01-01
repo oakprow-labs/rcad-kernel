@@ -693,6 +693,18 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 
 **Source.** P5-38, flush bodies.
 
+## Stacked drums: a long tilted one can be refused
+
+**What.** Two drums of one radius on one rim, one tilted a little, are `TangentContact` once a seam of one, over its own length, runs the tolerance or more into the other's cylinder carried past its cap, although the two rims are still one circle. With a drum of radius 2 from 0 to 20 tilted on the rim of one from -3 to 0, at a tolerance of 2^-10, a seam on the side away from the lean is refused from a tilt of the tolerance over 20, about 4.9e-5 radians. With the seam on the side of the lean the union was answered up to 2e-4 radians, the largest tried.
+
+**When it matters.** Long shafts put together end to end whose axes are tilted by a few hundred-thousandths of a radian: whether the call is answered then depends on where their seams are.
+
+**Options.**
+1. **Let the step that finds the vertices pass an edge that only starts on the end of a wall and has a contact there.** Recommended, with the tangent contacts of P5-41.
+2. Leave it, as the call is refused and not answered wrongly.
+
+**Source.** P5-39, stacked rings and near misses.
+
 ## A box and a drum: near misses
 
 **What.** One limit of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).

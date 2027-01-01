@@ -117,7 +117,7 @@ fn drums_whose_walls_overlap_are_still_edge_on_face() {
 
 /// A drum of radius `radius` from the foot, `height` high, with its seam `seam`
 /// radians round and its axis tilted by `tilt` radians towards `towards`.
-fn leaning([radius, height]: [f64; 2], seam: f64, [tilt, towards]: [f64; 2]) -> Body {
+pub(super) fn leaning([radius, height]: [f64; 2], seam: f64, [tilt, towards]: [f64; 2]) -> Body {
     let (sin, cos) = seam.sin_cos();
     let (lean_y, lean_x) = towards.sin_cos();
     let up = [tilt * lean_x, tilt * lean_y, 1.0];

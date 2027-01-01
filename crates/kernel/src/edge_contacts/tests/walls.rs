@@ -1,7 +1,7 @@
 //! When two walls are on one cylinder, and how high a wall goes.
 
 use super::*;
-use crate::edge_contacts::walls::{heights_of, span, walls_apart};
+use crate::edge_contacts::walls::{heights_of, span, walls_apart, walls_are_one};
 use geometry::Ellipse;
 use nurbs::{KnotVector, NurbsCurve};
 
@@ -33,15 +33,19 @@ fn leaning(slope: f64) -> Vector3 {
     v(slope, 0.0, 1.0).normalized().unwrap()
 }
 
-/// In both orders, whether the walls of the two are taken to be one where both
-/// leave a contact straight up.
+/// In both orders, whether the walls of the two are one. Those that are, and
+/// leave a contact straight up, are also taken to be on one another.
 #[track_caller]
 fn assert_one(a: &Body, b: &Body, one: bool, note: &str) {
     let (a, b) = pair(a, b);
     let faces = [(&a, wall_of(&a)), (&b, wall_of(&b))];
     for faces in [faces, [faces[1], faces[0]]] {
-        let found = overlapping(faces, [UP; 2], p(0.0, 2.0, 1.0), tolerance()).unwrap();
+        let surfaces = faces.map(|(body, face)| body.faces().get(face).unwrap().surface());
+        let walls = surfaces.map(|surface| surface.as_any().downcast_ref::<Cylinder>().unwrap());
+        let found = walls_are_one(faces, walls, tolerance()).unwrap();
         assert_eq!(found, one, "{note}");
+        let on = overlapping(faces, [UP; 2], p(0.0, 2.0, 1.0), tolerance()).unwrap();
+        assert!(on || !one, "{note}");
     }
 }
 
@@ -58,6 +62,25 @@ fn walls_are_apart_by_their_radii_and_their_axes() {
     ] {
         assert_eq!(walls_apart(&one, &other, [0.0, 4.0]), apart);
         assert_eq!(walls_apart(&other, &one, [0.0, 4.0]), apart);
+    }
+}
+
+// The second leans by a sine of 0.6 and crosses the first's axis at 2.
+#[test]
+fn walls_that_lean_are_apart_by_the_farther_end() {
+    let one = wall_at([0.0; 3], UP, 2.0);
+    let other = wall_at([0.0, 0.0, 2.0], leaning(0.75), 2.0);
+    for (heights, apart) in [
+        ([0.0, 3.0], 1.2),
+        ([1.0, 4.0], 1.2),
+        ([0.0, 2.0], 1.2),
+        ([2.0, 4.0], 1.2),
+    ] {
+        let found = walls_apart(&one, &other, heights);
+        assert!((found - apart).abs() < 1e-12, "{heights:?}: {found}");
+        // Along the other's axis they cross at 0.
+        let found = walls_apart(&other, &one, heights.map(|height| height - 2.0));
+        assert!((found - apart).abs() < 1e-12, "{heights:?}: {found}");
     }
 }
 
@@ -94,6 +117,17 @@ fn walls_are_compared_only_where_both_are() {
     }
 }
 
+// The second drum is on the first's axis at its own top, 3 up, and farthest off
+// at its foot, 1 up.
+#[test]
+fn walls_are_compared_also_at_the_lower_end_of_what_they_share() {
+    let low = standing([0.0; 3], UP, 2.0, 3.0);
+    for (off, held) in [(0.999 * T, true), (1.001 * T, false)] {
+        let high = standing([off, 0.0, 1.0], leaning(-0.5 * off), 2.0, 2.0);
+        assert_one(&low, &high, held, &format!("{off}"));
+    }
+}
+
 // Half way between two of 32 places round the rim, the nearest of them sees
 // less than the tolerance of this offset.
 #[test]
@@ -109,7 +143,13 @@ fn walls_are_measured_also_between_places_on_their_rims() {
 #[test]
 fn walls_that_share_no_height_are_not_one() {
     let low = standing([0.0; 3], UP, 2.0, 2.0);
-    for (foot, held) in [(1.0, true), (2.0, false), (3.0, false)] {
+    for (foot, held) in [
+        (1.0, true),
+        (2.0 - 0.5 * T, true),
+        (2.0_f64.next_down(), true),
+        (2.0, false),
+        (3.0, false),
+    ] {
         let high = standing([0.0, 0.0, foot], UP, 2.0, 2.0);
         assert_one(&low, &high, held, &format!("{foot}"));
     }

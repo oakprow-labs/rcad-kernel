@@ -708,3 +708,28 @@ fn one_group_on_both_sides_of_an_arc_is_taken_only_if_both_are_on_one_face() {
         }
     }
 }
+
+#[test]
+fn the_labels_of_one_arc_do_not_excuse_another() {
+    let first = boxed(&world(), [0.0; 3], [8.0; 3]);
+    let second = boxed(&world(), [5.0, 4.0, 6.0], [13.0; 3]);
+    let case = Case::new([&first, &second]);
+    let same = [Lie::On { same: true }; 2];
+    let mut split = case.split(0);
+    split.arcs.remove(0);
+    assert!(split.arcs.len() > 1);
+    for others in [None, Some([Lie::Inside, Lie::Outside])] {
+        for &excused in &split.arcs.clone() {
+            let label = |&arc: &Handle<HalfEdge>| {
+                let labels = if arc == excused { Some(same) } else { others };
+                labels.map(|labels| (arc, labels))
+            };
+            split.labels = split.arcs.iter().filter_map(label).collect();
+            let found = refused(&split);
+            assert!(
+                matches!(found, FaceGroupError::OneSided { .. }),
+                "{found:?}"
+            );
+        }
+    }
+}

@@ -421,6 +421,22 @@ fn a_seam_on_a_seam_stays_an_arc() {
     assert_eq!(straight(&low, &seamed(1.0, UP, 0.0)), [arc.clone(), arc]);
 }
 
+// Half way between two of 32 places round the rim, the comparison that lists the
+// pair sees less than the tolerance of both offsets, and all labels are On.
+#[test]
+fn a_seam_in_a_listed_wall_that_is_not_one_goes_on_crossing() {
+    let low = seamed(0.0, UP, 0.0);
+    let (sin, cos) = (std::f64::consts::PI / 32.0).sin_cos();
+    let (seam_sin, seam_cos) = 1.0_f64.sin_cos();
+    for (off, crosses) in [(0.998 * T, false), (1.002 * T, true)] {
+        let foot = p(off * cos, off * sin, 1.0);
+        let place = frame(foot, UP, v(seam_cos, seam_sin, 0.0));
+        let high = cylinder(2.0, 3.0, &place, tolerance()).unwrap().body;
+        let want = vec![(true, crosses); 2];
+        assert_eq!(straight(&low, &high), [want.clone(), want], "{off}");
+    }
+}
+
 // All its labels are on the other too, but the two faces beside it are two.
 #[test]
 fn an_edge_between_two_faces_of_one_wall_is_an_arc_in_the_others_wall() {

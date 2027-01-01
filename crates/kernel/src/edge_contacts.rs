@@ -216,12 +216,14 @@ fn has_ends(contact: &EdgeContact, vertices: &[NewVertex]) -> bool {
 }
 
 /// Whether a crossing contact can be an arc: an edge of one operand inside a
-/// face of the other, or on an edge of it. A curved edge in a face is found only
-/// in a flat one, which it runs along, and along a circle edge only as a circle,
-/// beside flat faces or walls. Both are arcs here. Where a face at the contact is
-/// curved, the edge must also run along the face, or the two edges along each
-/// other, strictly within the angular tolerance: one that leans by more is left
-/// by the lines in which the faces cross, and those are not solved.
+/// face of the other, or on an edge of it. A curved edge is found in a flat face,
+/// which it runs along, a circle also inside a wall, and along a curved edge only
+/// a circle along a circle. All are arcs here, so a circle inside a wall passes.
+/// What stops it is [`wall_parts`], or [`edge_contacts`] where the walls are on
+/// one another. Where a face at the contact is curved, a straight edge must also
+/// run along the face, or two along each other, strictly within the angular
+/// tolerance: one that leans by more is left by the lines in which the faces
+/// cross, and those are not solved.
 fn is_arc(
     bodies: [&Body; 2],
     of: [Place; 2],

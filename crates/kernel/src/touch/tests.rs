@@ -1,6 +1,7 @@
 use super::*;
 use crate::locate_solid::tests::bodies::stored;
 use geometry::{Cylinder, Frame, ParameterRange, Plane, Vector3};
+use intersect::{Contact, intersect_surfaces};
 use std::f64::consts::PI;
 use test_bodies::{block, cylinder};
 
@@ -357,4 +358,134 @@ fn only_the_tolerance_of_the_call_makes_a_touch() {
         });
         assert_eq!(found, touches, "a gap of {gap}");
     }
+}
+
+#[test]
+fn a_reversed_plane_bends_as_one_that_faces_the_other_way() {
+    let drum = wall([0.0, 0.0, 2.0], X, 2.0, 8.0);
+    for (normal, reversed) in [(Z, [true, false]), ([0.0, 0.0, -1.0], [true, true])] {
+        let flat = plane([0.0; 3], normal);
+        let touch = judged((&flat, false), (&drum, true)).unwrap();
+        assert_eq!(touch.outside, reversed, "{normal:?}");
+    }
+}
+
+/// Whether `intersect_surfaces` answers with a touching line, as it does for a
+/// touch of surfaces that it takes as lying along each other.
+fn meets_in_a_line(one: &dyn Surface, other: &dyn Surface) -> bool {
+    intersect_surfaces(one, other, tolerance()).is_ok_and(|met| {
+        let lines = met.curves();
+        !lines.is_empty() && lines.iter().all(|line| line.contact == Contact::Tangent)
+    })
+}
+
+/// Checks that the two rules take the pairs that `at` makes, by the sine of
+/// their lean, as parallel up to the sine `edge` and no further.
+fn agrees_about(edge: f64, at: impl Fn(f64) -> (Box<dyn Surface>, Cylinder)) {
+    for part in [0.999, 1.0 - 1e-9, 1.0, 1.0 + 1e-9, 1.001] {
+        let (one, other) = at(part * edge);
+        let found = judged((one.as_ref(), true), (&other, true)).is_some();
+        let met = meets_in_a_line(one.as_ref(), &other);
+        assert_eq!(found, met, "{part} of {edge:e}");
+        if part != 1.0 {
+            assert_eq!(found, part < 1.0, "{part} of {edge:e}");
+        }
+    }
+}
+
+#[test]
+fn a_wall_lies_along_a_plane_where_intersect_surfaces_says_so() {
+    // Wider and as short, the two measure the gap differently: `q - r` here,
+    // and `q / cos - r` there.
+    for (r, h) in [(2.0, 8.0), (256.0, 1.0)] {
+        agrees_about(T / h, |sine: f64| {
+            let cosine = (1.0 - sine * sine).sqrt();
+            let low = r + T / 4.0 - sine * h / 2.0;
+            let drum = wall([0.0, 0.0, low], [cosine, 0.0, sine], r, h);
+            (Box::new(plane([0.0; 3], Z)), drum)
+        });
+    }
+}
+
+#[test]
+fn walls_are_parallel_where_intersect_surfaces_says_so() {
+    // Radius and height of the wider, then of the thinner.
+    let pairs = [
+        (2.0, 8.0, 1.5, 8.0),
+        (2.0, 1000.0, 1.5, 8.0),
+        (2.0, 8.0, 1.5, 1000.0),
+        // The radius counts for more than the height.
+        (2048.0, 1.0, 1.5, 1.0),
+        (2048.0, 8.0, 1024.0, 8.0),
+    ];
+    for (r, long, s, other) in pairs {
+        let (h, d) = (f64::min(long, other), 2.0 * r);
+        // The sine at which `sine * (h + sine * d)` is the tolerance.
+        let edge = 2.0 * T / (h + (h * h + 4.0 * d * T).sqrt());
+        agrees_about(edge, |sine: f64| {
+            let cosine = (1.0 - sine * sine).sqrt();
+            let from = r + s + T / 4.0 - sine / cosine * h / 2.0;
+            let thin = wall([from, 0.0, 0.0], [sine, 0.0, cosine], s, other);
+            (Box::new(wall([0.0; 3], Z, r, long)), thin)
+        });
+    }
+}
+
+// Shorter than the tolerance, so that `s (h + s d)` is under it at any angle:
+// only the 45 degrees keep the two from counting as parallel.
+#[test]
+fn surfaces_more_than_45_degrees_apart_do_not_lie_along_each_other() {
+    // The angle is that of the drum's axis from the plane.
+    let slab = |degrees: f64| {
+        let (sine, cosine) = degrees.to_radians().sin_cos();
+        let normal = [0.0, cosine, sine];
+        let flat = plane(normal.map(|part| -2.0 * part), normal);
+        let drum = wall([0.0; 3], Z, 2.0, T / 4.0);
+        judged((&flat, true), (&drum, true))
+    };
+    assert!(slab(44.0).is_some());
+    assert_eq!(slab(46.0), None);
+    let radius = T / 4.0;
+    let one = wall([0.0; 3], Z, radius, T / 4.0);
+    let turned = |degrees: f64| {
+        let (sine, cosine) = degrees.to_radians().sin_cos();
+        let from = [2.0 * radius, 0.0, 0.0];
+        wall(from, [0.0, sine, cosine], radius, T / 4.0)
+    };
+    assert!(judged((&one, true), (&turned(44.0), true)).is_some());
+    assert_eq!(judged((&one, true), (&turned(46.0), true)), None);
+}
+
+// The offset of the axes turns up the shared heights.
+#[test]
+fn the_line_is_where_the_axes_are_halfway_up() {
+    let side = 0.45 * T;
+    let one = wall([0.0; 3], Z, 2.0, 8.0);
+    let swaying = wall([3.5, -side, 0.0], [0.0, 2.0 * side, 8.0], 1.5, 8.0);
+    let line = judged((&one, true), (&swaying, true)).unwrap().line;
+    for (end, z) in line.into_iter().zip([0.0, 8.0]) {
+        let off = (end - Point3::new(2.0, 0.0, z)).length();
+        assert!(off < 1e-6, "{end:?} is {off:e} off");
+    }
+}
+
+#[test]
+fn a_face_beside_the_edge_that_does_not_touch_is_passed_over() {
+    let cube = block([8.0; 3], &frame([0.0; 3], Z), tolerance())
+        .unwrap()
+        .body;
+    let lying = frame([0.0, 4.0, 10.0], X);
+    let drum = cylinder(2.0, 8.0, &lying, tolerance()).unwrap().body;
+    let mut beside_the_rim: Vec<_> = drum.faces().iter().map(|(face, _)| face).collect();
+    let is_wall = |&face: &Handle<Face>| {
+        let (surface, _) = side(&drum, face).unwrap();
+        surface.as_any().is::<Cylinder>()
+    };
+    beside_the_rim.sort_by_key(is_wall);
+    assert!(!is_wall(&beside_the_rim[0]));
+    let found = cube.faces().iter().any(|(face, _)| {
+        let faces = beside_the_rim.iter().copied();
+        beside(&drum, faces, &cube, face, tolerance()).is_some()
+    });
+    assert!(found);
 }

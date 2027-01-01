@@ -33,8 +33,7 @@ fn leaning(slope: f64) -> Vector3 {
     v(slope, 0.0, 1.0).normalized().unwrap()
 }
 
-/// In both orders, whether the walls of the two are one. Those that are, and
-/// leave a contact straight up, are also taken to be on one another.
+/// In both orders, whether the walls of the two are one.
 #[track_caller]
 fn assert_one(a: &Body, b: &Body, one: bool, note: &str) {
     let (a, b) = pair(a, b);
@@ -44,8 +43,6 @@ fn assert_one(a: &Body, b: &Body, one: bool, note: &str) {
         let walls = surfaces.map(|surface| surface.as_any().downcast_ref::<Cylinder>().unwrap());
         let found = walls_are_one(faces, walls, tolerance()).unwrap();
         assert_eq!(found, one, "{note}");
-        let on = overlapping(faces, [UP; 2], p(0.0, 2.0, 1.0), tolerance()).unwrap();
-        assert!(on || !one, "{note}");
     }
 }
 

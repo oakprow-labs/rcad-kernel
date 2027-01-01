@@ -5369,8 +5369,9 @@ flush. Two faces are on one plane if, wherever one is over the other, they are
 strictly closer than the tolerance. Two such planes that meet at an edge can
 each be that close while the two bodies' edges or corners there are the
 tolerance or more apart, and the call can then be refused, as
-`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. What the
-two share of the plane is one region:
+`BooleanFault::Unsolved`, `AmbiguousVertices` or `GuardBandViolation`. So can
+bodies whose overlap is under about 32 tolerances wide. What the two share of
+the plane is one region:
 
 - With one body on each side, a union drops it and joins the bodies there, and
   an intersection has nothing of it.
@@ -5392,9 +5393,13 @@ an end with one of them tilted, although their walls part further along.
 
 Rings and drums need not match to stand on one another: a circle of one that is
 not one circle with a circle of the other may lie in its flat cap, which leaves
-a step there. Two circles that are the tolerance or more apart, and less than
-100 tolerances, have their seam vertices that close too where the seams are in
-line: the call is then `GuardBandViolation`, as for two caps that far apart.
+a step there. Where the seams of two drums are in line, the seam vertices of
+circles that are near are near too. A gap between the caps of two such drums of
+one radius on one axis, of more than the tolerance and less than 100 tolerances,
+is then `GuardBandViolation`, and so are two drums on one axis that stand on one
+another and whose radii differ by more than the tolerance and less than 100
+tolerances. Two drums of one radius on one axis whose caps are sunk into one
+another by more than the tolerance are `EdgeOnFace`, wherever their seams are.
 Long drums that are slightly tilted on one another can be `TangentContact`
 ([enhancements](enhancements.md)).
 

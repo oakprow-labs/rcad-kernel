@@ -1,5 +1,6 @@
-//! The contacts of a circle or ellipse edge that lies in a flat face, found
-//! and labelled, though a boolean still refuses them.
+//! The contacts of a circle or ellipse edge that lies in a flat face or runs
+//! along a circle edge: found, labelled, and refused where a boolean cannot
+//! take them.
 
 use super::*;
 use crate::new_vertices::new_vertices_along;

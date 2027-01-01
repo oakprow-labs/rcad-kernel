@@ -691,6 +691,54 @@ fn bodies_end_to_end_with_a_whole_rim_are_joined() {
 }
 
 #[test]
+fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
+    let cube = cube(&PLAIN()).body;
+    for seam in [0.3, 1.3] {
+        let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
+        let [outer, bore] = on_one_source([&cube, &bore], 0);
+        let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+        // A cap that reaches into the hole has its wall on that of the hole.
+        let cap = drum(&world(), [4.0, 4.0, 7.0], [2.0, 3.0], 0.3).body;
+        assert_fault([holed.body(), &cap], |fault| {
+            matches!(fault, BooleanFault::EdgeOnFace { .. })
+        });
+    }
+}
+
+// The two share the rim only, so a union of them would touch itself there.
+#[test]
+fn a_drum_on_the_mouth_of_an_equal_blind_hole_only_touches_it() {
+    let cube = cube(&PLAIN()).body;
+    for seam in [0.3, 1.3] {
+        let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
+        let [outer, bore] = on_one_source([&cube, &bore], 0);
+        let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+        let cap = drum(&world(), [4.0, 4.0, 8.0], [2.0, 3.0], 0.3).body;
+        let pocketed = [512.0 - 12.0 * PI, 384.0 + 12.0 * PI];
+        let short = [12.0 * PI, 20.0 * PI];
+        let pairs = [
+            ([holed.body(), &cap], pocketed),
+            ([&cap, holed.body()], short),
+        ];
+        for (pair, alone) in pairs {
+            let found = go(Operation::Union, pair, 0);
+            let Err(RunError::Refused(error)) = found else {
+                panic!("{found:?}");
+            };
+            let touches = matches!(error.fault(), BooleanFault::NonManifoldResult { .. });
+            assert!(touches, "{error:?}");
+            let shared = go(Operation::Intersection, pair, 0).unwrap();
+            assert!(shared.body().shells().is_empty());
+            let rest = go(Operation::Subtraction, pair, 0).unwrap();
+            let found = measures(rest.body(), 600.0);
+            for (found, want) in found.into_iter().zip(alone) {
+                assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_round_rim_that_touches_an_edge_of_the_top_is_tangent_contact() {
     let cube = cube(&PLAIN()).body;
     for seam in [0.0, 0.3] {

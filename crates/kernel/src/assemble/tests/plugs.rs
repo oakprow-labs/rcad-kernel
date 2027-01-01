@@ -57,15 +57,17 @@ fn apart(union: [f64; 2], first: [f64; 2], second: [f64; 2], counts: [[usize; 3]
 
 #[test]
 fn a_plug_in_a_hole_fills_it_and_comes_out_again() {
-    // The ends of the plug, the volume and area of the union, and the counts in
-    // line and turned.
+    // The ends of the plug, the volume and area of the union, and the counts of
+    // the union, of the plate less the plug and of the plug less the plate, in
+    // line and turned. The tool of a subtraction leaves vertices on the rims and
+    // the seam of the target, and no face.
     let cases = [
         (
             [1.0, 3.0],
             [256.0 - 8.0 * PI, 256.0 + 8.0 * PI],
             [
                 [[12, 18, 10], [12, 17, 7], [2, 3, 3]],
-                [[14, 20, 10], [12, 17, 7], [3, 4, 3]],
+                [[14, 20, 10], [12, 17, 7], [4, 5, 3]],
             ],
         ),
         (
@@ -73,7 +75,7 @@ fn a_plug_in_a_hole_fills_it_and_comes_out_again() {
             [256.0, 256.0],
             [
                 [[10, 14, 8], [10, 15, 7], [2, 3, 3]],
-                [[12, 16, 8], [10, 15, 7], [3, 4, 3]],
+                [[12, 16, 8], [12, 17, 7], [4, 5, 3]],
             ],
         ),
         (
@@ -81,7 +83,7 @@ fn a_plug_in_a_hole_fills_it_and_comes_out_again() {
             [256.0 + 8.0 * PI, 256.0 + 8.0 * PI],
             [
                 [[12, 18, 10], [10, 15, 7], [4, 5, 3]],
-                [[14, 20, 10], [10, 15, 7], [5, 6, 3]],
+                [[14, 20, 10], [12, 17, 7], [4, 5, 3]],
             ],
         ),
         (
@@ -89,7 +91,7 @@ fn a_plug_in_a_hole_fills_it_and_comes_out_again() {
             [256.0 + 4.0 * PI, 256.0 + 4.0 * PI],
             [
                 [[11, 16, 9], [10, 15, 7], [3, 4, 3]],
-                [[13, 18, 9], [10, 15, 7], [4, 5, 3]],
+                [[13, 18, 9], [12, 17, 7], [4, 5, 3]],
             ],
         ),
     ];
@@ -139,19 +141,20 @@ fn a_plate_less_its_plug_keeps_the_faces_it_had() {
 
 #[test]
 fn a_second_plug_on_the_first_shares_a_wall_and_a_cap_at_one_rim() {
+    let union = [256.0 - 4.0 * PI, 256.0 + 4.0 * PI];
+    let had = [256.0 - 8.0 * PI, 256.0 + 8.0 * PI];
+    let alone = [4.0 * PI, 12.0 * PI];
     for to in near(1.0) {
-        let low = plug(&to, 2.0, [1.0, 3.0], SEAM);
-        let filled = made(Operation::Union, [&holed(&to, 2.0), &low]);
-        let high = plug(&to, 2.0, [3.0, 4.0], SEAM + 1.0);
-        let union = [256.0 - 4.0 * PI, 256.0 + 4.0 * PI];
-        let had = [256.0 - 8.0 * PI, 256.0 + 8.0 * PI];
-        let want = apart(
-            union,
-            had,
-            [4.0 * PI, 12.0 * PI],
-            [[13, 18, 9], [14, 20, 10], [3, 4, 3]],
-        );
-        assert_told([&filled, &high], want, 1.0, "second plug");
+        for (seam, counts) in [
+            (SEAM, [[12, 17, 9], [14, 20, 10], [4, 5, 3]]),
+            (SEAM + 1.0, [[13, 18, 9], [15, 21, 10], [4, 5, 3]]),
+        ] {
+            let low = plug(&to, 2.0, [1.0, 3.0], seam);
+            let filled = made(Operation::Union, [&holed(&to, 2.0), &low]);
+            let high = plug(&to, 2.0, [3.0, 4.0], SEAM + 1.0);
+            let want = apart(union, had, alone, counts);
+            assert_told([&filled, &high], want, 1.0, &format!("second plug {seam}"));
+        }
     }
 }
 
@@ -192,17 +195,14 @@ fn a_collar_on_a_shaft_is_joined_to_it() {
     for to in near(1.0) {
         let shaft = drum(&to, [0.0; 3], [2.0, 6.0], 0.0).body;
         for (seam, counts) in [
-            (0.0, [[6, 9, 7], [4, 7, 3], [4, 8, 4]]),
-            (1.0, [[8, 11, 7], [4, 7, 3], [4, 8, 4]]),
+            (0.0, [[6, 9, 7], [4, 5, 3], [4, 6, 4]]),
+            (1.0, [[8, 11, 7], [4, 5, 3], [6, 8, 4]]),
         ] {
             let ring = collar(&to, 3.0, [2.0, 4.0], seam);
+            let [volume, area] = [34.0 * PI, 46.0 * PI];
             let shaft_alone = [24.0 * PI, 32.0 * PI];
-            let want = apart(
-                [34.0 * PI, 46.0 * PI],
-                shaft_alone,
-                [10.0 * PI, 30.0 * PI],
-                counts,
-            );
+            let ring_alone = [10.0 * PI, 30.0 * PI];
+            let want = apart([volume, area], shaft_alone, ring_alone, counts);
             assert_told([&shaft, &ring], want, 1.0, &format!("collar {seam}"));
         }
     }

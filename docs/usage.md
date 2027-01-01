@@ -5395,11 +5395,11 @@ Rings and drums need not match to stand on one another: a circle of one that is
 not one circle with a circle of the other may lie in its flat cap, which leaves
 a step there. Where the seams of two drums are in line, the seam vertices of
 circles that are near are near too. A gap between the caps of two such drums of
-one radius on one axis, of more than the tolerance and less than 100 tolerances,
+one radius on one axis, of the tolerance or more and less than 100 tolerances,
 is then `GuardBandViolation`, and so are two drums on one axis that stand on one
 another and whose radii differ by more than the tolerance and less than 100
 tolerances. Two drums of one radius on one axis whose caps are sunk into one
-another by more than the tolerance are `EdgeOnFace`, wherever their seams are.
+another by the tolerance or more are `EdgeOnFace`, wherever their seams are.
 Long drums that are slightly tilted on one another can be `TangentContact`
 ([enhancements](enhancements.md)).
 

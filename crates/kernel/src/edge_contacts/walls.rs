@@ -88,7 +88,7 @@ pub(super) fn heights_of(
     } else if any.is::<Line>() || any.is::<NurbsCurve>() {
         None
     } else {
-        return Err(crate::LocateError::UnsupportedCurve.into());
+        return Ok(None);
     };
     if let Some((frame, [along_x, along_y])) = round {
         // The height is the centre's, and a cosine and a sine of the parameter.

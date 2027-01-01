@@ -24,9 +24,12 @@
 //! them. Two sides are one curve there if both ends of one are within 1e-11 of
 //! the line of the other.
 //!
-//! Rounding grows with the distance from the origin. With coordinates up to 1000 mm,
-//! volumes were seen to be off by up to 1.2e-8 in scenes up to 10 mm high and by up
-//! to 9e-8 in scenes 64 mm high, both with drums of a radius up to 50 mm.
+//! Crossings within 1e-6 of each other, or of a corner, are one point.
+//!
+//! Volumes are off by what rounding moves the sides, which grows with the distance
+//! from the origin and with the width and the height of the scene. With coordinates
+//! up to 1000 mm, all that were measured were within 1e-8, in scenes up to 100 mm
+//! across and 64 mm high with drums of a radius up to 50 mm.
 //!
 //! Contact along a level circle is not seen: a drum of radius 2 that stands on
 //! a plate with a hole of radius 2 shares only the rim with it, and the two are
@@ -283,11 +286,14 @@ impl Curve {
         }
     }
 
-    /// Half the integral of `x dy - y dx` over a piece.
-    fn integral(self, [from, to]: [f64; 2]) -> f64 {
+    /// Half the integral of `x dy - y dx` over a piece, with `x` and `y` from `near`.
+    fn integral(self, [from, to]: [f64; 2], near: P) -> f64 {
         match self {
-            Self::Segment(..) => cross(self.at(from).0, self.at(to).0) / 2.0,
-            Self::Circle([x, y], r) => {
+            Self::Segment(..) => {
+                cross(minus(self.at(from).0, near), minus(self.at(to).0, near)) / 2.0
+            }
+            Self::Circle(centre, r) => {
+                let [x, y] = minus(centre, near);
                 let ([c0, s0], [c1, s1]) = (polar(from), polar(to));
                 (r * r * (to - from) + r * x * (s1 - s0) - r * y * (c1 - c0)) / 2.0
             }
@@ -312,6 +318,11 @@ fn chord(foot: P, way: P, squared: f64, gap: f64) -> Vec<P> {
 /// Every corner of a polygon, and every other point that two of the curves
 /// share. A corner where the side runs straight on is one that no two sides
 /// cross at.
+///
+/// A crossing within [`NEAR`] of a point found before is that point: a curve
+/// through both is one that the oracle takes to hold both, or refuses. Sides
+/// along one line each have their own crossing with a circle that they meet at a
+/// small angle, which rounding sets apart by far more than [`SAME`].
 fn meeting(curves: &[Curve]) -> Vec<P> {
     let corners = curves.iter().filter_map(|curve| match *curve {
         Curve::Segment(from, _) => Some(from),
@@ -322,8 +333,9 @@ fn meeting(curves: &[Curve]) -> Vec<P> {
         .enumerate()
         .flat_map(|(i, curve)| curves[i + 1..].iter().flat_map(|o| curve.meets(*o)));
     let mut points: Vec<P> = Vec::new();
-    for p in corners.chain(met) {
-        if points.iter().all(|&q| length(minus(p, q)) > SAME) {
+    let found = corners.map(|p| (p, SAME)).chain(met.map(|p| (p, NEAR)));
+    for (p, one) in found {
+        if points.iter().all(|&q| length(minus(p, q)) > one) {
             points.push(p);
         }
     }
@@ -428,8 +440,8 @@ impl Node {
         // Pieces that two curves share are taken once.
         let mut taken: Vec<P> = Vec::new();
         let mut area = 0.0;
-        // Rounding leaves small openings in the boundary where curves meet, and each
-        // counts by its distance from the point that the integral is taken about.
+        // About a point of the scene: far from the origin the products of
+        // coordinates would round to more than the coordinates do.
         let near = points.first().copied().unwrap_or_default();
         for &curve in curves {
             for [from, to] in curve.pieces(points) {
@@ -442,8 +454,7 @@ impl Node {
                 if on_left != on_right {
                     taken.push(middle);
                     let way = if on_left { 1.0 } else { -1.0 };
-                    let across = minus(curve.at(to).0, curve.at(from).0);
-                    area += way * (curve.integral([from, to]) - cross(near, across) / 2.0);
+                    area += way * curve.integral([from, to], near);
                 }
             }
         }

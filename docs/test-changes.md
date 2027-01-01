@@ -1246,7 +1246,7 @@ expected value of theirs changes. No test name is gone.
 
 ## Stacked drums are joined (P5-39) — 2026-12-31
 
-A rim on a rim is now one edge of the result, so eight tests that asked for a
+A rim on a rim is now one edge of the result, so nine tests that asked for a
 refusal of such a pair asked for an answer that is no longer right. Each keeps
 its name and its checks, and asks for the refusal of a pair that is still
 refused: one whose walls are on one another. Where a test also checks the

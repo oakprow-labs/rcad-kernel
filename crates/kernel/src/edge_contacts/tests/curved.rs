@@ -652,10 +652,16 @@ fn stacked(seam: f64) -> (Body, Body) {
 fn assert_refused_by_the_boolean(a: &Body, b: &Body) {
     let options = BooleanOptions::default().with_tolerance(tolerance());
     for (a, b) in [(a, b), (b, a)] {
-        let (a, b) = pair(a, b);
-        let found = boolean(a, b, Operation::Union, options.clone());
-        let found = format!("{:?}", found.err());
-        assert!(found.contains("EdgeOnFace"), "{found}");
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            let (a, b) = pair(a, b);
+            let found = boolean(a, b, operation, options.clone());
+            let found = format!("{:?}", found.err());
+            assert!(found.contains("EdgeOnFace"), "{operation:?}: {found}");
+        }
     }
 }
 

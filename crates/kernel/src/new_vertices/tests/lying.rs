@@ -8,7 +8,7 @@ use crate::locate::boundary_of;
 use crate::new_vertices::circles_apart;
 use crate::new_vertices::lying::shares_only_points;
 use crate::{BooleanOptions, Operation, boolean};
-use geometry::{Circle, Curve, Cylinder, ParameterRange, RigidTransform};
+use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange, RigidTransform};
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 /// The two bodies as they are, and both moved to each of eight places.
@@ -453,6 +453,21 @@ fn lying_in_the_wall(radius: f64, z: f64, seam: f64, curved: bool) -> Result<(),
 /// What `check_lying` says of the rim of `high` whose start is at the height
 /// `z`, lying in the wall of `low`.
 fn rim_in_the_wall(low: &Body, high: &Body, z: f64, curved: bool) -> Result<(), NewVertexError> {
+    let at_the_height = |curve: &(dyn Curve + Send + Sync)| {
+        let start = curve.evaluate(curve.domain().start()).unwrap();
+        curve.as_any().is::<Circle>() && start.z == z
+    };
+    edge_in_the_wall(low, high, at_the_height, curved)
+}
+
+/// What `check_lying` says of the first edge of `high` that is `wanted`, lying
+/// in the wall of `low`.
+fn edge_in_the_wall(
+    low: &Body,
+    high: &Body,
+    wanted: impl Fn(&(dyn Curve + Send + Sync)) -> bool,
+    curved: bool,
+) -> Result<(), NewVertexError> {
     let (low, high) = pair(low, high);
     let shapes = [Shape::new(&low).unwrap(), Shape::new(&high).unwrap()];
     let (&face, _) = shapes[0]
@@ -466,11 +481,7 @@ fn rim_in_the_wall(low: &Body, high: &Body, z: f64, curved: bool) -> Result<(), 
     let (&edge, _) = shapes[1]
         .edges
         .iter()
-        .find(|&(_, bound)| {
-            let curve = high.edges().get(bound.handle).unwrap().curve();
-            let start = curve.evaluate(curve.domain().start()).unwrap();
-            curve.as_any().is::<Circle>() && start.z == z
-        })
+        .find(|&(_, bound)| wanted(high.edges().get(bound.handle).unwrap().curve()))
         .unwrap();
     check_lying(&shapes, &[], &[(1, edge, face)], tolerance(), curved)
 }
@@ -496,6 +507,35 @@ fn a_rim_inside_a_wall_is_let_lie_there() {
         let seam = f64::from(step) * TAU / 16.0;
         assert_eq!(lying_in_the_wall(2.0, 2.0, seam, true), Ok(()), "{seam}");
     }
+}
+
+// A drum cut off at a lean ends in an ellipse, here inside the wall of a whole
+// drum of the same radius. In a wall only a circle is let lie.
+#[test]
+fn an_ellipse_inside_a_wall_is_refused() {
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    let east = Vector3::new(1.0, 0.0, 0.0);
+    let base = Frame::new(p(0.0, 0.0, 0.0), up, east, tolerance()).unwrap();
+    let long = cylinder(2.0, 8.0, &base, tolerance()).unwrap().body;
+    let normal = Vector3::new(0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2);
+    let along = Vector3::new(0.0, FRAC_1_SQRT_2, -FRAC_1_SQRT_2);
+    let corner = p(-10.0, 0.0, 4.0) - along * 10.0;
+    let lean = Frame::new(corner, normal, east, tolerance()).unwrap();
+    let tool = block([20.0; 3], &lean, tolerance()).unwrap().body;
+    let (drum, tool) = pair(&long, &tool);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let cut = boolean(drum, tool, Operation::Subtraction, options)
+        .unwrap()
+        .into_body();
+    let oval = |curve: &(dyn Curve + Send + Sync)| curve.as_any().is::<Ellipse>();
+    let found = edge_in_the_wall(&long, &cut, oval, true);
+    assert!(
+        matches!(
+            found,
+            Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+        ),
+        "{found:?}"
+    );
 }
 
 // A rim whose radius is off by the tolerance is, by rounding, within it of the
@@ -598,14 +638,20 @@ fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused() {
                 ),
                 "{eighth}: {found:?}"
             );
-            let (a, b) = pair(a, b);
-            let options = BooleanOptions::default().with_tolerance(tolerance());
-            let refused = boolean(a, b, Operation::Union, options).unwrap_err();
-            let fault = refused.fault();
-            assert!(
-                matches!(fault, BooleanFault::EdgeOnFace { .. }),
-                "{eighth}: {fault:?}"
-            );
+            for operation in [
+                Operation::Union,
+                Operation::Intersection,
+                Operation::Subtraction,
+            ] {
+                let (a, b) = pair(a, b);
+                let options = BooleanOptions::default().with_tolerance(tolerance());
+                let refused = boolean(a, b, operation, options).unwrap_err();
+                let fault = refused.fault();
+                assert!(
+                    matches!(fault, BooleanFault::EdgeOnFace { .. }),
+                    "{eighth} {operation:?}: {fault:?}"
+                );
+            }
         }
     }
 }

@@ -44,3 +44,5 @@ Edit (2026-12-31): PR #512 removes the slowness of round rims that cross on one 
 Edit (2026-12-31): PR #513 adds a limit to when a piece is a rim's. The foot of a middle past an end of an arc edge is clamped to that end, which dropped short real arcs beside a contact. The middle must also be less than half the linear tolerance from its foot along the edge. Both ends of the contact's range stay included.
 
 Edit (2026-12-31): PR #514 does the same for spline p-curves, so they are no longer what is left. The entry in docs/enhancements.md now records the flattening of a boolean that has no point to stay clear of.
+
+Edit (2027-01-01): PR #512 removed the entry of docs/enhancements.md on round rims that cross on one plane, which Consequences still names (commit 10287619). The slowest such boolean of a sweep fell from 65 s to 0.2 s, and what is left is recorded there under "Booleans still halve every curved p-curve all round".

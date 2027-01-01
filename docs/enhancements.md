@@ -711,6 +711,7 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 
 **What.** A boolean answers a plug in a hole, a collar on a shaft and the like (P5-39). Still refused, with the operands handed back:
 - Any pair of bodies with two walls on one another that have both solids on one side, wherever else walls face two ways: `EdgeOnFace`.
+- A wall that passes through the round outline that an earlier union left on flat faces, with no wall left beside it: `EdgeOnFace`. A plug flush with the faces of its plate cannot be drilled out again with a longer tool. P5-53, which joins the faces of one plane, would take the outline away.
 - A slanted or wavy edge where the walls are shared, such as the end of a drum cut at a lean inside its hole: `EdgeOnFace`.
 - Walls that are less than the tolerance apart over the angles that both have but not over the whole turn, which is how it is measured: `EdgeOnFace`.
 - A short shared height with one body leaning. Plugs and collars of radius 2 that share up to 1.3 of a wall and lean by up to 1.4 tolerances over a height of 0.02 to 0.3 are often refused: as `GuardBandViolation`, `TangentContact`, `EdgeOnFace`, `ToleranceExceeded`, and rarely `Unsolved` (`NoInsidePoint` of the step that places groups, or `NoCorner` of the step that splits faces). In 2500 random pairs (15000 calls) about one call in seven was answered, and no answer had a wrong volume.

@@ -385,3 +385,20 @@ fn a_plug_with_a_slanted_end_in_its_hole_is_still_refused() {
         }
     }
 }
+
+// A plug flush with the faces of the plate leaves its two rims in them as
+// circles, with no wall beside either. A wall that passes through one is not
+// answered, so the plug cannot be drilled out again with a longer tool.
+#[test]
+fn drilling_through_the_outline_of_a_flush_plug_is_still_refused() {
+    let to = world();
+    let flush = plug(&to, 2.0, [0.0, 4.0], SEAM + 1.0);
+    let filled = made(Operation::Union, [&holed(&to, 2.0), &flush]);
+    let drill = plug(&to, 2.0, [-1.0, 5.0], SEAM);
+    let found = go(Operation::Subtraction, [&filled, &drill], 0);
+    let Err(RunError::Refused(error)) = found else {
+        panic!("{found:?}");
+    };
+    let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
+    assert!(on, "{error:?}");
+}

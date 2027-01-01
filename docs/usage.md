@@ -5406,7 +5406,9 @@ vertices and 17 edges where it had 10 and 15. A union whose walls shut a hollow
 in is `BooleanFault::VoidResult`, as where a plug stops above the floor of a
 blind hole. If any two walls on one another have both solids on one side, the
 call is refused whole, as `EdgeOnFace`. So are walls with a slanted or wavy edge
-where they are shared ([enhancements](enhancements.md)).
+where they are shared. A plug flush with the faces of its plate leaves its rims
+in them as circles, and a wall through one of those, as of a drill that takes
+the plug out again, is `EdgeOnFace` too ([enhancements](enhancements.md)).
 
 Rings and drums need not match to stand on one another: a circle of one that is
 not one circle with a circle of the other may lie in its flat cap, which leaves

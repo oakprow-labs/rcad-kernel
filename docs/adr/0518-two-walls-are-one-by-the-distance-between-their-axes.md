@@ -39,4 +39,4 @@ Status: accepted, 2027-01-01.
 - ADR 0502, ADR 0503, ADR 0511.
 - `crates/kernel/src/edge_contacts/walls.rs`, `crates/kernel/src/edge_contacts.rs` (`overlapping`, `lifted`), `crates/kernel/tests/boolean_refusals.rs`.
 
-Edit (2027-01-01): PR #PRNUM. The module of the rule is no longer built for tests only: marking seams and drawing rims on walls ask it. A boolean cannot reach either yet, and `overlapping` keeps its comparison.
+Edit (2027-01-01): PR #523. The module of the rule is no longer built for tests only: marking seams and drawing rims on walls ask it. A boolean cannot reach either yet, and `overlapping` keeps its comparison.

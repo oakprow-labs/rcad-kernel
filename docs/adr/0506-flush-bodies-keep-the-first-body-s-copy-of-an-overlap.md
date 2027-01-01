@@ -47,4 +47,4 @@ docs/plan.md P5-38, P5-39 and P5-53; docs/design.md on history; `crates/kernel/s
 
 Edit (2026-12-31): PR #508. The rules for an overlap now also apply where its outline is a circle or an ellipse: a rim of the second operand drawn inside a face of the first is a `Piece` with a new ID, and an uncut rim stores the larger tolerance. A tool that only stands on the target along a rim leaves no mark on it.
 
-Edit (2027-01-01): PR #PRNUM. A seam is an exception where two walls are one: the second operand's seam inside a wall of the first is marked as only touched, and is not to be drawn there. Walls on one another are still refused, so no answer shows it yet.
+Edit (2027-01-01): PR #523. A seam is an exception where two walls are one: the second operand's seam inside a wall of the first is marked as only touched, and is not to be drawn there. Walls on one another are still refused, so no answer shows it yet.

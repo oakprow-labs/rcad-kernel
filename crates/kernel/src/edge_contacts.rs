@@ -16,6 +16,9 @@ use numeric::Tolerance;
 use std::collections::BTreeMap;
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError};
 
+#[cfg(test)]
+mod walls;
+
 const SIDES: [Operand; 2] = [Operand::First, Operand::Second];
 
 /// Where a contact is on one of the operands.
@@ -939,6 +942,9 @@ const NEAR: f64 = 0.5;
 /// `ways`, lie on one another: both are planes, or both cylinders, and wherever
 /// one is over the other they are strictly less than the tolerance apart. The
 /// directions must be near one another: see [`NEAR`].
+///
+/// Walls are compared only over the angles that both have, and need not be one
+/// surface. Whether they are is for `walls_are_one`, which no step asks yet.
 fn overlapping(
     faces: [(&Body, Handle<Face>); 2],
     ways: [Vector3; 2],

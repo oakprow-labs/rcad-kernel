@@ -276,3 +276,56 @@ fn a_hole_under_the_line_leaves_two_stretches_and_one_beside_it_is_refused() {
         assert_told([plate.body(), &drum], T, want, &format!("{x}"));
     }
 }
+
+// What a later part owns says that the bodies touch, and no more, also where
+// a step after the touch is the one that cannot go on.
+#[test]
+fn a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact() {
+    let to = world();
+    for linear in [1e-5, T] {
+        let parts: &[f64] = if linear < T {
+            &[1.05, 1.1, 1.5, 2.0]
+        } else {
+            &[1.3, 1.7, 2.0]
+        };
+        for &part in parts {
+            // A drum in a drum, out of its top.
+            let (r, s) = (5.0, 2.0);
+            let half = linear * (2.0 * r - linear) / (4.0 * (r - s) * s);
+            let seam = part * 2.0 * half.sqrt().asin();
+            let wide = drum(&to, [0.0; 3], [r, 10.0], 2.0).body;
+            let thin = drum(&to, [r - s, 0.0, 5.0], [s, 10.0], seam).body;
+            let what = format!("nested {linear} {part}");
+            assert_told([&wide, &thin], linear, refused_all(), &what);
+            // A drum through a cube that touches a side from inside.
+            let seam = part * (1.0 - linear / 2.0).acos();
+            let through = drum(&to, [6.0, 4.0, -2.0], [2.0, 12.0], seam).body;
+            let what = format!("through {linear} {part}");
+            assert_told([&cube(&to), &through], linear, refused_all(), &what);
+        }
+    }
+    let [cube, notch] = on_one_source(
+        [&cube(&to), &boxed(&to, [4.0, -1.0, 4.0], [9.0, 9.0, 9.0]).body],
+        0,
+    );
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let step = run(Operation::Subtraction, cube, notch, options).unwrap();
+    let slab = boxed(&to, [0.0; 3], [8.0, 8.0, 4.0]).body;
+    let band = (1.0 - T / 2.0).acos();
+    for part in [-0.9, -0.5, 0.5, 0.9] {
+        // Along y, with the seam `part` bands round from the lowest line.
+        let (sin, cos) = (part * band).sin_cos();
+        let lying = |at| {
+            let place = frame(&to, at, [0.0, 1.0, 0.0], [sin, 0.0, -cos]);
+            cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
+        };
+        let what = format!("floor and wall {part}");
+        assert_told([step.body(), &lying([6.0, 2.0, 6.0])], T, refused_all(), &what);
+        let what = format!("top and bottom {part}");
+        assert_told([&slab, &lying([4.0, 2.0, 2.0])], T, refused_all(), &what);
+    }
+}
+
+fn refused_all() -> [Told; 4] {
+    [(); 4].map(|()| TOUCHING)
+}

@@ -353,19 +353,18 @@ fn seamed(foot: f64, up: Vector3, seam: f64) -> Body {
 /// The part of a drum of radius 2 from `foot` between the angles of each of
 /// `arcs`, pushed 3 along `up`, closed by a line if the arcs are no whole turn.
 fn of_arcs(foot: f64, up: Vector3, arcs: &[[f64; 2]]) -> Body {
-    let place = frame(p(0.0, 0.0, foot), UP, EAST);
-    let mut curves: Vec<_> = arcs
-        .iter()
-        .map(|&[from, to]| {
-            let range = ParameterRange::new(from, to).unwrap();
-            let arc = Circle::new(place, 2.0, range, tolerance()).unwrap();
-            ProfileCurve::Circle(arc)
-        })
-        .collect();
-    let [from, to] = [arcs[0][0], arcs[arcs.len() - 1][1]];
-    if to - from < std::f64::consts::TAU {
-        let [a, b] = [to, from].map(|a: f64| p(2.0 * a.cos(), 2.0 * a.sin(), foot));
-        let back = Line::between(a, b, tolerance()).unwrap();
+    let x = (EAST - up * EAST.dot(up)).normalized().unwrap();
+    let place = frame(p(0.0, 0.0, foot), up, x);
+    let mut ends = Vec::new();
+    let mut curves = Vec::new();
+    for &[from, to] in arcs {
+        let range = ParameterRange::new(from, to).unwrap();
+        let arc = Circle::new(place, 2.0, range, tolerance()).unwrap();
+        ends.extend([from, to].map(|t| arc.evaluate(t).unwrap()));
+        curves.push(ProfileCurve::Circle(arc));
+    }
+    if arcs[arcs.len() - 1][1] - arcs[0][0] < std::f64::consts::TAU {
+        let back = Line::between(ends[ends.len() - 1], ends[0], tolerance()).unwrap();
         curves.push(ProfileCurve::Line(back));
     }
     let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();

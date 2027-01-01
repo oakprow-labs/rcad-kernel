@@ -108,7 +108,8 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 /// or along edges that part before the end of the stretch, are `EdgeOnFace`, as
 /// are bodies with faces on one another that [`edge_contacts`] refuses, and
 /// bodies whose walls leave a shared rim together (see
-/// [`walls_leave_together`]).
+/// [`walls_leave_together`]) or part from a rim inside a wall (see
+/// [`wall_parts`]).
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
@@ -119,7 +120,10 @@ pub(crate) fn touching_contacts(
     for contact in &contacts {
         let uncut = contact.crosses
             && (!has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)?);
-        if uncut || walls_leave_together([first, second], contact, &vertices, tolerance)? {
+        if uncut
+            || wall_parts([first, second], contact)?
+            || walls_leave_together([first, second], contact, &vertices, tolerance)?
+        {
             refused.push(contact.found);
         }
     }
@@ -127,6 +131,23 @@ pub(crate) fn touching_contacts(
         return Err(NewVertexError::Fault(on_face(found)));
     }
     Ok((vertices, contacts))
+}
+
+/// Whether a contact is a rim inside a wall that is not on a wall beside the
+/// rim. The two part further on, and the labels, taken at the rim, tell nothing
+/// about that.
+fn wall_parts(bodies: [&Body; 2], contact: &EdgeContact) -> Result<bool, NewVertexError> {
+    if contact.range.is_none() || contact.on.iter().any(Option::is_some) {
+        return Ok(false);
+    }
+    for (body, place) in bodies.into_iter().zip(contact.of) {
+        if let Place::In(face) = place
+            && body.faces().get(face)?.surface().as_any().is::<Cylinder>()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a contact is a rim on a rim that a wall of each operand leaves the
@@ -306,9 +327,9 @@ pub(crate) fn keep_off(
 /// The new vertices of a boolean of `first` and `second`, and the contacts
 /// between them, in the order of their ends. Straight edges have contacts, and
 /// so do circle and ellipse edges that lie in a flat face, and circle edges
-/// that run along a circle edge of the other. Any other curved edge that
-/// shares a stretch with a face is `EdgeOnFace`, as is a contact that only a
-/// stored tolerance makes. So are faces on one another, wherever any two
+/// that lie in a wall or run along a circle edge of the other. Any other curved
+/// edge that shares a stretch with a face is `EdgeOnFace`, as is a contact that
+/// only a stored tolerance makes. So are faces on one another, wherever any two
 /// of them are not planes.
 pub(crate) fn edge_contacts(
     first: &Body,
@@ -508,8 +529,8 @@ fn piece_between(
 
 /// Adds the stretches of an edge of operand `side` that are in or on one of
 /// `faces` of the other. A curved edge has them only in a flat face that it
-/// lies in, and a circle also where it runs along a circle edge of a wall that
-/// it lies in. Of a circle along a circle, the stretch that the first
+/// lies in, and a circle also in a wall that it lies in, along no edge of it but
+/// a circle. Of a circle along a circle, the stretch that the first
 /// operand's edge finds is kept, and the second's must find the same.
 fn stretches(
     bodies: [&Body; 2],
@@ -538,14 +559,6 @@ fn stretches(
             }
             let place = locate_in_face(other, face, middle, reach)?;
             if place == PointInFace::Outside {
-                continue;
-            }
-            // In a wall a circle is looked for only along a circle.
-            let on_circle = match place {
-                PointInFace::OnEdge(on) => other.edges().get(on)?.curve().as_any().is::<Circle>(),
-                _ => false,
-            };
-            if wall && !on_circle {
                 continue;
             }
             let refused = || -> Result<NewVertexError, TopologyError> {

@@ -1236,6 +1236,25 @@ fn two_rulings_that_are_crossed_inside_a_wall_are_not_refused() {
     }
 }
 
+// An edge of the prism rests on the wall from outside and leans along it by
+// more than the angular tolerance. The bodies only touch there, so no arc has
+// to be solved and the lean does not refuse them.
+#[test]
+fn an_edge_that_leans_on_a_wall_it_only_touches_is_not_refused() {
+    let lean = 2.0 * tolerance().angular();
+    let place = frame(p(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), v(-1.0, 0.0, 0.0));
+    let drum = cylinder(5.0, 8.0, &place, tolerance()).unwrap().body;
+    let corners = [[5.0, 0.0], [8.0, -3.0], [8.0, 3.0]];
+    let corners = corners.map(|[x, y]| [x, y - 2.0 * lean, 2.0]);
+    let prism = prism(&corners, [0.0, 4.0 * lean, 4.0]);
+    let (a, b) = pair(&drum, &prism);
+    for (a, b) in [(&a, &b), (&b, &a)] {
+        let (_, contacts) = touching_contacts(a, b, tolerance()).unwrap();
+        assert_eq!(contacts.len(), 1);
+        assert!(!contacts[0].crosses);
+    }
+}
+
 // The prism crosses the top along two edges that are inside it: both are arcs.
 #[test]
 fn two_edges_that_are_crossed_inside_a_flat_face_are_not_refused() {

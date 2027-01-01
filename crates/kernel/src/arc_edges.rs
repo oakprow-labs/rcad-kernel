@@ -677,7 +677,7 @@ fn places_on(
 }
 
 /// The straight p-curve on a plane or a cylinder through `places` at the two
-/// ends of a straight `curve`, and how far in space it is from the curve there.
+/// ends of `curve`, and how far in space it is from the curve there.
 fn line_through(
     surface: &dyn Surface,
     places: [Point2; 2],

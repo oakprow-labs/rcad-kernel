@@ -401,19 +401,41 @@ fn seams_in_line_refuse_gaps_and_steps_only_while_their_vertices_are_near() {
     }
 }
 
-// Of one radius, the rim of each runs along the wall of the other. A smaller
+#[test]
+fn caps_of_one_radius_sunk_by_more_than_the_tolerance_are_joined() {
+    for seam in [0.0, 1.0, PI] {
+        for depth in [300.0 * T, 1.0] {
+            let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - depth], 2.0, seam);
+            // The first is 3 high, the second 2.
+            let [union, shared] = [5.0 - depth, depth];
+            let volumes = [union, shared, 3.0 - depth, 2.0 - depth];
+            let turn = usize::from(seam != 0.0);
+            let both = [[4, 7, 5], [6, 9, 5]][turn];
+            let one = [[2, 3, 3], [4, 5, 3]][turn];
+            let less = [[2, 3, 3], [3, 4, 3]][turn];
+            let counts = [both, one, less, less];
+            let [a, b, c, d] = std::array::from_fn(|i| {
+                let [volume, area] = [4.0 * PI * volumes[i], 4.0 * PI * volumes[i] + 8.0 * PI];
+                body(volume, area, counts[i])
+            });
+            let what = format!("depth {depth} seam {seam}");
+            assert_told([&low, &high], [a, b, c, d], 1.0, &what);
+        }
+    }
+}
+
+// Of one radius and sunk by the tolerance or more and less than about 100
+// tolerances, the rims are too near to be two and too far apart to be one. A smaller
 // drum sunk into a wider one is a plain union once its rim is clear of the cap.
 #[test]
 fn caps_of_one_radius_sunk_are_edge_on_face_and_a_smaller_drum_sinks_in() {
     for seam in [0.0, 1.0, PI] {
-        for depth in [T, 300.0 * T, 1.0] {
-            let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - depth], 2.0, seam);
-            for pair in [[&low, &high], [&high, &low]] {
-                let what = format!("depth {depth} seam {seam}");
-                let fault = refused(go(Operation::Union, pair, 0), &what);
-                let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
-                assert!(on, "{what}: {fault:?}");
-            }
+        let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - T], 2.0, seam);
+        for pair in [[&low, &high], [&high, &low]] {
+            let what = format!("depth {T} seam {seam}");
+            let fault = refused(go(Operation::Union, pair, 0), &what);
+            let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+            assert!(on, "{what}: {fault:?}");
         }
         for depth in [2.0 * T, 50.0 * T] {
             let [low, high] = near_stack(&world(), [0.0, 0.0, 3.0 - depth], 1.0, seam);

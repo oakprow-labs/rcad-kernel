@@ -6,6 +6,7 @@ use super::touching_edges::go;
 use super::*;
 use crate::boolean::run::RunError;
 use crate::boolean::run::run;
+use crate::test_lean::{Off, cut_at_a_lean};
 use crate::{BooleanFault, BooleanOptions};
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
@@ -273,11 +274,32 @@ fn a_plug_within_the_tolerance_of_its_hole_is_joined() {
 // The bore of the ring takes the stem, and the ring's outside and the head face
 // one way.
 #[test]
+fn a_pin_with_a_head_as_wide_as_the_ring_is_joined_to_it() {
+    let to = world();
+    let ring = collar(&to, 3.0, [0.0, 4.0], 0.0);
+    let stem = drum(&to, [0.0, 0.0, 1.0], [2.0, 2.0], 1.0).body;
+    let head = drum(&to, [0.0, 0.0, 3.0], [3.0, 2.0], 1.0).body;
+    let pin = made(Operation::Union, [&stem, &head]);
+    // The head's lower half is in the ring.
+    let told = [
+        body(41.0 * PI, 52.0 * PI, [9, 13, 7]),
+        body(5.0 * PI, 20.0 * PI, [7, 9, 4]),
+        body(15.0 * PI, 40.0 * PI, [7, 9, 4]),
+        body(21.0 * PI, 36.0 * PI, [8, 11, 6]),
+    ];
+    assert_told([&ring, &pin], told, 1.0, "pin");
+}
+
+// The ring's outside and the head face one way.
+#[test]
 fn walls_facing_one_way_beside_a_plug_are_still_refused() {
     let to = world();
     let ring = collar(&to, 3.0, [0.0, 4.0], 0.0);
     let stem = drum(&to, [0.0, 0.0, 1.0], [2.0, 2.0], 1.0).body;
     let head = drum(&to, [0.0, 0.0, 3.0], [3.0, 2.0], 1.0).body;
+    // The head is cut at a lean inside the ring's outer wall.
+    let at = frame(&to, [0.0, 0.0, 3.5], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let head = cut_at_a_lean(&head, &at, 0.125, Off::Above, 16.0, tolerance());
     let pin = made(Operation::Union, [&stem, &head]);
     for operation in OPERATIONS {
         for pair in [[&ring, &pin], [&pin, &ring]] {

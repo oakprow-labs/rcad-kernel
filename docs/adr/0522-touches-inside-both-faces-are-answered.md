@@ -46,3 +46,5 @@ ADR 0521 finds where two planes or cylinders touch and which face is outside the
 - docs/plan.md, P5-41
 
 Edit (2027-01-02): a call with a touch and, elsewhere, a rim inside a wall is no longer always `TangentContact`. Where the rim is that of a plug with one solid on each side of the wall, the call now gives a body or `NonManifoldResult` (ADR 0524).
+
+Edit (2027-01-02): PR #525 answers walls that face the same way too, so the same holds where the rim runs in a wall that faces as its own wall does, as where a thin ring stands in a hole of its bore's radius: beside a touch, the union is `NonManifoldResult` and the other calls give bodies.

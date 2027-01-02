@@ -7,6 +7,7 @@ use crate::locate::{foot_on, locate_in_face};
 use crate::locate_solid::tests::bodies::stored;
 use crate::new_vertices::EdgeAt;
 use crate::split_edges::split_edges;
+use crate::test_lean::{Off, cut_at_a_lean};
 use crate::{BooleanFault, EntityRef, Operand, Operation, PointInFace};
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Curve, Frame, Line, ParameterRange, RigidTransform};
@@ -530,7 +531,16 @@ fn curved_contacts_are_refused() {
     let low = drum(2.0, up(0.0, 0.0, 0.0));
     let turned = frame(p(0.0, 0.0, 2.0), v(0.0, 0.0, 1.0), v(0.0, 1.0, 0.0));
     for high in [drum(2.0, up(0.0, 0.0, 2.0)), drum(2.0, turned)] {
-        let (a, b) = pair(&low, &high);
+        // Its top is cut at a lean inside the first's wall.
+        let cut = cut_at_a_lean(
+            &high,
+            &up(0.0, 0.0, 3.0),
+            0.25,
+            Off::Above,
+            16.0,
+            tolerance(),
+        );
+        let (a, b) = pair(&low, &cut);
         for (a, b) in [(&a, &b), (&b, &a)] {
             let found = touching_contacts(a, b, tolerance());
             assert!(
@@ -1663,7 +1673,77 @@ fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
     let lifts = |bodies, contact| lifted(bodies, &contact, tolerance()).unwrap();
     assert!(lifts([&cube, &drum], contact(flat, false)));
     assert!(lifts([&cube, &drum], contact(flat, true)));
-    assert!(!lifts([&drum, &drum], contact([wall, wall], true)));
+    let wider = cylinder(
+        2.0 + T,
+        4.0,
+        &frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0)),
+        tolerance(),
+    )
+    .unwrap()
+    .body;
+    let wide = face_at(&wider, p(2.0 - T, 4.0, 10.0));
+    assert!(!lifts([&drum, &wider], contact([wall, wide], true)));
+}
+
+#[test]
+fn a_flat_pair_does_not_take_the_walls_after_it_that_are_not_one() {
+    let drum = |radius: f64| {
+        let place = frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        cylinder(radius, 4.0, &place, tolerance()).unwrap().body
+    };
+    let (one, wider) = pair(&drum(2.0), &drum(2.0 + T));
+    let flat = [&one, &wider].map(|body| face_at(body, p(4.0, 4.0, 8.0)));
+    let walls = [
+        face_at(&one, p(2.0, 4.0, 10.0)),
+        face_at(&wider, p(2.0 - T, 4.0, 10.0)),
+    ];
+    let lifts = |on| {
+        let contact = EdgeContact {
+            ends: [0, 1],
+            of: walls.map(Place::In),
+            crosses: true,
+            sides: [[Lie::On { same: true }, Lie::Outside]; 2],
+            on,
+            range: None,
+            found: (
+                0,
+                one.faces().id(walls[0]).unwrap(),
+                wider.faces().id(walls[1]).unwrap(),
+            ),
+        };
+        lifted([&one, &wider], &contact, tolerance()).unwrap()
+    };
+    assert!(lifts([Some(flat), None, None, None]));
+    assert!(!lifts([Some(flat), Some(walls), None, None]));
+}
+
+#[test]
+fn walls_that_are_one_are_taken_facing_one_way() {
+    let drum = |radius: f64| {
+        let place = frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        cylinder(radius, 4.0, &place, tolerance()).unwrap().body
+    };
+    for radius in [2.0, (2.0 + T).next_down()] {
+        let (one, two) = pair(&drum(2.0), &drum(radius));
+        let walls = [
+            face_at(&one, p(2.0, 4.0, 10.0)),
+            face_at(&two, p(4.0 - radius, 4.0, 10.0)),
+        ];
+        let contact = EdgeContact {
+            ends: [0, 1],
+            of: walls.map(Place::In),
+            crosses: true,
+            sides: [[Lie::On { same: true }, Lie::Outside]; 2],
+            on: [Some(walls), None, None, None],
+            range: None,
+            found: (
+                0,
+                one.faces().id(walls[0]).unwrap(),
+                two.faces().id(walls[1]).unwrap(),
+            ),
+        };
+        assert!(lifted([&one, &two], &contact, tolerance()).unwrap());
+    }
 }
 
 #[test]
@@ -1694,7 +1774,7 @@ fn walls_that_are_one_are_taken_facing_two_ways() {
         lifted([&one, &two], &contact, tolerance()).unwrap()
     };
     assert!(lifts(2.0, false));
-    assert!(!lifts(2.0, true));
+    assert!(!lifts(2.0 + T, true));
     // Near enough where the edges are to be labelled, and not one cylinder.
     assert!(lifts((2.0 + T).next_down(), false));
     assert!(!lifts(2.0 + T, false));

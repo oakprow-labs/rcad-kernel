@@ -3,8 +3,10 @@
 
 use super::end_to_end::round_trip_at;
 use super::touching_edges::go;
+use super::turned_drums::leaned;
 use super::*;
 use crate::boolean::run::RunError;
+use crate::test_lean::Off;
 use crate::{BooleanFault, BooleanResult, Entry, Inventory, Kind};
 use construct::{Profile, ProfileCurve};
 use geometry::Line;
@@ -491,6 +493,27 @@ fn a_touched_rim_is_kept_off_along_the_curve() {
 }
 
 #[test]
+fn a_tube_sunk_round_an_equal_blind_hole_is_joined() {
+    let place = At {
+        to: &world(),
+        unit: 1.0,
+    };
+    let pocketed = pocketed(place);
+    let outer = place.drum([4.0, 4.0, 7.0], 3.0, 2.0, 0.3);
+    let core = place.drum([4.0, 4.0, 6.0], 2.0, 4.0, 0.3);
+    let tube = made(Operation::Subtraction, [&outer, &core]);
+    // The tube's lower half is in the cube.
+    let (cube, cube_area) = (512.0 - 12.0 * PI, 384.0 + 12.0 * PI);
+    let told = [
+        body(cube + 5.0 * PI, cube_area + 10.0 * PI, [14, 22, 12]),
+        body(5.0 * PI, 20.0 * PI, [4, 6, 4]),
+        body(cube - 5.0 * PI, cube_area + 2.0 * PI, [12, 18, 10]),
+        body(5.0 * PI, 20.0 * PI, [4, 6, 4]),
+    ];
+    assert_told([&pocketed, &tube], told, 1.0, "tube");
+}
+
+#[test]
 fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
     let place = At {
         to: &world(),
@@ -501,9 +524,11 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
     // of the hole, with both solids outside it. A plug that reaches into the
     // hole is answered: see `a_plug_sunk_in_a_blind_hole_shuts_a_cavity_in`.
     let tube = {
-        let outer = place.drum([4.0, 4.0, 7.0], 3.0, 2.0, 0.3);
-        let core = place.drum([4.0, 4.0, 6.0], 2.0, 4.0, 0.3);
-        made(Operation::Subtraction, [&outer, &core])
+        let outer = place.drum([4.0, 4.0, 6.0], 3.0, 3.0, 0.3);
+        let core = place.drum([4.0, 4.0, 5.0], 2.0, 5.0, 0.3);
+        let whole = made(Operation::Subtraction, [&outer, &core]);
+        // The foot is cut at a lean inside the hole.
+        leaned(&whole, [4.0, 4.0, 7.0], Off::Below)
     };
     for operation in OPERATIONS {
         for pair in [[&pocketed, &tube], [&tube, &pocketed]] {

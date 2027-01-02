@@ -4,6 +4,7 @@
 use super::drums_on_planes::{Told, assert_told, body};
 use super::history::{history, tally};
 use super::touching_edges::go;
+use super::turned_drums::slanted;
 use super::*;
 use crate::BooleanFault;
 use crate::boolean::run::RunError;
@@ -101,7 +102,8 @@ fn a_drum_on_the_mouth_of_an_equal_hole_only_touches_the_plate() {
 fn drums_whose_walls_overlap_are_still_edge_on_face() {
     let low = drum(&world(), [0.0; 3], [2.0, 3.0], 0.0).body;
     for seam in [0.0, 1.0] {
-        let high = drum(&world(), [0.0, 0.0, 1.0], [2.0, 4.0], seam).body;
+        // The rim of its cut is an ellipse inside the shared part of the walls.
+        let high = slanted(1.0, 2.0, seam);
         for operation in OPERATIONS {
             for pair in [[&low, &high], [&high, &low]] {
                 let found = go(operation, pair, 0);

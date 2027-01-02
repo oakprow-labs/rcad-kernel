@@ -368,7 +368,7 @@ pub(crate) fn keep_off(
 /// that lie in a wall or run along a circle edge of the other. Any other curved
 /// edge that shares a stretch with a face is `EdgeOnFace`, as is a contact that
 /// only a stored tolerance makes. So are faces on one another, where any two of
-/// them are neither planes nor walls of one cylinder with a solid on each side.
+/// them are neither planes nor walls of one cylinder.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
@@ -388,25 +388,18 @@ pub(crate) fn edge_contacts(
 }
 
 /// Whether the faces that are on one another at a contact, if any, are planes,
-/// or walls that are one with a solid on each side. Other faces are not solved
-/// yet.
+/// or walls that are one. Other faces are not solved yet.
 fn lifted(
     bodies: [&Body; 2],
     contact: &EdgeContact,
     tolerance: Tolerance,
 ) -> Result<bool, NewVertexError> {
-    for (index, pair) in contact.on.iter().enumerate() {
-        let Some(faces) = *pair else {
-            continue;
-        };
+    for &faces in contact.on.iter().flatten() {
         let mut flat = true;
         for (body, face) in bodies.into_iter().zip(faces) {
             flat &= body.faces().get(face)?.surface().as_any().is::<Plane>();
         }
-        // The first operand's labels are never turned round, so the face of
-        // the pair on its left is the one of index 0.
-        let two_ways = contact.sides[0][index / 2] == Lie::On { same: false };
-        if !flat && !(two_ways && one_wall(bodies, faces, tolerance)?) {
+        if !flat && !one_wall(bodies, faces, tolerance)? {
             return Ok(false);
         }
     }

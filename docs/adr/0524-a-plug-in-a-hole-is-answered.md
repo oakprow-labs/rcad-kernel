@@ -37,4 +37,4 @@ ADR 0518 says when two walls are one, ADR 0520 finds rims inside walls and ADR 0
 - ADR 0505, ADR 0518, ADR 0520, ADR 0523.
 - `crates/kernel/src/edge_contacts.rs` (`lifted`, `walls_leave_together`), `crates/kernel/src/assemble/tests/plugs.rs`.
 
-Edit (2027-01-02): PR #PRNUM takes walls that face the same way as well, so a pair is no longer refused whole for having such walls.
+Edit (2027-01-02): PR #525 takes walls that face the same way as well, so a pair is no longer refused whole for having such walls.

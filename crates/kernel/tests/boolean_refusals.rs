@@ -766,9 +766,9 @@ fn slot(ids: &IdSource) -> Body {
     let side = |from, to| ProfileCurve::Line(Line::between(from, to, t).unwrap());
     let curves = vec![
         side(at_end(&left, 1.5 * PI), at_end(&right, -PI / 2.0)),
-        ProfileCurve::Circle(right.clone()),
+        ProfileCurve::Circle(right),
         side(at_end(&right, PI / 2.0), at_end(&left, PI / 2.0)),
-        ProfileCurve::Circle(left.clone()),
+        ProfileCurve::Circle(left),
     ];
     let outline = Profile::new(curves, Vec::new(), t.angular(), t).unwrap();
     let made = extrude_solid(&outline, up(3.0), t, ids.clone()).unwrap();

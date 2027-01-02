@@ -184,7 +184,8 @@ pub enum BooleanFault {
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch
-    /// without crossing. Lifted by P5-41, P5-59 and P5-69.
+    /// without crossing. Planes and walls that touch along a line inside both
+    /// faces are answered. Lifted by P5-41, P5-59 and P5-69.
     #[non_exhaustive]
     TangentContact { first: EntityRef, second: EntityRef },
     /// Two branches of the intersection of two faces cross. Lifted by P5-42,
@@ -455,7 +456,9 @@ pub(crate) fn counts(body: &Body) -> String {
 ///
 /// These are a typed error: walls on one cylinder with both solids on one side, an
 /// edge in a face but for the cases that
-/// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact,
+/// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact
+/// but for the cases that
+/// [`TangentContact`](BooleanFault::TangentContact) says are answered,
 /// equal cylinders that cross, a sheet, a cavity, and any face that is on
 /// neither a plane nor a cylinder, even one far from the other body.
 /// Nor is an edge on a curve type of the caller's own: a call with one may be

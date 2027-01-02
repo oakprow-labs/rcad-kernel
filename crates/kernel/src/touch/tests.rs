@@ -1,9 +1,12 @@
 use super::*;
+use crate::boolean::run::run;
 use crate::locate_solid::tests::bodies::stored;
+use crate::{BooleanOptions, Operation};
 use geometry::{Cylinder, Frame, ParameterRange, Plane, Vector3};
 use intersect::{Contact, intersect_surfaces};
 use std::f64::consts::PI;
 use test_bodies::{block, cylinder};
+use topology::IdSource;
 
 const T: f64 = 1.0 / 1024.0;
 const X: [f64; 3] = [1.0, 0.0, 0.0];
@@ -194,6 +197,19 @@ fn nested_walls_that_cut_deeper_to_one_side_are_no_touch() {
     };
     assert!(found(0.0).is_some());
     assert!(found(0.49 * T).is_none());
+}
+
+// The axes are within the difference of the radii at the low end, and the
+// tolerance and more past it at the high one only.
+#[test]
+fn nested_walls_that_cut_deeper_at_their_high_end_only_are_no_touch() {
+    let outer = wall([0.0; 3], Z, 2.0 + T, 8.0);
+    let found = |side: f64| {
+        let inner = wall([1.9 * T, 0.0, 0.0], [0.0, side, 8.0], 2.0, 8.0);
+        judged((&outer, true), (&inner, true))
+    };
+    assert!(found(0.5 * T).is_some());
+    assert!(found(0.7 * T).is_none());
 }
 
 #[test]
@@ -488,4 +504,83 @@ fn a_face_beside_the_edge_that_does_not_touch_is_passed_over() {
         beside(&drum, faces, &cube, face, tolerance()).is_some()
     });
     assert!(found);
+}
+
+/// What [`beside`] says of the wall of `other` and the faces of `body`.
+fn outside_beside(body: &Body, other: &Body) -> Vec<[bool; 2]> {
+    let walls = other.faces().iter().map(|(face, _)| face);
+    walls
+        .filter_map(|face| {
+            let faces = body.faces().iter().map(|(face, _)| face);
+            beside(body, faces, other, face, tolerance()).map(|touch| touch.outside)
+        })
+        .collect()
+}
+
+// The sense of the face of each body is the one that `beside` passes on.
+#[test]
+fn the_senses_of_both_bodies_say_which_face_is_outside_beside_an_edge() {
+    let ids = IdSource::new();
+    let drum = |at, radius, height| {
+        let body = cylinder(radius, height, &frame(at, Z), tolerance()).unwrap();
+        let mut copy = Body::new(ids.clone());
+        copy.copy_from_with_new_ids(&body.body).unwrap();
+        copy
+    };
+    let cube = block([8.0; 3], &frame([0.0; 3], Z), tolerance())
+        .unwrap()
+        .body;
+    let mut slab = Body::new(ids.clone());
+    slab.copy_from_with_new_ids(&cube).unwrap();
+    // A drum against a side of a cube.
+    let against = drum([10.0, 4.0, 2.0], 2.0, 4.0);
+    assert_eq!(outside_beside(&slab, &against), [[true, true]]);
+    // A pin that touches the wall of a hole from inside it.
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let hole = drum([4.0, 4.0, -1.0], 3.0, 10.0);
+    let plate = run(Operation::Subtraction, slab, hole, options).unwrap();
+    let pin = drum([5.5, 4.0, -1.0], 1.5, 10.0);
+    assert_eq!(outside_beside(plate.body(), &pin), [[true, true]]);
+    assert_eq!(outside_beside(&pin, plate.body()), [[true, true]]);
+}
+
+// A radius of 2000 and a sine `s` of the lean: the product `2000 s^2` is a 64th
+// of the tolerance where `s` is `edge`.
+#[test]
+fn a_wall_that_leans_too_far_for_its_radius_is_told_apart() {
+    let edge = (T / 64.0 / 2000.0).sqrt();
+    let flat = plane([0.0; 3], Z);
+    let other = wall([3500.0, 0.0, 0.0], Z, 1500.0, 0.1);
+    for (part, too_far) in [(0.999, false), (1.001, true)] {
+        let sine = part * edge;
+        let cosine = (1.0 - sine * sine).sqrt();
+        let lying = wall([0.0, 0.0, 2000.0], [cosine, 0.0, sine], 2000.0, 0.1);
+        let upright = wall([0.0; 3], [sine, 0.0, cosine], 2000.0, 0.1);
+        for pair in [[&flat as &dyn Surface, &lying], [&other, &upright]] {
+            let [one, two] = pair.map(|surface| (surface, true));
+            assert_eq!(leans_too_far([one, two], tolerance()), too_far, "{part}");
+            assert_eq!(leans_too_far([two, one], tolerance()), too_far, "{part}");
+        }
+    }
+}
+
+// Where the radius times the square of the sine is a 64th of the tolerance
+// exactly, the lean is too far, whatever the last bits of the sine are.
+#[test]
+fn a_lean_of_exactly_a_64th_of_the_tolerance_is_too_far() {
+    let flat = plane([0.0; 3], Z);
+    let sine: f64 = 1.0 / 2048.0;
+    let cosine = (1.0 - sine * sine).sqrt();
+    let lying = wall([0.0, 0.0, 2000.0], [cosine, 0.0, sine], 2000.0, 0.1);
+    let axis = lying.frame().z_axis().dot(flat.frame().z_axis());
+    let exact = 64.0 * (2000.0 * axis * axis);
+    for (linear, too_far) in [
+        (exact.next_down(), true),
+        (exact, true),
+        (exact.next_up(), false),
+    ] {
+        let tolerance = Tolerance::new(linear, 1e-11).unwrap();
+        let faces = [&flat as &dyn Surface, &lying].map(|surface| (surface, true));
+        assert_eq!(leans_too_far(faces, tolerance), too_far, "{linear}");
+    }
 }

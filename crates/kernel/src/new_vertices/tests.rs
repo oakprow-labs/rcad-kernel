@@ -1546,10 +1546,10 @@ fn an_edge_in_a_face_is_refused() {
 fn a_circle_that_touches_a_face_is_a_tangent_contact() {
     let cube = boxed([0.0; 3], [8.0; 3]);
     let along = Vector3::new(1.0, 0.0, 0.0);
-    // The seam on top, so that the touch is inside each circle; then to the
-    // side, so that no ruling lies in the face either.
+    // The seam on top, then to the side, with the lower cap flush with a side
+    // of the cube: its rim touches the top on an edge.
     for seam in [Vector3::new(0.0, 0.0, 1.0), Vector3::new(0.0, 1.0, 0.0)] {
-        let place = frame(p(2.0, 4.0, 10.0), along, seam);
+        let place = frame(p(0.0, 4.0, 10.0), along, seam);
         let (a, b) = pair(&cube, &round(2.0, 4.0, &place));
         assert!(
             matches!(refused(&a, &b), BooleanFault::TangentContact { .. }),
@@ -1563,6 +1563,22 @@ fn a_circle_that_touches_a_face_is_a_tangent_contact() {
         refused(&a, &b),
         BooleanFault::TangentContact { .. }
     ));
+}
+
+#[test]
+fn a_circle_that_touches_inside_a_face_is_a_new_vertex() {
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let along = Vector3::new(1.0, 0.0, 0.0);
+    for seam in [Vector3::new(0.0, 0.0, 1.0), Vector3::new(0.0, 1.0, 0.0)] {
+        let place = frame(p(2.0, 4.0, 10.0), along, seam);
+        let (a, b) = pair(&cube, &round(2.0, 4.0, &place));
+        let vertices = found(&a, &b);
+        let at: Vec<_> = vertices.iter().map(|vertex| vertex.position).collect();
+        assert_eq!(vertices.len(), 2, "{at:?}");
+        for (at, x) in at.into_iter().zip([2.0, 6.0]) {
+            assert!((at - p(x, 4.0, 8.0)).length() < T, "{at:?}");
+        }
+    }
 }
 
 #[test]
@@ -1619,7 +1635,7 @@ fn a_tangent_contact_names_the_entity_of_the_first_operand_first() {
     let drum = round(
         2.0,
         4.0,
-        &frame(p(2.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, 1.0)),
+        &frame(p(2.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, -1.0)),
     );
     for (a, b, kinds) in [
         (&cube, &drum, (Kind::Face, Kind::Edge)),

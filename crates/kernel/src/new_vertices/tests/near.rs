@@ -421,7 +421,7 @@ fn a_point_on_a_vertex_of_a_face_says_which() {
     let corner = p(8.0, 8.0, 8.0);
     loosen_vertex(&mut a, corner, 8.0 * T);
     let shapes = [Shape::new(&a).unwrap(), Shape::new(&b).unwrap()];
-    let (hits, ..) = meet(&shapes, tolerance()).unwrap();
+    let (hits, ..) = meet(&shapes, tolerance(), &mut Vec::new()).unwrap();
     let through = p(near, near, 8.0);
     let hit = hits
         .iter()

@@ -281,7 +281,9 @@ fn equal_cylinders_that_cross_are_refused() {
     refused(a, b, Operation::Union);
 }
 
-// Two walls of parallel axes that touch along a line.
+// Two walls of parallel axes that touch along a line, with the seam of the wide
+// one on the line: a seam there is not solved yet. With both seams clear of it,
+// such walls are answered.
 #[test]
 fn walls_that_touch_are_refused() {
     let ids = IdSource::new();

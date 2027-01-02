@@ -475,6 +475,20 @@ real p-curve and expect it kept on a side that has no face.
 
 **Source.** P5-25, P5-26 and P5-34 (`crates/kernel/src/arc_edges.rs`, `crates/kernel/src/split_faces.rs`, `crates/kernel/src/split_faces/pieces.rs`).
 
+## A rim on a cap as tight as the circle can be refused for the last bit of a sine
+
+**What.** `rim_on_cap` can answer `OffPatch` for a circle that runs on a cap whose domain is no wider than the circle needs, within the tolerance. With the sines changed in their last bit as one maths library differs from another (seed 1 of the shim used to try this), `arc_edges::tests::a_clockwise_rim_that_would_leave_a_tight_cap_is_drawn_as_the_cap_has_it` fails with it; with seeds 0, 2 and 3 it passes.
+
+**When it matters.** On a platform whose sines round as seed 1 has them: that test fails, and the boolean there refuses what another platform answers.
+
+**Options**
+1. **Find the comparison that the last bit decides and give it the tolerance's room.** Recommended.
+2. Leave it: the refusal hands the operands back.
+
+**Cost.** Nothing is wrong in a result. The cause was not looked into.
+
+**Source.** Met in P5-41, part 3, which does not change `arc_edges`.
+
 ## Rims joined into one edge: how close the stored gap is
 
 **What.** Two limits of the gap that `arc_edges` stores for an edge along the rims of both operands, and of the older one for a circle or an ellipse on a plane.
@@ -731,7 +745,7 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 ## A box and a drum: near misses
 
 **What.** One limit of `run` for a box and a cylinder, which the tests of P5-33 pin (`crates/kernel/src/assemble/tests/box_drum.rs`).
-- A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance it is `TangentContact`.
+- A wall of the drum that passes a side face of the box at the tolerance or more is told apart from it, also inside the guard band, and the result is right. This is the limit that "only vertices are held to the guard band" has below. Strictly under the tolerance they touch, and the call is answered only where the line is inside both faces (see "Touches along a line: what is still refused"), else it is `TangentContact`.
 
 **When it matters.** Only where the boolean is to refuse every near miss inside the guard band.
 
@@ -748,7 +762,7 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 **What.** Limits of `run` for two cylinders, which the tests of P5-34 pin (`crates/kernel/src/assemble/tests/cylinders.rs`), for drums of radius 3 and 2 or less at a unit of 1 mm.
 - Cylinders of one radius that cross are `SingularIntersection` (P5-42).
 - Walls that cross and touch at one point, from inside or outside, give no result: the failure holds the error of `intersect_surfaces`, and no `BooleanFault` (P5-41).
-- Parallel walls that touch, or are strictly closer than the tolerance, are `TangentContact` (P5-41). Walls on one cylinder with both solids on one side are `EdgeOnFace` (P5-39).
+- Parallel walls that touch, or are strictly closer than the tolerance, are answered where the line is inside both walls. The rest of them are refused (P5-41; see "Touches along a line: what is still refused"). Walls on one cylinder with both solids on one side are `EdgeOnFace` (P5-39).
 - At exactly the tolerance, the last bit of the sine of a placement or a seam decides between the result and a typed error: `TangentContact`, `GuardBandViolation`, or, for one drum within the other, a failure of `new_arcs` (`EndWithoutVertex`, `MidpointOnBoundary`) or of `choose_groups` (`OnOther`).
 - Parallel walls that overlap from outside by the tolerance or a sixty-fourth of it more are `GuardBandViolation`.
 - Crossing walls that overlap from outside by about one tolerance (1 to 1.2 of it in the placements tried, and not at 1.5) give no result: `OnOther` of `choose_groups`, or `SingularIntersection` (P5-41).
@@ -765,21 +779,26 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 
 **Source.** P5-34.
 
-## A leaning touch of a plane and a wide, short drum is measured short
+## Touches along a line: what is still refused
 
-**What.** `touch` (`crates/kernel/src/touch.rs`) takes the gap of a plane and a cylinder as `q - r`, with `q` from the axis to the plane along the plane's normal and `r` the radius. The rim of a cylinder whose axis leans by an angle `a` from the plane reaches only `r cos a`, so the two are `r (1 - cos a)` further apart. With `T` the tolerance and `h` the height, that is up to `r T^2 / (2 h^2)`, which reaches `T` where `r` is `2 h^2 / T` or more: a radius of 2000 mm and a height of 0.1 mm at a tolerance of 1e-5 mm. `intersect_surfaces` measures in the cross-section, and can call such a pair a miss.
+**What.** A boolean answers planes and cylinders that touch along a line only where the line is inside both faces (P5-41). Refused, as `TangentContact`:
+- A seam or a corner of either face within the band of the line, where the two surfaces are within the tolerance of each other, and an edge that comes into the band other than where it crosses the line, or crosses it at under about 20 degrees. An edge of a hole that passes within the band may be answered, where it comes within the tolerance of the other surface and so is a touch of its own.
+- A face of the two with a spline edge, wherever that edge is: how near it comes to the line is not worked out.
+- A line that ends on the rim or the edge of both faces at once, drums that touch at one point, and an arc that leaves a point of the line.
+- A wall that leans from a plane, or from another wall, by a sine whose square times the radius is a 64th of the tolerance or more. The gap of a plane and a wall is taken to the radius, where a leaning rim reaches `r cos a`, and that of two walls in the cross-section of the wider: both are off by less than that product. Without this a very wide, very short drum, such as one of radius 2000 mm and height 0.1 mm at 1e-5 mm, would be taken as touching where it is further off.
+- A seam or an edge a few bands from the line, where a later step of the boolean cannot go on: such a call used to give no vouched-for result or a guard band fault, and is `TangentContact` too. Whatever stops a call that has taken up a touch is told so, but for `NonManifoldResult` and `VoidResult`. To tell whether it has, a call that fails looks for the touches a second time.
 
-Two cylinders, wide and short, that lean have a like limit. Their heights and gap are taken along the axis of the wider one, and along the other axis the gap differs a little. For radii of 17.2 and 78.9 and a height of 1.03, leaning by 0.85 `T` over the height, the band ended where the other way of measuring has a gap of about 0.97 `T` and not `T`. How large it can get was not worked out.
+Where a seam is in the band and the intersector gives no point on the line, the touch is not seen at all, and the call can be the internal fault `OddVertex` of `new_arcs`, as it was before: a drum of radius 2 beside a side of a box with its seam half a band from the line, at 2^-10 mm.
 
-**When it matters.** Only for a very wide, very short drum, and only once a boolean answers from a touch. Today the result changes no answer.
+**When it matters.** For parts drawn with a seam or an edge at the touch, as a drum with its seam on the side that rests.
 
 **Options**
-1. **Take `r cos a` for the reach of the rim,** in the part of P5-41 that first reads the touch. Recommended.
-2. **Leave it,** and state it as a limit of the answers.
+1. **Leave them to the later parts of P5-41.** Recommended.
+2. For a leaning wall, take `r cos a` for the reach of its rim in place of the refusal, which changes the band of leaning pairs by a little.
 
-**Cost.** Option 1 is one factor, and moves the touch line of leaning pairs by no more than the same amount. It does not cover two cylinders: the same part has to work out their bound first.
+**Cost.** Nothing is wrong: the call hands the operands back.
 
-**Source.** P5-41, part 2.
+**Source.** P5-41, parts 2 and 3.
 
 ## Random pairs and chains: what `run` refuses, and a near miss that measures wrong
 
@@ -791,6 +810,7 @@ Two cylinders, wide and short, that lean have a like limit. Their heights and ga
   - `NewArcs::UnsupportedPair`, with `SingularIntersection`: two walls touch at a point (pairs 1845, 2533), as "Two cylinders through `run`" has it.
   - `NewArcs::EndWithoutVertex`: a wall that is off parallel to the axis of a cylinder by less than the tolerance over its height is met in a straight line, and a vertex on a rim is 1.3 tolerances from the end of that line (pair 85). Chains 600, 648 and 690 are refused in the same way; their cause was not looked into.
   - `NewArcs::MidpointOnBoundary`, `NewArcs::OddVertex` and `SplitFaces::OffPatch`: a corner of one operand is 0.6 to 1.1 tolerances from a surface of the other (chains 177, 244 and 226, pair 5479). The last of these gives bodies with some maths libraries, so no test pins it.
+  - `NewArcs::EndWithoutVertex`, on the union of a twelfth of a drum of radius 2 whose axis leans by a 64th, its foot at z 1, and an upright drum of radius 0.5 from z 0.25 to 2.25 whose axis is 1.5 from the first one's, 0.01 rad to either side of a side face: the wall of the upright drum comes to the leaning wall near its foot. Its cause was not looked into (P5-41, part 3).
 
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 

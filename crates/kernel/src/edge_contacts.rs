@@ -6,6 +6,7 @@ use crate::face_groups::face_of;
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::new_vertices::{Near, NewVertex, NewVertexError, circles_apart, new_vertices_along};
 use crate::split_faces::{SplitFaces, TouchedStretch};
+use crate::touch;
 use crate::{
     BooleanFault, EntityRef, Kind, LocateError, Operand, Operation, PointInFace, locate_in_face,
 };
@@ -445,7 +446,7 @@ fn contacts_along(
     curved: bool,
     accept: impl Fn([&Body; 2], &EdgeContact) -> Result<(), NewVertexError>,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let (vertices, near) = new_vertices_along(first, second, tolerance, curved)?;
+    let (vertices, near, touched) = new_vertices_along(first, second, tolerance, curved)?;
     let bodies = [first, second];
     let found = all_stretches(bodies, &near, &vertices, tolerance, curved)?;
     let mut contacts = Vec::with_capacity(found.len());
@@ -464,6 +465,11 @@ fn contacts_along(
         accept(bodies, &contact)?;
         contacts.push(contact);
     }
+    for contact in touch::contacts(bodies, &touched, &vertices, &contacts, tolerance)? {
+        accept(bodies, &contact)?;
+        contacts.push(contact);
+    }
+    contacts.sort_by_key(|contact| contact.ends);
     Ok((vertices, contacts))
 }
 

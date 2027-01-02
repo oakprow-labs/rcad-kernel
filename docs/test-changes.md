@@ -1820,6 +1820,25 @@ half the tolerance, on which no curve is fitted. It is made at a finer tolerance
 since a drum thinner than its tolerance cannot be made. The old pair has a new
 test beside it, `drums_that_cross_have_three_arcs_on_one_side_and_one_on_the_other`.
 
+## Touches inside both faces are answered — 2027-01-01
+
+P5-41 lifts the refusal of faces that touch along a line inside both. Tests that
+pinned that refusal on such a pair keep their names and their checks on a pair
+that is still refused, and the old pair has a new test with its worked-out
+answer.
+
+| Test | Old claim | New claim, and where the old pair went |
+|---|---|---|
+| `cylinders::parallel_walls_that_touch_are_refused` | Drums of radius 3 and 2, from heights 0 and 3, and drums of radius 3 and 1.5 one in the other, are `TangentContact` | The first pair is now level, from height 0, where their rims touch. The old one is `parallel_walls_that_touch_from_outside_are_answered`. The second is unchanged |
+| `cylinders::parallel_walls_near_each_other_touch_under_the_tolerance` | Both pairs, with gaps under the tolerance either way, are `TangentContact` | The outside pair is level there. At the old heights each gap is checked to give: union `NonManifoldResult`, intersection empty, each less the other itself. At exactly the tolerance the outside pair is level too, and the old heights are `drums_outside_each_other_by_exactly_the_tolerance_give_a_right_body`: there the last bit can now give the body of the touch, which the old check of the lens volume did not take. The rest is unchanged |
+| `new_vertices::tests::a_circle_that_touches_a_face_is_a_tangent_contact` | A drum that lies on a cube is refused with its seam on top, to the side and below | With its seam on top or to the side it now starts at the cube's side, so that a rim touches the top on an edge. The old places are `a_circle_that_touches_inside_a_face_is_a_new_vertex`. The seam below is unchanged |
+| `new_vertices::tests::a_tangent_contact_names_the_entity_of_the_first_operand_first` | The names come in the order of the operands, on a drum with its seam on top | The drum has its seam below, where it is still refused |
+| `tangent_oracle::a_touch_and_one_under_the_tolerance_are_still_refused` | Every scene at gaps of 0 and half the tolerance is `TangentContact` | The scenes of part 3 are left out, and are in `a_touch_inside_both_faces_is_answered_by_the_table`. "Drums one above the other" was marked part 3 and touches at one point: it is marked 4 and stays refused |
+
+In `edge_contacts/tests/curved.rs`, `new_vertices/tests/lying.rs` and
+`new_vertices/tests/near.rs` only how two functions are called or their results
+taken apart changed. No test was removed.
+
 ## The crates are named rcad-<crate> — 2026-12-28
 
 The integration tests, examples and doctests of each renamed crate now name it

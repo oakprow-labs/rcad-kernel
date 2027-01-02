@@ -76,7 +76,7 @@ fn assert_boxed(to: &Frame, stack: &Body, volume: f64, level: f64, from: f64, sh
 }
 
 #[track_caller]
-fn assert_guarded(found: Result<BooleanResult, RunError>, what: &str) {
+pub(super) fn assert_guarded(found: Result<BooleanResult, RunError>, what: &str) {
     let fault = refused(found, what);
     let guarded = matches!(fault, BooleanFault::GuardBandViolation { .. });
     assert!(guarded, "{what}: {fault:?}");
@@ -183,7 +183,7 @@ fn a_third_drum_stands_on_two_stacked_ones() {
 
 /// The refusal of a call, which names its cause.
 #[track_caller]
-fn refused(found: Result<BooleanResult, RunError>, what: &str) -> BooleanFault {
+pub(super) fn refused(found: Result<BooleanResult, RunError>, what: &str) -> BooleanFault {
     let Err(RunError::Refused(error)) = found else {
         panic!("{what}: {found:?}");
     };
@@ -194,7 +194,7 @@ fn refused(found: Result<BooleanResult, RunError>, what: &str) -> BooleanFault {
 
 /// A drum of radius 2 from 0 to 3, and one of radius `radius` from `foot`, 2
 /// high, with its seam `seam` radians on.
-fn near_stack(to: &Frame, foot: [f64; 3], radius: f64, seam: f64) -> [Body; 2] {
+pub(super) fn near_stack(to: &Frame, foot: [f64; 3], radius: f64, seam: f64) -> [Body; 2] {
     let low = drum(to, [0.0; 3], [2.0, 3.0], 0.0).body;
     [low, drum(to, foot, [radius, 2.0], seam).body]
 }
@@ -514,6 +514,40 @@ fn a_long_drum_is_refused_once_its_seam_runs_into_the_other_cylinder() {
                 let fault = refused(found, &what);
                 let tangent = matches!(fault, BooleanFault::TangentContact { .. });
                 assert!(tangent, "{what}: {fault:?}");
+            }
+        }
+    }
+}
+
+// The band in which sunken caps of one radius are refused, from both sides of
+// both of its edges. At the tolerance itself the last bits decide.
+#[test]
+fn sunken_caps_of_one_radius_are_refused_between_both_edges_in_any_frame() {
+    for to in near(1.0) {
+        for seam in [0.0, 1.0, PI] {
+            let sunk = |depth: f64| near_stack(&to, [0.0, 0.0, 3.0 - depth], 2.0, seam);
+            let pair = sunk(63.0 / 64.0 * T);
+            assert_joined(&to, &pair, 2.0, &format!("flush seam {seam}"));
+            for times in [65.0 / 64.0, 2.0, 99.0] {
+                let [low, high] = sunk(times * T);
+                for operation in OPERATIONS {
+                    for pair in [[&low, &high], [&high, &low]] {
+                        let what = format!("sunk {times} seam {seam} {operation:?}");
+                        let fault = refused(go(operation, pair, 0), &what);
+                        let on = matches!(fault, BooleanFault::EdgeOnFace { .. });
+                        assert!(on, "{what}: {fault:?}");
+                    }
+                }
+            }
+            let depth = 101.0 * T;
+            let [low, high] = sunk(depth);
+            for pair in [[&low, &high], [&high, &low]] {
+                let what = format!("sunk past the band, seam {seam}");
+                let made = go(Operation::Union, pair, 0);
+                let made = made.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let [found, _] = measures(made.body(), 600.0);
+                let want = 4.0 * PI * (5.0 - depth);
+                assert!((found - want).abs() < 1e-6 * want, "{what}: {found} {want}");
             }
         }
     }

@@ -497,16 +497,49 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
         unit: 1.0,
     };
     let pocketed = pocketed(place);
-    // A plug that reaches into the hole has its wall on that of the hole.
-    let plug = place.drum([4.0, 4.0, 7.0], 2.0, 2.0, 0.3);
+    // A tube round the hole that reaches into the cube has its bore on the wall
+    // of the hole, with both solids outside it. A plug that reaches into the
+    // hole is answered: see `a_plug_sunk_in_a_blind_hole_shuts_a_cavity_in`.
+    let tube = {
+        let outer = place.drum([4.0, 4.0, 7.0], 3.0, 2.0, 0.3);
+        let core = place.drum([4.0, 4.0, 6.0], 2.0, 4.0, 0.3);
+        made(Operation::Subtraction, [&outer, &core])
+    };
     for operation in OPERATIONS {
-        for pair in [[&pocketed, &plug], [&plug, &pocketed]] {
+        for pair in [[&pocketed, &tube], [&tube, &pocketed]] {
             let found = go(operation, pair, 0);
             let Err(RunError::Refused(error)) = found else {
                 panic!("{operation:?}: {found:?}");
             };
             let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
             assert!(on, "{operation:?}: {error:?}");
+        }
+    }
+}
+
+// The plug shuts the foot of the pocket in.
+#[test]
+fn a_plug_sunk_in_a_blind_hole_shuts_a_cavity_in() {
+    let place = At {
+        to: &world(),
+        unit: 1.0,
+    };
+    let pocketed = pocketed(place);
+    let plug = place.drum([4.0, 4.0, 7.0], 2.0, 2.0, 0.3);
+    let holed = [512.0 - 3.0 * DISC, 384.0 + 3.0 * DISC];
+    let whole = [2.0 * DISC, 4.0 * DISC];
+    for (pair, alone) in [([&pocketed, &plug], holed), ([&plug, &pocketed], whole)] {
+        let found = go(Operation::Union, pair, 0);
+        let Err(RunError::Refused(error)) = found else {
+            panic!("{found:?}");
+        };
+        let shut = matches!(error.fault(), BooleanFault::VoidResult {});
+        assert!(shut, "{error:?}");
+        let shared = made(Operation::Intersection, pair);
+        assert!(shared.shells().is_empty());
+        let found = measures(&made(Operation::Subtraction, pair), 600.0);
+        for (found, want) in found.into_iter().zip(alone) {
+            assert!((found - want).abs() < 1e-6 * want, "{found} not {want}");
         }
     }
 }

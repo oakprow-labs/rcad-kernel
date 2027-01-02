@@ -185,8 +185,9 @@ fn wall_parts(bodies: [&Body; 2], contact: &EdgeContact) -> Result<bool, NewVert
 }
 
 /// Whether a contact is a rim on a rim that a wall of each operand leaves the
-/// same way along the axis. Such walls that are not one part further on, and
-/// the labels, taken at the rim, tell nothing about that.
+/// same way along the axis, without being on one another there. Such walls part
+/// further on, and the labels, taken at the rim, tell nothing about that. Walls
+/// that are on one another and got past [`lifted`] are one.
 fn walls_leave_together(
     bodies: [&Body; 2],
     contact: &EdgeContact,
@@ -206,14 +207,15 @@ fn walls_leave_together(
         let faces = ways(bodies[side], contact.of[side], along, middle, tolerance)?;
         for (wall, (face, way)) in walls[side].iter_mut().zip(faces) {
             let surface = bodies[side].faces().get(face)?.surface();
-            *wall = surface.as_any().is::<Cylinder>().then_some(way);
+            *wall = surface.as_any().is::<Cylinder>().then_some((face, way));
         }
     }
     let [one, two] = walls;
-    Ok(one
-        .into_iter()
-        .flatten()
-        .any(|a| two.into_iter().flatten().any(|b| a.dot(b) > 0.0)))
+    let apart = |f, g| !contact.on.contains(&Some([f, g]));
+    Ok(one.into_iter().flatten().any(|(f, a)| {
+        let mut others = two.into_iter().flatten();
+        others.any(|(g, b)| a.dot(b) > 0.0 && apart(f, g))
+    }))
 }
 
 /// Marks the contacts that part nothing in `operation` as only touched. In a
@@ -365,8 +367,8 @@ pub(crate) fn keep_off(
 /// so do circle and ellipse edges that lie in a flat face, and circle edges
 /// that lie in a wall or run along a circle edge of the other. Any other curved
 /// edge that shares a stretch with a face is `EdgeOnFace`, as is a contact that
-/// only a stored tolerance makes. So are faces on one another, wherever any two
-/// of them are not planes.
+/// only a stored tolerance makes. So are faces on one another, where any two of
+/// them are neither planes nor walls of one cylinder with a solid on each side.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
@@ -375,7 +377,7 @@ pub(crate) fn edge_contacts(
     let (vertices, contacts) = contacts_along(first, second, tolerance, true, |_, _| Ok(()))?;
     let bodies = [first, second];
     for contact in &contacts {
-        if !lifted(bodies, contact)? {
+        if !lifted(bodies, contact, tolerance)? {
             // The first contact with faces on one another names the refusal.
             for contact in &contacts {
                 refuse_overlap(bodies, contact)?;
@@ -385,14 +387,27 @@ pub(crate) fn edge_contacts(
     Ok((vertices, contacts))
 }
 
-/// Whether the faces that are on one another at a contact, if any, are planes.
-/// Others are not solved yet.
-fn lifted(bodies: [&Body; 2], contact: &EdgeContact) -> Result<bool, NewVertexError> {
-    for faces in contact.on.iter().flatten() {
-        for (body, &face) in bodies.into_iter().zip(faces) {
-            if !body.faces().get(face)?.surface().as_any().is::<Plane>() {
-                return Ok(false);
-            }
+/// Whether the faces that are on one another at a contact, if any, are planes,
+/// or walls that are one with a solid on each side. Other faces are not solved
+/// yet.
+fn lifted(
+    bodies: [&Body; 2],
+    contact: &EdgeContact,
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    for (index, pair) in contact.on.iter().enumerate() {
+        let Some(faces) = *pair else {
+            continue;
+        };
+        let mut flat = true;
+        for (body, face) in bodies.into_iter().zip(faces) {
+            flat &= body.faces().get(face)?.surface().as_any().is::<Plane>();
+        }
+        // The first operand's labels are never turned round, so the face of
+        // the pair on its left is the one of index 0.
+        let two_ways = contact.sides[0][index / 2] == Lie::On { same: false };
+        if !flat && !(two_ways && one_wall(bodies, faces, tolerance)?) {
+            return Ok(false);
         }
     }
     Ok(true)

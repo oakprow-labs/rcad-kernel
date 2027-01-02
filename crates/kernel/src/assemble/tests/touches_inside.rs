@@ -483,21 +483,30 @@ fn all(told: fn() -> Told) -> [Told; 4] {
     [(); 4].map(|()| told())
 }
 
-// The rims of the pin lie in the wall of the hole, and its wall touches the face
-// of the block above. The line starts 1.6 bands above the rim of the hole at
-// `low` 4.1; nearer, the block is in the guard band of the plate.
+/// A thin ring round the z axis with its bore of radius 2, from z 1 to 7. In a
+/// hole of that radius its bore is on the wall with both solids outside it.
+fn sleeve() -> Body {
+    let to = world();
+    let outer = drum(&to, [0.0, 0.0, 1.0], [2.5, 6.0], 2.0).body;
+    let core = drum(&to, [0.0, 0.0, 0.0], [2.0, 8.0], 2.0).body;
+    made(Operation::Subtraction, &outer, &core)
+}
+
+// The rims of the ring's bore lie in the wall of the hole, and its outer wall
+// touches the face of the block above. The line starts 1.6 bands above the rim
+// of the hole at `low` 4.1; nearer, the block is in the guard band of the plate.
 #[test]
 fn a_rim_in_a_wall_beside_a_touch_is_refused_as_the_touch() {
-    let pin = drum(&world(), [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
     let touching = || all(|| TOUCHING);
     for low in [4.1, 5.0] {
-        let both = with_a_wall_above(&holed(2.0), [2.0, low]);
-        assert_either_way(&both, &pin, touching, &format!("both {low}"));
+        let both = with_a_wall_above(&holed(2.0), [2.5, low]);
+        assert_either_way(&both, &sleeve(), touching, &format!("both {low}"));
     }
-    // The rim alone, with the block half a unit off the pin.
-    let rim = with_a_wall_above(&holed(2.0), [2.5, 5.0]);
-    assert_either_way(&rim, &pin, || all(|| EDGE_ON_FACE), "rim");
+    // The rim alone, with the block half a unit off the ring.
+    let rim = with_a_wall_above(&holed(2.0), [3.0, 5.0]);
+    assert_either_way(&rim, &sleeve(), || all(|| EDGE_ON_FACE), "rim");
     // The touch alone, with a wider hole.
+    let pin = drum(&world(), [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
     let touch = with_a_wall_above(&holed(3.0), [2.0, 5.0]);
     let plate = 256.0 - 36.0 * PI + 48.0 + 4.0;
     let want = || {
@@ -509,6 +518,41 @@ fn a_rim_in_a_wall_beside_a_touch_is_refused_as_the_touch() {
         ]
     };
     assert_either_way(&touch, &pin, want, "touch");
+}
+
+// The pin is in the hole, so a union joins it to the plate, and with the block
+// against it the result touches itself. The plate is 256 less the hole, with 4
+// of the column above it for each unit from 4 to `low + 0.5`, and the block,
+// less the 2 that it shares with the column.
+#[test]
+fn a_pin_in_a_hole_beside_a_touch_is_answered() {
+    let pin = drum(&world(), [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
+    let volume = |face: f64, low: f64| {
+        256.0 - 16.0 * PI + 4.0 * (low - 3.5) + (4.0 - face) * 8.0 * (8.0 - low) - 2.0
+    };
+    for low in [4.1, 5.0] {
+        let both = with_a_wall_above(&holed(2.0), [2.0, low]);
+        let want = || {
+            [
+                NOT_MANIFOLD,
+                NOTHING,
+                Made(volume(2.0, low), [32, 53, 23]),
+                Made(24.0 * PI, [4, 5, 3]),
+            ]
+        };
+        assert_either_way(&both, &pin, want, &format!("both {low}"));
+    }
+    // With the block half a unit off the pin, the two are joined.
+    let rim = with_a_wall_above(&holed(2.0), [2.5, 5.0]);
+    let want = || {
+        [
+            Made(volume(2.5, 5.0) + 24.0 * PI, [32, 54, 26]),
+            NOTHING,
+            Made(volume(2.5, 5.0), [31, 52, 23]),
+            Made(24.0 * PI, [3, 4, 3]),
+        ]
+    };
+    assert_either_way(&rim, &pin, want, "rim");
 }
 
 /// A twelfth of a drum of radius 2 and height 1, from 60 to 90 degrees round,
@@ -633,25 +677,39 @@ fn assert_names(operands: [Body; 2], want: [EntityRef; 2], what: &str) {
     }
 }
 
+/// The wall of `body` that is a cylinder of radius `radius`.
+fn wall_of_radius(body: &Body, radius: f64) -> EntityRef {
+    let found: Vec<_> = body
+        .faces()
+        .iter()
+        .filter(|(_, face)| {
+            let cylinder = face.surface().as_any().downcast_ref::<Cylinder>();
+            cylinder.is_some_and(|c| c.radius() == radius)
+        })
+        .map(|(handle, _)| EntityRef::face(body.faces().id(handle).unwrap()))
+        .collect();
+    assert_eq!(found.len(), 1);
+    found[0]
+}
+
 // A call that took up a touch and cannot be solved is told as the first touch:
 // of an edge of the first operand where that has one that touches, and else of
 // the second's. The first operand is named first either way.
 #[test]
 fn a_refused_touch_names_the_first_touch_with_the_first_operand_first() {
     let to = world();
-    // The block and the pin each have an edge on a face of the other.
-    let plate = with_a_wall_above(&holed(2.0), [2.0, 5.0]);
-    let pin = drum(&to, [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
-    let [plate, pin] = on_one_source([&plate, &pin], 0);
-    let on_wall = |p: Point3| p.x == 2.0;
-    let of_plate = edges_at(&plate, |p| p.x == 2.0 && p.z == 5.0);
-    let of_pin = edges_at(&pin, |p| p.z == 7.0);
-    assert_eq!((of_plate.len(), of_pin.len()), (1, 1));
+    // The block and the ring each have an edge on a face of the other.
+    let plate = with_a_wall_above(&holed(2.0), [2.5, 5.0]);
+    let [plate, ring] = on_one_source([&plate, &sleeve()], 0);
+    let on_wall = |p: Point3| p.x == 2.5;
+    let of_plate = edges_at(&plate, |p| p.x == 2.5 && p.z == 5.0);
+    let of_ring = edges_at(&ring, |p| p.z == 7.0 && p.x.hypot(p.y) > 2.25);
+    assert_eq!((of_plate.len(), of_ring.len()), (1, 1));
     let wall = face_at(&plate, false, on_wall);
-    let round = face_at(&pin, true, on_wall);
-    let [a, b] = [plate.duplicate(), pin.duplicate()];
-    assert_names([a, b], [of_plate[0], round], "plate and pin");
-    assert_names([pin, plate], [of_pin[0], wall], "pin and plate");
+    let round = wall_of_radius(&ring, 2.5);
+    let [a, b] = [plate.duplicate(), ring.duplicate()];
+    assert_names([a, b], [of_plate[0], round], "plate and ring");
+    assert_names([ring, plate], [of_ring[0], wall], "ring and plate");
     // Only the cube has edges on the other's face: the seam is beside the band.
     let seam = 1.5 * (1.0 - T / 2.0).acos();
     let through = drum(&to, [6.0, 4.0, -2.0], [2.0, 12.0], seam).body;

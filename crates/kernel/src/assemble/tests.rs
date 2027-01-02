@@ -37,6 +37,7 @@ mod flush_near;
 mod flush_random;
 mod history;
 mod near_miss;
+mod plugs;
 mod refused;
 mod ring_sectors;
 mod same;

@@ -417,7 +417,9 @@ fn holed() -> Body {
 }
 
 // The walls are on one another with a solid on each side, and above and below
-// the plug there is only the plate's, outside of it.
+// the plug there is only the plate's, outside of it. That pair is answered: see
+// `a_plug_in_a_hole_is_taken`. A ring inside the plate has its bore on the hole
+// with both solids on one side.
 #[test]
 fn rims_of_a_plug_in_a_hole_lie_in_its_wall() {
     let plug = standing(2.0, [0.0, 0.0, 1.0], 2.0, std::f64::consts::FRAC_PI_2);
@@ -430,8 +432,22 @@ fn rims_of_a_plug_in_a_hole_lie_in_its_wall() {
         ]
     });
     assert_arcs(&holed(), &plug, [[OPPOSITE, OUT]; 2], &arcs.concat());
-    assert_not_touching(&holed(), &plug);
-    assert_refused_by_the_boolean(&holed(), &plug);
+    let (outer, core) = pair(
+        &standing(3.0, [0.0, 0.0, 1.0], 2.0, 0.0),
+        &standing(2.0, [0.0, 0.0, 0.0], 4.0, 0.0),
+    );
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let ring = boolean(outer, core, Operation::Subtraction, options)
+        .unwrap()
+        .into_body();
+    assert_not_touching(&holed(), &ring);
+    assert_refused_by_the_boolean(&holed(), &ring);
+}
+
+#[test]
+fn a_plug_in_a_hole_is_taken() {
+    let plug = standing(2.0, [0.0, 0.0, 1.0], 2.0, std::f64::consts::FRAC_PI_2);
+    assert_taken_by_the_boolean(&holed(), &plug);
 }
 
 /// A twelfth of a drum of radius 2 and height 1, from 60 to 90 degrees round,
@@ -649,6 +665,23 @@ fn stacked(seam: f64) -> (Body, Body) {
 }
 
 #[track_caller]
+fn assert_taken_by_the_boolean(a: &Body, b: &Body) {
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    for (a, b) in [(a, b), (b, a)] {
+        assert!(touching_contacts(a, b, tolerance()).is_ok());
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            let (a, b) = pair(a, b);
+            let found = boolean(a, b, operation, options.clone());
+            assert!(found.is_ok(), "{operation:?}: {:?}", found.err());
+        }
+    }
+}
+
+#[track_caller]
 fn assert_refused_by_the_boolean(a: &Body, b: &Body) {
     let options = BooleanOptions::default().with_tolerance(tolerance());
     for (a, b) in [(a, b), (b, a)] {
@@ -715,10 +748,33 @@ fn a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well() {
         assert_eq!(contacts.len(), 1);
         assert!(!contacts[0].crosses, "{contacts:?}");
     }
-    // A plug that reaches into the hole has its wall on that of the hole.
+    // A thin ring that reaches down round the hole has its bore on that of the
+    // wide one, with both solids outside it. A plug that reaches into the hole
+    // is answered: see `a_plug_sunk_in_the_mouth_of_a_ring_is_taken`.
+    let (outer, core) = pair(
+        &standing(1.5, [0.0, 0.0, 2.0], 2.0, 0.0),
+        &standing(1.0, [0.0, 0.0, 1.0], 4.0, 0.0),
+    );
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let sleeve = boolean(outer, core, Operation::Subtraction, options)
+        .unwrap()
+        .into_body();
+    assert_not_touching(&ring, &sleeve);
+    assert_refused_by_the_boolean(&ring, &sleeve);
+}
+
+#[test]
+fn a_plug_sunk_in_the_mouth_of_a_ring_is_taken() {
+    let (wide, narrow) = pair(
+        &standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0),
+        &standing(1.0, [0.0, 0.0, -1.0], 5.0, 0.0),
+    );
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let ring = boolean(wide, narrow, Operation::Subtraction, options)
+        .unwrap()
+        .into_body();
     let sunk = standing(1.0, [0.0, 0.0, 2.0], 2.0, 0.0);
-    assert_not_touching(&ring, &sunk);
-    assert_refused_by_the_boolean(&ring, &sunk);
+    assert_taken_by_the_boolean(&ring, &sunk);
 }
 
 // As above. The ring of radius 2 and bore 1 and the plug share the rim only, so

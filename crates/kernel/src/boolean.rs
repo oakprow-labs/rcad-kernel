@@ -160,18 +160,21 @@ pub enum BooleanFault {
     #[non_exhaustive]
     UnsupportedSurface { face: EntityRef },
     /// Two faces on one surface overlap. No call gives this yet: flat faces
-    /// that overlap are answered, and cylinder walls that do are
+    /// that overlap are answered, and so are cylinder walls with one solid on
+    /// each side; cylinder walls with both solids on one side are
     /// [`EdgeOnFace`](Self::EdgeOnFace). Lifted by P5-39, P5-59 and P5-70.
     #[non_exhaustive]
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: faces overlap there, or the
     /// edge is curved and not a circle or ellipse in a flat face, or the two
     /// cross along it in a way that is not solved.
-    /// Faces overlap in this sense if they are on one cylinder; flat faces on
-    /// one another are answered. A circle or ellipse edge in a cylinder's
-    /// wall, or along an edge of the other body, is refused, but for a circle
-    /// along a circle edge where the two are one circle, as where two caps
-    /// share a whole rim and the walls leave it in opposite directions.
+    /// Faces overlap in this sense if they are on one cylinder with both solids
+    /// on one side of it; flat faces on one another are answered, and so are
+    /// walls with one solid on each side, as a plug in a hole. A circle or
+    /// ellipse edge in a cylinder's wall, or along an edge of the other body,
+    /// is refused, but for a circle in such a wall, and a circle along a circle
+    /// edge where the two are one circle and the walls leave it in opposite
+    /// directions or are such walls.
     /// Bodies that only touch along a straight edge are answered, and so are
     /// bodies that cross along a straight edge of one that is inside a face of
     /// the other or on an edge of it. Where a face at the contact is curved,
@@ -449,8 +452,11 @@ pub(crate) fn counts(body: &Body) -> String {
 /// the walls leave them in opposite directions, as where a drum stands on a drum
 /// of its own radius: the stretch they share is one edge of the result.
 ///
-/// These are a typed error: faces on one cylinder that touch or overlap, an edge
-/// in a face but for the cases that
+/// Walls on one cylinder with one solid on each side may lie on one another,
+/// as a plug in a hole or a collar on a shaft.
+///
+/// These are a typed error: walls on one cylinder with both solids on one side, an
+/// edge in a face but for the cases that
 /// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact
 /// but for the cases that
 /// [`TangentContact`](BooleanFault::TangentContact) says are answered,

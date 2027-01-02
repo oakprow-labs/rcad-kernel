@@ -1968,7 +1968,7 @@ Coincident, tangent and singular cases return their errors here.
   offsets of exactly the tolerance.
   _Depends on: P5-37._
 
-- [ ] **P5-39. Faces on one cylinder.** The same, with seams that don't line up.
+- [x] **P5-39. Faces on one cylinder.** The same, with seams that don't line up.
   **Oracle:** volumes of stacked and turned cylinders. Boundaries: radii and axes off
   by the tolerance.
   _Depends on: P5-38._

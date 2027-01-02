@@ -5365,20 +5365,29 @@ body. Nor is an edge on a curve type of the caller's own: a call with one may
 be refused. A later version may give a body for the same call.
 
 A plane and a round wall, or two round walls with parallel axes, may touch along
-a line that is inside both faces: a drum that lies on a plate, drums side by
-side at two heights, a drum inside a drum, a pin in a wider hole. They touch if
-they are strictly closer than the tolerance at both ends of the heights that
-they share, and a wall in a wall does not cut the tolerance or more into it
-elsewhere. Then neither face is cut: a union whose two faces are both kept
-there is `BooleanFault::NonManifoldResult`, and an intersection has nothing of
-the line. A rim or an edge that reaches the line from inside the other face is
-cut in two there, with new IDs. Where a seam or an edge comes near the line,
-where the line ends on the rim or edge of both, where an arc leaves a point of
-it, or where a wall leans against the other far for its radius, the call is
-still `BooleanFault::TangentContact`. With a seam near the line it can be
-`BooleanFault::Unsolved` instead, as before. "Near" is about
-`sqrt(2 r T)` for a wall of radius `r` on a plane at a tolerance `T`: 0.06 mm
-for a radius of 2 mm at 2^-10 mm.
+a line: a drum that lies on a plate, drums side by side at two heights, a drum
+inside a drum, a pin in a wider hole. They touch if they are strictly closer
+than the tolerance at both ends of the heights that they share, and a wall in a
+wall does not cut the tolerance or more into it elsewhere. Then neither face is
+parted there: a union whose two faces are both kept is
+`BooleanFault::NonManifoldResult`, and an intersection has nothing of the line.
+
+The line may be inside both faces, or on or near a straight seam or edge: a drum
+that rests on its seam, drums whose seams face each other, an edge of a box that
+the line passes beside. "Near" is where the two surfaces are within the
+tolerance of each other, about `sqrt(2 r T)` to each side for a wall of radius
+`r` on a plane at a tolerance `T`: 0.06 mm for a radius of 2 mm at 2^-10 mm.
+Such a seam or edge stands for the line: a rim or an edge is cut where it meets
+it, up to that far from the exact line. Without one, a rim or an edge that
+reaches the line from inside the other face is cut in two at the line.
+
+The call is still `BooleanFault::TangentContact` where another edge or a corner
+comes near the line, where the line ends on the rim or edge of both with no seam
+or edge along it, where an arc leaves a point of the line, where two faces cross
+at that seam or edge, or where a wall leans against the other far for its radius.
+It is too where two seams near one line are apart but within 100 tolerances of
+each other. Where no vertex or edge says that there is a touch, the call can be
+`BooleanFault::Unsolved` instead.
 
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are

@@ -1928,6 +1928,26 @@ In `edge_contacts/tests/curved.rs`, `new_vertices/tests/lying.rs` and
 `new_vertices/tests/near.rs` only how two functions are called or their results
 taken apart changed. No test was removed.
 
+## Touches on a seam or an edge are answered — 2027-01-02
+
+P5-41 lifts the refusal of a touch whose line is on, or near, a straight seam or
+edge. Tests that pinned that refusal on such a pair keep their names on a pair
+that is still refused, and the old pair has a new test with its worked-out
+answer. The new tests are in `assemble/tests/touches_on_a_seam.rs` unless
+another place is named.
+
+| Test | Old claim | New claim, and where the old pair went |
+|---|---|---|
+| `boolean_refusals::walls_that_touch_are_refused` (public) | Drums side by side from heights 0 and 3, the wider with its seam on the line, are `TangentContact` | The drums are level, with their seams clear of the line. The old pair is `boolean_refusals::walls_that_touch_along_a_seam_are_answered`: its union is `NonManifoldResult` |
+| `edge_in_face::a_ruling_on_an_edge_of_both_and_a_seam_that_rests_on_a_face_are_refused` | A drum that rests on a cube on its seam is `TangentContact` | The cube has a hole whose rim comes up to the line. The old pair is `edge_in_face::a_drum_that_rests_on_its_seam_only_touches_the_cube` |
+| `edge_contacts::a_wall_along_a_face_on_another_surface_is_tangent` | A seam along the top of a cube, its wall touching the top, is `TangentContact` | The drum leans out of the top by 2^-9, so that the two do not touch over its height. The old pair is `a_drum_that_rests_near_its_seam_only_touches_the_cube` |
+| `edge_contacts::a_tangent_wall_at_a_contact_with_faces_on_one_another_is_not_labelled` | A box flat on a slab with a rounded edge is `TangentContact` | The box leans by 2^-8, which the check takes as on the top only at an angular tolerance of 2^-6: the round does not touch it. The old pair is `a_flat_box_on_a_slab_with_a_rounded_edge_joins_it` |
+| `new_vertices::tests::a_circle_that_touches_a_face_is_a_tangent_contact` | Its third drum, whose seam lies on the cube, is refused | That drum ends at the cube's side, its seam off the top. The old one is `new_vertices::tests::a_drum_that_rests_on_its_seam_has_new_vertices_at_the_seams_ends` |
+| `new_vertices::tests::a_tangent_contact_names_the_entity_of_the_first_operand_first` | The names come in the order of the operands, on a drum with its seam below | A drum that rests on the top at one point of its rim. The old drum is in the test above |
+| `touches_inside::a_seam_in_the_band_beside_the_line_is_still_refused` | A seam 0.1 and 0.9 bands from the line is refused, and 1.1 bands is answered | The drum is flush with the cube at both ends, and all three are refused. The old drums, at more places, are `a_drum_that_rests_near_its_seam_only_touches_the_cube` |
+| `touches_inside::a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact` | Drums in a step's inner edge and in a slab, 4 long with a seam near a line, are refused | The drums are flush with both sides. The old ones are `a_drum_with_its_seam_by_one_of_two_lines_is_answered` |
+| `flush_random::chains_of_boxes_and_drums_on_shared_planes_agree_with_their_operands` | 4 `GuardBandViolation`, 3 `NonManifoldResult`, 16 `TangentContact`, 169 bodies | 0, 4, 8 and 180. One chain (seed 2) takes another path from its first step, where a box's edge lies on a touch line: that step is `a_box_whose_edge_lies_on_a_touch_line_only_touches_the_drum` |
+
 ## The crates are named rcad-<crate> — 2026-12-28
 
 The integration tests, examples and doctests of each renamed crate now name it

@@ -693,13 +693,29 @@ fn volume(body: &Body) -> f64 {
     body.volume(&options).unwrap().value()
 }
 
+/// What two cylinders that cross at right angles, on axes that meet, have in
+/// common, the narrow one going right through: the integral over `x` of
+/// `4 sqrt(wide^2 - x^2) sqrt(narrow^2 - x^2)`, taken at `x = narrow sin a`
+/// by the midpoint rule.
+fn crossing_volume(wide: f64, narrow: f64) -> f64 {
+    let steps = 64;
+    let step = PI / f64::from(steps);
+    let sum: f64 = (0..steps)
+        .map(|i| {
+            let (sin, cos) = (-PI / 2.0 + (f64::from(i) + 0.5) * step).sin_cos();
+            (wide * wide - (narrow * sin).powi(2)).sqrt() * cos * cos
+        })
+        .sum();
+    4.0 * narrow * narrow * sum * step
+}
+
 // The two share a plain drum of height 2, above the hole.
 #[test]
 fn a_hole_drilled_across_outside_the_shared_wall_is_answered() {
     let ids = IdSource::new();
     let drilled = drilled_across(&ids);
     let other = upright(&ids, 2.0, 4.0, [0.0, 0.0, 4.0]);
-    let [shared, own] = [8.0 * PI, volume(&drilled)];
+    let [shared, own] = [8.0 * PI, 24.0 * PI - crossing_volume(2.0, 0.5)];
     for (first, second, operation, want) in [
         (&drilled, &other, Operation::Union, own + shared),
         (&other, &drilled, Operation::Union, own + shared),

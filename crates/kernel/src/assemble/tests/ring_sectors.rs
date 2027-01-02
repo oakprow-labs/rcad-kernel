@@ -37,12 +37,23 @@ impl Ring {
 /// Whether a wall of one lies on a wall of the other over more than a line.
 fn walls_shared([a, b]: [Ring; 2]) -> bool {
     let radius = a.radii.iter().any(|&r| r > 0 && b.radii.contains(&r));
+    radius && overlap_round_and_along([a, b])
+}
+
+/// Whether such walls have both solids on one side: two bores, or two outer
+/// walls.
+fn walls_shared_facing_one_way([a, b]: [Ring; 2]) -> bool {
+    let radius = a.radii.iter().zip(b.radii).any(|(&r, s)| r > 0 && r == s);
+    radius && overlap_round_and_along([a, b])
+}
+
+fn overlap_round_and_along([a, b]: [Ring; 2]) -> bool {
     let [low, high] = [
         a.heights[0].max(b.heights[0]),
         a.heights[1].min(b.heights[1]),
     ];
     let round = |r: Ring| (0..r.sectors[1]).map(move |s| (r.sectors[0] + s) % SECTORS);
-    radius && low < high && round(a).any(|s| round(b).any(|t| s == t))
+    low < high && round(a).any(|s| round(b).any(|t| s == t))
 }
 
 /// How a pair is placed: the axes of the model, millimetres for a unit, and the
@@ -170,7 +181,7 @@ fn is_due(fault: &BooleanFault, cells: &RingCells) -> bool {
 /// The refusals that are not due to the result, and are still allowed. A task
 /// that answers more of these pairs takes them out here.
 fn not_yet_answered(fault: &BooleanFault, rings: [Ring; 2]) -> bool {
-    walls_shared(rings) && matches!(fault, BooleanFault::EdgeOnFace { .. })
+    walls_shared_facing_one_way(rings) && matches!(fault, BooleanFault::EdgeOnFace { .. })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

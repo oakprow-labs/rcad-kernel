@@ -1381,6 +1381,10 @@ is in a new test with its answer.
 - The test of the same name in `assemble/tests/flush.rs`: the cap from 7 is a
   tube from 7. The old pair is in `a_cap_sunk_in_a_blind_hole_shuts_a_cavity_in`.
 
+The random ring sweep (`assemble/tests/ring_sectors.rs`) allowed `EdgeOnFace`
+for any pair with a shared wall. It now allows it only where the two walls have
+both solids on one side, which is a stronger check.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

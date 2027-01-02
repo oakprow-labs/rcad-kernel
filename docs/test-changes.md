@@ -1400,6 +1400,80 @@ The old pin scenes are in `a_pin_in_a_hole_beside_a_touch_is_answered`: where
 the pin touches the block the union is `NonManifoldResult`, and else it is a
 body; the intersection is empty and each difference is its first body.
 
+## Drums that overlap are answered (P5-39) — 2027-01-02
+
+Walls of one cylinder with both solids on one side are no longer refused. Each
+test below asked for `EdgeOnFace` of such a pair. It keeps its name and asks it
+of the same pair with the second body's end cut at a lean inside the shared part
+of the walls, where the rim is an ellipse, which is still refused. The old pairs
+are in new tests with their answers.
+
+- `drums_with_faces_on_one_surface_are_refused`
+  (`assemble/tests/cylinders.rs`): old pairs in
+  `drums_whose_walls_overlap_are_joined`.
+- `a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused`
+  (`assemble/tests/drums_on_planes.rs`): the tube reaches a unit further down
+  before its foot is cut. Old pair in
+  `a_tube_sunk_round_an_equal_blind_hole_is_joined`.
+- The test of that name in `assemble/tests/flush.rs`, the same way. Old pair in
+  `a_tube_sunk_round_an_equal_hole_is_joined_for_either_seam_of_the_bore`.
+- `drums_that_share_a_whole_rim_are_still_refused`, same file: the old pairs,
+  half their height shared, are in
+  `drums_and_rings_that_share_half_their_height_are_joined`.
+- `walls_facing_one_way_beside_a_plug_are_still_refused`
+  (`assemble/tests/plugs.rs`): the pin's head is cut. Old pair in
+  `a_pin_with_a_head_as_wide_as_the_ring_is_joined_to_it`.
+- `drums_whose_walls_overlap_are_still_edge_on_face`
+  (`assemble/tests/stacked_drums.rs`): old pairs in
+  `drums_that_overlap_are_joined` (`assemble/tests/turned_drums.rs`).
+- `curved_contacts_are_refused` (`edge_contacts/tests.rs`) and
+  `faces_on_one_surface_are_refused_before_a_choice_is_made`
+  (`face_groups/tests/choose.rs`): old pairs in
+  `drums_and_rings_with_rims_in_walls_that_face_one_way_are_answered`
+  (`edge_contacts/tests/curved.rs`),
+  `faces_on_one_cylinder_that_face_one_way_are_taken_to_a_choice` and
+  `assemble/tests/turned_drums.rs`.
+- `drums_that_stand_on_one_another_are_still_refused`,
+  `a_rim_that_lies_in_a_wall_is_still_refused`,
+  `rims_of_drums_that_overlap_lie_in_walls`,
+  `rims_lie_in_a_wall_that_is_off_by_less_than_the_tolerance`,
+  `rims_of_a_plug_in_a_hole_lie_in_its_wall`,
+  `a_rim_has_a_stretch_in_a_wall_that_it_lies_in`,
+  `a_rim_on_a_rim_is_one_contact_for_each_stretch`,
+  `a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well` and
+  `arcs_that_overlap_in_two_places_are_a_contact_in_each`
+  (`edge_contacts/tests/curved.rs`): what they check of the contacts is as
+  before. Old pairs in
+  `drums_and_rings_with_rims_in_walls_that_face_one_way_are_answered`, and the
+  three-quarter drums in
+  `arcs_sunk_into_one_another_in_two_places_share_parts_that_touch`: their
+  intersection is `NonManifoldResult`, and the other calls give bodies.
+- `a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused`
+  (`new_vertices/tests/lying.rs`): old pairs in
+  `a_rim_partly_along_the_edge_of_a_wall_that_faces_the_same_way_is_taken`.
+- `walls_that_are_one_are_taken_facing_two_ways` (`edge_contacts/tests.rs`):
+  walls facing one way are refused where they are the tolerance apart, not where
+  they are one. `walls_that_are_one_are_taken_facing_one_way` has the old case,
+  which is now taken.
+- `walls_on_one_another_are_not_taken_even_facing_two_ways`, same file: asks it
+  of two walls whose radii differ by the tolerance, in place of one wall with
+  itself.
+
+Two tests of the touches (`assemble/tests/touches_inside.rs`),
+`a_rim_in_a_wall_beside_a_touch_is_refused_as_the_touch` and
+`a_refused_touch_names_the_first_touch_with_the_first_operand_first`, cut the
+foot of the thin ring at a lean. The old scenes are in
+`a_sleeve_in_a_hole_beside_a_touch_is_answered`: where the ring touches the
+block the union is `NonManifoldResult`, and the other calls give bodies.
+
+`caps_of_one_radius_sunk_are_edge_on_face_and_a_smaller_drum_sinks_in`
+(`assemble/tests/stacked_rings.rs`) keeps the depth of one tolerance, which is
+still refused. Its depths of 300 tolerances and of 1 are in
+`caps_of_one_radius_sunk_by_more_than_the_tolerance_are_joined`.
+
+The random ring sweep (`assemble/tests/ring_sectors.rs`) no longer allows
+`EdgeOnFace` for any pair, which is a stronger check.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

@@ -792,7 +792,9 @@ For parallel drums that overlap with their axes close, which are no matter of wa
 - A corner, or an edge that does not run along the line, that comes into the band other than where it crosses the line, or crosses it at under about 20 degrees. An edge of a hole that passes within the band may be answered, where it comes within the tolerance of the other surface and so is a touch of its own.
 - A seam or an edge past the band by less than a sixteenth of it, which counts as in it.
 - Two seams near one line that are apart but within 100 tolerances of each other, such as drums side by side whose seams are both near the line and do not face each other: the guard band refuses the two vertices, and the call is told as the touch.
-- Two faces that cross at the seam or edge that stands for the line, as a box whose edge the round end of a drum is centred on (a later part of P5-41).
+- Two faces that cross at the seam or edge that stands for the line: a box whose edge the round end of a drum is centred on, a drum whose axis is up to the width of the band past a side, or any ridge within the band (a later part of P5-41).
+
+Any of these may still be answered: a call that the lines refuse as a touch runs the steps again without them, which takes that much longer, and keeps a body, `NonManifoldResult` or `VoidResult` from that.
 - A face of the two with a spline edge, wherever that edge is: how near it comes to the line is not worked out.
 - A line that ends on the rim or the edge of both faces at once, drums that touch at one point, and an arc that leaves a point of the line.
 - A wall that leans from a plane, or from another wall, by a sine whose square times the radius is a 64th of the tolerance or more. The gap of a plane and a wall is taken to the radius, where a leaning rim reaches `r cos a`, and that of two walls in the cross-section of the wider: both are off by less than that product. Without this a very wide, very short drum, such as one of radius 2000 mm and height 0.1 mm at 1e-5 mm, would be taken as touching where it is further off.

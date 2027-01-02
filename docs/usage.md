@@ -5389,6 +5389,13 @@ Where two seams near one line are apart but within 100 tolerances of each other,
 it is that or `GuardBandViolation`. Where no vertex or edge says that there is a
 touch, the call can be `BooleanFault::Unsolved` instead.
 
+Two faces cross at a seam or edge that stands for the line where a round end is
+centred on a box edge, where a drum's axis is up to the width of the band past a
+side, and at any ridge within the band. A call that the lines would refuse as a
+touch is run again without them, and a body, `NonManifoldResult` or
+`VoidResult` that this gives is the answer: so no call is refused that was
+answered before seams and edges stood for lines.
+
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are
 flush. Two faces are on one plane if, wherever one is over the other, they are

@@ -1556,13 +1556,32 @@ fn a_circle_that_touches_a_face_is_a_tangent_contact() {
             "{seam:?}"
         );
     }
-    // The seam's own point is the one that touches.
-    let place = frame(p(2.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, -1.0));
+    // The seam's own point is the one that touches, with the seam off the top.
+    let place = frame(p(-4.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, -1.0));
     let (a, b) = pair(&cube, &round(2.0, 4.0, &place));
     assert!(matches!(
         refused(&a, &b),
         BooleanFault::TangentContact { .. }
     ));
+}
+
+// The seam lies on the top: it stands for the line, and its ends are the
+// vertices.
+#[test]
+fn a_drum_that_rests_on_its_seam_has_new_vertices_at_the_seams_ends() {
+    let cube = boxed([0.0; 3], [8.0; 3]);
+    let along = Vector3::new(1.0, 0.0, 0.0);
+    let place = frame(p(2.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, -1.0));
+    let drum = round(2.0, 4.0, &place);
+    for (a, b) in [(&cube, &drum), (&drum, &cube)] {
+        let (a, b) = pair(a, b);
+        let mut at: Vec<_> = found(&a, &b).iter().map(|v| v.position).collect();
+        at.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert_eq!(at.len(), 2);
+        for (found, want) in at.into_iter().zip([2.0, 6.0]) {
+            assert!((found - p(want, 4.0, 8.0)).length() < T, "{found:?}");
+        }
+    }
 }
 
 #[test]
@@ -1631,11 +1650,17 @@ fn an_edge_that_runs_across_a_face_in_its_plane_is_refused() {
 #[test]
 fn a_tangent_contact_names_the_entity_of_the_first_operand_first() {
     let cube = boxed([0.0; 3], [8.0; 3]);
-    let along = Vector3::new(1.0, 0.0, 0.0);
+    // A rim that rests on the top at one point: there is no line to keep.
+    let half = 0.5_f64.sqrt();
+    let leaning = Vector3::new(half, 0.0, half);
     let drum = round(
         2.0,
         4.0,
-        &frame(p(2.0, 4.0, 10.0), along, Vector3::new(0.0, 0.0, -1.0)),
+        &frame(
+            p(3.0, 4.0, 8.0 + 2.0 * half),
+            leaning,
+            Vector3::new(0.0, 1.0, 0.0),
+        ),
     );
     for (a, b, kinds) in [
         (&cube, &drum, (Kind::Face, Kind::Edge)),

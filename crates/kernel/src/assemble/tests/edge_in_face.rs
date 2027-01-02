@@ -489,6 +489,43 @@ fn cube_at(to: &Frame, unit: f64) -> Body {
     boxed(to, [0.0; 3], [8.0 * unit; 3]).body
 }
 
+// The same drum short of both ends only touches: the union would meet itself
+// along the seam, the two share nothing, and each less the other is itself.
+#[test]
+fn a_drum_that_rests_on_its_seam_only_touches_the_cube() {
+    let cube = cube_at(&world(), 1.0);
+    let resting = lying(&world(), 1.0, [2.0, 6.0], [0.0, -1.0], 2.0);
+    let cases = [
+        (Operation::Union, false, None),
+        (Operation::Intersection, false, Some(0.0)),
+        (Operation::Subtraction, false, Some(512.0)),
+        (Operation::Subtraction, true, Some(16.0 * PI)),
+    ];
+    for (operation, swapped, volume) in cases {
+        let mut solids = [&cube, &resting];
+        if swapped {
+            solids.reverse();
+        }
+        let [first, second] = on_one_source(solids, 0);
+        let options = crate::BooleanOptions::default().with_tolerance(tolerance());
+        match (
+            crate::boolean::run::run(operation, first, second, options),
+            volume,
+        ) {
+            (Ok(made), Some(volume)) => {
+                let [found, _] = measures(made.body(), 1000.0);
+                assert_volume(found, volume, "resting");
+            }
+            (Err(crate::boolean::run::RunError::Refused(error)), None) => {
+                let fault = error.fault();
+                let not_manifold = matches!(fault, BooleanFault::NonManifoldResult { .. });
+                assert!(not_manifold, "{fault:?}");
+            }
+            (found, _) => panic!("{operation:?} {swapped}: {found:?}"),
+        }
+    }
+}
+
 #[track_caller]
 fn assert_volume(found: f64, want: f64, what: &str) {
     assert!((found - want).abs() < 1e-5, "{what}: {found} not {want}");
@@ -655,9 +692,16 @@ fn a_ruling_on_an_edge_of_both_and_a_seam_that_rests_on_a_face_are_refused() {
             "{fault:?}"
         );
     }
-    let cube = cube_at(&world(), 1.0);
+    // A hole through the cube comes up to the line from one side, where the
+    // top is then a point wide, which is not answered yet.
+    let place = frame(&world(), [5.5, 4.0, -1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let hole = cylinder(1.5, 10.0, &place, tolerance()).unwrap().body;
+    let [whole, hole] = on_one_source([&cube_at(&world(), 1.0), &hole], 0);
+    let options = crate::BooleanOptions::default().with_tolerance(tolerance());
+    let plate = crate::boolean::run::run(Operation::Subtraction, whole, hole, options);
+    let plate = plate.unwrap().into_body();
     let resting = lying(&world(), 1.0, [2.0, 6.0], [0.0, -1.0], 2.0);
-    for fault in faults([&cube, &resting], "resting") {
+    for fault in faults([&plate, &resting], "resting") {
         let tangent = matches!(fault, BooleanFault::TangentContact { .. });
         assert!(tangent, "{fault:?}");
     }

@@ -283,19 +283,55 @@ fn equal_cylinders_that_cross_are_refused() {
     refused(a, b, Operation::Union);
 }
 
-// Two walls of parallel axes that touch along a line, with the seam of the wide
-// one on the line: a seam there is not solved yet. With both seams clear of it,
-// such walls are answered.
+// Two walls of parallel axes that touch along a line, level with each other and
+// with their seams clear of it: the line ends on both rims at once, which is not
+// solved yet.
 #[test]
 fn walls_that_touch_are_refused() {
     let ids = IdSource::new();
-    let a = upright(&ids, 3.0, 10.0, [0.0; 3]);
-    let b = upright(&ids, 2.0, 10.0, [5.0, 0.0, 3.0]);
+    let [a, b] = [(3.0, 0.0), (2.0, 5.0)].map(|(radius, x)| {
+        let [z, aside] = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        drum(&ids, radius, 10.0, [x, 0.0, 0.0], z, aside)
+    });
     let fault = refused(a, b, Operation::Union);
     assert!(
         matches!(fault, BooleanFault::TangentContact { .. }),
         "{fault:?}"
     );
+}
+
+// With the seam of the wider wall on the line, the seam stands for it: a union
+// would meet itself there, the two share nothing, and each less the other is
+// itself.
+#[test]
+fn walls_that_touch_along_a_seam_are_answered() {
+    let solids = || {
+        let ids = IdSource::new();
+        let a = upright(&ids, 3.0, 10.0, [0.0; 3]);
+        let b = upright(&ids, 2.0, 10.0, [5.0, 0.0, 3.0]);
+        (a, b)
+    };
+    let (a, b) = solids();
+    let fault = refused(a, b, Operation::Union);
+    assert!(
+        matches!(fault, BooleanFault::NonManifoldResult { .. }),
+        "{fault:?}"
+    );
+    let left = |operation, swapped: bool| {
+        let (a, b) = solids();
+        let [a, b] = if swapped { [b, a] } else { [a, b] };
+        let made = boolean(a, b, operation, BooleanOptions::default()).unwrap();
+        volume(made.body())
+    };
+    let cases = [
+        (Operation::Intersection, false, 0.0),
+        (Operation::Subtraction, false, 90.0 * PI),
+        (Operation::Subtraction, true, 40.0 * PI),
+    ];
+    for (operation, swapped, want) in cases {
+        let found = left(operation, swapped);
+        assert!((found - want).abs() < 1e-6, "{operation:?}: {found}");
+    }
 }
 
 const T: f64 = 1.0 / 1024.0;

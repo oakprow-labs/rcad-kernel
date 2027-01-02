@@ -2,7 +2,8 @@
 //! no edge of either body, and no arc. Anything else near the line is refused
 //! as `TangentContact` (docs/plan.md P5-41).
 
-use super::{Touch, beside, leans_too_far, side as face_of_side};
+use super::seams::{edges_of, from_line, is_on, off, runs_along, stood_faces};
+use super::{Rules, Touch, beside, leans_too_far, near, side as face_of_side};
 use crate::edge_contacts::{EdgeContact, Found, Lie, Place};
 use crate::locate::{boundary_of, widened};
 use crate::new_vertices::{NewVertex, NewVertexError};
@@ -28,9 +29,31 @@ pub(crate) struct Touched {
     at: Point3,
     found: Found,
     touch: Touch,
+    /// Whether a straight edge of one of the faces stands for the line: the
+    /// contacts along it are the touch, and this one only names a refusal.
+    stood: bool,
 }
 
 impl Touched {
+    /// Whether the point is no vertex: a straight edge that crosses the line
+    /// where a seam or an edge stands for it is cut where it crosses that one.
+    pub(crate) fn crosses_stood(
+        &self,
+        curve: &(dyn Curve + Send + Sync),
+    ) -> Result<bool, NewVertexError> {
+        if !self.stood || !curve.as_any().is::<Line>() {
+            return Ok(false);
+        }
+        let domain = curve.domain();
+        let ends = [
+            curve.evaluate(domain.start())?,
+            curve.evaluate(domain.end())?,
+        ];
+        Ok(ends
+            .into_iter()
+            .any(|at| from_line(&self.touch, at) > self.touch.band))
+    }
+
     /// `TangentContact` of the edge and the face that touch here.
     pub(crate) fn refusal(&self) -> BooleanFault {
         let (side, edge, face) = self.found;
@@ -45,16 +68,19 @@ impl Touched {
 
 /// The touch at a point of an edge that is inside `face` of the other body, if
 /// one face beside the edge, and no more, touches it, and neither of the two has
-/// a vertex within the band of the line (`<=`). No case is known that needs the
+/// a vertex within the band of the line (`<=`), unless a straight edge of one
+/// of them runs along the line there. A point that is not `inside` the face is
+/// taken only then. No case is known that needs the
 /// refusal of a second touching face, or of a vertex that no edge ends at: both
 /// are only defensive.
 pub(crate) fn inside(
     bodies: [&Body; 2],
     (edge, faces_beside): (Handle<Edge>, &[Handle<Face>]),
-    (face, at): (Handle<Face>, Point3),
+    (face, at, place): (Handle<Face>, Point3, PointInFace),
     found: Found,
-    tolerance: Tolerance,
+    rules: Rules,
 ) -> Result<Option<Touched>, NewVertexError> {
+    let tolerance = rules.tolerance;
     let side = found.0;
     let (body, other) = (bodies[side], bodies[1 - side]);
     let mut touching = Vec::new();
@@ -78,9 +104,19 @@ pub(crate) fn inside(
     {
         return Ok(None);
     }
-    for (body, face) in bodies.into_iter().zip(faces) {
-        if corner_in_band(body, face, &touch)? {
+    let mut stood = false;
+    for side in [0, 1].into_iter().filter(|_| rules.lines) {
+        let [own, far] = [side, 1 - side].map(|i| (bodies[i], faces[i]));
+        stood |= runs_along(own, far, &touch, tolerance)?;
+    }
+    if !stood {
+        if place != PointInFace::Inside {
             return Ok(None);
+        }
+        for (body, face) in bodies.into_iter().zip(faces) {
+            if corner_in_band(body, face, &touch)? {
+                return Ok(None);
+            }
         }
     }
     Ok(Some(Touched {
@@ -90,20 +126,8 @@ pub(crate) fn inside(
         at,
         found,
         touch,
+        stood,
     }))
-}
-
-/// The distance from `point` to the line of the touch, between its ends.
-fn off(touch: &Touch, point: Point3) -> f64 {
-    let [start, end] = touch.line;
-    let along = end - start;
-    let square = along.dot(along);
-    let part = if square > 0.0 {
-        ((point - start).dot(along) / square).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (point - (start + along * part)).length()
 }
 
 fn corner_in_band(body: &Body, face: Handle<Face>, touch: &Touch) -> Result<bool, TopologyError> {
@@ -201,6 +225,78 @@ fn comes_near_only_at(
     Ok(true)
 }
 
+/// Refuses two faces with a contact within the band of their line where another
+/// edge of either comes into the band, other than where it crosses the line at
+/// an end of such a contact.
+fn stood_alone(
+    bodies: [&Body; 2],
+    vertices: &[NewVertex],
+    contacts: &[EdgeContact],
+    tolerance: Tolerance,
+) -> Result<(), NewVertexError> {
+    let mut pairs: BTreeMap<_, (_, Vec<&EdgeContact>)> = BTreeMap::new();
+    for contact in contacts {
+        for [f, g] in stood_faces(bodies, contact, vertices, tolerance)? {
+            let ids = [bodies[0].faces().id(f)?, bodies[1].faces().id(g)?];
+            let entry = pairs.entry(ids).or_insert(([f, g], Vec::new()));
+            entry.1.push(contact);
+        }
+    }
+    for (faces, over) in pairs.into_values() {
+        let ends: Vec<&NewVertex> = (over.iter())
+            .flat_map(|contact| contact.ends.map(|end| &vertices[end]))
+            .collect();
+        let [a, b] = [0, 1].map(|i| vertices[over[0].ends[i]].position);
+        let Some(touch) = near(bodies, faces, a + (b - a) * 0.5, tolerance) else {
+            continue;
+        };
+        // The boundaries are looked at from the first end to the last: past
+        // them the line is off a face.
+        let [start, end] = touch.line;
+        let Ok(way) = (end - start).normalized() else {
+            continue;
+        };
+        let stations = ends.iter().map(|v| (v.position - start).dot(way));
+        let low = stations.clone().fold(f64::INFINITY, f64::min);
+        let high = stations.fold(f64::NEG_INFINITY, f64::max);
+        let touch = Touch {
+            line: [low, high].map(|station| start + way * station),
+            ..touch
+        };
+        for (i, operand) in [Operand::First, Operand::Second].into_iter().enumerate() {
+            let along: Vec<_> = (over.iter())
+                .filter_map(|contact| match contact.of[i] {
+                    Place::On(edge) => Some(edge),
+                    Place::In(_) => None,
+                })
+                .collect();
+            for edge in edges_of(bodies[i], faces[i])? {
+                if along.contains(&edge) {
+                    continue;
+                }
+                let mut cuts = Vec::new();
+                for &vertex in &ends {
+                    if is_on(bodies[i], operand, edge, vertex)? {
+                        cuts.push(vertex.position);
+                    }
+                }
+                let curve = bodies[i].edges().get(edge)?.curve();
+                if !comes_near_only_at(curve, &touch, &cuts, tolerance)? {
+                    let (side, edge, face) = over[0].found;
+                    let mut names = [EntityRef::edge(edge), EntityRef::face(face)];
+                    if side == 1 {
+                        names.reverse();
+                    }
+                    let [first, second] = names;
+                    let fault = BooleanFault::TangentContact { first, second };
+                    return Err(NewVertexError::Fault(fault));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The contacts of the touches, one for each stretch of a line that is inside
 /// both faces. `others` are the contacts along edges.
 ///
@@ -215,15 +311,19 @@ pub(crate) fn contacts(
     touched: &[Touched],
     vertices: &[NewVertex],
     others: &[EdgeContact],
-    tolerance: Tolerance,
+    rules: Rules,
 ) -> Result<Vec<EdgeContact>, NewVertexError> {
+    let tolerance = rules.tolerance;
     let mut pairs: BTreeMap<_, Vec<&Touched>> = BTreeMap::new();
-    for one in touched {
+    for one in touched.iter().filter(|one| !one.stood) {
         let ids = [
             bodies[0].faces().id(one.faces[0])?,
             bodies[1].faces().id(one.faces[1])?,
         ];
         pairs.entry(ids).or_default().push(one);
+    }
+    if rules.lines {
+        stood_alone(bodies, vertices, others, tolerance)?;
     }
     let mut taken = vec![false; vertices.len()];
     let mut made = Vec::new();

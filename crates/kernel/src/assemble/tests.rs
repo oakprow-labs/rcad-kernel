@@ -47,6 +47,7 @@ mod stacked_drums;
 mod stacked_rings;
 mod tangent_oracle;
 mod touches_inside;
+mod touches_on_a_seam;
 mod touching;
 mod touching_edges;
 mod turned_drums;

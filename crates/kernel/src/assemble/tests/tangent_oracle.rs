@@ -161,6 +161,8 @@ const SCENES: [Scene; 14] = [
             ]
         },
     },
+    // They touch at one point and no edge runs along a line, so the exact
+    // touch is still refused.
     Scene {
         name: "drums one above the other",
         part: 4,

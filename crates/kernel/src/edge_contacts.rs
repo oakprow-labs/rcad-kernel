@@ -6,7 +6,7 @@ use crate::face_groups::face_of;
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
 use crate::new_vertices::{Near, NewVertex, NewVertexError, circles_apart, new_vertices_along};
 use crate::split_faces::{SplitFaces, TouchedStretch};
-use crate::touch;
+use crate::touch::{self, Rules};
 use crate::{
     BooleanFault, EntityRef, Kind, LocateError, Operand, Operation, PointInFace, locate_in_face,
 };
@@ -116,9 +116,11 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
-    tolerance: Tolerance,
+    rules: impl Into<Rules>,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let found = edge_contacts(first, second, tolerance)?;
+    let rules = rules.into();
+    let tolerance = rules.tolerance;
+    let found = edge_contacts(first, second, rules)?;
     touching_among([first, second], found, tolerance)
 }
 
@@ -372,9 +374,11 @@ pub(crate) fn keep_off(
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,
-    tolerance: Tolerance,
+    rules: impl Into<Rules>,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let (vertices, contacts) = contacts_along(first, second, tolerance, true, |_, _| Ok(()))?;
+    let rules = rules.into();
+    let tolerance = rules.tolerance;
+    let (vertices, contacts) = contacts_along(first, second, rules, true, |_, _| Ok(()))?;
     let bodies = [first, second];
     for contact in &contacts {
         if !lifted(bodies, contact, tolerance)? {
@@ -429,22 +433,23 @@ pub(crate) fn labelled_contacts(
     tolerance: Tolerance,
     accept: impl Fn([&Body; 2], &EdgeContact) -> Result<(), NewVertexError>,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    contacts_along(first, second, tolerance, true, accept)
+    contacts_along(first, second, tolerance.into(), true, accept)
 }
 
 fn contacts_along(
     first: &Body,
     second: &Body,
-    tolerance: Tolerance,
+    rules: Rules,
     curved: bool,
     accept: impl Fn([&Body; 2], &EdgeContact) -> Result<(), NewVertexError>,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let (vertices, near, touched) = new_vertices_along(first, second, tolerance, curved)?;
+    let (vertices, near, touched) = new_vertices_along(first, second, rules, curved)?;
+    let tolerance = rules.tolerance;
     let bodies = [first, second];
     let found = all_stretches(bodies, &near, &vertices, tolerance, curved)?;
     let mut contacts = Vec::with_capacity(found.len());
     for ((ends, ..), (of, along, middle, found, range)) in found {
-        let (sides, on) = judged(bodies, of, along, middle, tolerance)?;
+        let (sides, on) = judged(bodies, of, along, middle, rules)?;
         let differ = sides.iter().any(|[left, right]| left != right);
         let contact = EdgeContact {
             ends,
@@ -458,7 +463,7 @@ fn contacts_along(
         accept(bodies, &contact)?;
         contacts.push(contact);
     }
-    for contact in touch::contacts(bodies, &touched, &vertices, &contacts, tolerance)? {
+    for contact in touch::contacts(bodies, &touched, &vertices, &contacts, rules)? {
         accept(bodies, &contact)?;
         contacts.push(contact);
     }
@@ -773,8 +778,10 @@ fn judged(
     of: [Place; 2],
     (owner, edge): Along,
     middle: Point3,
-    tolerance: Tolerance,
+    rules: impl Into<Rules>,
 ) -> Result<(Sides, OnPairs), NewVertexError> {
+    let rules = rules.into();
+    let tolerance = rules.tolerance;
     let tangent_of = |side: usize, edge: Handle<Edge>| -> Result<Vector3, NewVertexError> {
         let curve = bodies[side].edges().get(edge)?.curve();
         let tangent = curve.tangent(parameter_on(curve, middle, tolerance)?, tolerance)?;
@@ -787,6 +794,13 @@ fn judged(
     let two = ways(bodies[1], of[1], along, middle, tolerance)?;
     let mut on = [None; 4];
     let mut lies_on = [[None; 2]; 2];
+    // The pairs of directions that the bend tells apart, not the directions:
+    // only along a straight edge, which can stand for the line of a touch.
+    // Asking for one, and for two that leave the same way, is only defensive:
+    // no case is known where an answer needs either.
+    let mut bent = [false; 4];
+    let curve = bodies[owner].edges().get(edge)?.curve();
+    let straight = curve.as_any().is::<Line>();
     for (i, (f, a)) in one.into_iter().enumerate() {
         for (j, (g, b)) in two.into_iter().enumerate() {
             let faces = [(bodies[0], f), (bodies[1], g)];
@@ -797,6 +811,18 @@ fn judged(
                 lies_on[0][i] = Some(Lie::On { same });
                 lies_on[1][j] = Some(Lie::On { same });
                 on[2 * i + j] = Some([f, g]);
+            } else if rules.lines
+                && straight
+                && a.dot(b) > 0.0
+                && let Some(touch) = touch::near(bodies, [f, g], middle, tolerance)
+            {
+                let [first, second] = touch.outside.map(|outside| match outside {
+                    true => Lie::Outside,
+                    false => Lie::Inside,
+                });
+                lies_on[0][i].get_or_insert(first);
+                lies_on[1][j].get_or_insert(second);
+                bent[2 * i + j] = true;
             }
         }
     }
@@ -804,17 +830,21 @@ fn judged(
     let [a, b] = ways;
     // Faces that are on one another leave in one direction, and are labelled as
     // that. Of any other two that do, neither is in or out of the other.
-    let clash = if on.iter().all(Option::is_none) {
+    let clash = if on.iter().all(Option::is_none) && !bent.contains(&true) {
         alternate(a, b, along, tolerance.angular()).err()
     } else {
         let mut same = same_ways(a, b, tolerance.angular());
-        same.find(|&[i, j]| on[2 * i + j].is_none())
+        same.find(|&[i, j]| on[2 * i + j].is_none() && !bent[2 * i + j])
     };
-    if let Some([i, j]) = clash {
-        return Err(NewVertexError::Fault(BooleanFault::TangentContact {
+    // `TangentContact` of the face `i` of the first and `j` of the second.
+    let touching = |[i, j]: [usize; 2]| -> Result<_, NewVertexError> {
+        Ok(NewVertexError::Fault(BooleanFault::TangentContact {
             first: EntityRef::face(bodies[0].faces().id(one[i].0)?),
             second: EntityRef::face(bodies[1].faces().id(two[j].0)?),
-        }));
+        }))
+    };
+    if let Some(found) = clash {
+        return Err(touching(found)?);
     }
     // The way the arc's curve runs. With no edge of the first operand, the
     // stretch was found along that of the second, and `along` is its way.
@@ -841,6 +871,14 @@ fn judged(
         .zip(lies_on.into_iter().flatten())
     {
         *side = on.unwrap_or(*side);
+    }
+    // Beside a touch, two that cross there are not solved yet.
+    let differ = sides.iter().any(|[left, right]| left != right);
+    if let Some(place) = bent.iter().position(|&bent| bent)
+        && differ
+        && on.iter().all(Option::is_none)
+    {
+        return Err(touching([place / 2, place % 2])?);
     }
     Ok((sides, on))
 }

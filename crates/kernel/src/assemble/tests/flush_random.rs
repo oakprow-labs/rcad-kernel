@@ -320,10 +320,9 @@ fn drum_chains_of(seeds: impl Iterator<Item = u64>) -> Counted {
 fn chains_of_boxes_and_drums_on_shared_planes_agree_with_their_operands() {
     // Every other seed keeps a debug run short; the odd ones are on the large unit.
     let want = [
-        ("GuardBandViolation", 4),
-        ("NonManifoldResult", 3),
-        ("TangentContact", 16),
-        ("body", 169),
+        ("NonManifoldResult", 4),
+        ("TangentContact", 8),
+        ("body", 180),
     ];
     assert_counted(&drum_chains_of((0..16).step_by(2)), &want);
 }

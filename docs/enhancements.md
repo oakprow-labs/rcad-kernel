@@ -788,16 +788,21 @@ For parallel drums that overlap with their axes close, which are no matter of wa
 
 ## Touches along a line: what is still refused
 
-**What.** A boolean answers planes and cylinders that touch along a line only where the line is inside both faces (P5-41). Refused, as `TangentContact`:
-- A seam or a corner of either face within the band of the line, where the two surfaces are within the tolerance of each other, and an edge that comes into the band other than where it crosses the line, or crosses it at under about 20 degrees. An edge of a hole that passes within the band may be answered, where it comes within the tolerance of the other surface and so is a touch of its own.
+**What.** A boolean answers planes and cylinders that touch along a line where the line is inside both faces, or where a straight seam or edge is within the band of it, where the two surfaces are within the tolerance of each other (P5-41). Refused, as `TangentContact`:
+- A corner, or an edge that does not run along the line, that comes into the band other than where it crosses the line, or crosses it at under about 20 degrees. An edge of a hole that passes within the band may be answered, where it comes within the tolerance of the other surface and so is a touch of its own.
+- A seam or an edge past the band by less than a sixteenth of it, which counts as in it.
+- Two seams near one line that are apart but within 100 tolerances of each other, such as drums side by side whose seams are both near the line and do not face each other: the guard band refuses the two vertices, and the call is told as the touch.
+- Two faces that cross at the seam or edge that stands for the line: a box whose edge the round end of a drum is centred on, a drum whose axis is up to the width of the band past a side, or any ridge within the band (a later part of P5-41).
 - A face of the two with a spline edge, wherever that edge is: how near it comes to the line is not worked out.
 - A line that ends on the rim or the edge of both faces at once, drums that touch at one point, and an arc that leaves a point of the line.
 - A wall that leans from a plane, or from another wall, by a sine whose square times the radius is a 64th of the tolerance or more. The gap of a plane and a wall is taken to the radius, where a leaning rim reaches `r cos a`, and that of two walls in the cross-section of the wider: both are off by less than that product. Without this a very wide, very short drum, such as one of radius 2000 mm and height 0.1 mm at 1e-5 mm, would be taken as touching where it is further off.
 - A seam or an edge a few bands from the line, where a later step of the boolean cannot go on: such a call used to give no vouched-for result or a guard band fault, and is `TangentContact` too. Whatever stops a call that has taken up a touch is told so, but for `NonManifoldResult` and `VoidResult`. To tell whether it has, a call that fails looks for the touches a second time.
 
-Where a seam is in the band and the intersector gives no point on the line, the touch is not seen at all, and the call can be the internal fault `OddVertex` of `new_arcs`, as it was before: a drum of radius 2 beside a side of a box with its seam half a band from the line, at 2^-10 mm. So can a plug that leans in its hole by a fraction of the tolerance, beside a touch: `EndWithoutVertex`, `OddVertex` or `MidpointOnBoundary` instead of `TangentContact`. No wrong body was seen.
+Any of these may still be answered: a call that the lines refuse as a touch runs the steps again without them, which takes that much longer, and keeps a body, `NonManifoldResult` or `VoidResult` from that.
 
-**When it matters.** For parts drawn with a seam or an edge at the touch, as a drum with its seam on the side that rests.
+A seam or an edge in the band stands for the line only if it is straight and on the other face: a curved edge there is left as before. The vertices are then on it, up to the width of the band from the exact line: 0.2 mm for a radius of 2000 mm at 1e-5 mm. A plug that leans in its hole by a fraction of the tolerance, beside a touch, can fail with `EndWithoutVertex`, `OddVertex` or `MidpointOnBoundary` instead of `TangentContact`. No wrong body was seen.
+
+**When it matters.** For caps flush with a face of the other body, round ends on boxes and slots, and crossings beside a touch.
 
 **Options**
 1. **Leave them to the later parts of P5-41.** Recommended.
@@ -805,7 +810,7 @@ Where a seam is in the band and the intersector gives no point on the line, the 
 
 **Cost.** Nothing is wrong: the call hands the operands back.
 
-**Source.** P5-41, parts 2 and 3.
+**Source.** P5-41, parts 2 to 4.
 
 ## Random pairs and chains: what `run` refuses, and a near miss that measures wrong
 

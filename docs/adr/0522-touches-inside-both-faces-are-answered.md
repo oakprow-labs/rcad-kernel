@@ -45,4 +45,4 @@ ADR 0521 finds where two planes or cylinders touch and which face is outside the
 - docs/adr/0521-touch-judged-by-the-gap-along-one-direction.md
 - docs/plan.md, P5-41
 
-Edit (2027-01-02): a call with a touch and, elsewhere, a rim inside a wall is no longer always `TangentContact`. Where the rim is that of a plug with one solid on each side of the wall, the call now gives a body or `NonManifoldResult` (ADR PRNUM).
+Edit (2027-01-02): a call with a touch and, elsewhere, a rim inside a wall is no longer always `TangentContact`. Where the rim is that of a plug with one solid on each side of the wall, the call now gives a body or `NonManifoldResult` (ADR 0524).

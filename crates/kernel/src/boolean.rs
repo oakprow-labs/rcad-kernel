@@ -184,8 +184,9 @@ pub enum BooleanFault {
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch
-    /// without crossing. Planes and walls that touch along a line inside both
-    /// faces are answered. Lifted by P5-41, P5-59 and P5-69.
+    /// without crossing. Planes and walls that touch along a line are answered
+    /// where it is inside both faces, or where a straight seam or edge stands for
+    /// it. Lifted by P5-41, P5-59 and P5-69.
     #[non_exhaustive]
     TangentContact { first: EntityRef, second: EntityRef },
     /// Two branches of the intersection of two faces cross. Lifted by P5-42,

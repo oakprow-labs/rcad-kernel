@@ -793,12 +793,12 @@ For parallel drums that overlap with their axes close, which are no matter of wa
 - A seam or an edge past the band by less than a sixteenth of it, which counts as in it.
 - Two seams near one line that are apart but within 100 tolerances of each other, such as drums side by side whose seams are both near the line and do not face each other: the guard band refuses the two vertices, and the call is told as the touch.
 - Two faces that cross at the seam or edge that stands for the line: a box whose edge the round end of a drum is centred on, a drum whose axis is up to the width of the band past a side, or any ridge within the band (a later part of P5-41).
-
-Any of these may still be answered: a call that the lines refuse as a touch runs the steps again without them, which takes that much longer, and keeps a body, `NonManifoldResult` or `VoidResult` from that.
 - A face of the two with a spline edge, wherever that edge is: how near it comes to the line is not worked out.
 - A line that ends on the rim or the edge of both faces at once, drums that touch at one point, and an arc that leaves a point of the line.
 - A wall that leans from a plane, or from another wall, by a sine whose square times the radius is a 64th of the tolerance or more. The gap of a plane and a wall is taken to the radius, where a leaning rim reaches `r cos a`, and that of two walls in the cross-section of the wider: both are off by less than that product. Without this a very wide, very short drum, such as one of radius 2000 mm and height 0.1 mm at 1e-5 mm, would be taken as touching where it is further off.
 - A seam or an edge a few bands from the line, where a later step of the boolean cannot go on: such a call used to give no vouched-for result or a guard band fault, and is `TangentContact` too. Whatever stops a call that has taken up a touch is told so, but for `NonManifoldResult` and `VoidResult`. To tell whether it has, a call that fails looks for the touches a second time.
+
+Any of these may still be answered: a call that the lines refuse as a touch runs the steps again without them, which takes that much longer, and keeps a body, `NonManifoldResult` or `VoidResult` from that.
 
 A seam or an edge in the band stands for the line only if it is straight and on the other face: a curved edge there is left as before. The vertices are then on it, up to the width of the band from the exact line: 0.2 mm for a radius of 2000 mm at 1e-5 mm. A plug that leans in its hole by a fraction of the tolerance, beside a touch, can fail with `EndWithoutVertex`, `OddVertex` or `MidpointOnBoundary` instead of `TangentContact`. No wrong body was seen.
 

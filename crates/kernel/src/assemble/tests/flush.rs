@@ -3,8 +3,10 @@
 
 use super::drums_on_planes::{assert_told as assert_calls, body};
 use super::touching_edges::{Grid, Operand, PLAIN, assert_oracle, go, grids, made};
+use super::turned_drums::{leaned, slanted};
 use super::*;
 use crate::boolean::run::{RunError, run};
+use crate::test_lean::Off;
 use crate::{BooleanFault, BooleanOptions, BooleanResult, Entry, Fate, Inventory, Kind};
 use std::collections::BTreeSet;
 use topology::{Entity, StableId};
@@ -654,18 +656,34 @@ fn three_slabs_stacked_with_gaps_under_the_tolerance_give_one_body_in_every_orde
     }
 }
 
-// Each pair shares half of its height: the walls are on one another.
+// Each pair shares the rim at its foot, and the top of the second is cut at a
+// lean inside the first's wall.
 #[test]
 fn drums_that_share_a_whole_rim_are_still_refused() {
     let low = drum(&world(), [0.0; 3], [2.0, 4.0], 0.3).body;
-    let high = drum(&world(), [0.0, 0.0, 2.0], [2.0, 4.0], 0.3).body;
+    let high = slanted(0.0, 2.0, 0.3);
     assert_fault([&low, &high], |fault| {
         matches!(fault, BooleanFault::EdgeOnFace { .. })
     });
     // Two rings with the same bore.
-    assert_fault([&ringed(0.0), &ringed(2.0)], |fault| {
+    let cut = leaned(&ringed(0.0), [0.0, 0.0, 2.0], Off::Above);
+    assert_fault([&ringed(0.0), &cut], |fault| {
         matches!(fault, BooleanFault::EdgeOnFace { .. })
     });
+}
+
+// Each pair shares half of its height: the walls are on one another.
+#[test]
+fn drums_and_rings_that_share_half_their_height_are_joined() {
+    let low = drum(&world(), [0.0; 3], [2.0, 4.0], 0.3).body;
+    let high = drum(&world(), [0.0, 0.0, 2.0], [2.0, 4.0], 0.3).body;
+    let union = body(24.0 * PI, 32.0 * PI, [4, 7, 5]);
+    let half = body(8.0 * PI, 16.0 * PI, [2, 3, 3]);
+    assert_calls([&low, &high], [union, half, half, half], 1.0, "drums");
+    let union = body(30.0 * PI, 70.0 * PI, [8, 14, 8]);
+    let half = body(10.0 * PI, 30.0 * PI, [4, 6, 4]);
+    let pair = [&ringed(0.0), &ringed(2.0)];
+    assert_calls(pair, [union, half, half, half], 1.0, "rings");
 }
 
 /// A ring of radius 3 with a bore of 2, from `z` up by 4.
@@ -701,10 +719,12 @@ fn a_drum_on_the_mouth_of_an_equal_blind_hole_is_still_refused() {
         // wall of the hole, with both solids outside it. A cap that reaches
         // into the hole is answered: see
         // `a_cap_sunk_in_a_blind_hole_shuts_a_cavity_in`.
-        let outer = drum(&world(), [4.0, 4.0, 7.0], [3.0, 3.0], 0.3).body;
-        let core = drum(&world(), [4.0, 4.0, 6.0], [2.0, 5.0], 0.3).body;
+        let outer = drum(&world(), [4.0, 4.0, 6.0], [3.0, 4.0], 0.3).body;
+        let core = drum(&world(), [4.0, 4.0, 5.0], [2.0, 6.0], 0.3).body;
         let tube = go(Operation::Subtraction, [&outer, &core], 0).unwrap();
-        assert_fault([holed.body(), tube.body()], |fault| {
+        // The foot is cut at a lean inside the hole.
+        let tube = leaned(tube.body(), [4.0, 4.0, 7.0], Off::Below);
+        assert_fault([holed.body(), &tube], |fault| {
             matches!(fault, BooleanFault::EdgeOnFace { .. })
         });
     }

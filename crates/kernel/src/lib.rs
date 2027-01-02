@@ -337,6 +337,9 @@
 #[cfg(test)]
 extern crate self as rcad_kernel;
 
+#[cfg(test)]
+mod test_lean;
+
 mod arc_edges;
 mod assemble;
 mod boolean;

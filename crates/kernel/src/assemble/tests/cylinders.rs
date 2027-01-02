@@ -14,6 +14,7 @@ use crate::boolean::run::run;
 use crate::boolean::run::{Failure, RunError};
 use crate::face_groups::choose::ChooseError;
 use crate::new_arcs::NewArcError;
+use crate::test_lean::{Off, cut_at_a_lean};
 use crate::{BooleanFault, BooleanOptions};
 use intersect::IntersectError;
 use std::f64::consts::TAU;
@@ -707,14 +708,76 @@ fn parallel_walls_that_touch_from_outside_are_answered() {
 }
 
 // Faces on one cylinder, which no step takes yet (P5-39).
+/// The drum of the first's radius from `low`, its top cut at a lean through the
+/// height `top`.
+fn lean_topped(at: &Place, [low, top]: [f64; 2], seam: f64) -> Solid {
+    let s = at.scale;
+    let mut whole = along(at, [0.0, 0.0, low], [RADIUS, top - low + 2.0], seam);
+    let height = at.to.origin() + at.to.z_axis() * (top * s);
+    let plane = Frame::new(height, at.to.z_axis(), at.to.x_axis(), tolerance()).unwrap();
+    whole.body = cut_at_a_lean(&whole.body, &plane, 0.25, Off::Above, 16.0 * s, tolerance());
+    whole
+}
+
+#[test]
+fn drums_whose_walls_overlap_are_joined() {
+    // A drum on one cylinder with the first that reaches past it, and a short
+    // one flush at its foot.
+    for which in 0..4 {
+        let at = place(which);
+        let cube = at.scale * at.scale * at.scale;
+        let square = at.scale * at.scale;
+        let disc = PI * RADIUS * RADIUS;
+        let side = 2.0 * PI * RADIUS;
+        let solid = |height: f64| {
+            let [volume, area] = [disc * height * cube, (side * height + 2.0 * disc) * square];
+            Some([volume, area])
+        };
+        for (other, want) in [
+            (
+                along(&at, [0.0, 0.0, 3.0], [RADIUS, HEIGHT], 4.0),
+                [solid(13.0), solid(7.0), solid(3.0), solid(3.0)],
+            ),
+            (
+                along(&at, [0.0; 3], [RADIUS, 4.0], 4.0),
+                [solid(10.0), solid(4.0), solid(6.0), None],
+            ),
+        ] {
+            each_call(
+                &first(&at.to, at.scale),
+                &other,
+                |operation, swapped, found| {
+                    let what = format!("{which} {operation:?} {swapped}");
+                    let result = found.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    let body = result.body();
+                    let call = match operation {
+                        Operation::Union => 0,
+                        Operation::Intersection => 1,
+                        Operation::Subtraction => 2 + usize::from(swapped),
+                    };
+                    let Some(want) = want[call] else {
+                        assert!(body.shells().is_empty(), "{what}");
+                        return;
+                    };
+                    let found = measures(body, 600.0 * cube);
+                    for (found, want) in found.into_iter().zip(want) {
+                        assert!((found - want).abs() < 1e-6 * want, "{what}: {found} {want}");
+                    }
+                },
+            );
+        }
+    }
+}
+
 #[test]
 fn drums_with_faces_on_one_surface_are_refused() {
     for which in 0..4 {
         let at = place(which);
-        // One wall, and a short drum flush at the foot with its whole rim.
+        // One wall, and a short drum flush at the foot with its whole rim, each
+        // with its top cut at a lean inside the other's wall.
         let others = [
-            along(&at, [0.0, 0.0, 3.0], [RADIUS, HEIGHT], 4.0),
-            along(&at, [0.0; 3], [RADIUS, 4.0], 4.0),
+            lean_topped(&at, [3.0, 6.0], 4.0),
+            lean_topped(&at, [0.0, 2.0], 4.0),
         ];
         for other in &others {
             assert_refused(&at, other, "flush", |error| {

@@ -7,6 +7,7 @@ use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
 use crate::new_vertices::circles_apart;
 use crate::new_vertices::lying::shares_only_points;
+use crate::test_lean::{Off, cut_at_a_lean};
 use crate::{BooleanOptions, Operation, boolean};
 use geometry::{Circle, Curve, Cylinder, Ellipse, ParameterRange, RigidTransform};
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
@@ -621,14 +622,36 @@ fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_let_lie_there()
     }
 }
 
+#[test]
+fn a_rim_partly_along_the_edge_of_a_wall_that_faces_the_same_way_is_taken() {
+    let low = stepped_drum();
+    for eighth in 0..8 {
+        let high = on_the_step(f64::from(eighth) * PI / 4.0);
+        let (low, high) = pair(&low, &high);
+        for (a, b) in [(&low, &high), (&high, &low)] {
+            let found = touching_contacts(a, b, tolerance());
+            assert!(found.is_ok(), "{eighth}: {found:?}");
+        }
+    }
+}
+
 // Half of the rim at the height of the step is along the wall's edge, and the
 // other half is inside the wall.
 #[test]
 fn a_rim_partly_along_the_edge_of_a_wall_and_partly_inside_it_is_refused() {
     let low = stepped_drum();
     for eighth in 0..8 {
+        // Its top is cut at a lean inside the wall that goes on up.
         let high = on_the_step(f64::from(eighth) * PI / 4.0);
-        let (low, high) = pair(&low, &high);
+        let top = Frame::new(
+            p(0.0, 0.0, 3.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            tolerance(),
+        )
+        .unwrap();
+        let cut = cut_at_a_lean(&high, &top, 0.25, Off::Above, 16.0, tolerance());
+        let (low, high) = pair(&low, &cut);
         for (a, b) in [(&low, &high), (&high, &low)] {
             let found = touching_contacts(a, b, tolerance());
             assert!(

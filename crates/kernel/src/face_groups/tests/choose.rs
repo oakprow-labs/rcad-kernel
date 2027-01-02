@@ -11,6 +11,7 @@ use crate::face_groups::choose::{
 };
 use crate::locate_solid::PointInSolidError;
 use crate::new_vertices::NewVertexError;
+use crate::test_lean::{Off, cut_at_a_lean};
 use topology::BodyKind;
 
 const OPERATIONS: [Operation; 3] = [
@@ -767,6 +768,27 @@ fn a_box_that_stands_on_a_cube_has_its_vertices_found() {
     assert_eq!(new_vertices(&first, &second, tolerance()).unwrap().len(), 4);
 }
 
+#[test]
+fn faces_on_one_cylinder_that_face_one_way_are_taken_to_a_choice() {
+    let to = world();
+    let round = |[low, high]: [f64; 2], seam| drum(&to, [0.0, 0.0, low], [2.0, high - low], seam);
+    // A copy, one in the other, one past the other.
+    for [first, second] in [
+        [round([0.0, 8.0], 1.0), round([0.0, 8.0], 2.0)],
+        [round([0.0, 8.0], 1.0), round([2.0, 6.0], 2.0)],
+        [round([0.0, 8.0], 1.0), round([2.0, 12.0], 2.0)],
+    ] {
+        let ids = IdSource::new();
+        let [first, second] = [first, second].map(|solid| {
+            let mut body = Body::new(ids.clone());
+            body.copy_from_with_new_ids(&solid.body).unwrap();
+            body
+        });
+        let found = new_vertices(&first, &second, tolerance());
+        assert!(found.is_ok(), "{found:?}");
+    }
+}
+
 // Such faces are left to later tasks. The points of a group may all miss the
 // place where they lie on each other, so the step that finds the new vertices
 // has to refuse them: an edge of one of them then lies in the other.
@@ -775,6 +797,26 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
     let to = world();
     let cube = || boxed(&to, [0.0; 3], [8.0; 3]);
     let round = |[low, high]: [f64; 2], seam| drum(&to, [0.0, 0.0, low], [2.0, high - low], seam);
+    // The drum from `low` to `high` with its top cut at a lean half way up.
+    let cut = |[low, high]: [f64; 2], seam| {
+        let mut solid = round([low, high], seam);
+        let middle = 0.5 * (low + high);
+        let place = Frame::new(
+            Point3::new(0.0, 0.0, middle),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            tolerance(),
+        );
+        solid.body = cut_at_a_lean(
+            &solid.body,
+            &place.unwrap(),
+            0.25,
+            Off::Above,
+            16.0,
+            tolerance(),
+        );
+        solid
+    };
     // Two tolerances short of flush, and within what the second stores.
     let short = |low, high| {
         let mut solid = boxed(&to, low, high);
@@ -805,10 +847,11 @@ fn faces_on_one_surface_are_refused_before_a_choice_is_made() {
             cube(),
             over(drum(&to, [4.0, 4.0, 8.0 + 2.0 * T], [2.0, 8.0], 1.0)),
         ],
-        // On one cylinder: a copy, one in the other, one past the other.
-        [round([0.0, 8.0], 1.0), round([0.0, 8.0], 2.0)],
-        [round([0.0, 8.0], 1.0), round([2.0, 6.0], 2.0)],
-        [round([0.0, 8.0], 1.0), round([2.0, 12.0], 2.0)],
+        // On one cylinder, cut at a lean inside the other's wall: flush, one in
+        // the other, one past the other.
+        [round([0.0, 8.0], 1.0), cut([0.0, 8.0], 4.0)],
+        [round([0.0, 8.0], 1.0), cut([2.0, 6.0], 4.0)],
+        [round([0.0, 8.0], 1.0), cut([2.0, 12.0], 4.0)],
     ] {
         let ids = IdSource::new();
         let [first, second] = [first, second].map(|solid| {

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::new_vertices::new_vertices_along;
+use crate::test_lean::{Off, cut_at_a_lean};
 use crate::{BooleanOptions, boolean};
 use std::slice::from_ref;
 use topology::MeasureOptions;
@@ -15,6 +16,19 @@ const OPPOSITE: Lie = Lie::On { same: false };
 
 const EAST: [f64; 3] = [1.0, 0.0, 0.0];
 const WEST: [f64; 3] = [-1.0, 0.0, 0.0];
+
+/// [`standing`] with its top cut at a lean through the height `top`: an ellipse
+/// edge in a shared wall, which is still refused.
+fn slanted(radius: f64, [x, y, z]: [f64; 3], top: f64, seam: f64) -> Body {
+    let whole = standing(radius, [x, y, z], top - z + 2.0, seam);
+    leaned(&whole, [x, y, top])
+}
+
+/// `body` with what is above a leaning plane through `at` cut off.
+fn leaned(body: &Body, [x, y, z]: [f64; 3]) -> Body {
+    let place = frame(p(x, y, z), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+    cut_at_a_lean(body, &place, 0.25, Off::Above, 16.0, tolerance())
+}
 
 /// A drum of radius 2 and height 4 that stands on `base`, its seam toward
 /// `seam`.
@@ -307,9 +321,12 @@ fn a_rim_that_touches_the_side_of_a_face_is_still_tangent() {
 
 #[test]
 fn drums_that_stand_on_one_another_are_still_refused() {
-    // One inside the other's wall for half its height.
+    // One inside the other's wall for half its height, cut at a lean there.
     let low = drum([0.0, 0.0, 0.0], EAST);
-    assert_not_touching(&low, &drum([0.0, 0.0, 2.0], WEST));
+    assert_not_touching(
+        &low,
+        &slanted(2.0, [0.0, 0.0, 2.0], 3.0, std::f64::consts::PI),
+    );
 }
 
 #[test]
@@ -326,7 +343,7 @@ fn drums_that_stand_on_one_another_are_contacts_of_the_boolean() {
 #[test]
 fn a_rim_that_lies_in_a_wall_is_still_refused() {
     let low = drum([0.0, 0.0, 0.0], EAST);
-    let high = drum([0.0, 0.0, 2.0], EAST);
+    let high = slanted(2.0, [0.0, 0.0, 2.0], 3.0, 0.0);
     assert_not_touching(&low, &high);
     assert_refused_by_the_boolean(&low, &high);
 }
@@ -377,13 +394,12 @@ fn rims_of_drums_that_overlap_lie_in_walls() {
     for (seam, count) in [(0.0, 2), (1.0, 4)] {
         let (low, high) = pair(&low, &standing(2.0, [0.0, 0.0, 1.0], 4.0, seam));
         assert_rims_in_walls(&low, &high, count);
-        assert_not_touching(&low, &high);
-        assert_refused_by_the_boolean(&low, &high);
+        let cut = slanted(2.0, [0.0, 0.0, 1.0], 2.0, seam);
+        assert_not_touching(&low, &cut);
+        assert_refused_by_the_boolean(&low, &cut);
         // Both rims of a short drum are in one wall.
         let (low, short) = pair(&low, &standing(2.0, [0.0, 0.0, 1.0], 1.0, seam));
         assert_rims_in_walls(&low, &short, count);
-        assert_not_touching(&low, &short);
-        assert_refused_by_the_boolean(&low, &short);
     }
 }
 
@@ -402,7 +418,7 @@ fn rims_lie_in_a_wall_that_is_off_by_less_than_the_tolerance() {
         for (a, b) in [(&low, &high), (&high, &low)] {
             assert_eq!(on_rims(a, b).1.len(), 4, "{radius} {x}");
         }
-        assert_not_touching(&low, &high);
+        assert_not_touching(&low, &slanted(radius, [x, 0.0, 1.0], 2.0, 1.0));
     }
 }
 
@@ -440,8 +456,9 @@ fn rims_of_a_plug_in_a_hole_lie_in_its_wall() {
     let ring = boolean(outer, core, Operation::Subtraction, options)
         .unwrap()
         .into_body();
-    assert_not_touching(&holed(), &ring);
-    assert_refused_by_the_boolean(&holed(), &ring);
+    let cut = leaned(&ring, [0.0, 0.0, 2.0]);
+    assert_not_touching(&holed(), &cut);
+    assert_refused_by_the_boolean(&holed(), &cut);
 }
 
 #[test]
@@ -559,7 +576,8 @@ fn a_rim_has_a_stretch_in_a_wall_that_it_lies_in() {
     let (long, _) = pair(&cylinder(2.0, 8.0, &wide, tolerance()).unwrap().body, &cube);
     let wall = face_at(&long, p(2.0, 4.0, 8.0));
     assert_eq!(rim_stretches((&long, wall), &drum, true), Ok(1));
-    assert_refused_by_the_boolean(&long, &drum);
+    let cut = slanted(2.0, [4.0, 4.0, 8.0], 9.0, 0.0);
+    assert_refused_by_the_boolean(&long, &cut);
 }
 
 // Not at exactly the tolerance: the last bit of a cosine is in the radius there.
@@ -725,7 +743,7 @@ fn a_rim_on_a_rim_is_one_contact_for_each_stretch() {
             }
         }
         // Flush at the foot: a rim on a rim, and one wall inside the other.
-        let flush = standing(2.0, [0.0, 0.0, 0.0], 5.0, seam);
+        let flush = slanted(2.0, [0.0, 0.0, 0.0], 2.0, seam);
         assert_not_touching(&low, &flush);
         assert_refused_by_the_boolean(&low, &flush);
     }
@@ -759,8 +777,9 @@ fn a_rim_on_a_rim_where_the_bodies_only_touch_is_refused_as_well() {
     let sleeve = boolean(outer, core, Operation::Subtraction, options)
         .unwrap()
         .into_body();
-    assert_not_touching(&ring, &sleeve);
-    assert_refused_by_the_boolean(&ring, &sleeve);
+    let cut = leaned(&sleeve, [0.0, 0.0, 2.5]);
+    assert_not_touching(&ring, &cut);
+    assert_refused_by_the_boolean(&ring, &cut);
 }
 
 #[test]
@@ -855,7 +874,7 @@ fn arcs_that_overlap_in_two_places_are_a_contact_in_each() {
     }
     // A third of the height of each is inside the other's wall.
     let sunk = three_quarters(2.0, 2.0, std::f64::consts::PI);
-    assert_not_touching(&low, &sunk);
+    assert_not_touching(&low, &leaned(&sunk, [0.0, 0.0, 3.0]));
 }
 
 // Each is three quarters of a drum, and they share two quarters of the disc at
@@ -1026,6 +1045,27 @@ fn a_piece_is_the_one_with_both_the_ends_and_the_middle() {
         );
         for ends in [[0, 0], [1, 1], [0, 2]] {
             assert_eq!(piece(ends, middle), None, "{angle}: {ends:?}");
+        }
+    }
+}
+
+// Each pair overlaps with both solids on one side of the shared walls.
+#[test]
+fn rims_in_walls_that_face_one_way_are_contacts_of_the_boolean() {
+    let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
+    let others = [
+        standing(2.0, [0.0, 0.0, 1.0], 4.0, 0.0),
+        standing(2.0, [0.0, 0.0, 1.0], 1.0, 1.0),
+        standing(2.0, [0.0, 0.0, 0.0], 5.0, 1.0),
+        standing(2.0 + 63.0 / 64.0 * T, [0.0, 0.0, 1.0], 4.0, 1.0),
+        standing(2.0, [63.0 / 64.0 * T, 0.0, 1.0], 4.0, 1.0),
+        three_quarters(2.0, 2.0, std::f64::consts::PI),
+    ];
+    for other in &others {
+        let (a, b) = pair(&low, other);
+        for (a, b) in [(&a, &b), (&b, &a)] {
+            let found = touching_contacts(a, b, tolerance());
+            assert!(found.is_ok(), "{found:?}");
         }
     }
 }

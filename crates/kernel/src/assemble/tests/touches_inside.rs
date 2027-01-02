@@ -2,11 +2,13 @@
 //! beside them that are still refused (docs/plan.md P5-41).
 
 use super::random::{bounds, kind};
+use super::turned_drums::leaned;
 use super::*;
 use crate::boolean::run::{RunError, run};
 use crate::edge_contacts::{Lie, Place};
 use crate::locate::boundary_of;
 use crate::new_arcs::NewArcError;
+use crate::test_lean::Off;
 use crate::{BooleanOptions, EntityRef};
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Curve, Cylinder, Line, ParameterRange};
@@ -467,6 +469,13 @@ fn holed(radius: f64) -> Body {
     made(Operation::Subtraction, &plate, &drill)
 }
 
+/// [`sleeve`] with its foot cut at a lean through the height 2, inside a hole
+/// of its bore's radius from 0 to 4: an ellipse edge in a shared wall, which is
+/// still refused.
+fn leaning_sleeve() -> Body {
+    leaned(&sleeve(), [0.0, 0.0, 2.0], Off::Below)
+}
+
 /// `plate` with a block above it whose face on x = `face` is beside a pin of
 /// radius 2 on the z axis, and a column that holds the block.
 fn with_a_wall_above(plate: &Body, [face, low]: [f64; 2]) -> Body {
@@ -492,6 +501,35 @@ fn sleeve() -> Body {
     made(Operation::Subtraction, &outer, &core)
 }
 
+// The bore of the sleeve is on the wall of the hole with both solids outside it,
+// so the two overlap there, and the sleeve's outer wall touches the block above.
+#[test]
+fn a_sleeve_in_a_hole_beside_a_touch_is_answered() {
+    // The sleeve is 6 high, its lower half in the plate.
+    let shared = || Made(6.75 * PI, [4, 6, 4]);
+    for (face, low) in [(2.5, 4.1), (2.5, 5.0), (3.0, 5.0)] {
+        let plate = with_a_wall_above(&holed(2.0), [face, low]);
+        // The plate, the column over it and the block, less what two share.
+        let block = (4.0 - face) * 8.0 * (8.0 - low);
+        let solid = 256.0 - 16.0 * PI + 4.0 * (low - 3.5) + block - 2.0;
+        let touches = face == 2.5;
+        let union = if touches {
+            NOT_MANIFOLD
+        } else {
+            Made(solid + 6.75 * PI, [34, 58, 27])
+        };
+        let less = if touches { [33, 55, 25] } else { [32, 54, 25] };
+        let other = if touches { [5, 7, 4] } else { [4, 6, 4] };
+        let want = [
+            union,
+            shared(),
+            Made(solid - 6.75 * PI, less),
+            Made(6.75 * PI, other),
+        ];
+        assert_told([&plate, &sleeve()], T, want, &format!("{face} {low}"));
+    }
+}
+
 // The rims of the ring's bore lie in the wall of the hole, and its outer wall
 // touches the face of the block above. The line starts 1.6 bands above the rim
 // of the hole at `low` 4.1; nearer, the block is in the guard band of the plate.
@@ -500,11 +538,11 @@ fn a_rim_in_a_wall_beside_a_touch_is_refused_as_the_touch() {
     let touching = || all(|| TOUCHING);
     for low in [4.1, 5.0] {
         let both = with_a_wall_above(&holed(2.0), [2.5, low]);
-        assert_either_way(&both, &sleeve(), touching, &format!("both {low}"));
+        assert_either_way(&both, &leaning_sleeve(), touching, &format!("both {low}"));
     }
     // The rim alone, with the block half a unit off the ring.
     let rim = with_a_wall_above(&holed(2.0), [3.0, 5.0]);
-    assert_either_way(&rim, &sleeve(), || all(|| EDGE_ON_FACE), "rim");
+    assert_either_way(&rim, &leaning_sleeve(), || all(|| EDGE_ON_FACE), "rim");
     // The touch alone, with a wider hole.
     let pin = drum(&world(), [0.0, 0.0, 1.0], [2.0, 6.0], 2.0).body;
     let touch = with_a_wall_above(&holed(3.0), [2.0, 5.0]);
@@ -700,7 +738,7 @@ fn a_refused_touch_names_the_first_touch_with_the_first_operand_first() {
     let to = world();
     // The block and the ring each have an edge on a face of the other.
     let plate = with_a_wall_above(&holed(2.0), [2.5, 5.0]);
-    let [plate, ring] = on_one_source([&plate, &sleeve()], 0);
+    let [plate, ring] = on_one_source([&plate, &leaning_sleeve()], 0);
     let on_wall = |p: Point3| p.x == 2.5;
     let of_plate = edges_at(&plate, |p| p.x == 2.5 && p.z == 5.0);
     let of_ring = edges_at(&ring, |p| p.z == 7.0 && p.x.hypot(p.y) > 2.25);

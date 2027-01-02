@@ -46,3 +46,5 @@ The drawn edge departs from docs/design.md, "a face or edge that is kept whole k
 docs/plan.md P5-38, P5-39 and P5-53; docs/design.md on history; `crates/kernel/src/assemble.rs` (`pairs`, `keep_whole`), `crates/kernel/src/assemble/history.rs` (`overlaps`, `tell_overlap`, `tell_drawn`); `crates/kernel/src/assemble/tests/flush.rs`; `crates/kernel/tests/boolean_refusals.rs`; ADR 454, ADR 501, ADR 504, ADR 505. No other kernel was consulted.
 
 Edit (2026-12-31): PR #508. The rules for an overlap now also apply where its outline is a circle or an ellipse: a rim of the second operand drawn inside a face of the first is a `Piece` with a new ID, and an uncut rim stores the larger tolerance. A tool that only stands on the target along a rim leaves no mark on it.
+
+Edit (2027-01-01): PR #523. A seam is an exception where two walls are one: the second operand's seam inside a wall of the first is marked as only touched, and is not to be drawn there. Walls on one another are still refused, so no answer shows it yet.

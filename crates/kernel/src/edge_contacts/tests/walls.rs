@@ -339,3 +339,151 @@ fn a_wall_with_an_edge_on_a_callers_own_curve_has_no_span_and_is_one_with_none()
     assert_eq!(span(&own, wall_of(&own), &axis).unwrap(), None);
     assert_one(&low, &own, false, "own");
 }
+
+/// A drum of radius 2 from `foot`, 3 long along `up`, its seam `seam` radians
+/// round from x.
+fn seamed(foot: f64, up: Vector3, seam: f64) -> Body {
+    let (sin, cos) = seam.sin_cos();
+    let toward = v(cos, sin, 0.0);
+    let toward = (toward - up * toward.dot(up)).normalized().unwrap();
+    let place = frame(p(0.0, 0.0, foot), up, toward);
+    cylinder(2.0, 3.0, &place, tolerance()).unwrap().body
+}
+
+/// The part of a drum of radius 2 from `foot` between the angles of each of
+/// `arcs`, pushed 3 along `up`, closed by a line if the arcs are no whole turn.
+fn of_arcs(foot: f64, up: Vector3, arcs: &[[f64; 2]]) -> Body {
+    let x = (EAST - up * EAST.dot(up)).normalized().unwrap();
+    let place = frame(p(0.0, 0.0, foot), up, x);
+    let mut ends = Vec::new();
+    let mut curves = Vec::new();
+    for &[from, to] in arcs {
+        let range = ParameterRange::new(from, to).unwrap();
+        let arc = Circle::new(place, 2.0, range, tolerance()).unwrap();
+        ends.extend([from, to].map(|t| arc.evaluate(t).unwrap()));
+        curves.push(ProfileCurve::Circle(arc));
+    }
+    if arcs[arcs.len() - 1][1] - arcs[0][0] < std::f64::consts::TAU {
+        let back = Line::between(ends[ends.len() - 1], ends[0], tolerance()).unwrap();
+        curves.push(ProfileCurve::Line(back));
+    }
+    let profile = Profile::new(curves, Vec::new(), tolerance().angular(), tolerance()).unwrap();
+    let made = crate::extrude_solid(&profile, up * 3.0, tolerance(), IdSource::new()).unwrap();
+    pair(made.body(), made.body()).0
+}
+
+/// The contacts of two bodies with walls on one another, which no boolean takes
+/// yet, judged as [`touching_contacts`] judges them, in both orders.
+fn judged_both(a: &Body, b: &Body) -> [Result<Vec<EdgeContact>, NewVertexError>; 2] {
+    let (a, b) = pair(a, b);
+    [[&a, &b], [&b, &a]].map(|bodies| {
+        let [a, b] = bodies;
+        let found = labelled_contacts(a, b, tolerance(), |_, _| Ok(()))?;
+        Ok(touching_among(bodies, found, tolerance())?.1)
+    })
+}
+
+/// For each straight contact, whether it is inside a face, and whether the
+/// bodies cross there.
+#[track_caller]
+fn straight(a: &Body, b: &Body) -> [Vec<(bool, bool)>; 2] {
+    judged_both(a, b).map(|contacts| {
+        let contacts = contacts.unwrap();
+        // Rims are arcs all along.
+        assert!(contacts.iter().all(|c| c.range.is_none() || c.crosses));
+        let mut found: Vec<_> = contacts
+            .iter()
+            .filter(|c| c.range.is_none())
+            .map(|c| {
+                let inside = c.of.iter().any(|place| matches!(place, Place::In(_)));
+                (inside, c.crosses)
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    })
+}
+
+#[test]
+fn a_seam_inside_the_others_wall_parts_nothing() {
+    let low = seamed(0.0, UP, 0.0);
+    let touched = vec![(true, false); 2];
+    assert_eq!(
+        straight(&low, &seamed(1.0, UP, 1.0)),
+        [touched.clone(), touched]
+    );
+}
+
+#[test]
+fn a_seam_on_a_seam_stays_an_arc() {
+    let low = seamed(0.0, UP, 0.0);
+    let arc = vec![(false, true)];
+    assert_eq!(straight(&low, &seamed(1.0, UP, 0.0)), [arc.clone(), arc]);
+}
+
+// Half way between two of 32 places round the rim, the comparison that lists the
+// pair sees less than the tolerance of both offsets, and all labels are On.
+#[test]
+fn a_seam_in_a_listed_wall_that_is_not_one_goes_on_crossing() {
+    let low = seamed(0.0, UP, 0.0);
+    let (sin, cos) = (std::f64::consts::PI / 32.0).sin_cos();
+    let (seam_sin, seam_cos) = 1.0_f64.sin_cos();
+    for (off, crosses) in [(0.998 * T, false), (1.002 * T, true)] {
+        let foot = p(off * cos, off * sin, 1.0);
+        let place = frame(foot, UP, v(seam_cos, seam_sin, 0.0));
+        let high = cylinder(2.0, 3.0, &place, tolerance()).unwrap().body;
+        let want = vec![(true, crosses); 2];
+        assert_eq!(straight(&low, &high), [want.clone(), want], "{off}");
+    }
+}
+
+// All its labels are on the other too, but the two faces beside it are two.
+#[test]
+fn an_edge_between_two_faces_of_one_wall_is_an_arc_in_the_others_wall() {
+    use std::f64::consts::{PI, TAU};
+    let halves = of_arcs(0.0, UP, &[[0.0, PI], [PI, TAU]]);
+    let whole = seamed(1.0, UP, 1.0);
+    // The other's seam is inside one half, and parts nothing there.
+    let want = vec![(true, false), (true, true), (true, true)];
+    assert_eq!(straight(&halves, &whole), [want.clone(), want]);
+}
+
+// Each drum leans by half a tolerance over its height, far past the angular
+// one.
+#[test]
+fn a_seam_that_leans_on_a_wall_within_the_tolerance_goes_on() {
+    let low = seamed(0.0, UP, 0.0);
+    let slope = 0.5 * T / 3.0;
+    for (up, seam, want) in [
+        (leaning(slope), 0.0, vec![(false, true)]),
+        (leaning(slope), 1.0, vec![(true, false); 2]),
+        (
+            v(0.0, slope, 1.0).normalized().unwrap(),
+            0.0,
+            vec![(false, true)],
+        ),
+    ] {
+        let high = seamed(1.0, up, seam);
+        assert_eq!(straight(&low, &high), [want.clone(), want], "{up:?} {seam}");
+    }
+}
+
+// A side of the half drum is between its wall and a flat face, and is no seam.
+#[test]
+fn the_side_of_a_leaning_part_of_a_drum_is_still_on_a_face() {
+    let low = seamed(0.0, UP, 0.0);
+    let half = [[1.0, 1.0 + std::f64::consts::PI]];
+    for found in judged_both(&low, &of_arcs(1.0, UP, &half)) {
+        assert!(found.is_ok(), "{found:?}");
+    }
+    let leans = of_arcs(1.0, leaning(0.5 * T / 3.0), &half);
+    for found in judged_both(&low, &leans) {
+        assert!(
+            matches!(
+                found,
+                Err(NewVertexError::Fault(BooleanFault::EdgeOnFace { .. }))
+            ),
+            "{found:?}"
+        );
+    }
+}

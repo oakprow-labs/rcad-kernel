@@ -17,8 +17,9 @@ use numeric::Tolerance;
 use std::collections::BTreeMap;
 use topology::{Body, Edge, Face, Handle, StableId, TopologyError};
 
-#[cfg(test)]
 mod walls;
+
+pub(crate) use walls::one_wall;
 
 const SIDES: [Operand; 2] = [Operand::First, Operand::Second];
 
@@ -58,7 +59,7 @@ pub(crate) struct EdgeContact {
     pub(crate) of: [Place; 2],
     /// Whether it is an arc: a face of one is on a face of the other there, or
     /// the boundaries cross. If not, they only touch, as they are also taken to
-    /// where [`part_nothing`] says so.
+    /// where [`part_nothing`] or [`parts_nothing`] says so.
     pub(crate) crosses: bool,
     /// For each operand, its faces on the left and on the right of the arc's
     /// curve, which is the first operand's edge if it has one, else the
@@ -110,17 +111,32 @@ pub(crate) fn on_face((_, edge, face): Found) -> BooleanFault {
 /// are bodies with faces on one another that [`edge_contacts`] refuses, and
 /// bodies whose walls leave a shared rim together (see
 /// [`walls_leave_together`]) or part from a rim inside a wall (see
-/// [`wall_parts`]).
+/// [`wall_parts`]). A seam inside a wall of the other that parts nothing (see
+/// [`parts_nothing`]) is only touched, and one on a seam may lean.
 pub(crate) fn touching_contacts(
     first: &Body,
     second: &Body,
     tolerance: Tolerance,
 ) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
-    let (vertices, contacts) = edge_contacts(first, second, tolerance)?;
+    let found = edge_contacts(first, second, tolerance)?;
+    touching_among([first, second], found, tolerance)
+}
+
+/// [`touching_contacts`] of the contacts that were `found`.
+fn touching_among(
+    [first, second]: [&Body; 2],
+    (vertices, mut contacts): (Vec<NewVertex>, Vec<EdgeContact>),
+    tolerance: Tolerance,
+) -> Result<(Vec<NewVertex>, Vec<EdgeContact>), NewVertexError> {
     let mut refused = Vec::new();
-    for contact in &contacts {
+    for contact in &mut contacts {
+        let seam = parts_nothing([first, second], contact, tolerance)?;
+        if seam && contact.of.iter().any(|at| matches!(at, Place::In(_))) {
+            contact.crosses = false;
+        }
         let uncut = contact.crosses
-            && (!has_ends(contact, &vertices) || !is_arc([first, second], contact.of, tolerance)?);
+            && (!has_ends(contact, &vertices)
+                || !seam && !is_arc([first, second], contact.of, tolerance)?);
         if uncut
             || wall_parts([first, second], contact)?
             || walls_leave_together([first, second], contact, &vertices, tolerance)?
@@ -132,6 +148,23 @@ pub(crate) fn touching_contacts(
         return Err(NewVertexError::Fault(on_face(found)));
     }
     Ok((vertices, contacts))
+}
+
+/// Whether a contact has nothing to part: both faces of each body there are on
+/// a face of the other, and it is the same two faces all the way, walls that are
+/// one. That is a seam of one body inside a wall of the other, or on its seam.
+fn parts_nothing(
+    bodies: [&Body; 2],
+    contact: &EdgeContact,
+    tolerance: Tolerance,
+) -> Result<bool, NewVertexError> {
+    let mut lies = contact.sides.iter().flatten();
+    let all_on = lies.all(|lie| matches!(lie, Lie::On { .. }));
+    let mut pairs = contact.on.iter().flatten();
+    let Some(&pair) = pairs.next() else {
+        return Ok(false);
+    };
+    Ok(all_on && pairs.all(|&other| other == pair) && one_wall(bodies, pair, tolerance)?)
 }
 
 /// Whether a contact is a rim inside a wall that is not on a wall beside the
@@ -965,7 +998,8 @@ const NEAR: f64 = 0.5;
 /// directions must be near one another: see [`NEAR`].
 ///
 /// Walls are compared only over the angles that both have, and need not be one
-/// surface. Whether they are is for `walls_are_one`, which no step asks yet.
+/// surface. Whether they are is asked of [`one_wall`] by what draws on them or
+/// takes a contact to part nothing.
 fn overlapping(
     faces: [(&Body, Handle<Face>); 2],
     ways: [Vector3; 2],

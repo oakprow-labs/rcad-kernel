@@ -1,6 +1,6 @@
 //! When two walls are on one cylinder.
 
-use super::NewVertexError;
+use crate::LocateError;
 use crate::locate::boundary_of;
 use geometry::{Circle, Curve, Cylinder, Ellipse, Frame, Line};
 use numeric::Tolerance;
@@ -16,7 +16,7 @@ pub(super) fn walls_are_one(
     faces: [(&Body, Handle<Face>); 2],
     [first, second]: [&Cylinder; 2],
     tolerance: Tolerance,
-) -> Result<bool, NewVertexError> {
+) -> Result<bool, LocateError> {
     let axis = first.frame();
     let [one, two] = faces;
     let spans = [span(one.0, one.1, axis)?, span(two.0, two.1, axis)?];
@@ -25,6 +25,29 @@ pub(super) fn walls_are_one(
     };
     let heights = [a[0].max(b[0]), a[1].min(b[1])];
     Ok(heights[0] < heights[1] && walls_apart(first, second, heights) < tolerance.linear())
+}
+
+/// [`walls_are_one`] for a face of each operand. `false` if either is no wall.
+pub(crate) fn one_wall(
+    bodies: [&Body; 2],
+    faces: [Handle<Face>; 2],
+    tolerance: Tolerance,
+) -> Result<bool, LocateError> {
+    let mut walls = Vec::with_capacity(2);
+    for (body, face) in bodies.into_iter().zip(faces) {
+        walls.push(
+            body.faces()
+                .get(face)?
+                .surface()
+                .as_any()
+                .downcast_ref::<Cylinder>(),
+        );
+    }
+    let [Some(first), Some(second)] = walls[..] else {
+        return Ok(false);
+    };
+    let faces = [(bodies[0], faces[0]), (bodies[1], faces[1])];
+    walls_are_one(faces, [first, second], tolerance)
 }
 
 /// How far two cylinders are from being one between two heights along the
@@ -46,7 +69,7 @@ pub(super) fn span(
     body: &Body,
     face: Handle<Face>,
     axis: &Frame,
-) -> Result<Option<[f64; 2]>, NewVertexError> {
+) -> Result<Option<[f64; 2]>, LocateError> {
     let mut all = [f64::INFINITY, f64::NEG_INFINITY];
     for halfedge in boundary_of(body, face)?.halfedges {
         let edge = body.halfedges().get(halfedge)?.edge();
@@ -64,7 +87,7 @@ pub(super) fn span(
 pub(super) fn heights_of(
     curve: &(dyn Curve + Send + Sync),
     axis: &Frame,
-) -> Result<Option<[f64; 2]>, NewVertexError> {
+) -> Result<Option<[f64; 2]>, LocateError> {
     let up = axis.z_axis();
     let any = curve.as_any();
     let domain = curve.domain();

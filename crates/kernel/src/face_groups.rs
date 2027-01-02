@@ -8,6 +8,7 @@
 pub(crate) mod choose;
 mod inside;
 
+use crate::edge_contacts::Lie;
 use crate::face_pairs::faces_by_id;
 use crate::locate::boundary_of;
 use crate::split_faces::{SplitFaces, Touch, TouchedStretch};
@@ -84,7 +85,8 @@ impl From<GeometryError> for FaceGroupError {
 ///
 /// # Errors
 ///
-/// [`FaceGroupError::OneSided`] if an arc does not part two groups, and
+/// [`FaceGroupError::OneSided`] if an arc does not part two groups and is not
+/// labelled as on the other body in the same way on both sides, and
 /// [`FaceGroupError::NoInsidePoint`] if a group does not have two such points, or
 /// if 4096 places of each face do not find them. A face that is on neither a
 /// plane nor a cylinder is [`BooleanFault::UnsupportedSurface`].
@@ -94,7 +96,7 @@ pub(crate) fn face_groups(
 ) -> Result<Vec<FaceGroup>, FaceGroupError> {
     let pieces = Pieces::of(split)?;
     let groups = pieces.connected()?;
-    pieces.check_sides(&groups, &split.arcs)?;
+    pieces.check_sides(&groups, &split.arcs, &split.labels)?;
     let mut found = Vec::new();
     for faces in groups {
         let inside = pieces.two_inside(&faces, (&split.touches, &split.stretches), tolerance)?;
@@ -170,11 +172,14 @@ impl<'a> Pieces<'a> {
         Ok(groups)
     }
 
-    /// That each arc has two groups beside it.
+    /// That each arc has two groups beside it, unless both its sides are on a
+    /// face of the other body in one way, as along a seam on a seam: such an
+    /// arc parts nothing.
     fn check_sides(
         &self,
         groups: &[Vec<Handle<Face>>],
         arcs: &[Handle<HalfEdge>],
+        labels: &[(Handle<HalfEdge>, [Lie; 2])],
     ) -> Result<(), FaceGroupError> {
         let mut group_of = HashMap::new();
         for (index, faces) in groups.iter().enumerate() {
@@ -182,7 +187,12 @@ impl<'a> Pieces<'a> {
         }
         for &arc in arcs {
             let [face, beyond] = self.beside(arc)?;
-            if group_of.get(&face) == group_of.get(&beyond) {
+            let within = || {
+                labels.iter().any(|&(of, [left, right])| {
+                    of == arc && left == right && matches!(left, Lie::On { .. })
+                })
+            };
+            if group_of.get(&face) == group_of.get(&beyond) && !within() {
                 let face = self.name(face)?;
                 return Err(FaceGroupError::OneSided { face });
             }

@@ -424,3 +424,21 @@ fn drilling_through_the_outline_of_a_flush_plug_is_still_refused() {
     let on = matches!(error.fault(), BooleanFault::EdgeOnFace { .. });
     assert!(on, "{error:?}");
 }
+
+// A shaft of radius 2 from 0 to 9 with collars of radius 3 from 2 to 3 and
+// from 5 to 7.
+#[test]
+fn a_shaft_through_two_collars_is_joined_to_both() {
+    for to in near(1.0) {
+        let shaft = drum(&to, [0.0; 3], [2.0, 9.0], 0.0).body;
+        let low = collar(&to, 3.0, [2.0, 3.0], 1.0);
+        let high = collar(&to, 3.0, [5.0, 7.0], 2.0);
+        let one = made(Operation::Union, [&shaft, &low]);
+        let both = made(Operation::Union, [&one, &high]);
+        // The drums, and what the collars add: rings of 5 over heights 1 and
+        // 2. The area is the ends and what is bare of the shaft, and of each
+        // collar its outside and its two sides.
+        assert_measured(&both, [51.0 * PI, (8.0 + 24.0 + 16.0 + 22.0) * PI]);
+        assert_eq!(counts_of(&both)[4..], [1, 0]);
+    }
+}

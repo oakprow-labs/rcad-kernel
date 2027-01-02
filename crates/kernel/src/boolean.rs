@@ -170,9 +170,9 @@ pub enum BooleanFault {
     /// Flat faces on one another are answered, and so are walls of one
     /// cylinder, as a plug in a hole or two drums that overlap. A circle or
     /// ellipse edge in a cylinder's wall, or along an edge of the other body,
-    /// is refused, but for a circle in a wall that is one with a wall of its
-    /// own body's, and a circle along a circle edge where the two are one
-    /// circle and the walls leave it in opposite directions or are such
+    /// is refused, but for a circle in a wall that is one cylinder with a wall
+    /// beside the circle, and a circle along a circle edge where the two are
+    /// one circle and the walls leave it in opposite directions or are such
     /// walls.
     /// Bodies that only touch along a straight edge are answered, and so are
     /// bodies that cross along a straight edge of one that is inside a face of

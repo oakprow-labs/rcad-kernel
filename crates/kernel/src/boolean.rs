@@ -453,8 +453,8 @@ pub(crate) fn counts(body: &Body) -> String {
 /// Walls on one cylinder with one solid on each side may lie on one another,
 /// as a plug in a hole or a collar on a shaft.
 ///
-/// These are a typed error: walls on one cylinder with both solids inside, an edge
-/// in a face but for the cases that
+/// These are a typed error: walls on one cylinder with both solids on one side, an
+/// edge in a face but for the cases that
 /// [`EdgeOnFace`](BooleanFault::EdgeOnFace) says are answered, tangent contact,
 /// equal cylinders that cross, a sheet, a cavity, and any face that is on
 /// neither a plane nor a cylinder, even one far from the other body.

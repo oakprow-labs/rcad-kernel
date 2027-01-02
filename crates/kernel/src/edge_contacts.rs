@@ -366,8 +366,8 @@ pub(crate) fn keep_off(
 /// so do circle and ellipse edges that lie in a flat face, and circle edges
 /// that lie in a wall or run along a circle edge of the other. Any other curved
 /// edge that shares a stretch with a face is `EdgeOnFace`, as is a contact that
-/// only a stored tolerance makes. So are faces on one another, wherever any two
-/// of them are not planes.
+/// only a stored tolerance makes. So are faces on one another, where any two of
+/// them are neither planes nor walls of one cylinder with a solid on each side.
 pub(crate) fn edge_contacts(
     first: &Body,
     second: &Body,

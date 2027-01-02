@@ -1385,6 +1385,21 @@ The random ring sweep (`assemble/tests/ring_sectors.rs`) allowed `EdgeOnFace`
 for any pair with a shared wall. It now allows it only where the two walls have
 both solids on one side, which is a stronger check.
 
+Two tests of the touches inside faces (`assemble/tests/touches_inside.rs`)
+asked for a refusal of a pin in a hole of its radius beside a touch. Each keeps
+its name and asks it of a thin ring whose bore is on the hole, with both solids
+on one side:
+
+- `a_rim_in_a_wall_beside_a_touch_is_refused_as_the_touch`: the expected
+  refusals are the same; its touch alone, with a wider hole, is as before.
+- `a_refused_touch_names_the_first_touch_with_the_first_operand_first`: the
+  block and the ring's outer wall are named. The case of the cube and the drum is
+  as before.
+
+The old pin scenes are in `a_pin_in_a_hole_beside_a_touch_is_answered`: where
+the pin touches the block the union is `NonManifoldResult`, and else it is a
+body; the intersection is empty and each difference is its first body.
+
 ## Bodies that stand on one another are answered (P5-38, stacked) — 2026-12-30
 
 Flat faces that lie on one another with one body on each side are not refused

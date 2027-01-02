@@ -59,8 +59,8 @@ fn a_drum_that_rests_near_its_seam_only_touches_the_cube() {
         for linear in LINEAR {
             for gap in GAPS {
                 for (r, parts) in [
-                    (2.0, [0.0, 0.1, 0.5, 0.6, -0.99, 0.99, 1.07]),
-                    (200.0, [0.0, 0.1, -0.5, 0.6, -0.99, 0.99, 1.07]),
+                    (2.0, [0.0, 0.1, 0.5, 0.6, -0.99, 0.99, 1.07, -1.07]),
+                    (200.0, [0.0, 0.1, -0.5, 0.6, -0.99, 0.99, 1.07, -1.07]),
                 ] {
                     for part in parts {
                         let turn = part * band(r, linear, gap);
@@ -81,7 +81,7 @@ fn a_thin_drum_that_rests_near_its_seam_only_touches_the_cube() {
     let r = 0.05;
     for (place, to) in near(1.0).iter().enumerate() {
         for gap in GAPS {
-            for part in [0.1, -0.5, 0.99, 1.07] {
+            for part in [0.1, -0.5, 0.99, 1.07, -1.07] {
                 let turn = part * band(r, linear, gap);
                 let drum = resting(to, [4.0, 2.0], [r, 4.0], gap * linear, turn);
                 let want = || resting_alone(r, linear, gap, part);
@@ -374,4 +374,136 @@ fn a_box_whose_edge_lies_on_a_touch_line_only_touches_the_drum() {
             (found, want) => assert_eq!(found, want, "{operation:?} {swapped}"),
         }
     }
+}
+
+/// The volumes or refusals of the union, the intersection, the first less the
+/// second and the second less the first at the tolerance `linear`, each volume
+/// within `allowed`.
+fn assert_volumes(
+    operands: [&Body; 2],
+    linear: f64,
+    (want, allowed): ([Result<f64, &str>; 4], f64),
+    what: &str,
+) {
+    let tolerance = Tolerance::new(linear, 1e-11).unwrap();
+    let calls = [
+        (Operation::Union, false),
+        (Operation::Intersection, false),
+        (Operation::Subtraction, false),
+        (Operation::Subtraction, true),
+    ];
+    for ((operation, swapped), want) in calls.into_iter().zip(want) {
+        let mut solids = operands;
+        if swapped {
+            solids.reverse();
+        }
+        let [first, second] = on_one_source(solids, 0);
+        let options = BooleanOptions::default().with_tolerance(tolerance);
+        let what = format!("{what} {operation:?} {swapped}");
+        match (run(operation, first, second, options), want) {
+            (Ok(made), Ok(want)) => {
+                made.body().validate_geometry(tolerance).unwrap();
+                let [found, _] = measures(made.body(), 1000.0);
+                assert!((found - want).abs() <= allowed, "{what}: {found} {want}");
+            }
+            (found, want) => {
+                let found = found.map(|_| "a body").map_err(|e| kind(&e));
+                assert_eq!(found.err().as_deref(), want.err(), "{what}");
+            }
+        }
+    }
+}
+
+// The top of the drum is level with the top of the cube and its axis is just
+// past the side: the edge between them is in the band of a touch whose line is
+// off the top, and the drum crosses the side. No line stands for anything.
+#[test]
+fn a_drum_level_with_the_top_and_just_past_the_side_is_still_cut() {
+    for (linear, parts) in [(T, [0.1, 0.5, 0.9]), (1e-5, [0.4, 0.7, 0.8])] {
+        for part in parts {
+            let past = part * (4.0 * linear).sqrt();
+            let place = frame(&world(), [8.0 + past, 2.0, 6.0], [0.0, 1.0, 0.0], RIGHT);
+            let drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
+            let segment = 4.0 * (past / 2.0).acos() - past * (4.0 - past * past).sqrt();
+            let both = 4.0 * segment;
+            let want = [
+                Ok(512.0 + 16.0 * PI - both),
+                Ok(both),
+                Ok(512.0 - both),
+                Ok(16.0 * PI - both),
+            ];
+            let what = format!("{linear} {part}");
+            assert_volumes(
+                [&cube(&world()), &drum],
+                linear,
+                (want, 32.0 * linear),
+                &what,
+            );
+        }
+    }
+}
+
+// The box is flat on the slab and its near side is over the round, past the
+// line where the top turns into it by less than the band. Between the two the
+// union has a hollow that narrows to nothing there, and one of the answers
+// is a refusal of that.
+#[test]
+fn a_box_just_past_the_rounded_edge_of_a_slab_is_still_answered() {
+    let linear = 1e-5;
+    let to = world();
+    let slab_volume = 480.0 + 8.0 * PI;
+    for (part, gap, joins) in [(0.3, -0.5, false), (0.99, 0.5, true)] {
+        let past = part * f64::sqrt(4.0 * linear);
+        let slab = rounded_slab(&to);
+        let bottom = 8.0 + gap * linear;
+        let over = boxed(&to, [6.0 + past, 2.0, bottom], [10.0, 6.0, 10.0]).body;
+        let box_volume = (4.0 - past) * 4.0 * (10.0 - bottom);
+        let union = if joins {
+            Ok(slab_volume + box_volume)
+        } else {
+            Err("NonManifoldResult")
+        };
+        let want = [union, Ok(0.0), Ok(slab_volume), Ok(box_volume)];
+        let what = format!("{part} {gap}");
+        assert_volumes([&slab, &over], linear, (want, 32.0 * linear), &what);
+    }
+}
+
+// A drum rests over the edge of the top at x 8, which is 0.3 bands short of
+// its line, and reaches past both ends of the cube. Its seam is in the band too.
+#[test]
+fn a_drum_over_an_edge_with_its_seam_in_the_band_is_still_answered() {
+    let to = world();
+    let turned = band(2.0, T, -0.5);
+    for part in [0.5, 0.9] {
+        let axis = [8.0 + 0.3 * 2.0 * turned, -2.0];
+        let drum = resting(&to, axis, [2.0, 12.0], -0.5 * T, part * turned);
+        let want = [Err("NonManifoldResult"), Ok(0.0), Ok(512.0), Ok(48.0 * PI)];
+        let what = format!("{part}");
+        assert_volumes([&cube(&to), &drum], T, (want, 32.0 * T), &what);
+    }
+}
+
+// A drum with its seam by the line rests beside where the slab's flat top turns
+// into the round. The seam's contacts show the touch and a later step stops:
+// the call is still told as the touch.
+#[test]
+fn a_call_that_fails_beside_a_seam_over_a_rounded_edge_is_told_as_the_touch() {
+    let turn = -1.07 * band(2.0, T, 0.5);
+    let axis = [6.0 - 1.01 * f64::sqrt(4.0 * T), 2.0];
+    for (place, to) in near(1.0).iter().enumerate() {
+        let drum = resting(to, axis, [2.0, 4.0], -0.5 * T, turn);
+        let operands = [&rounded_slab(to), &drum];
+        assert_told(operands, T, refused_all(), &format!("{place}"));
+    }
+}
+
+// The box reaches over the round from past the line, as in the scenes above,
+// but no answer comes without the lines: the calls stay refused.
+#[test]
+fn a_box_past_the_rounded_edge_that_is_not_solved_stays_refused() {
+    let to = world();
+    let x = 6.0 + 0.3 * f64::sqrt(4.0 * T);
+    let over = boxed(&to, [x, 2.0, 8.0], [10.0, 6.0, 10.0]).body;
+    assert_told([&rounded_slab(&to), &over], T, refused_all(), "past");
 }

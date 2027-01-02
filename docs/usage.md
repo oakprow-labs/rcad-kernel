@@ -5445,8 +5445,9 @@ one radius on one axis, of more than the tolerance and less than 100 tolerances,
 is then `GuardBandViolation`, and so are two drums on one axis that stand on one
 another and whose radii differ by more than the tolerance and less than 100
 tolerances. Two drums of one radius on one axis whose caps are sunk into one
-another by the tolerance or more, and less than about 100 tolerances, are
-`EdgeOnFace`, wherever their seams are.
+another by more than the tolerance, and less than about 100 tolerances, are
+`EdgeOnFace`, wherever their seams are. Sunk by exactly the tolerance, the last
+bits pick what comes back ([enhancements](enhancements.md)).
 Long drums that are slightly tilted on one another can be `TangentContact`
 ([enhancements](enhancements.md)).
 

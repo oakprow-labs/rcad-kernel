@@ -401,8 +401,6 @@ fn seams_in_line_refuse_gaps_and_steps_only_while_their_vertices_are_near() {
     }
 }
 
-// Of one radius and sunk by no more than the tolerance, the rims are too near
-// to be two and too far apart to be one.
 #[test]
 fn caps_of_one_radius_sunk_by_more_than_the_tolerance_are_joined() {
     for seam in [0.0, 1.0, PI] {
@@ -426,7 +424,8 @@ fn caps_of_one_radius_sunk_by_more_than_the_tolerance_are_joined() {
     }
 }
 
-// Of one radius, the rim of each runs along the wall of the other. A smaller
+// Of one radius and sunk by the tolerance or more and less than about 100
+// tolerances, the rims are too near to be two and too far apart to be one. A smaller
 // drum sunk into a wider one is a plain union once its rim is clear of the cap.
 #[test]
 fn caps_of_one_radius_sunk_are_edge_on_face_and_a_smaller_drum_sinks_in() {

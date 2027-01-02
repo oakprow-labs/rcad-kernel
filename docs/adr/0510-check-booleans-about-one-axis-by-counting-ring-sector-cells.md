@@ -29,3 +29,5 @@ Booleans of drums, rings and wedges on one axis are about to answer more pairs, 
 
 - crates/test-bodies/src/cells.rs (the same method for boxes)
 - crates/kernel/src/boolean.rs (the faults, and that their order is not promised)
+
+Edit (2027-01-02): PR #PRNUM answers every pair of the sweep that `not_yet_answered` excused, so that function is gone from `crates/kernel/src/assemble/tests/ring_sectors.rs` and no `EdgeOnFace` is allowed there any more.

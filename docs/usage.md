@@ -5385,9 +5385,9 @@ The call is still `BooleanFault::TangentContact` where another edge or a corner
 comes near the line, where the line ends on the rim or edge of both with no seam
 or edge along it, where an arc leaves a point of the line, where two faces cross
 at that seam or edge, or where a wall leans against the other far for its radius.
-It is too where two seams near one line are apart but within 100 tolerances of
-each other. Where no vertex or edge says that there is a touch, the call can be
-`BooleanFault::Unsolved` instead.
+Where two seams near one line are apart but within 100 tolerances of each other,
+it is that or `GuardBandViolation`. Where no vertex or edge says that there is a
+touch, the call can be `BooleanFault::Unsolved` instead.
 
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are

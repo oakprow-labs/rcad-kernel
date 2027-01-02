@@ -5356,8 +5356,8 @@ assert_eq!(pipe.body().faces().len(), 4);
 **Not supported yet**, each a typed error: an edge along which the two bodies
 cross while it lies in a face,
 except as said below, a curved edge that lies in a
-cylinder's wall or along an edge of the other body (a circle along a circle
-edge is answered, as said below), tangent contact other than that
+cylinder's wall or along an edge of the other body (circles are answered in the
+cases said below), tangent contact other than that
 said below, equal
 cylinders that cross, a sheet, a cavity in an operand or in the result, and any
 face that is on neither a plane nor a cylinder, even one far from the other
@@ -5432,8 +5432,10 @@ vertices where the tool's rims and seam meet the target's edges: a plate less a
 plug that sits inside its hole keeps its 7 faces and their IDs, with 12
 vertices and 17 edges where it had 10 and 15. A union whose walls shut a hollow
 in is `BooleanFault::VoidResult`, as where a plug stops above the floor of a
-blind hole. Walls with a slanted or wavy edge where they are shared are refused
-as `EdgeOnFace`. A plug flush with the faces of its plate leaves its rims
+blind hole. Walls with a slanted or wavy edge where they are shared, as of a
+drum cut at a lean or a hole drilled across, are refused as `EdgeOnFace`. A
+slot with a drum of the radius of its round end in it is
+`BooleanFault::TangentContact`, for the flat sides run into the shared wall. A plug flush with the faces of its plate leaves its rims
 in them as circles, and a wall through one of those, as of a drill that takes
 the plug out again, is `EdgeOnFace` too ([enhancements](enhancements.md)).
 
@@ -5556,6 +5558,25 @@ let error = boolean(kept, copy, Operation::Union, options).unwrap_err();
 assert!(matches!(error.fault(), BooleanFault::InvalidOperand { .. }));
 let (kept, _copy) = error.into_operands();
 assert_eq!(kept.faces().len(), 6);
+
+// A drum of radius 1 mm from the height `z`, its seam turned by `seam`.
+let drum = |z: f64, seam: f64, height: f64| -> Result<_, Box<dyn std::error::Error>> {
+    let side = Vector3::new(seam.cos(), seam.sin(), 0.0);
+    let frame = Frame::new(Point3::new(0.0, 0.0, z), up, side, tolerance)?;
+    let circle = Circle::new(frame, 1.0, turn, tolerance)?;
+    extruded(vec![ProfileCurve::Circle(circle)], height)
+};
+// A plug fills the drilled hole, and the walls that lay on one another go.
+let plug = drum(0.0, 1.0, 2.0)?;
+let filled = boolean(made.into_body(), plug, Operation::Union, BooleanOptions::default())?;
+let volume = filled.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 200.0).abs() < 1e-9);
+// A drum stands on an equal one, turned: the two rims are one.
+let (low, high) = (drum(0.0, 0.0, 3.0)?, drum(3.0, 1.0, 2.0)?);
+let stack = boolean(low, high, Operation::Union, BooleanOptions::default())?;
+let volume = stack.body().volume(&MeasureOptions::default())?;
+assert!((volume.value() - 5.0 * PI).abs() < 1e-9);
+assert_eq!(stack.body().faces().len(), 4);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

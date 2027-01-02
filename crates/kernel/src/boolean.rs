@@ -160,8 +160,8 @@ pub enum BooleanFault {
     #[non_exhaustive]
     UnsupportedSurface { face: EntityRef },
     /// Two faces on one surface overlap. No call gives this yet: flat faces
-    /// and cylinder walls that overlap are answered. Lifted by P5-39, P5-59
-    /// and P5-70.
+    /// and cylinder walls that overlap are answered. Lifted by P5-59 and
+    /// P5-70.
     #[non_exhaustive]
     CoincidentFaces { first: EntityRef, second: EntityRef },
     /// An edge lies in a face of the other operand: faces overlap there, or the
@@ -180,7 +180,7 @@ pub enum BooleanFault {
     /// the edge must run along that face, or the two edges along each other,
     /// within the angular tolerance: one that leans by more is refused. So are
     /// two edges that part by the tolerance or more before the end of the
-    /// stretch. Lifted by P5-39.
+    /// stretch.
     #[non_exhaustive]
     EdgeOnFace { edge: EntityRef, face: EntityRef },
     /// Two faces, or an edge of one operand and a face of the other, touch

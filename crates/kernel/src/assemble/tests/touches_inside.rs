@@ -170,7 +170,8 @@ fn equal_drums_side_by_side_are_still_refused() {
 }
 
 // A drum of radius 2 beside a side of the cube stays within the tolerance of it
-// for an arc of `2 acos(1 - T / 2)` to each side of the line.
+// for an arc of `2 acos(1 - T / 2)` to each side of the line. Flush with the
+// cube at both ends, its line ends on the rims of both.
 #[test]
 fn a_seam_in_the_band_beside_the_line_is_still_refused() {
     let linear: f64 = 1e-5;
@@ -179,13 +180,9 @@ fn a_seam_in_the_band_beside_the_line_is_still_refused() {
     for turn in [-1.0, 1.0] {
         for part in [0.1, 0.9, 1.1] {
             let seam = PI + turn * part * band;
-            let drum = drum(&to, [10.0, 4.0, 2.0], [2.0, 4.0], seam).body;
-            let want = if part < 1.0 {
-                [(); 4].map(|()| TOUCHING)
-            } else {
-                [NOT_MANIFOLD, NOTHING, CUBE, Made(16.0 * PI, [4, 5, 3])]
-            };
-            assert_told([&cube(&to), &drum], linear, want, &format!("{turn} {part}"));
+            let drum = drum(&to, [10.0, 4.0, 0.0], [2.0, 8.0], seam).body;
+            let what = format!("{turn} {part}");
+            assert_told([&cube(&to), &drum], linear, refused_all(), &what);
         }
     }
 }
@@ -324,11 +321,12 @@ fn a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact() {
     let slab = boxed(&to, [0.0; 3], [8.0, 8.0, 4.0]).body;
     let band = (1.0 - T / 2.0).acos();
     for part in [-0.9, -0.5, 0.5, 0.9] {
-        // Along y, with the seam `part` bands round from the lowest line.
+        // Along y and flush with both sides, with the seam `part` bands round
+        // from the lowest line.
         let (sin, cos) = (part * band).sin_cos();
-        let lying = |at| {
-            let place = frame(&to, at, [0.0, 1.0, 0.0], [sin, 0.0, -cos]);
-            cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
+        let lying = |[x, _, z]: [f64; 3]| {
+            let place = frame(&to, [x, 0.0, z], [0.0, 1.0, 0.0], [sin, 0.0, -cos]);
+            cylinder(2.0, 8.0, &place, tolerance()).unwrap().body
         };
         let what = format!("floor and wall {part}");
         assert_told(

@@ -3,7 +3,7 @@
 
 use super::random::kind;
 use super::touches_inside::{
-    CUBE, NOT_MANIFOLD, NOTHING, Told, assert_either_way, assert_told, cube, made,
+    CUBE, NOT_MANIFOLD, NOTHING, Told, assert_either_way, assert_told, cube, made, refused_all,
 };
 use super::*;
 use crate::BooleanOptions;
@@ -11,7 +11,7 @@ use crate::boolean::run::run;
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Line, ParameterRange};
 
-use Told::{Body as Made, Refused};
+use Told::Body as Made;
 
 const GAPS: [f64; 5] = [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0];
 const LINEAR: [f64; 2] = [1e-5, T];
@@ -30,6 +30,27 @@ fn resting(to: &Frame, [x, y]: [f64; 2], [r, length]: [f64; 2], off: f64, turn: 
     cylinder(r, length, &place, tolerance()).unwrap().body
 }
 
+/// [`assert_told`] of the two in each order.
+fn assert_both(a: &Body, b: &Body, linear: f64, want: impl Fn() -> [Told; 4], what: &str) {
+    assert_told([a, b], linear, want(), what);
+    let [union, both, less, more] = want();
+    let swapped = format!("{what} swapped");
+    assert_told([b, a], linear, [union, both, more, less], &swapped);
+}
+
+/// What a drum of radius `r` and length 4 that rests on the cube's top gives,
+/// its seam `part` bands round. Past the band its rims are cut where the line
+/// is, unless the seam is then within the guard band of those points.
+fn resting_alone(r: f64, linear: f64, gap: f64, part: f64) -> [Told; 4] {
+    let past = part.abs() > 1.0;
+    if past && part.abs() * band(r, linear, gap) * r < 100.0 * linear {
+        return refused_all();
+    }
+    let counts = if past { [4, 5, 3] } else { [2, 3, 3] };
+    let less = Made(4.0 * PI * r * r, counts);
+    [NOT_MANIFOLD, NOTHING, CUBE, less]
+}
+
 // The seam stands for the line where it is within the band: the drum is not
 // cut. Outside the band the line cuts both rims, as inside both faces.
 #[test]
@@ -38,21 +59,15 @@ fn a_drum_that_rests_near_its_seam_only_touches_the_cube() {
         for linear in LINEAR {
             for gap in GAPS {
                 for (r, parts) in [
-                    (2.0, [0.0, 0.1, 0.5, 0.6, -0.99, 0.99, 1.01]),
-                    (200.0, [0.0, 0.1, -0.5, 0.6, -0.99, 0.99, 1.01]),
+                    (2.0, [0.0, 0.1, 0.5, 0.6, -0.99, 0.99, 1.07]),
+                    (200.0, [0.0, 0.1, -0.5, 0.6, -0.99, 0.99, 1.07]),
                 ] {
                     for part in parts {
                         let turn = part * band(r, linear, gap);
                         let drum = resting(to, [4.0, 2.0], [r, 4.0], gap * linear, turn);
-                        let counts = if f64::abs(part) < 1.0 {
-                            [2, 3, 3]
-                        } else {
-                            [4, 5, 3]
-                        };
-                        let less = Made(4.0 * PI * r * r, counts);
-                        let want = [NOT_MANIFOLD, NOTHING, CUBE, less];
+                        let want = || resting_alone(r, linear, gap, part);
                         let what = format!("{place} {linear} {gap} {r} {part}");
-                        assert_told([&cube(to), &drum], linear, want, &what);
+                        assert_both(&cube(to), &drum, linear, want, &what);
                     }
                 }
             }
@@ -66,31 +81,91 @@ fn a_thin_drum_that_rests_near_its_seam_only_touches_the_cube() {
     let r = 0.05;
     for (place, to) in near(1.0).iter().enumerate() {
         for gap in GAPS {
-            for part in [0.1, -0.5, 0.99, 1.01] {
+            for part in [0.1, -0.5, 0.99, 1.07] {
                 let turn = part * band(r, linear, gap);
                 let drum = resting(to, [4.0, 2.0], [r, 4.0], gap * linear, turn);
-                let counts = if f64::abs(part) < 1.0 {
-                    [2, 3, 3]
-                } else {
-                    [4, 5, 3]
-                };
-                let want = [NOT_MANIFOLD, NOTHING, CUBE, Made(4.0 * PI * r * r, counts)];
+                let want = || resting_alone(r, linear, gap, part);
                 let what = format!("{place} {gap} {part}");
-                assert_told([&cube(to), &drum], linear, want, &what);
+                assert_both(&cube(to), &drum, linear, want, &what);
             }
         }
     }
 }
 
-// The seam at 95 tolerances round is past the band of 89 and within the guard
-// band of the point where a rim touches.
+// The drum rests on its seam and rises by 0.9 tolerances to its far end, so the
+// band there is narrower than at the near end, which it is measured at. A hole
+// beside the far end comes into the band without reaching the wall: no vertex
+// says how it passes the line. Under no hole the two are answered.
 #[test]
-fn a_seam_past_the_band_and_within_the_guard_band_is_refused_as_that() {
-    let (linear, r) = (1e-5, 0.04);
-    let guard = || [(); 4].map(|()| Refused("GuardBandViolation"));
+fn an_edge_in_the_band_with_no_vertex_beside_a_seam_is_still_refused() {
+    let width = (4.0 * T).sqrt();
     for (place, to) in near(1.0).iter().enumerate() {
-        let drum = resting(to, [4.0, 2.0], [r, 4.0], 0.0, 95.0 * linear / r);
-        assert_told([&cube(to), &drum], linear, guard(), &format!("{place}"));
+        let lean = 0.9 * T / 4.0;
+        let along = [0.0, (1.0 - lean * lean).sqrt(), lean];
+        let down = [0.0, lean, -(1.0 - lean * lean).sqrt()];
+        let at = frame(to, [4.0, 2.0, 10.0], along, down);
+        let lying = cylinder(2.0, 4.0, &at, tolerance()).unwrap().body;
+        for (beside, answered) in [(0.6, false), (3.0, true)] {
+            let x = 4.5 + beside * width;
+            let hole = drum(to, [x, 5.8, -1.0], [0.5, 10.0], 2.0).body;
+            let plate = made(Operation::Subtraction, &cube(to), &hole);
+            let want = if answered {
+                [
+                    NOT_MANIFOLD,
+                    NOTHING,
+                    Made(512.0 - 2.0 * PI, [10, 15, 7]),
+                    Made(16.0 * PI, [2, 3, 3]),
+                ]
+            } else {
+                refused_all()
+            };
+            assert_told([&plate, &lying], T, want, &format!("{place} {beside}"));
+        }
+    }
+}
+
+// Further off than the tolerance the two are apart, wherever the seam is.
+#[test]
+fn a_drum_past_the_tolerance_over_the_cube_is_apart_from_it() {
+    for (place, to) in near(1.0).iter().enumerate() {
+        for linear in LINEAR {
+            for gap in [65.0 / 64.0, 2.0] {
+                for part in [0.0, 0.5] {
+                    let turn = part * band(2.0, linear, 0.0);
+                    let drum = resting(to, [4.0, 2.0], [2.0, 4.0], gap * linear, turn);
+                    let want = || {
+                        [
+                            Made(512.0 + 16.0 * PI, [10, 15, 9]),
+                            NOTHING,
+                            CUBE,
+                            Made(16.0 * PI, [2, 3, 3]),
+                        ]
+                    };
+                    let what = format!("{place} {linear} {gap} {part}");
+                    assert_both(&cube(to), &drum, linear, want, &what);
+                }
+            }
+        }
+    }
+}
+
+// Past the band by less than a sixteenth of it the seam still counts as in it,
+// as an edge did before. The seam at 95 tolerances round a radius of 0.04 is
+// 1.06 bands round: a later step finds it within the guard band of the point
+// where a rim touches, and the call is told as the touch.
+#[test]
+fn a_seam_just_past_the_band_is_still_refused() {
+    let linear: f64 = 1e-5;
+    for (place, to) in near(1.0).iter().enumerate() {
+        let drums = [
+            (2.0, 1.01 * band(2.0, linear, 0.0)),
+            (0.04, 95.0 * linear / 0.04),
+        ];
+        for (r, turn) in drums {
+            let drum = resting(to, [4.0, 2.0], [r, 4.0], 0.0, turn);
+            let what = format!("{place} {r}");
+            assert_told([&cube(to), &drum], linear, refused_all(), &what);
+        }
     }
 }
 
@@ -107,7 +182,7 @@ fn a_seam_that_crosses_both_ends_of_a_cube_cuts_the_edges_it_crosses() {
                         NOT_MANIFOLD,
                         NOTHING,
                         Made(512.0, [10, 14, 6]),
-                        Made(48.0 * PI, [2, 3, 3]),
+                        Made(48.0 * PI, [4, 5, 3]),
                     ];
                     let what = format!("{place} {linear} {gap} {part}");
                     assert_told([&cube(to), &drum], linear, want, &what);
@@ -134,7 +209,12 @@ fn a_line_beside_an_edge_of_the_top_only_touches_the_cube() {
                     );
                     let what = format!("{place} {linear} {gap} {side}");
                     let [first, second] = on_one_source([&cube(to), &drum], 0);
-                    let want = [NOT_MANIFOLD, NOTHING, CUBE, Made(16.0 * PI, [2, 3, 3])];
+                    let want = [
+                        NOT_MANIFOLD,
+                        NOTHING,
+                        Made(512.0, [10, 14, 6]),
+                        Made(16.0 * PI, [4, 5, 3]),
+                    ];
                     assert_told([&first, &second], linear, want, &what);
                 }
             }
@@ -148,16 +228,18 @@ fn drums_side_by_side_with_both_seams_at_the_line_only_touch() {
     for (place, to) in near(1.0).iter().enumerate() {
         for gap in GAPS {
             for part in [0.0, 0.5, -0.9] {
-                // The narrower arc of the two is on the wider wall.
-                let turn = part * (2.0 * T * (1.0 - gap) * 3.0 / (5.0 * 2.0)).sqrt() * 2.0 / 3.0;
-                let one = drum(to, [0.0; 3], [3.0, 10.0], turn).body;
-                let other = drum(to, [5.0 + gap * T, 0.0, 3.0], [2.0, 10.0], PI - turn).body;
+                // Both seams are as far to one side of the line: `part` of
+                // the width to which the walls stay within the tolerance.
+                let y: f64 = part * (T * (1.0 - gap) * 12.0 / 5.0).sqrt();
+                let one = drum(to, [0.0; 3], [3.0, 10.0], (y / 3.0).asin()).body;
+                let seam = PI - (y / 2.0).asin();
+                let other = drum(to, [5.0 + gap * T, 0.0, 3.0], [2.0, 10.0], seam).body;
                 let want = || {
                     [
                         NOT_MANIFOLD,
                         NOTHING,
-                        Made(90.0 * PI, [2, 3, 3]),
-                        Made(40.0 * PI, [2, 3, 3]),
+                        Made(90.0 * PI, [3, 4, 3]),
+                        Made(40.0 * PI, [3, 4, 3]),
                     ]
                 };
                 assert_either_way(&one, &other, want, &format!("{place} {gap} {part}"));
@@ -192,11 +274,14 @@ fn rounded_slab(to: &Frame) -> Body {
 // box the union has a hollow that narrows to nothing at the line.
 #[test]
 fn a_flat_box_on_a_slab_with_a_rounded_edge_joins_it() {
-    let (slab_volume, box_volume) = (480.0 + 16.0 * PI / 2.0, 64.0);
+    let slab_volume = 480.0 + 8.0 * PI;
     for (place, to) in near(1.0).iter().enumerate() {
         for gap in [0.0, 0.5, -0.5] {
             let slab = rounded_slab(to);
             let over = boxed(to, [2.0, 2.0, 8.0 + gap * T], [10.0, 6.0, 10.0]).body;
+            // The box's bottom is on the top of the slab, up to the tolerance.
+            let box_volume = 32.0 * (2.0 - gap * T);
+            let allowed = 32.0 * f64::abs(gap) * T + 1e-6;
             let cases = [
                 (Operation::Union, false, slab_volume + box_volume),
                 (Operation::Intersection, false, 0.0),
@@ -214,8 +299,79 @@ fn a_flat_box_on_a_slab_with_a_rounded_edge_joins_it() {
                 let found = run(operation, first, second, options);
                 let found = found.unwrap_or_else(|e| panic!("{what}: {}", kind(&e)));
                 let [found, _] = measures(found.body(), 1000.0);
-                assert!((found - volume).abs() < 1e-1 * T * 64.0, "{what}: {found}");
+                assert!((found - volume).abs() <= allowed, "{what}: {found}");
             }
+        }
+    }
+}
+
+// The same drums in the scenes that were refused while a seam was: a drum in the
+// inner edge of a step, which touches floor and wall, and one between the top
+// and the bottom of a slab, which touches both from inside.
+#[test]
+fn a_drum_with_its_seam_by_one_of_two_lines_is_answered() {
+    let to = world();
+    let notch = boxed(&to, [4.0, -1.0, 4.0], [9.0, 9.0, 9.0]).body;
+    let step = made(Operation::Subtraction, &cube(&to), &notch);
+    let slab = boxed(&to, [0.0; 3], [8.0, 8.0, 4.0]).body;
+    let turned = (1.0 - T / 2.0).acos();
+    for part in [-0.9, -0.5, 0.5, 0.9] {
+        let (sin, cos) = (part * turned).sin_cos();
+        let lying = |at| {
+            let place = frame(&to, at, [0.0, 1.0, 0.0], [sin, 0.0, -cos]);
+            cylinder(2.0, 4.0, &place, tolerance()).unwrap().body
+        };
+        let want = [
+            NOT_MANIFOLD,
+            NOTHING,
+            Made(384.0, [12, 18, 8]),
+            Made(16.0 * PI, [4, 5, 3]),
+        ];
+        let what = format!("floor and wall {part}");
+        assert_told([&step, &lying([6.0, 2.0, 6.0])], T, want, &what);
+        let want = [
+            Made(256.0, [8, 12, 6]),
+            Made(16.0 * PI, [4, 5, 3]),
+            NOT_MANIFOLD,
+            NOTHING,
+        ];
+        let what = format!("top and bottom {part}");
+        assert_told([&slab, &lying([4.0, 2.0, 2.0])], T, want, &what);
+    }
+}
+
+// Drum A less drum B, and a box whose edge lies on the line where its side
+// touches A: met by the random chains of boxes and drums on shared planes.
+#[test]
+fn a_box_whose_edge_lies_on_a_touch_line_only_touches_the_drum() {
+    let to = world();
+    let one = drum(&to, [4.0, 5.0, 4.0], [2.0, 8.0], 0.3).body;
+    let other = drum(&to, [5.0, 3.0, 4.0], [2.0, 4.0], 0.0).body;
+    let bitten = made(Operation::Subtraction, &one, &other);
+    let block = boxed(&to, [6.0, 3.0, 4.0], [12.0, 5.0, 8.0]).body;
+    // Two circles of radius 2 with their centres the root of 5 apart.
+    let apart = 5.0_f64.sqrt();
+    let lens = 8.0 * (apart / 4.0).acos() - apart / 2.0 * (16.0 - 5.0_f64).sqrt();
+    let volume = 32.0 * PI - 4.0 * lens;
+    let [first, second] = on_one_source([&bitten, &block], 0);
+    let cases = [
+        (Operation::Union, false, Err("NonManifoldResult".to_owned())),
+        (Operation::Intersection, false, Ok(0.0)),
+        (Operation::Subtraction, false, Ok(volume)),
+        (Operation::Subtraction, true, Ok(48.0)),
+    ];
+    for (operation, swapped, want) in cases {
+        let mut solids = [first.duplicate(), second.duplicate()];
+        if swapped {
+            solids.reverse();
+        }
+        let [a, b] = solids;
+        let options = BooleanOptions::default().with_tolerance(tolerance());
+        let found = run(operation, a, b, options);
+        let found = found.map(|made| measures(made.body(), 1000.0)[0]);
+        match (found.map_err(|e| kind(&e)), want) {
+            (Ok(found), Ok(want)) => assert!((found - want).abs() < 1e-6, "{found} {want}"),
+            (found, want) => assert_eq!(found, want, "{operation:?} {swapped}"),
         }
     }
 }

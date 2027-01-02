@@ -3,10 +3,12 @@
 //! tolerance of the call counts.
 
 mod contacts;
+mod seams;
 
 pub(crate) use contacts::{Touched, contacts, inside};
 use geometry::{Cylinder, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
+pub(crate) use seams::{near, over, stood_faces};
 use topology::{Body, Face, Handle};
 
 /// Two faces that touch along a line.

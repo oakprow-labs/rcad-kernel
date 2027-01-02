@@ -407,7 +407,12 @@ fn a_seam_in_a_face_crosses_it() {
 // the judge is asked directly.
 #[test]
 fn a_wall_along_a_face_on_another_surface_is_tangent() {
-    let place = frame(p(4.0, 2.0, 10.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, -1.0));
+    // Its axis leans out of the top by 2^-9 about the middle, so that it is two
+    // tolerances off it at one end and two into it at the other: no touch.
+    let lean = 1.0 / 512.0;
+    let up = v(0.0, 1.0, lean).normalized().unwrap();
+    let down = v(0.0, lean, -1.0).normalized().unwrap();
+    let place = frame(p(4.0, 4.0, 10.0) - up * 2.0, up, down);
     let drum = cylinder(2.0, 4.0, &place, tolerance()).unwrap().body;
     let (cube, drum) = pair(&cube(), &drum);
     let middle = p(4.0, 4.0, 8.0);
@@ -1615,8 +1620,15 @@ fn rounded_slab() -> Body {
 // other. Which side of the round that is, no direction tells.
 #[test]
 fn a_tangent_wall_at_a_contact_with_faces_on_one_another_is_not_labelled() {
+    // The box leans about the middle by 2^-8, which only a loose angular
+    // tolerance takes as on the top: the round does not touch its bottom.
+    let lean = 1.0 / 256.0;
+    let up = v(0.0, -lean, 1.0).normalized().unwrap();
+    let right = v(1.0, 0.0, 0.0);
+    let origin = p(6.0, 4.0, 8.0) - right * 4.0 - up.cross(right) * 2.0;
+    let over = block([8.0, 4.0, 2.0], &frame(origin, up, right), tolerance());
+    let over = over.unwrap().body;
     let slab = rounded_slab();
-    let over = boxed([2.0, 2.0, 8.0], [10.0, 6.0, 10.0]);
     let (slab, over) = pair(&slab, &over);
     let middle = p(6.0, 4.0, 8.0);
     let edge = edge_at(&slab, middle);
@@ -1626,7 +1638,7 @@ fn a_tangent_wall_at_a_contact_with_faces_on_one_another_is_not_labelled() {
         [Place::On(edge), Place::In(under)],
         (0, edge),
         middle,
-        tolerance(),
+        Tolerance::new(T, 1.0 / 64.0).unwrap(),
     );
     assert!(
         matches!(

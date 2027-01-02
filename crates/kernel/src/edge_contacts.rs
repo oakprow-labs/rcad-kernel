@@ -787,6 +787,11 @@ fn judged(
     let two = ways(bodies[1], of[1], along, middle, tolerance)?;
     let mut on = [None; 4];
     let mut lies_on = [[None; 2]; 2];
+    // The pairs of directions that the bend tells apart, not the directions:
+    // only along a straight edge, which can stand for the line of a touch.
+    let mut bent = [false; 4];
+    let curve = bodies[owner].edges().get(edge)?.curve();
+    let straight = curve.as_any().is::<Line>();
     for (i, (f, a)) in one.into_iter().enumerate() {
         for (j, (g, b)) in two.into_iter().enumerate() {
             let faces = [(bodies[0], f), (bodies[1], g)];
@@ -797,6 +802,17 @@ fn judged(
                 lies_on[0][i] = Some(Lie::On { same });
                 lies_on[1][j] = Some(Lie::On { same });
                 on[2 * i + j] = Some([f, g]);
+            } else if straight
+                && a.dot(b) > 0.0
+                && let Some(touch) = touch::near(bodies, [f, g], middle, tolerance)
+            {
+                let [first, second] = touch.outside.map(|outside| match outside {
+                    true => Lie::Outside,
+                    false => Lie::Inside,
+                });
+                lies_on[0][i].get_or_insert(first);
+                lies_on[1][j].get_or_insert(second);
+                bent[2 * i + j] = true;
             }
         }
     }
@@ -804,17 +820,21 @@ fn judged(
     let [a, b] = ways;
     // Faces that are on one another leave in one direction, and are labelled as
     // that. Of any other two that do, neither is in or out of the other.
-    let clash = if on.iter().all(Option::is_none) {
+    let clash = if on.iter().all(Option::is_none) && !bent.contains(&true) {
         alternate(a, b, along, tolerance.angular()).err()
     } else {
         let mut same = same_ways(a, b, tolerance.angular());
-        same.find(|&[i, j]| on[2 * i + j].is_none())
+        same.find(|&[i, j]| on[2 * i + j].is_none() && !bent[2 * i + j])
     };
-    if let Some([i, j]) = clash {
-        return Err(NewVertexError::Fault(BooleanFault::TangentContact {
+    // `TangentContact` of the face `i` of the first and `j` of the second.
+    let touching = |[i, j]: [usize; 2]| -> Result<_, NewVertexError> {
+        Ok(NewVertexError::Fault(BooleanFault::TangentContact {
             first: EntityRef::face(bodies[0].faces().id(one[i].0)?),
             second: EntityRef::face(bodies[1].faces().id(two[j].0)?),
-        }));
+        }))
+    };
+    if let Some(found) = clash {
+        return Err(touching(found)?);
     }
     // The way the arc's curve runs. With no edge of the first operand, the
     // stretch was found along that of the second, and `along` is its way.
@@ -841,6 +861,14 @@ fn judged(
         .zip(lies_on.into_iter().flatten())
     {
         *side = on.unwrap_or(*side);
+    }
+    // Beside a touch, two that cross there are not solved yet.
+    let differ = sides.iter().any(|[left, right]| left != right);
+    if let Some(place) = bent.iter().position(|&bent| bent)
+        && differ
+        && on.iter().all(Option::is_none)
+    {
+        return Err(touching([place / 2, place % 2])?);
     }
     Ok((sides, on))
 }

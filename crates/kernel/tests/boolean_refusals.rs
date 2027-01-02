@@ -15,7 +15,9 @@ use rcad_kernel::{
 };
 use std::any::Any;
 use std::error::Error;
+use std::f64::consts::PI;
 use std::sync::Arc;
+use test_bodies::block;
 use topology::{Body, BodyRecord, Corner, EdgeGeometry, IdSource};
 
 /// The fault of the boolean, which must hand both operands back as they were,
@@ -662,4 +664,164 @@ fn a_model_that_is_too_large_is_refused() {
         matches!(fault, BooleanFault::ModelTooLarge { .. }),
         "{fault:?}"
     );
+}
+
+/// A drum of radius 2 on the z axis from 0 to 6, with a hole of radius 0.5
+/// drilled across it at the height 2.
+fn drilled_across(ids: &IdSource) -> Body {
+    let whole = upright(ids, 2.0, 6.0, [0.0; 3]);
+    let across = [0.0, 1.0, 0.0];
+    let drill = drum(ids, 0.5, 6.0, [0.0, -3.0, 2.0], across, [0.0, 0.0, 1.0]);
+    let made = boolean(
+        whole,
+        drill,
+        Operation::Subtraction,
+        BooleanOptions::default(),
+    );
+    made.unwrap().into_body()
+}
+
+#[test]
+fn a_hole_drilled_across_the_shared_wall_names_an_edge_on_a_face() {
+    let ids = IdSource::new();
+    let other = upright(&ids, 2.0, 4.0, [0.0, 0.0, 1.0]);
+    assert_edge_on_face(&drilled_across(&ids), &other);
+}
+
+fn volume(body: &Body) -> f64 {
+    let options = topology::MeasureOptions::default();
+    body.volume(&options).unwrap().value()
+}
+
+/// What two cylinders that cross at right angles, on axes that meet, have in
+/// common, the narrow one going right through: the integral over `x` of
+/// `4 sqrt(wide^2 - x^2) sqrt(narrow^2 - x^2)`, taken at `x = narrow sin a`
+/// by the midpoint rule.
+fn crossing_volume(wide: f64, narrow: f64) -> f64 {
+    let steps = 64;
+    let step = PI / f64::from(steps);
+    let sum: f64 = (0..steps)
+        .map(|i| {
+            let (sin, cos) = (-PI / 2.0 + (f64::from(i) + 0.5) * step).sin_cos();
+            (wide * wide - (narrow * sin).powi(2)).sqrt() * cos * cos
+        })
+        .sum();
+    4.0 * narrow * narrow * sum * step
+}
+
+// The two share a plain drum of height 2, above the hole.
+#[test]
+fn a_hole_drilled_across_outside_the_shared_wall_is_answered() {
+    let ids = IdSource::new();
+    let drilled = drilled_across(&ids);
+    let other = upright(&ids, 2.0, 4.0, [0.0, 0.0, 4.0]);
+    let [shared, own] = [8.0 * PI, 24.0 * PI - crossing_volume(2.0, 0.5)];
+    for (first, second, operation, want) in [
+        (&drilled, &other, Operation::Union, own + shared),
+        (&other, &drilled, Operation::Union, own + shared),
+        (&drilled, &other, Operation::Intersection, shared),
+        (&drilled, &other, Operation::Subtraction, own - shared),
+        (&other, &drilled, Operation::Subtraction, shared),
+    ] {
+        let (first, second) = (first.duplicate(), second.duplicate());
+        let made = boolean(first, second, operation, BooleanOptions::default()).unwrap();
+        assert_eq!(made.body().shells().len(), 1, "{operation:?}");
+        let found = volume(made.body());
+        assert!(
+            (found - want).abs() < 1e-3,
+            "{operation:?}: {found} not {want}"
+        );
+    }
+}
+
+/// A drum of radius 2 from 0 up to the plane `z = 2 + x / 4`.
+fn cut_at_a_lean(ids: &IdSource) -> Body {
+    let t = Tolerance::default();
+    let origin = Point3::new(0.0, 0.0, 2.0);
+    let normal = Vector3::new(-0.25, 0.0, 1.0);
+    let along = Vector3::new(1.0, 0.0, 0.25);
+    let place = Frame::new(origin, normal, along, t).unwrap();
+    let corner = origin - place.x_axis() * 8.0 - place.y_axis() * 8.0;
+    let corner = Frame::new(corner, normal, along, t).unwrap();
+    let tool = block([16.0, 16.0, 8.0], &corner, t).unwrap();
+    let whole = upright(ids, 2.0, 4.0, [0.0; 3]);
+    let options = BooleanOptions::default();
+    let made = boolean(
+        whole,
+        of_model(ids, &tool.body),
+        Operation::Subtraction,
+        options,
+    );
+    made.unwrap().into_body()
+}
+
+#[test]
+fn a_drum_cut_at_a_lean_inside_an_equal_drum_names_an_edge_on_a_face() {
+    let ids = IdSource::new();
+    let cut = cut_at_a_lean(&ids);
+    assert!((volume(&cut) - 8.0 * PI).abs() < 1e-3);
+    assert_edge_on_face(&cut, &upright(&ids, 2.0, 3.0, [0.0, 0.0, 1.0]));
+}
+
+/// A slot of width 4 from `x = -2` to 6, 3 high, its round ends of radius 2
+/// about `x = 0` and `x = 4`.
+fn slot(ids: &IdSource) -> Body {
+    let t = Tolerance::default();
+    let end = |x: f64, from: f64| {
+        let place = Frame::new(
+            Point3::new(x, 0.0, 0.0),
+            up(1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            t,
+        );
+        let turn = ParameterRange::new(from, from + PI).unwrap();
+        Circle::new(place.unwrap(), 2.0, turn, t).unwrap()
+    };
+    let (right, left) = (end(4.0, -PI / 2.0), end(0.0, PI / 2.0));
+    let at_end = |arc: &Circle, angle: f64| arc.evaluate(angle).unwrap();
+    let side = |from, to| ProfileCurve::Line(Line::between(from, to, t).unwrap());
+    let curves = vec![
+        side(at_end(&left, 1.5 * PI), at_end(&right, -PI / 2.0)),
+        ProfileCurve::Circle(right),
+        side(at_end(&right, PI / 2.0), at_end(&left, PI / 2.0)),
+        ProfileCurve::Circle(left),
+    ];
+    let outline = Profile::new(curves, Vec::new(), t.angular(), t).unwrap();
+    let made = extrude_solid(&outline, up(3.0), t, ids.clone()).unwrap();
+    made.body().duplicate()
+}
+
+// The flat sides of the slot run into the cylinder of the drum along a line.
+#[test]
+fn a_drum_in_the_round_end_of_a_slot_is_a_tangent_contact() {
+    let ids = IdSource::new();
+    let slot = slot(&ids);
+    let pin = upright(&ids, 2.0, 3.0, [4.0, 0.0, 1.0]);
+    for (first, second) in [(&slot, &pin), (&pin, &slot)] {
+        for operation in [
+            Operation::Union,
+            Operation::Intersection,
+            Operation::Subtraction,
+        ] {
+            let fault = refused(first.duplicate(), second.duplicate(), operation);
+            assert!(
+                matches!(fault, BooleanFault::TangentContact { .. }),
+                "{operation:?}: {fault:?}"
+            );
+        }
+    }
+}
+
+// The seam of the upper drum is turned by 1 radian. With the seams in line the
+// fault is another (docs/enhancements.md).
+#[test]
+fn stacked_drums_with_axes_apart_by_over_the_tolerance_name_an_edge_on_a_face() {
+    let ids = IdSource::new();
+    let lower = upright(&ids, 2.0, 3.0, [0.0; 3]);
+    let (sin, cos) = 1.0_f64.sin_cos();
+    for foot in [[1.5 * T, 0.0, 3.0], [0.0, 1.5 * T, 3.0]] {
+        let axis = [0.0, 0.0, 1.0];
+        let upper = drum(&ids, 2.0, 2.0, foot, axis, [cos, sin, 0.0]);
+        assert_edge_on_face(&lower, &upper);
+    }
 }

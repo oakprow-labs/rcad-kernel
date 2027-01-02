@@ -532,7 +532,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **What.** `choose_groups`, the step of a boolean that places each group of faces against the other operand, has four limits.
 - It asks about two points of a group. If the steps before lose a crossing with all its arcs (see "New arcs" below), the other body comes through the group, and that is noticed only if one of the two points is on the other side. If not, the whole group is kept or dropped with no error.
-- Faces of the two operands that lie on one another are known from the contacts round them. A point on such a face is taken only for a listed pair, and `touching_contacts` refuses the pairs that are not solved (P5-39).
+- Faces of the two operands that lie on one another are known from the contacts round them. A point on such a face is taken only for a listed pair, and `touching_contacts` refuses the pairs that are not solved, such as walls on one another that are not one cylinder.
 - A point that is on the other operand, or that no ray places, is an error at once. No other point of the group is tried. A point well inside its group is on the other operand where that passes under the tolerance along the face, such as a sheet that crosses the face at under about 4 degrees.
 - A face of the other operand on a surface other than a plane or a cylinder mostly makes it `UnsupportedSurface`, as the entry on a point in a solid says.
 
@@ -577,7 +577,7 @@ real p-curve and expect it kept on a side that has no face.
 
 **Options**
 1. **Leave them.** Recommended: each needs the step that fails to say more.
-2. **Give each near miss a fault of its own,** as P5-39 to P5-43 take the cases.
+2. **Give each near miss a fault of its own,** as P5-41 to P5-43 take the cases.
 3. **Name the operand entity that a piece is of.** The split steps know it.
 4. **Tell an unsupported curve as `UnsupportedPair` from every step that meets it,** with the edge or face that the step holds.
 
@@ -646,7 +646,7 @@ real p-curve and expect it kept on a side that has no face.
 **When it matters.** The first, for pipes joined at a mitre, and for spline edges along edges. The second, for faces at a slight angle. The third, for bodies with loose edges. The fourth, for a face that is bent round or has arms. The fifth, for a caller who reads the kind of the refusal. The sixth, for edges on a wall that are turned against each other by very little, the next two, for edges near the tolerance apart or very short stretches, the next, for drums tilted very slightly, the one after, for faces at shallow angles and edges a tolerance out, the next two, for faces at very flat angles, then for faces that are nearly flush, for bodies with faces about one tolerance from a contact, for walls of two nearly equal cylinders, for short arcs in imported parts whose centres are badly known, and the last, for edges both turned and tilted against each other by very little.
 
 **Options.**
-1. **Leave the curved ones that are left to P5-39,** which takes surfaces that are one, and keep the rest refused. Recommended.
+1. **Keep them refused,** and take the slanted and wavy edges in shared walls as a task of their own (see "Walls on one cylinder: what is still refused"). Recommended.
 2. Cut an edge where it leaves the tolerance of a face, so that the part that is within it is a contact.
 3. Compare two walls only over the angles that both have. It is a change inside `walls_apart` (`crates/kernel/src/edge_contacts/walls.rs`).
 
@@ -704,7 +704,7 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 **When it matters.** The first, for a caller that wants one face for one plane. The second, for one that saves IDs and swaps operands. The third, for round parts stacked with axes that are badly known. The fourth, for round parts that overlap only by a thin lens. The fifth, for round parts set against an edge. The others, for imported parts with small gaps and tilts.
 
 **Options.**
-1. **Leave the IDs and the tilts, and look at the slivers with the near misses of P5-39,** which takes stacked cylinders. Recommended.
+1. **Leave the IDs, the tilts and the slivers** until a caller meets them. Recommended.
 2. Give the topology crate an operation that hands an ID over, so that the order of the operands does not change IDs.
 
 **Source.** P5-38, flush bodies.
@@ -726,18 +726,24 @@ At 1000 mm per unit a query on an obliquely cut drum fell from 3 to 5.5 ms to ab
 **What.** A boolean answers a plug in a hole, a collar on a shaft, drums that overlap and the like (P5-39). Still refused, with the operands handed back:
 - A wall that passes through the round outline that an earlier union left on flat faces, with no wall left beside it: `EdgeOnFace`. A plug flush with the faces of its plate cannot be drilled out again with a longer tool. P5-53, which joins the faces of one plane, would take the outline away.
 - Some pairs at about the tolerance end in an internal failure, told as `Unsolved`, with no body. Radii that differ by exactly the tolerance can (`MidpointOnBoundary` of the step that finds the new arcs), as before walls were answered. So can pairs that were refused as `EdgeOnFace` before drums that overlap were answered: axes exactly the tolerance apart; in some placements a cap sunk by exactly the tolerance, or a top exactly the tolerance short of flush, with radii that differ by 0.95 of it; and a drum on an equal one that leans by one to five tolerances. Equal drums with caps sunk into one another by exactly the tolerance can in some oblique placements (the choice of faces and the new arcs); the calls that were answered at that depth had the volume and area of flush drums to within a shift of the tolerance.
-- A slanted or wavy edge where the walls are shared, such as the end of a drum cut at a lean inside its hole: `EdgeOnFace`.
+- A slanted or wavy edge where the walls are shared, such as the end of a drum cut at a lean, or a hole drilled across a wall, inside the shared part: `EdgeOnFace`. Outside the shared part such edges are answered.
+- A flat side that runs into the shared cylinder along a line, as of a slot with a drum of the radius of its round end in it: `TangentContact` (P5-41).
 - Walls that are less than the tolerance apart over the angles that both have but not over the whole turn, which is how it is measured: `EdgeOnFace`.
 - A short shared height with one body leaning. Plugs and collars of radius 2 that share up to 1.3 of a wall and lean by up to 1.4 tolerances over a height of 0.02 to 0.3 are often refused: as `GuardBandViolation`, `TangentContact`, `EdgeOnFace`, `ToleranceExceeded`, and rarely `Unsolved` (`NoInsidePoint` of the step that places groups, or `NoCorner` of the step that splits faces). In 2500 random pairs (15000 calls) about one call in seven was answered, and no answer had a wrong volume.
-- Radii or axes that differ by the tolerance or more: the walls are two, and the bodies are judged as separate walls, which the guard band can refuse.
-- Parallel drums that overlap with their axes close, so that their walls cross at a shallow angle, often end in an internal failure, told as `Unsolved`, with no body: `EndWithoutVertex` or `MidpointOnBoundary` of the step that finds the new arcs, or `OnOther` of the step that chooses faces. This is no matter of walls that are one, and was so before walls were answered. It has no sharp end in tolerances of offset. With drums of heights 0 to 3 and 1 to 5, random seams and directions, a tolerance of 2^-10 and radii of 0.5 to 15: four calls in five or more failed just over one tolerance, half or more at two, up to about one in ten at 20. The last failures seen were at 5 tolerances for radius 0.5, 40 for radius 2, 120 for radius 10 and 200 for radius 15; none at 500. Radius 100 still failed at 200 and not at 500. At a tolerance of 1e-5 some failed at 400 tolerances and none of those tried at 1000 or more. With the caps of the two flush or end to end such drums are instead often `EdgeOnFace`, with radius 15 still at 200 tolerances and not at 400. Radii that differ on one axis showed no such failure, except that a drum of radius 12 tolerances in one of radius 512 was `Unsolved` (`NoInsidePoint` of the step that places groups).
-- A seam that runs near a straight edge of a part-turn wall, or near the other seam, also where the walls are exactly one: `GuardBandViolation`, as two new points then fall within the guard band of each other. Seen with radius 1, a tolerance of 2^-10, a seam at 1 radian and an edge at 60 degrees.
+- Radii or axes that differ by the tolerance or more: the walls are two. The bodies are judged as separate walls, which the guard band can refuse, and stacked drums with axes 1.5 tolerances apart can be `EdgeOnFace`.
+- Parallel drums that overlap with their axes close, so that their walls cross at a shallow angle, often end in an internal failure, told as `Unsolved`, with no body: `EndWithoutVertex` or `MidpointOnBoundary` of the step that finds the new arcs, or `OnOther` of the step that chooses faces. This is no matter of walls that are one, and was so before walls were answered. It has no sharp end in tolerances of offset. With drums of heights 0 to 3 and 1 to 5, random seams and directions, a tolerance of 2^-10 and radii of 0.5 to 15: four calls in five or more failed just over one tolerance, half or more at two, up to about one in ten at 20. The last failures seen were at 5 tolerances for radius 0.5, 40 for radius 2, 120 for radius 10 and 200 for radius 15; none at 500. Radius 100 still failed at 200 and not at 500. At a tolerance of 1e-5 some failed at 400 tolerances and none of those tried at 1000 or more. With the caps of the two flush or end to end such drums are often `EdgeOnFace`, with radius 15 still at 200 tolerances and not at 400. Drums flush at one end or of equal height can also be `Unsolved` (`OnOther`): with radius 15 and axes 5 tolerances apart, 316 of 2400 calls failed so with heights 0 to 3 and 0 to 5, and 381 of 2400 with both 0 to 3; none did with the drums end to end. Radii that differ on one axis showed no such failure, except for thin drums: in a drum of radius 512 tolerances, drums of radius up to at least 20 tolerances (4, 8, 12 and 20 tried) were `Unsolved` (`NoInsidePoint` of the step that places groups), and one of 50 tolerances was answered.
+- A seam that runs less than 100 tolerances from a straight side of a part-turn wall, or from one to 100 tolerances from the other seam, also where the walls are exactly one: `GuardBandViolation`, as two new points then fall within the guard band of each other. A side that ends short of both rims of a drum, with the drum's seam outside the part, is answered, and the drum less the part keeps a strip of wall that narrow between them. Seen with radii 1 and 2 at a tolerance of 2^-10.
+- Long drums on one rim, one tilted a little: `TangentContact` (see "Stacked drums: a long tilted one can be refused").
 
 **When it matters.** Pins and bushes of imported parts, whose axes are rarely exact, most of all where they share little of a wall.
 
 **Options.**
 1. **Take the slanted and wavy edges as a task of their own,** with fitted p-curves on walls. Recommended. The leaning walls go with the touches of P5-41.
-2. Compare the walls only over the angles that both have, which takes the third.
+2. Compare the walls only over the angles that both have, which takes walls that are less than the tolerance apart there but not over the whole turn.
+
+For parallel drums that overlap with their axes close, which are no matter of walls that are one:
+1. **Take them as a task of their own,** that finds why these steps fail where two walls cross at a shallow angle and answers the pairs. Recommended.
+2. Refuse them with a fault that names the cause, in place of an internal failure.
 
 **Cost.** Nothing is wrong in a result.
 
@@ -816,7 +822,7 @@ Where a seam is in the band and the intersector gives no point on the line, the 
 **When it matters.** The first, for a caller that compares volumes more closely than the tolerance times the area. The others, for a caller that wants to be told what is wrong: each is a refusal that hands both operands back.
 
 **Options**
-1. **Leave the refusals to the tasks for touching operands** (P5-39, P5-41), and the measure to its own fix. Recommended. P5-38 answered flat faces on one plane, and left the refusals above that tests pin as they were.
+1. **Leave the refusals to the tasks for touching operands** (P5-41), and the measure to its own fix. Recommended. P5-38 answered flat faces on one plane, and left the refusals above that tests pin as they were.
 2. **Hold faces and vertices apart by the guard band,** as vertices are, so that the near misses are `GuardBandViolation`.
 
 **Cost.** Option 2 is a change to `new_vertices`, and it refuses cases that give right bodies today.
@@ -5749,7 +5755,7 @@ Moving both cylinders fits the curves anew. Of 300 moved pairs with axes 0.01 ra
 
 As for planes, a pair that is one surface only where both patches reach, and neither whole patch is within the tolerance of the other, is not `Coincident`.
 
-**When it matters.** When P5-39 handles overlapping cylindrical faces of imported bodies.
+**When it matters.** For overlapping cylindrical faces of imported bodies.
 
 **Options**
 1. **Leave it.** Recommended: the surfaces are only that accurate.
@@ -6102,7 +6108,7 @@ A very small curve that only touches the plane can give the error too, though a 
 **When it matters.** When P5-27 casts a ray along a surface's carrier but off the face: it drops the ray as a `LiesIn`, though no point of the face is hit.
 
 **Options**
-1. **Keep the carrier rule.** Recommended: it matches `Coincident`, and the overlap of the patches is the boolean's to work out, as it does for flat faces on one plane (P5-38) and as P5-39 is to for cylinders.
+1. **Keep the carrier rule.** Recommended: it matches `Coincident`, and the overlap of the patches is the boolean's to work out, as it does for flat faces on one plane (P5-38) and for walls of one cylinder (P5-39).
 2. **Report `Empty` when the curve is off the patch**, which needs a patch test of a whole curve, not a point.
 
 **Cost.** Option 2 adds a test of the curve's extent against the domain rectangle to `finish` in `crates/intersect/src/curve_surface.rs`, and changes what `LiesIn` means.
@@ -6484,7 +6490,7 @@ Two more cases of the same kind were found in review:
 2. **Tell coincident faces apart here**, by comparing the surfaces of the two faces at the edge.
 3. **For the sixth, take the crossings of a stretch where its point is off the face.** `intersect` then has to give them with the point, as the first option of "A touch that is off the patch is dropped with the crossings it stands for" does. Recommended before the first public boolean: `new_arcs` is the first step that needs them.
 
-**Cost.** Option 2 adds a comparison of surfaces, which P5-39 writes for cylinders anyway. Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
+**Cost.** Option 2 adds a comparison of surfaces, which a boolean has for cylinders (`walls_are_one`). Option 3 changes `crates/intersect/src/curve_surface.rs`, its solvers and `meet`, with tests at the tolerance.
 
 **Source.** P5-22 (`crates/kernel/src/new_vertices.rs`, `new_vertices/approach.rs`).
 

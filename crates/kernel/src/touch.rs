@@ -2,6 +2,9 @@
 //! judged on their carriers, over the heights of their patches, and only the
 //! tolerance of the call counts.
 
+mod contacts;
+
+pub(crate) use contacts::{Touched, contacts, inside};
 use geometry::{Cylinder, Plane, Point3, Surface, Vector3};
 use numeric::Tolerance;
 use topology::{Body, Face, Handle};
@@ -17,6 +20,37 @@ pub(crate) struct Touch {
     /// How far to each side of the line, round the thinner cylinder, the two
     /// stay within the tolerance.
     pub(crate) band: f64,
+}
+
+/// Of the tolerance, what a lean may move a gap by between the ways of
+/// measuring it, before a touch is not answered.
+const LEAN_PARTS: f64 = 64.0;
+
+/// Whether a wall leans so far from a plane, or from another wall, that the
+/// radius times the square of the sine of the lean is not under (`<`) a
+/// [`LEAN_PARTS`]th of the tolerance. [`touch`] takes the gap of a plane and a
+/// wall to the radius, where a leaning rim reaches a little less far, and that
+/// of two walls in the cross-section of the wider. Both are off by less than
+/// this product.
+fn leans_too_far(faces: [Side; 2], tolerance: Tolerance) -> bool {
+    let [one, other] = faces.map(|(surface, _)| surface.as_any());
+    let walls = [one, other].map(|any| any.downcast_ref::<Cylinder>());
+    let radius = walls.iter().flatten().map(|wall| wall.radius());
+    let radius = radius.fold(0.0, f64::max);
+    let sine = match (
+        walls,
+        one.downcast_ref::<Plane>(),
+        other.downcast_ref::<Plane>(),
+    ) {
+        ([Some(one), Some(other)], ..) => {
+            one.frame().z_axis().cross(other.frame().z_axis()).length()
+        }
+        ([Some(wall), None], _, Some(plane)) | ([None, Some(wall)], Some(plane), _) => {
+            wall.frame().z_axis().dot(plane.frame().z_axis())
+        }
+        _ => return false,
+    };
+    radius * sine * sine >= tolerance.linear() / LEAN_PARTS
 }
 
 /// A surface, and whether its normal points out of the solid.

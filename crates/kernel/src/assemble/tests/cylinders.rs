@@ -657,12 +657,52 @@ fn crossing_walls_hardly_into_each_other_are_refused() {
 fn parallel_walls_that_touch_are_refused() {
     for which in 0..4 {
         let at = place(which);
-        for (apart, r) in [(5.0, 2.0), (1.5, 1.5)] {
-            let other = along(&at, [apart, 0.0, 3.0], [r, HEIGHT], 3.0);
+        // Level drums touch where their rims do, and the narrow one leaves the
+        // top of the wide one.
+        for (apart, r, up) in [(5.0, 2.0, 0.0), (1.5, 1.5, 3.0)] {
+            let other = along(&at, [apart, 0.0, up], [r, HEIGHT], 3.0);
             assert_refused(&at, &other, "tangent", |error| {
                 matches!(fault(error), Some(BooleanFault::TangentContact { .. }))
             });
         }
+    }
+}
+
+/// A drum of radius 2 and the height of the first, from 3 up and `apart` from
+/// its axis, which only touches it: the union is refused, nothing is in both,
+/// and each less the other is itself.
+fn assert_only_touching(at: &Place, apart: f64, what: &str) {
+    // Its seam is clear of the touch.
+    let other = along(at, [apart, 0.0, 3.0], [2.0, HEIGHT], 1.0);
+    let [own, its] = [RADIUS, 2.0].map(|r| PI * r * r * HEIGHT * at.scale.powi(3));
+    each_call(
+        &first(&at.to, at.scale),
+        &other,
+        |operation, swapped, found| {
+            let what = format!("{what} {operation:?} {swapped}");
+            match (operation, found) {
+                (Operation::Union, Err(error)) => assert!(
+                    matches!(fault(&error), Some(BooleanFault::NonManifoldResult { .. })),
+                    "{what}: {error:?}"
+                ),
+                (Operation::Intersection, Ok(found)) => {
+                    assert!(found.body().shells().is_empty(), "{what}");
+                }
+                (Operation::Subtraction, Ok(found)) => {
+                    let want = if swapped { its } else { own };
+                    let [volume, _] = measures(found.body(), 600.0 * at.scale.powi(3));
+                    assert!((volume - want).abs() < 1e-6 * want, "{what}: {volume}");
+                }
+                (_, found) => panic!("{what}: {:?}", found.err()),
+            }
+        },
+    );
+}
+
+#[test]
+fn parallel_walls_that_touch_from_outside_are_answered() {
+    for which in 0..4 {
+        assert_only_touching(&place(which), 5.0, &format!("{which}"));
     }
 }
 
@@ -756,14 +796,22 @@ fn parallel_walls_near_each_other_touch_under_the_tolerance() {
         let at = Place { to, scale: 1.0 };
         for (apart, r) in [(5.0, 2.0), (1.5, 1.5)] {
             let outside = apart > RADIUS;
+            // Level drums where they are outside each other: their rims touch.
+            let up = if outside { 0.0 } else { 3.0 };
             for gap in [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0] {
-                let other = along(&at, [apart + gap * T, 0.0, 3.0], [r, HEIGHT], 3.0);
+                if outside {
+                    assert_only_touching(&at, apart + gap * T, &format!("{gap}"));
+                }
+                let other = along(&at, [apart + gap * T, 0.0, up], [r, HEIGHT], 3.0);
                 assert_refused(&at, &other, &format!("{gap}"), |error| {
                     matches!(fault(error), Some(BooleanFault::TangentContact { .. }))
                 });
             }
+            // Level again outside each other: the last bit can make this a
+            // touch, which `drums_outside_each_other_by_exactly_the_tolerance`
+            // has at the other heights.
             for gap in [1.0, -1.0] {
-                assert_near(&at, apart + gap * T, r, |_| true);
+                assert_near(&at, apart + gap * T, r, up, |_| true);
             }
             let over = [65.0 / 64.0, 2.0, 99.0, 100.0, 101.0];
             for gap in over.into_iter().flat_map(|gap| [gap, -gap]) {
@@ -773,18 +821,63 @@ fn parallel_walls_near_each_other_touch_under_the_tolerance() {
                         matches!(fault(error), Some(BooleanFault::GuardBandViolation { .. }))
                     });
                 } else {
-                    assert_near(&at, apart + gap * T, r, |_| false);
+                    assert_near(&at, apart + gap * T, r, 3.0, |_| false);
                 }
             }
         }
     }
 }
 
-/// A drum of radius `r` and height 10 from 3 up, `apart` from the axis of the
+// At exactly the tolerance the drums are taken as touching, or as apart or
+// crossing, as the last bit of the sine of a placement falls: any error will
+// do, and a body has to be that of one of the two.
+#[test]
+fn drums_outside_each_other_by_exactly_the_tolerance_give_a_right_body() {
+    for to in near(1.0) {
+        let at = Place { to, scale: 1.0 };
+        for gap in [1.0, -1.0] {
+            let apart = 5.0 + gap * T;
+            let other = along(&at, [apart, 0.0, 3.0], [2.0, HEIGHT], 3.0);
+            let [own, its] = [RADIUS, 2.0].map(|r| PI * r * r * HEIGHT);
+            let half =
+                |r: f64, q: f64| ((apart * apart + r * r - q * q) / (2.0 * apart * r)).acos();
+            let piece = |r: f64, half: f64| r * r * (half - half.sin() * half.cos());
+            let lens = if gap < 0.0 {
+                7.0 * (piece(RADIUS, half(RADIUS, 2.0)) + piece(2.0, half(2.0, RADIUS)))
+            } else {
+                0.0
+            };
+            each_call(&first(&at.to, 1.0), &other, |operation, swapped, found| {
+                let Ok(found) = found else {
+                    return;
+                };
+                let of = |common: f64| match (operation, swapped) {
+                    (Operation::Union, _) => own + its - common,
+                    (Operation::Intersection, _) => common,
+                    (_, false) => own - common,
+                    (_, true) => its - common,
+                };
+                let body = found.body();
+                let volume = if body.faces().is_empty() {
+                    0.0
+                } else {
+                    measures(body, 500.0)[0]
+                };
+                let right = [of(0.0), of(lens)];
+                assert!(
+                    right.iter().any(|want| (volume - want).abs() < 1e-6),
+                    "{gap} {operation:?} {swapped}: {volume}, not one of {right:?}"
+                );
+            });
+        }
+    }
+}
+
+/// A drum of radius `r` and height 10 from `up`, `apart` from the axis of the
 /// first: all operations in both orders have the volume of the lens form, or an
 /// error that `refused` takes.
-fn assert_near(at: &Place, apart: f64, r: f64, refused: impl Fn(&RunError) -> bool) {
-    let other = along(at, [apart, 0.0, 3.0], [r, HEIGHT], 3.0);
+fn assert_near(at: &Place, apart: f64, r: f64, up: f64, refused: impl Fn(&RunError) -> bool) {
+    let other = along(at, [apart, 0.0, up], [r, HEIGHT], 3.0);
     // What the two discs share: all of the smaller, the lens, or nothing.
     let disc = if apart + r <= RADIUS {
         PI * r * r
@@ -796,7 +889,7 @@ fn assert_near(at: &Place, apart: f64, r: f64, refused: impl Fn(&RunError) -> bo
         piece(RADIUS, half(RADIUS, r)) + piece(r, half(r, RADIUS))
     };
     let [first_one, second] = [RADIUS, r].map(|r| PI * r * r * HEIGHT);
-    let common = 7.0 * disc;
+    let common = (HEIGHT - up) * disc;
     each_call(&first(&at.to, 1.0), &other, |operation, swapped, found| {
         let what = format!("{apart} {operation:?} {swapped}");
         let result = match found {

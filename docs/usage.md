@@ -5357,11 +5357,28 @@ assert_eq!(pipe.body().faces().len(), 4);
 overlap, an edge along which the two bodies cross while it lies in a face,
 except as said below, a curved edge that lies in a
 cylinder's wall or along an edge of the other body (a circle along a circle
-edge is answered, as said below), tangent contact, equal
+edge is answered, as said below), tangent contact other than that
+said below, equal
 cylinders that cross, a sheet, a cavity in an operand or in the result, and any
 face that is on neither a plane nor a cylinder, even one far from the other
 body. Nor is an edge on a curve type of the caller's own: a call with one may
 be refused. A later version may give a body for the same call.
+
+A plane and a round wall, or two round walls with parallel axes, may touch along
+a line that is inside both faces: a drum that lies on a plate, drums side by
+side at two heights, a drum inside a drum, a pin in a wider hole. They touch if
+they are strictly closer than the tolerance at both ends of the heights that
+they share, and a wall in a wall does not cut the tolerance or more into it
+elsewhere. Then neither face is cut: a union whose two faces are both kept
+there is `BooleanFault::NonManifoldResult`, and an intersection has nothing of
+the line. A rim or an edge that reaches the line from inside the other face is
+cut in two there, with new IDs. Where a seam or an edge comes near the line,
+where the line ends on the rim or edge of both, where an arc leaves a point of
+it, or where a wall leans against the other far for its radius, the call is
+still `BooleanFault::TangentContact`. With a seam near the line it can be
+`BooleanFault::Unsolved` instead, as before. "Near" is about
+`sqrt(2 r T)` for a wall of radius `r` on a plane at a tolerance `T`: 0.06 mm
+for a radius of 2 mm at 2^-10 mm.
 
 Flat faces of the two may lie on one another, with one body on each side, as
 where one box stands on another, or both on one side, as where two boxes are

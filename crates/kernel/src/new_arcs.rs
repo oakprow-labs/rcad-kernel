@@ -450,6 +450,15 @@ impl Pair<'_> {
     }
 }
 
+/// The two faces of a contact along a line where faces only touch, which is
+/// inside both.
+fn touch_of(contact: &EdgeContact) -> Option<[Handle<Face>; 2]> {
+    match contact.of {
+        [Place::In(a), Place::In(b)] if !contact.crosses => Some([a, b]),
+        _ => None,
+    }
+}
+
 /// A curved edge and the parameters of a contact on it.
 type Rim<'a> = (&'a (dyn Curve + Send + Sync), [f64; 2]);
 
@@ -549,6 +558,11 @@ pub(crate) fn new_arcs(
         if on_one_another.any(|&on| on == [a, b]) {
             continue;
         }
+        // Two faces that touch have only their line, wherever the intersector
+        // draws it: it parts nothing.
+        if contacts.iter().filter_map(touch_of).any(|of| of == [a, b]) {
+            continue;
+        }
         let pair = Pair {
             bodies: [first, second],
             faces: [a, b],
@@ -595,6 +609,19 @@ pub(crate) fn new_arcs(
                 &mut arcs,
                 &mut degrees,
             )?;
+        }
+    }
+    // An arc that ends where faces touch leaves the line there, which is not
+    // solved yet.
+    for contact in contacts {
+        let Some([a, b]) = touch_of(contact) else {
+            continue;
+        };
+        if contact.ends.iter().any(|&end| degrees[end] > 0) {
+            return Err(NewArcError::Fault(BooleanFault::TangentContact {
+                first: EntityRef::face(first.faces().id(a)?),
+                second: EntityRef::face(second.faces().id(b)?),
+            }));
         }
     }
     // An edge in a face of the other body parts what is inside from what is

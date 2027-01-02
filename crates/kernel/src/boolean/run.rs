@@ -13,7 +13,7 @@ use crate::edge_contacts::{keep_off, part_nothing, touching_contacts};
 use crate::face_groups::FaceGroupError;
 use crate::face_groups::choose::{ChooseError, choose_groups};
 use crate::new_arcs::{NewArcError, new_arcs};
-use crate::new_vertices::NewVertexError;
+use crate::new_vertices::{NewVertexError, first_touch};
 use crate::split_edges::{SplitError, split_edges};
 use crate::split_faces::{SplitFaceError, split_faces};
 use crate::{Operand, Report, check_operands};
@@ -132,11 +132,18 @@ pub(crate) fn checked(
 ) -> Result<BooleanResult, RunError> {
     match made.body.validate_geometry(tolerance) {
         Ok(()) => Ok(BooleanResult::new(made.body, report)),
-        Err(error) => Err(gave_none(refusal(error), first, second)),
+        Err(error) => Err(gave_none(refusal(error), first, second, tolerance)),
     }
 }
 
-fn gave_none(why: Why, first: Body, second: Body) -> RunError {
+/// A call that takes up a touch gives a body, `NonManifoldResult` or
+/// `VoidResult`. Whatever else stops it is of what is not solved yet beside the
+/// line, and is told as the refusal of the touch.
+fn gave_none(why: Why, first: Body, second: Body, tolerance: Tolerance) -> RunError {
+    let why = match why {
+        Why::Fault(BooleanFault::NonManifoldResult { .. } | BooleanFault::VoidResult {}) => why,
+        why => first_touch(&first, &second, tolerance).map_or(why, Why::Fault),
+    };
     match why {
         Why::Fault(fault) => RunError::Refused(BooleanError::new(fault, first, second)),
         Why::Failed(failure) => RunError::Failed {
@@ -200,6 +207,6 @@ pub(crate) fn run(
     let (first, second) = check_operands(first, second, options).map_err(RunError::Refused)?;
     match steps(operation, [&first, &second], tolerance) {
         Ok(made) => checked(made, first, second, tolerance),
-        Err(why) => Err(gave_none(why, first, second)),
+        Err(why) => Err(gave_none(why, first, second, tolerance)),
     }
 }

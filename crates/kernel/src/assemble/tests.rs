@@ -44,6 +44,7 @@ mod stacked;
 mod stacked_drums;
 mod stacked_rings;
 mod tangent_oracle;
+mod touches_inside;
 mod touching;
 mod touching_edges;
 mod unrelated_ids;

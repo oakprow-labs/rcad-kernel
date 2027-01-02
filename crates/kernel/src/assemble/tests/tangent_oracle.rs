@@ -3,8 +3,8 @@
 //!
 //! The second operand of each scene is moved off its touch by `gap`: apart
 //! where it is positive, into the first where negative. Under the tolerance the
-//! two still touch. What the oracle says of the exact touch is in each scene;
-//! today every call on it is refused. A slot is not among the scenes: the
+//! two still touch. What the oracle says of the exact touch is in each scene:
+//! the scenes of part 3 are answered so, and the rest are refused. A slot is not among the scenes: the
 //! kernel cannot yet build one.
 
 use super::random::{bounds, kind};
@@ -37,6 +37,16 @@ fn cut(one: Shape, other: Shape) -> Shape {
 }
 
 impl Shape {
+    fn scaled(&self, by: f64) -> Shape {
+        let times = |v: [f64; 3]| v.map(|x| x * by);
+        match self {
+            &Block(low, high) => Block(times(low), times(high)),
+            &Drum(at, size) => Drum(times(at), size.map(|x| x * by)),
+            Self::Joined(one, other) => joined(one.scaled(by), other.scaled(by)),
+            Self::Cut(one, other) => cut(one.scaled(by), other.scaled(by)),
+        }
+    }
+
     fn oracle(&self) -> Upright {
         match self {
             &Block([x, y, z], [a, b, c]) => {
@@ -153,7 +163,7 @@ const SCENES: [Scene; 14] = [
     },
     Scene {
         name: "drums one above the other",
-        part: 3,
+        part: 4,
         due: [false, true, true, true],
         apart: BODIES,
         over: [NO_POINT, NO_POINT, NO_POINT, NO_POINT, BODY, BODY],
@@ -276,16 +286,17 @@ fn the_oracle_says_which_exact_touches_are_bodies() {
     }
 }
 
-/// The answers of the six calls of the scene at this gap, in every place, in the
-/// order union, intersection and subtraction, each with the operands in order
-/// and then swapped. A body is right: one that the oracle allows, with its
-/// volume.
-fn assert_answers(scene: &Scene, gap: f64, want: [&str; 6]) {
-    let shapes = (scene.operands)(gap * T);
-    let [one, other] = [0, 1].map(|i| shapes[i].oracle());
-    let oracle = results(&one, &other);
-    for (place, to) in near(1.0).iter().enumerate() {
-        let bodies = [0, 1].map(|i| shapes[i].body(to));
+/// The operands of a scene in units of `scale`, its gap in tolerances.
+fn operands(scene: &Scene, scale: f64, gap: f64) -> [Shape; 2] {
+    (scene.operands)(gap * T / scale).map(|shape| shape.scaled(scale))
+}
+
+/// The answers of the six calls, in every place, in the order union,
+/// intersection and subtraction, each with the operands in order and then
+/// swapped. A body is right: one that `oracle` allows, with its volume.
+fn answers(shapes: &[Shape; 2], oracle: &[Upright; 4], scale: f64, what: &str) -> Vec<[String; 6]> {
+    let placed = near(scale).into_iter().enumerate().map(|(place, to)| {
+        let bodies = [0, 1].map(|i| shapes[i].body(&to));
         let mut answers = Vec::new();
         for operation in OPERATIONS {
             for swapped in [false, true] {
@@ -294,15 +305,15 @@ fn assert_answers(scene: &Scene, gap: f64, want: [&str; 6]) {
                     solids.reverse();
                 }
                 let [first, second] = on_one_source(solids, 0);
-                let what = format!("{} {gap} {place} {operation:?} {swapped}", scene.name);
+                let what = format!("{what} {place} {operation:?} {swapped}");
                 answers.push(match run(operation, first, second, options()) {
                     Ok(made) => {
                         let solid = &oracle[result_of(operation, swapped)];
                         assert!(solid.is_manifold(), "{what}: not a body");
                         made.body().validate(tolerance()).unwrap();
                         made.body().validate_geometry(tolerance()).unwrap();
-                        let [volume, _] = measures(made.body(), 1000.0);
-                        let [allowed, _] = bounds(1.0, false);
+                        let [volume, _] = measures(made.body(), 1000.0 * scale.powi(3));
+                        let [allowed, _] = bounds(scale, false);
                         let off = (volume - solid.volume()).abs();
                         assert!(off < allowed, "{what}: {volume} is off by {off}");
                         BODY.to_owned()
@@ -311,11 +322,20 @@ fn assert_answers(scene: &Scene, gap: f64, want: [&str; 6]) {
                 });
             }
         }
-        let what = format!(
-            "{}, part {}, gap {gap}, place {place}",
-            scene.name, scene.part
-        );
-        assert_eq!(answers, want, "{what}");
+        std::array::from_fn(|i| answers[i].clone())
+    });
+    placed.collect()
+}
+
+fn assert_answers(scene: &Scene, gap: f64, want: [&str; 6]) {
+    let shapes = operands(scene, 1.0, gap);
+    let [one, other] = [0, 1].map(|i| shapes[i].oracle());
+    let what = format!("{}, part {}, gap {gap}", scene.name, scene.part);
+    for (place, found) in answers(&shapes, &results(&one, &other), 1.0, &what)
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(found, want, "{what}, place {place}");
     }
 }
 
@@ -323,9 +343,46 @@ fn assert_answers(scene: &Scene, gap: f64, want: [&str; 6]) {
 // part that does so moves its scenes from here to their worked-out answers.
 #[test]
 fn a_touch_and_one_under_the_tolerance_are_still_refused() {
-    for scene in &SCENES {
+    for scene in SCENES.iter().filter(|scene| scene.part != 3) {
         for gap in [0.0, 0.5, -0.5] {
             assert_answers(scene, gap, ["TangentContact"; 6]);
+        }
+    }
+}
+
+// The surfaces are kept as they are given, so under the tolerance the volumes
+// are those of the exact touch.
+#[test]
+fn a_touch_inside_both_faces_is_answered_by_the_table() {
+    for scene in SCENES.iter().filter(|scene| scene.part == 3) {
+        let [one, other] = (scene.operands)(0.0).map(|shape| shape.oracle());
+        let oracle = results(&one, &other);
+        for scale in [1.0, 30.0] {
+            let [one, other] = operands(scene, scale, 0.0).map(|shape| shape.oracle());
+            let oracle = if scale == 1.0 {
+                oracle.clone()
+            } else {
+                results(&one, &other)
+            };
+            // The union, the intersection and the two differences.
+            let want: [&str; 6] = std::array::from_fn(|i| {
+                let result = [0, 0, 1, 1, 2, 3][i];
+                if scene.due[result] {
+                    BODY
+                } else {
+                    "NonManifoldResult"
+                }
+            });
+            for gap in [0.0, 0.5, -0.5, 63.0 / 64.0, -63.0 / 64.0] {
+                let what = format!("{}, gap {gap}, scale {scale}", scene.name);
+                let shapes = operands(scene, scale, gap);
+                for (place, found) in answers(&shapes, &oracle, scale, &what)
+                    .into_iter()
+                    .enumerate()
+                {
+                    assert_eq!(found, want, "{what}, place {place}");
+                }
+            }
         }
     }
 }
@@ -335,6 +392,58 @@ fn walls_apart_or_over_each_other_agree_with_the_oracle() {
     for scene in &SCENES {
         for (gap, want) in [(2.0, scene.apart), (-2.0, scene.over)] {
             assert_answers(scene, gap, want);
+        }
+    }
+}
+
+// At exactly the tolerance the last bit of a sine decides, in a turned place,
+// whether the two still touch, so any refusal will do there and only a body has
+// to be right: that of the touch, or that of the two as they stand. Just over,
+// they do not touch. The drum in an inner edge has two lines, and the last bit
+// can take one as a touch and the other as it stands.
+#[test]
+fn at_the_tolerance_and_just_over_it_a_body_is_right() {
+    for scene in SCENES.iter().filter(|scene| scene.part == 3) {
+        for scale in [1.0, 30.0] {
+            let [one, other] = operands(scene, scale, 0.0).map(|shape| shape.oracle());
+            let touching = results(&one, &other);
+            for gap in [1.0, -1.0, 65.0 / 64.0, -65.0 / 64.0] {
+                let shapes = operands(scene, scale, gap);
+                let [one, other] = [0, 1].map(|i| shapes[i].oracle());
+                let standing = results(&one, &other);
+                for (place, to) in near(scale).iter().enumerate() {
+                    let bodies = [0, 1].map(|i| shapes[i].body(to));
+                    for operation in OPERATIONS {
+                        for swapped in [false, true] {
+                            let mut solids = [&bodies[0], &bodies[1]];
+                            if swapped {
+                                solids.reverse();
+                            }
+                            let [first, second] = on_one_source(solids, 0);
+                            let Ok(made) = run(operation, first, second, options()) else {
+                                continue;
+                            };
+                            let what = format!(
+                                "{} {gap} {scale} {place} {operation:?} {swapped}",
+                                scene.name
+                            );
+                            made.body().validate(tolerance()).unwrap();
+                            made.body().validate_geometry(tolerance()).unwrap();
+                            let [volume, _] = measures(made.body(), 1000.0 * scale.powi(3));
+                            let [allowed, _] = bounds(scale, false);
+                            let result = result_of(operation, swapped);
+                            let [a, b] = [&touching, &standing].map(|of| of[result].volume());
+                            let exactly = f64::abs(gap) <= 1.0;
+                            let mut right = if exactly { vec![a, b] } else { vec![b] };
+                            if exactly && scene.name == "a drum in an inner edge" {
+                                right.push((a + b) / 2.0);
+                            }
+                            let fits = right.iter().any(|v| (volume - v).abs() < allowed);
+                            assert!(fits, "{what}: {volume}, not one of {right:?}");
+                        }
+                    }
+                }
+            }
         }
     }
 }

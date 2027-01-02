@@ -440,6 +440,7 @@ fn rims_of_a_plug_in_a_hole_lie_in_its_wall() {
     let ring = boolean(outer, core, Operation::Subtraction, options)
         .unwrap()
         .into_body();
+    assert_not_touching(&holed(), &ring);
     assert_refused_by_the_boolean(&holed(), &ring);
 }
 

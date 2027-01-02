@@ -1468,7 +1468,7 @@ block the union is `NonManifoldResult`, and the other calls give bodies.
 
 `caps_of_one_radius_sunk_are_edge_on_face_and_a_smaller_drum_sinks_in`
 (`assemble/tests/stacked_rings.rs`) keeps the depth of one tolerance, which is
-still refused. Its depths of 300 tolerances and of 1 are in
+still refused. Its depth of 300 tolerances, and one of 1 mm, are in
 `caps_of_one_radius_sunk_by_more_than_the_tolerance_are_joined`.
 
 The random ring sweep (`assemble/tests/ring_sectors.rs`) no longer allows

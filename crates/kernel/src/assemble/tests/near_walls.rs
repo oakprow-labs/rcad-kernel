@@ -203,7 +203,7 @@ fn tipped(to: &Frame, off: f64, towards: f64, seam: f64) -> Body {
 // step that finds the vertices refuses it where it goes into the first's
 // cylinder by the tolerance or more over that length.
 #[test]
-fn a_drum_that_leans_by_under_the_tolerance_over_the_shared_part_is_joined() {
+fn a_drum_that_leans_within_the_tolerance_is_joined_unless_its_seam_runs_in() {
     let off = 63.0 / 64.0 * T;
     let mut refusals = 0;
     for to in near(1.0) {

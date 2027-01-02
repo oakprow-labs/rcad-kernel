@@ -505,9 +505,9 @@ fn a_tube_sunk_round_an_equal_blind_hole_is_joined() {
     // The tube's lower half is in the cube.
     let (cube, cube_area) = (512.0 - 12.0 * PI, 384.0 + 12.0 * PI);
     let told = [
-        body(cube + 5.0 * PI, cube_area + 10.0 * PI, [9, 14, 9]),
+        body(cube + 5.0 * PI, cube_area + 10.0 * PI, [14, 22, 12]),
         body(5.0 * PI, 20.0 * PI, [4, 6, 4]),
-        body(cube - 5.0 * PI, cube_area + 2.0 * PI, [9, 14, 9]),
+        body(cube - 5.0 * PI, cube_area + 2.0 * PI, [12, 18, 10]),
         body(5.0 * PI, 20.0 * PI, [4, 6, 4]),
     ];
     assert_told([&pocketed, &tube], told, 1.0, "tube");

@@ -400,6 +400,9 @@ fn rims_of_drums_that_overlap_lie_in_walls() {
         // Both rims of a short drum are in one wall.
         let (low, short) = pair(&low, &standing(2.0, [0.0, 0.0, 1.0], 1.0, seam));
         assert_rims_in_walls(&low, &short, count);
+        let cut = slanted(2.0, [0.0, 0.0, 1.0], 1.75, seam);
+        assert_not_touching(&low, &cut);
+        assert_refused_by_the_boolean(&low, &cut);
     }
 }
 
@@ -1049,23 +1052,109 @@ fn a_piece_is_the_one_with_both_the_ends_and_the_middle() {
     }
 }
 
+/// `outer` less `core`.
+fn hollow(outer: &Body, core: &Body) -> Body {
+    let (outer, core) = pair(outer, core);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let made = boolean(outer, core, Operation::Subtraction, options);
+    made.unwrap().into_body()
+}
+
+/// Both orders find the contacts and give the volumes of the union, of what is
+/// shared and of each less that, each in pi.
+#[track_caller]
+fn assert_overlap([a, b]: [&Body; 2], [union, shared]: [f64; 2]) {
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    let volume = |body: &Body| match body.shells().is_empty() {
+        true => 0.0,
+        false => measured(body)[0],
+    };
+    let [first, second] = [a, b].map(volume);
+    let (shared, union) = (shared * std::f64::consts::PI, union * std::f64::consts::PI);
+    for ([a, b], less) in [([a, b], first - shared), ([b, a], second - shared)] {
+        let (a, b) = pair(a, b);
+        let found = touching_contacts(&a, &b, tolerance());
+        assert!(found.is_ok(), "{found:?}");
+        for (operation, want) in [
+            (Operation::Union, union),
+            (Operation::Intersection, shared),
+            (Operation::Subtraction, less),
+        ] {
+            let (a, b) = pair(&a, &b);
+            let made = boolean(a, b, operation, options.clone());
+            let made = made.unwrap_or_else(|e| panic!("{operation:?}: {e}"));
+            let found = volume(made.body());
+            // Walls that are off by less than the tolerance are one of the two.
+            assert!(
+                (found - want).abs() < 70.0 * T,
+                "{operation:?}: {found} {want}"
+            );
+        }
+    }
+}
+
 // Each pair overlaps with both solids on one side of the shared walls.
 #[test]
-fn rims_in_walls_that_face_one_way_are_contacts_of_the_boolean() {
+fn drums_and_rings_with_rims_in_walls_that_face_one_way_are_answered() {
     let low = standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0);
-    let others = [
-        standing(2.0, [0.0, 0.0, 1.0], 4.0, 0.0),
-        standing(2.0, [0.0, 0.0, 1.0], 1.0, 1.0),
-        standing(2.0, [0.0, 0.0, 0.0], 5.0, 1.0),
-        standing(2.0 + 63.0 / 64.0 * T, [0.0, 0.0, 1.0], 4.0, 1.0),
-        standing(2.0, [63.0 / 64.0 * T, 0.0, 1.0], 4.0, 1.0),
-        three_quarters(2.0, 2.0, std::f64::consts::PI),
-    ];
-    for other in &others {
-        let (a, b) = pair(&low, other);
-        for (a, b) in [(&a, &b), (&b, &a)] {
-            let found = touching_contacts(a, b, tolerance());
-            assert!(found.is_ok(), "{found:?}");
+    for seam in [0.0, 1.0] {
+        for (other, want) in [
+            (standing(2.0, [0.0, 0.0, 1.0], 4.0, seam), [20.0, 8.0]),
+            (standing(2.0, [0.0, 0.0, 1.0], 1.0, seam), [12.0, 4.0]),
+            (standing(2.0, [0.0, 0.0, 0.0], 5.0, seam), [20.0, 12.0]),
+        ] {
+            assert_overlap([&low, &other], want);
         }
+    }
+    let off = 63.0 / 64.0 * T;
+    for (radius, x) in [
+        (2.0 - off, 0.0),
+        (2.0 + off, 0.0),
+        (2.0, off),
+        (2.0 + 0.5 * T, 0.25 * T),
+        (2.0 - 0.25 * T, 0.5 * T),
+    ] {
+        let other = standing(radius, [x, 0.0, 1.0], 4.0, 1.0);
+        assert_overlap([&low, &other], [20.0, 8.0]);
+    }
+    let tall = drum([0.0, 0.0, 0.0], EAST);
+    for seam in [EAST, WEST] {
+        assert_overlap([&tall, &drum([0.0, 0.0, 2.0], seam)], [24.0, 8.0]);
+    }
+    let wide = standing(2.0, [4.0, 4.0, 4.0], 8.0, 0.0);
+    assert_overlap([&wide, &drum([4.0, 4.0, 8.0], EAST)], [32.0, 16.0]);
+    // A thin ring that reaches down round the hole of a wider one, and a ring
+    // inside a plate with its bore on a hole through it.
+    let core = standing(1.0, [0.0, 0.0, -1.0], 5.0, 0.0);
+    let ring = hollow(&standing(2.0, [0.0, 0.0, 0.0], 3.0, 0.0), &core);
+    let core = standing(1.0, [0.0, 0.0, 1.0], 4.0, 0.0);
+    let sleeve = hollow(&standing(1.5, [0.0, 0.0, 2.0], 2.0, 0.0), &core);
+    assert_overlap([&ring, &sleeve], [10.25, 1.25]);
+    let core = standing(2.0, [0.0, 0.0, 0.0], 4.0, 0.0);
+    let inner = hollow(&standing(3.0, [0.0, 0.0, 1.0], 2.0, 0.0), &core);
+    assert_overlap(
+        [&holed(), &inner],
+        [256.0 / std::f64::consts::PI - 16.0, 10.0],
+    );
+}
+
+// What the two share of their height is two quarters that meet at the axis.
+#[test]
+fn arcs_sunk_into_one_another_in_two_places_share_parts_that_touch() {
+    let low = three_quarters(0.0, 3.0, 0.0);
+    let sunk = three_quarters(2.0, 2.0, std::f64::consts::PI);
+    let options = BooleanOptions::default().with_tolerance(tolerance());
+    for ([first, second], less) in [([&low, &sunk], 7.0), ([&sunk, &low], 4.0)] {
+        for (operation, want) in [(Operation::Union, 13.0), (Operation::Subtraction, less)] {
+            let (a, b) = pair(first, second);
+            let made = boolean(a, b, operation, options.clone()).unwrap();
+            let found = measured(made.body())[0];
+            let want = want * std::f64::consts::PI;
+            assert!((found - want).abs() < 1e-6 * want, "{operation:?}: {found}");
+        }
+        let (a, b) = pair(first, second);
+        let refused = boolean(a, b, Operation::Intersection, options.clone()).unwrap_err();
+        let touches = matches!(refused.fault(), BooleanFault::NonManifoldResult { .. });
+        assert!(touches, "{refused}");
     }
 }

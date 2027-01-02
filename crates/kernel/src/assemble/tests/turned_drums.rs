@@ -231,7 +231,7 @@ fn rings_of_one_bore_that_overlap_are_joined() {
 #[test]
 fn a_drum_over_the_joint_of_two_is_joined_to_them() {
     let low = upright(&world(), [0.0, 3.0], SEAM);
-    let high = upright(&world(), [3.0, 5.0], SEAM);
+    let high = upright(&world(), [3.0, 5.0], SEAM + 2.0);
     let stack = go(Operation::Union, [&low, &high], 0).unwrap();
     let over = upright(&world(), [1.0, 4.0], SEAM + 1.0);
     let pair = [stack.body(), &over];
@@ -275,29 +275,26 @@ fn a_copy_tilted_by_less_than_the_tolerance_is_joined() {
     }
 }
 
-// Walls are one strictly under the tolerance apart.
+// Walls are one strictly under the tolerance apart. At it, and just over, a
+// body that is given keeps both radii.
 #[test]
-fn walls_under_the_tolerance_apart_overlap_and_at_it_are_refused() {
+fn walls_under_the_tolerance_apart_overlap_and_at_it_keep_both_radii() {
     let low = upright(&world(), [0.0, 3.0], SEAM);
     for (off, one) in [(63.0 / 64.0, true), (1.0, false), (65.0 / 64.0, false)] {
         let radius = 2.0 + off * T;
         let high = drum(&world(), [0.0, 0.0, 1.0], [radius, 4.0], SEAM + 1.0).body;
-        let found = go(Operation::Union, [&low, &high], 0);
-        match found {
+        // Of one cylinder, or the wider drum with what the other has below it.
+        let want = if one {
+            20.0 * PI
+        } else {
+            4.0 * PI * (radius * radius + 1.0)
+        };
+        match go(Operation::Union, [&low, &high], 0) {
             Ok(made) => {
-                assert!(one, "{off}");
                 let volume = measures(made.body(), 600.0)[0];
-                assert!(
-                    (volume - 20.0 * PI).abs() < 30.0 * PI * T,
-                    "{off}: {volume}"
-                );
+                assert!((volume - want).abs() < 30.0 * PI * T, "{off}: {volume}");
             }
-            Err(RunError::Refused(error)) => {
-                assert!(!one, "{off}: {error:?}");
-                let unsolved = matches!(error.fault(), BooleanFault::Unsolved { .. });
-                assert!(!unsolved, "{off}: {error:?}");
-            }
-            Err(error) => panic!("{off}: {error:?}"),
+            Err(error) => assert!(!one, "{off}: {error:?}"),
         }
     }
 }

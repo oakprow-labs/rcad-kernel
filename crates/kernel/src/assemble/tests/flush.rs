@@ -656,6 +656,37 @@ fn three_slabs_stacked_with_gaps_under_the_tolerance_give_one_body_in_every_orde
     }
 }
 
+#[test]
+fn a_tube_sunk_round_an_equal_hole_is_joined_for_either_seam_of_the_bore() {
+    let cube = cube(&PLAIN()).body;
+    for seam in [0.3, 1.3] {
+        let bore = drum(&world(), [4.0, 4.0, 5.0], [2.0, 4.0], seam).body;
+        let [outer, bore] = on_one_source([&cube, &bore], 0);
+        let holed = go(Operation::Subtraction, [&outer, &bore], 0).unwrap();
+        let outer = drum(&world(), [4.0, 4.0, 7.0], [3.0, 3.0], 0.3).body;
+        let core = drum(&world(), [4.0, 4.0, 6.0], [2.0, 5.0], 0.3).body;
+        let tube = go(Operation::Subtraction, [&outer, &core], 0).unwrap();
+        // A third of the tube's height is in the cube.
+        let rest = 512.0 - 12.0 * PI;
+        for (operation, swapped, want) in [
+            (Operation::Union, false, rest + 10.0 * PI),
+            (Operation::Union, true, rest + 10.0 * PI),
+            (Operation::Intersection, false, 5.0 * PI),
+            (Operation::Intersection, true, 5.0 * PI),
+            (Operation::Subtraction, false, rest - 5.0 * PI),
+            (Operation::Subtraction, true, 10.0 * PI),
+        ] {
+            let mut pair = [holed.body(), tube.body()];
+            if swapped {
+                pair.reverse();
+            }
+            let made = go(operation, pair, 0).unwrap();
+            let found = measures(made.body(), 600.0)[0];
+            assert!((found - want).abs() < 1e-6 * want, "{seam}: {found} {want}");
+        }
+    }
+}
+
 // Each pair shares the rim at its foot, and the top of the second is cut at a
 // lean inside the first's wall.
 #[test]

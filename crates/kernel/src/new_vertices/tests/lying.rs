@@ -631,6 +631,12 @@ fn a_rim_partly_along_the_edge_of_a_wall_that_faces_the_same_way_is_taken() {
         for (a, b) in [(&low, &high), (&high, &low)] {
             let found = touching_contacts(a, b, tolerance());
             assert!(found.is_ok(), "{eighth}: {found:?}");
+            // 12 pi and 16 pi, which share half of the drum from 2 to 4.
+            let (a, b) = pair(a, b);
+            let options = BooleanOptions::default().with_tolerance(tolerance());
+            let union = boolean(a, b, Operation::Union, options).unwrap();
+            let volume = union.body().volume(&Default::default()).unwrap().value();
+            assert!((volume - 24.0 * PI).abs() < 1e-6, "{eighth}: {volume}");
         }
     }
 }

@@ -40,13 +40,6 @@ fn walls_shared([a, b]: [Ring; 2]) -> bool {
     radius && overlap_round_and_along([a, b])
 }
 
-/// Whether such walls have both solids on one side: two bores, or two outer
-/// walls.
-fn walls_shared_facing_one_way([a, b]: [Ring; 2]) -> bool {
-    let radius = a.radii.iter().zip(b.radii).any(|(&r, s)| r > 0 && r == s);
-    radius && overlap_round_and_along([a, b])
-}
-
 fn overlap_round_and_along([a, b]: [Ring; 2]) -> bool {
     let [low, high] = [
         a.heights[0].max(b.heights[0]),
@@ -178,17 +171,10 @@ fn is_due(fault: &BooleanFault, cells: &RingCells) -> bool {
     }
 }
 
-/// The refusals that are not due to the result, and are still allowed. A task
-/// that answers more of these pairs takes them out here.
-fn not_yet_answered(fault: &BooleanFault, rings: [Ring; 2]) -> bool {
-    walls_shared_facing_one_way(rings) && matches!(fault, BooleanFault::EdgeOnFace { .. })
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Outcome {
     Answered,
     Due,
-    NotYet,
 }
 
 /// Runs one call, and checks that it gives what the cells say.
@@ -216,7 +202,6 @@ fn checked_call(
             Outcome::Answered
         }
         Err(RunError::Refused(error)) if is_due(error.fault(), &want) => Outcome::Due,
-        Err(RunError::Refused(error)) if not_yet_answered(error.fault(), rings) => Outcome::NotYet,
         Err(error) => panic!("{what}: {error:?}"),
     }
 }
@@ -312,7 +297,7 @@ fn random_told(rng: &mut Rng) -> Told {
 #[test]
 fn pairs_of_ring_sectors_give_what_their_cells_count() {
     const PAIRS: u64 = 60;
-    let mut told = [[0; 3]; 3];
+    let mut told = [[0; 2]; 3];
     let mut rng = Rng::new(5);
     let places = places();
     for pair in 0..PAIRS {
@@ -339,7 +324,7 @@ fn pairs_of_ring_sectors_give_what_their_cells_count() {
             }
         }
     }
-    println!("answered, due and not yet, by operation: {told:?}");
+    println!("answered and due, by operation: {told:?}");
     assert!(told.iter().all(|kind| kind[0] > 0), "{told:?}");
     assert!(told.iter().any(|kind| kind[1] > 0), "{told:?}");
 }

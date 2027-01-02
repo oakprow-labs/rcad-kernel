@@ -3,8 +3,8 @@
 
 use super::touching_edges::go;
 use super::*;
-use crate::BooleanFault;
-use crate::boolean::run::RunError;
+use crate::boolean::run::{RunError, run};
+use crate::{BooleanFault, BooleanOptions};
 use construct::{Profile, ProfileCurve};
 use geometry::{Circle, Line, ParameterRange};
 use test_bodies::ring_cells::{RingCells, SECTORS};
@@ -177,9 +177,23 @@ enum Outcome {
     Due,
 }
 
-/// Runs one call, and checks that it gives what the cells say.
+/// [`checked_call_at`] at the tolerance that the bodies are made at.
 #[track_caller]
 fn checked_call(
+    operation: Operation,
+    pair: [&Body; 2],
+    rings: [Ring; 2],
+    unit: f64,
+    what: &str,
+) -> Outcome {
+    checked_call_at(tolerance(), operation, pair, rings, unit, what)
+}
+
+/// Runs one call at the tolerance `at`, and checks that it gives what the cells
+/// say.
+#[track_caller]
+fn checked_call_at(
+    at: Tolerance,
     operation: Operation,
     pair: [&Body; 2],
     rings: [Ring; 2],
@@ -192,7 +206,9 @@ fn checked_call(
         Operation::Intersection => a.intersection(&b),
         Operation::Subtraction => a.difference(&b),
     };
-    match go(operation, pair, 0) {
+    let [first, second] = on_one_source(pair, 0);
+    let options = BooleanOptions::default().with_tolerance(at);
+    match run(operation, first, second, options) {
         Ok(result) => {
             assert!(
                 !want.touches_itself() && !want.has_cavity(),
@@ -294,26 +310,45 @@ fn random_told(rng: &mut Rng) -> Told {
     Told { down, seam }
 }
 
-#[test]
-fn pairs_of_ring_sectors_give_what_their_cells_count() {
-    const PAIRS: u64 = 60;
+/// [`random_told`] twice. Two seams off the sectors' sides are a quarter of a
+/// sector apart within their sectors, or at the same place in them: nearer
+/// ones put two vertices in the guard band.
+fn clear_told(rng: &mut Rng) -> [Told; 2] {
+    let [first, mut second] = [random_told(rng), random_told(rng)];
+    let within = |told: Told| (told.seam / STEP).fract();
+    if (within(first) - within(second)).abs() < 0.25 && within(second) > 1e-9 {
+        second.seam += (within(first) - within(second)) * STEP;
+    }
+    [first, second]
+}
+
+/// Every call of `pairs` random pairs at the tolerance `call`, each against
+/// its cells, with the seams that `seams` draws. How many of each operation were answered and refused as due.
+fn swept(
+    seed: u64,
+    pairs: u64,
+    call: Tolerance,
+    unit: f64,
+    seams: fn(&mut Rng) -> [Told; 2],
+) -> [[u32; 2]; 3] {
     let mut told = [[0; 2]; 3];
-    let mut rng = Rng::new(5);
+    let mut rng = Rng::new(seed);
     let places = places();
-    for pair in 0..PAIRS {
+    for pair in 0..pairs {
         let (to, turn) = places[(pair % 2) as usize];
         let at = At {
             to: &to,
-            unit: 1.0,
+            unit,
             turn,
         };
         let rings = [random_ring(&mut rng), random_ring(&mut rng)];
-        let how = [random_told(&mut rng), random_told(&mut rng)];
+        let how = seams(&mut rng);
         let bodies = [0, 1].map(|i| at.build(rings[i], how[i]));
         for (kind, operation) in OPERATIONS.into_iter().enumerate() {
             for order in [[0, 1], [1, 0]] {
                 let what = format!("pair {pair} {operation:?} {order:?}: {rings:?} {how:?}");
-                let outcome = checked_call(
+                let outcome = checked_call_at(
+                    call,
                     operation,
                     order.map(|i| &bodies[i]),
                     order.map(|i| rings[i]),
@@ -325,8 +360,71 @@ fn pairs_of_ring_sectors_give_what_their_cells_count() {
         }
     }
     println!("answered and due, by operation: {told:?}");
+    told
+}
+
+fn assert_both_ways(told: [[u32; 2]; 3]) {
     assert!(told.iter().all(|kind| kind[0] > 0), "{told:?}");
     assert!(told.iter().any(|kind| kind[1] > 0), "{told:?}");
+}
+
+#[test]
+fn pairs_of_ring_sectors_give_what_their_cells_count() {
+    let seams = |rng: &mut Rng| [random_told(rng), random_told(rng)];
+    assert_both_ways(swept(5, 60, tolerance(), 1.0, seams));
+}
+
+// More pairs in a release build, and a few at 1000 to the unit, where a call
+// takes seconds.
+#[test]
+fn pairs_of_ring_sectors_at_other_tolerances_and_sizes_give_their_cells() {
+    let fine = Tolerance::new(1e-5, 1e-11).unwrap();
+    if cfg!(debug_assertions) {
+        assert_both_ways(swept(13, 20, fine, 1.0, clear_told));
+        return;
+    }
+    assert_both_ways(swept(13, 300, fine, 1.0, clear_told));
+    assert_both_ways(swept(17, 300, tolerance(), 1.0, clear_told));
+    swept(19, 3, tolerance(), 1000.0, clear_told);
+}
+
+// Parts of a turn that meet in two places, and a difference that the tool cuts
+// in two parts which share only the axis.
+#[test]
+fn parts_of_a_turn_that_meet_twice_give_what_their_cells_count() {
+    let at = At {
+        to: &world(),
+        unit: 1.0,
+        turn: 0.0,
+    };
+    let call = |operation, pair: [Ring; 2]| {
+        let bodies = pair.map(|r| at.build(r, UPRIGHT));
+        let what = format!("{operation:?} {pair:?}");
+        let [a, b] = [&bodies[0], &bodies[1]];
+        let outcome = checked_call(operation, [a, b], pair, 1.0, &what);
+        let reversed = checked_call(operation, [b, a], [pair[1], pair[0]], 1.0, &what);
+        // Shells and genus of the first order.
+        let made = go(operation, [a, b], 0).ok();
+        let shape = made.map(|r| super::counts(r.body())[4..].to_vec());
+        (outcome, reversed, shape)
+    };
+    let answered = |shells, genus| {
+        let shape = Some(vec![shells, genus]);
+        (Outcome::Answered, Outcome::Answered, shape)
+    };
+    // Sectors 0 to 8 and 6 to 14: they share 0 to 2 and 6 to 8.
+    let rings = [ring([1, 2], [0, 8], [0, 3]), ring([1, 2], [6, 8], [0, 3])];
+    assert_eq!(call(Operation::Intersection, rings), answered(2, 0));
+    assert_eq!(call(Operation::Union, rings), answered(1, 1));
+    // As drums, the two parts that they share meet along the axis.
+    let wedges = [ring([0, 2], [0, 8], [0, 3]), ring([0, 2], [6, 8], [0, 3])];
+    assert_eq!(call(Operation::Intersection, wedges).0, Outcome::Due);
+    // A wedge out of the middle of a wider one.
+    let cut = [ring([0, 2], [0, 9], [0, 3]), ring([0, 2], [3, 3], [0, 3])];
+    let bodies = cut.map(|r| at.build(r, UPRIGHT));
+    let pair = [&bodies[0], &bodies[1]];
+    let outcome = checked_call(Operation::Subtraction, pair, cut, 1.0, "cut");
+    assert_eq!(outcome, Outcome::Due);
 }
 
 // Rings, parts of rings and drums with a rim of one on a rim of the other.

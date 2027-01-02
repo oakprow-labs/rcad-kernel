@@ -138,10 +138,10 @@ fn walls_under_the_tolerance_apart_are_answered_as_one_cylinder() {
 }
 
 // At the tolerance the last bits pick what is refused, and whether the walls
-// are taken as one.
+// are taken as one. Radii two of it apart are answered where the seams are not
+// in line: in line, the seam vertices are that far apart too.
 #[test]
 fn walls_the_tolerance_or_more_apart_are_refused_or_stay_two() {
-    let mut answered = 0;
     for to in near(1.0) {
         for heights in SECONDS {
             for (times, off) in [1.0, 65.0 / 64.0, 2.0]
@@ -161,10 +161,16 @@ fn walls_the_tolerance_or_more_apart_are_refused_or_stay_two() {
                         own[1] - shared,
                     ];
                     for (kind, operation, bodies) in calls([&low, &high]) {
-                        let Ok(result) = go(operation, bodies, 0) else {
-                            continue;
+                        let what = format!("{heights:?} {off:?} {seam} {operation:?} {kind}");
+                        let radii = matches!(off, Off::Wider(_) | Off::Narrower(_));
+                        let result = match go(operation, bodies, 0) {
+                            Ok(result) => result,
+                            Err(e) => {
+                                let due = radii && times == 2.0 && seam != SEAM;
+                                assert!(!due, "{what}: {e:?}");
+                                continue;
+                            }
                         };
-                        answered += 1;
                         let body = result.body();
                         let found = if body.shells().is_empty() {
                             0.0
@@ -178,7 +184,7 @@ fn walls_the_tolerance_or_more_apart_are_refused_or_stay_two() {
                         };
                         assert!(
                             (found - want[kind]).abs() < within,
-                            "{heights:?} {off:?} {seam} {operation:?} {kind}: {found} not {}",
+                            "{what}: {found} not {}",
                             want[kind]
                         );
                     }
@@ -186,7 +192,6 @@ fn walls_the_tolerance_or_more_apart_are_refused_or_stay_two() {
             }
         }
     }
-    assert!(answered > 0);
 }
 
 /// A drum of radius 2 from 1 to 5 that leans about its own foot, so that its
@@ -209,7 +214,11 @@ fn a_drum_that_leans_within_the_tolerance_is_joined_unless_its_seam_runs_in() {
     for to in near(1.0) {
         let low = drum(&to, [0.0; 3], [2.0, 3.0], SEAM).body;
         for seam in SEAMS {
-            for towards in [0.0, 1.0, PI] {
+            // The two at the end run the seam in by just under and just over
+            // the tolerance.
+            let at_limit = [63.0 / 64.0, 65.0 / 64.0]
+                .map(|times| seam - PI + (times * T / (2.0 * off)).acos());
+            for towards in [0.0, 1.0, PI].into_iter().chain(at_limit) {
                 let high = tipped(&to, off, towards, seam);
                 let inwards = -2.0 * off * (seam - towards).cos();
                 for bodies in [[&low, &high], [&high, &low]] {

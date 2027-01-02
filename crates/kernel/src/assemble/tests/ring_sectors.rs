@@ -323,7 +323,8 @@ fn clear_told(rng: &mut Rng) -> [Told; 2] {
 }
 
 /// Every call of `pairs` random pairs at the tolerance `call`, each against
-/// its cells, with the seams that `seams` draws. How many of each operation were answered and refused as due.
+/// its cells, with the seams that `seams` draws. How many of each operation were
+/// answered and refused as due.
 fn swept(
     seed: u64,
     pairs: u64,

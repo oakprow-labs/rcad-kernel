@@ -5435,9 +5435,10 @@ in is `BooleanFault::VoidResult`, as where a plug stops above the floor of a
 blind hole. Walls with a slanted or wavy edge where they are shared, as of a
 drum cut at a lean or a hole drilled across, are refused as `EdgeOnFace`. A
 slot with a drum of the radius of its round end in it is
-`BooleanFault::TangentContact`, for the flat sides run into the shared wall. A plug flush with the faces of its plate leaves its rims
-in them as circles, and a wall through one of those, as of a drill that takes
-the plug out again, is `EdgeOnFace` too ([enhancements](enhancements.md)).
+`BooleanFault::TangentContact`, for the flat sides run into the shared wall. A
+plug flush with the faces of its plate leaves its rims in them as circles, and a
+wall through one of those, as of a drill that takes the plug out again, is
+`EdgeOnFace` too ([enhancements](enhancements.md)).
 
 Rings and drums need not match to stand on one another: a circle of one that is
 not one circle with a circle of the other may lie in its flat cap, which leaves

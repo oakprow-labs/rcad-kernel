@@ -16,6 +16,7 @@ use crate::new_arcs::{NewArcError, new_arcs};
 use crate::new_vertices::{NewVertexError, first_touch};
 use crate::split_edges::{SplitError, split_edges};
 use crate::split_faces::{SplitFaceError, split_faces};
+use crate::touch::Rules;
 use crate::{Operand, Report, check_operands};
 use numeric::Tolerance;
 use std::fmt;
@@ -157,11 +158,12 @@ fn gave_none(why: Why, first: Body, second: Body, tolerance: Tolerance) -> RunEr
 fn steps(
     operation: Operation,
     operands: [&Body; 2],
-    tolerance: Tolerance,
+    rules: Rules,
 ) -> Result<(Assembled, Report<BooleanRole>), Why> {
+    let tolerance = rules.tolerance;
     let [first, second] = operands;
-    let (new, mut contacts) = touching_contacts(first, second, tolerance)?;
-    let arcs = new_arcs(first, second, (&new, &contacts), tolerance)?;
+    let (new, mut contacts) = touching_contacts(first, second, rules)?;
+    let arcs = new_arcs(first, second, (&new, &contacts), rules)?;
     let mut arcs = arc_edges(first, second, &arcs, tolerance)?;
     let cuts = [
         split_edges(first, Operand::First, &new, tolerance)?,
@@ -205,8 +207,44 @@ pub(crate) fn run(
 ) -> Result<BooleanResult, RunError> {
     let tolerance = options.tolerance();
     let (first, second) = check_operands(first, second, options).map_err(RunError::Refused)?;
-    match steps(operation, [&first, &second], tolerance) {
+    let found = match steps(operation, [&first, &second], tolerance.into()) {
         Ok(made) => checked(made, first, second, tolerance),
         Err(why) => Err(gave_none(why, first, second, tolerance)),
+    };
+    match found {
+        Err(RunError::Refused(error))
+            if matches!(error.fault(), BooleanFault::TangentContact { .. }) =>
+        {
+            as_without_lines(operation, error, tolerance)
+        }
+        found => found,
     }
+}
+
+/// The lines that seams and edges stand for only add answers. Where a call is
+/// refused as a touch with them, what it answers without them stands: a body,
+/// `NonManifoldResult` or `VoidResult`.
+fn as_without_lines(
+    operation: Operation,
+    refused: BooleanError,
+    tolerance: Tolerance,
+) -> Result<BooleanResult, RunError> {
+    let fault = refused.fault().clone();
+    let (first, second) = refused.into_operands();
+    let rules = Rules {
+        tolerance,
+        lines: false,
+    };
+    let made = steps(operation, [&first, &second], rules).and_then(|made| {
+        let sound = made.0.body.validate_geometry(tolerance);
+        sound.map(|()| made).map_err(refusal)
+    });
+    let fault = match made {
+        Ok((made, report)) => return Ok(BooleanResult::new(made.body, report)),
+        Err(Why::Fault(
+            found @ (BooleanFault::NonManifoldResult { .. } | BooleanFault::VoidResult {}),
+        )) => found,
+        Err(_) => fault,
+    };
+    Err(RunError::Refused(BooleanError::new(fault, first, second)))
 }

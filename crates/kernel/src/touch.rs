@@ -11,6 +11,23 @@ use numeric::Tolerance;
 pub(crate) use seams::{near, over, stood_faces};
 use topology::{Body, Face, Handle};
 
+/// The tolerance of a call, and whether straight seams and edges in the band of
+/// a touch stand for its line. A tolerance alone says that they do.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Rules {
+    pub(crate) tolerance: Tolerance,
+    pub(crate) lines: bool,
+}
+
+impl From<Tolerance> for Rules {
+    fn from(tolerance: Tolerance) -> Self {
+        Self {
+            tolerance,
+            lines: true,
+        }
+    }
+}
+
 /// Two faces that touch along a line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]

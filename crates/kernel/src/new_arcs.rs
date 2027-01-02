@@ -6,7 +6,7 @@ use crate::face_groups::face_of;
 use crate::face_pairs::{FacePairError, faces_that_can_meet};
 use crate::locate::{foot_on, parameter_on, widened};
 use crate::new_vertices::NewVertex;
-use crate::touch;
+use crate::touch::{self, Rules};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use geometry::{Curve, GeometryError, Line, Plane, Point3, Vector3};
 use intersect::{
@@ -550,8 +550,10 @@ pub(crate) fn new_arcs(
     first: &Body,
     second: &Body,
     (vertices, contacts): (&[NewVertex], &[EdgeContact]),
-    tolerance: Tolerance,
+    rules: impl Into<Rules>,
 ) -> Result<Vec<NewArc>, NewArcError> {
+    let rules = rules.into();
+    let tolerance = rules.tolerance;
     let mut arcs = Vec::new();
     let mut degrees = vec![0; vertices.len()];
     for (a, b) in faces_that_can_meet(first, second, tolerance)? {
@@ -567,7 +569,7 @@ pub(crate) fn new_arcs(
         // Nor do two with a seam or an edge that stands for their line, however
         // far from it the intersector draws one.
         let mut stood = false;
-        for contact in contacts {
+        for contact in contacts.iter().filter(|_| rules.lines) {
             stood |= touch::over([first, second], [a, b], contact, vertices, tolerance)?;
         }
         if stood {

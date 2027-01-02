@@ -26,7 +26,8 @@ pub(super) fn off(touch: &Touch, point: Point3) -> f64 {
 }
 
 /// The touch of these faces of the two bodies, if they touch, do not lean too
-/// far for it, and `at` is within its band (`<=`).
+/// far for it, and `at` is within its band (`<=`). The check of the lean is only
+/// defensive: no case is known where an answer needs it.
 pub(crate) fn near(
     bodies: [&Body; 2],
     faces: [Handle<Face>; 2],
@@ -102,6 +103,8 @@ const PARTS: u32 = 64;
 /// ends within the band of the touch, and so runs along its line there, and is
 /// on `other`, a face of the other body, at the middle of one of [`PARTS`] even
 /// parts of it. An edge beside a line that is off that face stands for nothing.
+/// Asking for both ends, not one, is only defensive: no case is known where an
+/// answer needs it.
 pub(super) fn runs_along(
     (body, face): (&Body, Handle<Face>),
     (other_body, other): (&Body, Handle<Face>),

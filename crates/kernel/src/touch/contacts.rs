@@ -3,7 +3,7 @@
 //! as `TangentContact` (docs/plan.md P5-41).
 
 use super::seams::{edges_of, from_line, is_on, off, runs_along, stood_faces};
-use super::{Touch, beside, leans_too_far, near, side as face_of_side};
+use super::{Rules, Touch, beside, leans_too_far, near, side as face_of_side};
 use crate::edge_contacts::{EdgeContact, Found, Lie, Place};
 use crate::locate::{boundary_of, widened};
 use crate::new_vertices::{NewVertex, NewVertexError};
@@ -78,8 +78,9 @@ pub(crate) fn inside(
     (edge, faces_beside): (Handle<Edge>, &[Handle<Face>]),
     (face, at, place): (Handle<Face>, Point3, PointInFace),
     found: Found,
-    tolerance: Tolerance,
+    rules: Rules,
 ) -> Result<Option<Touched>, NewVertexError> {
+    let tolerance = rules.tolerance;
     let side = found.0;
     let (body, other) = (bodies[side], bodies[1 - side]);
     let mut touching = Vec::new();
@@ -104,7 +105,7 @@ pub(crate) fn inside(
         return Ok(None);
     }
     let mut stood = false;
-    for side in [0, 1] {
+    for side in [0, 1].into_iter().filter(|_| rules.lines) {
         let [own, far] = [side, 1 - side].map(|i| (bodies[i], faces[i]));
         stood |= runs_along(own, far, &touch, tolerance)?;
     }
@@ -310,8 +311,9 @@ pub(crate) fn contacts(
     touched: &[Touched],
     vertices: &[NewVertex],
     others: &[EdgeContact],
-    tolerance: Tolerance,
+    rules: Rules,
 ) -> Result<Vec<EdgeContact>, NewVertexError> {
+    let tolerance = rules.tolerance;
     let mut pairs: BTreeMap<_, Vec<&Touched>> = BTreeMap::new();
     for one in touched.iter().filter(|one| !one.stood) {
         let ids = [
@@ -320,7 +322,9 @@ pub(crate) fn contacts(
         ];
         pairs.entry(ids).or_default().push(one);
     }
-    stood_alone(bodies, vertices, others, tolerance)?;
+    if rules.lines {
+        stood_alone(bodies, vertices, others, tolerance)?;
+    }
     let mut taken = vec![false; vertices.len()];
     let mut made = Vec::new();
     for group in pairs.into_values() {

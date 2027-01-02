@@ -8,7 +8,7 @@ mod merge;
 use crate::edge_contacts::touching_contacts;
 use crate::face_pairs::{FacePairError, faces_by_id, faces_that_can_meet};
 use crate::locate::{boundary_of, foot_on, parameter_on, widened};
-use crate::touch::{self, Touched};
+use crate::touch::{self, Rules, Touched};
 use crate::{BooleanFault, EntityRef, LocateError, Operand, PointInFace, locate_in_face};
 use approach::passes;
 use geometry::{
@@ -196,9 +196,11 @@ type Met = (Vec<Hit>, Vec<(usize, StableId, StableId)>, ToMeet);
 /// refused.
 fn meet(
     shapes: &[Shape; 2],
-    tolerance: Tolerance,
+    rules: impl Into<Rules>,
     touched: &mut Vec<Touched>,
 ) -> Result<Met, NewVertexError> {
+    let rules = rules.into();
+    let tolerance = rules.tolerance;
     let [first, second] = shapes;
     let mut todo = ToMeet::default();
     for (a, b) in faces_that_can_meet(first.body, second.body, tolerance)? {
@@ -256,7 +258,7 @@ fn meet(
                     let bodies = [shapes[0].body, shapes[1].body];
                     let from = (side, edge_id, face_id);
                     let at = (face, hit.point, place);
-                    let found = touch::inside(bodies, of, at, from, tolerance)?;
+                    let found = touch::inside(bodies, of, at, from, rules)?;
                     let Some(found) = found else {
                         return Err(NewVertexError::Fault(BooleanFault::TangentContact {
                             first,
@@ -777,12 +779,14 @@ pub(crate) type Near = [Vec<(Handle<Edge>, Handle<Face>, bool)>; 2];
 pub(crate) fn new_vertices_along(
     first: &Body,
     second: &Body,
-    tolerance: Tolerance,
+    rules: impl Into<Rules>,
     curved: bool,
 ) -> Result<(Vec<NewVertex>, Near, Vec<Touched>), NewVertexError> {
+    let rules = rules.into();
+    let tolerance = rules.tolerance;
     let shapes = [Shape::new(first)?, Shape::new(second)?];
     let mut touched = Vec::new();
-    let (mut hits, lying, todo) = meet(&shapes, tolerance, &mut touched)?;
+    let (mut hits, lying, todo) = meet(&shapes, rules, &mut touched)?;
     check_lying(&shapes, &hits, &lying, tolerance, curved)?;
     hits.extend(lying_ends(&shapes, &lying, tolerance)?);
     hits.extend(passing(&shapes, &todo, &hits, &lying, tolerance)?);

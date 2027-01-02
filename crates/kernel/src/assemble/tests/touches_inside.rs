@@ -16,19 +16,19 @@ use std::collections::BTreeMap;
 
 /// What a call gives: a body of this volume with these vertices, edges and
 /// faces, or the kind of its refusal.
-enum Told {
+pub(super) enum Told {
     Body(f64, [usize; 3]),
     Refused(&'static str),
 }
 
 use Told::{Body as Made, Refused};
 
-const NOT_MANIFOLD: Told = Refused("NonManifoldResult");
-const TOUCHING: Told = Refused("TangentContact");
+pub(super) const NOT_MANIFOLD: Told = Refused("NonManifoldResult");
+pub(super) const TOUCHING: Told = Refused("TangentContact");
 
 /// The union, the intersection, the first less the second and the second less
 /// the first, each at the tolerance `linear`.
-fn assert_told(operands: [&Body; 2], linear: f64, want: [Told; 4], what: &str) {
+pub(super) fn assert_told(operands: [&Body; 2], linear: f64, want: [Told; 4], what: &str) {
     let tolerance = Tolerance::new(linear, 1e-11).unwrap();
     let calls = [
         (Operation::Union, false),
@@ -61,16 +61,16 @@ fn assert_told(operands: [&Body; 2], linear: f64, want: [Told; 4], what: &str) {
     }
 }
 
-const NOTHING: Told = Made(0.0, [0, 0, 0]);
-const CUBE: Told = Made(512.0, [8, 12, 6]);
+pub(super) const NOTHING: Told = Made(0.0, [0, 0, 0]);
+pub(super) const CUBE: Told = Made(512.0, [8, 12, 6]);
 
-fn cube(to: &Frame) -> Body {
+pub(super) fn cube(to: &Frame) -> Body {
     boxed(to, [0.0; 3], [8.0; 3]).body
 }
 
 /// A drum of radius 2 along y, lying with its lowest line on z = `floor`, its
 /// seam off to the side.
-fn lying(to: &Frame, [x, y, floor]: [f64; 3], length: f64) -> Body {
+pub(super) fn lying(to: &Frame, [x, y, floor]: [f64; 3], length: f64) -> Body {
     let place = frame(to, [x, y, floor + 2.0], [0.0, 1.0, 0.0], RIGHT);
     cylinder(2.0, length, &place, tolerance()).unwrap().body
 }
@@ -342,7 +342,7 @@ fn a_seam_or_a_second_touch_that_is_not_solved_is_still_a_tangent_contact() {
     }
 }
 
-fn refused_all() -> [Told; 4] {
+pub(super) fn refused_all() -> [Told; 4] {
     [(); 4].map(|()| TOUCHING)
 }
 
@@ -443,7 +443,7 @@ fn an_arc_that_leaves_a_point_of_the_line_is_refused_where_the_arcs_are_found() 
 
 /// [`assert_told`] of the two in each order: union, intersection, `a` less `b`
 /// and `b` less `a` are the same bodies and refusals whichever is named first.
-fn assert_either_way(a: &Body, b: &Body, want: impl Fn() -> [Told; 4], what: &str) {
+pub(super) fn assert_either_way(a: &Body, b: &Body, want: impl Fn() -> [Told; 4], what: &str) {
     assert_told([a, b], T, want(), what);
     let [union, both, less, more] = want();
     assert_told(
@@ -454,7 +454,7 @@ fn assert_either_way(a: &Body, b: &Body, want: impl Fn() -> [Told; 4], what: &st
     );
 }
 
-fn made(operation: Operation, first: &Body, second: &Body) -> Body {
+pub(super) fn made(operation: Operation, first: &Body, second: &Body) -> Body {
     let [first, second] = on_one_source([first, second], 0);
     let options = BooleanOptions::default().with_tolerance(tolerance());
     run(operation, first, second, options).unwrap().into_body()

@@ -1686,6 +1686,38 @@ fn walls_on_one_another_are_not_taken_even_facing_two_ways() {
 }
 
 #[test]
+fn a_flat_pair_does_not_take_the_walls_after_it_that_are_not_one() {
+    let drum = |radius: f64| {
+        let place = frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));
+        cylinder(radius, 4.0, &place, tolerance()).unwrap().body
+    };
+    let (one, wider) = pair(&drum(2.0), &drum(2.0 + T));
+    let flat = [&one, &wider].map(|body| face_at(body, p(4.0, 4.0, 8.0)));
+    let walls = [
+        face_at(&one, p(2.0, 4.0, 10.0)),
+        face_at(&wider, p(2.0 - T, 4.0, 10.0)),
+    ];
+    let lifts = |on| {
+        let contact = EdgeContact {
+            ends: [0, 1],
+            of: walls.map(Place::In),
+            crosses: true,
+            sides: [[Lie::On { same: true }, Lie::Outside]; 2],
+            on,
+            range: None,
+            found: (
+                0,
+                one.faces().id(walls[0]).unwrap(),
+                wider.faces().id(walls[1]).unwrap(),
+            ),
+        };
+        lifted([&one, &wider], &contact, tolerance()).unwrap()
+    };
+    assert!(lifts([Some(flat), None, None, None]));
+    assert!(!lifts([Some(flat), Some(walls), None, None]));
+}
+
+#[test]
 fn walls_that_are_one_are_taken_facing_one_way() {
     let drum = |radius: f64| {
         let place = frame(p(4.0, 4.0, 8.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 0.0));

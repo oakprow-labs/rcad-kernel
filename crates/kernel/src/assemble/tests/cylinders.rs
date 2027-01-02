@@ -707,7 +707,6 @@ fn parallel_walls_that_touch_from_outside_are_answered() {
     }
 }
 
-// Faces on one cylinder, which no step takes yet (P5-39).
 /// The drum of the first's radius from `low`, its top cut at a lean through the
 /// height `top`.
 fn lean_topped(at: &Place, [low, top]: [f64; 2], seam: f64) -> Solid {
@@ -769,6 +768,8 @@ fn drums_whose_walls_overlap_are_joined() {
     }
 }
 
+// Faces on one cylinder are still refused where a rim that is an ellipse lies in
+// the wall that both have (P5-39).
 #[test]
 fn drums_with_faces_on_one_surface_are_refused() {
     for which in 0..4 {

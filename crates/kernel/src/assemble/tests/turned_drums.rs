@@ -6,7 +6,7 @@ use super::history::{history, tally};
 use super::stacked_drums::leaning;
 use super::touching_edges::go;
 use super::*;
-use crate::BooleanFault;
+use crate::{BooleanFault, Entry};
 use crate::boolean::run::RunError;
 use crate::test_lean::{Off, cut_at_a_lean};
 use construct::{Profile, ProfileCurve};
@@ -210,7 +210,7 @@ fn assert_measured(body: &Body, want: [f64; 2]) {
     }
 }
 
-/// A drum of radius `radius` from 0 to `height` with a bore of 2, from `low`.
+/// A drum of radius `radius` over the heights [low, high], with a bore of 2.
 fn ring(radius: f64, [low, high]: [f64; 2], seam: f64) -> Body {
     let outer = drum(&world(), [0.0, 0.0, low], [radius, high - low], seam).body;
     let tool = upright(&world(), [low - 1.0, high + 1.0], seam);
@@ -250,6 +250,55 @@ fn the_history_of_turned_drums_that_overlap_merges_the_shared_wall() {
         // Kept, pieces, merged, made and removed.
         assert_eq!(faces, [2, 2, 1, 0, 2]);
     }
+}
+
+/// The one straight edge of a drum.
+fn seam_of(body: &Body) -> EntityRef {
+    let mut lines = body.edges().iter().filter(|(_, edge)| {
+        let curve = edge.curve().as_any();
+        curve.is::<Line>()
+    });
+    let (handle, _) = lines.next().unwrap();
+    assert!(lines.next().is_none());
+    EntityRef::edge(body.edges().id(handle).unwrap())
+}
+
+// The second drum's seam is not drawn on the part of the first's wall. What it
+// has outside that wall is a piece of it, and it is removed only if it has
+// nothing there.
+#[test]
+fn the_seam_of_the_second_drum_is_a_piece_outside_the_shared_wall() {
+    let low = upright(&world(), [0.0, 3.0], SEAM);
+    let high = upright(&world(), [1.0, 5.0], SEAM + 1.0);
+    let short = upright(&world(), [1.0, 2.0], SEAM + 1.0);
+    for (pair, outside) in [
+        ([&low, &high], Some([3.0, 5.0])),
+        ([&high, &low], Some([0.0, 1.0])),
+        ([&low, &short], None),
+    ] {
+        let case = Case::build(on_one_source(pair, 0), None).unwrap();
+        let seam = seam_of(&case.bodies[1]);
+        let (made, report) = history(&case, Operation::Union);
+        let pieces: Vec<_> = report
+            .entries()
+            .filter(|(_, entry)| **entry == Entry::Piece(seam))
+            .map(|(entity, _)| heights(&made.body, entity))
+            .collect();
+        assert_eq!(pieces, Vec::from_iter(outside), "{outside:?}");
+        let removed = report.removed().any(|entity| entity == seam);
+        assert_eq!(removed, outside.is_none(), "{outside:?}");
+    }
+}
+
+/// The heights of the ends of an edge, the lower first.
+fn heights(body: &Body, entity: EntityRef) -> [f64; 2] {
+    let edge = body.edges().handle(entity.id).unwrap();
+    let edge = body.edges().get(edge).unwrap();
+    let curve = edge.curve();
+    let range = curve.domain();
+    let mut found = [range.start(), range.end()].map(|t| curve.evaluate(t).unwrap().z);
+    found.sort_by(f64::total_cmp);
+    found
 }
 
 #[test]
